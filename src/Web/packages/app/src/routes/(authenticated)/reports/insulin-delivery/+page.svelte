@@ -5,6 +5,7 @@
     formatNumericDate,
     unitsPerTenGrams,
     writesUnitsPerTenGrams,
+    wholePercent,
   } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import {
@@ -262,7 +263,7 @@
                   >{insulinStats.mealBoluses ?? 0}</span
                 >
                 <span class="text-xs text-muted-foreground">
-                  {(insulinStats.mealBolusPercent ?? 0).toFixed(0)}% of boluses
+                  {wholePercent(insulinStats.mealBolusPercent ?? 0)} of boluses
                 </span>
               </dd>
             </div>
@@ -273,7 +274,7 @@
                   >{insulinStats.correctionBoluses ?? 0}</span
                 >
                 <span class="text-xs text-muted-foreground">
-                  {(insulinStats.correctionBolusPercent ?? 0).toFixed(0)}% of boluses
+                  {wholePercent(insulinStats.correctionBolusPercent ?? 0)} of boluses
                 </span>
               </dd>
             </div>

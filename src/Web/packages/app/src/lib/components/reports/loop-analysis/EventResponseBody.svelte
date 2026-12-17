@@ -17,7 +17,7 @@
   import { plural } from "#lib/utils/plural.js";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { bg, bgDelta, bgLabel, convertToDisplayUnits } from "#lib/utils/formatting.js";
+  import { bgDelta, bgLabel, convertToDisplayUnits, bgText } from "#lib/utils/formatting.js";
   import Info from "@lucide/svelte/icons/info";
   import TimeOfDayPanel from "./TimeOfDayPanel.svelte";
   import { PercentileBands } from "@nocturne/charts";
@@ -167,7 +167,7 @@
             unit: bgLabel(),
             series: LoopAnalysisSeries.EventGlucose,
             pick: (s) => s.glucose,
-            format: (v) => String(bg(v)),
+            format: (v) => String(bgText(v)),
             scale: toDisplay,
             domain: glucoseDomain,
             yFormat: axisGlucose(glucoseDomain),

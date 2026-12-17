@@ -5,7 +5,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import Headroom from "#lib/components/layout/Headroom.svelte";
-  import { formatGlucoseValue, getUnitLabel, type GlucoseUnits } from "#lib/utils/formatting.js";
+  import { getUnitLabel, type GlucoseUnits, bgText } from "#lib/utils/formatting.js";
   import ColorFocusRange from "./ColorFocusRange.svelte";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import {
@@ -52,7 +52,7 @@
   );
   const unitLabel = $derived(glucose ? getUnitLabel(units) : unit);
   const formatted = (value: number) =>
-    glucose ? formatGlucoseValue(value, units) : String(Math.round(value * 1000) / 1000);
+    glucose ? bgText(value, units) : String(Math.round(value * 1000) / 1000);
 
   // Each page keeps the state it was opened with; another tab or frame clearing storage
   // does not expand it.
@@ -62,9 +62,7 @@
 
   const bandKey = $derived.by(() => {
     if (glucoseBands.length < 4) return [];
-    const [veryLow, low, high, veryHigh] = glucoseBands.map((mgdl) =>
-      formatGlucoseValue(mgdl, units)
-    );
+    const [veryLow, low, high, veryHigh] = glucoseBands.map((mgdl) => bgText(mgdl, units));
     return [
       { texture: "very-low-hatch" as const, label: `Very low < ${veryLow} ${unitLabel}` },
       { texture: "low-hatch" as const, label: `Low < ${low}` },

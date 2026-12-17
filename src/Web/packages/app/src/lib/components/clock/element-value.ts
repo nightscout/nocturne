@@ -10,7 +10,7 @@
 import type { ClockElement, ClockFaceData, ClockSettings } from "#lib/api/index.js";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import type { ClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
-import { bg, bgDelta, bgLabel } from "#lib/utils/formatting.js";
+import { bgDelta, bgLabel, bgText } from "#lib/utils/formatting.js";
 import { formatClockTime } from "./clock-time";
 import { readingAgePhrase } from "./staleness";
 import { inRangeLabel, type ClockDefaults } from "./clock-face-data.svelte";
@@ -34,7 +34,7 @@ export function renderClockElementValue(
     element.showUnits !== false ? `${value} ${bgLabel(units)}` : value;
   switch (element.type) {
     case "sg":
-      return currentBG === null ? "--" : withUnits(String(bg(currentBG, units)));
+      return currentBG === null ? "--" : withUnits(String(bgText(currentBG, units)));
     case "delta":
       // A delta needs a reading, and a second one to be a delta from.
       if (currentBG === null || glucose.bgDelta === null) return "";
@@ -52,7 +52,7 @@ export function renderClockElementValue(
     case "forecast": {
       const minutes = element.minutesAhead || defaults?.minutesAhead;
       const forecast = data?.forecasts?.find((f) => f.minutesAhead === minutes);
-      return forecast?.mgdl == null ? "" : withUnits(String(bg(forecast.mgdl, units)));
+      return forecast?.mgdl == null ? "" : withUnits(String(bgText(forecast.mgdl, units)));
     }
     case "summary": {
       const hours = element.hours || defaults?.hours;

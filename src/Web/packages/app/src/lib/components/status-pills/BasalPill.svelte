@@ -5,6 +5,7 @@
     formatShortDate,
     relativeAge,
     time,
+    typedPercent,
   } from "#lib/utils/formatting.js";
   import StatusPill from "./StatusPill.svelte";
   import type { BasalPillData, PillInfoItem, AlertLevel } from "#lib/types/status-pills.js";
@@ -66,7 +67,7 @@
 
       const tempText =
         data.tempBasal.percent !== undefined
-          ? `${data.tempBasal.percent > 0 ? "+" : ""}${data.tempBasal.percent}%`
+          ? `${data.tempBasal.percent > 0 ? "+" : ""}${typedPercent(data.tempBasal.percent)}`
           : data.tempBasal.rate !== undefined
             ? `${data.tempBasal.rate}U/h`
             : "";

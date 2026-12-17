@@ -81,12 +81,13 @@
 {/snippet}
 
 {#if still}
-  <StaticBars {still} {layout} {single} {whole} {withUnit} {title} {context} />
+  <StaticBars locale={format.locale} {still} {layout} {single} {whole} {withUnit} {title} {context} />
 {:else if layout.segments.length === 0}
   <p class="flex {heightClass} items-center justify-center text-sm text-muted-foreground">No data in this range.</p>
 {:else if single}
   <div class="w-full py-2" data-testid="report-bar" data-orientation="horizontal">
     <StackedBar
+      locale={format.locale}
       segments={layout.segments.map((s) => ({ key: s.field.name, label: s.field.label, value: s.value, color: s.color, pattern: s.pattern }))}
       orientation="horizontal"
       max={whole}

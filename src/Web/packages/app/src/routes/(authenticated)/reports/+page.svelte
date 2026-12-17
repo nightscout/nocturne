@@ -28,11 +28,13 @@
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import {
     formatGlucoseRange,
-    formatGlucoseValue,
     formatLocale,
     formatNumber,
     formatShortDate,
     getUnitLabel,
+    typedPercent,
+    wholePercent,
+    bgText,
   } from "#lib/utils/formatting.js";
   import ResourceGuard from "#lib/components/reports/ResourceGuard.svelte";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
@@ -103,7 +105,7 @@
     return {
       belowPercent: singleEntry ? personalRange.belowRangePercent : undefined,
       abovePercent: singleEntry ? personalRange.aboveRangePercent : undefined,
-      label: `Personal range: ${rangeLabel} · ${Math.round(personalRange.inRangePercent ?? 0)}% of time`,
+      label: `Personal range: ${rangeLabel} · ${wholePercent(personalRange.inRangePercent ?? 0)} of time`,
     };
   });
 
@@ -227,7 +229,7 @@
                 {/if}
                 {#if tirGoal != null}
                   <p class="text-sm text-muted-foreground">
-                    Consensus target: at least {formatNumber(tirGoal)}% of time in range.
+                    Consensus target: at least {typedPercent(tirGoal)} of time in range.
                   </p>
                 {/if}
                 {#if analysisData?.timeZoneUnavailableReason}
@@ -249,7 +251,7 @@
                 <div class="flex items-baseline justify-between gap-4 px-6 py-4">
                   <dt class="text-sm text-muted-foreground">Average glucose</dt>
                   <dd class="m-0 text-lg font-semibold tabular-nums">
-                    {stats?.mean ? formatGlucoseValue(stats.mean, units) : "–"}
+                    {stats?.mean ? bgText(stats.mean, units) : "–"}
                     <span class="text-sm font-normal text-muted-foreground"
                       >{glucoseFormatting.unitLabel}</span
                     >

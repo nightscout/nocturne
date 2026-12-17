@@ -1,3 +1,4 @@
+import { onePlacePercent, wholePercent } from "#lib/utils/formatting.js";
 // The words for the API's ids. Each function builds its strings per call, so wuchale reads them in
 // the current locale.
 import {
@@ -109,47 +110,46 @@ export function archetypeLine(id: WrappedArchetype | undefined): string {
 export function traitText(trait: WrappedTrait, hour12: boolean): string {
   const value = trait.value ?? 0;
   const whole = numberText(value);
-  const tenth = numberText(value, 1);
   switch (trait.id) {
     case WrappedTraitId.NightTir:
       // @wc-include
-      return `${whole}% in range from ${hourText(0, hour12)} to ${hourText(6, hour12)}`;
+      return `${wholePercent(value)} in range from ${hourText(0, hour12)} to ${hourText(6, hour12)}`;
     case WrappedTraitId.QuietNights:
       // @wc-include
-      return `${whole}% of nights in range from start to end`;
+      return `${wholePercent(value)} of nights in range from start to end`;
     case WrappedTraitId.CalmestHour:
       return `Calmest hour: ${hourText(value, hour12)}`;
     case WrappedTraitId.MorningTir:
       // @wc-include
-      return `${whole}% in range from ${hourText(6, hour12)} to ${hourText(10, hour12)}`;
+      return `${wholePercent(value)} in range from ${hourText(6, hour12)} to ${hourText(10, hour12)}`;
     case WrappedTraitId.WeekendTir:
       // @wc-include
-      return `${whole}% in range on weekends`;
+      return `${wholePercent(value)} in range on weekends`;
     case WrappedTraitId.WeekdayTir:
       // @wc-include
-      return `${whole}% in range on weekdays`;
+      return `${wholePercent(value)} in range on weekdays`;
     case WrappedTraitId.Tir:
       // @wc-include
-      return `${whole}% in range over the year`;
+      return `${wholePercent(value)} in range over the year`;
     case WrappedTraitId.Cv:
-      return `Glucose variability (CV): ${tenth}%`;
+      return `Glucose variability (CV): ${onePlacePercent(value)}`;
     case WrappedTraitId.Gmi:
-      return `GMI: ${tenth}%`;
+      return `GMI: ${onePlacePercent(value)}`;
     case WrappedTraitId.PreBolusPercent:
-      return `A pre-bolus for ${whole}% of meals`;
+      return `A pre-bolus for ${wholePercent(value)} of meals`;
     case WrappedTraitId.LeadMinutes:
       return `Insulin typically ${whole} minutes before a meal`;
     case WrappedTraitId.SteadyMealPercent:
       // @wc-include
-      return `${whole}% of the meals with enough readings stayed in range`;
+      return `${wholePercent(value)} of the meals with enough readings stayed in range`;
     case WrappedTraitId.WalkPercent:
-      return `A walk after ${whole}% of meals`;
+      return `A walk after ${wholePercent(value)} of meals`;
     case WrappedTraitId.TirFrom:
       // @wc-include
-      return `${whole}% in range in your first 90 days`;
+      return `${wholePercent(value)} in range in your first 90 days`;
     case WrappedTraitId.TirTo:
       // @wc-include
-      return `${whole}% in range in your last 90 days`;
+      return `${wholePercent(value)} in range in your last 90 days`;
     default:
       return whole;
   }

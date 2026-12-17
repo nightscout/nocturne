@@ -51,7 +51,7 @@ describe("A1c presentation", () => {
 
   it("writes the decimal mark of the regional format", () => {
     applyPreferences({ regionFormat: "de-DE" });
-    expect(formatGmi(7.06)).toBe("7,1%");
+    expect(formatGmi(7.06)).toBe("7,1\u00a0%");
   });
 
   it("writes a missing GMI as a dash", () => {

@@ -7,11 +7,11 @@
   import { Switch } from "#lib/components/ui/switch/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import {
-    bg,
     bgLabel,
     convertFromDisplayUnits,
     convertRateFromDisplayUnits,
     convertRateToDisplayUnits,
+    bgText,
   } from "#lib/utils/formatting.js";
   import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -91,7 +91,7 @@
         suffix={bgLabel()}
         step={valueStep("threshold")}
         value={payload.value ?? 0}
-        toDisplay={(v) => String(bg(v))}
+        toDisplay={(v) => String(bgText(v))}
         fromDisplay={fromGlucose}
         onChange={(v) => (payload.value = v)}
       />
@@ -127,7 +127,7 @@
         suffix={bgLabel()}
         step={valueStep("predicted")}
         value={payload.value ?? 0}
-        toDisplay={(v) => String(bg(v))}
+        toDisplay={(v) => String(bgText(v))}
         fromDisplay={fromGlucose}
         onChange={(v) => (payload.value = v)}
       />

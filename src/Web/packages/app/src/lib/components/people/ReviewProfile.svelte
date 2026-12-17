@@ -23,9 +23,9 @@
   } from "layerchart";
   import { textureBackground } from "@nocturne/charts/core";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { bgLabel, bgText, bgValue, formatLocale } from "#lib/utils/formatting.js";
+  import { bgLabel, bgText, bgValue, formatLocale, wholePercent } from "#lib/utils/formatting.js";
   import WhenNear from "./WhenNear.svelte";
-  import { hourOfDay, wholePercent } from "./review-format.js";
+  import { hourOfDay } from "./review-format.js";
   import { profileLabel } from "./review-phrases.svelte.js";
   import {
     PERCENTILES_HIGHEST_FIRST,

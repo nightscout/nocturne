@@ -51,6 +51,7 @@ export {
   getUnitLabel,
   isGlucoseUnits,
 } from "@nocturne/ui/glucose";
+import { formatPercent } from "@nocturne/ui/percent";
 export { toDate } from "@nocturne/ui/relative-time";
 import {
   convertToDisplayUnits,
@@ -96,6 +97,31 @@ export function bg(mgdl: number, units: GlucoseUnits = glucoseUnits.current) {
  */
 export function bgText(mgdl: number, units: GlucoseUnits = glucoseUnits.current): string {
   return formatGlucoseText(mgdl, units, formatLocale());
+}
+
+/** A whole percentage as text in the viewer's regional format: "7%", "7 %" in German. */
+export function wholePercent(value: number, signed = false): string {
+  return formatPercent(value, formatLocale(), { digits: 0, signed });
+}
+
+/** A percentage to one place as text in the viewer's regional format: "7.1%", "7,1 %" in German. */
+export function onePlacePercent(value: number, signed = false): string {
+  return formatPercent(value, formatLocale(), { digits: 1, signed });
+}
+
+/** A percentage to a fixed number of places as text in the viewer's regional format. */
+export function fixedPercent(value: number, digits: number, signed = false): string {
+  return formatPercent(value, formatLocale(), { digits, signed });
+}
+
+/** A percentage rounded to at most `places` places, with no trailing zeros. */
+export function roundedPercent(value: number, places: number): string {
+  return formatPercent(value, formatLocale(), { digits: { upTo: places } });
+}
+
+/** A percentage a person typed, with the places it has and no rounding. */
+export function typedPercent(value: number): string {
+  return formatPercent(value, formatLocale(), { digits: "typed" });
 }
 
 /**

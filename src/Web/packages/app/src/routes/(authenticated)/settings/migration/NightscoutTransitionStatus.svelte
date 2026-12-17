@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatMediumDateTime, formatNumber } from "#lib/utils/formatting.js";
+  import { formatMediumDateTime, formatNumber, onePlacePercent } from "#lib/utils/formatting.js";
   import {
     Card,
     CardContent,
@@ -60,7 +60,7 @@
       case DisconnectBlocker.CompatibilityBelowThreshold:
         return status?.compatibility?.compatibilityScore == null
           ? "API compatibility is too low. Look at the differences."
-          : `API compatibility is ${status.compatibility.compatibilityScore.toFixed(1)}%. Look at the differences.`;
+          : `API compatibility is ${onePlacePercent(status.compatibility.compatibilityScore)}. Look at the differences.`;
     }
   }
 
@@ -220,7 +220,7 @@
               <dt class="text-sm text-muted-foreground">Score</dt>
               <dd class="text-2xl font-semibold tabular-nums">
                 {status.compatibility.compatibilityScore != null
-                  ? `${status.compatibility.compatibilityScore.toFixed(1)}%`
+                  ? onePlacePercent(status.compatibility.compatibilityScore)
                   : "--"}
               </dd>
             </div>

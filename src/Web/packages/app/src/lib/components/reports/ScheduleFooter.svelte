@@ -5,12 +5,12 @@
   import ActiveProfileHeading from "./ActiveProfileHeading.svelte";
   import { hourStart } from "./hourly-patterns/hour-labels";
   import {
-    bg,
     bgEdges,
     bgLabel,
     formatNumericDate,
     time,
     timeStringToSeconds,
+    bgText,
   } from "#lib/utils/formatting.js";
 
   interface Props {
@@ -21,7 +21,7 @@
 
   // Correction-range bounds and ISF values are mg/dL per the V4 profile contract;
   // render them in the user's preferred units (keeping the "?" fallback for gaps).
-  const bgOr = (mgdl: number | undefined | null) => (mgdl != null ? bg(mgdl) : "?");
+  const bgOr = (mgdl: number | undefined | null) => (mgdl != null ? bgText(mgdl) : "?");
   const edgesOr = (low: number | undefined | null, high: number | undefined | null) =>
     low != null && high != null ? bgEdges(low, high) : "?";
 

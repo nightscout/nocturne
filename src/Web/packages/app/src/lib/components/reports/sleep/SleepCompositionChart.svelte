@@ -5,7 +5,7 @@
    * full selected range (gaps for days with no recorded night), plus a compact stage-composition
    * reference panel.
    */
-  import { formatShortDate, formatWeekdayLabel } from "#lib/utils/formatting.js";
+  import { formatShortDate, formatWeekdayLabel, wholePercent } from "#lib/utils/formatting.js";
   import { Chart, Svg, Axis, Rect, Tooltip } from "layerchart";
   import { scaleBand, scaleLinear } from "d3-scale";
   import { bandScale } from "#lib/components/charts/scale-guards.js";
@@ -260,7 +260,7 @@
                     {#if night.overnightTirPct != null}
                       <Tooltip.Item
                         label="Overnight TIR"
-                        value={`${Math.round(night.overnightTirPct)}%`}
+                        value={wholePercent(night.overnightTirPct)}
                       />
                     {/if}
                   </Tooltip.List>
@@ -291,7 +291,7 @@
           <span class="size-2.5 shrink-0 rounded-full bg-lane" data-lane={row.lane}></span>
           <span class="font-medium">{row.label}</span>
           <span class="ml-auto tabular-nums font-medium">
-            {row.meanPct != null ? `${Math.round(row.meanPct)}%` : "—"}
+            {row.meanPct != null ? wholePercent(row.meanPct) : "\u2014"}
           </span>
         </div>
         {#if row.band}
@@ -314,7 +314,7 @@
           </div>
           <p class="text-xs text-muted-foreground">
             Typical range{referenceRanges?.label ? ` (${referenceRanges.label})` : ""}
-            {Math.round(row.band.min)}–{Math.round(row.band.max)}%
+            {Math.round(row.band.min)}–{wholePercent(row.band.max)}
           </p>
         {/if}
       </div>

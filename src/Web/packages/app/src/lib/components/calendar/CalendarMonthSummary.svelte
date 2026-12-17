@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatGlucoseValue } from "#lib/utils/formatting.js";
+  import { bgText, onePlacePercent } from "#lib/utils/formatting.js";
   import type { GlucoseUnits } from "#lib/utils/formatting.js";
   import type { PunchCardMonthSummary } from "#lib/api/index.js";
 
@@ -17,13 +17,13 @@
     <div class="grid grid-cols-2 @lg:grid-cols-4 gap-4">
       <div class="text-center">
         <div class="text-2xl font-bold text-glucose-in-range">
-          {(monthSummary?.inRangePercent ?? 0).toFixed(1)}%
+          {onePlacePercent(monthSummary?.inRangePercent ?? 0)}
         </div>
         <div class="text-sm text-muted-foreground">Avg TIR</div>
       </div>
       <div class="text-center">
         <div class="text-2xl font-bold">
-          {formatGlucoseValue(monthSummary?.avgGlucose ?? 0, units)}
+          {bgText(monthSummary?.avgGlucose ?? 0, units)}
           <span class="text-sm font-normal text-muted-foreground">
             {unitLabel}
           </span>

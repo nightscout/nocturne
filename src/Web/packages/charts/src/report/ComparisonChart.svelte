@@ -8,6 +8,7 @@
   import { resolveChartColor } from "../colors.js";
   import { isChartColor } from "../enums.js";
   import type { ChartFormat } from "../format.js";
+  import { formatPercent } from "@nocturne/ui/percent";
   import ComparisonRow from "./ComparisonRow.svelte";
   import StackedBar, { type StackedBarSegment } from "./StackedBar.svelte";
   import StaticComparison from "./static/StaticComparison.svelte";
@@ -36,7 +37,7 @@
 
   function withUnit(value: number, unit: string): string {
     const shown = new Intl.NumberFormat(format.locale, { maximumFractionDigits: 2 }).format(value);
-    return unit === "" ? shown : unit === "%" ? `${shown}%` : `${shown} ${unit}`;
+    return unit === "" ? shown : unit === "%" ? formatPercent(value, format.locale, { digits: { upTo: 2 } }) : `${shown} ${unit}`;
   }
 
 
@@ -88,6 +89,7 @@
 
 {#if still}
   <StaticComparison
+    locale={format.locale}
     {still}
     title={panel.title ?? ""}
     context={panel.context}
@@ -106,7 +108,7 @@
         <div class="flex flex-col gap-2" data-testid="comparison-side" data-side={side.side}>
           <p class="text-sm font-semibold">{side.name}</p>
           {#if side.segments.length > 0}
-            <StackedBar segments={side.segments} orientation="horizontal" keyOnScreen compact />
+            <StackedBar locale={format.locale} segments={side.segments} orientation="horizontal" keyOnScreen compact />
           {:else}
             <p class="text-xs text-muted-foreground">{emptyText}</p>
           {/if}

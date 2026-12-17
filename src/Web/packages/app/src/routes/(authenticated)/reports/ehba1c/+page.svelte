@@ -33,7 +33,7 @@
     formatA1c,
     formatA1cNumber,
   } from "#lib/utils/a1c-formatting.js";
-  import { bg, bgLabel, formatLongDate } from "#lib/utils/formatting.js";
+  import { bgLabel, formatLongDate, bgText } from "#lib/utils/formatting.js";
   import { startOfDay } from "#lib/utils/date-range.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
@@ -434,7 +434,7 @@
               </span>
             </div>
             <div class="text-sm text-muted-foreground">
-              Weighted mean glucose: {bg(latest.weightedAverageGlucoseMgdl)}
+              Weighted mean glucose: {bgText(latest.weightedAverageGlucoseMgdl)}
               {bgLabel()}
             </div>
             <div class="text-sm text-muted-foreground">

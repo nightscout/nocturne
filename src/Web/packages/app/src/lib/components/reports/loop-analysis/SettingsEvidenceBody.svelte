@@ -20,7 +20,14 @@
   import * as Alert from "#lib/components/ui/alert/index.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { plural } from "#lib/utils/plural.js";
-  import { bg, bgDelta, bgLabel, convertToDisplayUnits, hourLabel } from "#lib/utils/formatting.js";
+  import {
+    bgDelta,
+    bgLabel,
+    convertToDisplayUnits,
+    hourLabel,
+    bgText,
+    wholePercent,
+  } from "#lib/utils/formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import Clock from "@lucide/svelte/icons/clock";
@@ -81,7 +88,7 @@
   const rate = twoPlaces;
   const ratio = (v: number) => v.toFixed(1);
   const u = (v: number | null | undefined) => (v == null ? "–" : twoPlaces(v));
-  const glucose = (v: number | null | undefined) => (v == null ? "–" : String(bg(v)));
+  const glucose = (v: number | null | undefined) => (v == null ? "–" : String(bgText(v)));
   const change = (v: number | null | undefined) => (v == null ? "–" : bgDelta(v));
 
   const COLOR = "var(--chart-2)";
@@ -137,7 +144,7 @@
     if (block.meanNetLoopCorrection == null) return [];
     const lines = [`The loop's mean correction: ${signed(block.meanNetLoopCorrection)} U/h`];
     if (block.consistency != null)
-      lines.push(`In the same direction on ${Math.round(block.consistency * 100)}% of days`);
+      lines.push(`In the same direction on ${wholePercent(block.consistency * 100)} of days`);
     if (block.glucoseTrend?.mean != null)
       lines.push(
         `Glucose trend across the block: ${bgDelta(block.glucoseTrend.mean)} ${bgLabel()} per hour`

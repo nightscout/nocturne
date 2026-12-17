@@ -1,3 +1,4 @@
+import { wholePercent } from "#lib/utils/formatting.js";
 // A .svelte.ts module so wuchale extracts its strings.
 import { getContext, setContext } from "svelte";
 import {
@@ -63,7 +64,7 @@ export function clockDefaultsOf(options: ChartOptionsDto | undefined): ClockDefa
 
 /** A summary element's time in range, as the face shows it. */
 export function inRangeLabel(percent: number): string {
-  return `${Math.round(percent)}% in range`;
+  return `${wholePercent(percent)} in range`;
 }
 
 /**

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatNumber } from "#lib/utils/formatting.js";
+  import { formatNumber, onePlacePercent, wholePercent } from "#lib/utils/formatting.js";
   import { onMount } from "svelte";
   import WidgetCard from "./WidgetCard.svelte";
   import WidgetStatSkeleton from "./WidgetStatSkeleton.svelte";
@@ -72,12 +72,12 @@
         <div class="flex items-baseline justify-between gap-2">
           <div class="flex items-baseline gap-2">
             <span class="text-xl font-semibold tabular-nums">
-              {inRange.toFixed(0)}%
+              {wholePercent(inRange)}
             </span>
             <span class="text-xs text-muted-foreground">in range</span>
             {#if improvement !== null && Math.abs(improvement) >= 0.5}
               <span class="text-xs text-muted-foreground tabular-nums">
-                {improvement > 0 ? "+" : ""}{improvement.toFixed(1)}% vs 90d
+                {improvement > 0 ? "+" : ""}{onePlacePercent(improvement)} vs 90d
               </span>
             {/if}
           </div>
@@ -87,8 +87,8 @@
         </div>
 
         <div class="flex justify-between text-xs text-muted-foreground mt-1 tabular-nums">
-          <span>Below {(veryLow + low).toFixed(0)}%</span>
-          <span>Above {(high + veryHigh).toFixed(0)}%</span>
+          <span>Below {wholePercent(veryLow + low)}</span>
+          <span>Above {wholePercent(high + veryHigh)}</span>
         </div>
         {@const period = showAverage ? stats?.last90Days : stats?.lastDay}
         <ReliabilityBadge

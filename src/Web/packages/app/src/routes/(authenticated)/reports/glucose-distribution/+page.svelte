@@ -16,7 +16,13 @@
   import { CHART_TEXTURES, patternClass, type GlucoseRange } from "@nocturne/charts/core";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
-  import { bg, bgLabel, formatShortDate } from "#lib/utils/formatting.js";
+  import {
+    bgLabel,
+    formatShortDate,
+    onePlacePercent,
+    wholePercent,
+    bgText,
+  } from "#lib/utils/formatting.js";
   import { useSearchParams } from "runed/kit";
   import { z } from "zod";
   import { plural } from "#lib/utils/plural.js";
@@ -114,9 +120,9 @@
     {:else}
       <FigureStrip
         figures={[
-          { label: "Mean", value: String(bg(overallStats.mean)), unit: bgLabel() },
-          { label: "Median", value: String(bg(overallStats.median)), unit: bgLabel() },
-          { label: "Std dev", value: String(bg(overallStats.stdDev)), unit: bgLabel() },
+          { label: "Mean", value: String(bgText(overallStats.mean)), unit: bgLabel() },
+          { label: "Median", value: String(bgText(overallStats.median)), unit: bgLabel() },
+          { label: "Std dev", value: String(bgText(overallStats.stdDev)), unit: bgLabel() },
           { label: "Readings", value: String(overallStats.totalReadings) },
         ]}
       />
@@ -140,7 +146,7 @@
             <div class="flex flex-col items-center">
               {#if rangeStats.some((d) => d.value > 0)}
                 <ChartSummary
-                  text={`Ring chart of the time in each glucose range: ${rangeStats.map((s) => `${s.key} ${Math.round(s.value)}%`).join(", ")}.`}
+                  text={`Ring chart of the time in each glucose range: ${rangeStats.map((s) => `${s.key} ${wholePercent(s.value)}`).join(", ")}.`}
                 />
                 <div class="h-[300px] w-full">
                   <PieChart
@@ -153,7 +159,7 @@
                   >
                     {#snippet aboveMarks()}
                       <Text
-                        value={`${tirPercentage.toFixed(0)}%`}
+                        value={wholePercent(tirPercentage)}
                         textAnchor="middle"
                         verticalAnchor="middle"
                         dy={-8}
@@ -205,7 +211,7 @@
                         </div>
                       </Table.Cell>
                       <Table.Cell class="text-right font-medium">
-                        {stat.value.toFixed(1)}%
+                        {onePlacePercent(stat.value)}
                       </Table.Cell>
                     </Table.Row>
                   {/each}
@@ -297,7 +303,7 @@
                 <span class="text-muted-foreground">Mean total daily change</span>
                 <span class="text-lg font-semibold tabular-nums whitespace-nowrap">
                   {overallStats.meanTotalDailyChange != null
-                    ? `${bg(overallStats.meanTotalDailyChange)} ${bgLabel()}`
+                    ? `${bgText(overallStats.meanTotalDailyChange)} ${bgLabel()}`
                     : "No estimate"}
                 </span>
               </div>
@@ -307,7 +313,7 @@
                 <span class="text-muted-foreground">Time in fluctuation</span>
                 <span class="text-lg font-semibold tabular-nums whitespace-nowrap">
                   {overallStats.timeInFluctuation != null
-                    ? `${overallStats.timeInFluctuation.toFixed(1)}%`
+                    ? onePlacePercent(overallStats.timeInFluctuation)
                     : "No estimate"}
                 </span>
               </div>

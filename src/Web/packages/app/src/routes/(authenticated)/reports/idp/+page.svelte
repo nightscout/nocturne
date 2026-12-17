@@ -37,11 +37,13 @@
   } from "#lib/api/generated/statistics.generated.remote.js";
   import { allOf, readOverReportRange, refusedAs } from "#lib/hooks/report-range-read.js";
   import {
-    bg,
     bgLabel,
     formatMediumDateTime,
     formatNumber,
     formatNumericDate,
+    typedPercent,
+    wholePercent,
+    bgText,
   } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
@@ -157,7 +159,11 @@
           value: insulinStats?.tdd?.toFixed(1) ?? "--",
           unit: "U/day",
         },
-        { label: "Average", value: stats.mean ? String(bg(stats.mean)) : "--", unit: bgLabel() },
+        {
+          label: "Average",
+          value: stats.mean ? String(bgText(stats.mean)) : "--",
+          unit: bgLabel(),
+        },
         {
           label: a1cLabel(true),
           value: formatA1cValue(variability.estimatedA1cDisplay),
@@ -170,7 +176,7 @@
           unit: "%",
           note:
             variability.coefficientOfVariationTarget != null
-              ? `Target: ≤${variability.coefficientOfVariationTarget}%`
+              ? `Target: ≤${typedPercent(variability.coefficientOfVariationTarget)}`
               : undefined,
         },
       ]}
@@ -205,15 +211,15 @@
             <div class="flex justify-between text-xs text-muted-foreground">
               <span class="flex items-center gap-1">
                 <TextureSwatch texture="insulin-scheduled-basal" color="var(--basal)" />
-                Basal: {insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"} U/day ({basalPct.toFixed(
-                  0
-                )}%)
+                Basal: {insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"} U/day ({wholePercent(
+                  basalPct
+                )})
               </span>
               <span class="flex items-center gap-1">
                 <TextureSwatch texture="insulin-bolus" />
-                Bolus: {insulinStats?.totalBolusPerDay?.toFixed(1) ?? "--"} U/day ({bolusPct.toFixed(
-                  0
-                )}%)
+                Bolus: {insulinStats?.totalBolusPerDay?.toFixed(1) ?? "--"} U/day ({wholePercent(
+                  bolusPct
+                )})
               </span>
             </div>
             <div class="flex h-4 rounded-full overflow-hidden">

@@ -1,5 +1,12 @@
 import { ProfileAttribute, type ProfileChange, type ProfileVersion } from "#lib/api/index.js";
-import { bg, bgEdges, bgLabel, formatInsulinToCarbRatio, time } from "#lib/utils/formatting.js";
+import {
+  bgEdges,
+  bgLabel,
+  formatInsulinToCarbRatio,
+  time,
+  bgText,
+  typedPercent,
+} from "#lib/utils/formatting.js";
 
 export const DAY_MS = 86_400_000;
 
@@ -50,11 +57,11 @@ export function attributeValue(
     case ProfileAttribute.Basal:
       return value.toFixed(2);
     case ProfileAttribute.Sensitivity:
-      return String(bg(value));
+      return String(bgText(value));
     case ProfileAttribute.CarbRatio:
       return formatInsulinToCarbRatio(value);
     case ProfileAttribute.TargetRange:
-      return high != null && high !== value ? bgEdges(value, high) : String(bg(value));
+      return high != null && high !== value ? bgEdges(value, high) : String(bgText(value));
     default:
       return String(value);
   }
@@ -75,7 +82,7 @@ export function profileLabel(
   timeshiftHours: number | null | undefined
 ): string {
   const parts = [name || "Default"];
-  if (percentage != null && percentage !== 100) parts.push(`${percentage}%`);
+  if (percentage != null && percentage !== 100) parts.push(typedPercent(percentage));
   if (timeshiftHours) parts.push(`${timeshiftHours > 0 ? "+" : ""}${timeshiftHours} h`);
   return parts.join(" ");
 }

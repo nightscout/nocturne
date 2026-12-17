@@ -11,9 +11,9 @@
   import {
     convertToDisplayUnits,
     convertFromDisplayUnits,
-    formatGlucoseValue,
     getUnitLabel,
     type GlucoseUnits,
+    bgText,
   } from "#lib/utils/formatting.js";
   import {
     addColorBoundary,
@@ -66,7 +66,7 @@
   const display = (value: number) => (glucose ? convertToDisplayUnits(value, units) : value);
   const fromDisplay = (value: number) => (glucose ? convertFromDisplayUnits(value, units) : value);
   const formatted = (value: number) =>
-    glucose ? formatGlucoseValue(value, units) : String(Math.round(value * 1000) / 1000);
+    glucose ? bgText(value, units) : String(Math.round(value * 1000) / 1000);
   const snap = (value: number) =>
     step ? fromDisplay(Math.round(display(value) / step) * step) : Number(value.toPrecision(3));
 

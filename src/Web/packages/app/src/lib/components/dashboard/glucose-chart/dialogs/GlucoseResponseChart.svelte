@@ -3,7 +3,7 @@
   import { scaleTime, scaleLinear } from "d3-scale";
   import { curveMonotoneX } from "d3";
   import type { PredictionData } from "#lib/api/predictions.remote.js";
-  import { bg, time } from "#lib/utils/formatting.js";
+  import { time, bgText } from "#lib/utils/formatting.js";
   import { isDrawn, withRunBreaks } from "@nocturne/charts/core";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 
@@ -164,7 +164,7 @@
             text-anchor="middle"
             class="text-2xs fill-foreground font-medium"
           >
-            {bg(peakPoint.sgv, glucoseUnits)}
+            {bgText(peakPoint.sgv, glucoseUnits)}
           </text>
         {/if}
 
@@ -177,7 +177,7 @@
             text-anchor="middle"
             class="text-2xs fill-foreground font-medium"
           >
-            {bg(nadirPoint.sgv, glucoseUnits)}
+            {bgText(nadirPoint.sgv, glucoseUnits)}
           </text>
         {/if}
 
@@ -185,7 +185,7 @@
         <Axis
           placement="left"
           ticks={4}
-          format={(v) => String(bg(Number(v), glucoseUnits))}
+          format={(v) => String(bgText(Number(v), glucoseUnits))}
           tickLabelProps={{ class: "text-2xs fill-muted-foreground" }}
         />
 

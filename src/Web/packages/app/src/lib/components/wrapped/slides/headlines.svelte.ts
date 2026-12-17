@@ -1,3 +1,4 @@
+import { wholePercent, fixedPercent } from "#lib/utils/formatting.js";
 // The coda card's facts: the slide kinds the API ranks as the story's headlines, each named and
 // given its figure from the story's slide of that kind.
 import {
@@ -44,7 +45,7 @@ function headline(slide: WrappedSlide, story: WrappedStory): Omit<Headline, "kin
       // @wc-include
       return {
         label: "Loop insulin at night",
-        value: `${numberText(slide.sharedWork?.nightLoopPercent ?? 0)}%`,
+        value: wholePercent(slide.sharedWork?.nightLoopPercent ?? 0),
       };
     case WrappedSlideKind.BestDay:
       return { label: "Best day", value: dayMonthText(parseIsoDate(slide.bestDay?.date)) };
@@ -141,7 +142,7 @@ function headline(slide: WrappedSlide, story: WrappedStory): Omit<Headline, "kin
       return {
         label: growthFigureName(growth?.figure, view.unit),
         // @wc-include
-        value: `${numberText(growth?.from ?? 0, digits)}% to ${numberText(growth?.to ?? 0, digits)}%`,
+        value: `${fixedPercent(growth?.from ?? 0, digits)} to ${fixedPercent(growth?.to ?? 0, digits)}`,
       };
     }
     case WrappedSlideKind.ComingBack:

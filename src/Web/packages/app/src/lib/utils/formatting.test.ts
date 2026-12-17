@@ -43,6 +43,11 @@ const {
   formatGlucoseRange,
   bgEdges,
   bgText,
+  wholePercent,
+  onePlacePercent,
+  fixedPercent,
+  roundedPercent,
+  typedPercent,
   formatLocale,
   formatList,
   listSeparators,
@@ -178,6 +183,52 @@ describe("Glucose conversion", () => {
     it("writes mg/dL as a whole number", () => {
       expect(bgText(70, "mg/dl")).toBe("70");
       expect(bgText(180.4, "mg/dl")).toBe("180");
+    });
+
+    it("writes the decimal mark of the regional format", () => {
+      withRegion("de-DE", () => {
+        expect(bgText(180, "mmol")).toBe("10,0");
+        expect(bgText(54, "mmol")).toBe("3,0");
+        expect(bgText(180, "mg/dl")).toBe("180");
+      });
+    });
+  });
+
+  describe("percent", () => {
+    it("writes a whole percentage, with the sign where the locale puts it", () => {
+      expect(wholePercent(7.4)).toBe("7%");
+      withRegion("de-DE", () => expect(wholePercent(7.4)).toBe("7\u00a0%"));
+    });
+
+    it("writes one place always", () => {
+      expect(onePlacePercent(7)).toBe("7.0%");
+      expect(onePlacePercent(7.06)).toBe("7.1%");
+      withRegion("de-DE", () => expect(onePlacePercent(7.06)).toBe("7,1\u00a0%"));
+    });
+
+    it("writes the places a figure has when a person typed it", () => {
+      expect(typedPercent(110)).toBe("110%");
+      expect(typedPercent(69.6)).toBe("69.6%");
+      withRegion("de-DE", () => expect(typedPercent(69.6)).toBe("69,6\u00a0%"));
+    });
+
+    it("rounds to at most the places given, and drops trailing zeros", () => {
+      expect(roundedPercent(12.34, 1)).toBe("12.3%");
+      expect(roundedPercent(12, 1)).toBe("12%");
+      withRegion("de-DE", () => expect(roundedPercent(12.34, 1)).toBe("12,3\u00a0%"));
+    });
+
+    it("writes a fixed number of places", () => {
+      expect(fixedPercent(3, 2)).toBe("3.00%");
+      withRegion("de-DE", () => expect(fixedPercent(3, 2)).toBe("3,00\u00a0%"));
+    });
+
+    it("signs a figure above zero and leaves zero unsigned", () => {
+      expect(wholePercent(15, true)).toBe("+15%");
+      expect(wholePercent(-15, true)).toBe("-15%");
+      expect(wholePercent(0, true)).toBe("0%");
+      expect(onePlacePercent(2.5, true)).toBe("+2.5%");
+      withRegion("de-DE", () => expect(onePlacePercent(2.5, true)).toBe("+2,5\u00a0%"));
     });
   });
 

@@ -29,12 +29,14 @@
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { setReportPrintPreparation } from "#lib/components/reports/print/report-print.svelte.js";
   import {
-    bg,
     bgLabel,
     bgText,
     formatLocale,
     formatMediumDateRange,
     formatNumber,
+    onePlacePercent,
+    typedPercent,
+    wholePercent,
   } from "#lib/utils/formatting.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { plural } from "#lib/utils/plural.js";
@@ -93,9 +95,9 @@
   const name = $derived(subject.current?.name ?? null);
   const dateOfBirth = $derived(subject.current?.dateOfBirth ?? null);
 
-  const percent = (value: number | undefined) => (value == null ? "–" : `${value.toFixed(0)}%`);
+  const percent = (value: number | undefined) => (value == null ? "–" : wholePercent(value));
   const lessThan = (goal: number | undefined) =>
-    goal == null ? undefined : `Goal: less than ${formatNumber(goal)}%`;
+    goal == null ? undefined : `Goal: less than ${typedPercent(goal)}`;
 
   /**
    * The bands top to bottom, as the AGP stacks them. A combined goal follows the two bands it adds.
@@ -135,7 +137,7 @@
             goal:
               targets?.targetTIR == null
                 ? undefined
-                : `Goal: ${formatNumber(targets.targetTIR)}% or more`,
+                : `Goal: ${typedPercent(targets.targetTIR)} or more`,
             detail: "Each 5% increase gives a clinical benefit.",
             personal: goals.note(STRIP_FACTS.timeInRange, range),
             pin: goals.pin(STRIP_FACTS.timeInRange, hasReadings ? tir.target : undefined),
@@ -175,7 +177,7 @@
       label: "Average glucose",
       value:
         hasReadings && analysis?.basicStats?.mean != null
-          ? String(bg(analysis.basicStats.mean))
+          ? String(bgText(analysis.basicStats.mean))
           : "–",
       unit: bgLabel(),
       note: meanGoal == null ? undefined : `Goal: less than ${formatNumber(meanGoal)} ${bgLabel()}`,
@@ -193,7 +195,7 @@
       value: analysis?.glycemicVariability?.coefficientOfVariation?.toFixed(1) ?? "–",
       unit: "%",
       note:
-        targets?.targetCV == null ? undefined : `Goal: ${formatNumber(targets.targetCV)}% or less`,
+        targets?.targetCV == null ? undefined : `Goal: ${typedPercent(targets.targetCV)} or less`,
       detail: goals.note(STRIP_FACTS.cv, range),
       pin: goals.pin(
         STRIP_FACTS.cv,
@@ -265,7 +267,7 @@
           <dt class="text-muted-foreground">Time CGM active</dt>
           <dd class="font-semibold tabular-nums" data-testid="agp-cgm-active">
             {analysis?.dataQuality?.cgmActivePercent != null
-              ? `${analysis.dataQuality.cgmActivePercent.toFixed(1)}%`
+              ? onePlacePercent(analysis.dataQuality.cgmActivePercent)
               : "–"}
           </dd>
         </div>

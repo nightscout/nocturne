@@ -6,7 +6,7 @@
   import Syringe from "@lucide/svelte/icons/syringe";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import { BasalDeliveryOrigin } from "@nocturne/charts/core";
-  import { bg, bgLabel, formatLocale, time } from "#lib/utils/formatting.js";
+  import { bgLabel, formatLocale, time, bgText, typedPercent } from "#lib/utils/formatting.js";
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { MissingTherapySetting } from "@nocturne/charts/core";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
@@ -116,7 +116,7 @@
     const deviation = Math.round((ratio - 1) * 100);
     // @wc-include
     if (deviation === 0) return "0% (nominal)";
-    const prefix = deviation > 0 ? `+${deviation}%` : `${deviation}%`;
+    const prefix = deviation > 0 ? `+${typedPercent(deviation)}` : typedPercent(deviation);
     // @wc-include
     if (deviation > 0) return `${prefix} (more sensitive)`;
     // @wc-include
@@ -158,7 +158,7 @@
         {#if tempBasalRate != null}
           <span class="block text-xs mt-1">
             Temp: {tempBasalRate.toFixed(2)} U/hr{tempBasalPercent != null
-              ? ` (${tempBasalPercent}%)`
+              ? ` (${typedPercent(tempBasalPercent)})`
               : ""}
             {#if scheduledBasalRate != null}
               &middot; Scheduled: {scheduledBasalRate.toFixed(2)} U/hr
@@ -206,21 +206,21 @@
           {#if snapshot.currentBg != null}
             <span class="text-muted-foreground">Current BG</span>
             <span class="font-medium"
-              >{bg(snapshot.currentBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
+              >{bgText(snapshot.currentBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
             >
           {/if}
 
           {#if snapshot.eventualBg != null}
             <span class="text-muted-foreground">Eventual BG</span>
             <span class="font-medium"
-              >{bg(snapshot.eventualBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
+              >{bgText(snapshot.eventualBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
             >
           {/if}
 
           {#if snapshot.targetBg != null}
             <span class="text-muted-foreground">Target BG</span>
             <span class="font-medium"
-              >{bg(snapshot.targetBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
+              >{bgText(snapshot.targetBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
             >
           {/if}
 
@@ -310,7 +310,7 @@
               <span>
                 Temp basal: <span class="font-medium">
                   {tempBasalRate.toFixed(2)} U/hr{tempBasalPercent != null
-                    ? ` (${tempBasalPercent}%)`
+                    ? ` (${typedPercent(tempBasalPercent)})`
                     : ""}
                 </span>
               </span>

@@ -4,7 +4,7 @@
   import { patternClass } from "@nocturne/charts/core";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
-  import { bg, bgValue, bgLabel, bgRange } from "#lib/utils/formatting.js";
+  import { bgValue, bgLabel, bgRange, bgText } from "#lib/utils/formatting.js";
   import type { SiteChangeImpactAnalysis, SiteChangeImpactDataPoint } from "#lib/api/index.js";
 
   type CheckedImpactFields = Required<
@@ -239,7 +239,7 @@
           <dt class="text-sm text-muted-foreground">Avg before</dt>
           <dd class="m-0 text-lg font-semibold tabular-nums">
             {analysis.summary.avgGlucoseBeforeChange != null
-              ? bg(analysis.summary.avgGlucoseBeforeChange)
+              ? bgText(analysis.summary.avgGlucoseBeforeChange)
               : "–"}
             <span class="text-xs font-normal text-muted-foreground">{bgLabel()}</span>
           </dd>
@@ -248,7 +248,7 @@
           <dt class="text-sm text-muted-foreground">Avg after</dt>
           <dd class="m-0 text-lg font-semibold tabular-nums">
             {analysis.summary.avgGlucoseAfterChange != null
-              ? bg(analysis.summary.avgGlucoseAfterChange)
+              ? bgText(analysis.summary.avgGlucoseAfterChange)
               : "–"}
             <span class="text-xs font-normal text-muted-foreground">{bgLabel()}</span>
           </dd>
