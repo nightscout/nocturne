@@ -19,7 +19,7 @@ vi.mock("$app/navigation", async (importOriginal) => ({
 vi.mock("./finalize.remote", () => ({
   getDiscordLinkClaim: () => remoteQuery(() => ({ discordUsername: "linked-account" })),
   confirmDiscordLink: confirm_discord_link,
-  getRelayDiscordClaim: () => ({ current: relay_claim.current, error: undefined }),
+  getRelayDiscordClaim: () => remoteQuery(() => relay_claim.current),
   confirmRelayDiscordLink: confirm_relay_link,
 }));
 
