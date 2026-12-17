@@ -1,14 +1,9 @@
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Moq;
-using Nocturne.API.Configuration;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
-using Nocturne.Core.Contracts.Auth;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
@@ -16,7 +11,6 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -38,22 +32,7 @@ public class TenantServiceProvisionOidcProviderPostgresTests(TenantServiceProvis
 
     private SuppliedContextFactory Contexts() => new(Context);
 
-    private TenantService Provisioner(ConfiguredOidcProviderIds configured) => new(
-        Contexts(),
-        new TenantRepository(Contexts()),
-        new TenantMembershipRepository(Contexts(), AccountLinkRoutes.Off),
-        new SubjectRepository(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System),
-        new MemoryCache(new MemoryCacheOptions()),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(
-            new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-        TimeProvider.System,
-        NullLogger<TenantService>.Instance,
-        AccountLinkRoutes.Off,
-        InertTeamStaff.Announcer(),
-        configured);
+    private TenantService Provisioner(ConfiguredOidcProviderIds configured) => TestTenantService.Build(Contexts(), configuredProviders: configured);
 
     private Task<ProvisionResult> ProvisionAsync(ConfiguredOidcProviderIds configured, string issuer)
     {
