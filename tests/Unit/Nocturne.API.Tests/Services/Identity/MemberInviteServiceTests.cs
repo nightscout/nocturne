@@ -11,6 +11,7 @@ using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -201,7 +202,8 @@ public class MemberInviteServiceTests : IDisposable
     public async Task CreateInviteAsync_byAMakerWhoIsNoMember_givesNoInviteAndAuditsNone()
     {
         (await _service.CreateInviteAsync(
-            _tenantId, _acceptorSubjectId, OwnerPermissions, [_followerRoleId], null, baseUrl: BaseUrl)).Should().BeNull();
+            _tenantId, _acceptorSubjectId, OwnerPermissions, [_followerRoleId], null, baseUrl: BaseUrl))
+            .Should().Be(new MemberInviteOutcome(null, MemberInviteCreationRefusal.MakerNotInForce));
 
         (await _service.GetInvitesForTenantAsync(_tenantId)).Should().BeEmpty();
         _logger.VerifyNoOtherCalls();
@@ -214,7 +216,7 @@ public class MemberInviteServiceTests : IDisposable
             _tenantId,
             _creatorSubjectId,
             OwnerPermissions,
-            [_followerRoleId], null, baseUrl: BaseUrl))!;
+            [_followerRoleId], null, baseUrl: BaseUrl)).Invite!;
 
         result.Token.Should().Be(FakeToken);
         result.InviteUrl.Should().Be($"{BaseUrl}/join?token={FakeToken}");
@@ -252,7 +254,7 @@ public class MemberInviteServiceTests : IDisposable
             OwnerPermissions,
             [],
             null,
-            directPermissions: [Scope.GlucoseRead], baseUrl: BaseUrl))!;
+            directPermissions: [Scope.GlucoseRead], baseUrl: BaseUrl)).Invite!;
 
         result.Token.Should().Be(FakeToken);
 
@@ -467,7 +469,7 @@ public class MemberInviteServiceTests : IDisposable
             OwnerPermissions,
             [_followerRoleId],
             null,
-            expiresInDays: 7, baseUrl: BaseUrl))!;
+            expiresInDays: 7, baseUrl: BaseUrl)).Invite!;
         _time.SetUtcNow(new DateTimeOffset(created.ExpiresAt, TimeSpan.Zero).AddSeconds(secondsFromExpiry));
 
         var result = await _service.AcceptInviteAsync(FakeToken, _acceptorSubjectId, _tenantId);
@@ -481,7 +483,7 @@ public class MemberInviteServiceTests : IDisposable
     public async Task GetInviteByTokenAsync_ReportsExpiryFromTheClock()
     {
         var created = (await _service.CreateInviteAsync(
-            _tenantId, _creatorSubjectId, OwnerPermissions, [_followerRoleId], null, expiresInDays: 7, baseUrl: BaseUrl))!;
+            _tenantId, _creatorSubjectId, OwnerPermissions, [_followerRoleId], null, expiresInDays: 7, baseUrl: BaseUrl)).Invite!;
 
         (await _service.GetInviteByTokenAsync(FakeToken, _tenantId))!.IsValid.Should().BeTrue();
 
@@ -767,7 +769,7 @@ public class MemberInviteServiceTests : IDisposable
             _tenantId,
             _creatorSubjectId,
             OwnerPermissions,
-            [_followerRoleId], null, baseUrl: BaseUrl))!;
+            [_followerRoleId], null, baseUrl: BaseUrl)).Invite!;
 
         var result = await _service.RevokeInviteAsync(createResult.Id, _tenantId);
 

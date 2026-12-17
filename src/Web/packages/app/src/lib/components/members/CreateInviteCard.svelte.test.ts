@@ -63,21 +63,30 @@ describe("CreateInviteCard", () => {
     expect(page.getByRole("checkbox", { name: "Denied" }).elements()).toHaveLength(0);
   });
 
-  it("tells an inviter whose own access ended why they cannot create an invite", async () => {
+  it.each([
+    [
+      "whose own access ended",
+      403,
+      "member_invite_maker_not_in_force",
+      "Your own access to this site ended, so you cannot create an invite. Ask an owner of the site for access.",
+    ],
+    [
+      "whose access comes only from a team",
+      409,
+      "caller_access_from_team",
+      "You have access to this site only through a team, so you cannot give access to anyone.",
+    ],
+  ])("tells an inviter %s why they cannot create an invite", async (_who, status, code, sentence) => {
     vi.mocked(createInvite).mockRejectedValueOnce({
-      status: 403,
-      body: { message: "English detail", code: "member_invite_maker_not_in_force" },
+      status,
+      body: { message: "English detail", code },
     });
     render(CreateInviteCard, { roles: administratorRoles, onCancel: () => {} });
 
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await page.getByRole("button", { name: "Create link" }).click();
 
-    await expect
-      .element(page.getByRole("alert"))
-      .toHaveTextContent(
-        "Your own access to this site ended, so you cannot create an invite. Ask an owner of the site for access."
-      );
+    await expect.element(page.getByRole("alert")).toHaveTextContent(sentence);
   });
 
   it("offers only the access levels whose role the inviter can grant", async () => {

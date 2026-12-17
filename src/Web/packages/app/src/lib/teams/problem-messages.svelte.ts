@@ -102,3 +102,14 @@ export function teamAccessEditProblemMessages(): ProblemCodeMessages {
     team_access_not_owner: "Only an owner of this site can change the access of a team.",
   };
 }
+
+/**
+ * The sentence for a person whose access to a site comes only from a team, and who tries to give
+ * someone else access to it.
+ */
+export function giveAccessProblemMessages(): ProblemCodeMessages {
+  return {
+    caller_access_from_team:
+      "You have access to this site only through a team, so you cannot give access to anyone.",
+  };
+}

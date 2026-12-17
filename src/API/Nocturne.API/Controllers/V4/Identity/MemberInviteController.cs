@@ -79,6 +79,7 @@ public class MemberInviteController : ControllerBase
     [ProducesResponseType(typeof(MemberInviteResult), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> CreateInvite(
         [FromBody] CreateMemberInviteRequest request, [FromServices] TimeProvider time)
     {
@@ -109,7 +110,7 @@ public class MemberInviteController : ControllerBase
 
         try
         {
-            var result = await _memberInviteService.CreateInviteAsync(
+            var created = await _memberInviteService.CreateInviteAsync(
                 _tenantAccessor.TenantId,
                 subjectId.Value,
                 ceiling.Scopes,
@@ -121,13 +122,15 @@ public class MemberInviteController : ControllerBase
                 request.ExpiresInDays,
                 request.MaxUses,
                 limitTo24Hours);
-            if (result is null)
-                return this.ProblemWithCode(
+            return created.Refusal switch
+            {
+                null => StatusCode(StatusCodes.Status201Created, created.Invite),
+                MemberInviteCreationRefusal.MakerAccessFromTeam => this.CallerAccessFromTeamProblem(),
+                _ => this.ProblemWithCode(
                     MemberInviteProblemCodes.MakerNotInForce,
                     "Only a member with current access to this site can make an invite.",
-                    StatusCodes.Status403Forbidden);
-
-            return StatusCode(StatusCodes.Status201Created, result);
+                    StatusCodes.Status403Forbidden),
+            };
         }
         catch (ArgumentException ex)
         {
@@ -1013,7 +1016,7 @@ public class MemberInviteController : ControllerBase
 /// <summary>The problem codes the member invite routes answer with, which the web app words itself.</summary>
 public static class MemberInviteProblemCodes
 {
-    /// <summary>The caller holds no direct access in force on the tenant, so no invite they made could be accepted.</summary>
+    /// <summary>The caller's access to the tenant was removed or ended while the request ran.</summary>
     public const string MakerNotInForce = "member_invite_maker_not_in_force";
 }
 

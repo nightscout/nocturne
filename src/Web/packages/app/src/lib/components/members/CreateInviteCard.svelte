@@ -33,6 +33,7 @@
   import type { TenantRoleDto } from "@nocturne/api-client";
   import { describeSubmitError, FormError } from "#lib/forms/index.js";
   import type { ProblemCodeMessages } from "#lib/forms/submit-error.js";
+  import { giveAccessProblemMessages } from "#lib/teams/problem-messages.svelte.js";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
   import { accessEndInstant, isAccessEndChoiceValid } from "#lib/components/members/access-end.js";
   import { Now } from "#lib/hooks/now.svelte.js";
@@ -88,6 +89,7 @@
   ];
 
   const inviteProblemMessages: ProblemCodeMessages = {
+    ...giveAccessProblemMessages(),
     member_invite_maker_not_in_force:
       "Your own access to this site ended, so you cannot create an invite. Ask an owner of the site for access.",
   };
