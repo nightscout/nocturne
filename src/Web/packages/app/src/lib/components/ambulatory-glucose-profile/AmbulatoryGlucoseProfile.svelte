@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import { AreaChart, Tooltip } from "layerchart";
   import { curveStepAfter } from "d3-shape";
   import { EmptyState } from "#lib/components/shared/index.js";
@@ -43,13 +42,9 @@
 
   const HOUR_TICKS = [0, 3, 6, 9, 12, 15, 18, 21, 24];
 
-  const tenantThresholds = tenantChartThresholds();
-
-  // Dynamic Y-axis domain based on units
-  const glucoseYMax = $derived(tenantThresholds.current.glucoseYMax);
-  const yDomain = $derived<[number, number] | null>(
-    glucoseYMax === null ? null : [0, convertToDisplayUnits(glucoseYMax, units)]
-  );
+  /** The standard's fixed glucose axis, in mg/dL: the same top whatever the readings hold. */
+  const AGP_AXIS_MAX_MGDL = 400;
+  const yDomain = $derived<[number, number]>([0, convertToDisplayUnits(AGP_AXIS_MAX_MGDL, units)]);
 
   const targetRange = $derived(
     thresholds?.targetBottom != null && thresholds.targetTop != null
@@ -119,7 +114,7 @@
     "text-xs fill-foreground stroke-background [stroke-width:3px] [paint-order:stroke]";
 </script>
 
-{#if rawData.length > 0 && yDomain}
+{#if rawData.length > 0}
   <div class="flex h-full w-full flex-col">
     <div class="min-h-0 flex-1">
       <AreaChart

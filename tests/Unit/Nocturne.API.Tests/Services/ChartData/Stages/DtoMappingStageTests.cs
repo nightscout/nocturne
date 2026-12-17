@@ -199,7 +199,6 @@ public class DtoMappingStageTests
 
         // Assert
         result.GlucoseData.Should().HaveCount(1);
-        result.GlucoseYMax.Should().BeGreaterThan(0);
         result.BolusMarkers.Should().HaveCount(1);
         result.CarbMarkers.Should().HaveCount(1);
         result.BgCheckMarkers.Should().HaveCount(1);
@@ -630,7 +629,6 @@ public class DtoMappingStageTests
 
         result.GlucoseData.Select(g => g.Sgv).Should().Equal(120);
         result.InvalidGlucoseData.Select(g => g.Sgv).Should().Equal(350);
-        result.GlucoseYMax.Should().Be(370);
     }
 
     [Fact]

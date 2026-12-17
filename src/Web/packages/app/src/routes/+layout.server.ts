@@ -1,14 +1,21 @@
 import type { LayoutServerLoad } from "./$types";
 import { PUBLIC_DEFAULT_LANGUAGE } from "$app/env/public";
-import type { DataSourceLabel, UserDisplayPreferences } from "#lib/api/index.js";
+import type { Cookies } from "@sveltejs/kit";
+import type {
+  DataSourceLabel,
+  PendingIdentityLinkDto,
+  UserDisplayPreferences,
+} from "#lib/api/index.js";
 import { resolvePermissions } from "#lib/server/resolve-permissions.js";
 import {
   displayPreferenceLayers,
   displayPreferenceSources,
 } from "#lib/server/display-preference-layers.js";
 import { classifyRequestHost, isTenantlessHost } from "#lib/server/tenantless-host.js";
+import { getOriginalProto } from "#lib/server/request-host.js";
 import { getRequestStatus } from "#lib/server/request-status.js";
-import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
+import { isFrameableByAnySite } from "#lib/server/security-headers.js";
+import { AUTH_COOKIE_NAMES, readPendingIdentityLink } from "#lib/config/auth-cookies.js";
 import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
 import { parseLastSignIn } from "#lib/components/auth/last-sign-in.js";
 import { LANGUAGE_COOKIE_NAME, resolveLanguage } from "#lib/stores/appearance-store.svelte.js";
@@ -54,10 +61,40 @@ async function resolveDataSourceLabels(
 }
 
 /**
+ * The identity a provider sign-in offered to an existing account, when this browser holds one: the
+ * provider's name for the sign-in page, and the question once its account has signed in. The API
+ * decides what this viewer may read of it. A failed call asks nothing now and leaves the offer, and
+ * so does a page any site may frame.
+ */
+async function resolveIdentityOffer(
+  locals: App.Locals,
+  cookies: Cookies,
+  request: Request,
+  pathname: string
+): Promise<PendingIdentityLinkDto | null> {
+  const { isAnonymousHost, isShareHost } = locals;
+  if (isAnonymousHost || isFrameableByAnySite({ isShareHost, pathname })) return null;
+  if (!readPendingIdentityLink(cookies, getOriginalProto(request))) return null;
+
+  try {
+    return (await locals.apiClient.pendingIdentityLink.get()).offer ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Root layout server load function. Provides session data to all routes. Auth gating is handled by
  * route group layouts. Setup/recovery mode detection is in hooks.server.ts.
  */
-export const load: LayoutServerLoad = async ({ locals, request, cookies, depends }) => {
+export const load: LayoutServerLoad = async ({
+  locals,
+  request,
+  cookies,
+  depends,
+  url,
+  untrack,
+}) => {
   depends(SHELL_DATA_KEY);
 
   // The wrapped host has no tenant, no session and no owner whose presentation to show, so this
@@ -80,10 +117,17 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies, depends
 
   // Together with the scopes because on a share host both are API round-trips and neither
   // reads the other.
-  const [tenantPresentation, permissions, dataSourceLabels] = await Promise.all([
+  const [tenantPresentation, permissions, dataSourceLabels, identityOffer] = await Promise.all([
     resolveTenantPresentation(locals),
     resolvePermissions(locals),
     resolveDataSourceLabels(locals, tenantless),
+    // Untracked, so that a navigation does not run this whole load again.
+    resolveIdentityOffer(
+      locals,
+      cookies,
+      request,
+      untrack(() => url.pathname)
+    ),
   ]);
   locals.tenantPresentation = tenantPresentation;
   const sources = displayPreferenceSources(locals, cookies, tenantPresentation);
@@ -120,6 +164,7 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies, depends
     // Read here rather than from document.cookie so the login form renders its "Last used" badge
     // in the server markup, and the buttons don't reorder under the visitor on hydration.
     lastSignIn: parseLastSignIn(cookies.get(AUTH_COOKIE_NAMES.lastSignIn)),
+    identityOffer,
     isWrappedHost: false,
   };
 };
@@ -152,6 +197,7 @@ function anonymousLayoutData() {
     baseDomain: process.env.BASE_DOMAIN ?? null,
     dashboardSlugs: [],
     lastSignIn: null,
+    identityOffer: null,
     isWrappedHost: true,
   };
 }

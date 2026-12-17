@@ -5208,6 +5208,7 @@ msgstr "Set your desired low and high targets throughout the day"
 #~ msgid "Target Low"
 #~ msgstr "Target Low"
 
+#: src/lib/components/auth/IdentityOfferDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/setup/ScheduleEditor.svelte
@@ -5859,6 +5860,7 @@ msgstr "Total:"
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/+page.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/edit/+page.svelte
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "<0/> Try again"
 msgstr "<0/> Try again"
@@ -6587,10 +6589,8 @@ msgstr "All available providers are already linked."
 msgid "Remove sign-in method"
 msgstr "Remove sign-in method"
 
-#. 0: removeTarget?.providerName ?? "linked"; 1: removeTarget?.email ? ` for ${removeTarget.email}` \\: ""
-#: src/lib/components/settings/LinkedOidcIdentities.svelte
-msgid "Are you sure you want to remove the {0} sign-in method{1}? You will no longer be able to sign in with this provider."
-msgstr "Are you sure you want to remove the {0} sign-in method{1}? You will no longer be able to sign in with this provider."
+#~ msgid "Are you sure you want to remove the {0} sign-in method{1}? You will no longer be able to sign in with this provider."
+#~ msgstr "Are you sure you want to remove the {0} sign-in method{1}? You will no longer be able to sign in with this provider."
 
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 msgid "Link a sign-in method"
@@ -17156,11 +17156,9 @@ msgstr "From the beginning"
 msgid "Failed to add entry"
 msgstr "Failed to add entry"
 
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "Re-import started."
-msgstr "Re-import started."
+#~ msgid "Re-import started."
+#~ msgstr "Re-import started."
 
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Re-import failed."
 msgstr "Re-import failed."
@@ -17205,9 +17203,8 @@ msgstr "<0/> Add entry"
 msgid "Fix already-imported data"
 msgstr "Fix already-imported data"
 
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "Changing your timezone history only affects new data automatically. Re-import recent Glooko data to correct readings that were already saved."
-msgstr "Changing your timezone history only affects new data automatically. Re-import recent Glooko data to correct readings that were already saved."
+#~ msgid "Changing your timezone history only affects new data automatically. Re-import recent Glooko data to correct readings that were already saved."
+#~ msgstr "Changing your timezone history only affects new data automatically. Re-import recent Glooko data to correct readings that were already saved."
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "<0/> Re-import recent data"
@@ -17227,9 +17224,8 @@ msgstr "Delete this entry?"
 msgid "Re-import recent data?"
 msgstr "Re-import recent data?"
 
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "This re-pulls your recent Glooko data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
-msgstr "This re-pulls your recent Glooko data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
+#~ msgid "This re-pulls your recent Glooko data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
+#~ msgstr "This re-pulls your recent Glooko data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Re-import"
@@ -29587,9 +29583,8 @@ msgstr "Tutorials reset. They will appear as you use the app"
 msgid "Have an idea? Tell us about it"
 msgstr "Have an idea? Tell us about it"
 
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "Some sources (like Glooko) record times in local clock time. Tell Nocturne where you were over time so those readings land at the right moment. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
-msgstr "Some sources (like Glooko) record times in local clock time. Tell Nocturne where you were over time so those readings land at the right moment. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
+#~ msgid "Some sources (like Glooko) record times in local clock time. Tell Nocturne where you were over time so those readings land at the right moment. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
+#~ msgstr "Some sources (like Glooko) record times in local clock time. Tell Nocturne where you were over time so those readings land at the right moment. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Where you were"
@@ -63233,3 +63228,146 @@ msgstr "{0} complete"
 #: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 msgid "{0} now / {1} ext"
 msgstr "{0} now / {1} ext"
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Find accounts by verified email"
+msgstr "Find accounts by verified email"
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Nocturne sets this for Google, Apple and GitHub when you save. You can change it after you save."
+msgstr "Nocturne sets this for Google, Apple and GitHub when you save. You can change it after you save."
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "A person can sign in with a new account from this provider that has a verified email. Then Nocturne finds the account that has the same confirmed email. After the person signs in to that account, Nocturne asks if they want to add this provider to it. Use this only for providers that verify email addresses."
+msgstr "A person can sign in with a new account from this provider that has a verified email. Then Nocturne finds the account that has the same confirmed email. After the person signs in to that account, Nocturne asks if they want to add this provider to it. Use this only for providers that verify email addresses."
+
+#. 0: providerName
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "You can now sign in with {0}."
+msgstr "You can now sign in with {0}."
+
+#. 0: providerName
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "The time to add this account ended. Sign in with {0} again."
+msgstr "The time to add this account ended. Sign in with {0} again."
+
+#. 0: providerName
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "A different Nocturne account already uses this {0} account."
+msgstr "A different Nocturne account already uses this {0} account."
+
+#. 0: providerName
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "Nocturne did not add the {0} account."
+msgstr "Nocturne did not add the {0} account."
+
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "Nocturne did not save your answer."
+msgstr "Nocturne did not save your answer."
+
+#. 0: provider
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "Add {0} account <0/> to your account?"
+msgstr "Add {0} account <0/> to your account?"
+
+#. 0: provider
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "Add this {0} account to your account?"
+msgstr "Add this {0} account to your account?"
+
+#. 0: provider
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "The name on this {0} account is <0/>. A person can give their account any name."
+msgstr "The name on this {0} account is <0/>. A person can give their account any name."
+
+#. 0: provider; 1: question?.email; 2: provider
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "<0/> The email of this {0} account is {1}. Add it only if it is your {2} account. A person who can sign in to it can then open your Nocturne account."
+msgstr "<0/> The email of this {0} account is {1}. Add it only if it is your {2} account. A person who can sign in to it can then open your Nocturne account."
+
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "<0/> Do not add"
+msgstr "<0/> Do not add"
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "Name: <0/>"
+msgstr "Name: <0/>"
+
+#. 0: removeTarget?.providerName ?? "linked"
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "Are you sure you want to remove the {0} sign-in method for <0/>?"
+msgstr "Are you sure you want to remove the {0} sign-in method for <0/>?"
+
+#. 0: removeTarget?.providerName ?? "linked"
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "Are you sure you want to remove the {0} sign-in method?"
+msgstr "Are you sure you want to remove the {0} sign-in method?"
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "<0/> You will no longer be able to sign in with this provider."
+msgstr "<0/> You will no longer be able to sign in with this provider."
+
+#: src/routes/(unauthenticated)/auth/login/+page.svelte
+msgid "You already have an account"
+msgstr "You already have an account"
+
+#. 0: offeredProvider
+#: src/routes/(unauthenticated)/auth/login/+page.svelte
+msgid "Sign in one time with your usual method. Then Nocturne asks if you want to add {0} as a sign-in method."
+msgstr "Sign in one time with your usual method. Then Nocturne asks if you want to add {0} as a sign-in method."
+
+#. 0: name
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "{0}: re-imported."
+msgstr "{0}: re-imported."
+
+#. 0: name
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "{0}: a sync is already running. Try again when it ends."
+msgstr "{0}: a sync is already running. Try again when it ends."
+
+#. 0: name
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "{0}: finish the setup of this connection, then try again."
+msgstr "{0}: finish the setup of this connection, then try again."
+
+#. 0: name
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "{0}: re-import failed."
+msgstr "{0}: re-import failed."
+
+#. 0: connectorNames
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "These sources record times in local clock time: {0}."
+msgstr "These sources record times in local clock time: {0}."
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Some sources record times in local clock time."
+msgstr "Some sources record times in local clock time."
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "<0/> Tell Nocturne where you were over time so those readings land at the right moment. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
+msgstr "<0/> Tell Nocturne where you were over time so those readings land at the right moment. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Could not load the connected sources."
+msgstr "Could not load the connected sources."
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Loading the connected sources."
+msgstr "Loading the connected sources."
+
+#. 0: connectorNames
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Changing your timezone history only affects new data automatically. Re-import recent {0} data to correct readings that were already saved."
+msgstr "Changing your timezone history only affects new data automatically. Re-import recent {0} data to correct readings that were already saved."
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "No connected source can re-import its past data with a changed timezone history."
+msgstr "No connected source can re-import its past data with a changed timezone history."
+
+#. 0: connectorNames
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "This re-pulls your recent {0} data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
+msgstr "This re-pulls your recent {0} data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."

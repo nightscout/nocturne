@@ -2,19 +2,15 @@
   import { ChartClipPath } from "layerchart";
   import { getGlucoseChartContext } from "../context.svelte.js";
   import PredictionVisualizations from "./PredictionVisualizations.svelte";
-  import { PredictionDisplayMode } from "../enums.js";
 
   interface Props {
-    displayMode?: PredictionDisplayMode;
-    /** The viewer's switch for forecasts; off draws nothing. */
-    enabled?: boolean;
     /** "line" (default) or Nightscout's hollow "dots". */
     markStyle?: "line" | "dots";
     /** Radius of a forecast dot. */
     dotRadius?: number;
   }
 
-  let { displayMode = PredictionDisplayMode.Cone, enabled = true, markStyle, dotRadius }: Props = $props();
+  let { markStyle, dotRadius }: Props = $props();
 
   const ctx = getGlucoseChartContext();
 
@@ -23,12 +19,13 @@
   );
 </script>
 
+{#if ctx.predictions?.show}
 <ChartClipPath>
   <PredictionVisualizations
     {showPredictions}
     predictionData={ctx.view.predictionData}
-    predictionEnabled={enabled}
-    predictionDisplayMode={displayMode}
+    predictionEnabled={ctx.predictions.enabled}
+    predictionDisplayMode={ctx.predictions.displayMode}
     predictionError={ctx.view.predictionError}
     glucoseScale={ctx.layout.glucose.scale}
     glucoseTrackTop={ctx.layout.glucose.top}
@@ -42,3 +39,4 @@
     {dotRadius}
   />
 </ChartClipPath>
+{/if}

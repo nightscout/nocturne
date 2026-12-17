@@ -12,7 +12,7 @@ const readings = Array.from({ length: 12 * 12 }, (_, i) => ({
   sgv: 100 + 50 * Math.sin(i / 10),
 }));
 
-const thresholds = { low: 70, high: 180, veryLow: 54, veryHigh: 250, glucoseYMax: 300 };
+const thresholds = { low: 70, high: 180, veryLow: 54, veryHigh: 250 };
 
 const props = (style: Partial<Props["style"]> = {}, rest: Partial<Props> = {}): Props => ({
   chartData: transformChartData({
@@ -106,6 +106,28 @@ describe("PlotSnapshot", () => {
       ...snapshot(props({ units: "mmol" })).matchAll(/class="lc-text-tspan">([^<]*)</g),
     ].map((m) => m[1].trim());
     expect(labels.slice(0, 4)).toEqual(["0.0", "2.8", "5.5", "8.3"]);
+  });
+
+  it("sizes the axis to a finger stick above the readings, as the live chart does", () => {
+    const chartData = transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+      glucoseData: [{ time: now - 5 * 60 * 1000, sgv: 120 }],
+      bgCheckMarkers: [{ time: now - 20 * 60 * 1000, glucose: 410 }],
+    });
+    const labels = [
+      ...snapshot(props({}, { chartData })).matchAll(/class="lc-text-tspan">([^<]*)</g),
+    ].map((m) => m[1].trim());
+
+    expect(labels.filter((label) => /^\d+$/.test(label))).toEqual([
+      "0",
+      "100",
+      "200",
+      "300",
+      "400",
+    ]);
   });
 
   it("draws the continuous line in the range palette the request resolved", () => {

@@ -208,12 +208,23 @@ describe("chart data engine — realtime glucose source", () => {
     expect(colourOf(120)).toBe("var(--glucose-high)");
   });
 
-  it("takes the axis ceiling from the store's thresholds", () => {
+  it("sizes the axis to the readings in its window with no therapy state, rising and falling with them", () => {
+    let store!: RealtimeStore;
     const engine = mountSidebar(sidebar, (s) => {
-      s.chartThresholds = { low: 70, high: 180, veryLow: 54, veryHigh: 250, glucoseYMax: 370 };
+      store = s;
     });
 
-    expect(engine.thresholds.glucoseYMax).toBe(370);
+    const axisMax = () => engine.glucoseAxisMaxOver(engine.displayDateRange);
+
+    expect(axisMax()).toBeCloseTo(250 * 1.05);
+
+    store.entries = [reading(5, 400), ...store.entries];
+    flushSync();
+    expect(axisMax()).toBeCloseTo(400 * 1.05);
+
+    store.entries = store.entries.filter((e) => e.sgv !== 400);
+    flushSync();
+    expect(axisMax()).toBeCloseTo(250 * 1.05);
   });
 
   it("makes no remote call at all", async () => {
@@ -399,6 +410,45 @@ describe("chart data engine — refused fetch", () => {
     await vi.waitFor(() =>
       expect(engine.chartDataError).toBe("The chart data could not be loaded.")
     );
+  });
+});
+
+describe("chart data engine: whether its data is loaded", () => {
+  it("is not until the store has read its readings, for a chart drawn from the store", () => {
+    let engine!: ChartDataView;
+    let store!: RealtimeStore;
+    render(Harness, {
+      props: {
+        entries: [],
+        options: { enablePredictions: false, dataWindow: "display", glucoseSource: "realtime" },
+        onengine: (e: ChartDataView) => (engine = e),
+        onstore: (s: RealtimeStore) => (store = s),
+      },
+    });
+
+    expect(engine.dataLoaded).toBe(false);
+    store.currentReadingLoaded = true;
+    expect(engine.dataLoaded).toBe(true);
+  });
+
+  it("is not while its own read is out, whatever the store has loaded", async () => {
+    vi.mocked(getChartData).mockReturnValueOnce(
+      new Promise(() => {}) as ReturnType<typeof getChartData>
+    );
+    let engine!: ChartDataView;
+    let store!: RealtimeStore;
+    render(Harness, {
+      props: {
+        entries,
+        options: { focusHours: 3, enablePredictions: false },
+        onengine: (e: ChartDataView) => (engine = e),
+        onstore: (s: RealtimeStore) => (store = s),
+      },
+    });
+    store.currentReadingLoaded = true;
+    await vi.waitFor(() => expect(getChartData).toHaveBeenCalled());
+
+    expect(engine.dataLoaded).toBe(false);
   });
 });
 

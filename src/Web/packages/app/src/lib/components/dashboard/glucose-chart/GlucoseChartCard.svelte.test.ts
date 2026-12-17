@@ -9,7 +9,6 @@ vi.mock("#lib/api/chart-data.remote.js", () => ({
       maxIob: 0,
       minIob: 0,
       maxCob: 0,
-      thresholds: { glucoseYMax: 300 },
     })
   ),
 }));
@@ -336,6 +335,99 @@ describe("GlucoseChartCard fingerstick reading", () => {
       expect(tooltip.textContent).toContain("45");
       expect(tooltip.textContent).not.toContain("Glucose");
     });
+  });
+});
+
+describe("GlucoseChartCard glucose axis", () => {
+  const MINUTE = 60 * 1000;
+  const CHECK = 'polygon[points="0,-7 7,0 0,7 -7,0"]';
+
+  const glucoseTicks = (plot: Element) =>
+    [...plot.querySelectorAll(".lc-axis-tick-label")]
+      .map((tick) => tick.textContent?.trim() ?? "")
+      .filter((tick) => /^\d+$/.test(tick))
+      .map(Number);
+
+  it("draws a person's finger sticks when there are no sensor readings", async () => {
+    render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        glucoseUnits: "mg/dl",
+        glucoseData: [],
+        bgCheckMarkers: [
+          { time: Date.now() - 90 * MINUTE, glucose: 126 },
+          { time: Date.now() - 20 * MINUTE, glucose: 410 },
+        ],
+        onready: () => {},
+      },
+    });
+
+    const plot = page.getByTestId("glucose-plot");
+    await vi.waitFor(() => expect(plot.element().querySelectorAll(CHECK)).toHaveLength(2));
+    const box = plot.element().getBoundingClientRect();
+    for (const check of plot.element().querySelectorAll(CHECK)) {
+      const { top, bottom } = check.getBoundingClientRect();
+      expect(top).toBeGreaterThanOrEqual(box.top);
+      expect(bottom).toBeLessThanOrEqual(box.bottom);
+    }
+    expect(Math.max(...glucoseTicks(plot.element()))).toBe(400);
+  });
+
+  // PlotSnapshot.render.test.ts holds the server's first paint to the same labels for the same data.
+  it("sizes the axis to a finger stick above the readings, as the first paint does", async () => {
+    render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        glucoseUnits: "mg/dl",
+        glucoseData: [{ time: Date.now() - 5 * MINUTE, sgv: 120 }],
+        bgCheckMarkers: [{ time: Date.now() - 20 * MINUTE, glucose: 410 }],
+        onready: () => {},
+      },
+    });
+
+    await vi.waitFor(() =>
+      expect(glucoseTicks(page.getByTestId("glucose-plot").element())).toEqual([
+        0, 100, 200, 300, 400,
+      ])
+    );
+  });
+
+  it("holds a caller's forecast in the overview strip with no prediction service", async () => {
+    const now = Date.now();
+    const { container } = render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        glucoseUnits: "mg/dl",
+        showPredictions: true,
+        externalPredictionData: {
+          timestamp: new Date(now),
+          currentBg: null,
+          delta: null,
+          eventualBg: null,
+          iob: null,
+          cob: null,
+          sensitivityRatio: null,
+          intervalMinutes: 5,
+          curves: {
+            main: [120, 260, 400].map((value, i) => ({ timestamp: now + i * 5 * MINUTE, value })),
+            iobOnly: [],
+            uam: [],
+            cob: [],
+            zeroTemp: [],
+          },
+        },
+        onready: () => {},
+      },
+    });
+
+    const forecastLine = await vi.waitFor(() => {
+      const line = container.querySelector<SVGPathElement>("path.stroke-primary\\/60");
+      expect(line).not.toBeNull();
+      return line!;
+    });
+    // The strip clips its line, so the box of the line is compared with the plot's own top.
+    await vi.waitFor(() => expect(forecastLine.getBBox().y).toBeGreaterThan(0));
+    expect(Math.max(...glucoseTicks(page.getByTestId("glucose-plot").element()))).toBe(250);
   });
 });
 

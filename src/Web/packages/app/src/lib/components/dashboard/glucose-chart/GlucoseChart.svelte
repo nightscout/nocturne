@@ -110,6 +110,12 @@
     },
   });
 
+  const predictions = $derived({
+    show: enablePredictions !== false,
+    displayMode: predictionDisplayMode.current,
+    enabled: predictionEnabled.current,
+  });
+
   // ---- Point inspection ----
   // svelte-ignore state_referenced_locally
   const inspection = enableInspection
@@ -168,6 +174,7 @@
 
 <GlucoseChartShell
   {engine}
+  {predictions}
   {inspection}
   {legend}
   {brushDomain}
@@ -191,12 +198,7 @@
       areaOpacity={chartAreaOpacity.current}
     />
     <BgCheckMarkers />
-    {#if enablePredictions !== false}
-      <PredictionTrack
-        displayMode={predictionDisplayMode.current}
-        enabled={predictionEnabled.current}
-      />
-    {/if}
+    <PredictionTrack />
     <IobCobTrack onMarkerClick={enableInspection ? handleMarkerClick : undefined} />
     <DeviceEventMarkers onMarkerClick={enableInspection ? handleMarkerClick : undefined} />
     <SystemEventMarkers />

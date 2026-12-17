@@ -86,7 +86,7 @@ public class PasskeyControllerTests : IDisposable
             _db.ContextFactory.AsNocturneFactory(_tenantId), _loginCodes,
             new TenantMemberService(
                 new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(_tenantId), AccountLinkRoutes.Off), TimeProvider.System),
-            oidcOptions, NullLogger<RecoverySession>.Instance);
+            oidcOptions, Mock.Of<IPendingIdentityLinkRepository>(), NullLogger<RecoverySession>.Instance);
 
         _tenantService = new Mock<ITenantService>();
 
@@ -1004,7 +1004,7 @@ public class PasskeyControllerTests : IDisposable
             new SignInCompletion(_totpService.Object, new TenantMemberService(new TenantMembershipRepository(failingContexts.Object, AccountLinkRoutes.Off), TimeProvider.System),
                 _sessionService.Object, _subjectService.Object, new Mock<IAuthAuditService>().Object),
             _trustedDevices.Object, _recoveryCodeService.Object,
-            new RecoverySession(failingContexts.Object, _loginCodes, Mock.Of<ITenantMemberService>(), Options.Create(new OidcOptions()), NullLogger<RecoverySession>.Instance),
+            new RecoverySession(failingContexts.Object, _loginCodes, Mock.Of<ITenantMemberService>(), Options.Create(new OidcOptions()), Mock.Of<IPendingIdentityLinkRepository>(), NullLogger<RecoverySession>.Instance),
             _subjectService.Object, new Mock<IAuthAuditService>().Object,
             _tenantAccessor, _tenantService.Object, new TenantMemberService(new TenantMembershipRepository(failingContexts.Object, AccountLinkRoutes.Off), TimeProvider.System),
             new SubjectRepository(failingContexts.Object, AccountLinkRoutes.Off, time: TimeProvider.System), new TenantRepository(failingContexts.Object), new TenantMembershipRepository(failingContexts.Object, AccountLinkRoutes.Off),
@@ -1060,7 +1060,7 @@ public class PasskeyControllerTests : IDisposable
         var recoverySession = new RecoverySession(
             tenantContexts, new VoidFailsLoginCodes(_loginCodes, failure),
             new TenantMemberService(new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off), TimeProvider.System),
-            Options.Create(FixtureCookieOptions()), NullLogger<RecoverySession>.Instance);
+            Options.Create(FixtureCookieOptions()), Mock.Of<IPendingIdentityLinkRepository>(), NullLogger<RecoverySession>.Instance);
         return new PasskeyController(
             _passkeyService.Object,
             new SignInCompletion(_totpService.Object, new TenantMemberService(new TenantMembershipRepository(tenantContexts, AccountLinkRoutes.Off), TimeProvider.System),

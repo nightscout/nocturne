@@ -40,7 +40,7 @@ public interface ITreatmentPublisher
     /// <summary>
     /// Writes the spans and reconciles the source's window of them, from the first start to the last:
     /// a stored span of the source in that window that neither the batch nor <paramref name="kept"/>
-    /// carries is soft-deleted.
+    /// carries is soft-deleted, unless <paramref name="reconcile"/> is false.
     /// </summary>
     /// <param name="records">The spans.</param>
     /// <param name="source">The source whose window is reconciled.</param>
@@ -50,27 +50,68 @@ public interface ITreatmentPublisher
     /// The legacy ids of the other batches of one read, for a source that publishes it a stretch of time
     /// at a time, so no batch's reconcile soft-deletes a span another batch carries.
     /// </param>
+    /// <param name="reconcile">
+    /// Whether to soft-delete. A re-correction passes false: it moves and inserts spans and deletes none,
+    /// since a stored span it did not fetch still holds its old time and lies in the window of the new ones.
+    /// </param>
     Task<bool> PublishTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default,
-        IReadOnlySet<string>? kept = null);
+        IReadOnlySet<string>? kept = null,
+        bool reconcile = true);
 
     /// <summary>
     /// Moves each live temp basal of <paramref name="source"/> that a record names by legacy id to the
     /// record's start, end and offset, where they differ. It only updates rows: for a source whose stored
     /// times it now reads otherwise, which a publish never overwrites.
     /// </summary>
+    /// <param name="records">The spans, as the source now reads them.</param>
+    /// <param name="source">The source whose rows move.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="keepLengthAt">
+    /// The start of the span that keeps its stored length, so its end moves with its start, because what
+    /// ends it lies beyond the events read.
+    /// </param>
     /// <returns>Whether the store took the moves.</returns>
     Task<bool> RedateTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        DateTime? keepLengthAt = null);
 
     /// <summary>As <see cref="RedateTempBasalsAsync"/>, for bolus calculations and their time.</summary>
     /// <returns>Whether the store took the moves.</returns>
     Task<bool> RedateBolusCalculationsAsync(
         IEnumerable<BolusCalculation> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>As <see cref="RedateTempBasalsAsync"/>, for boluses and their time.</summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedateBolusesAsync(
+        IEnumerable<Bolus> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>As <see cref="RedateTempBasalsAsync"/>, for carb intakes and their time.</summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedateCarbIntakesAsync(
+        IEnumerable<CarbIntake> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>As <see cref="RedateTempBasalsAsync"/>, for basal injections and their time.</summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedateBasalInjectionsAsync(
+        IEnumerable<BasalInjection> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>As <see cref="RedateTempBasalsAsync"/>, for blood glucose checks and their time.</summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedateBGChecksAsync(
+        IEnumerable<BGCheck> records,
         string source,
         CancellationToken cancellationToken = default);
 

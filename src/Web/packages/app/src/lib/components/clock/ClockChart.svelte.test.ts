@@ -8,13 +8,14 @@ type ShellProps = {
     displayDateRangeWithPredictions: { to: Date };
   };
   legend: { bolus: boolean; carbs: boolean; iob: boolean };
+  predictions: { show: boolean; displayMode: string; enabled: boolean };
   tracks?: (anchor: unknown) => void;
 };
 
 const shell = vi.hoisted(() => ({
   props: undefined as undefined | ShellProps,
   glucoseTrack: undefined as undefined | { lineColorMode: string; lineColor: string },
-  predictionTrack: undefined as undefined | { displayMode: string },
+  predictionTracks: 0,
 }));
 
 vi.mock("#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte", () => ({
@@ -40,12 +41,8 @@ vi.mock("@nocturne/charts", async (original) => ({
       },
     };
   },
-  PredictionTrack: (_anchor: unknown, props: { displayMode: string }) => {
-    shell.predictionTrack = {
-      get displayMode() {
-        return props.displayMode;
-      },
-    };
+  PredictionTrack: () => {
+    shell.predictionTracks++;
   },
 }));
 
@@ -90,7 +87,7 @@ describe("ClockChart", () => {
     vi.useRealTimers();
     shell.props = undefined;
     shell.glucoseTrack = undefined;
-    shell.predictionTrack = undefined;
+    shell.predictionTracks = 0;
     predictionMinutes.current = 30;
     predictionDisplayMode.current = "cone";
     chartLineColorMode.current = "continuous";
@@ -147,7 +144,8 @@ describe("ClockChart", () => {
       });
 
       expect(minutesAhead()).toBe(60);
-      expect(shell.predictionTrack!.displayMode).toBe("lines");
+      expect(shell.props!.predictions).toEqual({ show: true, displayMode: "lines", enabled: true });
+      expect(shell.predictionTracks).toBe(1);
       expect(shell.glucoseTrack!.lineColorMode).toBe("single");
       expect(shell.glucoseTrack!.lineColor).toBe("#112233");
     });
@@ -156,7 +154,7 @@ describe("ClockChart", () => {
       renderWith({ showPredictions: true, predictionMinutes: 60 }, null);
 
       expect(minutesAhead()).toBeLessThan(60);
-      expect(shell.predictionTrack).toBeUndefined();
+      expect(shell.props!.predictions.show).toBe(false);
     });
 
     it.each([
@@ -173,7 +171,7 @@ describe("ClockChart", () => {
       expect(shell.glucoseTrack!.lineColorMode).toBe("threshold");
       expect(shell.glucoseTrack!.lineColor).toBe("#abcdef");
       expect(minutesAhead()).toBe(120);
-      expect(shell.predictionTrack!.displayMode).toBe("lines");
+      expect(shell.props!.predictions.displayMode).toBe("lines");
       expect(lookbackHours()).toBe(6);
       expect(shell.props!.legend).toMatchObject({ bolus: false, carbs: false, iob: true });
     });
@@ -189,7 +187,7 @@ describe("ClockChart", () => {
       renderWith({ lineColorMode: "rainbow", predictionDisplayMode: "hologram" });
 
       expect(shell.glucoseTrack!.lineColorMode).toBe("threshold");
-      expect(shell.predictionTrack!.displayMode).toBe("lines");
+      expect(shell.props!.predictions.displayMode).toBe("lines");
     });
   });
 
