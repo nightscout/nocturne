@@ -352,6 +352,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// <summary>The other Nocturne servers this one has linked with (not tenant-scoped).</summary>
     public DbSet<PeerEntity> Peers { get; set; } = null!;
 
+    /// <summary>This instance's registration with Nocturne Relay, one row at most (not tenant-scoped).</summary>
+    public DbSet<RelayRegistrationEntity> RelayRegistrations { get; set; } = null!;
+
     public DbSet<PeerKeyEntity> PeerKeys { get; set; } = null!;
 
     /// <summary>The operator's listed and blocked server addresses (not tenant-scoped).</summary>

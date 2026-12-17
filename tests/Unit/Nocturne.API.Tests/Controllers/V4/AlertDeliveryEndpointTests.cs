@@ -3,13 +3,16 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Authorization;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Controllers.V4.Platform;
 using Nocturne.API.Services.Platform;
+using Nocturne.API.Services.Relay;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
@@ -227,10 +230,13 @@ public class AlertDeliveryEndpointTests
             new AuthContext { IsAuthenticated = true });
 
     [Fact]
-    public void Heartbeat_Returns200()
+    public async Task Heartbeat_Returns200()
     {
         // Arrange
-        var controller = new SystemController(new BotHealthService(TimeProvider.System));
+        await using var rig = new RelayRig();
+        var health = new RelayHealthService(rig.Store, rig.Entitlements, rig.Time, NullLogger<RelayHealthService>.Instance);
+        var controller = new SystemController(
+            new BotHealthService(TimeProvider.System), TestRelayGate.Off, rig.Store, health, NullLogger<SystemController>.Instance);
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext()
@@ -243,7 +249,7 @@ public class AlertDeliveryEndpointTests
         };
 
         // Act
-        var result = controller.Heartbeat(request);
+        var result = await controller.Heartbeat(request, CancellationToken.None);
 
         // Assert
         result.Should().BeOfType<OkResult>();

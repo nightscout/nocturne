@@ -247,6 +247,7 @@ public class TenantResolutionMiddleware
         new TenantlessPath("/api/v4/admin/peers", Prefix: true),
         new TenantlessPath("/api/v4/admin/platform-policy", Prefix: true),
         new TenantlessPath("/api/v4/admin/platform-settings", Prefix: true),
+        new TenantlessPath("/api/v4/admin/relay", Prefix: true),
         new TenantlessPath("/api/v4/admin/tenant-invites", Prefix: true),
         new TenantlessPath("/api/v4/admin/tenants", Prefix: true),
         new TenantlessPath("/api/v4/admin/telemetry/page-counts", HttpMethods.Get),

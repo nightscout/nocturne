@@ -16,6 +16,7 @@ using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Chat;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -461,7 +462,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
                 enabled,
                 await RuleChannelStates.LoadAsync(
                     [.. ruleIds], new AlertRuleRepository(site.Contexts, site.Clock), site.Tenant, site.UtcNow,
-                    site.Members, site.Contexts, CancellationToken.None),
+                    site.Members, site.Contexts, TestRelayGate.Off, CancellationToken.None),
                 CancellationToken.None);
         return raised;
     }

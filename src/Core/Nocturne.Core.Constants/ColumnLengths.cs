@@ -288,6 +288,7 @@ public static class ColumnLengths
         public const int PlatformMessageId = 256;
         public const int PlatformThreadId = 256;
         public const int LastError = 1000;
+        public const int FallbackReason = 32;
     }
 
     /// <summary>The string columns of a coach mark state.</summary>

@@ -3,7 +3,9 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Services.Platform;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V4.Platform;
 
@@ -21,23 +23,38 @@ namespace Nocturne.API.Controllers.V4.Platform;
 [Tags("Platform")]
 [Authorize]
 [Route("api/v4/system")]
-public class SystemController(BotHealthService botHealth) : ControllerBase
+public class SystemController(
+    BotHealthService botHealth,
+    IRelayChannelGate relay,
+    IRelayRegistrationStore registrations,
+    RelayHealthService relayHealth,
+    ILogger<SystemController> logger) : ControllerBase
 {
     [HttpPost("heartbeat")]
     [RequireInstanceKeyAuth]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public ActionResult Heartbeat([FromBody] HeartbeatRequest request)
+    public async Task<ActionResult> Heartbeat([FromBody] HeartbeatRequest request, CancellationToken ct)
     {
         botHealth.Record(request.Platforms);
+        try
+        {
+            await registrations.RecordRelayPlatformsAsync([.. request.RelayPlatforms.Where(request.Platforms.Contains)], ct);
+            relayHealth.Invalidate();
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogError(ex, "Could not record the platforms the bot reaches through Nocturne Relay");
+        }
+
         return Ok();
     }
 
     [HttpGet("channels")]
     [RemoteQuery]
     [ProducesResponseType(typeof(ChannelStatusResponse), StatusCodes.Status200OK)]
-    public ActionResult<ChannelStatusResponse> GetChannelStatuses()
+    public async Task<ActionResult<ChannelStatusResponse>> GetChannelStatuses(CancellationToken ct)
     {
-        var statuses = botHealth.GetChannelStatuses();
+        var statuses = botHealth.GetChannelStatuses(await relay.HealthAsync(ct));
         return Ok(new ChannelStatusResponse { Channels = statuses });
     }
 }
@@ -45,6 +62,10 @@ public class SystemController(BotHealthService botHealth) : ControllerBase
 public class HeartbeatRequest
 {
     public string[] Platforms { get; set; } = [];
+
+    /// <summary>The platforms among <see cref="Platforms"/> the bot reaches through Nocturne Relay.</summary>
+    public string[] RelayPlatforms { get; set; } = [];
+
     public string Service { get; set; } = string.Empty;
 }
 

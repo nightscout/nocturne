@@ -1338,6 +1338,8 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IAlertChannelNotice, AlertChannelNotice>();
         services.AddSingleton<AlertChannelNoticeLog>();
         services.AddScoped<IAlertDeliveryService, AlertDeliveryService>();
+        services.AddScoped<IRelayFallbackChannels, RelayFallbackChannels>();
+        services.AddSingleton<RelayDeliveryWatch>();
         services.AddScoped<IAlertAcknowledgementService, AlertAcknowledgementService>();
         services.AddScoped<AlertReceiptService>();
         services.AddScoped<IClockAlertActions, ClockAlertActions>();

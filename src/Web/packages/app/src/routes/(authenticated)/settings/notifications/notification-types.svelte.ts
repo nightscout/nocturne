@@ -77,6 +77,16 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       name: "Nocturne is updated",
       description: "This server now runs a new release of Nocturne.",
     },
+    [InAppNotificationType.SystemRelayEnding]: {
+      name: "Nocturne Relay stops",
+      description:
+        "The Nocturne Relay plan of this server is not paid, so alerts that go through the relay stop.",
+    },
+    [InAppNotificationType.SystemRelayOutage]: {
+      name: "Nocturne Relay does not send alerts",
+      description:
+        "Nocturne Relay stopped or started to send alerts again. While it does not send them, alerts go to the fallback channels.",
+    },
     [InAppNotificationType.SystemInstanceKeyChanged]: {
       name: "Secrets to enter again",
       description: "Nocturne cannot read some saved secrets of this site.",

@@ -28,6 +28,7 @@ msgid "Error ID: {0}"
 msgstr "ID del error: {0}"
 
 #: src/lib/components/ConnectionStatus.svelte
+#: src/lib/components/admin/RelayCard.svelte
 #: src/lib/components/connectors/DataSourceSelectionView.svelte
 #: src/lib/components/connectors/DataSourceSelectionView.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
@@ -521,6 +522,7 @@ msgstr "Código de verificación"
 #: src/lib/components/account/RecoveryEmailForm.svelte
 #: src/lib/components/account/TotpSetupDialog.svelte
 #: src/lib/components/admin/OidcProviderDialog.svelte
+#: src/lib/components/admin/RelayCard.svelte
 #: src/lib/components/admin/RoleDialog.svelte
 #: src/lib/components/admin/SubjectEditDialog.svelte
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
@@ -902,6 +904,7 @@ msgstr "Crear"
 #: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/admin/RoleDialog.svelte
 #: src/lib/components/admin/SubjectEditDialog.svelte
+#: src/lib/components/alerts/RelayFallbackCard.svelte
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
@@ -5629,15 +5632,15 @@ msgstr "{0} mg/dL"
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Excellent"
-msgstr ""
+msgstr "Excelente"
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Good"
-msgstr ""
+msgstr "Bueno"
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Fair"
-msgstr ""
+msgstr "Aceptable"
 
 #~ msgid "Needs Attention"
 #~ msgstr ""
@@ -9408,6 +9411,7 @@ msgstr "Configura y sincroniza"
 #~ msgid "Connect your Nightscout"
 #~ msgstr "Conecta tu Nightscout"
 
+#: src/lib/components/admin/RelayCard.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 msgid "Connect"
@@ -14416,6 +14420,7 @@ msgstr "Reglas de alerta"
 #~ msgstr "Añade una regla para que Nocturne pueda avisarte cuando la glucosa salga de rango."
 
 #: src/lib/components/alerts/AlertRuleRow.svelte
+#: src/lib/components/layout/NotificationItem.svelte
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "Channels"
 msgstr "Canales"
@@ -25680,6 +25685,7 @@ msgstr "Conectar Google Health"
 msgid "Google Health is connected, but imports are paused because your Nocturne operator has turned Google Health off."
 msgstr "Google Health está conectado, pero las importaciones están pausadas porque el administrador de Nocturne lo ha desactivado."
 
+#: src/lib/components/admin/RelayCard.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
 msgid "Disconnect"
 msgstr "Desconectar"
@@ -25812,6 +25818,7 @@ msgid "Me"
 msgstr "Yo"
 
 #: src/lib/components/alerts/ChannelsSection.svelte
+#: src/lib/components/alerts/RelayFallbackCard.svelte
 #: src/lib/teams/member-kind.svelte.ts
 msgid "Member"
 msgstr "Miembro"
@@ -25826,6 +25833,7 @@ msgstr "Miembro"
 #~ msgstr ""
 
 #: src/lib/components/alerts/ChannelsSection.svelte
+#: src/lib/components/alerts/RelayFallbackCard.svelte
 msgid "Recipient"
 msgstr "Destinatario"
 
@@ -41248,6 +41256,7 @@ msgstr "<0/> Detalles del conector"
 msgid "<0/> {0} records in the last {1} days"
 msgstr "<0/> {0} registros en los últimos {1} días"
 
+#: src/lib/components/admin/RelayCard.svelte
 #: src/lib/components/connectors/ConnectionStatusLabel.svelte
 #: src/lib/components/members/TeamStaffList.svelte
 msgid "Stopped"
@@ -47824,6 +47833,7 @@ msgstr "Este canal no envía alertas."
 #~ msgid "{0} would not send."
 #~ msgstr ""
 
+#: src/lib/components/alerts/AlertFallbacks.svelte
 #: src/lib/components/alerts/channelState.svelte.ts
 msgid "A channel"
 msgstr "Un canal"
@@ -47914,6 +47924,7 @@ msgstr "Este secreto ya está en uso. Dejará de funcionar el {0}."
 msgid "Your access ends on {0}. This credential stops then."
 msgstr "Tu acceso termina el {0}. A partir de entonces, esta credencial dejará de funcionar."
 
+#: src/lib/components/alerts/AlertFallbacks.svelte
 #: src/lib/components/alerts/AlertRuleRow.svelte
 #: src/lib/components/teams/WaitingLinks.svelte
 msgid "Waiting"
@@ -58554,6 +58565,7 @@ msgstr "Historia completa"
 msgid "Image"
 msgstr "Imagen"
 
+#: src/lib/components/layout/NotificationItem.svelte
 #: src/lib/components/members/WrappedLinksSection.svelte
 msgid "Ended"
 msgstr "Finalizado"
@@ -63662,260 +63674,260 @@ msgstr "Las mediciones, comidas e ingesta de líquidos importadas a través de G
 
 #: src/lib/api/predictions-messages.svelte.ts
 msgid "Predictions are unavailable right now."
-msgstr ""
+msgstr "Las predicciones no están disponibles en este momento."
 
 #: src/lib/api/ui-settings-messages.svelte.ts
 msgid "Nocturne could not load your settings. Refresh the page to try again."
-msgstr ""
+msgstr "Nocturne no ha podido cargar tu configuración. Actualiza la página para volver a intentarlo."
 
 #: src/lib/utils/uploader-labels.svelte.ts
 msgid "Automated insulin dosing for Android"
-msgstr ""
+msgstr "Dosificación automatizada de insulina para Android"
 
 #: src/lib/connectors/write-back-pause.svelte.ts
 msgid "Save the connector settings with the correct API secret to start write-back again."
-msgstr ""
+msgstr "Guarda la configuración del conector con el secreto de API correcto para reanudar el envío de datos."
 
 #. 0: writeBackPauseReason(selectedConnector.writeBackPause); 1: writeBackPauseRemedy()
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "{0} <0/> Nocturne does not send the records it saves while write-back is paused. {1}"
-msgstr ""
+msgstr "{0} <0/> Nocturne no envía los registros que guarda mientras el envío de datos está pausado. {1}"
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "The Nightscout connector is not configured."
-msgstr ""
+msgstr "El conector de Nightscout no está configurado."
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Nocturne has not imported your history yet."
-msgstr ""
+msgstr "Nocturne todavía no ha importado tu historial."
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "The write-back connection is failing."
-msgstr ""
+msgstr "La conexión de envío de datos está fallando."
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Write-back is turned off."
-msgstr ""
+msgstr "El envío de datos está desactivado."
 
 #. 0: writeBackPauseReason(status.writeBack.pause); 1: writeBackPauseRemedy()
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Write-back is paused. {0} {1}"
-msgstr ""
+msgstr "El envío de datos está pausado. {0} {1}"
 
 #. 0: writeBackPauseRemedy()
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Write-back is paused. {0}"
-msgstr ""
+msgstr "El envío de datos está pausado. {0}"
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "API compatibility is too low. Look at the differences."
-msgstr ""
+msgstr "La compatibilidad de la API es insuficiente. Consulta las diferencias."
 
 #~ msgid "API compatibility is {0}%. Look at the differences."
 #~ msgstr ""
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "<0/> Failing"
-msgstr ""
+msgstr "<0/> Con errores"
 
 #: ../portal/src/routes/docs/installation/install-script/+page.svelte
 msgid "If you already operate a reverse proxy, such as nginx, Traefik or Caddy, it can serve HTTPS for Nocturne. Add <0/> to the command in Step 2. The installer then does not start its own HTTPS server and does not wait for DNS:"
-msgstr ""
+msgstr "Si ya utilizas un proxy inverso, como nginx, Traefik o Caddy, puedes usarlo para proporcionar HTTPS a Nocturne. Añade <0/> al comando del paso 2. El instalador no iniciará entonces su propio servidor HTTPS ni esperará a que se configure el DNS:"
 
 #: ../portal/src/routes/docs/installation/install-script/+page.svelte
 msgid "Nocturne answers on port 8080 of the server. To use another port, also add <0/> with that port. This port does not go through your proxy, so it listens only on <1/>, for a proxy on the same server. For a proxy on another computer, also add <2/> with the LAN address of the server. Do not forward this port from the internet."
-msgstr ""
+msgstr "Nocturne responde en el puerto 8080 del servidor. Para usar otro puerto, añade también <0/> con ese puerto. Este puerto no pasa por tu proxy, por lo que solo escucha en <1/>, para un proxy en el mismo servidor. Si el proxy está en otro equipo, añade también <2/> con la dirección de la red local del servidor. No redirijas este puerto desde Internet."
 
 #: ../portal/src/routes/docs/installation/install-script/+page.svelte
 msgid "Point your proxy at this port of the server. <0>Bring your own reverse proxy</0> has the headers that your proxy must send, and configurations for nginx, Traefik and Caddy."
-msgstr ""
+msgstr "Configura tu proxy para que apunte a este puerto del servidor. En <0>Usar tu propio proxy inverso</0> encontrarás las cabeceras que debe enviar tu proxy y configuraciones para nginx, Traefik y Caddy."
 
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "Run the installer on the new server. It finds the <0/> file and the restored database, keeps their keys and passwords, and starts Nocturne. It also starts Nocturne again when the server restarts. If you ran the installer on the old server with <1/>, <2/> or <3/>, add the same values to the command."
-msgstr ""
+msgstr "Ejecuta el instalador en el servidor nuevo. Detectará el archivo <0/> y la base de datos restaurada, conservará sus claves y contraseñas e iniciará Nocturne. También volverá a iniciar Nocturne cuando se reinicie el servidor. Si ejecutaste el instalador en el servidor antiguo con <1/>, <2/> o <3/>, añade los mismos valores al comando."
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Poor"
-msgstr ""
+msgstr "Deficiente"
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Write-back health"
-msgstr ""
+msgstr "Estado del envío de datos"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "estimated HbA1c"
-msgstr ""
+msgstr "HbA1c estimada"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "Two periods compared"
-msgstr ""
+msgstr "Comparación de dos periodos"
 
 #. 0: actual; 1: target
 #. 0: actual; 1: target
 #: src/lib/utils/insight-messages.svelte.ts
 #: src/lib/utils/insight-messages.svelte.ts
 msgid "Time in range was {0} (consensus target: at least {1})."
-msgstr ""
+msgstr "El tiempo en rango fue del {0} (objetivo de consenso: al menos {1})."
 
 #. 0: figure("cv")
 #: src/lib/utils/insight-messages.svelte.ts
 msgid "Coefficient of variation was {0}, within its consensus target."
-msgstr ""
+msgstr "El coeficiente de variación fue del {0}, dentro del objetivo de consenso."
 
 #. 0: actual; 1: target
 #: src/lib/utils/insight-messages.svelte.ts
 msgid "Time very low was {0} (consensus target: under {1})."
-msgstr ""
+msgstr "El tiempo en rango muy bajo fue del {0} (objetivo de consenso: menos del {1})."
 
 #. 0: actual; 1: target
 #: src/lib/utils/insight-messages.svelte.ts
 msgid "Time below range was {0} (consensus target: under {1})."
-msgstr ""
+msgstr "El tiempo por debajo del rango fue del {0} (objetivo de consenso: menos del {1})."
 
 #. 0: actual; 1: target
 #: src/lib/utils/insight-messages.svelte.ts
 msgid "Time very high was {0} (consensus target: under {1})."
-msgstr ""
+msgstr "El tiempo en rango muy alto fue del {0} (objetivo de consenso: menos del {1})."
 
 #. 0: actual; 1: target
 #: src/lib/utils/insight-messages.svelte.ts
 msgid "Coefficient of variation was {0} (consensus target: at most {1})."
-msgstr ""
+msgstr "El coeficiente de variación fue del {0} (objetivo de consenso: como máximo {1})."
 
 #. 0: typedPercent(targets.targetTIR)
 #: src/lib/utils/target-group-text.svelte.ts
 msgid "Goal: more than {0} of the time in range."
-msgstr ""
+msgstr "Objetivo: más del {0} del tiempo en rango."
 
 #. 0: typedPercent(targets.targetTIR); 1: typedPercent(targets.maxTBR)
 #: src/lib/utils/target-group-text.svelte.ts
 msgid "Goal: more than {0} of the time in range, less than {1} below it."
-msgstr ""
+msgstr "Objetivo: más del {0} del tiempo en rango y menos del {1} por debajo de él."
 
 #. 0: rangeLabel; 1: wholePercent(personalRange.inRangePercent ?? 0)
 #: src/routes/(authenticated)/reports/+page.svelte
 msgid "Personal range: {0} · {1} of time"
-msgstr ""
+msgstr "Rango personal: {0} · {1} del tiempo"
 
 #. 0: typedPercent(tirGoal)
 #: src/routes/(authenticated)/reports/+page.svelte
 msgid "Consensus target: at least {0} of time in range."
-msgstr ""
+msgstr "Objetivo de consenso: al menos {0} del tiempo en rango."
 
 #. 0: typedPercent(settings.backgroundOpacity ?? 0)
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 msgid "Image brightness: {0}"
-msgstr ""
+msgstr "Brillo de la imagen: {0}"
 
 #. 0: wholePercent((element.style?.opacity ?? 1.0) * 100)
 #: src/lib/components/clock-builder/TextStyleControls.svelte
 msgid "Opacity: {0}"
-msgstr ""
+msgstr "Opacidad: {0}"
 
 #. 0: opSymbol(p.operator); 1: typedPercent(p.value ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Pump battery {0} {1}"
-msgstr ""
+msgstr "Batería de la bomba {0} {1}"
 
 #. 0: opSymbol(p.operator); 1: typedPercent(p.value ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Temp basal {0} {1} of scheduled"
-msgstr ""
+msgstr "Basal temporal {0} {1} de la programada"
 
 #. 0: opSymbol(p.operator); 1: typedPercent(p.value ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Uploader battery {0} {1}"
-msgstr ""
+msgstr "Batería del dispositivo de carga {0} {1}"
 
 #. 0: reading; 1: minutes; 2: opSymbol(p.percent?.operator); 3: typedPercent(p.percent?.value ?? 0)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Percent of readings {0} in {1} {2} {3}"
-msgstr ""
+msgstr "Porcentaje de lecturas {0} en {1} {2} {3}"
 
 #. 0: wholePercent(percent)
 #: src/lib/components/clock/clock-face-data.svelte.ts
 msgid "{0} in range"
-msgstr ""
+msgstr "{0} en rango"
 
 #. 0: overdue; 1: typedPercent(progress.coverage); 2: plural(goal.days, ["# day", "# days"])
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "{0}Too little data. The sensor data covers {1} of the last {2}."
-msgstr ""
+msgstr "{0}Datos insuficientes. Los datos del sensor cubren {1} de los últimos {2}."
 
 #. 0: typedPercent(progress.coverage)
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Too little data, {0} covered"
-msgstr ""
+msgstr "Datos insuficientes: cobertura del {0}"
 
 #. 0: suggestion.carbs; 1: wholePercent((suggestion.matchScore ?? 0) * 100)
 #: src/lib/components/meals/MealSuggestionRow.svelte
 msgid "{0}g carbs · {1} match"
-msgstr ""
+msgstr "{0} g de hidratos · coincidencia del {1}"
 
 #. 0: typedPercent(percent)
 #: src/lib/components/migration/ImportInBackgroundNotice.svelte
 msgid "{0} imported <0/>"
-msgstr ""
+msgstr "{0} importados <0/>"
 
 #. 0: typedPercent(percent)
 #: src/lib/components/migration/ImportInBackgroundBanner.svelte
 msgid "Importing history from Nightscout: {0} <0/>"
-msgstr ""
+msgstr "Importando el historial de Nightscout: {0} <0/>"
 
 #. 0: wholePercent(Math.floor(percent))
 #: src/lib/components/calendar/CalendarDayCell.svelte
 msgid "Not much data: the readings cover {0} of the day, so the figures for this day are less certain."
-msgstr ""
+msgstr "Hay pocos datos: las lecturas cubren {0} del día, por lo que las cifras de este día son menos fiables."
 
 #. 0: dateLabel; 1: onePlacePercent(figures.veryHighPercent); 2: onePlacePercent(figures.highPercent); 3: onePlacePercent(figures.inRangePercent); 4: onePlacePercent(figures.lowPercent); 5: onePlacePercent(figures.veryLowPercent); 6: bgText(figures.averageGlucose, units); 7: unitLabel; 8: figures.lowCoverage ? ` ${lowCoverageText(figures.coveragePercent)}` \\: ""
 #: src/lib/components/calendar/CalendarDayCell.svelte
 msgid "{0}: very high {1}, high {2}, in range {3}, low {4}, very low {5} of readings. Average glucose {6} {7}.{8}"
-msgstr ""
+msgstr "{0}: muy alto {1}, alto {2}, en rango {3}, bajo {4}, muy bajo {5} de las lecturas. Glucemia media {6} {7}.{8}"
 
 #. 0: worn
 #: src/lib/components/people/flag-rule-text.svelte.ts
 msgid "Limited data: sensor worn {0} of the time"
-msgstr ""
+msgstr "Datos limitados: el sensor se ha llevado el {0} del tiempo"
 
 #. 0: typedPercent(percentage)
 #: src/lib/components/reports/ActiveProfileHeading.svelte
 msgid "· at {0}"
-msgstr ""
+msgstr "· a las {0}"
 
 #. 0: wholePercent(value)
 #: src/lib/components/reports/TIRStackedChart.svelte
 msgid "{0} in tight range"
-msgstr ""
+msgstr "{0} en rango estrecho"
 
 #. 0: formatDateShort(cycle.chargeStartMills); 1: cycle.chargeStartLevel == null ? "?" \\: typedPercent(cycle.chargeStartLevel); 2: cycle.chargeEndLevel == null ? "?" \\: typedPercent(cycle.chargeEndLevel)
 #: src/routes/(authenticated)/reports/battery/+page.svelte
 msgid "Charged: {0} ({1} to {2})"
-msgstr ""
+msgstr "Cargada: {0} (de {1} a {2})"
 
 #. 0: formatDuration(cycle.dischargeDurationMinutes); 1: cycle.dischargeStartLevel == null ? "?" \\: typedPercent(cycle.dischargeStartLevel); 2: cycle.dischargeEndLevel == null ? "?" \\: typedPercent(cycle.dischargeEndLevel)
 #: src/routes/(authenticated)/reports/battery/+page.svelte
 msgid "Lasted: {0} ({1} to {2})"
-msgstr ""
+msgstr "Duración: {0} (de {1} a {2})"
 
 #. 0: typedPercent(goal)
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Goal: less than {0}"
-msgstr ""
+msgstr "Objetivo: menos del {0}"
 
 #. 0: typedPercent(targets.targetTIR)
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Goal: {0} or more"
-msgstr ""
+msgstr "Objetivo: {0} o más"
 
 #. 0: typedPercent(targets.targetCV)
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Goal: {0} or less"
-msgstr ""
+msgstr "Objetivo: {0} o menos"
 
 #. 0: typedPercent(targets.targetTIR)
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Target: ≥{0}"
-msgstr ""
+msgstr "Objetivo: ≥{0}"
 
 #. 0: typedPercent(variability.coefficientOfVariationTarget)
 #. 0: typedPercent(variability.coefficientOfVariationTarget)
@@ -63924,389 +63936,839 @@ msgstr ""
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 msgid "Target: ≤{0}"
-msgstr ""
+msgstr "Objetivo: ≤{0}"
 
 #. 0: typedPercent(targets.maxTBR)
 #. 0: typedPercent(targets.maxTAR)
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "(target: <{0})"
-msgstr ""
+msgstr "(objetivo: <{0})"
 
 #. 0: bgOr(edges?.low); 1: bgLabel(); 2: typedPercent(targets.maxTBR)
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Target for time below {0} {1} is under {2}."
-msgstr ""
+msgstr "El objetivo para el tiempo por debajo de {0} {1} es inferior a {2}."
 
 #. 0: bgOr(edges?.high); 1: bgLabel(); 2: typedPercent(targets.maxTAR)
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Target for time above {0} {1} is under {2}."
-msgstr ""
+msgstr "El objetivo para el tiempo por encima de {0} {1} es inferior a {2}."
 
 #. 0: insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"; 1: wholePercent( basalPct )
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 msgid "<0/> Basal: {0} U/day ({1})"
-msgstr ""
+msgstr "<0/> Basal: {0} U/día ({1})"
 
 #. 0: insulinStats?.totalBolusPerDay?.toFixed(1) ?? "--"; 1: wholePercent( bolusPct )
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 msgid "<0/> Bolus: {0} U/day ({1})"
-msgstr ""
+msgstr "<0/> Bolus: {0} U/día ({1})"
 
 #. 0: wholePercent(insulinStats.mealBolusPercent ?? 0)
 #. 0: wholePercent(insulinStats.correctionBolusPercent ?? 0)
 #: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
 #: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
 msgid "{0} of boluses"
-msgstr ""
+msgstr "{0} de los bolus"
 
 #. 0: wholePercent(tirBefore); 1: wholePercent(tirAfter)
 #: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
 msgid "{0} before, {1} after."
-msgstr ""
+msgstr "{0} antes, {1} después."
 
 #. 0: wholePercent(sleepSummary?.coveragePct ?? 0)
 #. 0: wholePercent(sleepSummary?.nightsWithHypoPct ?? 0)
 #: src/routes/(authenticated)/reports/sleep/+page.svelte
 #: src/routes/(authenticated)/reports/sleep/+page.svelte
 msgid "{0} of nights"
-msgstr ""
+msgstr "{0} de las noches"
 
 #. 0: wholePercent(chartAreaOpacity.current * 100)
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Area opacity: {0}"
-msgstr ""
+msgstr "Opacidad del área: {0}"
 
 #. 0: onePlacePercent(status.compatibility.compatibilityScore)
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "API compatibility is {0}. Look at the differences."
-msgstr ""
+msgstr "La compatibilidad de la API es {0}. Consulta las diferencias."
 
 #. 0: typedPercent(leaf?.pump_battery?.value ?? 0)
 #: src/lib/components/alerts/wizard/templates.svelte.ts
 msgid "Pump battery low: {0}"
-msgstr ""
+msgstr "Batería de la bomba baja: {0}"
 
 #. 0: typedPercent(leaf?.uploader_battery?.value ?? 0)
 #: src/lib/components/alerts/wizard/templates.svelte.ts
 msgid "Phone battery low: {0}"
-msgstr ""
+msgstr "Batería del teléfono baja: {0}"
 
 #. 0: status.label; 1: wholePercent(gv?.coefficientOfVariation ?? 0)
 #: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
 msgid "<0/> {0} ({1} CV)"
-msgstr ""
+msgstr "<0/> {0} ({1} CV)"
 
 #. 0: onePlacePercent(improvement, true)
 #: src/lib/components/dashboard/widgets/TirChartWidget.svelte
 msgid "{0} vs 90d"
-msgstr ""
+msgstr "{0} frente a 90 días"
 
 #. 0: typedPercent(percent)
 #: src/lib/components/reports/sensor-integrity/format.svelte.ts
 msgid "{0} incoherent"
-msgstr ""
+msgstr "{0} incoherentes"
 
 #. 0: referenceRanges?.label ? ` (${referenceRanges.label})` \\: ""; 1: wholePercentRange(row.band.min, row.band.max)
 #. 0: referenceLabel ? ` (${referenceLabel})` \\: ""; 1: wholePercentRange(row.band.min, row.band.max)
 #: src/lib/components/reports/sleep/SleepCompositionChart.svelte
 #: src/lib/components/reports/sleep/single-night/StageCompositionCard.svelte
 msgid "Typical range{0} {1}"
-msgstr ""
+msgstr "Rango habitual{0} {1}"
 
 #. 0: typedPercent(tir)
 #: src/lib/components/reports/sleep/SleepWeeklyBreakdown.svelte
 msgid "TIR {0}"
-msgstr ""
+msgstr "TIR {0}"
 
 #. 0: wholePercent(tddPercent)
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 msgid "{0} of total insulin"
-msgstr ""
+msgstr "{0} de la insulina total"
 
 #. 0: wholePercent(tddPercent); 1: plural(correctionDays, ["over # day", "over # days"])
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 msgid "{0} of total insulin, {1}"
-msgstr ""
+msgstr "{0} de la insulina total, {1}"
 
 #. 0: wholePercent(primary.glucoseCoverage * 100)
 #: src/lib/components/reports/loop-analysis/RecurringEventsBody.svelte
 msgid "CGM readings cover {0} of the analyzed time."
-msgstr ""
+msgstr "Las lecturas del MCG cubren {0} del periodo analizado."
 
 #. 0: wholePercent(cgmActivePercent)
 #: src/lib/components/reports/loop-analysis/RangeDataFacts.svelte
 msgid "CGM readings cover {0} of this range."
-msgstr ""
+msgstr "Las lecturas del MCG cubren {0} de este intervalo."
 
 #. 0: wholePercent(block.consistency * 100)
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
 msgid "In the same direction on {0} of days"
-msgstr ""
+msgstr "En la misma dirección en {0} de los días"
 
 #. 0: typedPercent(row.insulinPercent)
 #: src/lib/components/reports/loop-analysis/exercise-adjustment-labels.svelte.ts
 msgid "{0} insulin"
-msgstr ""
+msgstr "{0} de insulina"
 
 #. 0: clock(r?.earlyRiseFromHour); 1: clock(r?.earlyRiseToHour); 2: bgDelta(r?.earlyRiseMgdl ?? 0, false); 3: bgLabel(); 4: clock(r?.earlyRiseCutoffFromHour); 5: bgDelta(r?.earlyRiseFastMgdl ?? 0, false); 6: bgLabel(); 7: minutesText(r?.earlyRiseFastWithinMs); 8: low; 9: hoursText(r?.earlyRiseMinimumWindowMs); 10: wholePercent((r?.earlyRiseMinimumReadingShare ?? 0) * 100)
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "For each night, the report finds the largest increase from {0} to {1}. It counts the increase when it is more than {2} {3}. From {4}, the time stops at the first carbs or the first manual bolus. It also stops at the first rise with no carbs logged that increases {5} {6} or more in {7}. A slower rise does not stop the time. A night with a low after midnight is not counted. An increase that starts below {8} is not counted. The report does not check a night with less than {9} of time. It also does not check a night with less than {10} of its CGM readings."
-msgstr ""
+msgstr "Para cada noche, el informe busca el mayor aumento entre {0} y {1}. Cuenta el aumento cuando supera {2} {3}. A partir de {4}, el tiempo se detiene con la primera ingesta de hidratos o el primer bolus manual. También se detiene ante la primera subida sin hidratos registrados que aumente {5} {6} o más en {7}. Una subida más lenta no detiene el tiempo. No se cuenta una noche con una hipoglucemia después de medianoche. Tampoco se cuenta un aumento que empiece por debajo de {8}. El informe no analiza una noche con menos de {9} de tiempo. Tampoco analiza una noche con menos del {10} de lecturas del MCG."
 
 #. 0: metricLabel; 1: formatted(scale.axis[0]); 2: formatted(scale.axis[1]); 3: tail
 #. 0: metricLabel; 1: formatted(scale.axis[0]); 2: formatted(scale.axis[1]); 3: tail
 #: src/lib/components/reports/year-overview/ColorFocusRange.svelte
 #: src/lib/components/reports/year-overview/HeatmapLegend.svelte
 msgid "{0} color scale from {1} to {2}{3}"
-msgstr ""
+msgstr "Escala de color {0} de {1} a {2}{3}"
 
 #. 0: veryLow; 1: tail
 #: src/lib/components/reports/year-overview/HeatmapLegend.svelte
 msgid "Very low < {0}{1}"
-msgstr ""
+msgstr "Muy bajo < {0}{1}"
 
 #. 0: wholePercent(buffer * 100)
 #: src/lib/components/tools/packing/supply-item.svelte
 msgid "({0}) buffer"
-msgstr ""
+msgstr "margen de {0}"
 
 #. 0: onePlacePercent(steady.percent ?? 0); 1: curves.length; 2: glucoseText( view.range.low, view.unit ); 3: glucoseText(view.range.high, view.unit); 4: view.unitLabel
 #: src/lib/components/wrapped/slides/Meals.svelte
 msgid "That is {0} of the meals with enough readings. Here are {1} of them. For three hours after each one, glucose stayed between {2} and {3} {4}."
-msgstr ""
+msgstr "Eso representa el {0} de las comidas con suficientes lecturas. Aquí tienes {1} de ellas. Durante las tres horas posteriores a cada una, la glucemia se mantuvo entre {2} y {3} {4}."
 
 #. 0: numberText( typical ); 1: onePlacePercent(pre.percent ?? 0)
 #: src/lib/components/wrapped/slides/Meals.svelte
 msgid "Each dot is one meal, placed by the minutes before it that the insulin went in. Typically {0} minutes before you ate. That is {1} of the meals you gave insulin for."
-msgstr ""
+msgstr "Cada punto representa una comida y su posición indica cuántos minutos antes de ella se administró la insulina. Lo habitual fue {0} minutos antes de comer. Eso ocurrió en el {1} de las comidas para las que administraste insulina."
 
 #. 0: hourText(22, view.hour12); 1: hourText(7, view.hour12); 2: wholePercent(night.tirPercent ?? 0)
 #: src/lib/components/wrapped/slides/Nights.svelte
 msgid "From {0} to {1}, glucose was in range {2} of the time."
-msgstr ""
+msgstr "Entre {0} y {1}, la glucemia estuvo en rango el {2} del tiempo."
 
 #. 0: wholePercent( slide.goldenHour.tirPercent ?? 0 )
 #: src/lib/components/wrapped/slides/Rhythm.svelte
 msgid "A sample of readings from across your year, by time of day. In this hour you were in range {0} of the time, more than in any other waking hour."
-msgstr ""
+msgstr "Una muestra de lecturas de todo el año, agrupadas por hora del día. Durante esta hora estuviste en rango el {0} del tiempo, más que en cualquier otra hora de vigilia."
 
 #. 0: wholePercent(slide.weekday.tirPercent ?? 0)
 #: src/lib/components/wrapped/slides/Rhythm.svelte
 msgid "Each dot is one day, placed by its time in range. On this day of the week you were in range {0} of the time, more than on any other."
-msgstr ""
+msgstr "Cada punto representa un día y su posición indica el tiempo en rango. Este día de la semana estuviste en rango el {0} del tiempo, más que en cualquier otro."
 
 #. 0: typedPercent(percent); 1: name
 #: src/lib/components/wrapped/slides/Odd.svelte
 msgid "That fills about {0} of {1}."
-msgstr ""
+msgstr "Eso ocupa aproximadamente {0} de {1}."
 
 #. 0: wholePercent(value); 1: hourText(0, hour12); 2: hourText(6, hour12)
 #. 0: wholePercent(value); 1: hourText(6, hour12); 2: hourText(10, hour12)
 #: src/lib/components/wrapped/slides/names.svelte.ts
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "{0} in range from {1} to {2}"
-msgstr ""
+msgstr "{0} en rango entre {1} y {2}"
 
 #. 0: wholePercent(value)
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "{0} of nights in range from start to end"
-msgstr ""
+msgstr "{0} de las noches en rango de principio a fin"
 
 #. 0: wholePercent(value)
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "{0} in range on weekends"
-msgstr ""
+msgstr "{0} en rango durante los fines de semana"
 
 #. 0: wholePercent(value)
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "{0} in range on weekdays"
-msgstr ""
+msgstr "{0} en rango entre semana"
 
 #. 0: wholePercent(value)
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "{0} in range over the year"
-msgstr ""
+msgstr "{0} en rango a lo largo del año"
 
 #. 0: onePlacePercent(value)
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Glucose variability (CV): {0}"
-msgstr ""
+msgstr "Variabilidad de la glucosa (CV): {0}"
 
 #. 0: wholePercent(value)
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "A pre-bolus for {0} of meals"
-msgstr ""
+msgstr "Un prebolus en el {0} de las comidas"
 
 #. 0: wholePercent(value)
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "{0} of the meals with enough readings stayed in range"
-msgstr ""
+msgstr "El {0} de las comidas con suficientes lecturas se mantuvo en rango"
 
 #. 0: wholePercent(value)
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "A walk after {0} of meals"
-msgstr ""
+msgstr "Un paseo después del {0} de las comidas"
 
 #. 0: wholePercent(value)
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "{0} in range in your first 90 days"
-msgstr ""
+msgstr "{0} en rango durante tus primeros 90 días"
 
 #. 0: wholePercent(value)
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "{0} in range in your last 90 days"
-msgstr ""
+msgstr "{0} en rango durante tus últimos 90 días"
 
 #. 0: typedPercent(percent)
 #: src/routes/(authenticated)/settings/connectors/google-health/GoogleHealthSyncProgress.svelte
 msgid "{0} complete"
-msgstr ""
+msgstr "{0} completado"
 
 #. 0: typedPercent(bolusCalc.splitNow); 1: typedPercent(bolusCalc.splitExt)
 #: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 msgid "{0} now / {1} ext"
-msgstr ""
+msgstr "{0} ahora / {1} externo"
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "Find accounts by verified email"
-msgstr ""
+msgstr "Buscar cuentas por correo electrónico verificado"
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "Nocturne sets this for Google, Apple and GitHub when you save. You can change it after you save."
-msgstr ""
+msgstr "Nocturne configura este ajuste para Google, Apple y GitHub al guardar. Puedes cambiarlo después."
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "A person can sign in with a new account from this provider that has a verified email. Then Nocturne finds the account that has the same confirmed email. After the person signs in to that account, Nocturne asks if they want to add this provider to it. Use this only for providers that verify email addresses."
-msgstr ""
+msgstr "Una persona puede iniciar sesión con una cuenta nueva de este proveedor que tenga una dirección de correo electrónico verificada. Nocturne buscará entonces una cuenta que tenga esa misma dirección confirmada. Cuando la persona inicie sesión en esa cuenta, Nocturne le preguntará si quiere añadir este proveedor a ella. Utiliza esta opción solo con proveedores que verifiquen las direcciones de correo electrónico."
 
 #. 0: providerName
 #: src/lib/components/auth/IdentityOfferDialog.svelte
 msgid "You can now sign in with {0}."
-msgstr ""
+msgstr "Ahora puedes iniciar sesión con {0}."
 
 #. 0: providerName
 #: src/lib/components/auth/IdentityOfferDialog.svelte
 msgid "The time to add this account ended. Sign in with {0} again."
-msgstr ""
+msgstr "Ha caducado el plazo para añadir esta cuenta. Vuelve a iniciar sesión con {0}."
 
 #. 0: providerName
 #: src/lib/components/auth/IdentityOfferDialog.svelte
 msgid "A different Nocturne account already uses this {0} account."
-msgstr ""
+msgstr "Ya hay otra cuenta de Nocturne que utiliza esta cuenta de {0}."
 
 #. 0: providerName
 #: src/lib/components/auth/IdentityOfferDialog.svelte
 msgid "Nocturne did not add the {0} account."
-msgstr ""
+msgstr "Nocturne no ha añadido la cuenta de {0}."
 
 #: src/lib/components/auth/IdentityOfferDialog.svelte
 msgid "Nocturne did not save your answer."
-msgstr ""
+msgstr "Nocturne no ha guardado tu respuesta."
 
 #. 0: provider
 #: src/lib/components/auth/IdentityOfferDialog.svelte
 msgid "Add {0} account <0/> to your account?"
-msgstr ""
+msgstr "¿Quieres añadir la cuenta de {0} <0/> a tu cuenta?"
 
 #. 0: provider
 #: src/lib/components/auth/IdentityOfferDialog.svelte
 msgid "Add this {0} account to your account?"
-msgstr ""
+msgstr "¿Quieres añadir esta cuenta de {0} a tu cuenta?"
 
 #. 0: provider
 #: src/lib/components/auth/IdentityOfferDialog.svelte
 msgid "The name on this {0} account is <0/>. A person can give their account any name."
-msgstr ""
+msgstr "El nombre de esta cuenta de {0} es <0/>. Cada persona puede poner a su cuenta el nombre que quiera."
 
 #. 0: provider; 1: question?.email; 2: provider
 #: src/lib/components/auth/IdentityOfferDialog.svelte
 msgid "<0/> The email of this {0} account is {1}. Add it only if it is your {2} account. A person who can sign in to it can then open your Nocturne account."
-msgstr ""
+msgstr "<0/> El correo electrónico de esta cuenta de {0} es {1}. Añádela solo si es tu cuenta de {2}. Cualquier persona que pueda iniciar sesión en ella podrá acceder a tu cuenta de Nocturne."
 
 #: src/lib/components/auth/IdentityOfferDialog.svelte
 msgid "<0/> Do not add"
-msgstr ""
+msgstr "<0/> No añadir"
 
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 msgid "Name: <0/>"
-msgstr ""
+msgstr "Nombre: <0/>"
 
 #. 0: removeTarget?.providerName ?? "linked"
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 msgid "Are you sure you want to remove the {0} sign-in method for <0/>?"
-msgstr ""
+msgstr "¿Seguro que quieres eliminar el método de inicio de sesión de {0} para <0/>?"
 
 #. 0: removeTarget?.providerName ?? "linked"
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 msgid "Are you sure you want to remove the {0} sign-in method?"
-msgstr ""
+msgstr "¿Seguro que quieres eliminar el método de inicio de sesión de {0}?"
 
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 msgid "<0/> You will no longer be able to sign in with this provider."
-msgstr ""
+msgstr "<0/> Ya no podrás iniciar sesión con este proveedor."
 
 #: src/routes/(unauthenticated)/auth/login/+page.svelte
 msgid "You already have an account"
-msgstr ""
+msgstr "Ya tienes una cuenta"
 
 #. 0: offeredProvider
 #: src/routes/(unauthenticated)/auth/login/+page.svelte
 msgid "Sign in one time with your usual method. Then Nocturne asks if you want to add {0} as a sign-in method."
-msgstr ""
+msgstr "Inicia sesión una vez con tu método habitual. Después, Nocturne te preguntará si quieres añadir {0} como método de inicio de sesión."
 
 #. 0: name
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "{0}: re-imported."
-msgstr ""
+msgstr "{0}: se ha vuelto a importar."
 
 #. 0: name
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "{0}: a sync is already running. Try again when it ends."
-msgstr ""
+msgstr "{0}: ya hay una sincronización en curso. Vuelve a intentarlo cuando termine."
 
 #. 0: name
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "{0}: finish the setup of this connection, then try again."
-msgstr ""
+msgstr "{0}: termina de configurar esta conexión y vuelve a intentarlo."
 
 #. 0: name
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "{0}: re-import failed."
-msgstr ""
+msgstr "{0}: error al volver a importar."
 
 #. 0: connectorNames
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "These sources record times in local clock time: {0}."
-msgstr ""
+msgstr "Estas fuentes registran las horas según la hora local del reloj: {0}."
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Some sources record times in local clock time."
-msgstr ""
+msgstr "Algunas fuentes registran las horas según la hora local del reloj."
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "<0/> Tell Nocturne where you were over time so those readings land at the right moment. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
-msgstr ""
+msgstr "<0/> Indica a Nocturne dónde te encontrabas en cada momento para que esas lecturas se asignen a la hora correcta. Añade una entrada cuando te mudes o viajes. Nocturne gestiona automáticamente los cambios de horario."
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Could not load the connected sources."
-msgstr ""
+msgstr "No se han podido cargar las fuentes conectadas."
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Loading the connected sources."
-msgstr ""
+msgstr "Cargando las fuentes conectadas."
 
 #. 0: connectorNames
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Changing your timezone history only affects new data automatically. Re-import recent {0} data to correct readings that were already saved."
-msgstr ""
+msgstr "El cambio del historial de zonas horarias solo afecta automáticamente a los datos nuevos. Vuelve a importar los datos recientes de {0} para corregir las lecturas que ya se habían guardado."
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "No connected source can re-import its past data with a changed timezone history."
-msgstr ""
+msgstr "Ninguna fuente conectada puede volver a importar sus datos anteriores aplicando el historial de zonas horarias modificado."
 
 #. 0: connectorNames
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "This re-pulls your recent {0} data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
+msgstr "Esto vuelve a obtener tus datos recientes de {0} y corrige de nuevo sus marcas de tiempo utilizando tu historial de zonas horarias. Las lecturas existentes se actualizan en su sitio, no se duplican."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The connection was refused in your Nocturne account."
+msgstr "Se ha rechazado la conexión en tu cuenta de Nocturne."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The code expired before it was approved. Connect again."
+msgstr "El código ha caducado antes de que se aprobara. Vuelve a conectar."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The relay does not accept the key of this server. Connect again."
+msgstr "El relay no acepta la clave de este servidor. Vuelve a conectar."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The relay sent a response that this server could not verify. Connect again."
+msgstr "El relay ha enviado una respuesta que este servidor no ha podido verificar. Vuelve a conectar."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server cannot read its relay key. Its Data Protection keys changed. Select Connect again: the server makes a new key for the same connection, and the relay stops accepting the old key. Select Disconnect only to stop using the relay on this server. Then also remove this server in your Nocturne account."
+msgstr "Este servidor no puede leer su clave del relay. Las claves de protección de datos han cambiado. Selecciona «Conectar de nuevo»: el servidor creará una clave nueva para la misma conexión y el relay dejará de aceptar la antigua. Selecciona «Desconectar» solo si quieres dejar de utilizar el relay en este servidor. Después, elimina también este servidor de tu cuenta de Nocturne."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Paid"
+msgstr "De pago"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Payment failed"
+msgstr "Error en el pago"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Not paid"
+msgstr "No pagado"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Could not connect to Nocturne Relay"
+msgstr "No se ha podido conectar con Nocturne Relay"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The relay asked this server to wait. Try again in a few minutes."
+msgstr "El relay ha pedido a este servidor que espere. Vuelve a intentarlo dentro de unos minutos."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server has no public address. Set its base domain, then connect."
+msgstr "Este servidor no tiene una dirección pública. Configura su dominio base y después conéctalo."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The relay did not start the connection. Try again later."
+msgstr "El relay no ha iniciado la conexión. Vuelve a intentarlo más tarde."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Could not cancel the connection"
+msgstr "No se ha podido cancelar la conexión"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Disconnect this server from Nocturne Relay? Alerts that go through the relay stop until you connect again."
+msgstr "¿Quieres desconectar este servidor de Nocturne Relay? Las alertas que se envían a través del relay dejarán de llegar hasta que vuelvas a conectarlo."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Disconnected from Nocturne Relay"
+msgstr "Desconectado de Nocturne Relay"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Disconnected on this server only"
+msgstr "Desconectado solo en este servidor"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The relay did not confirm. Remove this server in your Nocturne account too."
+msgstr "El relay no lo ha confirmado. Elimina también este servidor de tu cuenta de Nocturne."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Could not disconnect from Nocturne Relay"
+msgstr "No se ha podido desconectar de Nocturne Relay"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Nocturne Relay"
+msgstr "Nocturne Relay"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Sends alerts and messages through services that need a hosted connection, such as Discord."
+msgstr "Envía alertas y mensajes a través de servicios que necesitan una conexión alojada, como Discord."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Waiting for approval"
+msgstr "Esperando aprobación"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Not accepted"
+msgstr "No aceptado"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Could not read the relay status."
+msgstr "No se ha podido consultar el estado del relay."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The last connect did not finish. This server continues to use its current connection."
+msgstr "La última conexión no llegó a completarse. Este servidor sigue utilizando su conexión actual."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "To connect, this server must have a public address. Set its base domain first."
+msgstr "Para conectarse, este servidor debe tener una dirección pública. Configura primero su dominio base."
+
+#. 0: status.relayUrl
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Connect this server to your Nocturne account at {0}. You approve the connection there with a code."
+msgstr "Conecta este servidor a tu cuenta de Nocturne en {0}. Allí tendrás que aprobar la conexión mediante un código."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server uses its current key until you approve."
+msgstr "Este servidor seguirá utilizando su clave actual hasta que apruebes la conexión."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Open the page below, sign in to your Nocturne account, and enter this code:"
+msgstr "Abre la página siguiente, inicia sesión en tu cuenta de Nocturne e introduce este código:"
+
+#. 0: formatMediumDateTime(status.pending.expiresAt)
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The code expires at {0}. <0/>"
+msgstr "El código caduca a las {0}. <0/>"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Plan"
+msgstr "Plan"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Paid until"
+msgstr "Pagado hasta"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Relay stops on"
+msgstr "El relay se detiene el"
+
+#. 0: formatMediumDateTime(socket.since)
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Open since {0}"
+msgstr "Abierto desde {0}"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Held by a different server process"
+msgstr "En uso por otro proceso del servidor"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Closed"
+msgstr "Cerrado"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Socket"
+msgstr "Socket"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Server ID"
+msgstr "ID del servidor"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server could not get a current plan token from the relay. Alerts that go through the relay are not sent until it gets one."
+msgstr "Este servidor no ha podido obtener del relay un token de plan actualizado. Las alertas que pasan por el relay no se envían hasta que lo consiga."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server does not have a plan token yet."
+msgstr "Este servidor todavía no tiene un token de plan."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Connect again"
+msgstr "Conectar de nuevo"
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "GraceUntil"
+msgstr "GraceUntil"
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "ServerAdmin"
+msgstr "ServerAdmin"
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "The relay plan is not paid. Alerts that go through Nocturne Relay are not sent."
+msgstr "El plan del relay no está pagado. No se envían las alertas que pasan por Nocturne Relay."
+
+#. 0: relayStopsOn
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "The relay plan is not paid. Stop date for alerts that go through Nocturne Relay: {0}."
+msgstr "El plan del relay no está pagado. Fecha de finalización de las alertas que pasan por Nocturne Relay: {0}."
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "A payment for the relay plan failed. If the plan stays unpaid, alerts that go through Nocturne Relay stop."
+msgstr "Ha fallado un pago del plan del relay. Si el plan sigue sin pagarse, dejarán de enviarse las alertas que pasan por Nocturne Relay."
+
+#: src/lib/components/layout/NotificationItem.svelte
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Pay for the plan in your Nocturne account."
+msgstr "Paga el plan desde tu cuenta de Nocturne."
+
+#: src/lib/components/layout/NotificationItem.svelte
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Tell the admin of this server."
+msgstr "Avisa al administrador de este servidor."
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Pay for the plan in your Nocturne account, or send alerts through a different channel."
+msgstr "Paga el plan desde tu cuenta de Nocturne o envía las alertas a través de otro canal."
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Tell the admin of this server, or send alerts through a different channel."
+msgstr "Avisa al administrador de este servidor o envía las alertas a través de otro canal."
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Nocturne Relay stopped"
+msgstr "Nocturne Relay se ha detenido"
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "The relay plan is not paid. Alerts that go through the relay are not sent. <0/>"
+msgstr "El plan del relay no está pagado. No se envían las alertas que pasan por el relay. <0/>"
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Pay for the plan in your Nocturne account before that date."
+msgstr "Paga el plan desde tu cuenta de Nocturne antes de esa fecha."
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Tell the admin of this server before that date."
+msgstr "Avisa al administrador de este servidor antes de esa fecha."
+
+#. 0: stopsOn
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Nocturne Relay stops on {0}"
+msgstr "Nocturne Relay se detiene el {0}"
+
+#. 0: stopsOn
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "The relay plan is not paid. On {0}, alerts that go through the relay stop. <0/>"
+msgstr "El plan del relay no está pagado. El {0} dejarán de enviarse las alertas que pasan por el relay. <0/>"
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "A payment for Nocturne Relay failed"
+msgstr "Ha fallado un pago de Nocturne Relay"
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "The relay continues to send alerts for now. If the plan stays unpaid, alerts that go through the relay stop. <0/>"
+msgstr "El relay seguirá enviando alertas por ahora. Si el plan sigue sin pagarse, dejarán de enviarse las alertas que pasan por el relay. <0/>"
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne Relay stops"
+msgstr "Nocturne Relay se detiene"
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "The Nocturne Relay plan of this server is not paid, so alerts that go through the relay stop."
+msgstr "El plan de Nocturne Relay de este servidor no está pagado, por lo que dejarán de enviarse las alertas que pasan por el relay."
+
+#: src/lib/components/alerts/AlertFallbacks.svelte
+msgid "Sent"
+msgstr ""
+
+#: src/lib/components/alerts/AlertFallbacks.svelte
+msgid "Not sent"
+msgstr ""
+
+#. 0: name(fallback.channelType); 1: name(fallback.fromChannelType)
+#: src/lib/components/alerts/AlertFallbacks.svelte
+msgid "{0} got this alert because {1} uses Nocturne Relay, which did not send it."
+msgstr ""
+
+#. 0: name(fallback.channelType)
+#: src/lib/components/alerts/AlertFallbacks.svelte
+msgid "{0} got this alert because Nocturne Relay did not send it."
+msgstr ""
+
+#: src/lib/components/alerts/AlertRuleRow.svelte
+msgid "This urgent low alert first goes only to channels that use Nocturne Relay. Add a channel that does not use Nocturne Relay."
+msgstr ""
+
+#: src/lib/components/alerts/ChannelsSection.svelte
+msgid "<0/> Via Nocturne Relay"
+msgstr ""
+
+#: src/lib/components/alerts/ChannelsSection.svelte
+msgid "An urgent low alert needs a channel that does not use Nocturne Relay. Add a channel that does not use Nocturne Relay first."
+msgstr ""
+
+#: src/lib/components/alerts/ChannelsSection.svelte
+msgid "All channels of this rule use Nocturne Relay. If the relay stops, this alert goes only to the fallback channels."
+msgstr ""
+
+#: src/lib/components/alerts/ChannelsSection.svelte
+msgid "Via Nocturne Relay"
+msgstr ""
+
+#: src/lib/components/alerts/ChannelsSection.svelte
+msgid "Add a channel that does not use Nocturne Relay first."
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "Fallback channels saved"
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "Could not save the fallback channels. Try again."
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "When Nocturne Relay does not send alerts"
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "No fallback channel is set. The owners of this site get the alert in the app."
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "Channel"
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "This channel uses the web app of this server. It can stop when Nocturne Relay stops."
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "Select a member"
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "Destination"
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "Remove fallback channel"
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "You can set at most 5 fallback channels."
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "If a channel that uses Nocturne Relay cannot send an alert, the alert goes to these channels. The owners of this site also get it in the app."
+msgstr ""
+
+#: src/lib/components/alerts/channelState.svelte.ts
+msgid "This channel uses Nocturne Relay, which does not send alerts now. Alerts go to the fallback channels."
+msgstr ""
+
+#. 0: name
+#: src/lib/components/alerts/channelState.svelte.ts
+msgid "{0} did not get the test alert. Nocturne Relay does not send alerts now."
+msgstr ""
+
+#. 0: formatDayTime(since)
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay stopped at {0}."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay cannot be reached."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "The last 3 sends through Nocturne Relay failed."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay cannot deliver to this chat service now."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "The Nocturne Relay plan of this server has ended."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "This server has no current Nocturne Relay plan."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay does not accept the key of this server."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "This server is not connected to Nocturne Relay."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay does not send alerts now."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "This server was not connected to Nocturne Relay."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay did not accept the key of this server."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "This server had no current Nocturne Relay plan."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "The Nocturne Relay plan of this server had ended."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay could not be reached."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay could not deliver to the chat service."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay sent no status in 60 seconds."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "No status came back in 5 minutes."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "The send failed."
+msgstr ""
+
+#. 0: formatList(names)
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Alerts go to these channels: {0}."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "No other channel gets alerts. Set fallback channels in the alert settings."
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "Restored"
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "Alerts go through Nocturne Relay again."
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "Hold"
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "Since"
+msgstr ""
+
+#: src/lib/components/layout/RelayDownBanner.svelte
+msgid "Alerts that go through Nocturne Relay are not sent"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne Relay does not send alerts"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne Relay stopped or started to send alerts again. While it does not send them, alerts go to the fallback channels."
 msgstr ""
