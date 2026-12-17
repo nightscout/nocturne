@@ -1,10 +1,12 @@
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
+import catalogue from "../../../app/src/lib/components/reports/custom/workspace/catalogue.fixture.json";
 import CategoryBars from "./CategoryBars.svelte";
 import {
   formatReportFigure,
   formatReportValue,
   formatReportValueWithUnit,
+  glucoseUnitsOf,
   type ReportField,
 } from "./types.js";
 
@@ -85,5 +87,46 @@ describe("a single stacked category bar", () => {
     expect(
       render(CategoryBars, { props: { layer, format: english } }).body,
     ).toContain("7.5%");
+  });
+});
+
+describe("glucose fields as the API sends them", () => {
+  const fields: { name: string; label: string; unit: string | null }[] = [];
+  for (const dataset of catalogue.datasets)
+    for (const field of dataset.fields) fields.push(field);
+  const named = (name: string): ReportField => {
+    const found = fields.find(
+      (candidate) => candidate.name === name && candidate.unit === "mg/dL",
+    );
+    if (!found) throw new Error(`The fixture has no glucose field ${name}`);
+    return {
+      name: found.name,
+      label: found.label,
+      kind: "number",
+      unit: "mmol/L",
+      marker: undefined,
+    };
+  };
+
+  it("writes a mean, which carries no glucoseScale flag, to one place like every other glucose field", () => {
+    const mean = named("mean");
+    expect(mean.glucoseScale).toBeUndefined();
+    expect(formatReportValue(10, mean, german)).toBe("10,0");
+    expect(formatReportValueWithUnit(10, mean, german)).toBe("10,0 mmol/L");
+    expect(formatReportFigure(10, mean, english)).toEqual({
+      text: "10.0",
+      unit: "mmol/L",
+    });
+  });
+
+  it("writes a BG check the same way", () => {
+    expect(formatReportValue(7.8, named("bgCheck"), german)).toBe("7,8");
+  });
+
+  it("agrees with the comparison table, which decides by the row's unit", () => {
+    expect(glucoseUnitsOf({ unit: "mmol/L" })).toBe("mmol");
+    expect(glucoseUnitsOf({ unit: "mg/dL" })).toBe("mg/dl");
+    expect(glucoseUnitsOf({ unit: "U" })).toBeUndefined();
+    expect(glucoseUnitsOf({})).toBeUndefined();
   });
 });

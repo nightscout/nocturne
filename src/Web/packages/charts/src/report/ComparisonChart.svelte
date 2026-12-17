@@ -8,7 +8,7 @@
   import { resolveChartColor } from "../colors.js";
   import { isChartColor } from "../enums.js";
   import type { ChartFormat } from "../format.js";
-  import { formatDisplayGlucoseText, getUnitLabel } from "@nocturne/ui/glucose";
+  import { formatDisplayGlucoseText } from "@nocturne/ui/glucose";
   import { formatPercent } from "@nocturne/ui/percent";
   import ComparisonRow from "./ComparisonRow.svelte";
   import StackedBar, { type StackedBarSegment } from "./StackedBar.svelte";
@@ -37,9 +37,9 @@
   const num = (row: ReportRow, name: string) => (typeof row[name] === "number" ? Number(row[name]) : null);
 
   function withUnit(value: number, unit: string): string {
-    const glucose = unit === getUnitLabel("mmol") || unit === getUnitLabel("mg/dl");
+    const glucose = glucoseUnitsOf({ unit });
     const shown = glucose
-      ? formatDisplayGlucoseText(value, glucoseUnitsOf({ unit }), format.locale)
+      ? formatDisplayGlucoseText(value, glucose, format.locale)
       : new Intl.NumberFormat(format.locale, { maximumFractionDigits: 2 }).format(value);
     return unit === "" ? shown : unit === "%" ? formatPercent(value, format.locale, { digits: { upTo: 2 } }) : `${shown} ${unit}`;
   }

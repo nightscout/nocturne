@@ -301,9 +301,10 @@ export function formatOffset(minutes: number, format: ChartFormat): string {
   return minutes > 0 ? `+${text}` : minutes < 0 ? `-${text}` : text;
 }
 
-/** The unit a glucose field is in, read off its label. */
-export function glucoseUnitsOf(field: Pick<ReportField, "unit">): GlucoseUnits {
-  return field.unit === getUnitLabel("mmol") ? "mmol" : "mg/dl";
+/** The glucose unit a field's label names, or undefined for a field that is not glucose. This is the one rule for writing a field as glucose; `glucoseScale` only says what is drawn on the glucose scale. */
+export function glucoseUnitsOf(field: { unit?: string | null }): GlucoseUnits | undefined {
+  if (field.unit === getUnitLabel("mmol")) return "mmol";
+  return field.unit === getUnitLabel("mg/dl") ? "mg/dl" : undefined;
 }
 
 /** A field's value as printed: numbers in the locale's format, times as local date and time. */
@@ -319,8 +320,8 @@ export function formatReportValue(
     return new Intl.DateTimeFormat(format.locale, { dateStyle: "medium", timeZone: format.timeZone }).format(value);
   if (field.kind === "time_of_day" && typeof value === "number") return formatMinuteOfDay(value, format);
   if ((field.kind === "offset" || field.kind === "lag") && typeof value === "number") return formatOffset(value, format);
-  if (typeof value === "number" && field.glucoseScale)
-    return formatDisplayGlucoseText(value, glucoseUnitsOf(field), format.locale);
+  const glucose = glucoseUnitsOf(field);
+  if (typeof value === "number" && glucose) return formatDisplayGlucoseText(value, glucose, format.locale);
   if (typeof value === "number") return new Intl.NumberFormat(format.locale, { maximumFractionDigits: 2 }).format(value);
   return String(value);
 }

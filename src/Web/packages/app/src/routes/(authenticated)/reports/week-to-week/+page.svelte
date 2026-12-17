@@ -14,7 +14,7 @@
   import {
     bg,
     bgLabel,
-    displayGlucoseText,
+    glucoseTooltipText,
     formatShortDate,
     hourLabel,
   } from "#lib/utils/formatting.js";
@@ -147,7 +147,7 @@
             props={{
               xAxis: { format: hourLabel },
               yAxis: { label: bgLabel() },
-              tooltip: { item: { format: (v: number) => displayGlucoseText(v) } },
+              tooltip: { item: { format: (value) => glucoseTooltipText(value) } },
             }}
           />
         </div>

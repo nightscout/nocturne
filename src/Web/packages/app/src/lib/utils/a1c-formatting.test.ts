@@ -8,8 +8,15 @@ vi.mock("mode-watcher", () => ({
 }));
 
 const { applyPreferences } = await import("#lib/stores/appearance-store.svelte.js");
-const { a1cFigureUnit, a1cLabel, formatA1c, formatA1cFigure, formatA1cNumber, formatGmi } =
-  await import("./a1c-formatting");
+const {
+  a1cFigureUnit,
+  a1cLabel,
+  formatA1c,
+  formatA1cFigure,
+  formatA1cNumber,
+  formatA1cZone,
+  formatGmi,
+} = await import("./a1c-formatting");
 
 describe("A1c presentation", () => {
   beforeEach(() =>
@@ -51,6 +58,17 @@ describe("A1c presentation", () => {
     applyPreferences({ a1cUnits: "mmol/mol" });
     expect(formatA1cFigure({ percent: 7, mmolMol: 53 })).toBe("53.0");
     expect(a1cFigureUnit()).toBe("mmol/mol");
+  });
+
+  it("writes a zone's range with one percent form beside the A1c itself", () => {
+    expect(formatA1cZone(5.7, 6.4, false)).toBe("5.70% – 6.40%");
+    expect(formatA1cZone(6.5, 9, true)).toBe("> 6.50%");
+    applyPreferences({ regionFormat: "de-DE" });
+    expect(formatA1cZone(5.7, 6.4, false)).toBe("5,70–6,40\u00a0%");
+    expect(formatA1cZone(6.5, 9, true)).toBe("> 6,50\u00a0%");
+    expect(formatA1c({ percent: 6.54, mmolMol: 48 })).toBe("6,54\u00a0%");
+    applyPreferences({ a1cUnits: "mmol/mol" });
+    expect(formatA1cZone(39, 46, false)).toBe("39.0–46.0 mmol/mol");
   });
 
   it("writes a GMI to one place as a percent, whatever the A1c unit", () => {

@@ -39,6 +39,7 @@ const {
   convertFromDisplayUnits,
   formatGlucoseDelta,
   displayGlucoseText,
+  glucoseTooltipText,
   percentFigure,
   wholePercentRange,
   getUnitLabel,
@@ -309,6 +310,13 @@ describe("Glucose conversion", () => {
         expect(formatGlucoseDelta(-18, "mmol")).toBe("-1,0");
         expect(formatGlucoseDelta(18, "mmol", false)).toBe("1,0");
       });
+    });
+
+    it("writes a tooltip's pair as a range, low end first, and a repeated value once", () => {
+      expect(glucoseTooltipText(7.8, "mmol")).toBe("7.8");
+      expect(glucoseTooltipText([7.8, 5.2], "mmol")).toBe("5.2–7.8");
+      expect(glucoseTooltipText([5.2, 5.2], "mmol")).toBe("5.2");
+      withRegion("de-DE", () => expect(glucoseTooltipText([7.8, 5.2], "mmol")).toBe("5,2–7,8"));
     });
 
     it("writes a display-unit glucose value to the places of the unit", () => {

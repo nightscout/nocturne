@@ -25,6 +25,6 @@ export function glucoseSpan(stats: BasicGlucoseStats | undefined): string {
     : NO_FIGURE;
 }
 
-export function percentFigure(value: number | null | undefined): string {
+export function percentText(value: number | null | undefined): string {
   return value == null ? NO_FIGURE : onePlacePercent(value);
 }

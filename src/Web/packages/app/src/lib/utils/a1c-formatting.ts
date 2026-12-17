@@ -1,6 +1,11 @@
 import { a1cName, a1cUnits } from "#lib/stores/appearance-store.svelte.js";
 import type { A1cDisplayValue } from "@nocturne/api-client";
-import { fixedPercent, onePlacePercent, percentFigure } from "#lib/utils/formatting.js";
+import {
+  fixedPercent,
+  fixedPercentRange,
+  onePlacePercent,
+  percentFigure,
+} from "#lib/utils/formatting.js";
 import type { PercentFigure } from "@nocturne/ui/percent";
 
 export function a1cLabel(estimated = false): string {
@@ -53,6 +58,19 @@ export function formatA1cFigure(value: A1cDisplayValue | null | undefined): stri
 
 export function a1cFigureUnit(): string | undefined {
   return a1cUnits.current === "percent" ? undefined : a1cUnitLabel();
+}
+
+/** An A1c zone's range, "5.70% – 6.40%", or "> 6.50%" for the last band, in the A1c unit. */
+export function formatA1cZone(low: number, high: number, isLast: boolean): string {
+  if (a1cUnits.current === "percent") {
+    return isLast
+      ? `> ${fixedPercent(low, a1cDecimals())}`
+      : fixedPercentRange(low, high, a1cDecimals());
+  }
+  const unit = a1cUnitLabel();
+  return isLast
+    ? `> ${formatA1cNumber(low)} ${unit}`
+    : `${formatA1cNumber(low)}–${formatA1cNumber(high)} ${unit}`;
 }
 
 /** A GMI is never below 3.31, so the API's 0 for no data is a missing value too. */

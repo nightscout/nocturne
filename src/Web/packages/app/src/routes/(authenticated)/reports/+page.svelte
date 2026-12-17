@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { a1cLabel, a1cUnitLabel, formatA1cValue } from "#lib/utils/a1c-formatting.js";
+  import { a1cFigureUnit, a1cLabel, formatA1cFigure } from "#lib/utils/a1c-formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import PercentFigure from "#lib/components/reports/PercentFigure.svelte";
   import Gauge from "@lucide/svelte/icons/gauge";
@@ -26,7 +26,7 @@
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { AmbulatoryGlucoseProfile } from "#lib/components/ambulatory-glucose-profile/index.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
-  import { a1cUnits, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+  import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import {
     formatGlucoseRange,
     formatLocale,
@@ -84,6 +84,12 @@
       : undefined;
   });
   const variability = $derived(analysis?.glycemicVariability);
+  const a1cShown = $derived.by(() => {
+    const figure = formatA1cFigure(variability?.estimatedA1cDisplay);
+    if (typeof figure !== "string") return { text: figure.text, unit: figure.sign };
+    const unit = a1cFigureUnit();
+    return { text: figure, unit: unit ? `\u00a0${unit}` : "" };
+  });
   const stats = $derived(analysis?.basicStats);
 
   // Personal target range schedule, shown as an overlay on the clinical TIR chart alongside —
@@ -261,15 +267,9 @@
                 <div class="flex items-baseline justify-between gap-4 px-6 py-4">
                   <dt class="text-sm text-muted-foreground">{a1cLabel(true)}</dt>
                   <dd class="m-0 text-lg font-semibold tabular-nums">
-                    {#if a1cUnits.current === "percent"}
-                      <PercentFigure value={variability?.estimatedA1cDisplay?.percent} digits={2} />
-                    {:else}
-                      {formatA1cValue(variability?.estimatedA1cDisplay)}<span
-                        class="text-sm font-normal text-muted-foreground"
-                      >
-                        {a1cUnitLabel()}</span
-                      >
-                    {/if}
+                    {a1cShown.text}<span class="text-sm font-normal text-muted-foreground"
+                      >{a1cShown.unit}</span
+                    >
                   </dd>
                 </div>
                 <div class="flex items-baseline justify-between gap-4 px-6 py-4">

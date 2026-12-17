@@ -43,7 +43,7 @@ export interface PercentFigure {
   sign: string;
 }
 
-/** {@link formatPercent} in two texts: the number, and the sign where the locale puts it. */
+/** {@link formatPercent} in two texts: the number and the sign. They carry no order; a caller draws the sign after the number. */
 export function formatPercentFigure(value: number, locale: string, options: PercentOptions): PercentFigure {
   const parts = formatter(locale, options).formatToParts(value);
   const join = (sign: boolean) =>
@@ -55,7 +55,7 @@ export function formatPercentFigure(value: number, locale: string, options: Perc
   return { text: join(false), sign: join(true) };
 }
 
-/** Two percentages as a range in the locale: "10–20%" in English. One text when both ends read the same. */
+/** Two percentages as a range in the locale: "10% – 20%" in English and "10–20 %" in German. One text when both ends read the same. */
 export function formatPercentRange(
   low: number,
   high: number,

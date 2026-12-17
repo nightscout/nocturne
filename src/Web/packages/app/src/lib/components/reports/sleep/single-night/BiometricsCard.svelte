@@ -4,7 +4,7 @@
   import Activity from "@lucide/svelte/icons/activity";
   import Wind from "@lucide/svelte/icons/wind";
   import Droplet from "@lucide/svelte/icons/droplet";
-  import { typedPercent } from "#lib/utils/formatting.js";
+  import { roundedPercent } from "#lib/utils/formatting.js";
 
   interface Props {
     avgHeartRate: number | undefined;
@@ -53,7 +53,7 @@
                   {Math.round((row.value ?? 0) * 10) / 10}
                   {row.unit}
                 {:else}
-                  {typedPercent(Math.round((row.value ?? 0) * 10) / 10)}
+                  {roundedPercent(row.value ?? 0, 1)}
                 {/if}
               </div>
             </div>

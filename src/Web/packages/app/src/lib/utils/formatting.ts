@@ -142,9 +142,14 @@ export function percentOrDash(
   return value == null ? placeholder : percentFigure(value, digits);
 }
 
+/** Two percentages as a range to a fixed number of places in the viewer's regional format. */
+export function fixedPercentRange(low: number, high: number, digits: number): string {
+  return formatPercentRange(low, high, formatLocale(), { digits });
+}
+
 /** Two whole percentages as a range in the viewer's regional format. */
 export function wholePercentRange(low: number, high: number): string {
-  return formatPercentRange(low, high, formatLocale(), { digits: 0 });
+  return fixedPercentRange(low, high, 0);
 }
 
 /**
@@ -173,6 +178,27 @@ export function formatGlucoseDelta(
   includeSign: boolean = true
 ): string {
   return formatUiGlucoseDelta(deltaMgdl, units, formatLocale(), includeSign);
+}
+
+/**
+ * What a layerchart tooltip gives a glucose row: a number, or the pair of an area's two edges. A
+ * pair is written as a range, low end first, and one text when both ends read the same.
+ */
+export function glucoseTooltipText(
+  value: unknown,
+  units: GlucoseUnits = glucoseUnits.current
+): string {
+  if (Array.isArray(value)) {
+    const edges = value
+      .filter((edge): edge is number => typeof edge === "number")
+      .sort((a, b) => a - b);
+    if (edges.length > 0) {
+      const low = displayGlucoseText(edges[0], units);
+      const high = displayGlucoseText(edges[edges.length - 1], units);
+      return low === high ? low : `${low}–${high}`;
+    }
+  }
+  return typeof value === "number" ? displayGlucoseText(value, units) : String(value ?? "");
 }
 
 /**

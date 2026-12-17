@@ -32,10 +32,11 @@ import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
  * `left`, ...), a string that is a colour or gradient function or a CSS declaration, a Tailwind
  * arbitrary value, or a URL-encoded byte.
  *
- * It does not see a figure first copied into another name, a percent sign kept in a constant, a "%"
- * literal after another placeholder in a template, an expression followed by an element whose only
- * text is "%", an object that holds `unit: "%"` beside a `toFixed` value, or a text helper reaching
- * a number input through a variable.
+ * It does not see a figure first copied into another name or a percent sign kept in a constant, an
+ * object that holds `unit: "%"` beside a `toFixed` value, or a "%" in a placeholder that is not a
+ * string literal. For number inputs it does not see a text helper reaching `value` through a
+ * variable or a `toDisplay` given by name (`toDisplay={toText}`), a getter in `bind:value={() =>
+ * bgText(v), set}`, or a helper whose own result is split (`formatPercentFigure(v).text`).
  */
 const SOURCE_ROOTS = ["../..", "../../../../ui/src", "../../../../charts/src"].map((path) =>
   fileURLToPath(new URL(path, import.meta.url))
@@ -145,6 +146,13 @@ interface MarkupFacts {
 const isAstNode = (value: unknown): value is AstNode =>
   typeof value === "object" && value !== null && typeof (value as AstNode).type === "string";
 
+/** The text of an element whose only child is text, trimmed. */
+function onlyText(element: AstNode): string | undefined {
+  const fragment = element.fragment as { nodes?: AstNode[] } | undefined;
+  const nodes = fragment?.nodes ?? [];
+  return nodes.length === 1 && nodes[0].type === "Text" ? String(nodes[0].data).trim() : undefined;
+}
+
 function markupFacts(source: string): MarkupFacts {
   const facts: MarkupFacts = {
     textExpressions: new Set(),
@@ -163,6 +171,21 @@ function markupFacts(source: string): MarkupFacts {
         facts.textExpressions.add(expression.start);
       }
       const previous = list[index - 1];
+      const before = list
+        .slice(0, index)
+        .reverse()
+        .find(
+          (sibling) =>
+            !(isAstNode(sibling) && sibling.type === "Text" && String(sibling.data).trim() === "")
+        );
+      if (
+        item.type === "RegularElement" &&
+        isAstNode(before) &&
+        before.type === "ExpressionTag" &&
+        onlyText(item) === "%"
+      ) {
+        facts.percentTexts.push({ start: item.start, end: item.end, css });
+      }
       if (
         item.type === "Text" &&
         isAstNode(previous) &&
@@ -205,11 +228,14 @@ function markupFacts(source: string): MarkupFacts {
           attribute.type === "Attribute" &&
           ((isNumber && attribute.name === "value") ||
             NUMBER_TEXT_PROPS.has(String(attribute.name)));
-        const tag = attribute.value as AstNode | AstNode[] | undefined;
-        if (wanted && isAstNode(tag) && tag.type === "ExpressionTag") {
-          const expression = tag.expression as AstNode;
-          facts.numberInputValues.push({ start: expression.start, end: expression.end });
-        }
+        const given = attribute.value as AstNode | AstNode[] | undefined;
+        const tags = Array.isArray(given) ? given : [given];
+        tags.forEach((tag) => {
+          if (wanted && isAstNode(tag) && tag.type === "ExpressionTag") {
+            const expression = tag.expression as AstNode;
+            facts.numberInputValues.push({ start: expression.start, end: expression.end });
+          }
+        });
       });
     }
     Object.entries(value).forEach(([key, child]) => {
@@ -326,6 +352,12 @@ function isCssPlace(node: ts.Node, headText: string, wholeText: string): boolean
   return false;
 }
 
+/** Whether an expression holds a string literal that starts with a percent sign. */
+function holdsPercentLiteral(expression: ts.Node): boolean {
+  if (ts.isStringLiteralLike(expression)) return PERCENT_NEXT.test(expression.text);
+  return expression.getChildren().some(holdsPercentLiteral);
+}
+
 function templateTexts(literal: ts.TemplateExpression): { heads: string[]; whole: string } {
   const heads = [literal.head.text, ...literal.templateSpans.map((span) => span.literal.text)];
   return { heads, whole: heads.join("") };
@@ -382,7 +414,8 @@ export function scanFigures(fileName: string, source: string): FigureScan {
     if (ts.isTemplateExpression(node)) {
       const { heads, whole } = templateTexts(node);
       const spans = node.templateSpans.flatMap((span, index) =>
-        PERCENT_NEXT.test(span.literal.text) && !URL_BYTE.test(span.literal.text.trimStart())
+        (PERCENT_NEXT.test(span.literal.text) && !URL_BYTE.test(span.literal.text.trimStart())) ||
+        (index > 0 && heads[index] === "" && holdsPercentLiteral(span.expression))
           ? [heads.slice(0, index + 1).join("")]
           : []
       );
@@ -506,6 +539,28 @@ describe("glucose values and percentages shown as text", () => {
     }
   });
 
+  it("flags a percent sign written in a second placeholder or in an element of its own", () => {
+    for (const [file, source] of [
+      ["a.ts", 'const t = `${x}${"%"}`;'],
+      ["a.ts", 'const t = `${x}${ok ? "%" : ""}`;'],
+      ["a.svelte", "<p>{x}<span>%</span></p>"],
+      ["a.svelte", '<p>{x}<span class="text-xs">%</span></p>'],
+      ["a.svelte", "<p>{x} <span>%</span></p>"],
+    ] as const) {
+      expect(scanFigures(file, source).flagged, source).toHaveLength(1);
+    }
+  });
+
+  it("leaves a percent sign that follows no figure", () => {
+    for (const [file, source] of [
+      ["a.svelte", "<p><Input /><span>%</span></p>"],
+      ["a.svelte", "<p>{x}<span>{sign}</span></p>"],
+      ["a.ts", "const t = `${x}${unit}`;"],
+    ] as const) {
+      expect(scanFigures(file, source).flagged, source).toEqual([]);
+    }
+  });
+
   it("flags a glucose number written into text", () => {
     for (const [file, source] of [
       ["a.svelte", "<p>{bg(value)}</p>"],
@@ -542,6 +597,7 @@ describe("glucose values and percentages shown as text", () => {
       ["a.svelte", '<input type="number" value={bgText(value)} />'],
       ["a.svelte", '<input type="number" value={wholePercent(value)} />'],
       ["a.svelte", "<NumberField toDisplay={(v) => bgText(v)} />"],
+      ["a.svelte", '<input type="number" value="{bgText(value)}" />'],
       ["a.svelte", "<NumberField toDisplay={(v) => String(bgText(v))} />"],
     ] as const) {
       const flagged = scanFigures(file, source).flagged;

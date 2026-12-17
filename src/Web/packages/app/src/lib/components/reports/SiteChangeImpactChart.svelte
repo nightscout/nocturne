@@ -5,7 +5,7 @@
   import { patternClass } from "@nocturne/charts/core";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
-  import { bgValue, bgLabel, bgRange, bgText, displayGlucoseText } from "#lib/utils/formatting.js";
+  import { bgValue, bgLabel, bgRange, bgText, glucoseTooltipText } from "#lib/utils/formatting.js";
   import type { SiteChangeImpactAnalysis, SiteChangeImpactDataPoint } from "#lib/api/index.js";
 
   type CheckedImpactFields = Required<
@@ -196,7 +196,7 @@
           yAxis: {
             label: `Glucose (${bgLabel()})`,
           },
-          tooltip: { item: { format: (v: number) => displayGlucoseText(v) } },
+          tooltip: { item: { format: (value) => glucoseTooltipText(value) } },
         }}
         padding={{ top: 20, right: 20, bottom: 40, left: 50 }}
       >
