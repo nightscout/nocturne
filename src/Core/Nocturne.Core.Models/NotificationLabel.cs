@@ -32,6 +32,9 @@ public enum NotificationLabel
     [EnumMember(Value = "instance_key_changed_platform"), JsonStringEnumMemberName("instance_key_changed_platform")]
     InstanceKeyChangedPlatform,
 
+    [EnumMember(Value = "relay_ending"), JsonStringEnumMemberName("relay_ending")]
+    RelayEnding,
+
     [EnumMember(Value = "open_connectors"), JsonStringEnumMemberName("open_connectors")]
     OpenConnectors,
 

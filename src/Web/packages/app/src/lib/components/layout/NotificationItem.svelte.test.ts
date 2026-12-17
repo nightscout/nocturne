@@ -388,3 +388,40 @@ describe("NotificationItem urgency tint", () => {
     expect(row?.className).toContain("bg-severity-warn/10");
   });
 });
+
+describe("NotificationItem relay notice", () => {
+  function relay(metadata: Record<string, unknown>): InAppNotificationDto {
+    return {
+      id: "n9",
+      type: InAppNotificationType.SystemRelayEnding,
+      urgency: NotificationUrgency.Warn,
+      title: NotificationLabel.RelayEnding,
+      shownInBell: true,
+      raisedOnDevice: false,
+      createdAt: new Date().toISOString(),
+      metadata,
+    } as InAppNotificationDto;
+  }
+
+  it("gives the stop date without saying it is still to come", async () => {
+    render(NotificationItem, {
+      notification: relay({ GraceUntil: STOP, Ended: false, ServerAdmin: true }),
+    });
+
+    await expect
+      .element(page.getByText(/Stop date for alerts that go through Nocturne Relay/))
+      .toBeVisible();
+    await expect.element(page.getByText(/Pay for the plan in your Nocturne account/)).toBeVisible();
+  });
+
+  it("says alerts are not sent once the plan ended, and asks an owner to tell the admin", async () => {
+    render(NotificationItem, {
+      notification: relay({ GraceUntil: STOP, Ended: true, ServerAdmin: false }),
+    });
+
+    await expect
+      .element(page.getByText(/Alerts that go through Nocturne Relay are not sent/))
+      .toBeVisible();
+    await expect.element(page.getByText(/Tell the admin of this server/)).toBeVisible();
+  });
+});

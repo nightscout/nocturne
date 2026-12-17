@@ -36,6 +36,7 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
   [NotificationLabel.AlertChannelNoRecipientSubtitle]: "An alert channel has no recipient.",
   [NotificationLabel.OpenPlatformSettings]: "Open platform settings",
   [NotificationLabel.ReleaseInstalled]: "Nocturne is updated",
+  [NotificationLabel.RelayEnding]: "Nocturne Relay stops",
   [NotificationLabel.TeamRenamed]: "A team has a new name",
   [NotificationLabel.TeamStaffJoined]: "A team has new staff",
   [NotificationLabel.TeamStaffWaiting]: "Team staff are waiting for your approval",

@@ -5522,6 +5522,108 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.ToTable("rejected_uploads");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RelayRegistrationEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ConnectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("connected_at");
+
+                    b.Property<DateTime?>("EntitlementFetchedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("entitlement_fetched_at");
+
+                    b.Property<string>("EntitlementToken")
+                        .HasColumnType("text")
+                        .HasColumnName("entitlement_token");
+
+                    b.Property<string>("InstanceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("last_error");
+
+                    b.Property<string>("PendingDeviceCode")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("pending_device_code");
+
+                    b.Property<DateTime?>("PendingExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pending_expires_at");
+
+                    b.Property<int?>("PendingIntervalSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("pending_interval_seconds");
+
+                    b.Property<DateTime?>("PendingNextPollAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pending_next_poll_at");
+
+                    b.Property<byte[]>("PendingProtectedPrivateKey")
+                        .HasColumnType("bytea")
+                        .HasColumnName("pending_protected_private_key");
+
+                    b.Property<string>("PendingPublicJwk")
+                        .HasColumnType("text")
+                        .HasColumnName("pending_public_jwk");
+
+                    b.Property<string>("PendingUserCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("pending_user_code");
+
+                    b.Property<string>("PendingVerificationUri")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)")
+                        .HasColumnName("pending_verification_uri");
+
+                    b.Property<string>("PendingVerificationUriComplete")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)")
+                        .HasColumnName("pending_verification_uri_complete");
+
+                    b.Property<byte[]>("ProtectedPrivateKey")
+                        .HasColumnType("bytea")
+                        .HasColumnName("protected_private_key");
+
+                    b.Property<string>("PublicJwk")
+                        .HasColumnType("text")
+                        .HasColumnName("public_jwk");
+
+                    b.Property<Guid?>("SocketHolder")
+                        .HasColumnType("uuid")
+                        .HasColumnName("socket_holder");
+
+                    b.Property<DateTime?>("SocketLeaseExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("socket_lease_expires_at");
+
+                    b.Property<DateTime>("SysCreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<DateTime>("SysUpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_updated_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("relay_registration");
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RemoteAccountEntity", b =>
                 {
                     b.Property<Guid>("SubjectId")
