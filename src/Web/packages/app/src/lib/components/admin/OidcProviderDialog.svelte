@@ -83,6 +83,8 @@
   let providerButtonColor = $state("");
   let providerDisplayOrder = $state(0);
   let providerIsEnabled = $state(true);
+  // Unset on a new provider: the API sets it from the issuer when it saves.
+  let providerTrustEmail = $state<boolean | undefined>(undefined);
 
   // Test connection state
   let testingProvider = $state(false);
@@ -103,6 +105,7 @@
     providerButtonColor = "";
     providerDisplayOrder = 0;
     providerIsEnabled = true;
+    providerTrustEmail = undefined;
     oauth2AuthEndpoint = "";
     oauth2TokenEndpoint = "";
     oauth2UserInfoEndpoint = "";
@@ -193,6 +196,7 @@
         buttonColor: providerButtonColor || undefined,
         displayOrder: providerDisplayOrder,
         isEnabled: providerIsEnabled,
+        trustEmailForAccountMatching: providerTrustEmail,
         oAuth2: isOAuth2
           ? {
               authorizationEndpoint: oauth2AuthEndpoint,
@@ -240,6 +244,7 @@
       providerButtonColor = editingProvider.buttonColor ?? "";
       providerDisplayOrder = editingProvider.displayOrder ?? 0;
       providerIsEnabled = editingProvider.isEnabled ?? true;
+      providerTrustEmail = editingProvider.trustEmailForAccountMatching ?? false;
       oauth2AuthEndpoint = editingProvider.oAuth2?.authorizationEndpoint ?? "";
       oauth2TokenEndpoint = editingProvider.oAuth2?.tokenEndpoint ?? "";
       oauth2UserInfoEndpoint = editingProvider.oAuth2?.userInfoEndpoint ?? "";
@@ -404,6 +409,27 @@
       <div class="flex items-center gap-2">
         <Checkbox id="provider-enabled" bind:checked={providerIsEnabled} />
         <Label for="provider-enabled">Enabled</Label>
+      </div>
+
+      <div class="space-y-1" data-testid="provider-trust-email">
+        {#if providerTrustEmail === undefined}
+          <p class="text-sm font-medium">Find accounts by verified email</p>
+          <p class="text-xs text-muted-foreground">
+            Nocturne sets this for Google, Apple and GitHub when you save. You can change it after
+            you save.
+          </p>
+        {:else}
+          <div class="flex items-center gap-2">
+            <Checkbox id="provider-trust-email" bind:checked={providerTrustEmail} />
+            <Label for="provider-trust-email">Find accounts by verified email</Label>
+          </div>
+        {/if}
+        <p class="text-xs text-muted-foreground">
+          A person can sign in with a new account from this provider that has a verified email. Then
+          Nocturne finds the account that has the same confirmed email. Nocturne adds this provider
+          to that account after the person signs in to it one time. Use this only for providers that
+          verify email addresses.
+        </p>
       </div>
 
       {#if !isOAuth2}

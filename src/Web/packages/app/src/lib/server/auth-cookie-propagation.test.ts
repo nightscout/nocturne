@@ -131,6 +131,42 @@ describe("propagateAuthCookies", () => {
     });
   });
 
+  it("hands the jar the value the API encoded, so the jar's own encoding does not double it", () => {
+    const { cookies, calls } = createRecordingCookies();
+
+    propagateAuthCookies(
+      [
+        `${AUTH_COOKIE_NAMES.identityLinked}=Google%20Workspace; Path=/; Secure; SameSite=Lax`,
+        `${AUTH_COOKIE_NAMES.lastSignIn}=oidc%3A0195f2c4; Path=/; Secure; SameSite=Lax`,
+      ],
+      cookies
+    );
+
+    expect(calls.map((c) => (c.op === "set" ? c.value : null))).toEqual([
+      "Google Workspace",
+      "oidc:0195f2c4",
+    ]);
+  });
+
+  it("keeps a value that is not valid percent-encoding as it came", () => {
+    const { cookies, calls } = createRecordingCookies();
+
+    propagateAuthCookies([`${AUTH_COOKIE_NAMES.identityLinked}=100%; Path=/`], cookies);
+
+    expect(calls[0]).toMatchObject({ op: "set", value: "100%" });
+  });
+
+  it("propagates the expiry that spends a pending identity link", () => {
+    const { cookies, calls } = createRecordingCookies();
+
+    propagateAuthCookies(
+      [`${AUTH_COOKIE_NAMES.pendingIdentityLink}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`],
+      cookies
+    );
+
+    expect(calls[0]).toMatchObject({ op: "delete", name: AUTH_COOKIE_NAMES.pendingIdentityLink });
+  });
+
   it("propagates the guest session cookie's deletion", () => {
     const { cookies, calls } = createRecordingCookies();
 

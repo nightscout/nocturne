@@ -8,6 +8,7 @@ import {
   colorTheme,
   glucoseUnits,
 } from "#lib/stores/appearance-store.svelte.js";
+import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
 import { load } from "./+layout.server";
 
 /**
@@ -43,6 +44,8 @@ interface Situation {
   prefsCookie?: UserDisplayPreferences;
   /** The units this device chose on the requested host, the only units cookie that host is sent. */
   unitsCookie?: string;
+  /** The provider the API says a sign-in just added to the account. */
+  identityLinkedCookie?: string;
 }
 
 /** The page data the load returned. */
@@ -54,6 +57,7 @@ type LoadedData = {
   tenantPreferences: UserDisplayPreferences | null;
   hasAccount: boolean;
   dataSourceLabels: { id: string; brandName: string }[];
+  identityLinked: string | null;
 };
 
 function runLoad(situation: Situation) {
@@ -94,13 +98,16 @@ function runLoad(situation: Situation) {
     },
   };
 
+  const deleteCookie = vi.fn();
   const cookies = {
     get: (name: string) => {
       if (name === PREFS_COOKIE_NAME && situation.prefsCookie)
         return encodeURIComponent(JSON.stringify(situation.prefsCookie));
       if (name === UNITS_COOKIE_NAME) return situation.unitsCookie;
+      if (name === AUTH_COOKIE_NAMES.identityLinked) return situation.identityLinkedCookie;
       return undefined;
     },
+    delete: deleteCookie,
   } as unknown as Cookies;
 
   const depends = vi.fn();
@@ -114,7 +121,14 @@ function runLoad(situation: Situation) {
   };
 
   const data = load(event as unknown as LoadEvent) as unknown as Promise<LoadedData>;
-  return { data, getMyPermissions, getTenantAppearance, getDataSourceLabels, depends };
+  return {
+    data,
+    getMyPermissions,
+    getTenantAppearance,
+    getDataSourceLabels,
+    depends,
+    deleteCookie,
+  };
 }
 
 async function permissions(situation: Situation): Promise<string[]> {
@@ -191,6 +205,23 @@ describe("root layout load", () => {
 
     await expect(data).resolves.toMatchObject({ effectivePermissions: [] });
     expect(getMyPermissions).not.toHaveBeenCalled();
+  });
+
+  it("names the provider a sign-in just added, once", async () => {
+    const { data, deleteCookie } = runLoad({
+      host: TENANT_HOST,
+      memberPreferences: {},
+      identityLinkedCookie: "Google",
+    });
+
+    await expect(data).resolves.toMatchObject({ identityLinked: "Google" });
+    expect(deleteCookie).toHaveBeenCalledWith(AUTH_COOKIE_NAMES.identityLinked, { path: "/" });
+  });
+
+  it("names no provider to a visitor without an account", async () => {
+    const { data } = runLoad({ host: TENANT_HOST, identityLinkedCookie: "Google" });
+
+    await expect(data).resolves.toMatchObject({ identityLinked: null });
   });
 
   it("carries a share's 24-hour limit, which the API decides", async () => {

@@ -40,6 +40,11 @@ const AUTH_COOKIE_SET: ReadonlySet<string> = new Set([
   // device has to be forwarded or the device is listed as trusted and never recognised. Its
   // deletion matters too: the API clears it when the holder stops trusting this device.
   AUTH_COOKIE_NAMES.trustedDevice,
+  // The passkey and authenticator sign-ins complete inside a remote function, so the API's
+  // deletion of a spent identity offer, and the notice of the identity it added, have to be
+  // forwarded or the browser keeps resending the offer and is never told.
+  AUTH_COOKIE_NAMES.pendingIdentityLink,
+  AUTH_COOKIE_NAMES.identityLinked,
 ]);
 
 /**
@@ -102,7 +107,17 @@ export function propagateAuthCookies(
     if (parsed.expires !== undefined) opts.expires = parsed.expires;
     if (parsed.domain !== undefined) opts.domain = parsed.domain;
 
-    cookies.set(parsed.name, parsed.value, opts);
+    // The API percent-encodes a value on the wire and cookies.set encodes it again.
+    cookies.set(parsed.name, decodeCookieValue(parsed.value), opts);
+  }
+}
+
+function decodeCookieValue(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch (error) {
+    if (error instanceof URIError) return value;
+    throw error;
   }
 }
 

@@ -358,6 +358,41 @@ public class OidcCallbackResult
             ErrorDescription = "You are not a member of this account.",
             ReturnUrl = returnUrl,
         };
+
+    /// <summary>The <see cref="Error"/> of <see cref="AccountMatch"/>, which the login page reads as its reason.</summary>
+    public const string AccountMatchError = "account_match";
+
+    /// <summary>
+    /// The protected token of an offer to add the identity to the existing account whose confirmed
+    /// address the provider asserted; null for every other result. The caller hands it to the next
+    /// sign-in on this host in a cookie.
+    /// </summary>
+    public string? PendingIdentityLinkToken { get; set; }
+
+    /// <summary>When <see cref="PendingIdentityLinkToken"/> stops being redeemable (UTC).</summary>
+    public DateTime? PendingIdentityLinkExpiresAt { get; set; }
+
+    /// <summary>
+    /// An identity no account holds, refused a session, and offered to the one account whose
+    /// confirmed address the provider asserted as verified. <paramref name="subjectId"/> is that
+    /// account, for the audit row only: the person is told no more than that an account exists for
+    /// the address they proved.
+    /// </summary>
+    public static OidcCallbackResult AccountMatch(
+        Guid subjectId, Guid providerId, string externalIdentityDigest, string? returnUrl,
+        string pendingIdentityLinkToken, DateTime expiresAt) =>
+        new()
+        {
+            Success = false,
+            SubjectId = subjectId,
+            ProviderId = providerId,
+            ExternalIdentityDigest = externalIdentityDigest,
+            Error = AccountMatchError,
+            ErrorDescription = "An account has this address. Sign in to it to add this provider.",
+            ReturnUrl = returnUrl,
+            PendingIdentityLinkToken = pendingIdentityLinkToken,
+            PendingIdentityLinkExpiresAt = expiresAt,
+        };
 }
 
 /// <summary>

@@ -89,6 +89,7 @@ function layoutData(overrides: Partial<LayoutData> = {}): LayoutData {
     nextVisitorResetAt: null,
     demoKind: null,
     lastSignIn: null,
+    identityLinked: null,
     dashboardSlugs: [],
     effectivePermissions: [],
     limitTo24Hours: false,

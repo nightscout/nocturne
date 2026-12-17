@@ -41,6 +41,23 @@ public static class SessionCookieExtensions
     public const string TrustedDeviceCookieName = ".Nocturne.TrustedDevice";
 
     /// <summary>
+    /// The HttpOnly cookie holding the token of a provider identity offered to an existing account
+    /// (<see cref="PendingIdentityLinkService"/>). Written by the OIDC callback, read and deleted by
+    /// the next sign-in to complete on the same host, which adds the identity when that sign-in was
+    /// the offered account's.
+    /// </summary>
+    public const string PendingIdentityLinkCookieName = ".Nocturne.PendingIdentityLink";
+
+    /// <summary>
+    /// The HttpOnly cookie naming the identity provider a sign-in just added, so the web app can say
+    /// so once. Written by <see cref="SetIdentityLinkedCookie"/>; the web app deletes it on read.
+    /// </summary>
+    public const string IdentityLinkedCookieName = ".Nocturne.IdentityLinked";
+
+    /// <summary>How long the web app has to show that an identity was added.</summary>
+    private static readonly TimeSpan IdentityLinkedLifetime = TimeSpan.FromMinutes(5);
+
+    /// <summary>
     /// The sign-in methods <see cref="LastSignInCookieName"/> can name. The web app's
     /// <c>last-sign-in.ts</c> parses these same values.
     /// </summary>
@@ -222,6 +239,46 @@ public static class SessionCookieExtensions
             Path = "/",
             IsEssential = true,
             MaxAge = TotpService.StepUpExpiry,
+        });
+    }
+
+    /// <summary>
+    /// Hand the token of an identity offer to the sign-in that completes it. Host-only, like
+    /// <see cref="SetTotpStepUpCookie"/>: the offer is bound to the host it was made on. Path is
+    /// fixed at the root because the web app forwards and deletes it.
+    /// </summary>
+    public static void SetPendingIdentityLinkCookie(
+        this HttpResponse response, string token, DateTime expiresAt, OidcOptions options)
+    {
+        response.Cookies.Append(PendingIdentityLinkCookieName, token, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = options.Cookie.Secure,
+            SameSite = MapSameSiteMode(options.Cookie.SameSite),
+            Path = "/",
+            IsEssential = true,
+            Expires = new DateTimeOffset(DateTime.SpecifyKind(expiresAt, DateTimeKind.Utc)),
+        });
+    }
+
+    /// <summary>Delete the identity offer cookie, mirroring <see cref="SetPendingIdentityLinkCookie"/>.</summary>
+    public static void ClearPendingIdentityLinkCookie(this HttpResponse response) =>
+        response.Cookies.Delete(PendingIdentityLinkCookieName, new CookieOptions { Path = "/" });
+
+    /// <summary>
+    /// Tell the web app, once, which identity provider the sign-in just added. Host-only and at the
+    /// root, like <see cref="SetTotpStepUpCookie"/>.
+    /// </summary>
+    public static void SetIdentityLinkedCookie(this HttpResponse response, string providerName, OidcOptions options)
+    {
+        response.Cookies.Append(IdentityLinkedCookieName, providerName, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = options.Cookie.Secure,
+            SameSite = MapSameSiteMode(options.Cookie.SameSite),
+            Path = "/",
+            IsEssential = true,
+            MaxAge = IdentityLinkedLifetime,
         });
     }
 

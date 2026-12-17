@@ -7,6 +7,7 @@
   import { illustrations } from "#lib/stores/illustrations.svelte.js";
   import NavigationProgress from "#lib/components/ui/NavigationProgress.svelte";
   import { Toaster } from "#lib/components/ui/sonner/index.js";
+  import { toast } from "svelte-sonner";
   import { setPreferencesContext } from "#lib/stores/appearance-store.svelte.js";
   import AlarmOverlays from "#lib/components/settings/alarm-preview/AlarmOverlays.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
@@ -39,6 +40,12 @@
   // same before it, but a click on it does nothing; a browser driver waits for this instead.
   onMount(() => {
     document.documentElement.dataset.hydrated = "";
+  });
+
+  // Said once: the server deleted the cookie that named the provider when it read it.
+  $effect(() => {
+    const provider = data.identityLinked;
+    if (provider) toast.success(`You can now sign in with ${provider}.`);
   });
 
   // The wrapped host reaches no API but its public links, and its views are not counted.

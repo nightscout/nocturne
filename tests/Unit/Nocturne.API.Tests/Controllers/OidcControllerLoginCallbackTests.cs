@@ -85,6 +85,31 @@ public class OidcControllerLoginCallbackTests
 
     [Fact]
     [Trait("Category", "Unit")]
+    public async Task Callback_WhenTheIdentityIsOfferedToAnExistingAccount_HandsTheOfferToTheLoginPageWithoutASession()
+    {
+        var subjectId = Guid.NewGuid();
+        var providerId = Guid.NewGuid();
+        SetupCallbackResult(OidcCallbackResult.AccountMatch(
+            subjectId, providerId, "digest", "/reports?days=7", "offer-token", DateTime.UtcNow.AddMinutes(15)));
+
+        var result = await _controller.Callback("code", "state", null, null);
+
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be(
+            $"/auth/login?reason=account_match&provider={providerId}&returnUrl=%2Freports%3Fdays%3D7");
+        var setCookie = SetCookieHeader();
+        setCookie.Should().MatchRegex(
+            $@"{Regex.Escape(SessionCookieExtensions.PendingIdentityLinkCookieName)}=offer-token; expires=[^;]+; path=/;[^,]*httponly");
+        setCookie.Should().NotContain("domain=", "the offer is bound to the host it was made on");
+        setCookie.Should().NotContain(_options.Cookie.AccessTokenName);
+        _auditService.Verify(a => a.LogAsync(
+            AuthAuditEventType.FailedAuth, subjectId, false, It.IsAny<string?>(), It.IsAny<string?>(),
+            OidcCallbackResult.AccountMatchError,
+            It.Is<string?>(d => d!.Contains("digest") && !d.Contains("offer-token")),
+            It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public async Task Callback_WhenNoSecondFactorIsRequired_IssuesTheSessionAndReturns()
     {
         var subjectId = Guid.NewGuid();

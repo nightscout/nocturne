@@ -22,6 +22,8 @@ export interface ServerHttpClientOptions {
   recoverySessionToken?: string;
   /** Read by the API at sign-in only, to decide whether the authenticator code is needed. */
   trustedDeviceToken?: string;
+  /** Read by the API at sign-in only, to add the identity it offered to the account signing in. */
+  pendingIdentityLinkToken?: string;
   hashedInstanceKey?: string | null;
   extraHeaders?: Record<string, string>;
   responseCookies?: CookieSetter;
@@ -86,6 +88,11 @@ export function createServerHttpClient(
       }
       if (options?.trustedDeviceToken) {
         cookies.push(`${AUTH_COOKIE_NAMES.trustedDevice}=${options.trustedDeviceToken}`);
+      }
+      if (options?.pendingIdentityLinkToken) {
+        cookies.push(
+          `${AUTH_COOKIE_NAMES.pendingIdentityLink}=${options.pendingIdentityLinkToken}`
+        );
       }
       if (cookies.length > 0) {
         headers.set("Cookie", cookies.join("; "));

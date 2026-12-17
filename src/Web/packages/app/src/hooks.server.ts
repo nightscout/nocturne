@@ -417,6 +417,9 @@ const apiClientHandle: Handle = async ({ event, resolve }) => {
   const trustedDeviceToken = onShareHost
     ? undefined
     : event.cookies.get(AUTH_COOKIE_NAMES.trustedDevice);
+  const pendingIdentityLinkToken = onShareHost
+    ? undefined
+    : event.cookies.get(AUTH_COOKIE_NAMES.pendingIdentityLink);
 
   const extraHeaders: Record<string, string> = {
     "X-Forwarded-Proto": getOriginalProto(event.request),
@@ -446,6 +449,7 @@ const apiClientHandle: Handle = async ({ event, resolve }) => {
     platformAccessToken,
     recoverySessionToken,
     trustedDeviceToken,
+    pendingIdentityLinkToken,
     extraHeaders,
     responseCookies: event.cookies,
     rawSetCookies: event.locals.rawSetCookies,

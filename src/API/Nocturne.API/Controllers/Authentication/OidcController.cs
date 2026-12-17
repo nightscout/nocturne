@@ -151,7 +151,7 @@ public class OidcController : ControllerBase
 
     /// <summary>
     /// Handle OIDC callback from provider.
-    /// Exchanges authorization code for tokens and creates session. On success, sets session cookies, or a step-up cookie when a second factor is pending, and redirects. A provider or state failure redirects to the error page, a user who is not a member goes to the login page with the reason (or back to the tenant-creation or join link the sign-in started from), and a missing <c>code</c> or <c>state</c> returns 400.
+    /// Exchanges authorization code for tokens and creates session. On success, sets session cookies, or a step-up cookie when a second factor is pending, and redirects. A provider or state failure redirects to the error page, a user who is not a member goes to the login page with the reason (or back to the tenant-creation or join link the sign-in started from), an identity no account holds whose verified email names one existing account goes to the login page to sign in to that account and add it, and a missing <c>code</c> or <c>state</c> returns 400.
     /// </summary>
     /// <param name="code">Authorization code from provider.</param>
     /// <param name="state">State parameter for CSRF verification.</param>
@@ -238,6 +238,17 @@ public class OidcController : ControllerBase
 
             return Redirect(
                 $"/auth/login?returnUrl={Uri.EscapeDataString(result.ReturnUrl ?? "/")}");
+        }
+
+        if (result is { PendingIdentityLinkToken: { } offerToken, PendingIdentityLinkExpiresAt: { } offerExpiresAt })
+        {
+            Response.SetPendingIdentityLinkCookie(offerToken, offerExpiresAt, _options);
+            await _auditService.LogAsync(AuthAuditEventType.FailedAuth, result.SubjectId, success: false,
+                ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
+                errorMessage: OidcCallbackResult.AccountMatchError,
+                detailsJson: AccountMatchDetails(result));
+
+            return RedirectToAccountMatch(result);
         }
 
         if (!result.Success)
@@ -899,6 +910,32 @@ public class OidcController : ControllerBase
             ? login
             : $"{login}&returnUrl={Uri.EscapeDataString(refused.ReturnUrl)}");
     }
+
+    /// <summary>
+    /// Sends a person whose provider identity was offered to an existing account to the login page,
+    /// which asks them to sign in to it the usual way, naming the provider whose identity it adds.
+    /// The return URL is kept, so the sign-in that adds it lands where this one would have.
+    /// </summary>
+    private IActionResult RedirectToAccountMatch(OidcCallbackResult offered)
+    {
+        var login = $"/auth/login?reason={OidcCallbackResult.AccountMatchError}&provider={offered.ProviderId}";
+        return Redirect(string.IsNullOrEmpty(offered.ReturnUrl)
+            ? login
+            : $"{login}&returnUrl={Uri.EscapeDataString(offered.ReturnUrl)}");
+    }
+
+    /// <summary>
+    /// The row of an identity offered to the account it is recorded against: the provider and a
+    /// digest of the identity, never the identity or the address.
+    /// </summary>
+    internal static string AccountMatchDetails(OidcCallbackResult result) =>
+        JsonSerializer.Serialize(new
+        {
+            method = "oidc",
+            reason = OidcCallbackResult.AccountMatchError,
+            providerId = result.ProviderId,
+            externalIdentityDigest = result.ExternalIdentityDigest,
+        });
 
     /// <summary>
     /// Names the provider always. The person is the row's subject when there is one, else a digest

@@ -230,6 +230,27 @@ public class SubjectRepository : ISubjectRepository
         }, ct);
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// SQL narrows by the lower-cased address, and <see cref="EmailAddresses.AreSame"/> decides. A
+    /// pair the two foldings disagree on is only ever missed, never matched.
+    /// </remarks>
+    public virtual async Task<IReadOnlyList<SubjectRecord>> FindByConfirmedEmailAsync(string email, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+            return [];
+
+        var lowered = email.Trim().ToLowerInvariant();
+        await using var lease = await OpenAsync(ct);
+        var candidates = await Subjects(lease.Context)
+            .ExcludeDemo()
+            .OfThisServer()
+            .Where(OrphanedSubjectFilter.HoldsConfirmedEmail)
+            .Where(s => s.IsActive && !s.IsSystemSubject && s.Email!.Trim().ToLower() == lowered)
+            .ToListAsync(ct);
+        return candidates.Where(s => EmailAddresses.AreSame(s.Email, email)).Select(s => ToRecord(s)!).ToList();
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<SubjectRecord?> FindSetupOwnerCandidateAsync(Guid tenantId, CancellationToken ct)
     {
         await using var db = await Pinnable.CreateForTenantAsync(tenantId, ct);

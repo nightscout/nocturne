@@ -77,7 +77,9 @@ public class OidcProviderAdminController : ControllerBase
             IsEnabled = request.IsEnabled,
             DisplayOrder = request.DisplayOrder,
             Icon = request.Icon,
-            ButtonColor = request.ButtonColor
+            ButtonColor = request.ButtonColor,
+            TrustEmailForAccountMatching =
+                request.TrustEmailForAccountMatching ?? OidcEmailTrust.IsTrustedByDefault(request.IssuerUrl),
         };
 
         var created = await _providerService.CreateProviderAsync(provider);
@@ -134,6 +136,8 @@ public class OidcProviderAdminController : ControllerBase
         existing.DisplayOrder = request.DisplayOrder;
         existing.Icon = request.Icon;
         existing.ButtonColor = request.ButtonColor;
+        existing.TrustEmailForAccountMatching =
+            request.TrustEmailForAccountMatching ?? existing.TrustEmailForAccountMatching;
 
         var updated = await _providerService.UpdateProviderAsync(existing);
         return updated is null ? NotFound() : Ok(OidcProviderResponse.FromDomain(updated));
@@ -335,8 +339,10 @@ public record CreateOidcProviderRequest(
     string? Icon = null,
     string? ButtonColor = null,
     OidcProviderType ProviderType = OidcProviderType.Oidc,
-    OAuth2ProviderSettings? OAuth2 = null);
+    OAuth2ProviderSettings? OAuth2 = null,
+    bool? TrustEmailForAccountMatching = null);
 
+/// <param name="TrustEmailForAccountMatching">Null keeps the stored setting.</param>
 public record UpdateOidcProviderRequest(
     string Name,
     string IssuerUrl,
@@ -350,7 +356,8 @@ public record UpdateOidcProviderRequest(
     string? Icon = null,
     string? ButtonColor = null,
     OidcProviderType ProviderType = OidcProviderType.Oidc,
-    OAuth2ProviderSettings? OAuth2 = null);
+    OAuth2ProviderSettings? OAuth2 = null,
+    bool? TrustEmailForAccountMatching = null);
 
 public record OidcProviderResponse(
     Guid Id,
@@ -366,7 +373,8 @@ public record OidcProviderResponse(
     string? Icon,
     string? ButtonColor,
     OidcProviderType ProviderType,
-    OAuth2ProviderSettings? OAuth2)
+    OAuth2ProviderSettings? OAuth2,
+    bool TrustEmailForAccountMatching)
 {
     public static OidcProviderResponse FromDomain(OidcProvider p) => new(
         p.Id,
@@ -382,7 +390,8 @@ public record OidcProviderResponse(
         p.Icon,
         p.ButtonColor,
         p.ProviderType,
-        p.OAuth2);
+        p.OAuth2,
+        p.TrustEmailForAccountMatching);
 }
 
 public record ConfigManagedResponse(bool IsConfigManaged);

@@ -80,6 +80,7 @@ const pageData: HarnessProps["data"] = {
   nextVisitorResetAt: null,
   demoKind: null,
   lastSignIn: null,
+  identityLinked: null,
   dashboardSlugs: [],
   effectivePermissions: [],
   limitTo24Hours: false,

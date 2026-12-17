@@ -95,6 +95,10 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies, depends
 
   const hasAccount = locals.isAuthenticated && !locals.isGuestSession;
 
+  // The API names the identity provider a sign-in just added to the account; it is said once.
+  const identityLinked = cookies.get(AUTH_COOKIE_NAMES.identityLinked) ?? null;
+  if (identityLinked !== null) cookies.delete(AUTH_COOKIE_NAMES.identityLinked, { path: "/" });
+
   return {
     displayPreferences,
     displayLanguage,
@@ -120,6 +124,7 @@ export const load: LayoutServerLoad = async ({ locals, request, cookies, depends
     // Read here rather than from document.cookie so the login form renders its "Last used" badge
     // in the server markup, and the buttons don't reorder under the visitor on hydration.
     lastSignIn: parseLastSignIn(cookies.get(AUTH_COOKIE_NAMES.lastSignIn)),
+    identityLinked: hasAccount ? identityLinked : null,
     isWrappedHost: false,
   };
 };
@@ -152,6 +157,7 @@ function anonymousLayoutData() {
     baseDomain: process.env.BASE_DOMAIN ?? null,
     dashboardSlugs: [],
     lastSignIn: null,
+    identityLinked: null,
     isWrappedHost: true,
   };
 }

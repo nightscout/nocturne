@@ -34,6 +34,8 @@ vi.mock("../auth.remote", () => ({
         ? { isAuthenticated: true, unreadable: false, user: { subjectId: "s" } }
         : { isAuthenticated: false, unreadable: state.unreadable, user: null }
     ),
+  getOidcProviders: () =>
+    remoteQuery(() => ({ enabled: true, providers: [{ id: "provider-1", name: "Google" }] })),
 }));
 vi.mock("#lib/api/generated/index.js", () => ({
   getAuthStatus: () =>
@@ -171,6 +173,31 @@ describe("Login page", () => {
       .toHaveTextContent("You are not a member of this site. Ask the site owner for access.");
     await expect.element(notice).not.toHaveTextContent("Nocturne has no account for that sign-in");
     await expect.element(page.getByTestId("request-membership-link")).toBeInTheDocument();
+  });
+
+  it("tells a person whose provider email is an account's to sign in the usual way one time", async () => {
+    state.url = new URL(
+      "http://sam.localhost/auth/login?reason=account_match&provider=provider-1&returnUrl=%2Fcalendar"
+    );
+    render(LoginPage, { data: {} } as never);
+
+    const notice = page.getByTestId("sign-in-account-match");
+    await expect.element(notice).toHaveTextContent("You already have an account");
+    await expect
+      .element(notice)
+      .toHaveTextContent(
+        "Sign in one time with your usual method. Then you can also sign in with Google."
+      );
+    await expect.element(page.getByTestId("sign-in-refused")).not.toBeInTheDocument();
+  });
+
+  it("names no provider it does not know in the account notice", async () => {
+    state.url = new URL("http://sam.localhost/auth/login?reason=account_match&provider=%3Cb%3E");
+    render(LoginPage, { data: {} } as never);
+
+    await expect
+      .element(page.getByTestId("sign-in-account-match"))
+      .toHaveTextContent("Then you can also sign in with this provider.");
   });
 
   it("shows no refusal for a reason it does not know, and never prints the reason", async () => {

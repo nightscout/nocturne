@@ -34,6 +34,9 @@ public class SubjectForeignKeyCoverageTests
         ["remote_accounts.subject_id"] =
             "names only a remote account, which Unclaimed never finds (it reads accounts of this server only), so the "
             + "predicates never delete a subject it names",
+        ["pending_identity_links.subject_id"] =
+            "an offer of a provider identity waits minutes for its subject's own sign-in and holds nothing of theirs "
+            + "but the address they already have, so the delete may take it, and the identity is then added to no one",
     };
 
     [Fact]

@@ -16,6 +16,8 @@ import {
   COOKIE_LAST_SIGN_IN_NAME,
   COOKIE_TOTP_STEP_UP_NAME,
   COOKIE_TRUSTED_DEVICE_NAME,
+  COOKIE_PENDING_IDENTITY_LINK_NAME,
+  COOKIE_IDENTITY_LINKED_NAME,
 } from "./constants";
 
 export function getAccessTokenCookieName(): string {
@@ -37,6 +39,8 @@ export const AUTH_COOKIE_NAMES = {
   lastSignIn: COOKIE_LAST_SIGN_IN_NAME,
   totpStepUp: COOKIE_TOTP_STEP_UP_NAME,
   trustedDevice: COOKIE_TRUSTED_DEVICE_NAME,
+  pendingIdentityLink: COOKIE_PENDING_IDENTITY_LINK_NAME,
+  identityLinked: COOKIE_IDENTITY_LINKED_NAME,
 } as const;
 
 /**
