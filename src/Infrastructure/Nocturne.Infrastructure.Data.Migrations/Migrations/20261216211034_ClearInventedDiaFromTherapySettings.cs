@@ -16,9 +16,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// <remarks>
     /// A row an uploader wrote is left as it is, since a 3 a person sent cannot be told from an invented one,
     /// and so is a switch snapshot that no cleared row fed. A row written from 2026-12-03T05:30:00Z holds what
-    /// its writer meant. The next Glooko sync writes the DIA Glooko holds. Run per tenant, since FORCE ROW LEVEL
-    /// SECURITY hides a tenant's rows from the migrator until its tenant is set. Running it again changes
-    /// nothing: a cleared row no longer holds 3, and a cleared snapshot no longer holds the key.
+    /// its writer meant. The next sync of a Glooko settings snapshot writes the DIA Glooko holds. Run per tenant,
+    /// since FORCE ROW LEVEL SECURITY hides a tenant's rows from the migrator until its tenant is set. Running it
+    /// again changes nothing: a cleared row no longer holds 3, and a cleared snapshot no longer holds the key.
     /// </remarks>
     [NotOverlapSafe("Rewrites existing therapy_settings and profile_activations rows. A v0.3 build still serving stores a DIA of 3 for a profile written without one, and this migration does not revisit the rows it writes meanwhile.")]
     public partial class ClearInventedDiaFromTherapySettings : Migration

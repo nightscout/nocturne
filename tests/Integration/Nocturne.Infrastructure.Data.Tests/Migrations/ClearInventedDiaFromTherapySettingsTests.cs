@@ -21,6 +21,7 @@ public class ClearInventedDiaFromTherapySettingsFixture : IAsyncLifetime
 
     private static readonly DateTime Before = new(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime After = new(2026, 12, 4, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime Cutoff = new(2026, 12, 3, 5, 30, 0, DateTimeKind.Utc);
     private static readonly DateTime Effective = new(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime Switched = new(2026, 11, 20, 0, 0, 0, DateTimeKind.Utc);
 
@@ -58,6 +59,8 @@ public class ClearInventedDiaFromTherapySettingsFixture : IAsyncLifetime
         await SeedSettingsAsync(First, "guided-other-dia", "manual", correlation: Guid.CreateVersion7(), dia: 5);
         await SeedSettingsAsync(First, "manual-with-device", "manual", correlation: Guid.CreateVersion7(), device: "pump");
         await SeedSettingsAsync(First, "manual-uploaded", "manual", legacyId: "abc123");
+        await SeedSettingsAsync(First, "manual-with-legacy-id", "manual", correlation: Guid.CreateVersion7(), legacyId: "ghi789");
+        await SeedConnectorAsync(First, "mylife-at-cutoff", "MyLife", created: Cutoff);
         await SeedSettingsAsync(First, "aaps-upload", "aaps", legacyId: "def456");
         await SeedSettingsAsync(First, "uploaded-no-source", null, correlation: Guid.CreateVersion7());
         await SeedSettingsAsync(First, "connector-not-external", null, legacyId: "x-1", enteredBy: "MyLife", device: "MyLife");
@@ -262,6 +265,8 @@ public class ClearInventedDiaFromTherapySettingsTests(ClearInventedDiaFromTherap
     [InlineData("connector-other-entered-by")]
     [InlineData("connector-no-legacy-id")]
     [InlineData("connector-other-device")]
+    [InlineData("manual-with-legacy-id")]
+    [InlineData("mylife-at-cutoff")]
     [InlineData("manual-no-correlation")]
     [InlineData("manual-with-app")]
     [InlineData("manual-with-entered-by")]
