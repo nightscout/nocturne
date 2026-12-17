@@ -1,3 +1,4 @@
+import { contextQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -21,26 +22,31 @@ vi.mock("#lib/hooks/date-params.svelte.js", () => ({
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
   useResourceContext: () => {},
-  contextResource: () => ({
-    date: { dayCount: 14 },
-    current: {
-      readingCount: 0,
-      timeZoneUnavailableReason: report.reason,
-      analysis: {
-        reliability: { meetsReliabilityCriteria: false, daysOfData: 3, recommendedMinimumDays: 14 },
-        basicStats: { mean: 154 },
-        glycemicVariability: report.variability,
-        clinicalAssessment: {
-          cvAssessment: { status: report.cvStatus },
-          targets: { targetTIR: 70, maxTBR: 4, maxTAR: 25 },
+  contextResource: () =>
+    contextQuery(
+      () => ({
+        readingCount: 0,
+        timeZoneUnavailableReason: report.reason,
+        analysis: {
+          reliability: {
+            meetsReliabilityCriteria: false,
+            daysOfData: 3,
+            recommendedMinimumDays: 14,
+          },
+          basicStats: { mean: 154 },
+          glycemicVariability: report.variability,
+          clinicalAssessment: {
+            cvAssessment: { status: report.cvStatus },
+            targets: { targetTIR: 70, maxTBR: 4, maxTAR: 25 },
+          },
+          timeInRange: {
+            thresholds: report.thresholds,
+            percentages: { target: 70, low: 3, veryLow: 1, belowRange: 4, aboveRange: 26 },
+          },
         },
-        timeInRange: {
-          thresholds: report.thresholds,
-          percentages: { target: 70, low: 3, veryLow: 1, belowRange: 4, aboveRange: 26 },
-        },
-      },
-    },
-  }),
+      }),
+      { date: { dayCount: 14 } }
+    ),
 }));
 
 import ExecutiveSummary from "./+page.svelte";

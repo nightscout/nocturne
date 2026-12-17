@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { page as appState } from "$app/state";
+import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { LastSignIn } from "./last-sign-in";
 
 /**
@@ -23,15 +24,11 @@ let providersLoading = false;
 const pending = $state({ authenticator: 0, recovery: 0 });
 
 vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", async () => ({
-  getOidcProviders: () => ({
-    get loading() {
-      return providersLoading;
-    },
-    get current() {
-      return { enabled: providers.length > 0, providers };
-    },
-  }),
-  setAuthCookies: () => signIn.setAuthCookies(),
+  getOidcProviders: () =>
+    remoteQuery(() => ({ enabled: providers.length > 0, providers }), {
+      loading: () => providersLoading,
+    }),
+  setAuthCookies: remoteCommand(() => signIn.setAuthCookies()),
   signInWithAuthenticator: {
     get pending() {
       return pending.authenticator;
@@ -63,17 +60,13 @@ vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", async () => ({
 let trustedDeviceDays = 30;
 
 vi.mock("#lib/api/generated/totps.generated.remote.js", () => ({
-  getTrustedDevicePolicy: () => ({
-    get current() {
-      return { days: trustedDeviceDays };
-    },
-  }),
+  getTrustedDevicePolicy: () => remoteQuery(() => ({ days: trustedDeviceDays })),
 }));
 
 vi.mock("#lib/api/generated/passkeys.generated.remote.js", () => ({
-  discoverableLoginOptions: vi.fn(),
-  loginOptions: vi.fn(),
-  loginComplete: (request: unknown) => signIn.loginComplete(request),
+  discoverableLoginOptions: remoteCommand(() => undefined),
+  loginOptions: remoteCommand(() => undefined),
+  loginComplete: remoteCommand((request) => signIn.loginComplete(request)),
 }));
 
 const signIn = vi.hoisted(() => {
