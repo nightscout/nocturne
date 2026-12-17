@@ -153,17 +153,18 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         IEnumerable<TempBasal> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default,
-        IReadOnlySet<string>? kept = null)
+        IReadOnlySet<string>? kept = null,
+        bool reconcile = true)
         => PublishAsync(
             records, _tempBasalRepository, source, origin, cancellationToken,
-            beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, kept, cancellationToken));
+            beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, kept, reconcile, cancellationToken));
 
     public Task<bool> RedateTempBasalsAsync(
         IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default,
-        DateTime? keepEndAt = null)
+        DateTime? keepLengthAt = null)
         => RedateAsync(
             records, _tempBasalRepository, source,
-            (stored, span) => StoredRedate.Span(stored, span, keepEnd: span.StartTimestamp == keepEndAt),
+            (stored, span) => StoredRedate.Span(stored, span, keepLength: span.StartTimestamp == keepLengthAt),
             cancellationToken,
             beforeWrite: (rows, token) => ReportedTempBasals.SettleAsync(_basalRateResolver, rows, token));
 
@@ -194,25 +195,29 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// no-op rather than a delete-the-window-then-reinsert sweep.
     /// </summary>
     private async Task ReconcileTempBasalWindowAsync(
-        List<TempBasal> recordList, string source, IReadOnlySet<string>? kept, CancellationToken cancellationToken)
+        List<TempBasal> recordList, string source, IReadOnlySet<string>? kept, bool reconcile,
+        CancellationToken cancellationToken)
     {
         await _patientDeviceStamper.StampAsync(
             recordList, DeviceAttributionCategories.TempBasal, source, cancellationToken);
 
-        var incomingLegacyIds = recordList
-            .Select(r => r.LegacyId)
-            .Where(id => !string.IsNullOrEmpty(id))
-            .Select(id => id!)
-            .ToHashSet();
-        if (kept is not null)
-            incomingLegacyIds.UnionWith(kept);
+        if (reconcile)
+        {
+            var incomingLegacyIds = recordList
+                .Select(r => r.LegacyId)
+                .Where(id => !string.IsNullOrEmpty(id))
+                .Select(id => id!)
+                .ToHashSet();
+            if (kept is not null)
+                incomingLegacyIds.UnionWith(kept);
 
-        await _tempBasalRepository.SoftDeleteAbsentBySourceAndDateRangeAsync(
-            source,
-            recordList.Min(r => r.StartTimestamp),
-            recordList.Max(r => r.StartTimestamp),
-            incomingLegacyIds,
-            cancellationToken);
+            await _tempBasalRepository.SoftDeleteAbsentBySourceAndDateRangeAsync(
+                source,
+                recordList.Min(r => r.StartTimestamp),
+                recordList.Max(r => r.StartTimestamp),
+                incomingLegacyIds,
+                cancellationToken);
+        }
 
         var reclassifiedCount = await ReportedTempBasals.SettleAsync(_basalRateResolver, recordList, cancellationToken);
         if (reclassifiedCount > 0)

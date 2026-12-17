@@ -56,10 +56,12 @@ internal class PublishRoute<T> : PublishRoute where T : class
         Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<bool>> publish,
         Action<T, BaseConnectorConfiguration>? prepare = null,
         Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<int?>>? publishRecent = null,
-        Func<IConnectorPublisher, IEnumerable<T>, string, CancellationToken, Task<bool>>? redate = null)
+        Func<IConnectorPublisher, IEnumerable<T>, string, CancellationToken, Task<bool>>? redate = null,
+        Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<bool>>? publishRecorrection = null)
         : base(typeof(T), dataTypes, origin)
     {
         Redate = redate;
+        PublishRecorrection = publishRecorrection;
         Publish = publish;
         Prepare = prepare;
         PublishRecent = publishRecent;
@@ -75,6 +77,13 @@ internal class PublishRoute<T> : PublishRoute where T : class
     ///     the times the records read. Null for a type whose publish upserts on a key every record carries.
     /// </summary>
     public Func<IConnectorPublisher, IEnumerable<T>, string, CancellationToken, Task<bool>>? Redate { get; }
+
+    /// <summary>
+    ///     The publish of a run that re-corrects, for a type whose ordinary publish deletes stored rows the
+    ///     batch does not carry. A re-correction moves and inserts, and deletes nothing. Null when the
+    ///     ordinary publish deletes nothing.
+    /// </summary>
+    public Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<bool>>? PublishRecorrection { get; }
 
     /// <summary>Runs on each record before it is published, for what only the connector's config knows.</summary>
     public Action<T, BaseConnectorConfiguration>? Prepare { get; }
@@ -135,7 +144,8 @@ internal static class PublishRoutes
             redate: (p, r, s, ct) => p.Treatments.RedateBolusCalculationsAsync(r, s, ct)),
         Route<TempBasal>([SyncDataType.TempBasals, SyncDataType.StateSpans], PublishOriginFamily.Treatment,
             (p, r, s, o, ct) => p.Treatments.PublishTempBasalsAsync(r, s, o, ct),
-            redate: (p, r, s, ct) => p.Treatments.RedateTempBasalsAsync(r, s, ct)),
+            redate: (p, r, s, ct) => p.Treatments.RedateTempBasalsAsync(r, s, ct),
+            publishRecorrection: (p, r, s, o, ct) => p.Treatments.PublishTempBasalsAsync(r, s, o, ct, reconcile: false)),
         Route<BasalInjection>([SyncDataType.BasalInjections], PublishOriginFamily.Treatment,
             (p, r, s, o, ct) => p.Treatments.PublishBasalInjectionsAsync(r, s, o, ct),
             redate: (p, r, s, ct) => p.Treatments.RedateBasalInjectionsAsync(r, s, ct)),
@@ -196,9 +206,10 @@ internal static class PublishRoutes
         Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<bool>> publish,
         Action<T, BaseConnectorConfiguration>? prepare = null,
         Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<int?>>? publishRecent = null,
-        Func<IConnectorPublisher, IEnumerable<T>, string, CancellationToken, Task<bool>>? redate = null)
+        Func<IConnectorPublisher, IEnumerable<T>, string, CancellationToken, Task<bool>>? redate = null,
+        Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<bool>>? publishRecorrection = null)
         where T : class =>
-        new PublishRoute<T>(dataTypes, origin, publish, prepare, publishRecent, redate);
+        new PublishRoute<T>(dataTypes, origin, publish, prepare, publishRecent, redate, publishRecorrection);
 
     private static PublishRoute ResultRoute<T, TResult>(
         SyncDataType[] dataTypes,

@@ -131,7 +131,7 @@ public class TreatmentPublisherRedateTests
     }
 
     [Fact]
-    public async Task The_span_the_fetch_could_not_close_keeps_its_stored_end_and_the_others_take_theirs()
+    public async Task The_span_the_fetch_could_not_close_keeps_its_length_and_the_others_take_their_ends()
     {
         var open = Span("open", Noon, Noon.AddHours(5));
         var closed = Span("closed", Noon, Noon.AddHours(5));
@@ -140,11 +140,11 @@ public class TreatmentPublisherRedateTests
 
         var redated = await _publisher.RedateTempBasalsAsync(
             [Span("open", Noon.AddHours(-5), Noon.AddHours(-4)), Span("closed", Noon.AddHours(-6), Noon.AddHours(-5))],
-            Source, keepEndAt: Noon.AddHours(-5));
+            Source, keepLengthAt: Noon.AddHours(-5));
 
         redated.Should().BeTrue();
         _tempBasals.Verify(r => r.UpdateAsync(open.Id, It.Is<TempBasal>(b =>
-                b.StartTimestamp == Noon.AddHours(-5) && b.EndTimestamp == Noon.AddHours(5)),
+                b.StartTimestamp == Noon.AddHours(-5) && b.EndTimestamp == Noon),
             WriteOrigin.Backfill, It.IsAny<CancellationToken>()), Times.Once);
         _tempBasals.Verify(r => r.UpdateAsync(closed.Id, It.Is<TempBasal>(b =>
                 b.StartTimestamp == Noon.AddHours(-6) && b.EndTimestamp == Noon.AddHours(-5)),

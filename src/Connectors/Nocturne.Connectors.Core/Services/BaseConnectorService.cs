@@ -119,7 +119,6 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             {
                 _pendingReset = request.IsReset ? request : null;
                 _recorrecting = request.IsRecorrection;
-                _redatedRecordTypes.Clear();
                 using var budget = ArmBackfillBudget(request.IsCatchUp);
                 if (!await EnsureAuthenticatedAsync(config, cancellationToken))
                     return AuthenticationFailedResult();
@@ -189,6 +188,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         _resumeState = null;
         _resetCrawled = null;
         _pendingReset = null;
+        _recorrecting = false;
+        _redatedRecordTypes.Clear();
         _resumedFrom = null;
         _requestRefusal = null;
         var skippedBefore = _publisher?.SkippedDeleted ?? 0;
@@ -793,7 +794,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             cancellationToken);
 
         var success = await DispatchAsync(route, records, config, false,
-            (publisher, resolved) => (publish ?? route.Publish)(publisher, records, ConnectorSource, resolved, cancellationToken),
+            (publisher, resolved) => (publish ?? PublishOf(route))(publisher, records, ConnectorSource, resolved, cancellationToken),
             origin,
             publish is null ? RedateFor(route, records, cancellationToken) : null);
         RecordPublishOutcome(result, type, records.Count, success, context);
@@ -813,7 +814,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     {
         var route = PublishRoutes.For<T>();
         return await DispatchAsync(route, records, config, false,
-            (publisher, resolved) => route.Publish(publisher, records, ConnectorSource, resolved, cancellationToken),
+            (publisher, resolved) => PublishOf(route)(publisher, records, ConnectorSource, resolved, cancellationToken),
             origin,
             RedateFor(route, records, cancellationToken));
     }
@@ -894,6 +895,14 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
         return await publish(publisher, origin);
     }
+
+    /// <summary>
+    ///     The publish a run uses for <paramref name="route"/>: the route's re-correction publish, which
+    ///     deletes nothing, while the run re-corrects and one is named.
+    /// </summary>
+    private Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<bool>> PublishOf<T>(
+        PublishRoute<T> route) where T : class =>
+        _recorrecting && route.PublishRecorrection is { } publish ? publish : route.Publish;
 
     /// <summary>
     ///     What a re-correction does with the stored rows of <paramref name="records"/> before they are

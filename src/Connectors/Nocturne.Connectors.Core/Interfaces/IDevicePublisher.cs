@@ -39,6 +39,16 @@ public interface IDevicePublisher
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// As <see cref="RedateDeviceEventsAsync"/>, for pump snapshots, which move to the time and the offset
+    /// of the record and take its pump clock.
+    /// </summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedatePumpSnapshotsAsync(
+        IEnumerable<PumpSnapshot> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Upserts the patient's hardware inventory (pumps, CGMs) as <see cref="PatientDevice"/> records,
     /// keyed by the deterministic <see cref="PatientDevice.Id"/> so re-syncs update in place rather
     /// than duplicating.

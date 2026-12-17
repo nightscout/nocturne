@@ -518,7 +518,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     }
 
     [Fact]
-    public async Task A_recorrection_does_not_shorten_the_span_the_fetch_could_not_close()
+    public async Task A_recorrection_keeps_the_length_of_the_span_the_fetch_could_not_close()
     {
         var before = await StoredUnderNewYorkAsync();
         var open = before["temp_basals"].OrderBy(r => r.At).Last();
@@ -527,7 +527,141 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
 
         var after = (await RowsAsync("temp_basals")).Single(r => r.Id == open.Id);
         after.At.Should().Be(open.At + LondonFromNewYork);
-        after.End.Should().Be(open.End);
+        (after.End - after.At).Should().Be(open.End - open.At);
+    }
+
+    [Fact]
+    public async Task The_newest_span_keeps_its_length_when_the_zone_moves_later()
+    {
+        _config.TimeZoneId = "Europe/London";
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BolusBeforeTheSet, []), PumperJson, From, To);
+        var stored = (await RowsAsync("temp_basals")).Single(b => b.PumpRecordId == "108");
+        _config.TimeZoneId = "America/New_York";
+
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BolusBeforeTheSet, []), PumperJson, From, To, recorrectFrom: Utc(0, 0));
+
+        var newest = (await RowsAsync("temp_basals")).Single(b => b.PumpRecordId == "108");
+        newest.At.Should().Be(Utc(15, 0));
+        (newest.End - newest.At).Should().Be(stored.End - stored.At);
+        var settled = await RowsAsync("temp_basals");
+
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BolusBeforeTheSet, []), PumperJson, From, To, recorrectFrom: Utc(0, 0));
+
+        (await RowsAsync("temp_basals")).Should().BeEquivalentTo(settled);
+    }
+
+    [Fact]
+    public async Task A_rezone_keeps_the_length_of_the_span_the_log_does_not_close()
+    {
+        var before = await StoredUnderNewYorkAsync();
+        var open = before["temp_basals"].OrderBy(r => r.At).Last();
+
+        var outcome = await RunRedateAsync(
+            new TandemRedateOptions(null, From, To, Apply: true, Rezone: true), TandemPumpLogJson.PumpLogs(BolusBeforeTheSet, []));
+
+        outcome.Problem.Should().BeNull();
+        var after = (await RowsAsync("temp_basals")).Single(r => r.Id == open.Id);
+        after.At.Should().Be(open.At + LondonFromNewYork);
+        (after.End - after.At).Should().Be(open.End - open.At);
+    }
+
+    [Fact]
+    public async Task A_bolus_and_its_calculation_that_leave_the_window_move_together()
+    {
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BolusBeforeTheSet, []), PumperJson, From, To);
+        (await RowsAsync("boluses")).Single().At.Should().Be((await RowsAsync("bolus_calculations")).Single().At);
+        _config.TimeZoneId = "Asia/Tokyo";
+
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BolusBeforeTheSet, []), PumperJson, From, To, recorrectFrom: Utc(0, 0));
+
+        (await RowsAsync("boluses")).Single().At.Should().Be((await RowsAsync("bolus_calculations")).Single().At);
+    }
+
+    private static readonly string[] FirstDaily = [Logs.DailyBasal(99, "2026-11-03T06:00:00"), .. BolusBeforeTheSet];
+    private static readonly string[] BothDaily = [.. FirstDaily, Logs.DailyBasal(120, "2026-11-03T10:10:00")];
+
+    private async Task<Dictionary<Guid, string?>> ClocksAsync()
+    {
+        await using var connection = await OpenPostgresAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id, clock FROM pump_snapshots WHERE tenant_id = @tenant AND data_source = @source";
+        command.Parameters.AddWithValue("tenant", Fixture.TenantId);
+        command.Parameters.AddWithValue("source", Source);
+        var clocks = new Dictionary<Guid, string?>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+            clocks[reader.GetGuid(0)] = reader.IsDBNull(1) ? null : reader.GetString(1);
+        return clocks;
+    }
+
+    [Fact]
+    public async Task A_recorrection_moves_every_stored_daily_status_with_its_clock_and_a_second_run_changes_nothing()
+    {
+        await SyncAsync(TandemPumpLogJson.PumpLogs(FirstDaily, []), PumperJson, From, To);
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BothDaily, []), PumperJson, From, To);
+        _config.TimeZoneId = "Europe/London";
+
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BothDaily, []), PumperJson, From, To, recorrectFrom: Utc(0, 0));
+
+        var moved = await RowsAsync("pump_snapshots");
+        moved.Select(r => r.At).Should().Equal(Utc(6, 0), Utc(10, 10));
+        var clocks = await ClocksAsync();
+        clocks.Values.Select(c => c!.Substring(0, 16)).Should().BeEquivalentTo("2026-11-03T06:00", "2026-11-03T10:10");
+        var settled = await RowsAsync("pump_snapshots");
+
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BothDaily, []), PumperJson, From, To, recorrectFrom: Utc(0, 0));
+
+        (await RowsAsync("pump_snapshots")).Should().BeEquivalentTo(settled);
+        (await ClocksAsync()).Should().BeEquivalentTo(clocks);
+    }
+
+    [Fact]
+    public async Task A_recorrection_moves_a_snapshot_stored_under_the_id_without_the_pump_in_place_and_adds_no_row_for_an_older_daily_event()
+    {
+        await SyncAsync(TandemPumpLogJson.PumpLogs(FirstDaily, []), PumperJson, From, To);
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BothDaily, []), PumperJson, From, To);
+        var older = (await RowsAsync("pump_snapshots")).Single(r => r.At == Utc(11, 0));
+        var withoutPump = older.LegacyId!.Replace("redate-assignment_", "", StringComparison.Ordinal);
+        await ExecuteAsync("UPDATE pump_snapshots SET legacy_id = @legacyId WHERE id = @id",
+            ("legacyId", withoutPump), ("id", older.Id));
+        _config.TimeZoneId = "Europe/London";
+
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BothDaily, []), PumperJson, From, To, recorrectFrom: Utc(0, 0));
+
+        var rows = await RowsAsync("pump_snapshots");
+        rows.Should().HaveCount(2);
+        rows.Single(r => r.Id == older.Id).Should().Match<StoredRow>(r => r.LegacyId == withoutPump && r.At == Utc(6, 0));
+    }
+
+    private static readonly string[] AcrossTheWindowsEdge =
+    [
+        Logs.Basal(500, "2026-11-02T22:00:00"),
+        Logs.Basal(501, "2026-11-03T07:00:00"),
+        Logs.Basal(502, "2026-11-03T08:00:00"),
+        Logs.Basal(503, "2026-11-03T09:00:00"),
+    ];
+
+    private static readonly string EarlierPumperJson = TandemPumpLogJson.Pumper(
+        PumpAssignment, "2026-11-03T10:30:00", "2026-11-01T00:00:00", "2026-11-03T10:30:00");
+
+    [Fact]
+    public async Task A_recorrection_that_carries_a_span_over_the_windows_edge_moves_it_and_deletes_none()
+    {
+        var logs = TandemPumpLogJson.PumpLogs(AcrossTheWindowsEdge, []);
+        _config.TimeZoneId = "America/New_York";
+        await SyncAsync(logs, EarlierPumperJson, From.AddDays(1), To);
+        var before = await RowsAsync("temp_basals");
+        before.Select(b => b.PumpRecordId).Should().Contain("500");
+        _config.TimeZoneId = "Europe/London";
+
+        await SyncAsync(logs, EarlierPumperJson, From.AddDays(1), To, recorrectFrom: Utc(0, 0));
+
+        var after = await RowsAsync("temp_basals");
+        after.Select(b => b.Id).Should().BeEquivalentTo(before.Select(b => b.Id));
+        after.Should().AllSatisfy(b => b.DeletedAt.Should().BeNull());
+        var edge = after.Single(b => b.PumpRecordId == "500");
+        edge.At.Should().Be(before.Single(b => b.PumpRecordId == "500").At + LondonFromNewYork);
+        edge.At.Should().BeBefore(Utc(0, 0));
     }
 
     [Fact]
@@ -1330,6 +1464,10 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         public Task<bool> RedateDeviceEventsAsync(
             IEnumerable<DeviceEvent> records, string source, CancellationToken cancellationToken = default) =>
             inner.RedateDeviceEventsAsync(records, source, cancellationToken);
+
+        public Task<bool> RedatePumpSnapshotsAsync(
+            IEnumerable<PumpSnapshot> records, string source, CancellationToken cancellationToken = default) =>
+            inner.RedatePumpSnapshotsAsync(records, source, cancellationToken);
 
         public Task<bool> PublishPatientDevicesAsync(
             IEnumerable<PatientDevice> devices, string source, WriteOrigin origin, CancellationToken cancellationToken = default) =>

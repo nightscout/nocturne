@@ -44,6 +44,10 @@ public class ConnectorRecorrectionRedateTests
                 publish: (publisher, records, source, origin, token) =>
                     publisher.Treatments.PublishBolusesAsync(records, source, origin, token));
 
+        public Task<bool> PublishSpanAsync(SyncResult result) =>
+            PublishRecordTypeAsync(
+                result, [SyncDataType.TempBasals], [new TempBasal { LegacyId = "t" }], new TestConfig(), CancellationToken.None);
+
         public Task<bool> PublishGlucoseAsync(SyncResult result) =>
             PublishRecordTypeAsync(
                 result, [SyncDataType.Glucose], [new SensorGlucose { LegacyId = "g" }], new TestConfig(),
@@ -181,5 +185,32 @@ public class ConnectorRecorrectionRedateTests
         await service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Boluses] }, new TestConfig(), CancellationToken.None);
         store.Redated[nameof(Bolus)].Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ARecorrectionFollowedByTheScheduledEntryPointOnOneInstanceMovesNothingTheSecondTime()
+    {
+        var store = new StoringConnectorPublisher();
+        var service = new TestConnectorService(async (s, r) => await s.PublishBolusAsync(r, Bolus("a")), store);
+
+        await service.SyncDataAsync(Recorrection, new TestConfig(), CancellationToken.None);
+        store.Redated[nameof(Bolus)].Should().ContainSingle();
+
+        (await service.SyncDataAsync(new TestConfig(), CancellationToken.None)).Success.Should().BeTrue();
+
+        store.Redated[nameof(Bolus)].Should().ContainSingle();
+        service.IsRecorrecting.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ARecorrectionPublishesTempBasalsWithoutReconcilingAndAnOrdinaryRunReconciles()
+    {
+        var store = new StoringConnectorPublisher();
+        var service = new TestConnectorService(async (s, r) => await s.PublishSpanAsync(r), store);
+
+        await service.SyncDataAsync(Recorrection, new TestConfig(), CancellationToken.None);
+        await service.SyncDataAsync(new SyncRequest { DataTypes = [SyncDataType.TempBasals] }, new TestConfig(), CancellationToken.None);
+
+        store.Reconciles.Should().Equal(false, true);
     }
 }
