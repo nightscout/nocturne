@@ -23,6 +23,17 @@ internal static class EmptyLegacyKeyed
         repository
             .Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<string>());
+        return repository.RefusingNothing<TRepo, TRecord>();
+    }
+
+    /// <summary>A loose mock that answers no legacy id as deleted by the user, since a bare mock answers that set with null.</summary>
+    public static Mock<TRepo> RefusingNothing<TRepo, TRecord>(this Mock<TRepo> repository)
+        where TRepo : class, ILegacyKeyedRepository<TRecord>
+        where TRecord : class, IV4Record
+    {
+        repository
+            .Setup(r => r.GetUserDeletedLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string>());
         return repository;
     }
 }

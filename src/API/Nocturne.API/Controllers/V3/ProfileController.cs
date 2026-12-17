@@ -295,12 +295,10 @@ public class ProfileController : BaseV3Controller<Profile>
             return refused;
 
         _documentProcessingService.PurifyDocument(sent);
-        if (await _writeService.UpdateProfileAsync(id, sent, ct) is null)
+        if (await _writeService.UpdateProfileAsync(id, sent, ct) is not { } updated)
             return await ProfileMissingAsync(id, ct);
 
-        var current = await _projectionService.GetProfileByIdAsync(id, ct) ?? stored;
-
-        return V3Deduplicated(stored.Id, current.SrvModified);
+        return V3Deduplicated(stored.Id, (updated.ReadBack ?? stored).SrvModified);
     }
 
     /// <summary>

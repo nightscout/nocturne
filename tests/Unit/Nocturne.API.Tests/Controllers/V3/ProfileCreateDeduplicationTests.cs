@@ -45,7 +45,7 @@ public class ProfileCreateDeduplicationTests
             });
         _writes
             .Setup(w => w.UpdateProfileAsync(It.IsAny<string>(), It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, Profile profile, CancellationToken _) => profile);
+            .ReturnsAsync((string _, Profile profile, CancellationToken _) => new ProfileUpdate(profile, null));
     }
 
     private void Stores(long? date = null) =>
@@ -168,24 +168,25 @@ public class ProfileCreateDeduplicationTests
     }
 
     [Fact]
-    public async Task A_dedup_answers_the_modified_time_of_the_document_it_wrote()
+    public async Task A_dedup_answers_the_modified_time_of_the_document_it_wrote_without_reading_it_again()
     {
-        _projection.SetupSequence(p => p.GetProfileByIdAsync(Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Profile { Id = Id, CreatedAt = CreatedAt, SrvModified = Modified })
-            .ReturnsAsync(new Profile { Id = Id, CreatedAt = CreatedAt, SrvModified = Modified + 5 });
+        Stores();
+        _writes
+            .Setup(w => w.UpdateProfileAsync(Id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, Profile profile, CancellationToken _) =>
+                new ProfileUpdate(profile, new Profile { Id = Id, CreatedAt = CreatedAt, SrvModified = Modified + 5 }));
 
         var result = await Controller().CreateProfile(Json($$$"""{"_id":"{{{Id}}}","defaultProfile":"Default","created_at":"{{{CreatedAt}}}","store":{}}"""));
 
         result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<V3CreateResponse>()
             .Which.LastModified.Should().Be(Modified + 5);
+        _projection.Verify(p => p.GetProfileByIdAsync(Id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task A_dedup_that_cannot_read_the_document_back_answers_the_stored_modified_time()
     {
-        _projection.SetupSequence(p => p.GetProfileByIdAsync(Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Profile { Id = Id, CreatedAt = CreatedAt, SrvModified = Modified })
-            .ReturnsAsync((Profile?)null);
+        Stores();
 
         var result = await Controller().CreateProfile(Json($$$"""{"_id":"{{{Id}}}","defaultProfile":"Default","created_at":"{{{CreatedAt}}}","store":{}}"""));
 
@@ -254,7 +255,7 @@ public class ProfileCreateDeduplicationTests
         Stores();
         _writes
             .Setup(w => w.UpdateProfileAsync(Id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Profile?)null);
+            .ReturnsAsync((ProfileUpdate?)null);
         _projection
             .Setup(p => p.GetProfileTombstonesAsync(Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);

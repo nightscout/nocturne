@@ -229,7 +229,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// </para>
     /// </remarks>
     private async Task DecomposeBatchAsync(
-        IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp, V4Models.DecompositionResult result,
+        IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp, V4Models.InvalidatingDecomposition<Profile> result,
         ScheduleChanges? into, StoredRows stored, CancellationToken ct)
     {
         var changes = into ?? new ScheduleChanges();
@@ -316,12 +316,12 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
 
     private static readonly Regex ProfileSwitchStoreName = new("@@@@@[0-9]+$", RegexOptions.Compiled);
 
-    /// <summary>The write phases of <see cref="DecomposeBatchAsync(IReadOnlyList{Profile}, WriteOrigin, RemoteControlStamp, V4Models.DecompositionResult, ScheduleChanges?, CancellationToken)"/>.</summary>
+    /// <summary>The write phases of <see cref="DecomposeBatchAsync(IReadOnlyList{Profile}, WriteOrigin, RemoteControlStamp, V4Models.InvalidatingDecomposition{Profile}, ScheduleChanges?, StoredRows, CancellationToken)"/>.</summary>
     private async Task WriteStoresAsync(
         IReadOnlyList<Profile> profiles,
         WriteOrigin origin,
         RemoteControlStamp stamp,
-        V4Models.DecompositionResult result,
+        V4Models.InvalidatingDecomposition<Profile> result,
         ScheduleChanges changes,
         StoredRows stored,
         CancellationToken ct)
@@ -333,7 +333,24 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         if (entries.Count == 0)
             return;
 
-        var claim = await ResolveDefaultClaimAsync(entries, ct);
+        // NIGHTSCOUT-COMPAT: Nightscout 15.0.9 inserts a re-sent document its user deleted. Here the recreation
+        // guard refuses its stores, so a document of which every store is refused is neither announced nor
+        // allowed to claim the default.
+        // A key a live row holds is never refused (RecreationBlocks.From), so only the ids no stored live row holds are asked.
+        var live = stored.Values.SelectMany(rows => rows).Select(row => row.LegacyId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var unheld = entries.Select(e => e.LegacyId).Where(id => !live.Contains(id)).Distinct(StringComparer.Ordinal).ToList();
+        IReadOnlySet<string> refused = unheld.Count == 0
+            ? new HashSet<string>()
+            : await _therapySettingsRepo.GetUserDeletedLegacyIdsAsync(unheld, ct);
+        var refusedDocuments = entries
+            .GroupBy<StoreEntry, Profile>(e => e.Profile, ReferenceEqualityComparer.Instance)
+            .Where(d => d.All(e => refused.Contains(e.LegacyId)))
+            .Select(d => d.Key)
+            .ToHashSet<Profile>(ReferenceEqualityComparer.Instance);
+        foreach (var document in refusedDocuments)
+            result.AddRefused(document);
+
+        var claim = await ResolveDefaultClaimAsync([.. entries.Where(e => !refusedDocuments.Contains(e.Profile))], ct);
         var storedDefaults = claim.Claims
             ? []
             : (await _therapySettingsRepo.GetDefaultsAsync(ct))
@@ -483,10 +500,13 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// not claim keeps the stored flags as they are, so re-syncing an older document neither takes
     /// the default nor drops a user's choice.
     /// A document sent more than once in the batch claims as its last version, the one the bulk upsert
-    /// writes.
+    /// writes. A batch with no entries to claim through, as when every document was refused, claims nothing.
     /// </remarks>
     private async Task<DefaultClaim> ResolveDefaultClaimAsync(List<StoreEntry> entries, CancellationToken ct)
     {
+        if (entries.Count == 0)
+            return new DefaultClaim(false, null);
+
         var newest = entries
             .Select(e => e.Profile)
             .GroupBy(p => p.Id, StringComparer.Ordinal)
@@ -881,7 +901,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
 
     /// <inheritdoc />
     public async Task<bool> ReplaceDocumentAsync(Profile profile, WriteOrigin origin, CancellationToken ct = default) =>
-        (await ReplaceWritingAsync([profile], origin, StampOf(origin), new V4Models.DecompositionResult(), read: null, ct)).Contains(profile.Id!);
+        (await ReplaceWritingAsync([profile], origin, StampOf(origin), new V4Models.InvalidatingDecomposition<Profile>(), read: null, ct)).Contains(profile.Id!);
 
     /// <inheritdoc />
     public async Task<V4Models.InvalidatingDecomposition<Profile>> ReplaceBatchAsync(
@@ -913,7 +933,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// <returns>The ids of the documents replaced.</returns>
     private async Task<HashSet<string>> ReplaceWritingAsync(
         IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp,
-        V4Models.DecompositionResult result, StoredRows? read, CancellationToken ct)
+        V4Models.InvalidatingDecomposition<Profile> result, StoredRows? read, CancellationToken ct)
     {
         var carried = profiles
             .Where(profile => profile.Id is not null)
