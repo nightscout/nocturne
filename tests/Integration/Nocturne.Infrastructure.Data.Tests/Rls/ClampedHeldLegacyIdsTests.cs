@@ -39,7 +39,9 @@ public class ClampedHeldLegacyIdsTests(RlsCompletenessFixture fx) : IAsyncLifeti
             Factory(scope), Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<NoteRepository>.Instance);
 
         (await notes.GetByLegacyIdsAsync(["note-repo"])).Should().BeEmpty("the clamp hides the note");
-        (await notes.GetHeldLegacyIdsAsync(["note-repo"])).Should().Equal("note-repo");
+        var held = await notes.GetHeldLegacyIdsAsync(["note-repo"]);
+        held.Held.Should().Equal("note-repo");
+        held.DeletedByUser.Should().BeEmpty();
     }
 
     [Fact]

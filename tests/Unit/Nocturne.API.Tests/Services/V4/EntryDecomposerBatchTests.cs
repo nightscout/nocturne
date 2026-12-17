@@ -7,6 +7,7 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -38,13 +39,13 @@ public class EntryDecomposerBatchTests : IDisposable
 
         _sgRepoMock
             .Setup(x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string>());
+            .ReturnsAsync(HeldLegacyIds.None);
         _mgRepoMock
             .Setup(x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string>());
+            .ReturnsAsync(HeldLegacyIds.None);
         _calRepoMock
             .Setup(x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string>());
+            .ReturnsAsync(HeldLegacyIds.None);
 
         // BulkUpsertAsync returns the input records
         _sgRepoMock

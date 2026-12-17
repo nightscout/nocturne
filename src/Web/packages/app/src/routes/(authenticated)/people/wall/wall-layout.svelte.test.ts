@@ -6,7 +6,6 @@ import { SHELL_REVALIDATE_INTERVAL_MS } from "#lib/constants/shell-data.js";
 
 const mounted = vi.hoisted(() => ({ alerts: 0, refresh: [] as unknown[][] }));
 
-vi.mock("$app/navigation", () => ({ invalidate: async () => {} }));
 vi.mock("#lib/components/alerts/AlertSurfaces.svelte", () => ({
   default: () => {
     mounted.alerts++;

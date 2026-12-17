@@ -25,7 +25,7 @@ public sealed class DecomposedActivityKeys(
     {
         HashSet<string> wanted = [.. legacyIds];
         if (wanted.Count == 0)
-            return new HeldLegacyIds(new HashSet<string>(), new HashSet<string>());
+            return HeldLegacyIds.None;
 
         await using var db = await contexts.CreateAsync(ct);
         var blocks = RecreationBlocks<string>.From(
@@ -36,7 +36,7 @@ public sealed class DecomposedActivityKeys(
             .. (await db.GetBlockingOriginalIdsAsync<SleepSessionEntity>(
                 wanted, s => s.Source == ActivityStateSpanMapper.StoredSleepSessionSource, ct)).Rows(),
         ]);
-        return new HeldLegacyIds(blocks.Held, blocks.DeletedByUser);
+        return blocks.ToHeldLegacyIds();
     }
 
     /// <inheritdoc />

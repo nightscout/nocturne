@@ -6,7 +6,7 @@
   import { timeScale } from "#lib/components/charts/scale-guards.js";
   import { curveMonotoneX } from "d3";
   import type { ChartThresholds } from "@nocturne/charts/core";
-  import { bg, bgLabel, time } from "#lib/utils/formatting.js";
+  import { bgLabel, time, bgText } from "#lib/utils/formatting.js";
   import { dashClass } from "@nocturne/charts/core";
   import {
     MS_PER_HOUR,
@@ -194,7 +194,7 @@
                   ></div>
                   <span class="text-muted-foreground">Glucose</span>
                   <span class="ml-auto font-mono font-medium tabular-nums">
-                    {bg(d.bgPoint.point.sgv)}
+                    {bgText(d.bgPoint.point.sgv)}
                     {bgLabel()}
                   </span>
                 </div>

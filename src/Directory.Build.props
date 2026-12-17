@@ -4,4 +4,5 @@
   </PropertyGroup>
   <Import Project="CultureFreeDateBan.props"/>
   <Import Project="DoubleRoundingBan.props"/>
+  <Import Project="SourceDateEpoch.props"/>
 </Project>

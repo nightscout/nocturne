@@ -18,23 +18,29 @@ vi.mock("#lib/api/generated/ouras.generated.remote.js", async () => {
 
 const refreshed = vi.hoisted(() => ({ summary: [] as string[], statuses: 0 }));
 
-vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
-  getConnectorDataSummary: (id: string) => ({
-    refresh: () => {
-      refreshed.summary.push(id);
-      return Promise.resolve();
-    },
-  }),
-}));
+vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getConnectorDataSummary: (id: string) =>
+      remoteQuery(() => undefined, {
+        refresh: () => {
+          refreshed.summary.push(id);
+        },
+      }),
+  };
+});
 
-vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
-  getAllConnectorStatus: () => ({
-    refresh: () => {
-      refreshed.statuses++;
-      return Promise.resolve();
-    },
-  }),
-}));
+vi.mock("#lib/api/generated/configurations.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getAllConnectorStatus: () =>
+      remoteQuery(() => undefined, {
+        refresh: () => {
+          refreshed.statuses++;
+        },
+      }),
+  };
+});
 
 import OuraImportCard from "./OuraImportCard.svelte";
 

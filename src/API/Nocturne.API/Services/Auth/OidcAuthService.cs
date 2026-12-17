@@ -38,6 +38,7 @@ public class OidcAuthService : IOidcAuthService
     private readonly ITenantCreationInviteService _tenantCreationInvites;
     private readonly ITenantRepository _tenants;
     private readonly SignInCompletion _signIn;
+    private readonly PendingIdentityLinkService _pendingLinks;
     private readonly IDataProtector _stateProtector;
     private readonly OidcOptions _options;
     private readonly BaseDomainOptions _baseDomain;
@@ -57,6 +58,7 @@ public class OidcAuthService : IOidcAuthService
     /// <param name="tenantCreationInvites">Reads the tenant-creation link a tenantless login returns to.</param>
     /// <param name="tenants">Finds the sole tenant a tenantless host serves, for a join link handed out there.</param>
     /// <param name="signIn">Finishes a login once the identity is proved and admitted.</param>
+    /// <param name="pendingLinks">Offers a refused identity to the account its verified address names.</param>
     /// <param name="dataProtectionProvider">Provider for the protector that authenticates the state parameter.</param>
     /// <param name="options">OIDC session and state configuration options.</param>
     /// <param name="baseDomainOptions">Base domain configuration for building the public redirect URIs.</param>
@@ -73,6 +75,7 @@ public class OidcAuthService : IOidcAuthService
         ITenantCreationInviteService tenantCreationInvites,
         ITenantRepository tenants,
         SignInCompletion signIn,
+        PendingIdentityLinkService pendingLinks,
         IDataProtectionProvider dataProtectionProvider,
         IOptions<OidcOptions> options,
         IOptions<BaseDomainOptions> baseDomainOptions,
@@ -90,6 +93,7 @@ public class OidcAuthService : IOidcAuthService
         _tenantCreationInvites = tenantCreationInvites;
         _tenants = tenants;
         _signIn = signIn;
+        _pendingLinks = pendingLinks;
         _stateProtector = dataProtectionProvider.CreateProtector("Nocturne.Oidc.State");
         _options = options.Value;
         _baseDomain = baseDomainOptions.Value;
@@ -323,7 +327,10 @@ public class OidcAuthService : IOidcAuthService
     /// external identity could mint a session on any tenant's subdomain. With no tenant resolved,
     /// only an existing subject, or a first-time identity holding a link that authorises an
     /// account, is admitted. A sign-in refused here writes no subject, identity link or profile
-    /// change; the completion checks a member's membership again after them.
+    /// change; the completion checks a member's membership again after them. A refused identity no
+    /// account holds may instead be offered to the account its verified address names
+    /// (<see cref="PendingIdentityLinkService.OfferAsync"/>), whose owner is asked to add it after
+    /// a sign-in of their own.
     /// Extracted from <see cref="HandleCallbackAsync"/> so the membership gate can be unit-tested
     /// without exercising the OIDC code exchange.
     /// </summary>
@@ -393,6 +400,21 @@ public class OidcAuthService : IOidcAuthService
             var digest = existing is null
                 ? ExternalIdentityDigest(provider.IssuerUrl, idTokenClaims.Sub)
                 : null;
+
+            // Only an identity no account holds: one an account already holds signs in to that account.
+            if (digest is not null
+                && await _pendingLinks.OfferAsync(
+                    provider,
+                    new ProvedIdentity(
+                        idTokenClaims.Sub, idTokenClaims.Email, idTokenClaims.EmailVerified == true,
+                        idTokenClaims.HostedDomain, idTokenClaims.AccountName),
+                    currentTenantId)
+                    is { } offer)
+            {
+                return OidcCallbackResult.AccountMatch(
+                    offer.SubjectId, provider.Id, digest, stateData.ReturnUrl, offer.Token, offer.ExpiresAt);
+            }
+
             if (currentTenantId is { } deniedTenant)
                 _logger.LogWarning(
                     "OIDC login denied: provider {ProviderId} identity (subject {SubjectId}, "
@@ -414,7 +436,8 @@ public class OidcAuthService : IOidcAuthService
             idTokenClaims.Email,
             idTokenClaims.EmailVerified == true,
             idTokenClaims.Name ?? idTokenClaims.PreferredUsername,
-            provider.DefaultRoles
+            provider.DefaultRoles,
+            idTokenClaims.AccountName
         );
 
         SignInAdmission admission = currentTenantId is { } admittedTo
@@ -843,7 +866,8 @@ public class OidcAuthService : IOidcAuthService
             claims.Sub,
             provider.IssuerUrl,
             claims.Email,
-            claims.EmailVerified == true);
+            claims.EmailVerified == true,
+            claims.AccountName);
 
         if (outcome is null)
             return OidcSetupCallbackResult.Failed(
@@ -910,7 +934,8 @@ public class OidcAuthService : IOidcAuthService
             claims.Sub,
             provider.IssuerUrl,
             claims.Email,
-            claims.EmailVerified == true);
+            claims.EmailVerified == true,
+            claims.AccountName);
 
         return outcome switch
         {
@@ -1442,6 +1467,13 @@ public class OidcAuthService : IOidcAuthService
 
         [JsonPropertyName("preferred_username")]
         public string? PreferredUsername { get; set; }
+
+        /// <summary>The Workspace or Cloud domain a Google account belongs to; absent for any other.</summary>
+        [JsonPropertyName("hd")]
+        public string? HostedDomain { get; set; }
+
+        [JsonIgnore]
+        public OidcAccountName? AccountName => OidcAccountName.From(PreferredUsername, Name);
 
         [JsonPropertyName("given_name")]
         public string? GivenName { get; set; }

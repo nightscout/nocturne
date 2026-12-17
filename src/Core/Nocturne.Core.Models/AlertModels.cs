@@ -236,8 +236,9 @@ public record SensorContext
 
     /// <summary>
     /// Coarse glucose bucket derived from the active TargetRangeEntry boundaries and
-    /// <see cref="LatestValue"/>. Null when no glucose reading is available or no target
-    /// schedule could be resolved (the GlucoseBucket evaluator returns false in either case).
+    /// <see cref="LatestValue"/>, or from clinical defaults when the profile has no target range.
+    /// Null when no glucose reading is available or the target range could not be read, where a
+    /// <c>glucose_bucket</c> condition is unknown.
     /// </summary>
     public GlucoseBucket? GlucoseBucket { get; init; }
 
@@ -265,9 +266,9 @@ public record SensorContext
     public DateTime? LastFluidAt { get; init; }
 
     /// <summary>
-    /// IANA timezone id for the tenant (e.g. <c>"Pacific/Auckland"</c>), resolved from the
-    /// active TherapySettings record. Null when the profile has no timezone configured —
-    /// the day-of-week evaluator falls back to UTC in that case.
+    /// IANA timezone id for the tenant (e.g. <c>"Pacific/Auckland"</c>): the patient record's, else
+    /// the active profile's. Null when neither names one, where the day-of-week evaluator falls
+    /// back to UTC.
     /// </summary>
     public string? TenantTimeZoneId { get; init; }
 

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Component } from "svelte";
 import { page as pageState } from "$app/state";
 import { resetWatercolour } from "#lib/test-stubs/watercolour-deferral.svelte.js";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import {
   ALL_SCOPES,
   profileResponse,
@@ -18,7 +18,7 @@ vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
 
 // The exercise picker reads its list only when opened; these tests never open it.
 vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
-  getExerciseAdjustments: () => ({ current: undefined, error: undefined, loading: true }),
+  getExerciseAdjustments: () => pendingQuery(),
   saveExerciseAdjustments: async () => ({}),
 }));
 

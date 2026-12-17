@@ -1,17 +1,13 @@
-using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using Moq;
-using Nocturne.API.Configuration;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Security;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -37,19 +33,7 @@ public sealed class TenantServiceShareLinkEvictionTests : IDisposable
 
     private TenantRepository Tenants() => new(_db.ContextFactory.AsNocturneFactory());
 
-    private TenantService Service() => new(
-        _db.ContextFactory.AsNocturneFactory(),
-        Tenants(),
-        new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
-        new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
-        _cache,
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(
-            new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-        TimeProvider.System,
-        Mock.Of<ILogger<TenantService>>(), AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
+    private TenantService Service() => TestTenantService.Build(_db.ContextFactory.AsNocturneFactory(), tenants: Tenants(), cache: _cache);
 
     private ShareTokenCacheService ShareLinks() =>
         new(_cache, Tenants(), Mock.Of<ILogger<ShareTokenCacheService>>());

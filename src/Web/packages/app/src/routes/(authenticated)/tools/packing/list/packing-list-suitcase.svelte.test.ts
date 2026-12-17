@@ -28,7 +28,8 @@ const live = vi.hoisted(() => ({
   fault: () => {},
 }));
 
-vi.mock("$app/navigation", () => ({
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   goto: vi.fn((url: string) => {
     pageState.url = new URL(url) as typeof pageState.url;
     return Promise.resolve();

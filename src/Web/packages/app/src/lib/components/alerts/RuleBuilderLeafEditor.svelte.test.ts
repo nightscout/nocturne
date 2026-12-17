@@ -6,21 +6,22 @@ import RuleBuilderLeafEditor from "./RuleBuilderLeafEditor.svelte";
 const forecast = vi.hoisted(() => ({ missingSetting: null as string | null }));
 const fluid = vi.hoisted(() => ({ latest: [] as unknown[] | undefined }));
 
-vi.mock("#lib/api/generated/fluidIntakes.generated.remote.js", () => ({
-  getFluidIntakes: () => ({
-    get current() {
-      return fluid.latest;
-    },
-  }),
-}));
+vi.mock("#lib/api/generated/fluidIntakes.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return { getFluidIntakes: () => remoteQuery(() => fluid.latest) };
+});
 
-vi.mock("#lib/api/predictions.remote.js", () => ({
-  getPredictionStatus: () => ({
-    get current() {
-      return { available: true, source: "OrefWasm", missingSetting: forecast.missingSetting };
-    },
-  }),
-}));
+vi.mock("#lib/api/predictions.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getPredictionStatus: () =>
+      remoteQuery(() => ({
+        available: true,
+        source: "OrefWasm",
+        missingSetting: forecast.missingSetting,
+      })),
+  };
+});
 import {
   AlertLimitFact,
   AlertWindowExtreme,

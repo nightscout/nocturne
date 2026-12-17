@@ -20,8 +20,8 @@ const data = vi.hoisted(() => ({
 }));
 
 vi.mock("#lib/api/generated/trackers.generated.remote.js", async () => {
-  const { remoteFormFields } = await import("#lib/test-stubs/remote-resource.js");
-  const query = (read: () => unknown) => () => ({ current: read(), refresh: async () => {} });
+  const { remoteFormFields, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  const query = (read: () => unknown) => () => remoteQuery(read, { refresh: async () => {} });
   const form = () => {
     const instance = {
       result: undefined,

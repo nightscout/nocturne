@@ -28,12 +28,11 @@ function sortKey(args: { query?: { sort?: unknown; search?: string | null } | nu
   return JSON.stringify(args.query?.search ? [sort, args.query.search] : sort);
 }
 
-vi.mock("$app/navigation", () => ({
-  goto: async () => {},
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   replaceState: (url: string | URL) => {
     nav.address = new URL(url, nav.address.href);
   },
-  afterNavigate: () => {},
 }));
 
 vi.mock("#lib/utils/refresh-on-return.svelte.js", () => ({

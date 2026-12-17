@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { page as pageState } from "$app/state";
@@ -11,7 +12,7 @@ const served = vi.hoisted(() => ({
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
   getExcludedTime: (range: { startDate: string; endDate: string }) => {
     served.asked.push(range);
-    return { current: served.current };
+    return remoteQuery(() => served.current);
   },
 }));
 

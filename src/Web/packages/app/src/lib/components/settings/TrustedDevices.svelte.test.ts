@@ -14,16 +14,14 @@ let devices: StubDevice[] = [];
 let revokeImpl: (id: string) => Promise<unknown>;
 const revokeAll = vi.fn(() => Promise.resolve({}));
 
-vi.mock("#lib/api/generated/trustedDevices.generated.remote.js", () => ({
-  list: () => ({
-    get current() {
-      return devices;
-    },
-    refresh: () => Promise.resolve(),
-  }),
-  revoke: (id: string) => revokeImpl(id),
-  revokeAll: () => revokeAll(),
-}));
+vi.mock("#lib/api/generated/trustedDevices.generated.remote.js", async () => {
+  const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    list: () => remoteQuery(() => devices, { refresh: () => Promise.resolve() }),
+    revoke: remoteCommand((id) => revokeImpl(id as string)),
+    revokeAll: remoteCommand(() => revokeAll()),
+  };
+});
 
 import TrustedDevices from "./TrustedDevices.svelte";
 

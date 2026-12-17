@@ -15,6 +15,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
+using Nocturne.API.Tests.TestDoubles;
 
 namespace Nocturne.API.Tests.Controllers;
 
@@ -51,6 +52,7 @@ public class OidcControllerLogoutTests
             new Mock<ITenantRepository>().Object,
             new SignInCompletion(new Mock<ITotpService>().Object, tenantMembers.Object,
                 sessions.Object, subjects.Object, new Mock<IAuthAuditService>().Object),
+            PendingIdentityLinks.OfferingNothing(),
             new EphemeralDataProtectionProvider(),
             Options.Create(_options),
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example.com" }),
@@ -63,7 +65,7 @@ public class OidcControllerLogoutTests
             _audit.Object,
             tenantMembers.Object,
             new RecoverySession(new Mock<INocturneDbContextFactory>().Object, new Mock<ILoginCodeService>().Object,
-                tenantMembers.Object, Options.Create(_options), NullLogger<RecoverySession>.Instance),
+                tenantMembers.Object, Options.Create(_options), Mock.Of<IPendingIdentityLinkRepository>(), NullLogger<RecoverySession>.Instance),
             Options.Create(_options),
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example.com" }),
             NullLogger<OidcController>.Instance)

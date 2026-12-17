@@ -91,11 +91,10 @@ vi.mock("#lib/api/generated/loopAnalysis.generated.remote.js", () => {
   };
 });
 
-vi.mock("$app/navigation", async () => {
-  const stub = await vi.importActual<typeof import("$app/navigation")>("$app/navigation");
+vi.mock("$app/navigation", async (importOriginal) => {
   const { page: state } = await import("$app/state");
   return {
-    ...stub,
+    ...(await importOriginal<typeof import("$app/navigation")>()),
     goto: (url: string, options?: unknown) => {
       calls.goto.push([url, options]);
       if (calls.navigate) state.url = new URL(url, "http://localhost") as typeof state.url;

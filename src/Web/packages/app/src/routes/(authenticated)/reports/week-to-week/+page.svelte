@@ -11,7 +11,13 @@
   import type { DayOfWeek } from "#lib/api/index.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
-  import { bg, bgLabel, formatShortDate, hourLabel } from "#lib/utils/formatting.js";
+  import {
+    bg,
+    bgLabel,
+    glucoseTooltipText,
+    formatShortDate,
+    hourLabel,
+  } from "#lib/utils/formatting.js";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { dashClass, type TextureKey } from "@nocturne/charts/core";
@@ -141,6 +147,7 @@
             props={{
               xAxis: { format: hourLabel },
               yAxis: { label: bgLabel() },
+              tooltip: { item: { format: (value) => glucoseTooltipText(value) } },
             }}
           />
         </div>

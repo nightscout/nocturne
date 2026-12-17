@@ -1,22 +1,11 @@
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using Moq;
-using Nocturne.API.Configuration;
-using Nocturne.API.Services.Auth;
-using Nocturne.API.Services.Chat;
 using Nocturne.API.Services.Identity;
-using Nocturne.Core.Contracts.Auth;
-using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
-using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -58,22 +47,7 @@ public sealed class TenantServiceMemberAuditTests : IDisposable
         _db.Dispose();
     }
 
-    private TenantService Service()
-    {
-        var factory = _context.AsFactory();
-        return new TenantService(
-            factory,
-            new TenantRepository(factory),
-            new TenantMembershipRepository(factory, AccountLinkRoutes.Off),
-            new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System),
-            new MemoryCache(new MemoryCacheOptions()),
-            Options.Create(new OperatorConfiguration()),
-            Mock.Of<IHttpClientFactory>(),
-            Mock.Of<ITenantRoleService>(),
-            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-            TimeProvider.System,
-            Mock.Of<ILogger<TenantService>>(), AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
-    }
+    private TenantService Service() => TestTenantService.Build(_context.AsFactory());
 
     [Fact]
     public async Task AddMemberAsync_AuditsEachRolePermissionAndTheClampAgainstTheMember_AttributedToTheAdmin()

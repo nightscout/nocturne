@@ -1,5 +1,5 @@
 import { EventAnchorKind, type EventCohortDefinition } from "#lib/api/index.js";
-import { bg, bgDelta, bgLabel, formatList, time, weekdayLabel } from "#lib/utils/formatting.js";
+import { bgDelta, bgLabel, formatList, time, weekdayLabel, bgText } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
 import type { EventMetricKey, MetricKind } from "./event-response-view";
 import { atMinute } from "./daily-profile-view";
@@ -127,7 +127,7 @@ export function metricDefinitions(backToStartMgdl?: number): MetricDefinition[] 
       label:
         backToStartMgdl == null
           ? "Back to start"
-          : `Back within ${bg(backToStartMgdl)} ${bgLabel()} of start`,
+          : `Back within ${bgText(backToStartMgdl)} ${bgLabel()} of start`,
       kind: "minutes",
     },
     { key: "drop", label: "Drop to window end", kind: "glucoseDrop" },
@@ -156,7 +156,7 @@ export function formatMetric(kind: MetricKind, value: number | null | undefined)
   if (value == null) return "–";
   switch (kind) {
     case "glucose":
-      return `${bg(value)} ${bgLabel()}`;
+      return `${bgText(value)} ${bgLabel()}`;
     case "glucoseChange":
       return `${bgDelta(value)} ${bgLabel()}`;
     case "glucoseDrop":

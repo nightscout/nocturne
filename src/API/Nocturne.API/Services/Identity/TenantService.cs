@@ -636,7 +636,7 @@ public partial class TenantService : ITenantService
                 {
                     // The identity already links to the owner subject resolved above; record the reuse.
                     await subjects.TouchOidcIdentityAsync(
-                        existingIdentity.Identity.Id, _time.GetUtcNow().UtcDateTime, email: null, token);
+                        existingIdentity.Identity.Id, _time.GetUtcNow().UtcDateTime, email: null, accountName: null, token);
                 }
             }
             await context.SaveChangesAsync(token);

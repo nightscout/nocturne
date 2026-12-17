@@ -42,6 +42,11 @@ export const COOKIE_TOTP_STEP_UP_NAME = ".Nocturne.TotpStepUp";
 // session: the API reads it only after a passkey or identity provider has accepted the same
 // account, to decide whether to skip the code. It outlives sign-out on purpose.
 export const COOKIE_TRUSTED_DEVICE_NAME = ".Nocturne.TrustedDevice";
+// A provider identity the API offered to an existing account, waiting for that account's answer on
+// this host. The API uses the prefixed name where its cookies are Secure, which only this host can
+// set, and the plain one on an http deployment, where a browser refuses the prefix.
+export const COOKIE_PENDING_IDENTITY_LINK_NAME = "__Host-Nocturne.PendingIdentityLink";
+export const COOKIE_PENDING_IDENTITY_LINK_HTTP_NAME = ".Nocturne.PendingIdentityLink";
 
 // OpenTelemetry service identity (build-time, not deployment config)
 export const OTEL_SERVICE_NAME = "nocturne-web";

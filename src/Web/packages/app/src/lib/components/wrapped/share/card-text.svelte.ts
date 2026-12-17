@@ -9,7 +9,7 @@ import {
   type WrappedStory,
 } from "@nocturne/api-client";
 import { plural } from "#lib/utils/plural.js";
-import { formatList } from "#lib/utils/formatting.js";
+import { formatList, wholePercent, fixedPercent } from "#lib/utils/formatting.js";
 import { crewCount, headlines } from "../slides/headlines.svelte.js";
 import {
   archetypeLine,
@@ -160,8 +160,8 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
     }
     case WrappedSlideKind.SharedWork: {
       if (!slide.sharedWork) return null;
-      const night = `${numberText(slide.sharedWork.nightLoopPercent ?? 0)}%`;
-      const day = `${numberText(slide.sharedWork.dayYouPercent ?? 0)}%`;
+      const night = wholePercent(slide.sharedWork.nightLoopPercent ?? 0);
+      const day = wholePercent(slide.sharedWork.dayYouPercent ?? 0);
       // @wc-include
       const nightLabel = `${night} of the insulin at night came from your loop`;
       // @wc-include
@@ -175,7 +175,7 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
     case WrappedSlideKind.BestDay: {
       if (!slide.bestDay) return null;
       const date = weekdayDateText(parseIsoDate(slide.bestDay.date));
-      const tir = `${numberText(slide.bestDay.tirPercent ?? 0)}%`;
+      const tir = wholePercent(slide.bestDay.tirPercent ?? 0);
       const low = glucoseText(view.range.low, view.unit);
       const high = glucoseText(view.range.high, view.unit);
       // @wc-include
@@ -200,7 +200,7 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
     case WrappedSlideKind.BestMonth: {
       if (!slide.bestMonth) return null;
       const month = monthText(slide.bestMonth.month ?? 1);
-      const tir = `${numberText(slide.bestMonth.tirPercent ?? 0)}%`;
+      const tir = wholePercent(slide.bestMonth.tirPercent ?? 0);
       // @wc-include
       const lead = `${month} was your best month.`;
       // @wc-include
@@ -407,8 +407,8 @@ export function cardText(slide: WrappedSlide, story: WrappedStory): CardText | n
       if (!slide.growth) return null;
       const digits = slide.growth.figure === WrappedGrowthFigure.Gmi ? 1 : 0;
       const name = growthFigureName(slide.growth.figure, view.unit);
-      const from = `${numberText(slide.growth.from ?? 0, digits)}%`;
-      const to = `${numberText(slide.growth.to ?? 0, digits)}%`;
+      const from = fixedPercent(slide.growth.from ?? 0, digits);
+      const to = fixedPercent(slide.growth.to ?? 0, digits);
       // @wc-include
       const lead = `${name} went from ${from} to ${to}.`;
       return text(lead, [from, to]);
