@@ -123,7 +123,7 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
     private async Task<(Guid Id, string Token)> InviteAsync(Seeded s, string? label, DateTime? accessEndsAt = null)
     {
         var token = $"token-{Guid.NewGuid():N}";
-        var id = await new MemberInviteRepository(Contexts(s.Tenant)).CreateAsync(
+        var id = await Contexts(s.Tenant).StoreMemberInviteAsync(
             new NewMemberInvite(
                 s.Tenant, s.Manager, HashUtils.Sha256Hex(token), [s.CaretakerRole], null, label, false,
                 Now.UtcDateTime.AddDays(7), null, Now.UtcDateTime, accessEndsAt),
@@ -306,7 +306,7 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
         var before = await RowsAsync(s.Tenant, s.Person);
         var token = $"token-{Guid.NewGuid():N}";
         var invites = new MemberInviteRepository(Contexts(s.Tenant));
-        var invite = await invites.CreateAsync(
+        var invite = await Contexts(s.Tenant).StoreMemberInviteAsync(
             new NewMemberInvite(s.Tenant, s.Manager, HashUtils.Sha256Hex(token), [s.CaretakerRole], null, null, false,
                 Now.UtcDateTime.AddDays(7), 1, Now.UtcDateTime, null), Ct);
         (await invites.TryClaimUseAsync(invite, Now.UtcDateTime, Ct)).Should().Be(MemberInviteClaim.Claimed);

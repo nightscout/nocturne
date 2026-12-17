@@ -63,6 +63,23 @@ describe("CreateInviteCard", () => {
     expect(page.getByRole("checkbox", { name: "Denied" }).elements()).toHaveLength(0);
   });
 
+  it("tells an inviter whose own access ended why they cannot create an invite", async () => {
+    vi.mocked(createInvite).mockRejectedValueOnce({
+      status: 403,
+      body: { message: "English detail", code: "member_invite_maker_not_in_force" },
+    });
+    render(CreateInviteCard, { roles: administratorRoles, onCancel: () => {} });
+
+    await page.getByRole("checkbox", { name: "Caretaker" }).click();
+    await page.getByRole("button", { name: "Create link" }).click();
+
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        "Your own access to this site ended, so you cannot create an invite. Ask an owner of the site for access."
+      );
+  });
+
   it("offers only the access levels whose role the inviter can grant", async () => {
     render(CreateInviteCard, {
       roles: administratorRoles,

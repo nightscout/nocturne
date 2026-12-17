@@ -35,11 +35,16 @@ public interface IMemberInviteService
     /// <param name="baseUrl">
     /// Origin the invite URL is built on: the site origin the API's <c>PublicSiteOriginExtensions.PublicSiteOrigin</c> names for the request.
     /// </param>
+    /// <returns>
+    /// The invite, or null with nothing stored when <paramref name="createdBySubjectId"/> holds no direct
+    /// access in force on the tenant, since an invite works only while its maker is a member in force.
+    /// </returns>
     /// <exception cref="ArgumentException">
-    /// Thrown when no roles or permissions are supplied, a role does not belong to the tenant, or
-    /// the grant exceeds <paramref name="granterPermissions"/>.
+    /// Thrown when no roles or permissions are supplied, a role does not belong to the tenant,
+    /// the grant exceeds <paramref name="granterPermissions"/>, or an invite that gives the owner role
+    /// would end.
     /// </exception>
-    Task<MemberInviteResult> CreateInviteAsync(
+    Task<MemberInviteResult?> CreateInviteAsync(
         Guid tenantId,
         Guid createdBySubjectId,
         IEnumerable<string> granterPermissions,

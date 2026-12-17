@@ -158,6 +158,21 @@ public static class MemberCreations
         await db.LockMembershipAsync(tenantId, subjectId, ct);
     }
 
+    /// <summary>
+    /// Holds the locks of <paramref name="subjectId"/>, the maker of an invite about to be stored on the context's
+    /// tenant (<see cref="LockMemberAsync"/>), to the commit, and says whether they are a member in force there at
+    /// <paramref name="now"/>. An accept or a redeem claims an invite by the same test
+    /// (<see cref="MembershipLiveness.MadeByMemberInForce{T}"/>), so one stored without it works again once its maker
+    /// rejoins.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
+    internal static async Task<bool> LockMakerInForceAsync(
+        NocturneDbContext db, Guid subjectId, DateTime now, CancellationToken ct)
+    {
+        await LockMemberAsync(db, db.TenantId, subjectId, ct);
+        return await db.TenantMembers.IsMemberInForceAsync(db.TenantId, subjectId, now, ct);
+    }
+
     private static async Task CapImportsAsync(NocturneDbContext db, Guid subjectId, DateTime end, CancellationToken ct)
     {
         var tenantId = db.TenantId;

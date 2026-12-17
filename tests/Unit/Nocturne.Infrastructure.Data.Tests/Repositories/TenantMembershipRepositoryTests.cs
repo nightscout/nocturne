@@ -76,6 +76,19 @@ public class TenantMembershipRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task AMemberIsADirectMemberUntilTheirOwnReasonEnds()
+    {
+        var subject = await SubjectAsync("Ending");
+        (await Members().AddMemberAsync(
+            new NewTenantMember(_tenant, subject, [_caretakerRole], AccessEndsAt: Now) { How = MembershipJoinHow.Direct, By = null },
+            CancellationToken.None)).Should().BeTrue();
+
+        (await Members().IsDirectMemberAsync(_tenant, subject, Now.AddTicks(-1), CancellationToken.None)).Should().BeTrue();
+        (await Members().IsDirectMemberAsync(_tenant, subject, Now, CancellationToken.None)).Should().BeFalse();
+        (await Members().IsDirectMemberAsync(_tenant, Guid.CreateVersion7(), Now, CancellationToken.None)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task TheSeedRolesAreStoredOnceAndReadBackWithTheirMemberCounts()
     {
         await Members().SeedRolesAsync(_tenant, CancellationToken.None);

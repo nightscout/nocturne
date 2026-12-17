@@ -314,6 +314,31 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
         _inviteService.VerifyNoOtherCalls();
     }
 
+    [Theory]
+    [InlineData(AuthType.PlatformAccess)]
+    [InlineData(AuthType.InstanceKey)]
+    [InlineData(AuthType.ApiKey)]
+    public void CreateInvite_withACredentialThatIsNotASignIn_isForbidden(AuthType authType)
+    {
+        ActionGate.Evaluate(
+            typeof(MemberInviteController),
+            nameof(MemberInviteController.CreateInvite),
+            new HashSet<string> { Scope.FullAccess },
+            new AuthContext { IsAuthenticated = true, AuthType = authType, SubjectId = _callerSubjectId, TenantId = _tenantId })
+            .Should().BeOfType<ForbidResult>();
+    }
+
+    [Fact]
+    public async Task CreateInvite_byAMakerNoLongerInForce_isForbiddenWithItsCode()
+    {
+        var result = await BuildController(Scope.MembersInvite)
+            .CreateInvite(ClinicianInvite(Guid.CreateVersion7()), TimeProvider.System);
+
+        result.ShouldBeProblem(
+            StatusCodes.Status403Forbidden, "member_invite_maker_not_in_force",
+            "Only a member with current access to this site can make an invite.");
+    }
+
     /// <summary>
     /// The caller's own scopes bound what the invite may confer. Passing the wrong set — or an
     /// empty one — would let the grant ceiling in the service pass everything.

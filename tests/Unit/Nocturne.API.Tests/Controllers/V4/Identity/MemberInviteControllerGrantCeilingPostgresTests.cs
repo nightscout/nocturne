@@ -758,10 +758,18 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
         result.Should().BeOfType<NoContentResult>();
     }
 
+    private static readonly MemberInviteResult MadeInvite = new(
+        Guid.CreateVersion7(), "tok", "https://example.test/join?token=tok", DateTime.UtcNow.AddDays(7), "Caller");
+
     [Fact]
     public async Task CreateInvite_allowsAClampedFollowerInvite()
     {
-        var controller = BuildController(Scope.FullAccess);
+        var controller = BuildController(
+            Mock.Of<IMemberInviteService>(i => i.CreateInviteAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
+                It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
+                It.IsAny<int?>(), true) == Task.FromResult<MemberInviteResult?>(MadeInvite)),
+            Scope.FullAccess);
 
         var result = await controller.CreateInvite(new CreateMemberInviteRequest
         {
@@ -865,7 +873,7 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
                 end = e;
                 limited = l;
             })
-            .ReturnsAsync((MemberInviteResult)null!);
+            .ReturnsAsync(MadeInvite);
 
         var result = await BuildMixedController(invites.Object, ceiling).CreateInvite(
             new CreateMemberInviteRequest { RoleIds = [_caretakerRoleId], LimitTo24Hours = false }, AccessEndClock);

@@ -33,7 +33,9 @@ namespace Nocturne.API.Services.Identity;
 /// follows them. All of it goes in one save on the caller's unit, so the pieces cannot come apart. A
 /// membership whose end date passes is not removed, so the invites its member made are refused at
 /// accept instead (<see cref="IMemberInviteRepository.TryClaimUseAsync"/>); deleting the account
-/// revokes them (<see cref="SubjectDeletion"/>).
+/// revokes them (<see cref="SubjectDeletion"/>). The membership's lock is taken before what the member
+/// made is read: the creation of an invite or a guest link holds it to its commit, so whatever a creation
+/// stored first is read here and stopped.
 /// </remarks>
 internal static class MembershipRemoval
 {
@@ -56,6 +58,7 @@ internal static class MembershipRemoval
         CancellationToken ct)
     {
         var context = unit.Context;
+        await unit.LockMembershipAsync(tenantId, member.SubjectId, ct);
         var made = await MadeByStop.StageAsync(unit, tenantId, member.SubjectId, now, ct);
 
         var removal = await members.RemoveMemberUnlessLastOwnerAsync(tenantId, member.Id, how, now, ct);

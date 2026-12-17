@@ -65,7 +65,7 @@ public class MemberInviteEnrolmentUsernamePostgresTests(MemberInviteEnrolmentUse
             new NewTenantMember(tenant, maker, [owner]) { How = MembershipJoinHow.Direct, By = null }, Ct)).Should().BeTrue();
 
         var token = $"token-{Guid.NewGuid():N}";
-        await new MemberInviteRepository(contexts).CreateAsync(
+        await contexts.StoreMemberInviteAsync(
             new NewMemberInvite(
                 tenant, maker, HashUtils.Sha256Hex(token), [caretaker], null, null, false,
                 Now.UtcDateTime.AddDays(7), null, Now.UtcDateTime, null),
