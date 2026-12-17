@@ -329,14 +329,15 @@ pull request does not touch; pushes to main and manual runs test everything. Req
 `web-app-browser` read its generated client. `sdk-tolerant-models` (Java) and `sdk-rust` generate
 an SDK from its OpenAPI document and build it, so a spec a generator cannot build fails the pull
 request instead of `sdk-publish.yml` on a release tag. `images` builds the API and web images once and `e2e`,
-`migration-upgrade` and `migration-overlap` load them from artifacts. It runs beside `build` to keep the e2e path short, so it generates its
+`migration-upgrade`, `migration-overlap` and `home-assistant-image` (the Home Assistant app image, pull requests only) load
+them from artifacts. It runs beside `build` to keep the e2e path short, so it generates its
 own client for the web image. The repeated setup lives in composite actions under
 `.github/actions/`: .NET and the NuGet cache, Node and pnpm with the store cache, Playwright's
 chromium shell, and unpacking the build's assemblies.
 
 Container images are published by `docker-publish.yml`: `:develop` and `:main-<sha7>` on every
 push to main, the version tag and `:latest` on a `v*` release tag (a pre-release tag does not move
-`:latest`). Pull requests publish no images; the `images` job builds them on the runner.
+`:latest`). Pull requests publish no images: `images` and `home-assistant-image` build them on the runner.
 
 ## Adding tests
 

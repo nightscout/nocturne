@@ -4,7 +4,8 @@ name: Build and Publish with Aspire
 # version and, unless it is a pre-release, moves :latest to it (.github/scripts/image-tags.sh).
 # The dotnet images are pushed to an unpolled build tag and promoted once verified; a release
 # leaves :release-<sha7> behind on nocturne-api, nocturne-demo and nocturne-gateway.
-# Pull requests publish nothing: the images job in tests.yml builds the same images on its runner.
+# Pull requests publish nothing: the images and home-assistant-image jobs in tests.yml build the
+# images on their runners.
 # A manual dispatch from main or a v* tag re-publishes that ref. A weekly schedule rebuilds main
 # the same way as a merge, so the floating base images are picked up between merges; that
 # re-points :main-<sha7> at a rebuild of the same commit.
@@ -378,11 +379,8 @@ jobs:
         run: .github/scripts/image-tags.sh
 
       - name: Build and push the Home Assistant app image
-        working-directory: deploy/home-assistant/nocturne
         run: |
           set -euo pipefail
-          base=$(sed -n 's/^  ${{ matrix.arch }}: //p' build.yaml)
-          [[ -n "$base" ]] || { echo "::error::build.yaml has no base image for ${{ matrix.arch }}"; exit 1; }
           image="${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}/nocturne-home-assistant-${{ matrix.arch }}"
           # The API and web images of this commit: main-<sha7> on main rather than :develop, which a
           # newer merge can move while this job runs. A release tag pushes both under its version.
@@ -395,20 +393,13 @@ jobs:
           for tag in ${{ steps.tags.outputs.extra_tags }}; do
             tag_args+=(--tag "${image}:${tag}")
           done
-          docker buildx build \
-            --platform ${{ matrix.platform }} \
+          bash .github/scripts/build-home-assistant-image.sh \
+            ${{ matrix.arch }} ${{ matrix.platform }} \
+            "${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}" "$source_tag" "${{ steps.tags.outputs.version }}" \
             "${tag_args[@]}" \
-            --build-arg "BUILD_FROM=${base}" \
-            --build-arg "BUILD_ARCH=${{ matrix.arch }}" \
-            --build-arg "BUILD_VERSION=${{ steps.tags.outputs.version }}" \
-            --build-arg "NOCTURNE_IMAGES=${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}" \
-            --build-arg "NOCTURNE_TAG=${source_tag}" \
-            --build-arg "GIT_COMMIT=${GITHUB_SHA}" \
-            --build-arg "BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --cache-from "type=registry,ref=${image}:buildcache" \
             --cache-to "type=registry,ref=${image}:buildcache,mode=max" \
-            --push \
-            .
+            --push
 
   # The app store reads a branch of its own: the store clones the whole branch it is given, and
   # main holds other config.yaml files it would take for apps. A release replaces the branch's
