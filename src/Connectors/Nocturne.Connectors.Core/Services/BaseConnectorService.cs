@@ -118,6 +118,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             async () =>
             {
                 _pendingReset = request.IsReset ? request : null;
+                _recorrecting = request.IsRecorrection;
+                _redatedRecordTypes.Clear();
                 using var budget = ArmBackfillBudget(request.IsCatchUp);
                 if (!await EnsureAuthenticatedAsync(config, cancellationToken))
                     return AuthenticationFailedResult();
@@ -792,7 +794,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
         var success = await DispatchAsync(route, records, config, false,
             (publisher, resolved) => (publish ?? route.Publish)(publisher, records, ConnectorSource, resolved, cancellationToken),
-            origin);
+            origin,
+            publish is null ? RedateFor(route, records, cancellationToken) : null);
         RecordPublishOutcome(result, type, records.Count, success, context);
         return success;
     }
@@ -811,7 +814,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         var route = PublishRoutes.For<T>();
         return await DispatchAsync(route, records, config, false,
             (publisher, resolved) => route.Publish(publisher, records, ConnectorSource, resolved, cancellationToken),
-            origin);
+            origin,
+            RedateFor(route, records, cancellationToken));
     }
 
     /// <summary>
@@ -852,13 +856,16 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     family is resolved. Every record of one dispatch is stamped with one instant.
     /// </summary>
     /// <param name="unavailable">What a caller gets when the publisher is unavailable.</param>
+    /// <param name="originOverride">The origin to write with in place of the route's family.</param>
+    /// <param name="redate">Moves the stored rows first, when the run re-corrects (<see cref="RedateFor{T}"/>); a failure is a failed publish.</param>
     private async Task<TOut> DispatchAsync<T, TOut>(
         PublishRoute<T> route,
         IEnumerable<T> records,
         TConfig config,
         TOut unavailable,
         Func<IConnectorPublisher, WriteOrigin, Task<TOut>> publish,
-        WriteOrigin? originOverride = null) where T : class
+        WriteOrigin? originOverride = null,
+        Func<IConnectorPublisher, Task<bool>>? redate = null) where T : class
     {
         if (_publisher is not { IsAvailable: true } publisher)
         {
@@ -881,8 +888,22 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             PublishOriginFamily.Activity => await ActivityPublishOriginAsync(),
             _ => WriteOrigin.Live,
         };
+
+        if (redate is not null && !await redate(publisher))
+            return unavailable;
+
         return await publish(publisher, origin);
     }
+
+    /// <summary>
+    ///     What a re-correction does with the stored rows of <paramref name="records"/> before they are
+    ///     published, for a record type whose route names one, and nothing for any other run.
+    /// </summary>
+    private Func<IConnectorPublisher, Task<bool>>? RedateFor<T>(
+        PublishRoute<T> route, IEnumerable<T> records, CancellationToken cancellationToken) where T : class =>
+        _recorrecting && !_redatedRecordTypes.Contains(route.RecordType) && route.Redate is { } redate
+            ? publisher => redate(publisher, records, ConnectorSource, cancellationToken)
+            : null;
 
     /// <summary>
     ///     The bookkeeping every published record type owes the run: the per-type count the tenant's

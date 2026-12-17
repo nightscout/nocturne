@@ -65,6 +65,16 @@ public class ConnectorTimelineReadersTests
     }
 
     [Fact]
+    public async Task Tandem_WithAZoneSetForTheInstance_IsNotListed()
+    {
+        var readers = await ReadersAsync(
+            new Dictionary<string, string?> { ["Connectors:Tandem:TimeZoneId"] = "Australia/Sydney" },
+            ("tandem", "{}"));
+
+        readers.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ATurnedOffConnector_IsNotListed()
     {
         var readers = await ReadersAsync(("glooko", "{\"enabled\":false}"), ("tandem", "{\"enabled\":false}"));
@@ -96,8 +106,11 @@ public class ConnectorTimelineReadersTests
         readers.Select(r => r.ConnectorId).Should().BeEquivalentTo("glooko", "tandem");
     }
 
+    private static Task<IReadOnlyList<ConnectorTimelineReader>> ReadersAsync(
+        params (string Connector, string Stored)[] stored) => ReadersAsync([], stored);
+
     private static async Task<IReadOnlyList<ConnectorTimelineReader>> ReadersAsync(
-        params (string Connector, string Stored)[] stored)
+        Dictionary<string, string?> instanceSettings, params (string Connector, string Stored)[] stored)
     {
         using var db = TestDbContextFactory.CreateSqlite();
         using var context = db.CreateContext(TenantId);
@@ -106,7 +119,7 @@ public class ConnectorTimelineReadersTests
         var repository = new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System);
         foreach (var (connector, json) in stored)
             await repository.SaveConfigurationAsync(connector, json, null, null, CancellationToken.None);
-        var instance = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>()).Build();
+        var instance = new ConfigurationBuilder().AddInMemoryCollection(instanceSettings).Build();
         var service = ConnectorHistoryReachTests.ConfigurationService(context, repository, instance);
 
         return await service.GetTimelineReadersAsync(Now);

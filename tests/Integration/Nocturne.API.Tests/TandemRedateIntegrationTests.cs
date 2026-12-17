@@ -166,12 +166,13 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             publisher);
 
     /// <summary>Stores <paramref name="pumpLogs"/> as a sync that read no clock change did: every time in the zone.</summary>
-    private Task SyncAsync(string pumpLogs, string pumper, DateOnly from, DateOnly to, TimeProvider? clock = null) =>
-        SyncAsync(new TandemSource(pumper, pumpLogs), from, to, clock);
+    private Task SyncAsync(
+        string pumpLogs, string pumper, DateOnly from, DateOnly to, TimeProvider? clock = null, DateTime? recorrectFrom = null) =>
+        SyncAsync(new TandemSource(pumper, pumpLogs), from, to, clock, recorrectFrom: recorrectFrom);
 
     private async Task SyncAsync(
         HttpMessageHandler source, DateOnly from, DateOnly to, TimeProvider? clock = null, List<DeviceStatus>? statuses = null,
-        InMemoryConnectorStateStore? state = null)
+        InMemoryConnectorStateStore? state = null, DateTime? recorrectFrom = null)
     {
         await using var scope = OpenScope();
         var store = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>();
@@ -184,7 +185,9 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         publisher.Setup(p => p.State).Returns(state ?? new InMemoryConnectorStateStore());
 
         var result = await Connector(source, clock, publisher.Object).SyncDataAsync(
-            new SyncRequest { From = from.ToDateTime(TimeOnly.MinValue), To = to.ToDateTime(TimeOnly.MinValue) },
+            recorrectFrom is { } start
+                ? SyncRequest.Recorrection(start, to.ToDateTime(TimeOnly.MinValue))
+                : new SyncRequest { From = from.ToDateTime(TimeOnly.MinValue), To = to.ToDateTime(TimeOnly.MinValue) },
             _config, CancellationToken.None);
         result.Success.Should().BeTrue();
     }
@@ -455,6 +458,87 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 4), AfterTheBlock);
 
         (await RowsAsync("temp_basals")).Should().BeEquivalentTo(redated, options => options.Excluding(b => b.UpdatedAt));
+    }
+
+    private static readonly TimeSpan LondonFromNewYork = TimeSpan.FromHours(-5);
+
+    private async Task<Dictionary<string, List<StoredRow>>> StoredUnderNewYorkAsync()
+    {
+        _config.TimeZoneId = "America/New_York";
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BolusBeforeTheSet, []), PumperJson, From, To);
+        var rows = await AllRowsAsync();
+        rows["bolus_calculations"] = await RowsAsync("bolus_calculations");
+        rows["boluses"] = await RowsAsync("boluses");
+        _config.TimeZoneId = "Europe/London";
+        return rows;
+    }
+
+    [Fact]
+    public async Task A_recorrection_moves_every_stored_temp_basal_bolus_calculation_and_bolus_by_the_same_amount_and_a_second_run_writes_nothing()
+    {
+        var before = await StoredUnderNewYorkAsync();
+        before["temp_basals"].Should().NotBeEmpty();
+        before["bolus_calculations"].Should().ContainSingle();
+        before["boluses"].Should().NotBeEmpty();
+
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BolusBeforeTheSet, []), PumperJson, From, To, recorrectFrom: Utc(0, 0));
+
+        foreach (var table in new[] { "temp_basals", "bolus_calculations", "boluses" })
+        {
+            var after = await RowsAsync(table);
+            after.Select(r => r.Id).Should().BeEquivalentTo(before[table].Select(r => r.Id));
+            after.Should().AllSatisfy(r => r.DeletedAt.Should().BeNull());
+            foreach (var row in after)
+                row.At.Should().Be(before[table].Single(b => b.Id == row.Id).At + LondonFromNewYork, table);
+        }
+
+        var settled = new Dictionary<string, List<StoredRow>>();
+        foreach (var table in new[] { "temp_basals", "bolus_calculations", "boluses" })
+            settled[table] = await RowsAsync(table);
+
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BolusBeforeTheSet, []), PumperJson, From, To, recorrectFrom: Utc(0, 0));
+
+        foreach (var (table, rows) in settled)
+            (await RowsAsync(table)).Should().BeEquivalentTo(
+                rows, options => table == "boluses" ? options.Excluding(r => r.UpdatedAt) : options, table);
+    }
+
+    [Fact]
+    public async Task A_recorrection_whose_window_starts_inside_a_stored_span_moves_it_and_soft_deletes_no_span()
+    {
+        var before = await StoredUnderNewYorkAsync();
+
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BolusBeforeTheSet, []), PumperJson, From, To, recorrectFrom: Utc(7, 30));
+
+        var after = await RowsAsync("temp_basals");
+        after.Select(r => r.Id).Should().BeEquivalentTo(before["temp_basals"].Select(r => r.Id));
+        after.Should().AllSatisfy(r => r.DeletedAt.Should().BeNull());
+        after.Select(r => (r.PumpRecordId, r.At)).Should().BeEquivalentTo(
+            before["temp_basals"].Select(r => (r.PumpRecordId, r.At + LondonFromNewYork)));
+    }
+
+    [Fact]
+    public async Task A_recorrection_does_not_shorten_the_span_the_fetch_could_not_close()
+    {
+        var before = await StoredUnderNewYorkAsync();
+        var open = before["temp_basals"].OrderBy(r => r.At).Last();
+
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BolusBeforeTheSet, []), PumperJson, From, To, recorrectFrom: Utc(0, 0));
+
+        var after = (await RowsAsync("temp_basals")).Single(r => r.Id == open.Id);
+        after.At.Should().Be(open.At + LondonFromNewYork);
+        after.End.Should().Be(open.End);
+    }
+
+    [Fact]
+    public async Task An_ordinary_ranged_sync_does_not_move_the_stored_temp_basals_or_bolus_calculations()
+    {
+        var before = await StoredUnderNewYorkAsync();
+
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BolusBeforeTheSet, []), PumperJson, From, To);
+
+        (await RowsAsync("temp_basals")).Select(r => (r.Id, r.At)).Should().BeEquivalentTo(before["temp_basals"].Select(r => (r.Id, r.At)));
+        (await RowsAsync("bolus_calculations")).Select(r => (r.Id, r.At)).Should().BeEquivalentTo(before["bolus_calculations"].Select(r => (r.Id, r.At)));
     }
 
     private static TempBasal Span(string legacyId, DateTime start) => new()
@@ -1242,6 +1326,10 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         public Task<bool> PublishDeviceEventsAsync(
             IEnumerable<DeviceEvent> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) =>
             inner.PublishDeviceEventsAsync(records, source, origin, cancellationToken);
+
+        public Task<bool> RedateDeviceEventsAsync(
+            IEnumerable<DeviceEvent> records, string source, CancellationToken cancellationToken = default) =>
+            inner.RedateDeviceEventsAsync(records, source, cancellationToken);
 
         public Task<bool> PublishPatientDevicesAsync(
             IEnumerable<PatientDevice> devices, string source, WriteOrigin origin, CancellationToken cancellationToken = default) =>

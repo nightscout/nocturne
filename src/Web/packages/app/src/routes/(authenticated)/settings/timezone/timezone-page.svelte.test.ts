@@ -5,18 +5,17 @@ import { RecorrectOutcomeKind } from "#lib/api/index.js";
 
 const state = vi.hoisted(() => ({
   connectors: [] as { connectorId: string; displayName: string }[],
-  outcomes: [] as { connectorId: string; outcome: number }[],
+  outcomes: [] as { connectorId: string; outcome: RecorrectOutcomeKind }[],
   recorrect: vi.fn(),
+  query: undefined as unknown,
 }));
 
-vi.mock("$app/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$app/navigation")>()),
-}));
 vi.mock("#lib/api/generated/timezoneTimelines.generated.remote.js", async () => {
   const { remoteQuery, remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
   return {
     getTimeline: () => remoteQuery(() => []),
-    getConnectors: () => remoteQuery(() => state.connectors),
+    getConnectors: () =>
+      (state.query as (() => unknown) | undefined)?.() ?? remoteQuery(() => state.connectors),
     upsert: remoteCommand(() => ({})),
     remove: remoteCommand(() => undefined),
     recorrect: remoteCommand((arg) => {
@@ -36,6 +35,7 @@ describe("timezone history page", () => {
   beforeEach(() => {
     state.connectors = [];
     state.outcomes = [];
+    state.query = undefined;
     state.recorrect.mockClear();
   });
 
@@ -46,7 +46,9 @@ describe("timezone history page", () => {
     ];
     render(Page);
     await expect
-      .element(page.getByText("Glooko and Tandem Source record times in local clock time."))
+      .element(
+        page.getByText("These sources record times in local clock time: Glooko and Tandem Source.")
+      )
       .toBeInTheDocument();
     await expect
       .element(page.getByText(/Re-import recent Glooko and Tandem Source\s+data/))
@@ -58,7 +60,13 @@ describe("timezone history page", () => {
 
   it("hides the re-import button and says why when no connector is listed", async () => {
     render(Page);
-    await expect.element(page.getByText(/No connected source needs this/)).toBeInTheDocument();
+    await expect
+      .element(
+        page.getByText(
+          "No connected source can re-import its past data with a changed timezone history."
+        )
+      )
+      .toBeInTheDocument();
     expect(page.getByRole("button", { name: "Re-import recent data" }).elements()).toHaveLength(0);
   });
 
@@ -88,5 +96,42 @@ describe("timezone history page", () => {
     await page.getByRole("button", { name: "Re-import recent data" }).click();
     await page.getByRole("button", { name: "Re-import", exact: true }).click();
     await expect.element(page.getByText("Glooko: re-import failed.")).toBeInTheDocument();
+  });
+
+  it("names a single connector with a sentence that does not depend on the count", async () => {
+    state.connectors = [{ connectorId: "glooko", displayName: "Glooko" }];
+    render(Page);
+    await expect
+      .element(page.getByText("These sources record times in local clock time: Glooko."))
+      .toBeInTheDocument();
+  });
+
+  it("tells the person to finish setup for a connection that is not set up", async () => {
+    state.connectors = [{ connectorId: "glooko", displayName: "Glooko" }];
+    state.outcomes = [{ connectorId: "glooko", outcome: RecorrectOutcomeKind.NotSetUp }];
+    render(Page);
+    await page.getByRole("button", { name: "Re-import recent data" }).click();
+    await page.getByRole("button", { name: "Re-import", exact: true }).click();
+    await expect
+      .element(page.getByText("Glooko: finish the setup of this connection, then try again."))
+      .toBeInTheDocument();
+  });
+
+  it("shows neither the no-source text nor the button while the sources load", async () => {
+    const { pendingQuery } = await import("#lib/test-stubs/remote-resource.js");
+    state.query = () => pendingQuery();
+    render(Page);
+    await expect.element(page.getByText("Loading the connected sources.")).toBeInTheDocument();
+    expect(page.getByText(/No connected source can re-import/).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Re-import recent data" }).elements()).toHaveLength(0);
+  });
+
+  it("shows the failure and a retry when the sources fail to load", async () => {
+    const { remoteQueryError } = await import("#lib/test-stubs/remote-resource.js");
+    state.query = () => remoteQueryError(new Error("boom"));
+    render(Page);
+    await expect.element(page.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(page.getByText(/No connected source can re-import/).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Re-import recent data" }).elements()).toHaveLength(0);
   });
 });

@@ -1559,6 +1559,110 @@ public class TandemE2eSyncTests
     }
 
     [Fact]
+    public async Task A_recorrection_moves_every_stored_record_it_fetched_and_keeps_the_end_of_the_newest_span()
+    {
+        var fixture = SetBackWithABolus();
+
+        var result = await fixture.RunAsync(SyncRequest.Recorrection(Utc(2026, 5, 14, 0, 0, 0), Utc(2026, 5, 15, 0, 0, 0)));
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.RedatedTempBasals.Select(b => b.LegacyId).Should().BeEquivalentTo(
+            fixture.Publisher.TempBasals.Select(b => b.LegacyId));
+        fixture.Publisher.RedatedBolusCalculations.Should().ContainSingle();
+        fixture.Publisher.RedatedBoluses.Should().ContainSingle();
+        fixture.Publisher.TempBasalsKeepEndAt.Should().OnlyContain(at => at == fixture.Publisher.RedatedTempBasals.Max(b => b.StartTimestamp));
+        fixture.Publisher.TempBasalsKept.Should().OnlyContain(kept => kept!.IsSupersetOf(fixture.Publisher.RedatedTempBasals.Select(b => b.LegacyId!)));
+    }
+
+    [Fact]
+    public async Task A_recorrection_moves_the_records_before_its_window_and_keeps_their_spans()
+    {
+        var fixture = SetBackWithABolus();
+
+        var result = await fixture.RunAsync(SyncRequest.Recorrection(Utc(2026, 5, 15, 0, 0, 0), Utc(2026, 5, 16, 0, 0, 0)));
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.TempBasals.Should().BeEmpty();
+        fixture.Publisher.RedatedTempBasals.Select(b => b.StartTimestamp).Should().BeEquivalentTo(
+            [Utc(2026, 5, 14, 4, 0, 0), Utc(2026, 5, 14, 4, 30, 0)]);
+        fixture.Publisher.RedatedBolusCalculations.Should().ContainSingle()
+            .Which.Timestamp.Should().Be(Utc(2026, 5, 14, 4, 20, 30));
+        fixture.Publisher.TempBasalsKeepEndAt.Should().NotBeEmpty().And.OnlyContain(
+            at => at == fixture.Publisher.RedatedTempBasals.Max(b => b.StartTimestamp));
+    }
+
+    [Fact]
+    public async Task A_recorrection_keeps_the_spans_before_its_window_when_it_reconciles_the_ones_inside()
+    {
+        var fixture = new Fixture(pumpLogsJson: $$"""
+            {"events": [{{string.Join(",",
+                Logs.Basal(441300, "2026-05-14T10:00:00"), Logs.Basal(441301, "2026-05-15T10:00:00"),
+                Logs.Basal(441302, "2026-05-15T11:00:00"))}}], "clockChanges": []}
+            """);
+
+        var result = await fixture.RunAsync(SyncRequest.Recorrection(Utc(2026, 5, 15, 0, 0, 0), Utc(2026, 5, 16, 0, 0, 0)));
+
+        result.Success.Should().BeTrue();
+        var before = fixture.Publisher.RedatedTempBasals.OrderBy(b => b.StartTimestamp).First();
+        fixture.Publisher.TempBasals.Should().NotContain(b => b.LegacyId == before.LegacyId);
+        fixture.Publisher.TempBasalsKept.Should().ContainSingle().Which!.Should().Contain(before.LegacyId!);
+        fixture.Publisher.TempBasalsKeepEndAt.Should().OnlyContain(
+            at => at == fixture.Publisher.RedatedTempBasals.Max(b => b.StartTimestamp));
+    }
+
+    [Fact]
+    public async Task An_ordinary_sync_keeps_only_the_spans_inside_its_window_when_it_reconciles()
+    {
+        var fixture = new Fixture(pumpLogsJson: $$"""
+            {"events": [{{string.Join(",",
+                Logs.Basal(441300, "2026-05-14T10:00:00"), Logs.Basal(441301, "2026-05-15T10:00:00"),
+                Logs.Basal(441302, "2026-05-15T11:00:00"))}}], "clockChanges": []}
+            """);
+
+        var result = await fixture.RunAsync(new SyncRequest { From = Utc(2026, 5, 15, 0, 0, 0), To = Utc(2026, 5, 16, 0, 0, 0) });
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.TempBasalsKept.Should().ContainSingle().Which!.Should().BeEquivalentTo(
+            fixture.Publisher.TempBasals.Select(b => b.LegacyId));
+    }
+
+    [Fact]
+    public async Task An_ordinary_sync_that_moves_stored_spans_asks_for_no_end_to_be_kept()
+    {
+        var fixture = SetBackWithABolus();
+
+        var result = await fixture.RunAsync();
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.RedatedTempBasals.Should().NotBeEmpty();
+        fixture.Publisher.TempBasalsKeepEndAt.Should().NotBeEmpty().And.OnlyContain(at => at == null);
+    }
+
+    [Fact]
+    public async Task A_recorrection_of_a_log_with_no_basal_span_moves_nothing_and_does_not_fail()
+    {
+        var fixture = new Fixture(pumpLogsJson: $$"""
+            {"events": [{{Logs.Cgm(441300, "2026-05-14T01:00:00", "2026-05-14T01:00:00", 120)}}], "clockChanges": []}
+            """);
+
+        var result = await fixture.RunAsync(SyncRequest.Recorrection(Utc(2026, 5, 14, 0, 0, 0), Utc(2026, 5, 15, 0, 0, 0)));
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.RedatedTempBasals.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_recorrection_over_a_log_with_no_clock_change_still_moves_the_stored_records()
+    {
+        var fixture = new Fixture();
+
+        var result = await fixture.RunAsync(SyncRequest.Recorrection(Utc(2026, 5, 14, 0, 0, 0), Utc(2026, 5, 19, 0, 0, 0)));
+
+        result.Success.Should().BeTrue();
+        fixture.Publisher.RedatedTempBasals.Should().NotBeEmpty();
+    }
+
+    [Fact]
     public async Task A_window_whose_basal_spans_all_lie_in_the_padded_days_counts_the_temp_basals_it_checked_as_none()
     {
         var fixture = new Fixture();
@@ -1940,8 +2044,30 @@ public class TandemE2eSyncTests
             TempBasalBatches.Add([.. records]);
             return Record(TempBasals, TempBasalBatches[^1]);
         }
-        public Task<bool> RedateTempBasalsAsync(IEnumerable<TempBasal> records, string source, CancellationToken ct = default) =>
-            FailRedates ? Task.FromResult(false) : Record(RedatedTempBasals, records);
+        public List<DateTime?> TempBasalsKeepEndAt { get; } = [];
+        public List<Bolus> RedatedBoluses { get; } = [];
+        public List<CarbIntake> RedatedCarbIntakes { get; } = [];
+        public List<BGCheck> RedatedBGChecks { get; } = [];
+        public List<DeviceEvent> RedatedDeviceEvents { get; } = [];
+
+        public Task<bool> RedateTempBasalsAsync(
+            IEnumerable<TempBasal> records, string source, CancellationToken ct = default, DateTime? keepEndAt = null)
+        {
+            TempBasalsKeepEndAt.Add(keepEndAt);
+            return FailRedates ? Task.FromResult(false) : Record(RedatedTempBasals, records);
+        }
+
+        public Task<bool> RedateBolusesAsync(IEnumerable<Bolus> records, string source, CancellationToken ct = default) =>
+            FailRedates ? Task.FromResult(false) : Record(RedatedBoluses, records);
+        public Task<bool> RedateCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, CancellationToken ct = default) =>
+            FailRedates ? Task.FromResult(false) : Record(RedatedCarbIntakes, records);
+        public Task<bool> RedateBasalInjectionsAsync(IEnumerable<BasalInjection> records, string source, CancellationToken ct = default) =>
+            Task.FromResult(true);
+
+        public Task<bool> RedateBGChecksAsync(IEnumerable<BGCheck> records, string source, CancellationToken ct = default) =>
+            FailRedates ? Task.FromResult(false) : Record(RedatedBGChecks, records);
+        public Task<bool> RedateDeviceEventsAsync(IEnumerable<DeviceEvent> records, string source, CancellationToken ct = default) =>
+            FailRedates ? Task.FromResult(false) : Record(RedatedDeviceEvents, records);
         public Task<bool> RedateBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, CancellationToken ct = default) =>
             FailRedates ? Task.FromResult(false) : Record(RedatedBolusCalculations, records);
         public Task<bool> PublishBasalInjectionsAsync(IEnumerable<BasalInjection> records, string source, WriteOrigin origin, CancellationToken ct = default) =>

@@ -55,9 +55,11 @@ internal class PublishRoute<T> : PublishRoute where T : class
         PublishOriginFamily origin,
         Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<bool>> publish,
         Action<T, BaseConnectorConfiguration>? prepare = null,
-        Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<int?>>? publishRecent = null)
+        Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<int?>>? publishRecent = null,
+        Func<IConnectorPublisher, IEnumerable<T>, string, CancellationToken, Task<bool>>? redate = null)
         : base(typeof(T), dataTypes, origin)
     {
+        Redate = redate;
         Publish = publish;
         Prepare = prepare;
         PublishRecent = publishRecent;
@@ -67,6 +69,12 @@ internal class PublishRoute<T> : PublishRoute where T : class
 
     /// <summary>Returns how many records were written, or null when the publish failed.</summary>
     public Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<int?>>? PublishRecent { get; }
+
+    /// <summary>
+    ///     Moves the stored rows a publish of the record type skips, because only their legacy id is set, to
+    ///     the times the records read. Null for a type whose publish upserts on a key every record carries.
+    /// </summary>
+    public Func<IConnectorPublisher, IEnumerable<T>, string, CancellationToken, Task<bool>>? Redate { get; }
 
     /// <summary>Runs on each record before it is published, for what only the connector's config knows.</summary>
     public Action<T, BaseConnectorConfiguration>? Prepare { get; }
@@ -114,17 +122,23 @@ internal static class PublishRoutes
             (p, r, s, o, ct) => p.Treatments.PublishTreatmentsAsync(r, s, o, ct),
             publishRecent: (p, r, s, o, ct) => p.Treatments.PublishRecentTreatmentsAsync(r, s, o, ct)),
         Route<Bolus>([SyncDataType.Boluses], PublishOriginFamily.Treatment,
-            (p, r, s, o, ct) => p.Treatments.PublishBolusesAsync(r, s, o, ct)),
+            (p, r, s, o, ct) => p.Treatments.PublishBolusesAsync(r, s, o, ct),
+            redate: (p, r, s, ct) => p.Treatments.RedateBolusesAsync(r, s, ct)),
         Route<CarbIntake>([SyncDataType.CarbIntake], PublishOriginFamily.Treatment,
-            (p, r, s, o, ct) => p.Treatments.PublishCarbIntakesAsync(r, s, o, ct)),
+            (p, r, s, o, ct) => p.Treatments.PublishCarbIntakesAsync(r, s, o, ct),
+            redate: (p, r, s, ct) => p.Treatments.RedateCarbIntakesAsync(r, s, ct)),
         Route<BGCheck>([SyncDataType.ManualBG], PublishOriginFamily.Treatment,
-            (p, r, s, o, ct) => p.Treatments.PublishBGChecksAsync(r, s, o, ct)),
+            (p, r, s, o, ct) => p.Treatments.PublishBGChecksAsync(r, s, o, ct),
+            redate: (p, r, s, ct) => p.Treatments.RedateBGChecksAsync(r, s, ct)),
         Route<BolusCalculation>([SyncDataType.BolusCalculations], PublishOriginFamily.Treatment,
-            (p, r, s, o, ct) => p.Treatments.PublishBolusCalculationsAsync(r, s, o, ct)),
+            (p, r, s, o, ct) => p.Treatments.PublishBolusCalculationsAsync(r, s, o, ct),
+            redate: (p, r, s, ct) => p.Treatments.RedateBolusCalculationsAsync(r, s, ct)),
         Route<TempBasal>([SyncDataType.TempBasals, SyncDataType.StateSpans], PublishOriginFamily.Treatment,
-            (p, r, s, o, ct) => p.Treatments.PublishTempBasalsAsync(r, s, o, ct)),
+            (p, r, s, o, ct) => p.Treatments.PublishTempBasalsAsync(r, s, o, ct),
+            redate: (p, r, s, ct) => p.Treatments.RedateTempBasalsAsync(r, s, ct)),
         Route<BasalInjection>([SyncDataType.BasalInjections], PublishOriginFamily.Treatment,
-            (p, r, s, o, ct) => p.Treatments.PublishBasalInjectionsAsync(r, s, o, ct)),
+            (p, r, s, o, ct) => p.Treatments.PublishBasalInjectionsAsync(r, s, o, ct),
+            redate: (p, r, s, ct) => p.Treatments.RedateBasalInjectionsAsync(r, s, ct)),
         Route<Note>([SyncDataType.Notes], PublishOriginFamily.Treatment,
             (p, r, s, o, ct) => p.Metadata.PublishNotesAsync(r, s, o, ct)),
         Route<DeviceStatus>([SyncDataType.DeviceStatus], PublishOriginFamily.Device,
@@ -133,7 +147,8 @@ internal static class PublishRoutes
         Route<PatientDevice>([], PublishOriginFamily.Device,
             (p, r, s, o, ct) => p.Device.PublishPatientDevicesAsync(r, s, o, ct)),
         Route<DeviceEvent>([SyncDataType.DeviceEvents], PublishOriginFamily.Treatment,
-            (p, r, s, o, ct) => p.Device.PublishDeviceEventsAsync(r, s, o, ct)),
+            (p, r, s, o, ct) => p.Device.PublishDeviceEventsAsync(r, s, o, ct),
+            redate: (p, r, s, ct) => p.Device.RedateDeviceEventsAsync(r, s, ct)),
         // System events have no sync data type of their own.
         Route<SystemEvent>([SyncDataType.DeviceEvents], PublishOriginFamily.Live,
             (p, r, s, o, ct) => p.Metadata.PublishSystemEventsAsync(r, s, o, ct)),
@@ -180,9 +195,10 @@ internal static class PublishRoutes
         PublishOriginFamily origin,
         Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<bool>> publish,
         Action<T, BaseConnectorConfiguration>? prepare = null,
-        Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<int?>>? publishRecent = null)
+        Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<int?>>? publishRecent = null,
+        Func<IConnectorPublisher, IEnumerable<T>, string, CancellationToken, Task<bool>>? redate = null)
         where T : class =>
-        new PublishRoute<T>(dataTypes, origin, publish, prepare, publishRecent);
+        new PublishRoute<T>(dataTypes, origin, publish, prepare, publishRecent, redate);
 
     private static PublishRoute ResultRoute<T, TResult>(
         SyncDataType[] dataTypes,

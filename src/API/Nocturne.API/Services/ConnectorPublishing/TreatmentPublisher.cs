@@ -159,15 +159,33 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, kept, cancellationToken));
 
     public Task<bool> RedateTempBasalsAsync(
-        IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default)
+        IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default,
+        DateTime? keepEndAt = null)
         => RedateAsync(
-            records, _tempBasalRepository, source, (stored, span) => StoredRedate.Span(stored, span, keepEnd: false),
+            records, _tempBasalRepository, source,
+            (stored, span) => StoredRedate.Span(stored, span, keepEnd: span.StartTimestamp == keepEndAt),
             cancellationToken,
             beforeWrite: (rows, token) => ReportedTempBasals.SettleAsync(_basalRateResolver, rows, token));
 
     public Task<bool> RedateBolusCalculationsAsync(
         IEnumerable<BolusCalculation> records, string source, CancellationToken cancellationToken = default)
         => RedateAsync(records, _bolusCalculationRepository, source, StoredRedate.Record, cancellationToken);
+
+    public Task<bool> RedateBolusesAsync(
+        IEnumerable<Bolus> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(records, _bolusRepository, source, StoredRedate.Record, cancellationToken);
+
+    public Task<bool> RedateCarbIntakesAsync(
+        IEnumerable<CarbIntake> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(records, _carbIntakeRepository, source, StoredRedate.Record, cancellationToken);
+
+    public Task<bool> RedateBasalInjectionsAsync(
+        IEnumerable<BasalInjection> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(records, _basalInjectionRepository, source, StoredRedate.Record, cancellationToken);
+
+    public Task<bool> RedateBGChecksAsync(
+        IEnumerable<BGCheck> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(records, _bgCheckRepository, source, StoredRedate.Record, cancellationToken);
 
     /// <summary>
     /// Attributes the incoming temp basals and reconciles the source's window against them:

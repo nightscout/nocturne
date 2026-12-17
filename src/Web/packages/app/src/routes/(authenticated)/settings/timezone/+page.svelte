@@ -13,6 +13,8 @@
   import { EmptyState } from "#lib/components/shared/index.js";
   import * as tz from "#lib/api/generated/timezoneTimelines.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import { formatList } from "#lib/utils/formatting.js";
   import {
     RecorrectOutcomeKind,
     type RecorrectOutcome,
@@ -25,9 +27,7 @@
   const connectorsQuery = tz.getConnectors();
   const connectors = $derived(connectorsQuery.current ?? []);
   const connectorNames = $derived(
-    new Intl.ListFormat("en", { style: "long", type: "conjunction" }).format(
-      connectors.map((c) => c.displayName ?? c.connectorId ?? "")
-    )
+    formatList(connectors.map((c) => c.displayName ?? c.connectorId ?? ""))
   );
   const namesByConnector = $derived(
     new Map(connectors.map((c) => [c.connectorId, c.displayName ?? c.connectorId ?? ""]))
@@ -59,6 +59,8 @@
         return `${name}: re-imported.`;
       case RecorrectOutcomeKind.AlreadyRunning:
         return `${name}: a sync is already running. Try again when it ends.`;
+      case RecorrectOutcomeKind.NotSetUp:
+        return `${name}: finish the setup of this connection, then try again.`;
       default:
         return `${name}: re-import failed.`;
     }
@@ -119,7 +121,7 @@
     <h1 class="text-xl font-semibold">Timezone history</h1>
     <p class="text-muted-foreground text-sm">
       {#if connectors.length > 0}
-        {connectorNames} record times in local clock time.
+        These sources record times in local clock time: {connectorNames}.
       {:else}
         Some sources record times in local clock time.
       {/if}
@@ -201,15 +203,24 @@
       <Card.Title>Fix already-imported data</Card.Title>
     </Card.Header>
     <Card.Content class="space-y-3">
-      {#if connectors.length > 0}
+      {#if connectorsQuery.error}
+        <p class="text-destructive text-sm">
+          {remoteErrorMessage(connectorsQuery.error, "Could not load the connected sources.")}
+        </p>
+        <Button variant="outline" onclick={() => connectorsQuery.refresh()}>
+          <RefreshCw class="size-4" />
+          Try again
+        </Button>
+      {:else if connectorsQuery.loading}
+        <p class="text-muted-foreground text-sm">Loading the connected sources.</p>
+      {:else if connectors.length > 0}
         <p class="text-muted-foreground text-sm">
           Changing your timezone history only affects new data automatically. Re-import recent {connectorNames}
           data to correct readings that were already saved.
         </p>
       {:else}
         <p class="text-muted-foreground text-sm">
-          No connected source needs this. Only sources that record local clock time are affected by
-          your timezone history.
+          No connected source can re-import its past data with a changed timezone history.
         </p>
       {/if}
       {#if recorrectError}

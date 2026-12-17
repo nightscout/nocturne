@@ -498,6 +498,12 @@ public class TandemConnectorService
     /// The other records upsert on their ids and take their new times as they are written.
     /// </para>
     /// <para>
+    /// A re-correction (<see cref="SyncRequest.IsRecorrection"/>) moves every fetched temp basal and bolus
+    /// calculation, not only those the clock changes read, and before the window filter, so a record the
+    /// new zone moves across the window's edge is moved and its span is kept, never soft-deleted. The span
+    /// the fetch bound ends keeps its stored end, as <c>tandem-redate</c> keeps it.
+    /// </para>
+    /// <para>
     /// The basal spans are published one batch per clock stretch, because the store reconciles a batch
     /// over the times it spans, soft-deleting the source's spans there that the batch does not carry.
     /// Across a clock change the pump dates fetched do not cover one run of real time: a stretch the pump
@@ -529,8 +535,10 @@ public class TandemConnectorService
                 config, cancellationToken);
             var calculations = Inside(decomposed.BolusCalculations, record => record.Timestamp);
             await RedateAsync(result, activeTypes, SyncDataType.BolusCalculations,
-                calculations.Where(TandemClockReads.Of(
-                    zone.Boluses?.BolusCalculations, record => record.LegacyId, record => (record.Timestamp, null))),
+                Recorrecting
+                    ? decomposed.BolusCalculations
+                    : calculations.Where(TandemClockReads.Of(
+                        zone.Boluses?.BolusCalculations, record => record.LegacyId, record => (record.Timestamp, null))),
                 (treatments, moved) => treatments.RedateBolusCalculationsAsync(moved, ConnectorSource, cancellationToken));
             await PublishRecordTypeAsync(result, activeTypes, calculations, config, cancellationToken);
         }
@@ -546,15 +554,18 @@ public class TandemConnectorService
                     + "UTC is not published: the delivery event that ends it is more than a day above the window.";
 
             var published = Inside(spans.Spans, record => record.StartTimestamp);
+            var kept = (Recorrecting ? spans.Spans : published).Select(span => span.LegacyId).OfType<string>().ToHashSet();
+            DateTime? keepEndAt = Recorrecting ? spans.Spans.Max(span => (DateTime?)span.StartTimestamp) : null;
             await RedateAsync(result, activeTypes, SyncDataType.TempBasals,
-                published.Where(TandemClockReads.Of(
-                    zone.Basals?.Spans, span => span.LegacyId, span => (span.StartTimestamp, span.EndTimestamp))),
-                (treatments, moved) => treatments.RedateTempBasalsAsync(moved, ConnectorSource, cancellationToken));
+                Recorrecting
+                    ? spans.Spans
+                    : published.Where(TandemClockReads.Of(
+                        zone.Basals?.Spans, span => span.LegacyId, span => (span.StartTimestamp, span.EndTimestamp))),
+                (treatments, moved) => treatments.RedateTempBasalsAsync(moved, ConnectorSource, cancellationToken, keepEndAt));
 
             List<List<TempBasal>> batches = published.Count == 0
                 ? [published]
                 : [.. published.GroupBy(stretchOf).Select(batch => batch.ToList())];
-            var kept = published.Select(span => span.LegacyId).OfType<string>().ToHashSet();
             foreach (var batch in batches)
                 await PublishRecordTypeAsync(result, activeTypes, batch, config, cancellationToken,
                     publish: (publisher, spans, source, origin, token) =>
@@ -584,6 +595,8 @@ public class TandemConnectorService
         SyncResult result, HashSet<SyncDataType> activeTypes, SyncDataType type, IEnumerable<T> moved,
         Func<ITreatmentPublisher, List<T>, Task<bool>> redate)
     {
+        if (Recorrecting)
+            MarkRedated<T>();
         var records = moved.ToList();
         if (records.Count == 0 || !activeTypes.Contains(type) || Publisher is not { IsAvailable: true } publisher)
             return;

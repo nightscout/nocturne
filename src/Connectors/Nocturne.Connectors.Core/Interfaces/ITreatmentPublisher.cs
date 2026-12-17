@@ -61,16 +61,51 @@ public interface ITreatmentPublisher
     /// record's start, end and offset, where they differ. It only updates rows: for a source whose stored
     /// times it now reads otherwise, which a publish never overwrites.
     /// </summary>
+    /// <param name="records">The spans, as the source now reads them.</param>
+    /// <param name="source">The source whose rows move.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="keepEndAt">
+    /// The start of the span whose stored end stays, because what ends it lies beyond the events read.
+    /// </param>
     /// <returns>Whether the store took the moves.</returns>
     Task<bool> RedateTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        DateTime? keepEndAt = null);
 
     /// <summary>As <see cref="RedateTempBasalsAsync"/>, for bolus calculations and their time.</summary>
     /// <returns>Whether the store took the moves.</returns>
     Task<bool> RedateBolusCalculationsAsync(
         IEnumerable<BolusCalculation> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>As <see cref="RedateTempBasalsAsync"/>, for boluses and their time.</summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedateBolusesAsync(
+        IEnumerable<Bolus> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>As <see cref="RedateTempBasalsAsync"/>, for carb intakes and their time.</summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedateCarbIntakesAsync(
+        IEnumerable<CarbIntake> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>As <see cref="RedateTempBasalsAsync"/>, for basal injections and their time.</summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedateBasalInjectionsAsync(
+        IEnumerable<BasalInjection> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>As <see cref="RedateTempBasalsAsync"/>, for blood glucose checks and their time.</summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedateBGChecksAsync(
+        IEnumerable<BGCheck> records,
         string source,
         CancellationToken cancellationToken = default);
 

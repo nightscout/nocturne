@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
@@ -9,6 +10,8 @@ using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.Timezones;
 using OpenApi.Remote.Attributes;
 
@@ -114,15 +117,16 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
     [RemoteQuery]
     public async Task<ActionResult<IReadOnlyList<TimelineConnector>>> GetConnectors(CancellationToken cancellationToken)
     {
-        var readers = await _connectorConfiguration.GetTimelineReadersAsync(DateTime.UtcNow, cancellationToken);
+        var readers = await ListedAsync(DateTime.UtcNow, cancellationToken);
         return Ok(readers.Select(r => new TimelineConnector(r.ConnectorId, r.DisplayName)).ToList());
     }
 
     /// <summary>
     /// Re-correct already-imported data after a timeline change by re-pulling the affected window from
     /// each connector <see cref="GetConnectors"/> lists, one after another. Records re-flow the normal
-    /// publish path and upsert in place on their stable SyncIdentifier, so timestamps move without
-    /// duplicating. A connector already running is its own outcome and the others still run.
+    /// publish path, and the stored rows of every type that path would skip take the times the source now
+    /// reads, so timestamps move without duplicating. A connector already running is its own outcome and
+    /// the others still run.
     /// </summary>
     /// <param name="request">Optional UTC lower bound for every connector. When null, each starts from its own re-correction start.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -136,28 +140,33 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
         var now = DateTime.UtcNow;
         var outcomes = new List<RecorrectOutcome>();
 
-        foreach (var reader in await _connectorConfiguration.GetTimelineReadersAsync(now, cancellationToken))
+        foreach (var reader in await ListedAsync(now, cancellationToken))
         {
-            var syncRequest = new SyncRequest
-            {
-                From = request.From ?? reader.RecorrectFrom,
-                To = now,
-                DataTypes = [],
-            };
+            var syncRequest = SyncRequest.Recorrection(request.From ?? reader.RecorrectFrom, now);
 
-            // Stryker disable once Statement,String : the log line and its text are not observable from a unit test
             _logger.LogInformation(
                 "Timezone re-correction requested: re-syncing {ConnectorId} from {From} to now",
                 reader.ConnectorId, syncRequest.From.Value.ToString("o", CultureInfo.InvariantCulture));
 
             var result = await _syncService.TriggerSyncAsync(reader.ConnectorId, syncRequest, cancellationToken);
-            outcomes.Add(new RecorrectOutcome(reader.ConnectorId, result.AlreadyRunning
-                ? RecorrectOutcomeKind.AlreadyRunning
-                : result.Success ? RecorrectOutcomeKind.Resynced : RecorrectOutcomeKind.Failed));
+            outcomes.Add(new RecorrectOutcome(reader.ConnectorId, OutcomeOf(result)));
         }
 
         return Ok(outcomes);
     }
+
+    private async Task<IEnumerable<ConnectorTimelineReader>> ListedAsync(DateTime now, CancellationToken cancellationToken) =>
+        (await _connectorConfiguration.GetTimelineReadersAsync(now, cancellationToken))
+            .Where(reader => _syncService.CanSync(reader.ConnectorId));
+
+    private static RecorrectOutcomeKind OutcomeOf(SyncResult result) =>
+        result switch
+        {
+            { AlreadyRunning: true } => RecorrectOutcomeKind.AlreadyRunning,
+            { Success: true } => RecorrectOutcomeKind.Resynced,
+            { Reason: ConnectorSyncReason.NotSetUp } => RecorrectOutcomeKind.NotSetUp,
+            _ => RecorrectOutcomeKind.Failed,
+        };
 
     /// <summary>
     /// Diagnostic view of the device-clock evidence behind automatic corrections: the stored
@@ -205,6 +214,7 @@ public record TimelineConnector(string ConnectorId, string DisplayName);
 public record RecorrectOutcome(string ConnectorId, RecorrectOutcomeKind Outcome);
 
 /// <summary>How one connector's re-correction re-sync ended.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RecorrectOutcomeKind>))]
 public enum RecorrectOutcomeKind
 {
     /// <summary>The re-sync completed.</summary>
@@ -215,4 +225,7 @@ public enum RecorrectOutcomeKind
 
     /// <summary>A sync of the connector was already running, so no re-sync started.</summary>
     AlreadyRunning,
+
+    /// <summary>The connector has no credentials or other required setting, so no re-sync ran.</summary>
+    NotSetUp,
 }
