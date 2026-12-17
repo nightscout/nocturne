@@ -2,6 +2,7 @@ using System.Reflection;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V1;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
 
@@ -11,7 +12,8 @@ namespace Nocturne.API.Tests.Authorization;
 /// Guards the scope a Nightscout-compat collection delete gates on. A DELETE of one record must
 /// name that collection's readwrite scope — not <c>*</c>, which would 403 the ordinary uploader
 /// grant, and not a read scope, which would let a follower delete. The V1 query-driven bulk deletes
-/// stay on <c>*</c>: they empty a collection in one request.
+/// require <c>*</c>. The treatments and entries routes check this in their handlers because
+/// they also accept Trio filters that identify one record.
 /// </summary>
 /// <remarks>
 /// AAPS is the case this exists for. Its OAuth client asks for the per-category readwrite scopes
@@ -61,8 +63,7 @@ public class LegacyCollectionDeleteScopeTests
     /// <summary>
     /// One row per legacy collection DELETE: the action, the scope it requires today, and the scope
     /// its blast radius warrants — the collection's readwrite scope for a single-record delete,
-    /// <see cref="Scope.FullAccess"/> for a query-driven bulk delete (no <c>{id}</c> in its
-    /// route).
+    /// <see cref="Scope.FullAccess"/> for routes that only perform bulk deletes.
     /// </summary>
     private static List<(string Action, string Required, string Expected)> ScanLegacyDeletes()
     {
@@ -88,6 +89,10 @@ public class LegacyCollectionDeleteScopeTests
                 var byId = ControllerActionReflection.GetRoutes(controller, action)
                     .Any(route => route.Contains("{id}", StringComparison.Ordinal));
 
+                var singleByFilter = action.IsDefined(typeof(ScopeDecidedByAttribute))
+                    && ((controller == typeof(TreatmentsController) && action.Name == nameof(TreatmentsController.BulkDeleteTreatments))
+                        || (controller == typeof(EntriesController) && action.Name == nameof(EntriesController.BulkDeleteEntries)));
+
                 var required = action.GetCustomAttribute<RequireScopeAttribute>() is { } attribute
                     ? string.Join(",", attribute.Scopes)
                     : "<none>";
@@ -95,7 +100,7 @@ public class LegacyCollectionDeleteScopeTests
                 rows.Add((
                     $"{controller.Namespace![^2..]}.{controller.Name}.{action.Name}",
                     required,
-                    byId ? governing : Scope.FullAccess));
+                    byId || singleByFilter ? governing : Scope.FullAccess));
             }
         }
 

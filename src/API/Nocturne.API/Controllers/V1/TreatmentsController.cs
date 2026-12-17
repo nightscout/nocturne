@@ -345,13 +345,15 @@ public class TreatmentsController : ControllerBase
     }
 
     /// <summary>
-    /// Bulk delete treatments using query parameters
+    /// Delete a Trio override by start time and type, or bulk delete with full access.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Number of treatments deleted</returns>
     [HttpDelete]
     [Authorize]
-    [RequireScope(Scope.FullAccess)]
+    [RequireScope(Scope.TreatmentsReadWrite)]
+    [ScopeDecidedBy(typeof(TreatmentsController), nameof(TrioOverrideStart))]
+    [ProducesResponseType(403)]
     [NightscoutEndpoint("/api/v1/treatments")]
     [ProducesResponseType(typeof(object), 200)]
     [ProducesResponseType(400)]
@@ -360,7 +362,16 @@ public class TreatmentsController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        var find = LegacyFindQueryString.Resolve(HttpContext?.Request, boundFind: null);
+        if (!HttpContext.HasScope(Scope.FullAccess))
+        {
+            if (TrioOverrideStart(Request.Query) is not { } start)
+                return Forbid();
+
+            var deleted = await _treatmentService.DeleteTrioOverrideAsync(start, cancellationToken);
+            return deleted is { } count ? Ok(LegacyDeleteStatus.For(count)) : Forbid();
+        }
+
+        var find = LegacyFindQueryString.Resolve(Request, boundFind: null);
 
         if (!LegacyFindQueryString.HasConditions(find))
         {
@@ -378,6 +389,17 @@ public class TreatmentsController : ControllerBase
         _logger.LogDebug("Successfully deleted {Count} treatments", deletedCount);
 
         return Ok(LegacyDeleteStatus.For(deletedCount));
+    }
+
+    private static long? TrioOverrideStart(IQueryCollection query)
+    {
+        if (!LegacyFindQueryString.HasTwoFilters(query)
+            || query["find[eventType][$eq]"] is not [TreatmentTypes.Exercise]
+            || query["find[created_at][$eq]"] is not [string at]
+            || !IsoTimestamp.TryParse(at, out var start))
+            return null;
+
+        return start.ToUnixTimeMilliseconds();
     }
 
     /// <summary>

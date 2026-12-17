@@ -23,6 +23,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -194,6 +195,7 @@ public class TreatmentClientIdRoundTripTests : IDisposable
         await UploadAsync(TrioCarb(CarbId, 30));
 
         var httpContext = new DefaultHttpContext();
+        httpContext.Items["GrantedScopes"] = Scope.Normalize([Scope.FullAccess]);
         httpContext.Request.QueryString = new QueryString($"?find%5Bid%5D%5B$eq%5D={CarbId}");
         var controller = new TreatmentsController(
             _service, Mock.Of<IDocumentProcessingService>(),

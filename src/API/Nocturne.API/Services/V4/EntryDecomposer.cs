@@ -11,6 +11,8 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.V4;
 
@@ -31,6 +33,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     private readonly IGlucoseProcessingResolver _glucoseResolver;
     private readonly IPatientDeviceStamper _patientDeviceStamper;
     private readonly IAuditContext _auditContext;
+    private readonly INocturneDbContextFactory _contexts;
 
     public EntryDecomposer(
         ISensorGlucoseRepository sensorGlucoseRepository,
@@ -39,6 +42,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         IGlucoseProcessingResolver glucoseResolver,
         IPatientDeviceStamper patientDeviceStamper,
         IAuditContext auditContext,
+        INocturneDbContextFactory contexts,
         ILogger<EntryDecomposer> logger)
         : base(logger)
     {
@@ -48,6 +52,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         _glucoseResolver = glucoseResolver;
         _patientDeviceStamper = patientDeviceStamper;
         _auditContext = auditContext;
+        _contexts = contexts;
     }
 
     /// <summary>The tables an entry decomposes into, all keyed by its legacy id.</summary>
@@ -520,6 +525,30 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     }
 
     /// <inheritdoc />
+    public async Task<long?> DeleteSingleAsync(string clientId, DateTime timestamp, WriteOrigin origin, CancellationToken ct = default)
+    {
+        // Pin the delete to a single match across all three tables, even if another row arrives.
+        await using var db = await _contexts.CreateAsync(ct);
+        var matches = await db.SensorGlucose.MatchingEntry(clientId, timestamp).Select(e => new { e.Id, Type = "sgv" })
+            .Concat(db.MeterGlucose.MatchingEntry(clientId, timestamp).Select(e => new { e.Id, Type = "mbg" }))
+            .Concat(db.Calibrations.MatchingEntry(clientId, timestamp).Select(e => new { e.Id, Type = "cal" }))
+            .Take(2).ToListAsync(ct);
+
+        if (matches.Count == 0)
+            return 0;
+        if (matches is not [var match])
+            return null;
+
+        return match.Type switch
+        {
+            "sgv" => await _sensorGlucoseRepository.DeleteByClientIdOrTimestampAsync(clientId, timestamp, match.Id, origin, ct),
+            "mbg" => await _meterGlucoseRepository.DeleteByClientIdOrTimestampAsync(clientId, timestamp, match.Id, origin, ct),
+            "cal" => await _calibrationRepository.DeleteByClientIdOrTimestampAsync(clientId, timestamp, match.Id, origin, ct),
+            _ => throw new System.Diagnostics.UnreachableException(),
+        };
+    }
+
+    /// <inheritdoc />
     public async Task<long> BulkDeleteAsync(string? find, WriteOrigin origin, CancellationToken ct = default)
     {
         var findQuery = Core.Models.Queries.FindQuery.Parse(find);
@@ -528,6 +557,14 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         {
             Logger.LogWarning("BulkDelete refused: the find has no conditions");
             return 0;
+        }
+
+        if (findQuery.EntryIdOrDate() is { } match)
+        {
+            var sensor = await _sensorGlucoseRepository.DeleteByClientIdOrTimestampAsync(match.ClientId, match.Timestamp, onlyId: null, origin, ct);
+            var meter = await _meterGlucoseRepository.DeleteByClientIdOrTimestampAsync(match.ClientId, match.Timestamp, onlyId: null, origin, ct);
+            var calibration = await _calibrationRepository.DeleteByClientIdOrTimestampAsync(match.ClientId, match.Timestamp, onlyId: null, origin, ct);
+            return (long)sensor + meter + calibration;
         }
 
         // A find[type]=x equality narrows the sweep to that record type.

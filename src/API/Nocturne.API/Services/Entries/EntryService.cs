@@ -404,6 +404,10 @@ internal class EntryService : IEntryService
         => _store.GetTombstonesAsync(id, cancellationToken);
 
     /// <inheritdoc />
+    public Task<long?> DeleteSingleEntryAsync(string clientId, DateTime timestamp, CancellationToken cancellationToken = default) =>
+        _decomposer.DeleteSingleAsync(clientId, timestamp, WriteOrigin.Live, cancellationToken);
+
+    /// <inheritdoc />
     /// <returns>The number of entries deleted.</returns>
     public async Task<long> DeleteEntriesAsync(
         string? find = null,

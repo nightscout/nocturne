@@ -43,6 +43,9 @@ internal interface IEntryDecomposer
     /// <returns>Total number of v4 records deleted; 0 when none was still stored.</returns>
     Task<int> DeleteStoredAsync(IV4Record stored, WriteOrigin origin, CancellationToken ct = default);
 
+    /// <summary>Delete at most one reading across all entry types, returning null on ambiguity.</summary>
+    Task<long?> DeleteSingleAsync(string clientId, DateTime timestamp, WriteOrigin origin, CancellationToken ct = default);
+
     /// <summary>
     /// Bulk-deletes V4 records matching the given MongoDB-style find query.
     /// Parses time bounds from the find JSON and deletes across all glucose repositories.

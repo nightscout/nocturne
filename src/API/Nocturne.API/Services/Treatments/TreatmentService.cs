@@ -567,6 +567,23 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <inheritdoc />
+    public async Task<long?> DeleteTrioOverrideAsync(long startMills, CancellationToken cancellationToken = default)
+    {
+        var atStart = await _store.GetByRangeAsync(startMills, startMills, cancellationToken);
+        var exercises = atStart.Where(t => t.Mills == startMills && t.EventType == TreatmentTypes.Exercise).ToArray();
+        if (exercises.Length == 0)
+            return 0;
+        if (exercises is not [{ Id: { Length: > 0 } id } run] || !run.IsTrioExercise())
+            return null;
+
+        if (await _store.DeleteAsync(id, findUpstreamCopies: false, cancellationToken) is null)
+            return 0;
+
+        await _events.OnDeletedAsync(run, cancellationToken);
+        return 1;
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
         DateTime from, DateTime? storedAfter, int count, CancellationToken cancellationToken = default) =>
         _decomposer.GetPumpSuspensionInputsAsync(from, storedAfter, count, cancellationToken);

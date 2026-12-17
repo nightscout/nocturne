@@ -403,7 +403,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Write<V4Models.Note>();
             isAnnouncement = true;
         }
-        else if (IsTrioExercise(treatment))
+        else if (treatment.IsTrioExercise())
         {
             isOverride = true;
             delegateToStateSpan = true;
@@ -651,14 +651,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     };
 
     private const string ExerciseState = "exercise";
-
-    /// <summary>
-    /// Trio uploads each override it runs as an <c>Exercise</c> treatment named by its <c>notes</c>
-    /// (NightscoutExercise.swift, OverrideStorage.swift), so it is stored as the override it is.
-    /// </summary>
-    private static bool IsTrioExercise(Treatment treatment) =>
-        string.Equals(treatment.EventType?.Trim(), TreatmentTypes.Exercise, StringComparison.OrdinalIgnoreCase)
-        && string.Equals(treatment.EnteredBy, "Trio", StringComparison.OrdinalIgnoreCase);
 
     private static StateSpan BuildTemporaryTargetSpan(Treatment treatment)
     {
@@ -1433,7 +1425,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         metadata.KeepUploadedDuration(treatment);
 
-        if (IsTrioExercise(treatment))
+        if (treatment.IsTrioExercise())
         {
             metadata[LegacyTreatmentTables.UploadedEventTypeKey] = TreatmentTypes.Exercise;
             if (!string.IsNullOrWhiteSpace(treatment.Notes))
