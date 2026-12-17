@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -44,4 +45,27 @@ internal static class PendingIdentityLinks
             dataProtection ?? new EphemeralDataProtectionProvider(),
             time ?? TimeProvider.System,
             NullLogger<PendingIdentityLinkService>.Instance);
+}
+
+/// <summary>The store's contract, in memory: a deleted or expired link is never returned again.</summary>
+internal sealed class InMemoryPendingIdentityLinks : IPendingIdentityLinkRepository
+{
+    public ConcurrentDictionary<Guid, PendingIdentityLink> Stored { get; } = new();
+
+    public Task<Guid> CreateAsync(PendingIdentityLink link, CancellationToken ct)
+    {
+        var id = Guid.CreateVersion7();
+        Stored[id] = link;
+        return Task.FromResult(id);
+    }
+
+    public Task<PendingIdentityLink?> FindAsync(Guid id, DateTime now, CancellationToken ct) =>
+        Task.FromResult(Stored.TryGetValue(id, out var link) && link.ExpiresAt > now ? link : null);
+
+    public Task<bool> DeleteAsync(Guid id, CancellationToken ct) => Task.FromResult(Stored.TryRemove(id, out _));
+
+    public Task<int> DeleteForSubjectAsync(Guid subjectId, CancellationToken ct) =>
+        Task.FromResult(Stored.Where(l => l.Value.SubjectId == subjectId).Count(l => Stored.TryRemove(l.Key, out _)));
+
+    public Task<int> DeleteExpiredAsync(DateTime cutoff, int batchSize, CancellationToken ct) => Task.FromResult(0);
 }

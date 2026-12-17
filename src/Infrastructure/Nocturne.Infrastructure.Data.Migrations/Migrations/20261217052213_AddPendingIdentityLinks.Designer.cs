@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261217024258_AddPendingIdentityLinks")]
+    [Migration("20261217052213_AddPendingIdentityLinks")]
     partial class AddPendingIdentityLinks
     {
         /// <inheritdoc />
@@ -4983,6 +4983,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("issuer");
 
+                    b.Property<string>("LoginName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("login_name");
+
                     b.Property<string>("OidcSubjectId")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -6648,6 +6653,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime>("LinkedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("linked_at");
+
+                    b.Property<string>("LoginName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("login_name");
 
                     b.Property<string>("OidcSubjectId")
                         .IsRequired()

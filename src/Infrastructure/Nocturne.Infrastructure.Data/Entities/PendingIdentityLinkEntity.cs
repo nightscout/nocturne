@@ -4,15 +4,15 @@ using System.ComponentModel.DataAnnotations.Schema;
 namespace Nocturne.Infrastructure.Data.Entities;
 
 /// <summary>
-/// A provider identity no account holds yet, waiting to be added to the account whose confirmed
-/// address the provider asserted, once its owner signs in the usual way. The token the browser
-/// holds carries only this row's id, so the identity and the account are what this row recorded,
-/// and redemption deletes the row, so one offer adds at most one identity.
+/// A provider identity no account holds yet, offered to the account whose confirmed address the
+/// provider asserted until its owner, signed in the usual way, adds or declines it. The token the
+/// browser holds carries only this row's id, so the identity and the account are what this row
+/// recorded, and either answer deletes the row, so one offer adds at most one identity.
 /// </summary>
 /// <remarks>
 /// Not tenant-scoped (identity-level, like <see cref="TotpStepUpTokenEntity"/>), so no RLS applies.
-/// The row records the host the offer was made on (<see cref="BoundTenantId"/>), and is redeemable
-/// only there. Expired rows are pruned by <c>PendingIdentityLinkCleanupJob</c>.
+/// The row records the host the offer was made on (<see cref="BoundTenantId"/>), and can be
+/// answered only there. Expired rows are pruned by <c>PendingIdentityLinkCleanupJob</c>.
 /// </remarks>
 [Table("pending_identity_links")]
 public class PendingIdentityLinkEntity
@@ -47,9 +47,14 @@ public class PendingIdentityLinkEntity
     [Column("email")]
     public string Email { get; set; } = string.Empty;
 
+    /// <summary><see cref="Nocturne.Core.Models.Authorization.OidcLoginName"/>, shown in the question.</summary>
+    [MaxLength(255)]
+    [Column("login_name")]
+    public string? LoginName { get; set; }
+
     /// <summary>
-    /// The tenant the offer was made on, or null on a host that resolves no tenant. Redemption
-    /// requires the same host.
+    /// The tenant the offer was made on, or null on a host that resolves no tenant. It is answered
+    /// on the same host.
     /// </summary>
     [Column("bound_tenant_id")]
     public Guid? BoundTenantId { get; set; }
@@ -57,7 +62,7 @@ public class PendingIdentityLinkEntity
     [Column("created_at")]
     public DateTime CreatedAt { get; set; }
 
-    /// <summary>When the offer stops being redeemable.</summary>
+    /// <summary>When the offer ends.</summary>
     [Column("expires_at")]
     public DateTime ExpiresAt { get; set; }
 

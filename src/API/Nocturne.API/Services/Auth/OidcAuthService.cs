@@ -329,8 +329,8 @@ public class OidcAuthService : IOidcAuthService
     /// account, is admitted. A sign-in refused here writes no subject, identity link or profile
     /// change; the completion checks a member's membership again after them. A refused identity no
     /// account holds may instead be offered to the account its verified address names
-    /// (<see cref="PendingIdentityLinkService.OfferAsync"/>), which adds it only after a sign-in of
-    /// its own.
+    /// (<see cref="PendingIdentityLinkService.OfferAsync"/>), whose owner is asked to add it after
+    /// a sign-in of their own.
     /// Extracted from <see cref="HandleCallbackAsync"/> so the membership gate can be unit-tested
     /// without exercising the OIDC code exchange.
     /// </summary>
@@ -404,7 +404,11 @@ public class OidcAuthService : IOidcAuthService
             // Only an identity no account holds: one an account already holds signs in to that account.
             if (digest is not null
                 && await _pendingLinks.OfferAsync(
-                    provider, idTokenClaims.Sub, idTokenClaims.Email, idTokenClaims.EmailVerified, currentTenantId)
+                    provider,
+                    new ProvedIdentity(
+                        idTokenClaims.Sub, idTokenClaims.Email, idTokenClaims.EmailVerified == true,
+                        idTokenClaims.HostedDomain, idTokenClaims.LoginName),
+                    currentTenantId)
                     is { } offer)
             {
                 return OidcCallbackResult.AccountMatch(
@@ -432,7 +436,8 @@ public class OidcAuthService : IOidcAuthService
             idTokenClaims.Email,
             idTokenClaims.EmailVerified == true,
             idTokenClaims.Name ?? idTokenClaims.PreferredUsername,
-            provider.DefaultRoles
+            provider.DefaultRoles,
+            idTokenClaims.LoginName
         );
 
         SignInAdmission admission = currentTenantId is { } admittedTo
@@ -861,7 +866,8 @@ public class OidcAuthService : IOidcAuthService
             claims.Sub,
             provider.IssuerUrl,
             claims.Email,
-            claims.EmailVerified == true);
+            claims.EmailVerified == true,
+            claims.LoginName);
 
         if (outcome is null)
             return OidcSetupCallbackResult.Failed(
@@ -928,7 +934,8 @@ public class OidcAuthService : IOidcAuthService
             claims.Sub,
             provider.IssuerUrl,
             claims.Email,
-            claims.EmailVerified == true);
+            claims.EmailVerified == true,
+            claims.LoginName);
 
         return outcome switch
         {
@@ -1460,6 +1467,13 @@ public class OidcAuthService : IOidcAuthService
 
         [JsonPropertyName("preferred_username")]
         public string? PreferredUsername { get; set; }
+
+        /// <summary>The Workspace or Cloud domain a Google account belongs to; absent for any other.</summary>
+        [JsonPropertyName("hd")]
+        public string? HostedDomain { get; set; }
+
+        [JsonIgnore]
+        public string? LoginName => OidcLoginName.From(PreferredUsername, Name);
 
         [JsonPropertyName("given_name")]
         public string? GivenName { get; set; }

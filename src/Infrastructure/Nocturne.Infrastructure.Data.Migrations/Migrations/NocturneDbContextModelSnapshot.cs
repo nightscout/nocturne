@@ -4980,6 +4980,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("issuer");
 
+                    b.Property<string>("LoginName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("login_name");
+
                     b.Property<string>("OidcSubjectId")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -6645,6 +6650,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime>("LinkedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("linked_at");
+
+                    b.Property<string>("LoginName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("login_name");
 
                     b.Property<string>("OidcSubjectId")
                         .IsRequired()

@@ -1,14 +1,9 @@
-using System.Collections.Concurrent;
-using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
-using Nocturne.API.Extensions;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Tests.TestDoubles;
@@ -24,9 +19,8 @@ namespace Nocturne.API.Tests.Services.Auth;
 /// <summary>
 /// A provider identity no account holds, whose provider asserts a verified address that is one
 /// account's confirmed address, is offered to that account by
-/// <see cref="OidcAuthService.CompleteLoginAsync"/> and added only once the account's owner signs in
-/// the usual way (<see cref="PendingIdentityLinkService.RedeemAsync"/>, run by
-/// <see cref="SignInOutcomeExtensions.ApplySignInAsync"/>). Nothing is linked on the address alone.
+/// <see cref="OidcAuthService.CompleteLoginAsync"/>, and linked to nothing. What adds it is in
+/// <see cref="PendingIdentityLinkServiceTests"/>.
 /// </summary>
 [Trait("Category", "Unit")]
 public class OidcAuthServiceAccountMatchTests
@@ -43,10 +37,8 @@ public class OidcAuthServiceAccountMatchTests
     private readonly Mock<ISessionService> _sessions = new();
     private readonly Mock<ITotpService> _totp = new();
     private readonly Mock<IAuthAuditService> _audit = new();
-    private readonly Mock<IAccountLinkDelivery> _delivery = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 17, 9, 0, 0, TimeSpan.Zero));
     private readonly InMemoryPendingIdentityLinks _links = new();
-    private readonly TaskCompletionSource<AccountLinkMessage> _delivered = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly EphemeralDataProtectionProvider _dataProtection = new();
     private readonly OidcProvider _gitHub = new()
     {
@@ -66,17 +58,6 @@ public class OidcAuthServiceAccountMatchTests
         _totp.Setup(t => t.GetSecondFactorRequirementAsync(It.IsAny<Guid>(), It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.NotEnrolled);
         _providers.Setup(p => p.GetProviderByIdAsync(_gitHub.Id)).ReturnsAsync(() => _gitHub);
-        _subjectService
-            .Setup(s => s.AttachOidcIdentityAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<string?>(), It.IsAny<bool>()))
-            .ReturnsAsync((OidcLinkOutcome.Created, Guid.NewGuid()));
-        _subjects.Setup(s => s.GetAsync(_memberId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Account(_memberId));
-        _delivery.SetupGet(d => d.IsConfigured).Returns(true);
-        _delivery.Setup(d => d.DeliverAsync(It.IsAny<AccountLinkMessage>(), It.IsAny<CancellationToken>()))
-            .Callback((AccountLinkMessage message, CancellationToken _) => _delivered.TrySetResult(message))
-            .ReturnsAsync(true);
 
         _pendingLinks = PendingIdentityLinks.Build(
             _links,
@@ -84,10 +65,7 @@ public class OidcAuthServiceAccountMatchTests
             _subjectService.Object,
             _providers.Object,
             _audit.Object,
-            new SignInMethodAddedNotifier(
-                _delivery.Object,
-                Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example.com" }),
-                NullLogger<SignInMethodAddedNotifier>.Instance),
+            notifier: null,
             _dataProtection,
             _time);
 
@@ -110,10 +88,8 @@ public class OidcAuthServiceAccountMatchTests
             NullLogger<OidcAuthService>.Instance);
     }
 
-    private TenantContext Tenant => new(_tenantId, "erik", "Erik", IsActive: true, IsDemo: false);
-
-    private static SubjectRecord Account(Guid id, bool confirmed = true, bool active = true) => new(
-        id, "Member", null, Address, confirmed ? DateTime.UtcNow.AddDays(-3) : null, null, IsActive: active,
+    private static SubjectRecord Account(Guid id, bool confirmed = true, bool active = true, string address = Address) => new(
+        id, "Member", null, address, confirmed ? DateTime.UtcNow.AddDays(-3) : null, null, IsActive: active,
         IsSystemSubject: false, IsDemoSubject: false, SubjectKind.Local, IsPlatformAdmin: false, "Approved",
         null, null, null, null, DateTime.UtcNow, DateTime.UtcNow, null, []);
 
@@ -171,14 +147,14 @@ public class OidcAuthServiceAccountMatchTests
 
         var offered = _links.Stored.Should().ContainSingle().Subject.Value;
         offered.Should().Be(new PendingIdentityLink(
-            _memberId, _gitHub.Id, GitHubSub, _gitHub.IssuerUrl, Address, _tenantId,
+            _memberId, _gitHub.Id, GitHubSub, _gitHub.IssuerUrl, Address, "Member", _tenantId,
             _time.GetUtcNow().UtcDateTime, _time.GetUtcNow().UtcDateTime + PendingIdentityLinkService.Lifetime));
         _subjectService.Verify(s => s.FindOrCreateFromOidcAsync(
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
-            It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>()), Times.Never, "no account is created");
+            It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>(), It.IsAny<string?>()), Times.Never, "no account is created");
         _subjectService.Verify(s => s.AttachOidcIdentityAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
-            It.IsAny<bool>()), Times.Never, "nothing is linked before the account's owner signs in");
+            It.IsAny<bool>(), It.IsAny<string?>()), Times.Never, "nothing is linked before the account's owner answers");
         _sessions.Verify(s => s.IssueSessionAsync(
             It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -273,193 +249,38 @@ public class OidcAuthServiceAccountMatchTests
         AssertNotOffered(await SignInWithGitHubAsync(GitHubClaims(email: "abc123@privaterelay.appleid.com")));
     }
 
-    // --- The sign-in that completes it ---
-
-    private async Task<string> OfferAsync()
+    [Fact]
+    public async Task The_offer_names_the_account_as_the_provider_does()
     {
         MembersWithAddress(Account(_memberId));
-        var offered = await SignInWithGitHubAsync();
-        return offered.PendingIdentityLinkToken!;
-    }
 
-    private HttpContext Request(string? token, TenantContext? tenant)
-    {
-        var services = new ServiceCollection().AddSingleton(_pendingLinks).BuildServiceProvider();
-        var context = new DefaultHttpContext { RequestServices = services };
-        if (token is not null)
-            context.Request.Headers.Cookie = $"{SessionCookieExtensions.PendingIdentityLinkCookieName}={token}";
-        if (tenant is not null)
-            context.SetTenantContext(tenant);
-        return context;
-    }
-
-    private static SignInOutcome.SignedIn SignedInAs(Guid subjectId, SignInMethod method = SignInMethod.Passkey) =>
-        new(new SessionTokenPair("access", "refresh", 3600, subjectId), TrustedDevice: false, method, ProviderId: null);
-
-    private void VerifyAttached(Times times) =>
-        _subjectService.Verify(s => s.AttachOidcIdentityAsync(
-            _memberId, _gitHub.Id, GitHubSub, _gitHub.IssuerUrl, Address, true), times);
-
-    [Fact]
-    public async Task The_offered_accounts_own_sign_in_adds_the_identity_audits_it_and_tells_the_address()
-    {
-        var token = await OfferAsync();
-        var context = Request(token, Tenant);
-
-        await context.ApplySignInAsync(SignedInAs(_memberId), new OidcOptions());
-
-        VerifyAttached(Times.Once());
-        _audit.Verify(a => a.LogAsync(
-            AuthAuditEventType.OidcIdentityLinked, _memberId, true, It.IsAny<string?>(), It.IsAny<string?>(),
-            It.IsAny<string?>(), It.Is<string?>(d => d!.Contains("\"method\":\"email_match\"")),
-            It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()), Times.Once);
-        var notice = await _delivered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        notice.Should().BeEquivalentTo(new AccountLinkMessage(
-            AccountLinkKind.SignInMethodAdded,
-            Address,
-            "https://erik.nocturne.example.com/settings/account",
-            ExpiresAt: null,
-            "erik",
-            "Erik",
-            "Member",
-            "GitHub"));
-
-        var setCookie = context.Response.Headers.SetCookie.ToString();
-        setCookie.Should().Contain($"{SessionCookieExtensions.PendingIdentityLinkCookieName}=;", "the offer is spent");
-        setCookie.Should().Contain($"{SessionCookieExtensions.IdentityLinkedCookieName}=GitHub");
-        _links.Stored.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Another_accounts_sign_in_spends_the_offer_and_adds_nothing()
-    {
-        var token = await OfferAsync();
-        var context = Request(token, Tenant);
-
-        await context.ApplySignInAsync(SignedInAs(Guid.NewGuid()), new OidcOptions());
-
-        _subjectService.Verify(s => s.AttachOidcIdentityAsync(
-            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
-            It.IsAny<bool>()), Times.Never);
-        context.Response.Headers.SetCookie.ToString().Should().NotContain(SessionCookieExtensions.IdentityLinkedCookieName);
-        _links.Stored.Should().BeEmpty("a mismatched sign-in spends the offer");
-
-        await Request(token, Tenant).ApplySignInAsync(SignedInAs(_memberId), new OidcOptions());
-        VerifyAttached(Times.Never());
-    }
-
-    [Fact]
-    public async Task A_code_still_owed_leaves_the_offer_for_the_code_step_which_adds_it()
-    {
-        _totp.Setup(t => t.GetSecondFactorRequirementAsync(_memberId, It.IsAny<string?>()))
-            .ReturnsAsync(SecondFactorRequirement.CodeRequired);
-        _totp.Setup(t => t.CreateStepUpTokenAsync(_memberId, It.IsAny<Guid?>(), It.IsAny<bool>())).ReturnsAsync("step-up");
-        var token = await OfferAsync();
-        var outcome = await new SignInCompletion(_totp.Object, _members.Object, _sessions.Object, _subjectService.Object, _audit.Object)
-            .CompleteAsync(new SignInAttempt(
-                _memberId, SignInMethod.Passkey, new SignInAdmission.Account(), new SecondFactorProof.Primary(null),
-                new SessionContext()));
-        var primary = Request(token, Tenant);
-
-        await primary.ApplySignInAsync(outcome, new OidcOptions());
-
-        outcome.Should().BeOfType<SignInOutcome.SecondFactorRequired>();
-        VerifyAttached(Times.Never());
-        primary.Response.Headers.SetCookie.ToString().Should().NotContain(SessionCookieExtensions.PendingIdentityLinkCookieName);
-        _links.Stored.Should().ContainSingle("the offer waits for the code");
-
-        await Request(token, Tenant).ApplySignInAsync(SignedInAs(_memberId, SignInMethod.Totp), new OidcOptions());
-
-        VerifyAttached(Times.Once());
-    }
-
-    [Fact]
-    public async Task An_offer_adds_the_identity_once()
-    {
-        var token = await OfferAsync();
-
-        await Request(token, Tenant).ApplySignInAsync(SignedInAs(_memberId), new OidcOptions());
-        var replay = await _pendingLinks.RedeemAsync(token, _memberId, Tenant, null, null);
-
-        replay.Outcome.Should().Be(PendingIdentityLinkOutcome.NotLinked);
-        VerifyAttached(Times.Once());
-    }
-
-    [Fact]
-    public async Task An_expired_offer_adds_nothing()
-    {
-        var token = await OfferAsync();
-        _time.Advance(PendingIdentityLinkService.Lifetime + TimeSpan.FromSeconds(1));
-
-        var redemption = await _pendingLinks.RedeemAsync(token, _memberId, Tenant, null, null);
-
-        redemption.Outcome.Should().Be(PendingIdentityLinkOutcome.NotLinked);
-        VerifyAttached(Times.Never());
-    }
-
-    [Fact]
-    public async Task An_offer_made_on_one_site_adds_nothing_on_another()
-    {
-        var token = await OfferAsync();
-
-        var redemption = await _pendingLinks.RedeemAsync(
-            token, _memberId, new TenantContext(Guid.NewGuid(), "other", "Other", true, false), null, null);
-
-        redemption.Outcome.Should().Be(PendingIdentityLinkOutcome.NotLinked);
-        VerifyAttached(Times.Never());
-    }
-
-    [Fact]
-    public async Task A_provider_no_longer_trusted_when_the_account_signs_in_adds_nothing()
-    {
-        var token = await OfferAsync();
-        _gitHub.TrustEmailForAccountMatching = false;
-
-        var redemption = await _pendingLinks.RedeemAsync(token, _memberId, Tenant, null, null);
-
-        redemption.Outcome.Should().Be(PendingIdentityLinkOutcome.NotLinked);
-        VerifyAttached(Times.Never());
-    }
-
-    [Fact]
-    public async Task A_token_this_instance_did_not_mint_adds_nothing()
-    {
-        await OfferAsync();
-        var forged = new EphemeralDataProtectionProvider().CreateProtector("Nocturne.Oidc.PendingIdentityLink")
-            .Protect(JsonSerializer.Serialize(new { Id = _links.Stored.Keys.Single(), ExpiresAt = DateTime.UtcNow.AddHours(1) }));
-
-        var redemption = await _pendingLinks.RedeemAsync(forged, _memberId, Tenant, null, null);
-
-        redemption.Outcome.Should().Be(PendingIdentityLinkOutcome.NotLinked);
-        _links.Stored.Should().ContainSingle("an unreadable token spends nothing");
-    }
-
-    [Fact]
-    public async Task A_sign_in_with_no_offer_cookie_reads_no_offer()
-    {
-        var context = Request(token: null, Tenant);
-        context.RequestServices = new ServiceCollection().BuildServiceProvider();
-
-        await context.ApplySignInAsync(SignedInAs(_memberId), new OidcOptions());
-
-        VerifyAttached(Times.Never());
-    }
-
-    /// <summary>The store's contract, in memory: a consumed or expired link is never returned again.</summary>
-    private sealed class InMemoryPendingIdentityLinks : IPendingIdentityLinkRepository
-    {
-        public ConcurrentDictionary<Guid, PendingIdentityLink> Stored { get; } = new();
-
-        public Task<Guid> CreateAsync(PendingIdentityLink link, CancellationToken ct)
+        await SignInWithGitHubAsync(new OidcAuthService.OidcIdTokenClaims
         {
-            var id = Guid.CreateVersion7();
-            Stored[id] = link;
-            return Task.FromResult(id);
-        }
+            Sub = GitHubSub, Email = Address, EmailVerified = true, Name = "Member", PreferredUsername = "octocat",
+        });
 
-        public Task<PendingIdentityLink?> ConsumeAsync(Guid id, DateTime now, CancellationToken ct) =>
-            Task.FromResult(Stored.TryRemove(id, out var link) && link.ExpiresAt > now ? link : null);
+        _links.Stored.Should().ContainSingle().Which.Value.LoginName.Should().Be("octocat");
+    }
 
-        public Task<int> DeleteExpiredAsync(DateTime cutoff, int batchSize, CancellationToken ct) => Task.FromResult(0);
+    [Theory]
+    [InlineData("member@gmail.com", null, true)]
+    [InlineData("member@GoogleMail.com", null, true)]
+    [InlineData("member@example.com", "example.com", true)]
+    [InlineData("member@example.com", null, false)]
+    [InlineData("member@gmail.com.example.com", null, false)]
+    public async Task Google_is_believed_only_for_an_address_whose_mailbox_it_runs(string address, string? hostedDomain, bool offered)
+    {
+        _gitHub.Name = "Google";
+        _gitHub.IssuerUrl = "https://accounts.google.com";
+        _subjects
+            .Setup(s => s.FindMembersByConfirmedEmailAsync(_tenantId, address, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Account(_memberId, address: address)]);
+
+        await SignInWithGitHubAsync(new OidcAuthService.OidcIdTokenClaims
+        {
+            Sub = "google-7", Email = address, EmailVerified = true, HostedDomain = hostedDomain,
+        });
+
+        _links.Stored.Should().HaveCount(offered ? 1 : 0);
     }
 }

@@ -159,6 +159,30 @@ describe("OidcProviderDialog", () => {
     expect(onSave.mock.calls[0][0].trustEmailForAccountMatching).toBe(false);
   });
 
+  it("leaves email matching to the new issuer's default when the issuer changes", async () => {
+    const onSave = vi.fn(async (_data: Record<string, unknown>) => true);
+    render(
+      OidcProviderDialog,
+      default_props({
+        open: true,
+        onSave,
+        editingProvider: make_provider({ trustEmailForAccountMatching: true }),
+      })
+    );
+    const box = page.getByRole("checkbox", { name: "Find accounts by verified email" });
+    await expect.element(box).toBeChecked();
+
+    await page.getByLabelText("Issuer URL").fill("https://accounts.example.com/");
+    await expect.element(box).toBeChecked();
+
+    await page.getByLabelText("Issuer URL").fill("https://idp.other.example");
+    await expect.element(box).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0].trustEmailForAccountMatching).toBeUndefined();
+  });
+
   it("shows Create Provider button for new provider", async () => {
     render(OidcProviderDialog, default_props({ open: true }));
 

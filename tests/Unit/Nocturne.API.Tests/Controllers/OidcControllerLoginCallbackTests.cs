@@ -43,7 +43,7 @@ public class OidcControllerLoginCallbackTests
             new Mock<ISubjectService>().Object,
             _auditService.Object,
             new Mock<ITenantMemberService>().Object,
-            new RecoverySession(new Mock<INocturneDbContextFactory>().Object, new Mock<ILoginCodeService>().Object, new Mock<ITenantMemberService>().Object, Options.Create(new OidcOptions()), NullLogger<RecoverySession>.Instance),
+            new RecoverySession(new Mock<INocturneDbContextFactory>().Object, new Mock<ILoginCodeService>().Object, new Mock<ITenantMemberService>().Object, Options.Create(new OidcOptions()), Mock.Of<IPendingIdentityLinkRepository>(), NullLogger<RecoverySession>.Instance),
             Options.Create(_options),
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example.com" }),
             NullLogger<OidcController>.Instance);
@@ -95,10 +95,10 @@ public class OidcControllerLoginCallbackTests
         var result = await _controller.Callback("code", "state", null, null);
 
         result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be(
-            $"/auth/login?reason=account_match&provider={providerId}&returnUrl=%2Freports%3Fdays%3D7");
+            "/auth/login?returnUrl=%2Freports%3Fdays%3D7", "the page reads the offer from the cookie, never from its address");
         var setCookie = SetCookieHeader();
         setCookie.Should().MatchRegex(
-            $@"{Regex.Escape(SessionCookieExtensions.PendingIdentityLinkCookieName)}=offer-token; expires=[^;]+; path=/;[^,]*httponly");
+            "__Host-Nocturne\\.PendingIdentityLink=offer-token; expires=[^;]+; path=/; secure;[^,]*httponly");
         setCookie.Should().NotContain("domain=", "the offer is bound to the host it was made on");
         setCookie.Should().NotContain(_options.Cookie.AccessTokenName);
         _auditService.Verify(a => a.LogAsync(

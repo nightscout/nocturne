@@ -12,6 +12,13 @@ namespace Nocturne.Infrastructure.Data.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.AddColumn<string>(
+                name: "login_name",
+                table: "subject_oidc_identities",
+                type: "character varying(255)",
+                maxLength: 255,
+                nullable: true);
+
             migrationBuilder.AddColumn<bool>(
                 name: "trust_email_for_account_matching",
                 table: "oidc_providers",
@@ -28,6 +35,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     oidc_subject_id = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: false),
                     issuer = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: false),
                     email = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: false),
+                    login_name = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: true),
                     bound_tenant_id = table.Column<Guid>(type: "uuid", nullable: true),
                     created_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     expires_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
@@ -70,6 +78,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
         {
             migrationBuilder.DropTable(
                 name: "pending_identity_links");
+
+            migrationBuilder.DropColumn(
+                name: "login_name",
+                table: "subject_oidc_identities");
 
             migrationBuilder.DropColumn(
                 name: "trust_email_for_account_matching",

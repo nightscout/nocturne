@@ -151,7 +151,7 @@ public class OidcController : ControllerBase
 
     /// <summary>
     /// Handle OIDC callback from provider.
-    /// Exchanges authorization code for tokens and creates session. On success, sets session cookies, or a step-up cookie when a second factor is pending, and redirects. A provider or state failure redirects to the error page, a user who is not a member goes to the login page with the reason (or back to the tenant-creation or join link the sign-in started from), an identity no account holds whose verified email names one existing account goes to the login page to sign in to that account and add it, and a missing <c>code</c> or <c>state</c> returns 400.
+    /// Exchanges authorization code for tokens and creates session. On success, sets session cookies, or a step-up cookie when a second factor is pending, and redirects. A provider or state failure redirects to the error page, a user who is not a member goes to the login page with the reason (or back to the tenant-creation or join link the sign-in started from), an identity no account holds whose verified email names one existing account goes to the login page to sign in to that account, which is then asked to add it, and a missing <c>code</c> or <c>state</c> returns 400.
     /// </summary>
     /// <param name="code">Authorization code from provider.</param>
     /// <param name="state">State parameter for CSRF verification.</param>
@@ -569,6 +569,7 @@ public class OidcController : ControllerBase
                 ProviderIcon = i.ProviderIcon,
                 ProviderButtonColor = i.ProviderButtonColor,
                 Email = i.Email,
+                LoginName = i.LoginName,
                 LinkedAt = i.LinkedAt,
                 LastUsedAt = i.LastUsedAt,
             }).ToList(),
@@ -912,17 +913,13 @@ public class OidcController : ControllerBase
     }
 
     /// <summary>
-    /// Sends a person whose provider identity was offered to an existing account to the login page,
-    /// which asks them to sign in to it the usual way, naming the provider whose identity it adds.
-    /// The return URL is kept, so the sign-in that adds it lands where this one would have.
+    /// Sends a person whose provider identity was offered to an existing account to the login page.
+    /// The address says nothing of the offer: the page reads it from the cookie
+    /// (<see cref="PendingIdentityLinkController.Get"/>), so a link to the page cannot claim one. The
+    /// return URL is kept, so the sign-in lands where this one would have.
     /// </summary>
-    private IActionResult RedirectToAccountMatch(OidcCallbackResult offered)
-    {
-        var login = $"/auth/login?reason={OidcCallbackResult.AccountMatchError}&provider={offered.ProviderId}";
-        return Redirect(string.IsNullOrEmpty(offered.ReturnUrl)
-            ? login
-            : $"{login}&returnUrl={Uri.EscapeDataString(offered.ReturnUrl)}");
-    }
+    private IActionResult RedirectToAccountMatch(OidcCallbackResult offered) =>
+        Redirect($"/auth/login?returnUrl={Uri.EscapeDataString(offered.ReturnUrl ?? "/")}");
 
     /// <summary>
     /// The row of an identity offered to the account it is recorded against: the provider and a
@@ -1138,6 +1135,9 @@ public class LinkedOidcIdentityDto
     public string? ProviderIcon { get; set; }
     public string? ProviderButtonColor { get; set; }
     public string? Email { get; set; }
+
+    /// <summary>The name the identity has at the provider; null when none is stored.</summary>
+    public string? LoginName { get; set; }
     public DateTime LinkedAt { get; set; }
     public DateTime? LastUsedAt { get; set; }
 }

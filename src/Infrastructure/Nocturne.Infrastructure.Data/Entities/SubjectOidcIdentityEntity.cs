@@ -34,6 +34,10 @@ public class SubjectOidcIdentityEntity
     [MaxLength(255), Column("email")]
     public string? Email { get; set; }
 
+    /// <summary><see cref="Nocturne.Core.Models.Authorization.OidcLoginName"/>, as of the last sign-in or link.</summary>
+    [MaxLength(255), Column("login_name")]
+    public string? LoginName { get; set; }
+
     /// <summary>When this OIDC identity was first linked to the subject.</summary>
     [Column("linked_at")]
     public DateTime LinkedAt { get; set; }

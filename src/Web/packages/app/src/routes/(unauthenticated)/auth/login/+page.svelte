@@ -8,7 +8,7 @@
   import KeyRound from "@lucide/svelte/icons/key-round";
   import RevealArtwork from "#lib/components/shared/RevealArtwork.svelte";
   import { fingerprintArtwork } from "#lib/watercolour-icons.js";
-  import { getAuthState, getOidcProviders } from "../auth.remote";
+  import { getAuthState } from "../auth.remote";
   import { getAuthStatus } from "#lib/api/generated/index.js";
   import { page } from "$app/state";
   import { clearMemberStorage } from "#lib/stores/member-storage.js";
@@ -47,14 +47,9 @@
   // The API sends a refused provider sign-in back here with the reason it was refused.
   const notAMember = $derived(page.url.searchParams.get("reason") === "not_a_member");
 
-  // The API sends a provider sign-in here when the address the provider verified is an account's.
-  // The identity is added once that account signs in the usual way.
-  const accountMatch = $derived(page.url.searchParams.get("reason") === "account_match");
-  const providersQuery = getOidcProviders();
-  const matchedProviderName = $derived(
-    providersQuery.current?.providers.find((p) => p.id === page.url.searchParams.get("provider"))
-      ?.name
-  );
+  // A provider sign-in comes here when the address the provider verified is an account's. Its owner
+  // is asked whether to add it once they have signed in (IdentityOfferDialog).
+  const offeredProvider = $derived(data.identityOffer?.providerName);
 
   // Redirect if already authenticated. A session that ended while the browser was closed lands
   // here, so once the server says nobody is signed in, what the browser kept for a member goes.
@@ -109,17 +104,14 @@
       </div>
     {/if}
 
-    {#if accountMatch}
+    {#if offeredProvider}
       <div class="px-6 pb-4" data-testid="sign-in-account-match">
         <Alert.Root>
           <Link2 class="h-4 w-4" />
           <Alert.Title>You already have an account</Alert.Title>
           <Alert.Description>
-            {#if matchedProviderName}
-              Sign in one time with your usual method. Then you can also sign in with {matchedProviderName}.
-            {:else}
-              Sign in one time with your usual method. Then you can also sign in with this provider.
-            {/if}
+            Sign in one time with your usual method. Then Nocturne asks if you want to add {offeredProvider}
+            as a sign-in method.
           </Alert.Description>
         </Alert.Root>
       </div>

@@ -16,7 +16,7 @@ interface SetCall {
 interface DeleteCall {
   op: "delete";
   name: string;
-  opts: { path: string; domain?: string };
+  opts: { path: string; domain?: string; secure?: boolean };
 }
 
 type RecordedCall = SetCall | DeleteCall;
@@ -136,35 +136,38 @@ describe("propagateAuthCookies", () => {
 
     propagateAuthCookies(
       [
-        `${AUTH_COOKIE_NAMES.identityLinked}=Google%20Workspace; Path=/; Secure; SameSite=Lax`,
+        `${AUTH_COOKIE_NAMES.recoverySession}=a%20b; Path=/; Secure; SameSite=Lax`,
         `${AUTH_COOKIE_NAMES.lastSignIn}=oidc%3A0195f2c4; Path=/; Secure; SameSite=Lax`,
       ],
       cookies
     );
 
-    expect(calls.map((c) => (c.op === "set" ? c.value : null))).toEqual([
-      "Google Workspace",
-      "oidc:0195f2c4",
-    ]);
+    expect(calls.map((c) => (c.op === "set" ? c.value : null))).toEqual(["a b", "oidc:0195f2c4"]);
   });
 
   it("keeps a value that is not valid percent-encoding as it came", () => {
     const { cookies, calls } = createRecordingCookies();
 
-    propagateAuthCookies([`${AUTH_COOKIE_NAMES.identityLinked}=100%; Path=/`], cookies);
+    propagateAuthCookies([`${AUTH_COOKIE_NAMES.recoverySession}=100%; Path=/`], cookies);
 
     expect(calls[0]).toMatchObject({ op: "set", value: "100%" });
   });
 
-  it("propagates the expiry that spends a pending identity link", () => {
+  it("propagates the expiry of an answered identity offer as a Secure one, which its prefix asks for", () => {
     const { cookies, calls } = createRecordingCookies();
 
     propagateAuthCookies(
-      [`${AUTH_COOKIE_NAMES.pendingIdentityLink}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`],
+      [
+        `${AUTH_COOKIE_NAMES.pendingIdentityLink}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; httponly`,
+      ],
       cookies
     );
 
-    expect(calls[0]).toMatchObject({ op: "delete", name: AUTH_COOKIE_NAMES.pendingIdentityLink });
+    expect(calls[0]).toMatchObject({
+      op: "delete",
+      name: "__Host-Nocturne.PendingIdentityLink",
+      opts: { path: "/", secure: true },
+    });
   });
 
   it("propagates the guest session cookie's deletion", () => {

@@ -42,20 +42,17 @@ public static class SessionCookieExtensions
 
     /// <summary>
     /// The HttpOnly cookie holding the token of a provider identity offered to an existing account
-    /// (<see cref="PendingIdentityLinkService"/>). Written by the OIDC callback, read and deleted by
-    /// the next sign-in to complete on the same host, which adds the identity when that sign-in was
-    /// the offered account's.
+    /// (<see cref="PendingIdentityLinkService"/>). Written by the OIDC callback and read by
+    /// <see cref="Controllers.Authentication.PendingIdentityLinkController"/>, which deletes it once the
+    /// offer is answered or has ended.
     /// </summary>
-    public const string PendingIdentityLinkCookieName = ".Nocturne.PendingIdentityLink";
-
-    /// <summary>
-    /// The HttpOnly cookie naming the identity provider a sign-in just added, so the web app can say
-    /// so once. Written by <see cref="SetIdentityLinkedCookie"/>; the web app deletes it on read.
-    /// </summary>
-    public const string IdentityLinkedCookieName = ".Nocturne.IdentityLinked";
-
-    /// <summary>How long the web app has to show that an identity was added.</summary>
-    private static readonly TimeSpan IdentityLinkedLifetime = TimeSpan.FromMinutes(5);
+    /// <remarks>
+    /// Named with the <c>__Host-</c> prefix wherever the cookies are Secure, so that no other host of
+    /// the domain, and no plain-HTTP response, can set it. Only the name for this configuration is
+    /// ever read. The web app's <c>constants.ts</c> holds both.
+    /// </remarks>
+    public static string PendingIdentityLinkCookieName(OidcOptions options) =>
+        options.Cookie.Secure ? "__Host-Nocturne.PendingIdentityLink" : ".Nocturne.PendingIdentityLink";
 
     /// <summary>
     /// The sign-in methods <see cref="LastSignInCookieName"/> can name. The web app's
@@ -243,44 +240,32 @@ public static class SessionCookieExtensions
     }
 
     /// <summary>
-    /// Hand the token of an identity offer to the sign-in that completes it. Host-only, like
-    /// <see cref="SetTotpStepUpCookie"/>: the offer is bound to the host it was made on. Path is
-    /// fixed at the root because the web app forwards and deletes it.
+    /// Give the browser the token of an identity offer. Host-only at the root: the offer is bound to
+    /// the host it was made on, and the <c>__Host-</c> name allows no other.
     /// </summary>
     public static void SetPendingIdentityLinkCookie(
         this HttpResponse response, string token, DateTime expiresAt, OidcOptions options)
     {
-        response.Cookies.Append(PendingIdentityLinkCookieName, token, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = options.Cookie.Secure,
-            SameSite = MapSameSiteMode(options.Cookie.SameSite),
-            Path = "/",
-            IsEssential = true,
-            Expires = new DateTimeOffset(DateTime.SpecifyKind(expiresAt, DateTimeKind.Utc)),
-        });
+        var cookie = PendingIdentityLinkCookie(options);
+        cookie.Expires = new DateTimeOffset(DateTime.SpecifyKind(expiresAt, DateTimeKind.Utc));
+        response.Cookies.Append(PendingIdentityLinkCookieName(options), token, cookie);
     }
-
-    /// <summary>Delete the identity offer cookie, mirroring <see cref="SetPendingIdentityLinkCookie"/>.</summary>
-    public static void ClearPendingIdentityLinkCookie(this HttpResponse response) =>
-        response.Cookies.Delete(PendingIdentityLinkCookieName, new CookieOptions { Path = "/" });
 
     /// <summary>
-    /// Tell the web app, once, which identity provider the sign-in just added. Host-only and at the
-    /// root, like <see cref="SetTotpStepUpCookie"/>.
+    /// Delete the identity offer cookie. The browser takes the expiry of a <c>__Host-</c> cookie only
+    /// with the attributes its write needs, <c>Secure</c> included.
     /// </summary>
-    public static void SetIdentityLinkedCookie(this HttpResponse response, string providerName, OidcOptions options)
+    public static void ClearPendingIdentityLinkCookie(this HttpResponse response, OidcOptions options) =>
+        response.Cookies.Delete(PendingIdentityLinkCookieName(options), PendingIdentityLinkCookie(options));
+
+    private static CookieOptions PendingIdentityLinkCookie(OidcOptions options) => new()
     {
-        response.Cookies.Append(IdentityLinkedCookieName, providerName, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = options.Cookie.Secure,
-            SameSite = MapSameSiteMode(options.Cookie.SameSite),
-            Path = "/",
-            IsEssential = true,
-            MaxAge = IdentityLinkedLifetime,
-        });
-    }
+        HttpOnly = true,
+        Secure = options.Cookie.Secure,
+        SameSite = MapSameSiteMode(options.Cookie.SameSite),
+        Path = "/",
+        IsEssential = true,
+    };
 
     /// <summary>
     /// Give the browser the token of the device it was just trusted as. Written at the session

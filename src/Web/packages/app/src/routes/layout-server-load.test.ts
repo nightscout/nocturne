@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Cookies } from "@sveltejs/kit";
-import type { UserDisplayPreferences } from "#lib/api/index.js";
+import type { PendingIdentityLinkDto, UserDisplayPreferences } from "#lib/api/index.js";
 import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
 import {
   PREFS_COOKIE_NAME,
@@ -44,8 +44,10 @@ interface Situation {
   prefsCookie?: UserDisplayPreferences;
   /** The units this device chose on the requested host, the only units cookie that host is sent. */
   unitsCookie?: string;
-  /** The provider the API says a sign-in just added to the account. */
-  identityLinkedCookie?: string;
+  /** The identity offer the browser holds, by the cookie name it has. */
+  identityOfferCookie?: string;
+  /** What the API says of that offer; a thrown value stands for a failed call. */
+  identityOffer?: PendingIdentityLinkDto | Error;
 }
 
 /** The page data the load returned. */
@@ -57,7 +59,7 @@ type LoadedData = {
   tenantPreferences: UserDisplayPreferences | null;
   hasAccount: boolean;
   dataSourceLabels: { id: string; brandName: string }[];
-  identityLinked: string | null;
+  identityOffer: PendingIdentityLinkDto | null;
 };
 
 function runLoad(situation: Situation) {
@@ -73,6 +75,11 @@ function runLoad(situation: Situation) {
   const getDataSourceLabels = vi.fn(async () => {
     if (situation.dataSourceLabels instanceof Error) throw situation.dataSourceLabels;
     return situation.dataSourceLabels ?? [];
+  });
+
+  const getIdentityOffer = vi.fn(async () => {
+    if (situation.identityOffer instanceof Error) throw situation.identityOffer;
+    return { offer: situation.identityOffer };
   });
 
   const locals = {
@@ -95,19 +102,18 @@ function runLoad(situation: Situation) {
       myPermissions: { getMyPermissions },
       tenantAppearance: { getTenantAppearance },
       dataSourceLabels: { getDataSourceLabels },
+      pendingIdentityLink: { get: getIdentityOffer },
     },
   };
 
-  const deleteCookie = vi.fn();
   const cookies = {
     get: (name: string) => {
       if (name === PREFS_COOKIE_NAME && situation.prefsCookie)
         return encodeURIComponent(JSON.stringify(situation.prefsCookie));
       if (name === UNITS_COOKIE_NAME) return situation.unitsCookie;
-      if (name === AUTH_COOKIE_NAMES.identityLinked) return situation.identityLinkedCookie;
+      if (name === situation.identityOfferCookie) return "offer";
       return undefined;
     },
-    delete: deleteCookie,
   } as unknown as Cookies;
 
   const depends = vi.fn();
@@ -127,7 +133,7 @@ function runLoad(situation: Situation) {
     getTenantAppearance,
     getDataSourceLabels,
     depends,
-    deleteCookie,
+    getIdentityOffer,
   };
 }
 
@@ -207,21 +213,34 @@ describe("root layout load", () => {
     expect(getMyPermissions).not.toHaveBeenCalled();
   });
 
-  it("names the provider a sign-in just added, once", async () => {
-    const { data, deleteCookie } = runLoad({
-      host: TENANT_HOST,
-      memberPreferences: {},
-      identityLinkedCookie: "Google",
-    });
+  it.each([AUTH_COOKIE_NAMES.pendingIdentityLink, AUTH_COOKIE_NAMES.pendingIdentityLinkHttp])(
+    "carries the identity offered under %s, as much of it as the API lets this viewer read",
+    async (identityOfferCookie) => {
+      const { data } = runLoad({
+        host: TENANT_HOST,
+        identityOfferCookie,
+        identityOffer: { providerName: "GitHub" },
+      });
 
-    await expect(data).resolves.toMatchObject({ identityLinked: "Google" });
-    expect(deleteCookie).toHaveBeenCalledWith(AUTH_COOKIE_NAMES.identityLinked, { path: "/" });
+      await expect(data).resolves.toMatchObject({ identityOffer: { providerName: "GitHub" } });
+    }
+  );
+
+  it("asks about no offer when the browser holds none", async () => {
+    const { data, getIdentityOffer } = runLoad({ host: TENANT_HOST, memberPreferences: {} });
+
+    await expect(data).resolves.toMatchObject({ identityOffer: null });
+    expect(getIdentityOffer).not.toHaveBeenCalled();
   });
 
-  it("names no provider to a visitor without an account", async () => {
-    const { data } = runLoad({ host: TENANT_HOST, identityLinkedCookie: "Google" });
+  it("loads the page without the offer when the API cannot be asked", async () => {
+    const { data } = runLoad({
+      host: TENANT_HOST,
+      identityOfferCookie: AUTH_COOKIE_NAMES.pendingIdentityLink,
+      identityOffer: new Error("down"),
+    });
 
-    await expect(data).resolves.toMatchObject({ identityLinked: null });
+    await expect(data).resolves.toMatchObject({ identityOffer: null });
   });
 
   it("carries a share's 24-hour limit, which the API decides", async () => {

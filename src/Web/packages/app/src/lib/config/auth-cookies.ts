@@ -17,7 +17,7 @@ import {
   COOKIE_TOTP_STEP_UP_NAME,
   COOKIE_TRUSTED_DEVICE_NAME,
   COOKIE_PENDING_IDENTITY_LINK_NAME,
-  COOKIE_IDENTITY_LINKED_NAME,
+  COOKIE_PENDING_IDENTITY_LINK_HTTP_NAME,
 } from "./constants";
 
 export function getAccessTokenCookieName(): string {
@@ -40,8 +40,28 @@ export const AUTH_COOKIE_NAMES = {
   totpStepUp: COOKIE_TOTP_STEP_UP_NAME,
   trustedDevice: COOKIE_TRUSTED_DEVICE_NAME,
   pendingIdentityLink: COOKIE_PENDING_IDENTITY_LINK_NAME,
-  identityLinked: COOKIE_IDENTITY_LINKED_NAME,
+  pendingIdentityLinkHttp: COOKIE_PENDING_IDENTITY_LINK_HTTP_NAME,
 } as const;
+
+/** A cookie as the browser sent it, under the name it must reach the API by. */
+export interface NamedCookie {
+  name: string;
+  value: string;
+}
+
+/** The identity offer this browser holds, under whichever of its two names the API set. */
+export function readPendingIdentityLink(cookies: {
+  get(name: string): string | undefined;
+}): NamedCookie | undefined {
+  for (const name of [
+    AUTH_COOKIE_NAMES.pendingIdentityLink,
+    AUTH_COOKIE_NAMES.pendingIdentityLinkHttp,
+  ]) {
+    const value = cookies.get(name);
+    if (value) return { name, value };
+  }
+  return undefined;
+}
 
 /**
  * Every cookie that carries session identity. `authHandle` falls back to the guest cookie when both

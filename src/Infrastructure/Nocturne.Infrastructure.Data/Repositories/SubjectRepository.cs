@@ -144,6 +144,7 @@ public class SubjectRepository : ISubjectRepository
                 OidcSubjectId = link.OidcSubjectId,
                 Issuer = link.Issuer,
                 Email = link.Email,
+                LoginName = link.LoginName,
                 LinkedAt = link.LinkedAt,
             });
         }
@@ -450,7 +451,7 @@ public class SubjectRepository : ISubjectRepository
         if (edit.Username is not null)
             entity.Username = edit.Username;
         if (edit.Email is not null)
-            StageEmail(db, entity, edit.Email);
+            await StageEmailAsync(db, entity, edit.Email, ct);
         if (edit.IsActive is { } active)
             entity.IsActive = active;
         if (edit.IsPlatformAdmin is { } platformAdmin)
@@ -479,7 +480,7 @@ public class SubjectRepository : ISubjectRepository
             return null;
 
         entity.Name = profile.Name;
-        StageEmail(db, entity, profile.Email);
+        await StageEmailAsync(db, entity, profile.Email, ct);
         entity.Notes = profile.Notes;
 
         await SaveAsync(db, ct);
@@ -491,9 +492,11 @@ public class SubjectRepository : ISubjectRepository
     /// A save writes only the columns the tracker saw change, so a changed address whose
     /// confirmation was already null would write the address alone, and a confirmation that
     /// committed in between would then outlive it. Both columns are marked modified whenever the
-    /// address changed, so the row always takes the pair this edit holds.
+    /// address changed, so the row always takes the pair this edit holds. The identities offered to
+    /// the account for the old address go first.
     /// </summary>
-    private static void StageEmail(NocturneDbContext db, SubjectEntity entity, string? email)
+    private static async Task StageEmailAsync(
+        NocturneDbContext db, SubjectEntity entity, string? email, CancellationToken ct)
     {
         if (!entity.SetEmail(email))
             return;
@@ -501,6 +504,19 @@ public class SubjectRepository : ISubjectRepository
         var entry = db.Entry(entity);
         entry.Property(s => s.Email).IsModified = true;
         entry.Property(s => s.EmailConfirmedAt).IsModified = true;
+        await DropIdentityOffersAsync(db, entity.Id, ct);
+    }
+
+    /// <summary>
+    /// Deletes the provider identities offered to the account by the address it is leaving
+    /// (<see cref="PendingIdentityLinkEntity"/>). An offer made in between is refused when it is
+    /// answered, which reads the address again. The in-memory provider, which only tests use, has no
+    /// bulk delete.
+    /// </summary>
+    private static async Task DropIdentityOffersAsync(NocturneDbContext db, Guid subjectId, CancellationToken ct)
+    {
+        if (db.Database.IsRelational())
+            await db.PendingIdentityLinks.Where(l => l.SubjectId == subjectId).ExecuteDeleteAsync(ct);
     }
 
     /// <inheritdoc/>
@@ -548,6 +564,8 @@ public class SubjectRepository : ISubjectRepository
             if (updated == 1)
             {
                 RefreshTrackedEmail(db, subjectId, written, at);
+                if (!same)
+                    await DropIdentityOffersAsync(db, subjectId, ct);
                 return new EmailConfirmation.Confirmed(
                     at, JustNow: true, ReplacedConfirmed: !same && stored.EmailConfirmedAt is not null);
             }
@@ -1050,6 +1068,7 @@ public class SubjectRepository : ISubjectRepository
             OidcSubjectId = identity.OidcSubjectId,
             Issuer = identity.Issuer,
             Email = identity.Email,
+            LoginName = identity.LoginName,
             LinkedAt = identity.LinkedAt,
         };
         db.SubjectOidcIdentities.Add(entity);
@@ -1057,7 +1076,8 @@ public class SubjectRepository : ISubjectRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<bool> TouchOidcIdentityAsync(Guid identityId, DateTime now, string? email, CancellationToken ct)
+    public virtual async Task<bool> TouchOidcIdentityAsync(
+        Guid identityId, DateTime now, string? email, string? loginName, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
@@ -1068,6 +1088,8 @@ public class SubjectRepository : ISubjectRepository
         entity.LastUsedAt = now;
         if (!string.IsNullOrEmpty(email) && entity.Email != email)
             entity.Email = email;
+        if (loginName is not null)
+            entity.LoginName = loginName;
         await SaveAsync(db, ct);
         return true;
     }
@@ -1424,6 +1446,7 @@ public class SubjectRepository : ISubjectRepository
         OidcSubjectId = identity.OidcSubjectId,
         Issuer = identity.Issuer,
         Email = identity.Email,
+        LoginName = identity.LoginName,
         LinkedAt = identity.LinkedAt,
         LastUsedAt = identity.LastUsedAt,
     };

@@ -359,17 +359,17 @@ public class OidcCallbackResult
             ReturnUrl = returnUrl,
         };
 
-    /// <summary>The <see cref="Error"/> of <see cref="AccountMatch"/>, which the login page reads as its reason.</summary>
+    /// <summary>The <see cref="Error"/> of <see cref="AccountMatch"/>.</summary>
     public const string AccountMatchError = "account_match";
 
     /// <summary>
     /// The protected token of an offer to add the identity to the existing account whose confirmed
-    /// address the provider asserted; null for every other result. The caller hands it to the next
-    /// sign-in on this host in a cookie.
+    /// address the provider asserted; null for every other result. The caller gives it to the browser
+    /// in a cookie, for the account's owner to answer after they sign in.
     /// </summary>
     public string? PendingIdentityLinkToken { get; set; }
 
-    /// <summary>When <see cref="PendingIdentityLinkToken"/> stops being redeemable (UTC).</summary>
+    /// <summary>When <see cref="PendingIdentityLinkToken"/> ends (UTC).</summary>
     public DateTime? PendingIdentityLinkExpiresAt { get; set; }
 
     /// <summary>

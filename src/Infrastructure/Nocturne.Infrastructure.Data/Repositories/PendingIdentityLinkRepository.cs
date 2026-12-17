@@ -7,8 +7,8 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 
 /// <summary>
 /// <see cref="IPendingIdentityLinkRepository"/> over <c>pending_identity_links</c>, one platform
-/// context per call. Relational providers only: consumption is a <c>DELETE</c>, so the database
-/// decides which of two concurrent redemptions wins.
+/// context per call. Relational providers only: an answer is a <c>DELETE</c>, so the database
+/// decides which of two concurrent ones wins.
 /// </summary>
 public class PendingIdentityLinkRepository : IPendingIdentityLinkRepository
 {
@@ -31,6 +31,7 @@ public class PendingIdentityLinkRepository : IPendingIdentityLinkRepository
             OidcSubjectId = link.OidcSubjectId,
             Issuer = link.Issuer,
             Email = link.Email,
+            LoginName = link.LoginName,
             BoundTenantId = link.BoundTenantId,
             CreatedAt = DateTime.SpecifyKind(link.CreatedAt, DateTimeKind.Utc),
             ExpiresAt = DateTime.SpecifyKind(link.ExpiresAt, DateTimeKind.Utc),
@@ -41,25 +42,30 @@ public class PendingIdentityLinkRepository : IPendingIdentityLinkRepository
     }
 
     /// <inheritdoc/>
-    /// <remarks>
-    /// The row is read, then deleted by id: only the call whose delete removed it returns it, so a
-    /// concurrent redemption that read the same row gets null.
-    /// </remarks>
-    public virtual async Task<PendingIdentityLink?> ConsumeAsync(Guid id, DateTime now, CancellationToken ct)
+    public virtual async Task<PendingIdentityLink?> FindAsync(Guid id, DateTime now, CancellationToken ct)
     {
         var at = DateTime.SpecifyKind(now, DateTimeKind.Utc);
         await using var db = await _contexts.CreatePlatformAsync(ct);
-        var row = await db.PendingIdentityLinks.AsNoTracking()
-            .FirstOrDefaultAsync(l => l.Id == id && l.ExpiresAt > at, ct);
-        if (row is null)
-            return null;
+        return await db.PendingIdentityLinks.AsNoTracking()
+            .Where(l => l.Id == id && l.ExpiresAt > at)
+            .Select(l => new PendingIdentityLink(
+                l.SubjectId, l.ProviderId, l.OidcSubjectId, l.Issuer, l.Email, l.LoginName,
+                l.BoundTenantId, l.CreatedAt, l.ExpiresAt))
+            .FirstOrDefaultAsync(ct);
+    }
 
-        var deleted = await db.PendingIdentityLinks.Where(l => l.Id == id).ExecuteDeleteAsync(ct);
-        return deleted == 1
-            ? new PendingIdentityLink(
-                row.SubjectId, row.ProviderId, row.OidcSubjectId, row.Issuer, row.Email,
-                row.BoundTenantId, row.CreatedAt, row.ExpiresAt)
-            : null;
+    /// <inheritdoc/>
+    public virtual async Task<bool> DeleteAsync(Guid id, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreatePlatformAsync(ct);
+        return await db.PendingIdentityLinks.Where(l => l.Id == id).ExecuteDeleteAsync(ct) == 1;
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<int> DeleteForSubjectAsync(Guid subjectId, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreatePlatformAsync(ct);
+        return await db.PendingIdentityLinks.Where(l => l.SubjectId == subjectId).ExecuteDeleteAsync(ct);
     }
 
     /// <inheritdoc/>

@@ -1,7 +1,7 @@
 import { NOCTURNE_API_URL } from "$app/env/private";
 import { PUBLIC_API_URL } from "$app/env/public";
 import { ApiClient } from "#lib/api/api-client.generated.js";
-import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
+import { AUTH_COOKIE_NAMES, type NamedCookie } from "#lib/config/auth-cookies.js";
 import {
   INSTANCE_KEY_HEADER,
   INSTANCE_SERVICE_HEADER,
@@ -22,8 +22,8 @@ export interface ServerHttpClientOptions {
   recoverySessionToken?: string;
   /** Read by the API at sign-in only, to decide whether the authenticator code is needed. */
   trustedDeviceToken?: string;
-  /** Read by the API at sign-in only, to add the identity it offered to the account signing in. */
-  pendingIdentityLinkToken?: string;
+  /** The identity offer this browser holds, which its account is asked about and answers. */
+  pendingIdentityLink?: NamedCookie;
   hashedInstanceKey?: string | null;
   extraHeaders?: Record<string, string>;
   responseCookies?: CookieSetter;
@@ -89,10 +89,9 @@ export function createServerHttpClient(
       if (options?.trustedDeviceToken) {
         cookies.push(`${AUTH_COOKIE_NAMES.trustedDevice}=${options.trustedDeviceToken}`);
       }
-      if (options?.pendingIdentityLinkToken) {
-        cookies.push(
-          `${AUTH_COOKIE_NAMES.pendingIdentityLink}=${options.pendingIdentityLinkToken}`
-        );
+      if (options?.pendingIdentityLink) {
+        const { name, value } = options.pendingIdentityLink;
+        cookies.push(`${name}=${value}`);
       }
       if (cookies.length > 0) {
         headers.set("Cookie", cookies.join("; "));

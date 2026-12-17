@@ -125,6 +125,8 @@ public class OidcProviderAdminController : ControllerBase
         existing.Name = request.Name;
         existing.ProviderType = request.ProviderType;
         existing.OAuth2 = request.OAuth2;
+        var sameIssuer = string.Equals(
+            OidcIssuer.Stored(existing.IssuerUrl), OidcIssuer.Stored(request.IssuerUrl), StringComparison.OrdinalIgnoreCase);
         existing.IssuerUrl = request.IssuerUrl;
         existing.ClientId = request.ClientId;
         if (request.ClientSecret is not null)
@@ -137,7 +139,8 @@ public class OidcProviderAdminController : ControllerBase
         existing.Icon = request.Icon;
         existing.ButtonColor = request.ButtonColor;
         existing.TrustEmailForAccountMatching =
-            request.TrustEmailForAccountMatching ?? existing.TrustEmailForAccountMatching;
+            request.TrustEmailForAccountMatching
+            ?? (sameIssuer ? existing.TrustEmailForAccountMatching : OidcEmailTrust.IsTrustedByDefault(request.IssuerUrl));
 
         var updated = await _providerService.UpdateProviderAsync(existing);
         return updated is null ? NotFound() : Ok(OidcProviderResponse.FromDomain(updated));
@@ -342,7 +345,10 @@ public record CreateOidcProviderRequest(
     OAuth2ProviderSettings? OAuth2 = null,
     bool? TrustEmailForAccountMatching = null);
 
-/// <param name="TrustEmailForAccountMatching">Null keeps the stored setting.</param>
+/// <param name="TrustEmailForAccountMatching">
+/// Null keeps the stored setting, or takes the default of a new <paramref name="IssuerUrl"/>: the
+/// stored one was chosen for the old issuer.
+/// </param>
 public record UpdateOidcProviderRequest(
     string Name,
     string IssuerUrl,

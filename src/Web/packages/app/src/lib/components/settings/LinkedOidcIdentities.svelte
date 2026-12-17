@@ -43,6 +43,7 @@
   let removeTarget = $state<{
     id?: string;
     providerName?: string;
+    loginName?: string | null;
     email?: string | null;
   } | null>(null);
   let isRemoving = $state<string | null>(null);
@@ -61,7 +62,12 @@
 
   const message = createMessageState({ clearAfterMs: 5000 });
 
-  function confirmRemove(identity: { id?: string; providerName?: string; email?: string | null }) {
+  function confirmRemove(identity: {
+    id?: string;
+    providerName?: string;
+    loginName?: string | null;
+    email?: string | null;
+  }) {
     removeTarget = identity;
     showRemoveDialog = true;
   }
@@ -154,6 +160,9 @@
                 <Badge variant="secondary" size="sm">Added just now</Badge>
               {/if}
             </p>
+            {#if identity.loginName}
+              <p class="text-sm truncate" data-testid="linked-login-name">{identity.loginName}</p>
+            {/if}
             {#if identity.email}
               <p class="text-xs text-muted-foreground truncate">
                 {identity.email}
@@ -213,8 +222,9 @@
     <Dialog.Header>
       <Dialog.Title>Remove sign-in method</Dialog.Title>
       <Dialog.Description>
-        Are you sure you want to remove the {removeTarget?.providerName ?? "linked"} sign-in method{removeTarget?.email
-          ? ` for ${removeTarget.email}`
+        Are you sure you want to remove the {removeTarget?.providerName ?? "linked"} sign-in method{(removeTarget?.loginName ??
+        removeTarget?.email)
+          ? ` for ${removeTarget?.loginName ?? removeTarget?.email}`
           : ""}? You will no longer be able to sign in with this provider.
       </Dialog.Description>
     </Dialog.Header>

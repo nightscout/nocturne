@@ -65,7 +65,7 @@ public class OidcControllerLogoutTests
             _audit.Object,
             tenantMembers.Object,
             new RecoverySession(new Mock<INocturneDbContextFactory>().Object, new Mock<ILoginCodeService>().Object,
-                tenantMembers.Object, Options.Create(_options), NullLogger<RecoverySession>.Instance),
+                tenantMembers.Object, Options.Create(_options), Mock.Of<IPendingIdentityLinkRepository>(), NullLogger<RecoverySession>.Instance),
             Options.Create(_options),
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example.com" }),
             NullLogger<OidcController>.Instance)

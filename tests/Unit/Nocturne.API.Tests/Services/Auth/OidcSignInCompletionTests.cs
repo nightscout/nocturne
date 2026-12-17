@@ -113,7 +113,7 @@ public class OidcSignInCompletionTests
             _audit.Object,
             _members.Object,
             new RecoverySession(Mock.Of<INocturneDbContextFactory>(), Mock.Of<ILoginCodeService>(), Mock.Of<ITenantMemberService>(),
-                Options.Create(new OidcOptions()), NullLogger<RecoverySession>.Instance),
+                Options.Create(new OidcOptions()), Mock.Of<IPendingIdentityLinkRepository>(), NullLogger<RecoverySession>.Instance),
             Options.Create(_options),
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example.com" }),
             NullLogger<OidcController>.Instance);
