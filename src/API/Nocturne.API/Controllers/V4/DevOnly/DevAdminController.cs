@@ -1097,14 +1097,8 @@ public class DevAdminController : ControllerBase
         var tokens = await sessionService.IssueSessionAsync(
             subjectResult.Subject.Id, sessionContext, ct);
 
-        var baseDomain = baseDomainOptions.Value.BaseDomain;
-        string? url = null;
-        string? loginLink = null;
-        if (!string.IsNullOrEmpty(baseDomain))
-        {
-            url = $"https://{tenant.Slug}.{baseDomain}";
-            loginLink = $"{url}/api/v4/dev-only/auth/login?redirect=%2F";
-        }
+        var url = baseDomainOptions.Value.TenantOrigin(tenant.Slug);
+        var loginLink = LoginLink(url);
 
         return Ok(new DevSeedTenantResponse(
             tenant.Id,
@@ -1119,6 +1113,9 @@ public class DevAdminController : ControllerBase
             seeded?.SleepSessions ?? 0,
             seeded));
     }
+
+    internal static string? LoginLink(string? tenantOrigin) =>
+        tenantOrigin is null ? null : $"{tenantOrigin}/api/v4/dev-only/auth/login?redirect=%2F";
 
     // ── Sample data ─────────────────────────────────────────────────────────
 

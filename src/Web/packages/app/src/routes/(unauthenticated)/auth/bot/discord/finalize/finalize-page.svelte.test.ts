@@ -48,6 +48,24 @@ describe("finalizing a Discord link", () => {
     await expect.element(browser_page.getByText("Discord account linked")).not.toBeInTheDocument();
   });
 
+  it("tells a session that started from a sign-in link to sign in again", async () => {
+    confirm_discord_link.mockRejectedValue({
+      status: 403,
+      body: { message: "server wording", code: "sign_in_required" },
+    });
+    render(FinalizePage);
+
+    await browser_page.getByRole("button", { name: "Link account" }).click();
+
+    await expect
+      .element(
+        browser_page.getByText(
+          "Sign in again to do this. This session started from a sign-in link."
+        )
+      )
+      .toBeVisible();
+  });
+
   it("offers a handed-off session a sign-in in place of Link account", async () => {
     page.data.isHandedOffSession = true;
     render(FinalizePage);

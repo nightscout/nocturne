@@ -245,7 +245,6 @@ msgstr "Zkontrolovat nyní"
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "Low"
 msgstr "Nízká"
@@ -267,7 +266,6 @@ msgstr "Nízká"
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "High"
 msgstr "Vysoká"
@@ -1322,6 +1320,7 @@ msgstr "Normální"
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Critical"
 msgstr "Kritická"
 
@@ -2186,7 +2185,6 @@ msgstr "Hmotnost"
 #: src/lib/components/food/GiLabel.svelte
 #: src/lib/components/reports/sensor-integrity/format.svelte.ts
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Medium"
 msgstr "Střední"
 
@@ -2952,7 +2950,6 @@ msgstr "Dokončeno"
 #: src/lib/components/trackers/TrackerStartDialog.svelte
 #: src/routes/(authenticated)/notifications/+page.svelte
 #: src/routes/(authenticated)/settings/migration/+page.svelte
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 #: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Failed"
 msgstr "Selhalo"
@@ -5536,14 +5533,17 @@ msgstr "{0} mg/dL"
 #~ msgid "High Events"
 #~ msgstr ""
 
-#~ msgid "Excellent"
-#~ msgstr ""
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Excellent"
+msgstr ""
 
-#~ msgid "Good"
-#~ msgstr ""
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Good"
+msgstr ""
 
-#~ msgid "Fair"
-#~ msgstr ""
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Fair"
+msgstr ""
 
 #~ msgid "Needs Attention"
 #~ msgstr ""
@@ -12325,18 +12325,14 @@ msgstr "Poslední synchronizace: {0}"
 #~ msgid "Status of write-back operations to your Nightscout instance"
 #~ msgstr "Stav operací zpětného zápisu do vaší instance Nightscoutu"
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Requests"
-msgstr "Požadavky"
+#~ msgid "Requests"
+#~ msgstr "Požadavky"
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Succeeded"
-msgstr "Úspěšné"
+#~ msgid "Succeeded"
+#~ msgstr "Úspěšné"
 
-#. 0: formatTimestamp(status.writeBack?.lastSuccessTime)
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Last successful write-back: {0}"
-msgstr "Poslední úspěšný zpětný zápis: {0}"
+#~ msgid "Last successful write-back: {0}"
+#~ msgstr "Poslední úspěšný zpětný zápis: {0}"
 
 #~ msgid "<0/> API Compatibility"
 #~ msgstr "<0/> Kompatibilita API"
@@ -48742,9 +48738,8 @@ msgstr ""
 msgid "Migration status"
 msgstr ""
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Write-back health (last 24 hours)"
-msgstr ""
+#~ msgid "Write-back health (last 24 hours)"
+#~ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/steps/NightscoutConnect.svelte
 msgid "Enter the address of your Nightscout site. If the site needs an API secret to show its data, also enter the API secret. Nocturne only reads from the site."
@@ -63028,4 +63023,12 @@ msgstr ""
 
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "Run the installer on the new server. It finds the <0/> file and the restored database, keeps their keys and passwords, and starts Nocturne. It also starts Nocturne again when the server restarts. If you ran the installer on the old server with <1/>, <2/> or <3/>, add the same values to the command."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Poor"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Write-back health"
 msgstr ""

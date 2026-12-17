@@ -166,7 +166,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
         Revocation(),
         new FakeTimeProvider(Now),
         Mock.Of<ILogger<TenantService>>(),
-        AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+        AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
 
     private SubjectDeletion Deletion(GuestSessionCacheService cache, Guid actor)
     {

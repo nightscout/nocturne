@@ -713,10 +713,8 @@ public static class ServiceRegistrationExtensions
         });
         services.AddOptions<OidcOptions>()
             .Bind(configuration.GetSection(OidcOptions.SectionName))
-            .Validate(
-                options => options.Providers.Select(provider => OidcIssuer.Stored(provider.IssuerUrl)).Distinct().Count() == options.Providers.Count,
-                "Two or more Oidc:Providers entries have the same issuer. Issuers that are different only by a trailing slash or by spaces are the same issuer.")
             .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<OidcOptions>, ConfiguredOidcIssuersValidator>();
         services.Configure<PlatformOptions>(configuration.GetSection(PlatformOptions.SectionName));
         // Auth services
         services.AddScoped<IAuthAuditService, AuthAuditService>();
@@ -798,7 +796,7 @@ public static class ServiceRegistrationExtensions
             ? "localhost:1612"
             : configuredBaseDomain;
         var rpId = baseDomain.Split(':')[0]; // hostname without port
-        var origin = $"https://{baseDomain}";
+        var origin = new BaseDomainOptions { BaseDomain = baseDomain }.PublicOrigin!;
         // Options only: PasskeyService builds each ceremony's relying party from them through
         // IOptionsFactory, so no Fido2Configuration instance is shared between ceremonies.
         services.Configure<Fido2Configuration>(options =>

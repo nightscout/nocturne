@@ -99,7 +99,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
         _referrals.Object,
         Clock(),
         _cache,
-        Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.run" }),
+        Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.run:8443" }),
         _time,
         NullLogger<WrappedLinkService>.Instance);
 
@@ -151,7 +151,7 @@ public sealed class WrappedLinkLifecycleTests : IDisposable
         result.Created.Should().BeTrue();
         var link = result.Link!;
         link.IsMine.Should().BeTrue();
-        link.Url.Should().MatchRegex("^https://wrapped\\.nocturne\\.run/[0-9a-z]{16}$");
+        link.Url.Should().MatchRegex("^https://wrapped\\.nocturne\\.run:8443/[0-9a-z]{16}$");
         link.ExpiresAt.Should().Be(new DateTimeOffset(ExpiresAtUtc));
         link.EndsOn.Should().Be(new DateOnly(2027, 2, 1), "the link ends at midnight in the tenant's zone");
         link.Expired.Should().BeFalse();

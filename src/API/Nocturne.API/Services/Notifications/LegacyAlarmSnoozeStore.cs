@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Alerts;
+using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.Notifications;
 
@@ -26,7 +27,7 @@ public sealed class LegacyAlarmSnoozeStore(TimeProvider timeProvider)
     public bool TrySnooze(Guid tenantId, int level, string group, int silenceTimeMs)
     {
         var now = timeProvider.GetUtcNow();
-        var key = (tenantId, level, group.Length > MaxGroupLength ? group[..MaxGroupLength] : group);
+        var key = (tenantId, level, ColumnText.Fit(group, MaxGroupLength));
         var silence = TimeSpan.FromMilliseconds(Math.Clamp(silenceTimeMs, 0, AlarmAckHandler.MaxSilence.TotalMilliseconds));
 
         lock (_gate)

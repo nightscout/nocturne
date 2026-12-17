@@ -461,7 +461,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             Category = food.BrandName ?? string.Empty,
             Subcategory = string.Empty,
             Portion = (double)food.Portion,
-            Unit = string.IsNullOrWhiteSpace(food.Unit) ? "g" : TruncateUnit(food.Unit),
+            Unit = string.IsNullOrWhiteSpace(food.Unit) ? "g" : ColumnText.Fit(food.Unit, ColumnLengths.Food.Unit),
             Carbs = (double)food.Carbs,
             Protein = (double)food.Protein,
             Fat = (double)food.Fat,
@@ -477,15 +477,12 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         entity.Name = food.Name;
         entity.Category = food.BrandName ?? string.Empty;
         entity.Portion = (double)food.Portion;
-        entity.Unit = string.IsNullOrWhiteSpace(food.Unit) ? entity.Unit : TruncateUnit(food.Unit);
+        entity.Unit = string.IsNullOrWhiteSpace(food.Unit) ? entity.Unit : ColumnText.Fit(food.Unit, ColumnLengths.Food.Unit);
         entity.Carbs = (double)food.Carbs;
         entity.Protein = (double)food.Protein;
         entity.Fat = (double)food.Fat;
         entity.Energy = (double)food.Energy;
     }
-
-    private static string TruncateUnit(string unit) =>
-        unit.Length <= ColumnLengths.Food.Unit ? unit : unit[..ColumnLengths.Food.Unit];
 
     private static ConnectorFoodEntry MapToDomain(ConnectorFoodEntryEntity entity) =>
         MapToDomain(entity, entity.Food);

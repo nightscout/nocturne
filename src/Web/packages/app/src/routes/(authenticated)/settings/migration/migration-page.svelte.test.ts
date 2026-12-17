@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
+  CompatibilityBand,
   ConnectorWriteBackPause,
   DisconnectBlocker,
   MigrationJobState,
@@ -456,7 +457,7 @@ describe("settings/migration status", () => {
     polled = null;
     transition.status = {
       migration: { isComplete: true, recordCounts: { entries: 1200 } },
-      writeBack: { circuitBreakerOpen: false, requestsLast24h: 3 },
+      writeBack: { circuitBreakerOpen: false },
       recommendation: { status: "almost-ready", stabilityDaysRemaining: 2, blockers: [] },
     };
   });
@@ -573,5 +574,37 @@ describe("settings/migration status", () => {
     await expect
       .element(page.getByText("Nocturne has not imported your history yet."))
       .toBeVisible();
+  });
+
+  it.each([
+    [CompatibilityBand.Excellent, "Excellent", "bg-primary"],
+    [CompatibilityBand.Good, "Good", "bg-primary"],
+    [CompatibilityBand.Fair, "Fair", "bg-secondary"],
+    [CompatibilityBand.Poor, "Poor", "bg-destructive"],
+    [CompatibilityBand.Critical, "Critical", "bg-destructive"],
+    [CompatibilityBand.NoData, "No data", "bg-secondary"],
+  ])("labels the served %s band %s and gives it the %s badge", async (band, label, color) => {
+    await showBlockers([], {
+      compatibility: { proxyEnabled: true, compatibilityScore: 82, band, totalComparisons: 10 },
+    });
+
+    const badge = page.getByTestId("compatibility-badge");
+    await expect.element(badge).toHaveTextContent(label);
+    await expect.element(badge).toHaveClass(color);
+  });
+
+  it("shows the no data band when the status carries none", async () => {
+    await showBlockers([], { compatibility: { proxyEnabled: true } });
+
+    await expect.element(page.getByTestId("compatibility-badge")).toHaveTextContent("No data");
+  });
+
+  it("shows no write-back request counts", async () => {
+    await showBlockers([]);
+
+    await expect.element(page.getByText("Write-back health")).toBeVisible();
+    expect(page.getByText("Requests", { exact: true }).elements()).toHaveLength(0);
+    expect(page.getByText("Succeeded", { exact: true }).elements()).toHaveLength(0);
+    expect(page.getByText("Failed", { exact: true }).elements()).toHaveLength(0);
   });
 });

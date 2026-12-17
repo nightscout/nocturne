@@ -2,6 +2,7 @@ import { command, getRequestEvent, query } from "$app/server";
 import { error } from "@sveltejs/kit";
 import { z } from "zod";
 import { platformHandle } from "@nocturne/bot";
+import { claimLink } from "#lib/api/generated/chatIdentities.generated.remote.js";
 import { buildScopedBotApiClient } from "#lib/server/bot/api-client.js";
 import {
   DISCORD_LINK_COOKIE,
@@ -32,7 +33,7 @@ function claimForThisRequest(claim: string): DiscordLinkClaim | null {
 
 /** Links the Discord account to the member finalizing, as a pending link they claim at once. */
 async function completeLink(slug: string, discordUserId: string, discordUsername: string | null) {
-  const { locals, cookies, fetch } = getRequestEvent();
+  const { cookies, fetch } = getRequestEvent();
   const { token } = await buildScopedBotApiClient(fetch, slug).pendingLinks.create(
     "discord",
     discordUserId,
@@ -42,13 +43,7 @@ async function completeLink(slug: string, discordUserId: string, discordUsername
   );
   if (!token) throw error(502, "Failed to issue claim token.");
 
-  const link = await locals.apiClient.chatIdentity.claimLink({ token }).catch((err: unknown) => {
-    const status = errorStatus(err);
-    if (status === 400) throw error(400, INVALID_CLAIM);
-    if (status === 409)
-      throw error(409, "This Discord account is already linked to another member.");
-    throw err;
-  });
+  const link = await claimLink({ token });
   cookies.delete(DISCORD_LINK_COOKIE, { path: "/" });
   return { label: link.label ?? "", displayName: link.displayName ?? "" };
 }
