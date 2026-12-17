@@ -948,15 +948,15 @@ in §3 plus:
   the profile's target range in effect at `now`, which a limit can name (§3, a limit from a fact). The
   backend fills them only for a rule that names one, from the same lookup that places
   `GlucoseBucket`: the target range the profile gives at `now`, which is the same entry the
-  backend's target-range resolver returns for any other reader. That is the entries of the active
-  activation's snapshot when it carries targets, else the active profile's stored target-range
-  schedule version at `now` (its newest before its first). The entry in force is read at the local
+  backend's target-range resolver returns for any other reader. That is the schedule the
+  activation resolver gives: the active activation's snapshot when the resolver reads it, else the
+  active profile's stored version at `now` (its newest before its first). A snapshot that is read and
+  carries no targets gives no entry, whatever the store holds. The entry in force is read at the local
   time of day shifted by the activation's timeshift, in the patient's timezone, else the snapshot's,
-  else the profile settings', else UTC; the tenant timezone setting does not place it. An activation
-  whose snapshot carries no targets gives no entry, even when a stored schedule exists. With no
-  entry the bucket falls back to its clinical defaults and the targets stay absent, so a bucket rule
-  still reads while a target rule waits. Replay fills them per tick, from the profile and schedule in
-  effect at the tick.
+  else the profile settings', else UTC. With no entry the bucket falls back to its clinical defaults
+  and the targets stay absent, so a bucket rule still reads while a target rule waits. When the read
+  fails, both are absent and both rules wait. Replay fills them per tick, from the profile and
+  schedule in effect at the tick.
 - **`ApsDetermination`** (wire `aps_determination`: `{at, eventual_mgdl?, carbs_required_grams?}`)
   is the newest determination of the loop at or before `now`, or absent with none. The backend
   reads the newest APS snapshot at or before `now`, at any age (the engine judges the age, §3):
@@ -1394,8 +1394,8 @@ Every other wall-clock rule keeps the 30 s cadence:
 
 - `insulin`, `carbs`, `pump`, `predictions` and `time_zone` move with the clock whatever
   announces: insulin and carbs on board decay, the reservoir estimate depletes by the basal
-  delivered, a forecast ages, the calendar follows the tenant's local time and the target-range
-  schedule entry the profile's (§4, `TargetLow` and `TargetHigh`). A `glucose_bucket` rule reads `time_zone`, so it never waits.
+  delivered, a forecast ages, and the calendar and the target-range schedule entry follow the
+  tenant's local time. A `glucose_bucket` rule reads `time_zone`, so it never waits.
 - `target_range` is moved by a target-range schedule, a profile activation or a therapy settings
   write, each of which announces itself, and with the clock at each schedule boundary. The engine
   knows no boundary and reports none, so a rule whose limit names `target_low` or `target_high`

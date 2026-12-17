@@ -223,11 +223,6 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     {
         var enriched = baseCtx;
 
-        // Tenant timezone must be resolved before the glucose-bucket branch because the
-        // schedule lookup converts `now` (UTC) into the tenant's local wall-clock to pick
-        // the right TargetRangeEntry. RuleDataNeeds co-sets NeedsTenantTimeZone whenever
-        // NeedsGlucoseBucket is set, so a tenant whose only rule needs the bucket still
-        // pays for this lookup — but it's a single cached settings read.
         if (needs.NeedsTenantTimeZone)
         {
             try
@@ -237,21 +232,29 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
-                _logger.LogWarning(ex, "Failed to resolve tenant timezone; time-of-day/day-of-week/glucose-bucket evaluators will fall back to UTC");
+                _logger.LogWarning(ex, "Failed to resolve tenant timezone; time-of-day/day-of-week evaluators will fall back to UTC");
             }
         }
 
         // The target-range entry in effect places the glucose bucket and is the target_low and
         // target_high a limit can name, so both read one resolution and cannot disagree. With no entry
-        // the bucket falls back to clinical defaults and the targets stay absent.
+        // the bucket falls back to clinical defaults and the targets stay absent. A failed read is not
+        // "no entry": it leaves the bucket absent too, so only the rules that read them wait.
         var bucketReading = needs.NeedsGlucoseBucket ? enriched.LatestValue : null;
         if (needs.NeedsTargetRange || bucketReading is not null)
         {
-            var entry = await _deps.TargetRanges.FindBGTargetEntryAsync(now.ToMills(), ct: ct);
-            if (needs.NeedsTargetRange && entry is not null)
-                enriched = enriched with { TargetLow = entry.Low.ToDecimal(), TargetHigh = entry.High.ToDecimal() };
-            if (bucketReading is { } latestValue)
-                enriched = enriched with { GlucoseBucket = BucketOf(latestValue, entry) };
+            try
+            {
+                var entry = await _deps.TargetRanges.FindBGTargetEntryAsync(now.ToMills(), ct: ct);
+                if (needs.NeedsTargetRange && entry is not null)
+                    enriched = enriched with { TargetLow = entry.Low.ToDecimal(), TargetHigh = entry.High.ToDecimal() };
+                if (bucketReading is { } latestValue)
+                    enriched = enriched with { GlucoseBucket = BucketOf(latestValue, entry) };
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+            {
+                _logger.LogWarning(ex, "Failed to resolve the target range; glucose-bucket and target evaluators will read as unknown");
+            }
         }
 
         // Treatments — fetch once and project last-carb/last-bolus timestamps.
