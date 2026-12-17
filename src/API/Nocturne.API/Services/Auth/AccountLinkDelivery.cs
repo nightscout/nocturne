@@ -32,7 +32,7 @@ public enum AccountLinkKind
 /// </summary>
 /// <param name="ExpiresAt">When the code in the link expires; null for a notice, whose link has none.</param>
 /// <param name="ProviderName">The identity provider a <see cref="AccountLinkKind.SignInMethodAdded"/>
-/// notice names; null for every other kind.</param>
+/// notice names; null, and left out of the body, for every other kind.</param>
 public sealed record AccountLinkMessage(
     AccountLinkKind Kind,
     string Email,
@@ -41,7 +41,7 @@ public sealed record AccountLinkMessage(
     string SiteSlug,
     string SiteDisplayName,
     string AccountDisplayName,
-    string? ProviderName = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProviderName = null);
 
 /// <summary>
 /// Delivers account links to an address. Nocturne mints and verifies every link; a delivery only
