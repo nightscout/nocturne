@@ -12225,6 +12225,7 @@ msgstr "<0/> Integrations"
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/alerts/+page.svelte
 msgid "Discord"
@@ -13851,6 +13852,7 @@ msgid "Failed to revoke link."
 msgstr "Failed to revoke link."
 
 #: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
 msgid "Failed to start Discord link flow."
 msgstr "Failed to start Discord link flow."
 
@@ -13888,9 +13890,11 @@ msgid "Set as default"
 msgstr "Set as default"
 
 #: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
 msgid "<0/> Link my Discord account"
 msgstr "<0/> Link my Discord account"
 
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
 #: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
 msgid "Add the bot to a Discord server"
 msgstr "Add the bot to a Discord server"
@@ -15611,6 +15615,7 @@ msgstr "Leave blank to keep current value"
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
 msgid "GitHub"
 msgstr "GitHub"
 
@@ -20458,6 +20463,7 @@ msgstr "All sources"
 msgid "Apple"
 msgstr "Apple"
 
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
 #: src/routes/(authenticated)/reports/sleep/+page.svelte
 msgid "Google"
 msgstr "Google"
@@ -25478,6 +25484,7 @@ msgstr "Link the Discord account <0/> to your Nocturne account?"
 msgid "Link the Discord account you just signed in with to your Nocturne account?"
 msgstr "Link the Discord account you just signed in with to your Nocturne account?"
 
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
 #: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
 msgid "Link Discord account"
 msgstr "Link Discord account"
@@ -34342,6 +34349,7 @@ msgstr "Failed to send a test alert. Try again."
 #: src/routes/(authenticated)/alerts/dnd/+page.svelte
 #: src/routes/(authenticated)/settings/members/+page.svelte
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "Access denied"
 msgstr "Access denied"
 
@@ -36281,6 +36289,8 @@ msgstr "This link is expired or invalid. Try again from Settings."
 msgid "Start linking your Discord account again from settings."
 msgstr "Start linking your Discord account again from settings."
 
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
 #: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
 #: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
 msgid "Back to settings"
@@ -46067,8 +46077,10 @@ msgstr "with a food"
 
 #. 0: foods
 #. 0: moment.foodCategory.trim()
+#. 0: upstreamName(identity.upstreamProvider)
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
 msgid "with {0}"
 msgstr "with {0}"
 
@@ -46792,6 +46804,7 @@ msgstr "Sign in again to connect your chat account."
 msgid "Sign in again to change or copy this report."
 msgstr "Sign in again to change or copy this report."
 
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
 #: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
 msgid "Sign in again to link your Discord account."
 msgstr "Sign in again to link your Discord account."
@@ -63436,9 +63449,8 @@ msgstr "The relay did not start the connection. Try again later."
 msgid "Could not cancel the connection"
 msgstr "Could not cancel the connection"
 
-#: src/lib/components/admin/RelayCard.svelte
-msgid "Disconnect this server from Nocturne Relay? Alerts that go through the relay stop until you connect again."
-msgstr "Disconnect this server from Nocturne Relay? Alerts that go through the relay stop until you connect again."
+#~ msgid "Disconnect this server from Nocturne Relay? Alerts that go through the relay stop until you connect again."
+#~ msgstr "Disconnect this server from Nocturne Relay? Alerts that go through the relay stop until you connect again."
 
 #: src/lib/components/admin/RelayCard.svelte
 msgid "Disconnected from Nocturne Relay"
@@ -63833,3 +63845,223 @@ msgstr "Nocturne Relay does not send alerts"
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Nocturne Relay stopped or started to send alerts again. While it does not send them, alerts go to the fallback channels."
 msgstr "Nocturne Relay stopped or started to send alerts again. While it does not send them, alerts go to the fallback channels."
+
+#: src/routes/(unauthenticated)/start/+page@.svelte
+#: src/routes/(unauthenticated)/start/+page@.svelte
+msgid "You sign in only through Nocturne Relay. The owner of a site must have a passkey too. Add a passkey in your account settings, then open this link again."
+msgstr "You sign in only through Nocturne Relay. The owner of a site must have a passkey too. Add a passkey in your account settings, then open this link again."
+
+#. 0: signInOnlyWayIn
+#: src/lib/components/admin/RelayCard.svelte
+msgid "People who sign in through Nocturne Relay must link it again after you connect. People who can sign in only through Nocturne Relay: {0}. They will need a recovery code from an administrator."
+msgstr "People who sign in through Nocturne Relay must link it again after you connect. People who can sign in only through Nocturne Relay: {0}. They will need a recovery code from an administrator."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "People who sign in through Nocturne Relay must link it again after you connect."
+msgstr "People who sign in through Nocturne Relay must link it again after you connect."
+
+#. 0: signInWarning
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Connect this server again as a new server? {0}"
+msgstr "Connect this server again as a new server? {0}"
+
+#. 0: signInOnlyWayIn
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Stop sign-in through Nocturne Relay? People who can sign in only through Nocturne Relay: {0}. They cannot sign in until you turn it on again or an administrator gives them a recovery code. Alerts continue to go through the relay."
+msgstr "Stop sign-in through Nocturne Relay? People who can sign in only through Nocturne Relay: {0}. They cannot sign in until you turn it on again or an administrator gives them a recovery code. Alerts continue to go through the relay."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Stop sign-in through Nocturne Relay? Alerts continue to go through the relay."
+msgstr "Stop sign-in through Nocturne Relay? Alerts continue to go through the relay."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Could not change sign-in through Nocturne Relay"
+msgstr "Could not change sign-in through Nocturne Relay"
+
+#. 0: signInWarning
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Disconnect this server from Nocturne Relay? Alerts that go through the relay stop until you connect again. {0}"
+msgstr "Disconnect this server from Nocturne Relay? Alerts that go through the relay stop until you connect again. {0}"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The address of this server changed after it connected. Sign-in through Nocturne Relay is off until you connect again."
+msgstr "The address of this server changed after it connected. Sign-in through Nocturne Relay is off until you connect again."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Offer sign-in through Nocturne Relay"
+msgstr "Offer sign-in through Nocturne Relay"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "When your plan includes sign-in, people can sign in with Google, Microsoft, GitHub, or Discord through the relay. When this is off, alerts continue to go through the relay."
+msgstr "When your plan includes sign-in, people can sign in with Google, Microsoft, GitHub, or Discord through the relay. When this is off, alerts continue to go through the relay."
+
+#: src/lib/components/layout/NotificationItem.svelte
+#: src/lib/components/layout/NotificationItem.svelte
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "To link it again, run <0/> in Discord."
+msgstr "To link it again, run <0/> in Discord."
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "Nocturne Relay has no link for your Discord account, so your Discord alerts go to the fallback channels. <0/>"
+msgstr "Nocturne Relay has no link for your Discord account, so your Discord alerts go to the fallback channels. <0/>"
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "Microsoft"
+msgstr "Microsoft"
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "You own a site. Add a passkey before you remove this sign-in method."
+msgstr "You own a site. Add a passkey before you remove this sign-in method."
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "Link again"
+msgstr "Link again"
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "This link stopped working when this server connected to Nocturne Relay again. Link Nocturne Relay again to sign in with it."
+msgstr "This link stopped working when this server connected to Nocturne Relay again. Link Nocturne Relay again to sign in with it."
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "You own a site. Without this sign-in method, you can sign in only through Nocturne Relay. Add a passkey before you remove it."
+msgstr "You own a site. Without this sign-in method, you can sign in only through Nocturne Relay. Add a passkey before you remove it."
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "Add a passkey before you remove this sign-in method."
+msgstr "Add a passkey before you remove this sign-in method."
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "You own a site. Add a passkey before you link Nocturne Relay sign-in."
+msgstr "You own a site. Add a passkey before you link Nocturne Relay sign-in."
+
+#: src/routes/(authenticated)/settings/account/+page.svelte
+msgid "You own a site and sign in through Nocturne Relay. Keep at least one passkey, so that you can sign in when Nocturne Relay is not available."
+msgstr "You own a site and sign in through Nocturne Relay. Keep at least one passkey, so that you can sign in when Nocturne Relay is not available."
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Discord alerts do not arrive"
+msgstr "Discord alerts do not arrive"
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne Relay has no link for your Discord account, so your Discord alerts go to the fallback channels."
+msgstr "Nocturne Relay has no link for your Discord account, so your Discord alerts go to the fallback channels."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Sign-in stopped"
+msgstr "Sign-in stopped"
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "New sign-ins paused"
+msgstr "New sign-ins paused"
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Nocturne Relay sign-in is not available"
+msgstr "Nocturne Relay sign-in is not available"
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Passkey necessary"
+msgstr "Passkey necessary"
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Nocturne Relay sign-in failed"
+msgstr "Nocturne Relay sign-in failed"
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "You stopped the sign-in on the Nocturne Relay consent page. To sign in through Nocturne Relay, try again and accept. You can also sign in with a passkey."
+msgstr "You stopped the sign-in on the Nocturne Relay consent page. To sign in through Nocturne Relay, try again and accept. You can also sign in with a passkey."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The Nocturne Relay plan of this server is in its grace period. During this period, only people who signed in through Nocturne Relay before can sign in with it. You cannot link it until the plan is paid again. Sign in with a passkey or with a different sign-in method."
+msgstr "The Nocturne Relay plan of this server is in its grace period. During this period, only people who signed in through Nocturne Relay before can sign in with it. You cannot link it until the plan is paid again. Sign in with a passkey or with a different sign-in method."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The Nocturne Relay plan of this server has ended. Sign in with a passkey or with a different sign-in method."
+msgstr "The Nocturne Relay plan of this server has ended. Sign in with a passkey or with a different sign-in method."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Nocturne Relay cannot sign you in now. Sign in with a passkey, or try again later."
+msgstr "Nocturne Relay cannot sign you in now. Sign in with a passkey, or try again later."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The account provider refused the sign-in. Make sure that you use the correct account, then try again."
+msgstr "The account provider refused the sign-in. Make sure that you use the correct account, then try again."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "You own a site. Add a passkey to your account before you link Nocturne Relay sign-in, then try again."
+msgstr "You own a site. Add a passkey to your account before you link Nocturne Relay sign-in, then try again."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Nocturne Relay refused the sign-in. Sign in with a passkey, or try again later."
+msgstr "Nocturne Relay refused the sign-in. Sign in with a passkey, or try again later."
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Nocturne Relay does not offer Discord to this server."
+msgstr "Nocturne Relay does not offer Discord to this server."
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "The Nocturne Relay plan of this server has ended. You cannot link a new Discord account."
+msgstr "The Nocturne Relay plan of this server has ended. You cannot link a new Discord account."
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "This server has the maximum number of people with a Discord link through Nocturne Relay."
+msgstr "This server has the maximum number of people with a Discord link through Nocturne Relay."
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "This server has the maximum number of Discord servers for Nocturne Relay."
+msgstr "This server has the maximum number of Discord servers for Nocturne Relay."
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Only a platform admin can add the bot to a Discord server."
+msgstr "Only a platform admin can add the bot to a Discord server."
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Nocturne Relay is busy. Try again in a minute."
+msgstr "Nocturne Relay is busy. Try again in a minute."
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Could not determine tenant slug from current host."
+msgstr "Could not determine tenant slug from current host."
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Nocturne Relay could not be reached. Try again later."
+msgstr "Nocturne Relay could not be reached. Try again later."
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Nocturne Relay has no link for this Discord account, so it sends no alerts to it. <0/>"
+msgstr "Nocturne Relay has no link for this Discord account, so it sends no alerts to it. <0/>"
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Nocturne Relay does not send Discord messages for this server now. Discord alerts go to the fallback channels until the relay sends them again or an admin sets up a Discord bot."
+msgstr "Nocturne Relay does not send Discord messages for this server now. Discord alerts go to the fallback channels until the relay sends them again or an admin sets up a Discord bot."
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Discord goes through Nocturne Relay on this server. You can also run <0/> in Discord."
+msgstr "Discord goes through Nocturne Relay on this server. You can also run <0/> in Discord."
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Add the Nocturne bot to a Discord server you manage so you can use <0/> there. Nocturne Relay sends the commands from that server to this Nocturne server."
+msgstr "Add the Nocturne bot to a Discord server you manage so you can use <0/> there. Nocturne Relay sends the commands from that server to this Nocturne server."
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "<0/> Add to a Discord server"
+msgstr "<0/> Add to a Discord server"
+
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
+msgid "You did not give access in Discord. Start again from settings to try again."
+msgstr "You did not give access in Discord. Start again from settings to try again."
+
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
+msgid "Discord did not complete the request. Start again from settings to try again."
+msgstr "Discord did not complete the request. Start again from settings to try again."
+
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
+msgid "Discord did not finish"
+msgstr "Discord did not finish"
+
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
+msgid "Bot added to your Discord server"
+msgstr "Bot added to your Discord server"
+
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
+msgid "Nocturne Relay added the Nocturne bot to your Discord server. Run <0/> there to get started."
+msgstr "Nocturne Relay added the Nocturne bot to your Discord server. Run <0/> there to get started."
