@@ -20,7 +20,7 @@ public class CatalogueFixtureTests
 
         File.ReadAllText(CatalogueFixture.Path).ReplaceLineEndings("\n").Should().Be(
             generated,
-            "the report catalogue changed: regenerate {0} with {1}=1 dotnet test tests/Unit/Nocturne.API.Tests --filter FullyQualifiedName~CatalogueFixtureTests",
+            "the report catalogue changed: regenerate {0} in Git Bash or another POSIX shell with {1}=1 scripts/test-gate.sh dotnet tests/Unit/Nocturne.API.Tests FullyQualifiedName~CatalogueFixtureTests",
             CatalogueFixture.Path, CatalogueFixture.UpdateVariable);
     }
 }

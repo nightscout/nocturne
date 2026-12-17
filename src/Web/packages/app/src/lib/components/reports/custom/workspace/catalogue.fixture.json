@@ -7928,7 +7928,7 @@
    "label": "Goals",
    "description": "",
    "requiredScope": "reports.read",
-   "permitted": false,
+   "permitted": true,
    "parameters": {},
    "fields": [
     {
@@ -7938,7 +7938,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": null,
      "marker": null,
      "setting": false
@@ -7950,7 +7950,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": null,
      "marker": null,
      "setting": false
@@ -7962,7 +7962,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -7974,7 +7974,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -7986,7 +7986,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -7998,7 +7998,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8010,7 +8010,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8022,7 +8022,7 @@
      "unit": "mg/dL",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8034,7 +8034,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8046,7 +8046,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8058,7 +8058,7 @@
      "unit": "mg/dL",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8070,7 +8070,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8082,7 +8082,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8094,7 +8094,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8106,7 +8106,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8118,7 +8118,7 @@
      "unit": "U",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8130,7 +8130,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8142,7 +8142,7 @@
      "unit": "g",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8154,7 +8154,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8166,7 +8166,7 @@
      "unit": "min",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8178,7 +8178,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8190,7 +8190,7 @@
      "unit": "min",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8202,7 +8202,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8214,7 +8214,7 @@
      "unit": "mg/dL",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8226,7 +8226,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8238,7 +8238,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8250,7 +8250,7 @@
      "unit": "mg/dL",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8262,7 +8262,7 @@
      "unit": "mg/dL",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8274,7 +8274,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8286,7 +8286,7 @@
      "unit": "U",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8298,7 +8298,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8310,7 +8310,7 @@
      "unit": "g/U",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8322,7 +8322,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8334,7 +8334,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8346,7 +8346,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8358,7 +8358,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8370,7 +8370,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8382,7 +8382,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8394,7 +8394,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8406,7 +8406,7 @@
      "unit": "steps",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8418,7 +8418,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8430,7 +8430,7 @@
      "unit": "h",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8442,7 +8442,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8454,7 +8454,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8466,7 +8466,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8478,7 +8478,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8490,7 +8490,7 @@
      "unit": "bpm",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8502,7 +8502,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8514,7 +8514,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8526,7 +8526,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8538,7 +8538,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8550,7 +8550,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8562,7 +8562,7 @@
      "unit": "mL",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8574,7 +8574,7 @@
      "unit": "%",
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8586,7 +8586,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": null,
      "marker": null,
      "setting": false
@@ -8598,7 +8598,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": null,
      "marker": null,
      "setting": false
@@ -8610,7 +8610,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": null,
      "marker": null,
      "setting": false
@@ -8622,7 +8622,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": null,
      "marker": null,
      "setting": false
@@ -8634,7 +8634,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": "last",
      "marker": null,
      "setting": false
@@ -8646,7 +8646,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": null,
      "marker": null,
      "setting": false
@@ -8658,7 +8658,7 @@
      "unit": null,
      "description": "",
      "scope": null,
-     "permitted": false,
+     "permitted": true,
      "aggregate": null,
      "marker": null,
      "setting": false
