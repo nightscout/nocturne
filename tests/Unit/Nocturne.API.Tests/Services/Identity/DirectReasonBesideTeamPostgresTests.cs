@@ -177,8 +177,8 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         new MemberInviteRepository(contexts),
         new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
         contexts,
-        Mock.Of<IJwtService>(),
-        Mock.Of<ITenantRoleService>(),
+        Mock.Of<IJwtService>(j => j.GenerateRefreshToken() == "token"),
+        GrantsEverything(),
         new FakeTimeProvider(Now),
         NullLogger<MemberInviteService>.Instance,
         AccountLinkRoutes.Off,
@@ -524,6 +524,19 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
 
         (await new MemberInviteRepository(Contexts(s.Tenant)).GetForTenantAsync(s.Tenant, Ct))
             .Should().ContainSingle().Which.AccessEndsAt.Should().Be(end);
+    }
+
+    [Fact]
+    public async Task A_maker_with_only_a_teams_access_is_told_so_and_gets_no_invite()
+    {
+        var s = await SeedAsync("team-only-create");
+        await TeamReasonAsync(s.Tenant, s.Person, s.AdminRole, "Clinic");
+
+        (await InviteService(Contexts(s.Tenant)).CreateInviteAsync(
+                s.Tenant, s.Person, RoleSeeds.Permissions[RoleSeeds.Admin], [s.ViewerRole], accessEndsAt: null, baseUrl: "https://example.test"))
+            .Should().Be(new MemberInviteOutcome(null, MemberInviteCreationRefusal.MakerAccessFromTeam));
+
+        (await new MemberInviteRepository(Contexts(s.Tenant)).GetForTenantAsync(s.Tenant, Ct)).Should().BeEmpty();
     }
 
     private Task<MemberInviteCreation> CreateInviteAsync(Seeded s, Guid maker) =>

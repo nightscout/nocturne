@@ -160,8 +160,13 @@ public class MemberInviteService : IMemberInviteService
 
         var createdBy = (await _subjects.GetManyAsync([createdBySubjectId], CancellationToken.None)).SingleOrDefault();
 
-        return new MemberInviteOutcome(
-            new MemberInviteResult(inviteId, token, inviteUrl, expiresAt, createdBy?.Name ?? ""), Refusal: null);
+        var made = new MemberInviteResult(
+            inviteId,
+            token,
+            inviteUrl,
+            expiresAt,
+            createdBy?.Name ?? "");
+        return new MemberInviteOutcome(made, Refusal: null);
     }
 
     /// <inheritdoc />
