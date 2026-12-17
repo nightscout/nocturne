@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
@@ -97,8 +96,7 @@ public class NightscoutTreatmentWriteBackSink(
 
     protected override JsonSerializerOptions SerializerOptions => UpstreamIdentityJson.Options;
 
-    protected override bool ShouldSkip(Treatment item)
-        => item.PulledFromNightscout || DataSources.IsNightscoutConnector(item.DataSource);
+    protected override string? DataSourceOf(Treatment item) => item.DataSource;
 
     /// <summary>
     /// An edit of a record whose duplicate group holds a copy this connector pulled goes under that copy's

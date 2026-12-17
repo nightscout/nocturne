@@ -2,7 +2,6 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 
@@ -25,6 +24,5 @@ public class NightscoutEntryWriteBackSink(
 
     protected override string Endpoint => "/api/v1/entries";
 
-    protected override bool ShouldSkip(Entry item)
-        => item.PulledFromNightscout || DataSources.IsNightscoutConnector(item.DataSource);
+    protected override string? DataSourceOf(Entry item) => item.DataSource;
 }

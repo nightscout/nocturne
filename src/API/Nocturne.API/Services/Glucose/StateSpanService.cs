@@ -1,4 +1,6 @@
 using Nocturne.API.Services.Health;
+using Nocturne.API.Services.V4;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
@@ -314,18 +316,22 @@ public class StateSpanService : IStateSpanService
         // Convert activities to StateSpans
         var stateSpans = activityList.Select(ActivityStateSpanMapper.ToStateSpan).ToList();
 
-        // Create the StateSpans
+        using var restated = DecomposerBase.OpenRestatedScope(stateSpans.Select(s => s.OriginalId));
         var createdSpans = await _repository.CreateActivitiesAsStateSpansAsync(
             stateSpans,
             origin,
             cancellationToken);
 
-        // Convert back to activities
-        var createdActivities = createdSpans
-            .Select(ActivityStateSpanMapper.ToActivity)
-            .Where(a => a != null)
-            .Cast<Activity>()
-            .ToList();
+        var pulled = stateSpans.Where(s => DataSources.IsNightscoutConnector(s.Source))
+            .Select(s => s.OriginalId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var createdActivities = new List<Activity>(stateSpans.Count);
+        foreach (var span in createdSpans)
+        {
+            if (ActivityStateSpanMapper.ToActivity(span) is not { } activity)
+                continue;
+            activity.PulledFromNightscout = span.OriginalId is { } id && pulled.Contains(id);
+            createdActivities.Add(activity);
+        }
 
         _logger.LogDebug("Successfully created {Count} activities", createdActivities.Count);
 

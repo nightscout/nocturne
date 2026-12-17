@@ -128,6 +128,56 @@ public class RecentTreatmentRepublishTests : IDisposable
         (await StoredCarbsAsync()).Should().Be(50);
     }
 
+    /// <summary>A meal's carbs stored under a legacy id of their own are written under it, not under the meal's.</summary>
+    [Fact]
+    public async Task A_meal_another_uploader_restates_clears_the_fingerprint_of_carbs_keyed_apart_from_its_bolus()
+    {
+        var meal = Guid.CreateVersion7();
+        _context.Boluses.Add(new BolusEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "m-1",
+            DataSource = Source,
+            Insulin = 4,
+            Timestamp = At,
+            CorrelationId = meal,
+            UpstreamFingerprint = "F1",
+        });
+        _context.CarbIntakes.Add(new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "m-1-carbs",
+            DataSource = Source,
+            Carbs = 40,
+            Timestamp = At,
+            CorrelationId = meal,
+            UpstreamFingerprint = "F1",
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        await _treatments.CreateTreatmentsAsync(
+            [
+                new Treatment
+                {
+                    Id = "m-1",
+                    EventType = "Meal Bolus",
+                    Insulin = 5,
+                    Carbs = 50,
+                    Created_at = "2026-03-01T12:00:00.000Z",
+                    DataSource = "aaps-uploader",
+                },
+            ],
+            WriteOrigin.Live);
+
+        var bolus = await _context.Boluses.AsNoTracking().SingleAsync();
+        (bolus.Insulin, bolus.DataSource, bolus.UpstreamFingerprint).Should().Be((5, Source, null));
+        var carbs = await _context.CarbIntakes.AsNoTracking().SingleAsync();
+        (carbs.LegacyId, carbs.Carbs, carbs.DataSource, carbs.UpstreamFingerprint).Should().Be(("m-1-carbs", 50, Source, null));
+    }
+
     [Fact]
     public async Task A_live_pull_of_another_uploaders_record_is_announced_as_a_pull_and_so_is_the_next()
     {

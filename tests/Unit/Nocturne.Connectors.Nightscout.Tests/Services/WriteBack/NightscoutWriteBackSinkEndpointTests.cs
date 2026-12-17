@@ -331,6 +331,19 @@ public class NightscoutWriteBackSinkEndpointTests
     }
 
     [Fact]
+    public async Task ActivitySink_SkipsAPulledActivityOfAnotherUploadersRecord()
+    {
+        var handler = new RecordingHttpMessageHandler();
+        var pulled = new Activity { Id = "1", Type = "Exercise", DataSource = "xdrip", PulledFromNightscout = true };
+
+        await ActivitySink(handler).OnCreatedAsync(pulled);
+        await ActivitySink(handler).OnCreatedAsync([pulled]);
+        await ActivitySink(handler).OnUpdatedAsync(pulled);
+
+        handler.RequestCount.Should().Be(0);
+    }
+
+    [Fact]
     public async Task FoodSink_SkipsRecordsSourcedFromTheNightscoutConnector()
     {
         var handler = new RecordingHttpMessageHandler();

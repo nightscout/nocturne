@@ -131,8 +131,6 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         if (entries.Count == 0)
             return result;
 
-        using var restated = OpenRestatedScope(entries.Select(e => e.Id));
-
         var sensor = new EntryTable<SensorGlucose>(_sensorGlucoseRepository, (entry, id) => BuildSensorGlucoseAsync(entry, id, ct));
         var meter = new EntryTable<MeterGlucose>(_meterGlucoseRepository, (entry, id) => Task.FromResult(MapToMeterGlucose(entry, id)));
         var calibration = new EntryTable<Calibration>(_calibrationRepository, (entry, id) => Task.FromResult(MapToCalibration(entry, id)));
@@ -194,6 +192,14 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
 
         await AttributeAsync(sensor.Models, DeviceAttributionCategories.SensorGlucose, ct);
         await AttributeAsync(meter.Models, DeviceAttributionCategories.MeterGlucose, ct);
+
+        // An entry can name its reading by another id, so the ids are those the models are written under.
+        using var restated = OpenRestatedScope(
+        [
+            .. sensor.Models.Select(m => m.LegacyId),
+            .. meter.Models.Select(m => m.LegacyId),
+            .. calibration.Models.Select(m => m.LegacyId),
+        ]);
 
         using (SystemAttributedBatchWrites(_auditContext))
         {

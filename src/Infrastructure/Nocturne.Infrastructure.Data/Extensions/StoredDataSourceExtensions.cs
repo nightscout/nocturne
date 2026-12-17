@@ -10,10 +10,12 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// </summary>
 /// <remarks>
 /// An upsert (<see cref="UpsertKeepingSyncKey(ISourcedEntity, Action)"/>) claims a row whose stored source names
-/// no one uploader (<see cref="DataSources.NamesOneUploader"/>), so the rows a Nightscout import stored follow
-/// the uploader that sends them again. A row with no source takes any upload's pair. An import's label gives way
-/// only to an upload that names an uploader, so no upload erases it. An edit by id
-/// (<see cref="EditKeepingSyncKey(ISourcedEntity, Action)"/>) never claims.
+/// no one uploader (<see cref="DataSources.NamesOneUploader"/>), so a row a Nightscout import stored with no
+/// source or under its own label follows the uploader that sends it again. A row with no source takes any
+/// upload's pair. An import's label gives way only to an upload that names an uploader, so no upload erases it.
+/// A state span uploaded with no source is stored under who entered it or <c>nightscout</c>, each of which names
+/// an uploader, so it is kept. An edit by id (<see cref="EditKeepingSyncKey(ISourcedEntity, Action)"/>) never
+/// claims.
 /// <para>
 /// An upload that carries the Nightscout connector's source is a pull, whatever source its row keeps, and is
 /// recorded as one (<see cref="LiveWriteScope.RecordPull"/>).

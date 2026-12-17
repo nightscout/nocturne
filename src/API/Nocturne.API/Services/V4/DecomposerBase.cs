@@ -36,7 +36,7 @@ public abstract class DecomposerBase
     /// source, when their records are decomposed with no connector publish under way, per
     /// <see cref="UpstreamFingerprintScope"/>.
     /// </summary>
-    protected static IDisposable? OpenRestatedScope(IEnumerable<string?> legacyIds) =>
+    internal static IDisposable? OpenRestatedScope(IEnumerable<string?> legacyIds) =>
         UpstreamFingerprintScope.IsOpen
             ? null
             : UpstreamFingerprintScope.OpenRestated(
