@@ -4,7 +4,12 @@
   import { curveMonotoneX } from "d3";
   import type { PredictionData } from "#lib/api/predictions.remote.js";
   import { time, bgText } from "#lib/utils/formatting.js";
-  import { isDrawn, withRunBreaks } from "@nocturne/charts/core";
+  import {
+    glucoseAxisMaxOrFloor,
+    highestGlucose,
+    isDrawn,
+    withRunBreaks,
+  } from "@nocturne/charts/core";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 
   interface GlucoseDataPoint {
@@ -54,15 +59,12 @@
       }));
   });
 
-  // Compute y domain: max of glucose values, prediction values, and thresholds, with 10% headroom
-  const yDomain = $derived.by((): [number, number] => {
-    const glucoseValues = glucoseData.map((d) => d.sgv);
-    const predValues = predictionCurveData.map((d) => d.sgv);
-    const allValues = [...glucoseValues, ...predValues, highThreshold];
-    const maxVal = allValues.length > 0 ? Math.max(...allValues) : 300;
-    const yMax = Math.ceil(maxVal * 1.1);
-    return [0, yMax];
-  });
+  const yDomain = $derived<[number, number]>([
+    0,
+    glucoseAxisMaxOrFloor(
+      highestGlucose([...glucoseData.map((d) => d.sgv), ...predictionCurveData.map((d) => d.sgv)])
+    ),
+  ]);
 
   // Find peak point (highest glucose value)
   const peakPoint = $derived.by(() => {
