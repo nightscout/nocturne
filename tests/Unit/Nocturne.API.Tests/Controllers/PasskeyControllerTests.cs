@@ -1209,7 +1209,7 @@ public class PasskeyControllerTests : IDisposable
         var inviteService = StubValidInvite();
         StubRegistrationChallengeMintedFor(inviteeId, PasskeyRegistrationFlow.MemberInvite);
         var steps = new List<string>();
-        _recoveryCodeService.Setup(s => s.GenerateCodesAsync(inviteeId))
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(inviteeId))
             .Callback(() => steps.Add("recovery-codes"))
             .ReturnsAsync(["code-1"]);
         _sessionService
@@ -1234,6 +1234,32 @@ public class PasskeyControllerTests : IDisposable
         steps.Should().Equal("session", "recovery-codes");
         inviteService.Verify(s => s.AcceptEnrolmentAsync("invite-token", inviteeId, _tenantId, It.IsAny<string>()), Times.Once);
         _subjectService.Verify(s => s.UpdateLastLoginAsync(inviteeId), Times.Once);
+    }
+
+    [Fact]
+    public async Task InviteComplete_WhenTheRuleGivesNoFirstCodes_AnswersWithAnEmptyList()
+    {
+        var inviteeId = await SeedEnrollingSubjectAsync("invitee");
+        var inviteService = StubValidInvite();
+        StubRegistrationChallengeMintedFor(inviteeId, PasskeyRegistrationFlow.MemberInvite);
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(inviteeId)).ReturnsAsync((List<string>?)null);
+        _sessionService
+            .Setup(s => s.IssueSessionAsync(inviteeId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionTokenPair("access", "refresh", 900, inviteeId));
+
+        var result = await _controller.InviteComplete(
+            new InviteCompleteRequest
+            {
+                Token = "invite-token",
+                Username = "invitee",
+                AttestationResponseJson = "{}",
+                ChallengeToken = EnrolmentChallenge,
+            },
+            inviteService.Object);
+
+        Assert.IsType<PasskeyRegistrationResponse>(Assert.IsType<OkObjectResult>(result.Result).Value)
+            .RecoveryCodes.Should().BeEmpty();
+        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]
@@ -1288,6 +1314,7 @@ public class PasskeyControllerTests : IDisposable
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Once);
         _controller.HttpContext.Response.Headers.SetCookie.Should().BeEmpty();
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
     }
 
@@ -1304,7 +1331,7 @@ public class PasskeyControllerTests : IDisposable
             .ReturnsAsync(TenantInviteOutcome<Guid>.Ok(inviteId));
         tenantInvites
             .Setup(s => s.CreateTenantAsync(
-                inviteId, "founder-site", "Founder", newOwnerId, "founder", It.IsAny<CancellationToken>()))
+                inviteId, "founder-site", "Founder", newOwnerId, It.IsAny<CancellationToken>()))
             .Returns(() => TenantCreatedForAsync(newOwnerId));
         _subjectService.Setup(s => s.UpdateLastLoginAsync(newOwnerId))
             .ThrowsAsync(new DbUpdateException("the update failed"));
@@ -1326,6 +1353,7 @@ public class PasskeyControllerTests : IDisposable
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Once);
         _controller.HttpContext.Response.Headers.SetCookie.Should().BeEmpty();
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
     }
 
@@ -1888,7 +1916,7 @@ public class PasskeyControllerTests : IDisposable
         tenantInvites.Setup(s => s.ClaimAsync("tenant-invite-token", It.IsAny<CancellationToken>()))
             .ReturnsAsync(TenantInviteOutcome<Guid>.Ok(inviteId));
         tenantInvites
-            .Setup(s => s.CreateTenantAsync(inviteId, "founder-site", "Founder", retry.Id, "founder", It.IsAny<CancellationToken>()))
+            .Setup(s => s.CreateTenantAsync(inviteId, "founder-site", "Founder", retry.Id, It.IsAny<CancellationToken>()))
             .Returns(() => TenantCreatedForAsync(retry.Id));
 
         var result = await _controller.TenantInviteComplete(
@@ -1905,7 +1933,7 @@ public class PasskeyControllerTests : IDisposable
 
         result.Should().BeOfType<OkObjectResult>();
         tenantInvites.Verify(
-            s => s.CreateTenantAsync(inviteId, "founder-site", "Founder", retry.Id, "founder", It.IsAny<CancellationToken>()),
+            s => s.CreateTenantAsync(inviteId, "founder-site", "Founder", retry.Id, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -2187,7 +2215,7 @@ public class PasskeyControllerTests : IDisposable
 
     private void StubSignInFor(Guid subjectId)
     {
-        _recoveryCodeService.Setup(s => s.GenerateCodesAsync(subjectId)).ReturnsAsync(["code-1"]);
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(subjectId)).ReturnsAsync(["code-1"]);
         _sessionService
             .Setup(s => s.IssueSessionAsync(subjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SessionTokenPair("access", "refresh", 900, subjectId));
@@ -2273,12 +2301,14 @@ public class PasskeyControllerTests : IDisposable
     /// </summary>
     private async Task<Guid> SeedPendingAccessRequestAsync(string displayName)
     {
+        var members = new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(_tenantId), AccountLinkRoutes.Off);
         var subjectId = Guid.CreateVersion7();
         _dbContext.Subjects.Add(new SubjectEntity
         {
             Id = subjectId,
             Name = displayName,
-            Username = displayName.ToLowerInvariant().Replace(" ", "-"),
+            Username = await UsernameRules.FirstFreeAsync(
+                displayName, candidate => members.MemberHoldsUsernameAsync(_tenantId, candidate, CancellationToken.None)),
             IsActive = false,
             IsSystemSubject = false,
             ApprovalStatus = "Pending",
@@ -2563,7 +2593,7 @@ public class PasskeyControllerTests : IDisposable
             .Setup(s => s.IssueSessionAsync(subjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()))
             .Callback(() => steps.Add("session"))
             .ReturnsAsync(new SessionTokenPair("access", "refresh", 900, subjectId));
-        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(subjectId))
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesForSignInAsync(subjectId, true))
             .Callback(() => steps.Add("first-codes"))
             .ReturnsAsync(["code-1", "code-2"]);
 
@@ -2573,7 +2603,6 @@ public class PasskeyControllerTests : IDisposable
             Assert.IsType<OkObjectResult>(result.Result).Value);
         response.RecoveryCodes.Should().Equal("code-1", "code-2");
         steps.Should().Equal("session", "first-codes");
-        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]
@@ -2584,7 +2613,8 @@ public class PasskeyControllerTests : IDisposable
         _sessionService
             .Setup(s => s.IssueSessionAsync(subjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SessionTokenPair("access", "refresh", 900, subjectId));
-        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(subjectId)).ReturnsAsync((List<string>?)null);
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesForSignInAsync(subjectId, true))
+            .ReturnsAsync((List<string>?)null);
 
         var result = await LoginCompleteAsync(showsRecoveryCodes: true);
 
@@ -2593,14 +2623,14 @@ public class PasskeyControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task LoginComplete_ForACallerThatDoesNotShowRecoveryCodes_MakesNone()
+    public async Task LoginComplete_ForACallerThatDoesNotShowRecoveryCodes_AsksTheRuleWithThatAndAnswersWithNone()
     {
         var subjectId = await SeedMemberAsync("rhys", withPasskey: true);
         StubSuccessfulAssertion(subjectId, "rhys");
         _sessionService
             .Setup(s => s.IssueSessionAsync(subjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SessionTokenPair("access", "refresh", 900, subjectId));
-        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(subjectId)).ReturnsAsync(["code-1"]);
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesForSignInAsync(subjectId, true)).ReturnsAsync(["code-1"]);
 
         var result = await LoginCompleteAsync(showsRecoveryCodes: false);
 
@@ -2608,8 +2638,8 @@ public class PasskeyControllerTests : IDisposable
             Assert.IsType<OkObjectResult>(result.Result).Value);
         response.AccessToken.Should().Be("access");
         response.RecoveryCodes.Should().BeNull();
-        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
-        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesForSignInAsync(subjectId, false), Times.Once);
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesForSignInAsync(subjectId, true), Times.Never);
     }
 
     [Fact]
@@ -2625,6 +2655,7 @@ public class PasskeyControllerTests : IDisposable
         await LoginCompleteAsync(showsRecoveryCodes: true);
 
         _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
+        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]
@@ -2637,6 +2668,7 @@ public class PasskeyControllerTests : IDisposable
 
         Assert.Equal(400, Assert.IsType<ObjectResult>(result.Result).StatusCode);
         _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
+        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]
@@ -2652,6 +2684,7 @@ public class PasskeyControllerTests : IDisposable
 
         await act.Should().ThrowAsync<DbUpdateException>();
         _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
+        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]
@@ -2733,7 +2766,7 @@ public class PasskeyControllerTests : IDisposable
             .ReturnsAsync(TenantInviteOutcome<Guid>.Ok(_creationLinkId));
         invites
             .Setup(s => s.CreateTenantAsync(
-                _creationLinkId, "founder-site", "Founder", ownerId, "founder", It.IsAny<CancellationToken>()))
+                _creationLinkId, "founder-site", "Founder", ownerId, It.IsAny<CancellationToken>()))
             .Returns(creates ?? (() => TenantCreatedForAsync(ownerId)));
         return invites;
     }
@@ -2753,7 +2786,7 @@ public class PasskeyControllerTests : IDisposable
 
     private void RecordSignInSteps(Guid subjectId, List<string> steps)
     {
-        _recoveryCodeService.Setup(s => s.GenerateCodesAsync(subjectId))
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(subjectId))
             .Callback(() => steps.Add("codes"))
             .ReturnsAsync(["code-1"]);
         StubSession(subjectId, steps);
@@ -2860,6 +2893,7 @@ public class PasskeyControllerTests : IDisposable
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Never);
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
         SetCookies().Should().BeEmpty();
     }
@@ -3066,6 +3100,7 @@ public class PasskeyControllerTests : IDisposable
         AssertUsernameTaken(result.Result);
         (await _dbContext.Subjects.AsNoTracking().AnyAsync(s => s.Id == inviteeId)).Should().BeFalse();
         (await HoldsPasskeyAsync(inviteeId)).Should().BeFalse();
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -3257,7 +3292,7 @@ public class PasskeyControllerTests : IDisposable
         AssertRegistrationFailed(result);
         invites.Verify(s => s.ReleaseAsync(_creationLinkId), Times.Once);
         invites.Verify(
-            s => s.CreateTenantAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            s => s.CreateTenantAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
             Times.Never);
         rows.Should().BeEmpty();
         SetCookies().Should().BeEmpty();
@@ -3299,6 +3334,7 @@ public class PasskeyControllerTests : IDisposable
         Assert.IsType<ProblemDetails>(problem.Value).Detail.Should().Be("This invite has no uses left.");
         (await _dbContext.Subjects.AsNoTracking().AnyAsync(s => s.Id == inviteeId)).Should().BeFalse();
         (await HoldsPasskeyAsync(inviteeId)).Should().BeFalse();
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
         _subjectService.Verify(s => s.UpdateLastLoginAsync(It.IsAny<Guid>()), Times.Never);
         rows.Should().NotContain(r => r.Type == AuthAuditEventType.Login || r.Type == AuthAuditEventType.FailedAuth);
@@ -3382,7 +3418,7 @@ public class PasskeyControllerTests : IDisposable
                     .ThrowsAsync(down);
                 break;
             case "codes":
-                _recoveryCodeService.Setup(s => s.GenerateCodesAsync(inviteeId)).ThrowsAsync(down);
+                _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(inviteeId)).ThrowsAsync(down);
                 break;
             case "session":
                 _sessionService
@@ -3417,7 +3453,8 @@ public class PasskeyControllerTests : IDisposable
             s => s.IssueSessionAsync(inviteeId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             reached >= 1 ? Times.Once() : Times.Never());
         _subjectService.Verify(s => s.UpdateLastLoginAsync(inviteeId), reached >= 2 ? Times.Once() : Times.Never());
-        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(inviteeId), reached >= 4 ? Times.Once() : Times.Never());
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(inviteeId), reached >= 4 ? Times.Once() : Times.Never());
+        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]
@@ -3492,7 +3529,7 @@ public class PasskeyControllerTests : IDisposable
         switch (failing)
         {
             case "codes":
-                _recoveryCodeService.Setup(s => s.GenerateCodesAsync(ownerId)).ThrowsAsync(down);
+                _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(ownerId)).ThrowsAsync(down);
                 break;
             case "session":
                 _sessionService
@@ -3522,7 +3559,8 @@ public class PasskeyControllerTests : IDisposable
             s => s.IssueSessionAsync(ownerId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Once());
         _subjectService.Verify(s => s.UpdateLastLoginAsync(ownerId), reached >= 1 ? Times.Once() : Times.Never());
-        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(ownerId), reached >= 3 ? Times.Once() : Times.Never());
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(ownerId), reached >= 3 ? Times.Once() : Times.Never());
+        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
     }
 
     private static readonly string[] RefusedTenantSteps = ["session", "last-login", "login row", "codes", "cookies"];
@@ -3562,7 +3600,7 @@ public class PasskeyControllerTests : IDisposable
                     .ThrowsAsync(down);
                 break;
             case "codes":
-                _recoveryCodeService.Setup(s => s.GenerateCodesAsync(ownerId)).ThrowsAsync(down);
+                _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(ownerId)).ThrowsAsync(down);
                 break;
             case "cookies":
                 FailEndingAHandedOffSession(down);
@@ -3578,7 +3616,8 @@ public class PasskeyControllerTests : IDisposable
         (await _dbContext.RecoveryCodes.AsNoTracking().AnyAsync(c => c.SubjectId == ownerId)).Should().BeFalse();
         SetCookies().Should().BeEmpty();
         var reached = Array.IndexOf(RefusedTenantSteps, failing);
-        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(ownerId), reached >= 3 ? Times.Once() : Times.Never());
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(ownerId), reached >= 3 ? Times.Once() : Times.Never());
+        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
         _auditService.Verify(
             a => a.LogAsync(
                 AuthAuditEventType.SubjectDeleted, ownerId, true, null, null, null,
@@ -3609,7 +3648,7 @@ public class PasskeyControllerTests : IDisposable
         StubRegistrationChallengeMintedFor(ownerId, PasskeyRegistrationFlow.CreationLink);
         var invites = StubCreationLink(ownerId);
         StoreSessionsAndCodes();
-        _recoveryCodeService.Setup(s => s.GenerateCodesAsync(ownerId)).ThrowsAsync(new InvalidOperationException("down"));
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(ownerId)).ThrowsAsync(new InvalidOperationException("down"));
 
         var complete = () => TenantInviteCompleteAsync(invites);
 
@@ -3789,7 +3828,7 @@ public class PasskeyControllerTests : IDisposable
                 TenantInviteRefusalCode.InvalidSlug, "This name is already taken");
         });
         StoreSessionsAndCodes();
-        _recoveryCodeService.Setup(s => s.GenerateCodesAsync(ownerId)).ThrowsAsync(new DbUpdateException("down"));
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(ownerId)).ThrowsAsync(new DbUpdateException("down"));
 
         AssertStartAgain(await TenantInviteCompleteAsync(invites));
 
@@ -3855,20 +3894,20 @@ public class PasskeyControllerTests : IDisposable
         _tenantService.Setup(s => s.ValidateSlugAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SlugValidationResult(true));
         _tenantService
-            .Setup(s => s.CreateWithOwnerAsync("founder-site", "Founder", It.IsAny<Guid>(), "founder", It.IsAny<CancellationToken>()))
+            .Setup(s => s.CreateWithOwnerAsync("founder-site", "Founder", It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Returns(async () =>
             {
                 await EnsureTenantAsync(Guid.CreateVersion7(), "founder-site");
                 throw new DbUpdateException("a concurrent create took the subdomain");
             });
         _tenantService
-            .Setup(s => s.CreateWithOwnerAsync("founder-two", "Founder", It.IsAny<Guid>(), "founder", It.IsAny<CancellationToken>()))
-            .Returns((string slug, string name, Guid owner, string? _, CancellationToken _) => CreateTenantForAsync(owner, slug, name));
+            .Setup(s => s.CreateWithOwnerAsync("founder-two", "Founder", It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Returns((string slug, string name, Guid owner, CancellationToken _) => CreateTenantForAsync(owner, slug, name));
         _passkeyService
             .Setup(s => s.GenerateRegistrationOptionsAsync(It.IsAny<Guid>(), "founder", PasskeyRegistrationFlow.CreationLink))
             .ReturnsAsync(new PasskeyRegistrationOptions("{\"challenge\":\"abc\"}", "token-data"));
         StoreSessionsAndCodes();
-        _recoveryCodeService.SetupSequence(s => s.GenerateCodesAsync(It.IsAny<Guid>()))
+        _recoveryCodeService.SetupSequence(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()))
             .ThrowsAsync(new DbUpdateException("down"))
             .ReturnsAsync(["code-1"]);
 
@@ -3903,7 +3942,7 @@ public class PasskeyControllerTests : IDisposable
         _tenantService.Setup(s => s.ValidateSlugAsync("founder-site", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SlugValidationResult(true));
         _tenantService
-            .Setup(s => s.CreateWithOwnerAsync("founder-site", "Founder", ownerId, "founder", It.IsAny<CancellationToken>()))
+            .Setup(s => s.CreateWithOwnerAsync("founder-site", "Founder", ownerId, It.IsAny<CancellationToken>()))
             .Returns(() => CreateTenantForAsync(ownerId, "founder-site", "Founder"));
 
         var result = await CompleteWithTheLinkAsync(links, "founder-site");
@@ -4005,7 +4044,7 @@ public class PasskeyControllerTests : IDisposable
                 await db.SaveChangesAsync();
                 return new SessionTokenPair("access", "refresh", 900, subjectId);
             });
-        _recoveryCodeService.Setup(s => s.GenerateCodesAsync(It.IsAny<Guid>()))
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()))
             .Returns(async (Guid subjectId) =>
             {
                 await using var db = _db.CreateContext();

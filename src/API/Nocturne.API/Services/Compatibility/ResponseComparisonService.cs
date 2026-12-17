@@ -60,6 +60,8 @@ public interface IResponseComparisonService
 /// <seealso cref="IResponseComparisonService"/>
 public class ResponseComparisonService : IResponseComparisonService
 {
+    private const int LoggedValueLength = 200;
+
     private readonly IOptions<CompatibilityProxyConfiguration> _configuration;
     private readonly TimeProvider _time;
     private readonly ILogger<ResponseComparisonService> _logger;
@@ -338,8 +340,8 @@ public class ResponseComparisonService : IResponseComparisonService
                             Type = DiscrepancyType.Body,
                             Severity = DiscrepancySeverity.Critical,
                             Field = "Body",
-                            NightscoutValue = TruncateForLogging(nightscoutText),
-                            NocturneValue = TruncateForLogging(nocturneText),
+                            NightscoutValue = ColumnText.Cut(nightscoutText, LoggedValueLength),
+                            NocturneValue = ColumnText.Cut(nocturneText, LoggedValueLength),
                             Description = "Response body text differs",
                         }
                     );
@@ -436,8 +438,8 @@ public class ResponseComparisonService : IResponseComparisonService
                         Type = DiscrepancyType.Body,
                         Severity = DiscrepancySeverity.Critical,
                         Field = "Body",
-                        NightscoutValue = TruncateForLogging(nightscoutJson),
-                        NocturneValue = TruncateForLogging(nocturneJson),
+                        NightscoutValue = ColumnText.Cut(nightscoutJson, LoggedValueLength),
+                        NocturneValue = ColumnText.Cut(nocturneJson, LoggedValueLength),
                         Description = "JSON responses differ (detailed comparison failed)",
                     }
                 );
@@ -786,6 +788,4 @@ public class ResponseComparisonService : IResponseComparisonService
         fieldPath.Contains("time", StringComparison.OrdinalIgnoreCase)
         || fieldPath.Contains("date", StringComparison.OrdinalIgnoreCase)
         || fieldPath.EndsWith("_at", StringComparison.OrdinalIgnoreCase);
-
-    private static string TruncateForLogging(string text) => ColumnText.Cut(text, 200);
 }

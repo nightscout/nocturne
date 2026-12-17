@@ -4,6 +4,7 @@ using Moq;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -47,7 +48,7 @@ public class ProfileDecomposerInvalidUploadTests
         where TRepository : class, ILegacyKeyedRepository<TRecord>
         where TRecord : class, IV4Record
     {
-        var mock = new Mock<TRepository>();
+        var mock = new Mock<TRepository>().RefusingNothing<TRepository, TRecord>();
         mock.As<ILegacyKeyedRepository<TRecord>>()
             .Setup(r => r.BulkUpsertByLegacyIdAsync(
                 It.IsAny<IReadOnlyList<TRecord>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))

@@ -113,12 +113,29 @@ public class DeviceStatusAndProfileSocketCollectionTests
         writes
             .Setup(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
             .Callback((string _, Profile record, CancellationToken _) => saved = record)
-            .ReturnsAsync((string _, Profile record, CancellationToken _) => record);
+            .ReturnsAsync((string _, Profile record, CancellationToken _) => new ProfileUpdate(record, null));
 
         await new ProfileSocketCollection(profiles.Object, writes.Object, Processing())
             .ChangeAsync(StoredId, new JsonObject(), ["store"], CancellationToken.None);
 
         saved!.Store.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_profile_update_the_write_refused_is_answered_false()
+    {
+        var profiles = new Mock<IProfileProjectionService>();
+        var writes = new Mock<IProfileWriteService>();
+        profiles.Setup(p => p.GetStoredProfileByIdAsync(StoredId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Profile { Id = StoredId, Store = new() { ["Default"] = new ProfileData() } });
+        writes
+            .Setup(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProfileUpdate?)null);
+
+        var accepted = await new ProfileSocketCollection(profiles.Object, writes.Object, Processing())
+            .ChangeAsync(StoredId, new JsonObject { ["units"] = "mmol" }, [], CancellationToken.None);
+
+        accepted.Should().BeFalse();
     }
 
     [Fact]
@@ -134,7 +151,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
         writes
             .Setup(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
             .Callback((string _, Profile record, CancellationToken _) => saved = record)
-            .ReturnsAsync((string _, Profile record, CancellationToken _) => record);
+            .ReturnsAsync((string _, Profile record, CancellationToken _) => new ProfileUpdate(record, null));
 
         await new ProfileSocketCollection(profiles.Object, writes.Object, Processing())
             .ChangeAsync(StoredId, new JsonObject { ["units"] = "mmol" }, [], CancellationToken.None);
@@ -234,7 +251,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
         var writes = new Mock<IProfileWriteService>();
         writes
             .Setup(w => w.UpdateProfileAsync(It.IsAny<string>(), It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, Profile replaced, CancellationToken _) => replaced);
+            .ReturnsAsync((string _, Profile replaced, CancellationToken _) => new ProfileUpdate(replaced, null));
         writes
             .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Profile> sent, CancellationToken _) => new BulkWrite<Profile>(sent.ToList(), 0));

@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.Identity;
+using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -59,7 +60,7 @@ public class MemberListRecoveryEmailTests
             grantRevocation: null!,
             TimeProvider.System,
             NullLogger<TenantService>.Instance,
-            AccountLinkRoutes.Of(deliveryConfigured), InertTeamStaff.Announcer());
+            AccountLinkRoutes.Of(deliveryConfigured), InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
     }
 
     private static async Task<Dictionary<string, bool?>> FlagsAsync(TenantService service) =>

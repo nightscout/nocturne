@@ -13,14 +13,12 @@ vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
 
 vi.mock("#lib/api/reports.remote.js", () => ({
   getReportsToday: () => remoteQuery(() => "2000-01-02"),
+  getReportRange: vi.fn(),
 }));
 
-vi.mock("#lib/api/report-template-run.remote.js", () => ({
-  getTemplateRun: (input: { periods: { a: Window; b: Window } }) => {
-    requested.push(
-      { from: input.periods.a.from, to: input.periods.a.to },
-      { from: input.periods.b.from, to: input.periods.b.to }
-    );
+vi.mock("#lib/api/generated/customReportTemplateRuns.generated.remote.js", () => ({
+  runCustomReportTemplate: (input: { aFrom: string; aTo: string; bFrom: string; bTo: string }) => {
+    requested.push({ from: input.aFrom, to: input.aTo }, { from: input.bFrom, to: input.bTo });
     return remoteQuery(() => ({ spec: { version: 1 }, errors: [], result: null }));
   },
 }));

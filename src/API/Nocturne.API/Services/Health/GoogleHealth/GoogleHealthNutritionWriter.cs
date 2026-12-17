@@ -527,7 +527,7 @@ public sealed class GoogleHealthNutritionWriter(
                 : new ConnectorFoodImport
                 {
                     ExternalId = foodId,
-                    Name = Truncate(log.FoodName, ColumnLengths.Food.Name),
+                    Name = ColumnText.Fit(log.FoodName, ColumnLengths.Food.Name),
                     Carbs = carbs / servings,
                     Protein = protein / servings,
                     Fat = fat / servings,
@@ -562,7 +562,7 @@ public sealed class GoogleHealthNutritionWriter(
             ({ } value, null) => value,
             ({ } value, { } unit) => $"{value} {unit}",
         };
-        return description is null ? null : Truncate(description, ColumnLengths.ConnectorFoodEntry.ServingDescription);
+        return description is null ? null : ColumnText.Fit(description, ColumnLengths.ConnectorFoodEntry.ServingDescription);
     }
 
     /// <summary>The meal name an entry is stored with, from Google's meal type; empty when Google named none.</summary>
@@ -578,8 +578,6 @@ public sealed class GoogleHealthNutritionWriter(
         "AFTER_DINNER" => "After dinner",
         "SNACK" => "Snack",
         "ANYTIME" => "Anytime",
-        _ => Truncate(mealType, ColumnLengths.ConnectorFoodEntry.MealName),
+        _ => ColumnText.Fit(mealType, ColumnLengths.ConnectorFoodEntry.MealName),
     };
-
-    private static string Truncate(string value, int length) => value.Length <= length ? value : value[..length];
 }

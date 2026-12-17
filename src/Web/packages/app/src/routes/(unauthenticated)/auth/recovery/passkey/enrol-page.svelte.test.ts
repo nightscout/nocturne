@@ -67,6 +67,7 @@ vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", async () => ({
   setAuthCookies: vi.fn(async () => ({ success: true })),
   signInWithAuthenticator: {
     pending: 0,
+    result: { recoveryCodes: [] as string[] },
     enhance: (callback: NonNullable<typeof state.authenticatorEnhance>) => {
       state.authenticatorEnhance = callback;
       return {};

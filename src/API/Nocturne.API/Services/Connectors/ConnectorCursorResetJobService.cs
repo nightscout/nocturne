@@ -338,7 +338,7 @@ internal sealed class ConnectorResetJob : IConnectorResetProgress
                 status.CreatedAt,
                 status.StartedAt,
                 status.CompletedAt,
-                status.ErrorMessage is { Length: > 1000 } e ? e[..1000] : status.ErrorMessage,
+                status.ErrorMessage,
                 status.TotalConnectors,
                 status.CompletedConnectors,
                 JsonSerializer.Serialize(status.Connectors)), ct);

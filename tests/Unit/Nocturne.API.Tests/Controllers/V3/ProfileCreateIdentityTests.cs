@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V3;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
@@ -128,7 +129,7 @@ public class ProfileCreateIdentityTests
                 return [.. list];
             });
         var controller = new ProfileController(
-            Mock.Of<IProfileProjectionService>(),
+            ProfileProjectionDoubles.Empty(),
             writer.Object,
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<ProfileController>.Instance,

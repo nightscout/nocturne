@@ -186,9 +186,10 @@ public class HubCredentialVerifierTests
     [InlineData(AuthType.LegacyJwt)]
     public async Task A_removed_member_loses_the_credential(AuthType authType)
     {
-        await SeedAsync();
+        await SeedAsync(sessions: "laptop");
         var admitted = await AdmittedAsync(
-            Credential(authType, authType is AuthType.LegacyJwt ? null : _grant, expiresIn: TimeSpan.FromMinutes(5)));
+            Credential(authType, authType is AuthType.LegacyJwt ? null : _grant, expiresIn: TimeSpan.FromMinutes(5),
+                sessionId: authType is AuthType.LegacyJwt ? "laptop" : null));
 
         Member(null, limitTo24Hours: false);
 
@@ -197,7 +198,6 @@ public class HubCredentialVerifierTests
 
     [Theory]
     [InlineData(AuthType.OAuthAccessToken)]
-    [InlineData(AuthType.LegacyJwt)]
     public async Task A_token_with_no_grant_behind_it_lasts_only_as_long_as_the_token(AuthType authType)
     {
         await SeedAsync();
@@ -211,7 +211,6 @@ public class HubCredentialVerifierTests
     }
 
     [Theory]
-    [InlineData(AuthType.LegacyJwt)]
     [InlineData(AuthType.OAuthAccessToken)]
     public async Task A_token_minted_from_a_grant_ends_when_the_grant_is_revoked_or_expires(AuthType authType)
     {
@@ -317,11 +316,14 @@ public class HubCredentialVerifierTests
         (await StillCoveredAsync(admitted)).Should().BeFalse();
     }
 
-    [Fact]
-    public async Task A_session_login_lasts_while_the_subject_has_a_session()
+    [Theory]
+    [InlineData(AuthType.SessionCookie)]
+    [InlineData(AuthType.LegacyJwt)]
+    [InlineData(AuthType.RemoteSession)]
+    public async Task A_session_login_lasts_while_the_subject_has_a_session(AuthType authType)
     {
         await SeedAsync(sessions: "laptop");
-        var admitted = await AdmittedAsync(Credential(AuthType.SessionCookie, null, sessionId: "laptop"));
+        var admitted = await AdmittedAsync(Credential(authType, null, sessionId: "laptop"));
         (await StillCoveredAsync(admitted)).Should().BeTrue();
 
         await SignOutAsync("laptop");
@@ -361,17 +363,64 @@ public class HubCredentialVerifierTests
         (await StillCoveredAsync(admitted)).Should().BeFalse();
     }
 
-    [Fact]
-    public async Task A_session_login_without_its_session_id_lasts_while_the_subject_has_any_session()
+    [Theory]
+    [InlineData(AuthType.SessionCookie)]
+    [InlineData(AuthType.LegacyJwt)]
+    [InlineData(AuthType.RemoteSession)]
+    public async Task A_session_login_without_its_session_id_is_not_live_whatever_sessions_the_subject_has(AuthType authType)
     {
         await SeedAsync(sessions: ["laptop", "phone"]);
-        var admitted = await AdmittedAsync(Credential(AuthType.SessionCookie, null));
+
+        var admitted = await Verifier().ProveAsync(
+            Credential(authType, null, expiresIn: TimeSpan.FromMinutes(30)), TenantContext);
+
+        admitted.Should().BeNull("a session token that names no session is not live over HTTP");
+    }
+
+    [Theory]
+    [InlineData(AuthType.SessionCookie)]
+    [InlineData(AuthType.LegacyJwt)]
+    [InlineData(AuthType.RemoteSession)]
+    public async Task A_session_login_of_any_session_type_ends_with_its_session_though_its_token_has_time_left(AuthType authType)
+    {
+        await SeedAsync(sessions: ["laptop", "phone"]);
+        var laptop = Credential(authType, null, expiresIn: TimeSpan.FromMinutes(30), sessionId: "laptop");
+        var phone = Credential(authType, null, expiresIn: TimeSpan.FromMinutes(30), sessionId: "phone");
+        var admittedLaptop = await AdmittedAsync(laptop);
+        var admittedPhone = await AdmittedAsync(phone);
 
         await SignOutAsync("laptop");
-        (await StillCoveredAsync(admitted)).Should().BeTrue();
 
-        await SignOutAsync("phone");
-        (await StillCoveredAsync(admitted)).Should().BeFalse();
+        (await StillCoveredAsync(admittedLaptop)).Should().BeFalse();
+        (await StillCoveredAsync(admittedPhone)).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(AuthType.SessionCookie)]
+    [InlineData(AuthType.LegacyJwt)]
+    public async Task An_overview_connection_of_any_session_type_ends_with_its_session(AuthType authType)
+    {
+        await SeedAsync(sessions: ["laptop", "phone"]);
+        Reaches(Tenant);
+        var laptop = Overview(Tenant) with { AuthType = authType, SessionId = "laptop" };
+        var phone = laptop with { SessionId = "phone" };
+
+        await SignOutAsync("laptop");
+
+        (await Verifier().StillHoldsAsync(laptop)).Should().BeFalse();
+        (await Verifier().StillHoldsAsync(phone)).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(AuthType.SessionCookie)]
+    [InlineData(AuthType.LegacyJwt)]
+    public async Task An_overview_connection_without_its_session_id_does_not_hold(AuthType authType)
+    {
+        await SeedAsync(sessions: ["laptop"]);
+        Reaches(Tenant);
+
+        (await Verifier().StillHoldsAsync(Overview(Tenant) with { AuthType = authType, SessionId = null }))
+            .Should().BeFalse();
     }
 
     [Fact]
@@ -517,7 +566,7 @@ public class HubCredentialVerifierTests
         (await Verifier().ProveAsync(credential, TenantContext)).Should().BeNull();
     }
 
-    private OverviewGrant Overview(params Guid[] tenants) => new(_subject, AuthType.LegacyJwt, tenants);
+    private OverviewGrant Overview(params Guid[] tenants) => new(_subject, AuthType.LegacyJwt, tenants, "laptop");
 
     private void Reaches(params Guid[] tenants) =>
         _overview
@@ -534,7 +583,7 @@ public class HubCredentialVerifierTests
     [Fact]
     public async Task An_overview_connection_lasts_while_it_reaches_every_tenant_it_receives()
     {
-        await SeedAsync();
+        await SeedAsync(sessions: "laptop");
         var other = Guid.NewGuid();
         Reaches(Tenant, other);
         (await Verifier().StillHoldsAsync(Overview(Tenant, other))).Should().BeTrue();
@@ -550,20 +599,6 @@ public class HubCredentialVerifierTests
         Reaches(Tenant);
 
         (await Verifier().StillHoldsAsync(Overview(Tenant))).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task Signing_out_one_session_ends_only_that_sessions_overview_connection()
-    {
-        await SeedAsync(sessions: ["laptop", "phone"]);
-        Reaches(Tenant);
-        var laptop = Overview(Tenant) with { AuthType = AuthType.SessionCookie, SessionId = "laptop" };
-        var phone = laptop with { SessionId = "phone" };
-
-        await SignOutAsync("laptop");
-
-        (await Verifier().StillHoldsAsync(laptop)).Should().BeFalse();
-        (await Verifier().StillHoldsAsync(phone)).Should().BeTrue();
     }
 
     /// <summary>

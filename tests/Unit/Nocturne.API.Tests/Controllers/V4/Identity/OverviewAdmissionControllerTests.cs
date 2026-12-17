@@ -63,7 +63,7 @@ public class OverviewAdmissionControllerTests
         var data = new TheoryData<AuthType>();
         foreach (var type in Enum.GetValues<AuthType>())
         {
-            if (!MemberScopeResolver.UnscopedCredentialTypes.Contains(type)) data.Add(type);
+            if (!SessionCredentials.SignIn.Contains(type)) data.Add(type);
         }
         return data;
     }

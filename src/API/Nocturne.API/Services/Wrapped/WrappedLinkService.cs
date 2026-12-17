@@ -424,7 +424,7 @@ public sealed class WrappedLinkService(
         Year = row.Year,
         SlideKind = WrappedLinkMapper.SlideKindOf(row.SlideKind),
         Final = row.Final,
-        Url = token is null ? null : $"https://{SubdomainParser.WrappedHostLabel}.{baseDomain.Value.BaseDomain}/{token}",
+        Url = token is null || baseDomain.Value.WrappedOrigin is not { } origin ? null : $"{origin}/{token}",
         CreatedAt = Utc(row.CreatedAt),
         ExpiresAt = Utc(row.ExpiresAt),
         EndsOn = DateOnly.FromDateTime(zone is null ? row.ExpiresAt : TimeZoneInfo.ConvertTimeFromUtc(Utc(row.ExpiresAt).UtcDateTime, zone)),

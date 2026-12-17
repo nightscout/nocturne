@@ -104,7 +104,7 @@ public class TenantCreationInviteControllerTests
         var inviteId = Guid.CreateVersion7();
         _tenants.Setup(t => t.ValidateSlugAsync("sam", It.IsAny<CancellationToken>())).ReturnsAsync(new SlugValidationResult(true));
         _invites.Setup(i => i.ClaimAsync("t", It.IsAny<CancellationToken>())).ReturnsAsync(TenantInviteOutcome<Guid>.Ok(inviteId));
-        _invites.Setup(i => i.CreateTenantAsync(inviteId, "sam", "Sam", subject, null, It.IsAny<CancellationToken>()))
+        _invites.Setup(i => i.CreateTenantAsync(inviteId, "sam", "Sam", subject, It.IsAny<CancellationToken>()))
             .ReturnsAsync(TenantInviteOutcome<TenantCreationInviteRedeemed>.Ok(
                 new TenantCreationInviteRedeemed(Guid.CreateVersion7(), "sam", "Sam", "https://sam.example.org")));
 

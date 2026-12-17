@@ -245,7 +245,6 @@ msgstr "Jetzt prüfen"
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "Low"
 msgstr "Niedrig"
@@ -267,7 +266,6 @@ msgstr "Niedrig"
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "High"
 msgstr "Hoch"
@@ -1322,6 +1320,7 @@ msgstr "Normal"
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Critical"
 msgstr "Kritisch"
 
@@ -2186,7 +2185,6 @@ msgstr "Schriftstärke"
 #: src/lib/components/food/GiLabel.svelte
 #: src/lib/components/reports/sensor-integrity/format.svelte.ts
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Medium"
 msgstr "Mittel"
 
@@ -2952,7 +2950,6 @@ msgstr "Abgeschlossen"
 #: src/lib/components/trackers/TrackerStartDialog.svelte
 #: src/routes/(authenticated)/notifications/+page.svelte
 #: src/routes/(authenticated)/settings/migration/+page.svelte
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 #: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Failed"
 msgstr "Fehlgeschlagen"
@@ -5536,14 +5533,17 @@ msgstr "{0} mg/dL"
 #~ msgid "High Events"
 #~ msgstr ""
 
-#~ msgid "Excellent"
-#~ msgstr ""
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Excellent"
+msgstr ""
 
-#~ msgid "Good"
-#~ msgstr ""
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Good"
+msgstr ""
 
-#~ msgid "Fair"
-#~ msgstr ""
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Fair"
+msgstr ""
 
 #~ msgid "Needs Attention"
 #~ msgstr ""
@@ -12325,18 +12325,14 @@ msgstr "Letzte Synchronisierung: {0}"
 #~ msgid "Status of write-back operations to your Nightscout instance"
 #~ msgstr "Status der Write-Back-Vorgänge an deine Nightscout-Instanz"
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Requests"
-msgstr "Anfragen"
+#~ msgid "Requests"
+#~ msgstr "Anfragen"
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Succeeded"
-msgstr "Erfolgreich"
+#~ msgid "Succeeded"
+#~ msgstr "Erfolgreich"
 
-#. 0: formatTimestamp(status.writeBack?.lastSuccessTime)
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Last successful write-back: {0}"
-msgstr "Letzter erfolgreicher Write-Back: {0}"
+#~ msgid "Last successful write-back: {0}"
+#~ msgstr "Letzter erfolgreicher Write-Back: {0}"
 
 #~ msgid "<0/> API Compatibility"
 #~ msgstr "<0/> API-Kompatibilität"
@@ -48697,9 +48693,8 @@ msgstr "Lass die Datumsfelder leer, um alle Daten zu importieren."
 msgid "Migration status"
 msgstr "Migrationsstatus"
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Write-back health (last 24 hours)"
-msgstr "Write-Back-Status (letzte 24 Stunden)"
+#~ msgid "Write-back health (last 24 hours)"
+#~ msgstr "Write-Back-Status (letzte 24 Stunden)"
 
 #: src/routes/(unauthenticated)/setup/steps/NightscoutConnect.svelte
 msgid "Enter the address of your Nightscout site. If the site needs an API secret to show its data, also enter the API secret. Nocturne only reads from the site."
@@ -62983,4 +62978,12 @@ msgstr ""
 
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "Run the installer on the new server. It finds the <0/> file and the restored database, keeps their keys and passwords, and starts Nocturne. It also starts Nocturne again when the server restarts. If you ran the installer on the old server with <1/>, <2/> or <3/>, add the same values to the command."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Poor"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Write-back health"
 msgstr ""
