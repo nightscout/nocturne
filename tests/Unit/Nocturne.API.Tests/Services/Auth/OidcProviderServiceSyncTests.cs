@@ -164,7 +164,7 @@ public class OidcProviderServiceSyncTests
         var reading = () => services.GetRequiredService<IOptions<OidcOptions>>().Value;
 
         reading.Should().Throw<OptionsValidationException>()
-            .Which.Message.Should().Contain("Oidc:Providers");
+            .Which.Message.Should().Contain("Oidc:Providers:0 (Idp 0) and Oidc:Providers:1 (Idp 1) have the same issuer https://dup.example.");
     }
 
     [Fact]
@@ -182,7 +182,10 @@ public class OidcProviderServiceSyncTests
     {
         var settings = new Dictionary<string, string?>();
         for (var i = 0; i < issuers.Length; i++)
+        {
+            settings[$"Oidc:Providers:{i}:Name"] = $"Idp {i}";
             settings[$"Oidc:Providers:{i}:IssuerUrl"] = issuers[i];
+        }
         var config = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         return new ServiceCollection().AddAuthenticationAndIdentity(config).BuildServiceProvider();
     }

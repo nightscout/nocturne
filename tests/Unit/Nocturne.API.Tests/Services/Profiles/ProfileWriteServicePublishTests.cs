@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Npgsql;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
@@ -143,6 +144,91 @@ public class ProfileWriteServicePublishTests
         await Service().UpdateProfileAsync(Id, Document());
 
         _changes.Updated.Should().ContainSingle().Which.Should().BeSameAs(served);
+    }
+
+    [Fact]
+    public async Task AnUpdate_AnswersTheDocumentItReadBackToPublishIt()
+    {
+        var served = Store();
+        _decomposer
+            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var sent = Document();
+
+        var update = await Service().UpdateProfileAsync(Id, sent);
+
+        update!.Saved.Should().BeSameAs(sent);
+        update.ReadBack.Should().BeSameAs(served);
+        _projection.Verify(
+            p => p.GetProfilesByIdAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Once);
+        _projection.Verify(p => p.GetProfileByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AnUpdateThatCannotBeReadBack_AnswersWhatItSavedAndNoReadBack()
+    {
+        _decomposer
+            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var sent = Document();
+
+        var update = await Service().UpdateProfileAsync(Id, sent);
+
+        update!.Saved.Should().BeSameAs(sent);
+        update.ReadBack.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ACreateOfADocumentEveryStoreOfWhichWasRefused_IsNeitherAnnouncedNorReadBackNorWarnedOf()
+    {
+        const string refusedId = "5f8d0c1e8a7b4c3d9e5f0002";
+        var served = Store();
+        var refused = Document(refusedId);
+        var decomposition = new InvalidatingDecomposition<Profile>();
+        decomposition.AddRefused(refused);
+        _decomposer
+            .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(decomposition);
+        var events = new Mock<IDataEventSink<Profile>>();
+        var logger = new ListLogger<ProfileWriteService>();
+        var service = new ProfileWriteService(
+            _decomposer.Object, _projection.Object, _therapySettings.Object, _changes, events.Object,
+            Mock.Of<IDocumentProcessingService>(), logger);
+        var sent = Document();
+
+        var written = await service.CreateProfilesAsync([sent, refused]);
+
+        events.Verify(
+            e => e.OnCreatedAsync(It.Is<IReadOnlyList<Profile>>(p => p.Single() == sent), It.IsAny<CancellationToken>()), Times.Once);
+        _projection.Verify(
+            p => p.GetProfilesByIdAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.Single() == Id), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _changes.Created.Should().ContainSingle().Which.Should().BeSameAs(served);
+        logger.Warnings.Should().BeEmpty();
+        written.Should().Equal(sent, refused);
+        written.SkippedDeleted.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ACreateOfOnlyRefusedDocuments_AnnouncesAndPublishesNothing()
+    {
+        var refused = Document();
+        var decomposition = new InvalidatingDecomposition<Profile>();
+        decomposition.AddRefused(refused);
+        _decomposer
+            .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(decomposition);
+        var events = new Mock<IDataEventSink<Profile>>();
+        var service = new ProfileWriteService(
+            _decomposer.Object, _projection.Object, _therapySettings.Object, _changes, events.Object,
+            Mock.Of<IDocumentProcessingService>(), NullLogger<ProfileWriteService>.Instance);
+
+        await service.CreateProfilesAsync([refused]);
+
+        events.Verify(e => e.OnCreatedAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _projection.Verify(
+            p => p.GetProfilesByIdAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _changes.Batches.Should().BeEmpty();
     }
 
     [Fact]

@@ -504,6 +504,69 @@ public class ProfileDecomposerTests
         repos.SetDefaultCalls.Should().BeEmpty();
     }
 
+    private static TherapySettings StoredDefault(string legacyId, long mills) => new()
+    {
+        LegacyId = legacyId, ProfileName = legacyId.Split(':')[1], IsDefault = true,
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime,
+    };
+
+    [Fact]
+    public async Task DecomposeBatchAsync_ADocumentEveryStoreOfWhichWasRefused_IsReportedAndLeavesTheStoredDefault()
+    {
+        var repos = new Repositories(
+            storedSettings: [StoredDefault("older:Default", 1700000000000)],
+            refusedLegacyIds: ["deleted:Default"]);
+        var deleted = BuildProfile(id: "deleted", mills: 1700000600000);
+
+        var result = await repos.Decomposer.DecomposeBatchAsync([deleted], WriteOrigin.Live);
+
+        result.Refused.Should().ContainSingle().Which.Should().BeSameAs(deleted);
+        result.SkippedDeleted.Should().Be(1);
+        repos.SetDefaultCalls.Should().BeEmpty("a document nothing of which was written cannot take the default over");
+    }
+
+    [Fact]
+    public async Task DecomposeBatchAsync_ARefusedNewestDocument_LeavesTheDefaultToTheNewestOneWritten()
+    {
+        var repos = new Repositories(refusedLegacyIds: ["deleted:Default"]);
+        var kept = BuildProfile(id: "kept", mills: 1700000000000);
+        var deleted = BuildProfile(id: "deleted", mills: 1700000600000);
+
+        var result = await repos.Decomposer.DecomposeBatchAsync([kept, deleted], WriteOrigin.Live);
+
+        result.Refused.Should().ContainSingle().Which.Should().BeSameAs(deleted);
+        var flagged = WrittenDefaults(repos).Should().ContainSingle().Subject;
+        flagged.LegacyId.Should().Be("kept:Default");
+        repos.SetDefaultCalls.Should().Equal([flagged.Id]);
+    }
+
+    [Fact]
+    public async Task DecomposeBatchAsync_ADocumentWithSomeStoresRefused_IsWrittenAndClaimsThroughTheStoresWritten()
+    {
+        var repos = new Repositories(refusedLegacyIds: ["mixed:Weekend"]);
+        var mixed = BuildProfile(id: "mixed", stores: ["Default", "Weekend"]);
+
+        var result = await repos.Decomposer.DecomposeBatchAsync([mixed], WriteOrigin.Live);
+
+        result.Refused.Should().BeEmpty();
+        var flagged = WrittenDefaults(repos).Should().ContainSingle().Subject;
+        flagged.LegacyId.Should().Be("mixed:Default");
+        repos.SetDefaultCalls.Should().Equal([flagged.Id]);
+    }
+
+    [Fact]
+    public async Task DecomposeBatchAsync_ADocumentWhoseDefaultStoreWasRefused_ClaimsWithNoStoreAsAnUnwrittenClaimDoes()
+    {
+        var repos = new Repositories(refusedLegacyIds: ["mixed:Default"]);
+        var mixed = BuildProfile(id: "mixed", stores: ["Default", "Weekend"]);
+
+        var result = await repos.Decomposer.DecomposeBatchAsync([mixed], WriteOrigin.Live);
+
+        result.Refused.Should().BeEmpty();
+        repos.Written.OfType<TherapySettings>().Select(t => t.LegacyId).Should().Equal(["mixed:Weekend"]);
+        repos.SetDefaultCalls.Should().Equal([(Guid?)null]);
+    }
+
     /// <summary>
     /// Migration <c>RepairRawMmolProfiles</c> converts the schedules written before the decomposer
     /// converted mmol stores; the write path must not store them raw again (#2355).
@@ -618,6 +681,10 @@ public class ProfileDecomposerTests
             where TRecord : class, IV4Record
         {
             var repo = new Moq.Mock<TRepo>();
+            repo
+                .Setup(x => x.GetUserDeletedLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
+                    (IReadOnlySet<string>)ids.Where(refused.Contains).ToHashSet(StringComparer.Ordinal));
             repo
                 .Setup(x => x.BulkUpsertByLegacyIdAsync(
                     It.IsAny<IReadOnlyList<TRecord>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(),

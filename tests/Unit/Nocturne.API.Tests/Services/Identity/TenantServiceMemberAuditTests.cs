@@ -72,7 +72,7 @@ public sealed class TenantServiceMemberAuditTests : IDisposable
             Mock.Of<ITenantRoleService>(),
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
             TimeProvider.System,
-            Mock.Of<ILogger<TenantService>>(), AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+            Mock.Of<ILogger<TenantService>>(), AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
     }
 
     [Fact]
@@ -134,6 +134,35 @@ public sealed class TenantServiceMemberAuditTests : IDisposable
         publicRows.Select(a => (a.EventType, a.DetailsJson, a.ActorSubjectId, a.ActorCredential)).Should().Equal(
             (AuthAuditEventType.MemberJoined, """{"kind":"tenant","how":"system"}""", (Guid?)null, "system"),
             (AuthAuditEventType.HistoryLimitChanged, """{"history_limit":"24_hours","kind":"tenant"}""", (Guid?)null, "system"));
+    }
+
+    [Fact]
+    public async Task CreateAsync_MakesTheOwnerUnderTheirUsername_AttributedToTheCaller()
+    {
+        var member = await _context.Subjects.SingleAsync(s => s.Id == _memberSubjectId);
+        member.Username = "member.one";
+        await _context.SaveChangesAsync();
+
+        var created = await Service().CreateAsync("created", "Created", _memberSubjectId);
+
+        (await _context.TenantMembers.IgnoreQueryFilters().AsNoTracking()
+                .Where(m => m.TenantId == created.Id && m.SubjectId == _memberSubjectId)
+                .Select(m => m.Username).SingleAsync())
+            .Should().Be("member.one");
+        var owner = await _context.AuthAuditLog.AsNoTracking()
+            .Where(a => a.TenantId == created.Id && a.TargetSubjectId == _memberSubjectId).OrderBy(a => a.CreatedAt).ThenBy(a => a.Id).ToListAsync();
+        owner.Select(a => (a.EventType, a.DetailsJson, a.ActorSubjectId)).Should().Equal(
+            (AuthAuditEventType.MemberJoined, """{"kind":"tenant","how":"setup"}""", _adminSubjectId),
+            (AuthAuditEventType.RoleAssigned, """{"role":"owner","kind":"tenant"}""", _adminSubjectId));
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenTheOwnerMembershipIsRefused_LeavesNoTenant()
+    {
+        var act = () => Service().CreateAsync("ownerless", "Ownerless", Guid.CreateVersion7());
+
+        await act.Should().ThrowAsync<RemoteAccountAccessException>();
+        (await _context.Tenants.IgnoreQueryFilters().AsNoTracking().AnyAsync(t => t.Slug == "ownerless")).Should().BeFalse();
     }
 
     [Fact]

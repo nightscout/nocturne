@@ -38,7 +38,8 @@ public class OidcProviderServiceOAuth2Tests
     private static ConfiguredOidcProviderIds SyncedIds(IEnumerable<OidcProviderConfig> providers)
     {
         var ids = new ConfiguredOidcProviderIds();
-        ids.Replace(providers.ToDictionary(p => OidcIssuer.Stored(p.IssuerUrl), _ => Guid.CreateVersion7()));
+        var served = providers.ToDictionary(p => OidcIssuer.Stored(p.IssuerUrl), _ => Guid.CreateVersion7());
+        ids.Replace(served.Keys, served);
         return ids;
     }
 

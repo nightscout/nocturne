@@ -129,6 +129,33 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
             .SetProperty(c => c.Carbs, carbs));
 
     [Fact]
+    public async Task A_log_with_no_serving_has_no_serving_description()
+    {
+        var log = Log("a", Morning, "BREAKFAST", "Porridge", 40);
+        log.ServingAmount = null;
+        log.ServingUnit = null;
+
+        await Writer().WriteAsync([log], asCarbs: false, toLoops: false, WriteOrigin.Backfill, default);
+
+        (await EntriesAsync()).Should().ContainSingle().Which.ServingDescription.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Free_text_cut_to_its_column_never_ends_on_half_a_surrogate_pair()
+    {
+        var log = Log("a", Morning, new string('m', ColumnLengths.ConnectorFoodEntry.MealName - 1) + "\U0001F600", new string('f', ColumnLengths.Food.Name - 1) + "\U0001F600", 40);
+        log.ServingAmount = 2;
+        log.ServingUnit = new string('u', ColumnLengths.ConnectorFoodEntry.ServingDescription - 3) + "\U0001F600";
+
+        await Writer().WriteAsync([log], asCarbs: false, toLoops: false, WriteOrigin.Backfill, default);
+
+        var entry = (await EntriesAsync()).Should().ContainSingle().Subject;
+        entry.MealName.Should().Be(new string('m', ColumnLengths.ConnectorFoodEntry.MealName - 1));
+        entry.ServingDescription.Should().Be("2 " + new string('u', ColumnLengths.ConnectorFoodEntry.ServingDescription - 3));
+        (await _db.Foods.AsNoTracking().SingleAsync()).Name.Should().Be(new string('f', ColumnLengths.Food.Name - 1));
+    }
+
+    [Fact]
     public async Task By_default_each_log_is_a_pending_food_entry_with_every_nutrient_and_no_carbs()
     {
         var writer = Writer();

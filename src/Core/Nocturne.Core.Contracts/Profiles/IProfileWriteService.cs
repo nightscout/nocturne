@@ -13,7 +13,10 @@ public interface IProfileWriteService
     /// Create new profiles with side-effects (cache invalidation, V4 decomposition, event broadcast).
     /// A profile sent with <c>isValid: false</c> is stored deleted, or deletes the live document its id names.
     /// </summary>
-    /// <returns>Every profile given, each with its assigned ID.</returns>
+    /// <returns>
+    /// Every profile given, each with its assigned ID. A document the user had deleted is not written, announced or
+    /// allowed to claim the default, and counts in <see cref="BulkWrite{TRecord}.SkippedDeleted"/>.
+    /// </returns>
     Task<BulkWrite<Profile>> CreateProfilesAsync(
         IEnumerable<Profile> profiles,
         CancellationToken cancellationToken = default
@@ -39,8 +42,8 @@ public interface IProfileWriteService
     /// <see cref="V4.IProfileDecomposer.ReplaceDocumentAsync"/>.
     /// </summary>
     /// <param name="profile">Updated profile data</param>
-    /// <returns>The saved profile, or null when a user had deleted that document and it was not rewritten</returns>
-    Task<Profile?> UpdateProfileAsync(
+    /// <returns>The saved profile with the document read back after it, or null when a user had deleted that document and it was not rewritten</returns>
+    Task<ProfileUpdate?> UpdateProfileAsync(
         string id,
         Profile profile,
         CancellationToken cancellationToken = default

@@ -10,11 +10,9 @@ import {
 
 let event: Record<string, unknown>;
 
-vi.mock("$app/server", () => ({
-  getRequestEvent: () => event,
-  query: (...args: unknown[]) => args.at(-1),
-  command: (...args: unknown[]) => args.at(-1),
-}));
+vi.mock("$app/server", async () =>
+  (await import("#lib/test-utils/app-server-stub.js")).appServerStub(() => event)
+);
 
 const create_pending = vi.fn();
 vi.mock("#lib/server/bot/api-client.js", () => ({
@@ -126,21 +124,35 @@ describe("finalizing a Discord link", () => {
     ["the API refuses the pending token", 400],
   ])("answers %s with the API's status, which reaches the page", async (_name, status) => {
     const { nonce, claim } = startFlow();
-    const { claim_link } = browser(nonce);
+    const { jar, claim_link } = browser(nonce);
     claim_link.mockRejectedValue({ status, title: "Refused", detail: "refused" });
 
     const rejection = await confirmDiscordLink(claim).catch((err: unknown) => err);
 
     expect(isHttpError(rejection, status)).toBe(true);
+    expect(jar.has(DISCORD_LINK_COOKIE)).toBe(true);
   });
 
-  it("passes any other API failure through untouched", async () => {
+  it("answers a session that started from a sign-in link with its problem code", async () => {
+    const { nonce, claim } = startFlow();
+    const { claim_link } = browser(nonce);
+    claim_link.mockRejectedValue({ status: 403, title: "Forbidden", code: "sign_in_required" });
+
+    const rejection = await confirmDiscordLink(claim).catch((err: unknown) => err);
+
+    expect(isHttpError(rejection, 403)).toBe(true);
+    expect((rejection as { body: { code?: string } }).body.code).toBe("sign_in_required");
+  });
+
+  it("answers any other API failure with a 500, and keeps the flow", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     const { nonce, claim } = startFlow();
     const { jar, claim_link } = browser(nonce);
-    const failure = new Error("upstream down");
-    claim_link.mockRejectedValue(failure);
+    claim_link.mockRejectedValue(new Error("upstream down"));
 
-    await expect(confirmDiscordLink(claim)).rejects.toBe(failure);
+    const rejection = await confirmDiscordLink(claim).catch((err: unknown) => err);
+
+    expect(isHttpError(rejection, 500)).toBe(true);
     expect(jar.has(DISCORD_LINK_COOKIE)).toBe(true);
   });
 });

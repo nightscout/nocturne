@@ -15,6 +15,9 @@ import { query, command, form, getRequestEvent } from "$app/server";
 import { invalid, redirect } from "@sveltejs/kit";
 
 import type { OidcProviderInfo } from "@nocturne/api-client";
+import { logout } from "#lib/api/generated/oidcs.generated.remote.js";
+import { recoveryVerify } from "#lib/api/generated/passkeys.generated.remote.js";
+import { login } from "#lib/api/generated/totps.generated.remote.js";
 import { clearAuthCookies } from "#lib/config/auth-cookies.js";
 import { errorStatus } from "#lib/forms/submit-error.js";
 import { rateLimitedError } from "#lib/forms/submit-messages.svelte.js";
@@ -39,15 +42,6 @@ const AUTHENTICATOR_FAILURE_MESSAGES: Record<AuthenticatorFailure, () => string>
 // ============================================================================
 // Helper Functions
 // ============================================================================
-
-/** Get API client from request event, handling misconfiguration gracefully */
-function getApiClient() {
-  const event = getRequestEvent();
-  if (!event?.locals?.apiClient) {
-    throw new Error("API client not configured. Please check your server configuration.");
-  }
-  return event.locals.apiClient;
-}
 
 /** Safely call API and handle connection errors */
 async function safeApiCall<T>(fn: () => Promise<T>, fallback?: T): Promise<T | null> {
@@ -80,8 +74,7 @@ async function safeApiCall<T>(fn: () => Promise<T>, fallback?: T): Promise<T | n
 /** Get OIDC provider configuration Returns enabled OIDC providers for external authentication */
 export const getOidcProviders = query(async () => {
   const result = await safeApiCall(async () => {
-    const api = getApiClient();
-    const providers = await api.oidc.getProviders();
+    const providers = await getRequestEvent().locals.apiClient.oidc.getProviders();
     return {
       enabled: providers && providers.length > 0,
       providers: providers ?? [],
@@ -120,10 +113,8 @@ export const getSessionInfo = query(async () => {
     return { isAuthenticated: false, unavailable: true, user: null };
   }
 
-  const api = getApiClient();
-
   try {
-    const session = await api.oidc.getSession();
+    const session = await event.locals.apiClient.oidc.getSession();
     return {
       isAuthenticated: session?.isAuthenticated ?? false,
       unavailable: false,
@@ -143,10 +134,8 @@ export const getSessionInfo = query(async () => {
 
 /** Get available OIDC providers */
 export const getProvidersInfo = query(async () => {
-  const api = getApiClient();
-
   try {
-    const providers = await api.oidc.getProviders();
+    const providers = await getRequestEvent().locals.apiClient.oidc.getProviders();
     return {
       providers:
         providers?.map((p) => ({
@@ -175,10 +164,8 @@ export const refreshSession = command(async () => {
     return { success: false as const, refused: false };
   }
 
-  const api = getApiClient();
-
   try {
-    const result = await api.oidc.refresh();
+    const result = await event.locals.apiClient.oidc.refresh();
 
     // Cookie propagation is handled automatically by propagateAuthCookies
     // (configured via responseCookies in the API client factory). The API's
@@ -204,11 +191,8 @@ export const logoutSession = command(z.string().optional(), async (_providerId) 
     return { success: false };
   }
 
-  const api = getApiClient();
-
   try {
-    // Try to revoke on the backend
-    await api.oidc.logout();
+    await logout();
 
     clearAuthCookies(event.cookies);
 
@@ -259,18 +243,18 @@ const authenticatorSchema = z.object({
  * session, which the new sign-in method gets them.
  */
 export const signInWithRecoveryCode = form(recoveryCodeSchema, async (data, issue) => {
-  const api = getApiClient();
-
   let failure: RecoveryFailure | null = null;
   try {
-    const result = await api.passkey.recoveryVerify({
+    const result = await recoveryVerify({
       username: data.username,
       code: data.code,
     });
     if (result?.success !== true) failure = "rejected";
   } catch (err) {
     failure = classifyRecoveryError(err);
-    // Log the status only: the response carries the submitted credentials.
+    // This line logs the status only. The generated call logs a failure it does not map (a 5xx or a
+    // transport failure) with the API's response, which for this endpoint is a ProblemDetails with no
+    // request echo, so neither the username nor the code reaches the log.
     console.error("Recovery code sign-in failed with status:", errorStatus(err) ?? "none");
   }
 
@@ -284,25 +268,25 @@ export const signInWithRecoveryCode = form(recoveryCodeSchema, async (data, issu
 /**
  * Finish signing in with a code from an authenticator app, after the passkey step returned a
  * step-up token. It does not redirect: the sign-in form moves on only while it is still on screen
- * (see `lateSignIn`).
+ * (see `lateSignIn`). Answers the member's first recovery codes when this sign-in issued them, and
+ * none otherwise.
  */
 export const signInWithAuthenticator = form(authenticatorSchema, async (data, issue) => {
-  const api = getApiClient();
-
-  let failure: AuthenticatorFailure | null = null;
+  let failure: AuthenticatorFailure = "rejected";
   try {
-    const result = await api.totp.login({
+    const result = await login({
       stepUpToken: data.stepUpToken,
       code: data.code,
       trustDevice: data.trustDevice === true,
+      showsRecoveryCodes: true,
     });
-    if (result?.success !== true) failure = "rejected";
+    if (result?.success === true) return { recoveryCodes: result.recoveryCodes ?? [] };
   } catch (err) {
     failure = classifyAuthenticatorError(err);
     console.error("Authenticator sign-in failed with status:", errorStatus(err) ?? "none");
   }
 
-  if (failure) invalid(issue.code(AUTHENTICATOR_FAILURE_MESSAGES[failure]()));
+  invalid(issue.code(AUTHENTICATOR_FAILURE_MESSAGES[failure]()));
 });
 
 /**
@@ -318,9 +302,8 @@ export const setAuthCookies = command(async () => {
     return { success: false };
   }
 
-  const api = getApiClient();
   try {
-    const session = await api.oidc.getSession();
+    const session = await event.locals.apiClient.oidc.getSession();
     return { success: session?.isAuthenticated ?? false };
   } catch {
     // A session that will not validate is the answer, not an error to report:

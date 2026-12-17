@@ -14,6 +14,7 @@ using Nocturne.API.Services.Relay;
 using Nocturne.Core.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Authorization;
 
@@ -1473,7 +1474,7 @@ public class OidcAuthService : IOidcAuthService
     /// </summary>
     /// <param name="userAgent">The raw HTTP user-agent header value, or <see langword="null"/>.</param>
     /// <returns>A brief platform label (e.g. <c>Windows</c>, <c>iPhone</c>), a truncated user-agent, or <see langword="null"/>.</returns>
-    private static string? ParseUserAgentShort(string? userAgent)
+    internal static string? ParseUserAgentShort(string? userAgent)
     {
         if (string.IsNullOrEmpty(userAgent))
             return null;
@@ -1492,7 +1493,7 @@ public class OidcAuthService : IOidcAuthService
         if (userAgent.Contains("Android"))
             return "Android";
 
-        return userAgent.Length > 50 ? userAgent[..50] + "..." : userAgent;
+        return ColumnText.Cut(userAgent, 50);
     }
 
     #endregion

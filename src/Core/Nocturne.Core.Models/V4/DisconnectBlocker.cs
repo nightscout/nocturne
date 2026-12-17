@@ -26,6 +26,6 @@ public enum DisconnectBlocker
     /// </summary>
     WriteBackPaused,
 
-    /// <summary>The compatibility score is below the bar. The score is <see cref="CompatibilityInfo.CompatibilityScore"/>.</summary>
+    /// <summary>The compatibility band is below <see cref="CompatibilityBand.Excellent"/>. The score is <see cref="CompatibilityInfo.CompatibilityScore"/>.</summary>
     CompatibilityBelowThreshold,
 }

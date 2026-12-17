@@ -127,7 +127,7 @@ public class InviteSignInCompletionIntegrationTests : ApiIntegrationTestBase
             var links = scope.ServiceProvider.GetRequiredService<ITenantCreationInviteService>();
             var claim = await links.ClaimAsync(token, CancellationToken.None);
             claim.Refusal.Should().BeNull();
-            var created = await links.CreateTenantAsync(claim.Value, slug, "A Site", owner, username, CancellationToken.None);
+            var created = await links.CreateTenantAsync(claim.Value, slug, "A Site", owner, CancellationToken.None);
             created.Refusal.Should().BeNull(created.Refusal?.Message);
             tenantId = created.Value!.TenantId;
             _createdTenants.Add(tenantId);

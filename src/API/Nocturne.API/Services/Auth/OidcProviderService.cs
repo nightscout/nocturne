@@ -92,7 +92,8 @@ public class OidcProviderService : IOidcProviderService
             ButtonColor: config.ButtonColor)).ToList();
 
         var ids = await providers.SyncConfiguredAsync(configured, DateTime.UtcNow, CancellationToken.None);
-        scope.ServiceProvider.GetRequiredService<ConfiguredOidcProviderIds>().Replace(ids);
+        scope.ServiceProvider.GetRequiredService<ConfiguredOidcProviderIds>()
+            .Replace(configured.Select(provider => provider.IssuerUrl), ids);
         logger.LogInformation("Synced {Count} config-managed OIDC providers to database", options.Providers.Count);
     }
 

@@ -97,9 +97,8 @@ internal static partial class InstallScripts
     public static IReadOnlyList<string> GeneratedSecrets(DistributedApplicationModel model)
         => [.. model.Resources
             .OfType<ParameterResource>()
-            .Where(parameter => parameter.Secret
-                && parameter.Annotations.OfType<EnvVarMetadataAnnotation>().Any())
-            .Select(parameter => parameter.Name.ToUpperInvariant().Replace("-", "_"))
+            .Where(EnvVarMetadataAnnotation.IsGeneratedSecret)
+            .Select(PortainerComposePublisherExtensions.EnvVarName)
             .Order(StringComparer.Ordinal)];
 
     public static RenderedInstallScripts Render(

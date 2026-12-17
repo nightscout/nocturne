@@ -19,8 +19,16 @@ public interface IOidcProviderRepository
     /// <summary>The provider with <paramref name="providerId"/>; null when there is none.</summary>
     Task<OidcProviderRecord?> GetAsync(Guid providerId, CancellationToken ct);
 
-    /// <summary>The provider whose stored issuer is <paramref name="issuerUrl"/> in its stored form: a trailing slash or padding on the input is ignored, one on a stored value is not; null when there is none.</summary>
-    Task<OidcProviderRecord?> FindByIssuerAsync(string issuerUrl, CancellationToken ct);
+    /// <summary>
+    /// The id of the provider whose issuer is <paramref name="provider"/>'s, matched as
+    /// <see cref="SyncConfiguredAsync"/> matches them (both sides in stored form, preferring a row
+    /// already stored in that form), or, when there is none, of <paramref name="provider"/> stored
+    /// with its issuer in that form. It runs in the caller's unit under the lock
+    /// <see cref="SyncConfiguredAsync"/> holds, so a sync running at the same time reads the row this
+    /// one stores, or this one reads the row the sync stored.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The repository is not on a unit, whose transaction holds the lock to the commit.</exception>
+    Task<Guid> FindOrCreateByIssuerAsync(NewOidcProvider provider, CancellationToken ct);
 
     /// <summary>Stores a provider and returns its id.</summary>
     Task<Guid> CreateAsync(NewOidcProvider provider, CancellationToken ct);

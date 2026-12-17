@@ -44,7 +44,7 @@ public sealed class TenantSlugNormalizationTests : IDisposable
                 Mock.Of<IMemberInviteRepository>(), new TeamRepository(contexts), contexts, revocation),
             revocation,
             TimeProvider.System,
-            NullLogger<TenantService>.Instance, AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+            NullLogger<TenantService>.Instance, AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
     }
 
     private async Task<Guid> SeedSubjectAsync()

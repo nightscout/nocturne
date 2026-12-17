@@ -36,7 +36,7 @@ public class OidcProviderServiceDiscoveryUrlTests
         var config = new OidcProviderConfig { Name = "Idp", IssuerUrl = issuer, ClientId = "c" };
         var id = Guid.CreateVersion7();
         var ids = new ConfiguredOidcProviderIds();
-        ids.Replace(new Dictionary<string, Guid> { ["https://idp.example"] = id });
+        ids.Replace(["https://idp.example"], new Dictionary<string, Guid> { ["https://idp.example"] = id });
         var service = new OidcProviderService(
             Moq.Mock.Of<IOidcProviderRepository>(),
             factory.Object,

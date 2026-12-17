@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Legacy;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.API.Controllers.V3;
 using Nocturne.Core.Contracts.Alerts;
@@ -42,7 +43,7 @@ public class V3CreateResponseTests
             .ReturnsAsync((IEnumerable<Profile> p, CancellationToken _) =>
                 [.. p.Select(x => { x.Id = StoredId; return x; })]);
         var controller = WithContext(new ProfileController(
-            Mock.Of<IProfileProjectionService>(),
+            ProfileProjectionDoubles.Empty(),
             writer.Object,
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>()));
@@ -167,7 +168,7 @@ public class V3CreateResponseTests
             .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Profile> p, CancellationToken _) => [.. p]);
         var controller = WithContext(new ProfileController(
-            Mock.Of<IProfileProjectionService>(),
+            ProfileProjectionDoubles.Empty(),
             writer.Object,
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>()));

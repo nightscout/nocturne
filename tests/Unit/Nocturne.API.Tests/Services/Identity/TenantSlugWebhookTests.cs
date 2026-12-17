@@ -47,7 +47,7 @@ public class TenantSlugWebhookTests : IDisposable
             grantRevocation: null!,
             new FakeTimeProvider(),
             NullLogger<TenantService>.Instance,
-            AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+            AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
     }
 
     private static Handler Silent(TaskCompletionSource? arrived = null) => new(async ct =>

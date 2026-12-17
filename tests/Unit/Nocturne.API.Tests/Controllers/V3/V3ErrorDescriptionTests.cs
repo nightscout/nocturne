@@ -137,11 +137,35 @@ public class V3ErrorDescriptionTests
         var compilation = RepoCompilation.Under("src");
         var scans = RepoSources.Src
             .Where(file => file.Text.Contains(Method, StringComparison.Ordinal))
-            .Select(file => ExceptionMessageDescriptions(compilation, file.Tree))
+            .Select(file => ExceptionMessageDescriptions(compilation, file.Tree, Method))
             .ToList();
 
-        scans.SelectMany(scan => scan.Unbound).Should().BeEmpty($"a {Method} the scan cannot bind may answer an exception message");
-        scans.SelectMany(scan => scan.Found).Should().BeEmpty("an exception message can come from anywhere below the controller");
+        Problems(scans).Should().BeEmpty();
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("class A : Nocturne.API.Controllers.V3.BaseV3Controller<int> { void M() { CreateV3ErrorResponse(400, \"x\"); } }", "CreateV3ErrorResponseRenamed")]
+    [InlineData("class Elsewhere { protected object CreateV3ErrorResponse(int statusCode, string message, string? description = null) => message; }\n"
+        + "class A : Elsewhere { void M() { CreateV3ErrorResponse(400, \"x\"); this.CreateV3ErrorResponse(400, \"y\"); } }", Method)]
+    public void A_scan_that_binds_no_call_of_the_method_fails_rather_than_passes_empty(string source, string target)
+    {
+        var scan = ScanSnippet(source, target);
+
+        scan.Bound.Should().Be(0);
+        Problems([scan]).Should().ContainSingle().Which.Should().Contain("bound no call");
+    }
+
+    private static List<string> Problems(IReadOnlyCollection<Scan> scans)
+    {
+        var problems = scans.SelectMany(scan => scan.Unbound)
+            .Select(line => $"{line}: a {Method} the scan cannot bind may answer an exception message")
+            .Concat(scans.SelectMany(scan => scan.Found)
+                .Select(line => $"{line}: an exception message can come from anywhere below the controller"))
+            .ToList();
+        if (scans.Sum(scan => scan.Bound) == 0)
+            problems.Add($"the scan bound no call of {Method}, so it has stopped seeing the calls it guards");
+        return problems;
     }
 
     [Fact]
@@ -157,6 +181,7 @@ public class V3ErrorDescriptionTests
             + "CreateV3ErrorResponse(400, \"kept\", r.Message); } }");
 
         scan.Unbound.Should().BeEmpty();
+        scan.Bound.Should().Be(5);
         scan.Found.Should().HaveCount(2, "a Message of a type that is not an exception is no exception message");
     }
 
@@ -188,38 +213,49 @@ public class V3ErrorDescriptionTests
         }
         """;
 
-    private sealed record Scan(List<string> Found, List<string> Unbound);
+    private sealed record Scan(List<string> Found, List<string> Unbound, int Bound);
 
-    private static Scan ScanSnippet(string source)
+    private static Scan ScanSnippet(string source, string method = Method)
     {
         var compilation = RepoCompilation.OfSnippet(source, Support);
-        return ExceptionMessageDescriptions(compilation, RepoCompilation.SnippetTree(compilation));
+        return ExceptionMessageDescriptions(compilation, RepoCompilation.SnippetTree(compilation), method);
     }
 
     /// <summary>
     /// The calls of <c>BaseV3Controller.CreateV3ErrorResponse</c>, however they are reached, whose
     /// <c>description</c> is <see cref="Exception.Message"/> read off any exception.
     /// </summary>
-    private static Scan ExceptionMessageDescriptions(CSharpCompilation compilation, SyntaxTree tree)
+    private static Scan ExceptionMessageDescriptions(CSharpCompilation compilation, SyntaxTree tree, string method)
     {
         var model = compilation.GetSemanticModel(tree);
-        var scan = new Scan([], []);
+        List<string> found = [];
+        List<string> unbound = [];
+        var bound = 0;
 
         foreach (var call in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
         {
-            if (call.Expression is not (SimpleNameSyntax { Identifier.ValueText: Method } or MemberAccessExpressionSyntax { Name.Identifier.ValueText: Method }))
+            var called = call.Expression switch
+            {
+                SimpleNameSyntax name => name.Identifier.ValueText,
+                MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+                _ => null,
+            };
+            if (called != method)
                 continue;
 
             var line = $"{tree.FilePath}:{call.GetLocation().GetLineSpan().StartLinePosition.Line + 1}";
             if (model.GetOperation(call) is not IInvocationOperation invocation)
-                scan.Unbound.Add(line);
-            else if (invocation.TargetMethod.IsMember("Nocturne.API.Controllers.V3.BaseV3Controller<T>", Method)
-                     && invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "description") is { } description
-                     && IsExceptionMessage(description.Value))
-                scan.Found.Add(line);
+                unbound.Add(line);
+            else if (invocation.TargetMethod.IsMember("Nocturne.API.Controllers.V3.BaseV3Controller<T>", method))
+            {
+                bound++;
+                if (invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "description") is { } description
+                    && IsExceptionMessage(description.Value))
+                    found.Add(line);
+            }
         }
 
-        return scan;
+        return new Scan(found, unbound, bound);
     }
 
     private static bool IsExceptionMessage(IOperation value) => value switch
