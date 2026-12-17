@@ -302,6 +302,12 @@ public static class ColumnLengths
         public const int SetupStripDismissedRevision = 64;
     }
 
+    /// <summary>The string columns of a migration run.</summary>
+    public static class MigrationRun
+    {
+        public const int SourceDescription = 512;
+    }
+
     /// <summary>The string columns of a discrepancy analysis.</summary>
     public static class DiscrepancyAnalysis
     {
