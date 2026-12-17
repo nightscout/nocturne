@@ -555,6 +555,8 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     {
         var before = await StoredUnderNewYorkAsync();
         var open = before["temp_basals"].OrderBy(r => r.At).Last();
+        var length = TimeSpan.FromMinutes(10);
+        await ExecuteAsync("UPDATE temp_basals SET end_timestamp = @end WHERE id = @id", ("end", open.At + length), ("id", open.Id));
 
         var outcome = await RunRedateAsync(
             new TandemRedateOptions(null, From, To, Apply: true, Rezone: true), TandemPumpLogJson.PumpLogs(BolusBeforeTheSet, []));
@@ -562,7 +564,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         outcome.Problem.Should().BeNull();
         var after = (await RowsAsync("temp_basals")).Single(r => r.Id == open.Id);
         after.At.Should().Be(open.At + LondonFromNewYork);
-        (after.End - after.At).Should().Be(open.End - open.At);
+        (after.End - after.At).Should().Be(length);
     }
 
     [Fact]
