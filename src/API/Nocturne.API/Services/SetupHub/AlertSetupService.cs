@@ -6,6 +6,7 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Migration;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -47,7 +48,8 @@ public class AlertSetupService(
     IAlertDeliveryService delivery,
     AlertRuleRearm rearm,
     AlertRuleRetirement retirement,
-    TimeProvider time)
+    TimeProvider time,
+    IRelayChannelGate relay)
 {
     private const decimal MinThresholdMgdl = 40;
     private const decimal MaxThresholdMgdl = 400;
@@ -100,7 +102,8 @@ public class AlertSetupService(
             primary.Any(c => AlertDeliveryCheck.DeliversWhileClosed(c.ChannelType)),
             routing == AlertRouting.ToYouAsCaregiver,
             await AlertDeliveryCheck.VerifiedAsync(db, tenants, rules, ct),
-            members);
+            members,
+            starterRules.Where(r => r.IsEnabled).Select(r => RelayRequirementOf(r.Kind, starters.GetValueOrDefault(r.Kind))).DefaultIfEmpty().Max());
     }
 
     /// <summary>
@@ -117,7 +120,10 @@ public class AlertSetupService(
     /// saves racing to create the rules meet at the one-per-kind index; the loser saves again over
     /// the winner's rules.
     /// </remarks>
-    /// <exception cref="SetupInputException">A threshold is missing or out of range, or a channel cannot deliver.</exception>
+    /// <exception cref="SetupInputException">
+    /// A threshold is missing or out of range, a channel cannot deliver, or a rule left on would have
+    /// only channels on Nocturne Relay where <see cref="RelayChannelRequirements"/> refuses that.
+    /// </exception>
     /// <exception cref="SetupConflictException">The onboarder is a helper, who leaves alerts to the recipient.</exception>
     public async Task<AlertSetupStatus> SaveAsync(
         Guid callerId, DateTime? callerAccessEndsAt, SaveAlertSetupRequest request, CancellationToken ct)
@@ -170,6 +176,12 @@ public class AlertSetupService(
         var channelWrites = await _channels.ToWritesAsync(channelRequests, callerId, callerAccessEndsAt, db, ct);
         var rearmed = new List<Guid>();
         var retired = new List<Guid>();
+        var relayHealth = await relay.HealthAsync(ct);
+        void RefuseRelayOnly(AlertRuleSeverity severity, RuleScopeClass scope, IEnumerable<(ChannelType, int)> channels)
+        {
+            if (RelayChannelRequirements.Refuses(RelayChannelRequirements.Of(severity, scope), [.. channels], relayHealth.IsRelayed))
+                throw new SetupInputException(RelayChannelRequirements.NonRelayFirstDetail);
+        }
 
         foreach (var kind in Enum.GetValues<StarterAlertKind>())
         {
@@ -185,8 +197,10 @@ public class AlertSetupService(
 
             if (rule is null)
             {
-                rearmed.Add(await writer.CreateAsync(
-                    StarterAlertRules.Build(kind, Starting(defaultMgdl), routing, scopeClassifier, enabled, channelWrites), ct));
+                var created = StarterAlertRules.Build(kind, Starting(defaultMgdl), routing, scopeClassifier, enabled, channelWrites);
+                if (enabled)
+                    RefuseRelayOnly(created.Rule.Severity, created.Rule.ScopeClass, channelWrites.Select(c => (c.ChannelType, c.FromLevel)));
+                rearmed.Add(await writer.CreateAsync(created, ct));
                 continue;
             }
 
@@ -206,6 +220,12 @@ public class AlertSetupService(
                 autoResolve = StarterAlertRules.AutoResolveFor(kind, level);
             }
 
+            var scope = scopeClassifier.Classify(rule.Rule.ConditionType, conditionParams);
+            if (enabled)
+                RefuseRelayOnly(rule.Rule.Severity, scope, channelWrites
+                    .Select(c => (c.ChannelType, c.FromLevel))
+                    .Concat(rule.Channels.Where(c => IsMemberChannel(c, callerId)).Select(c => (c.ChannelType, c.FromLevel))));
+
             var throughDnd = StarterAlertRules.ThroughDnd(kind, routing);
             var ruleId = rule.Rule.Id;
             if (rule.IsEnabled != enabled || !ConditionTreeEquality.Same(rule.Rule.ConditionParams, conditionParams))
@@ -223,7 +243,7 @@ public class AlertSetupService(
             {
                 ConditionParams = conditionParams,
                 AutoResolveParams = resolveFollows ? autoResolve : null,
-                ScopeClass = scopeClassifier.Classify(rule.Rule.ConditionType, conditionParams),
+                ScopeClass = scope,
                 IsEnabled = enabled,
                 AllowThroughDnd = throughDnd ? true : null,
             }, ct);
@@ -320,7 +340,10 @@ public class AlertSetupService(
 
     /// <summary>Adds a member to, or takes them off, the urgent low rule, on their own account.</summary>
     /// <exception cref="KeyNotFoundException">The subject is not another member of this tenant.</exception>
-    /// <exception cref="SetupConflictException">The starter rules are not saved yet, or the onboarder is not the patient.</exception>
+    /// <exception cref="SetupConflictException">
+    /// The starter rules are not saved yet, the onboarder is not the patient, or taking the member off
+    /// would leave urgent lows only on Nocturne Relay.
+    /// </exception>
     public async Task<AlertSetupStatus> SetUrgentLowRecipientAsync(
         Guid callerId, Guid memberId, bool alerted, CancellationToken ct)
     {
@@ -339,7 +362,15 @@ public class AlertSetupService(
         if (alerted && existing is null)
             await rules.AddChannelAsync(urgentLow.Rule.Id, new AlertRuleChannelWrite(ChannelType.InApp, destination, AddedBySubjectId: null, StopsAt: null, RecipientSubjectId: null), ct);
         else if (!alerted && existing is not null)
+        {
+            var left = urgentLow.Channels.Where(c => c.Id != existing.Id).Select(c => (c.ChannelType, c.FromLevel)).ToList();
+            var health = await relay.HealthAsync(ct);
+            if (urgentLow.IsEnabled
+                && RelayChannelRequirements.Refuses(
+                    RelayChannelRequirements.Of(urgentLow.Rule.Severity, urgentLow.Rule.ScopeClass), left, health.IsRelayed))
+                throw new SetupConflictException(RelayChannelRequirements.NonRelayFirstDetail);
             await rules.RemoveChannelAsync(urgentLow.Rule.Id, existing.Id, ct);
+        }
 
         return await GetAsync(callerId, ct);
     }
@@ -370,6 +401,15 @@ public class AlertSetupService(
         }
 
         return requested;
+    }
+
+    private RelayChannelRequirement RelayRequirementOf(StarterAlertKind kind, AlertRuleRecord? rule)
+    {
+        if (rule is not null)
+            return RelayChannelRequirements.Of(rule.Rule.Severity, rule.Rule.ScopeClass);
+        var built = StarterAlertRules.Build(
+            kind, StarterAlertRules.Of(kind).DefaultMgdl, AlertRouting.ToYou, scopeClassifier, isEnabled: true, []);
+        return RelayChannelRequirements.Of(built.Rule.Severity, built.Rule.ScopeClass);
     }
 
     private static IQueryable<AlertInstanceEntity> StarterTests(NocturneDbContext db) =>

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Alerts;
@@ -102,6 +103,7 @@ public class AlertRulesControllerTenantScopingTests
         var factory = new TestNocturneDbContextFactory(seedContext);
 
         return new AlertRulesController(
+            TestRelayGate.Off,
             factory,
             new TenantMembershipRepository(factory, AccountLinkRoutes.Off),
             new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System),

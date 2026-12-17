@@ -45,7 +45,9 @@
 
   const isAuthenticated = $derived(authStateQuery.current?.isAuthenticated ?? false);
   const oidc = $derived(oidcQuery.current);
-  const hasOidc = $derived(oidc?.enabled && (oidc?.providers?.length ?? 0) > 0);
+  // Nocturne Relay cannot make a site's owner: an owner signs in with a passkey first.
+  const ownerProviders = $derived((oidc?.providers ?? []).filter((p) => !p.isNocturneRelay));
+  const hasOidc = $derived(oidc?.enabled && ownerProviders.length > 0);
 
   // ── Auto-advance if already authenticated ─────────────────────────
   $effect(() => {
@@ -290,7 +292,7 @@
         <!-- Auth method buttons -->
         {#if hasOidc && oidc}
           <OidcProviderButtons
-            providers={oidc.providers}
+            providers={ownerProviders}
             disabled={!canSubmit || isRedirecting || isRegistering}
             onLogin={loginWithProvider}
             {isRedirecting}

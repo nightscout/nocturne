@@ -111,7 +111,7 @@ public class PendingIdentityLinkService
     public virtual async Task<PendingIdentityLinkOffer?> OfferAsync(
         OidcProvider provider, ProvedIdentity identity, Guid? tenantId, CancellationToken ct = default)
     {
-        if (!provider.TrustEmailForAccountMatching || !identity.EmailVerified
+        if (!MayMatchByEmail(provider) || !identity.EmailVerified
             || string.IsNullOrWhiteSpace(identity.Subject) || !EmailAddresses.IsBareAddress(identity.Email))
             return null;
 
@@ -228,7 +228,8 @@ public class PendingIdentityLinkService
             return null;
 
         if (await _providers.GetProviderByIdAsync(link.ProviderId)
-                is not { IsEnabled: true, TrustEmailForAccountMatching: true } provider
+                is not { IsEnabled: true } provider
+            || !MayMatchByEmail(provider)
             || !string.Equals(provider.IssuerUrl, link.Issuer, StringComparison.Ordinal))
             return null;
 
@@ -236,6 +237,15 @@ public class PendingIdentityLinkService
             ? new OpenLink(id, link, provider, account)
             : null;
     }
+
+    /// <summary>
+    /// Whether the provider's verified addresses find accounts. Never for Nocturne Relay, whatever its
+    /// row holds: it can keep the setting of the provider it took the row over from, and only the
+    /// account page's own link checks that an owner has a passkey beside the relay
+    /// (<see cref="RelayPasskeyStanding.LinkNeedsPasskey"/>).
+    /// </summary>
+    private static bool MayMatchByEmail(OidcProvider provider) =>
+        provider is { TrustEmailForAccountMatching: true, IsNocturneRelay: false };
 
     private static bool HoldsAddress(SubjectRecord account, string address) =>
         account is { HoldsStanding: true, EmailConfirmedAt: not null } && EmailAddresses.AreSame(account.Email, address);

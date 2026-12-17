@@ -6,6 +6,9 @@ namespace Nocturne.API.Extensions;
 
 internal static class FactorRemovalExtensions
 {
+    /// <summary>The <c>error</c> of <see cref="FactorRemovalResult.OwnerPasskeyRequired"/>, which the web reads.</summary>
+    public const string OwnerPasskeyRequiredCode = "owner_passkey_required";
+
     /// <summary>
     /// The one refusal every sign-in factor removal endpoint answers with, so a client reads the same
     /// status and body whichever route it called.
@@ -27,6 +30,11 @@ internal static class FactorRemovalExtensions
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Conflict",
                 extensions: new Dictionary<string, object?> { ["error"] = "last_factor" }),
+            FactorRemovalResult.OwnerPasskeyRequired => controller.Problem(
+                detail: "A site owner keeps a way to sign in that does not go through Nocturne Relay.",
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Conflict",
+                extensions: new Dictionary<string, object?> { ["error"] = OwnerPasskeyRequiredCode }),
             _ => throw new InvalidOperationException($"Unexpected FactorRemovalResult: {result}"),
         };
 }

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Events;
@@ -110,5 +111,39 @@ public class TenantAlertSettingsRepository : ITenantAlertSettingsRepository
         unit.Wrote(typeof(TenantAlertSettingsSnapshot));
         await unit.CommitAsync(token => db.SaveChangesAsync(token), ct);
         await unit.AnnounceAsync(_changes);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<RelayFallbackChannel>> GetRelayFallbackChannelsAsync(CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var json = await db.TenantAlertSettings.AsNoTracking().Select(s => s.FallbackChannels).FirstOrDefaultAsync(ct);
+        if (string.IsNullOrEmpty(json))
+            return [];
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<RelayFallbackChannel>>(json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task SetRelayFallbackChannelsAsync(IReadOnlyList<RelayFallbackChannel> channels, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var entity = await db.TenantAlertSettings.FirstOrDefaultAsync(ct);
+        if (entity is null)
+        {
+            entity = new TenantAlertSettingsEntity { TenantId = db.TenantId };
+            db.TenantAlertSettings.Add(entity);
+        }
+
+        entity.FallbackChannels = JsonSerializer.Serialize(channels);
+        entity.UpdatedAt = _time.GetUtcNow().UtcDateTime;
+        await db.SaveChangesAsync(ct);
     }
 }
