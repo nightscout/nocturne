@@ -111,12 +111,14 @@ public class RelayConnector(
     /// </summary>
     internal static string[]? OriginsOf(BaseDomainOptions baseDomain)
     {
-        if (baseDomain.PublicOrigin is not { } apex || baseDomain.SplitHostPort().Host is not { } host)
+        if (baseDomain.PublicOrigin is not { } apex
+            || baseDomain.TenantOrigin("*") is not { } everySubdomain
+            || baseDomain.SplitHostPort().Host is not { } host)
             return null;
 
         return IPAddress.TryParse(host.Trim('[', ']'), out _)
             ? [apex]
-            : [apex, $"https://*.{baseDomain.BaseDomain}"];
+            : [apex, everySubdomain];
     }
 
     private static DateTimeOffset NextPoll(DateTimeOffset now, int intervalSeconds) =>
