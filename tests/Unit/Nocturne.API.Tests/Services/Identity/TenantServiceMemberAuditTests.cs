@@ -8,6 +8,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Chat;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -61,18 +62,7 @@ public sealed class TenantServiceMemberAuditTests : IDisposable
     private TenantService Service()
     {
         var factory = _context.AsFactory();
-        return new TenantService(
-            factory,
-            new TenantRepository(factory),
-            new TenantMembershipRepository(factory, AccountLinkRoutes.Off),
-            new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System),
-            new MemoryCache(new MemoryCacheOptions()),
-            Options.Create(new OperatorConfiguration()),
-            Mock.Of<IHttpClientFactory>(),
-            Mock.Of<ITenantRoleService>(),
-            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-            TimeProvider.System,
-            Mock.Of<ILogger<TenantService>>(), AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
+        return TestTenantService.Build(factory);
     }
 
     [Fact]

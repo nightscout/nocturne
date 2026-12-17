@@ -45,19 +45,7 @@ public sealed class TenantServiceRemoveMemberTests : IDisposable
 
     private NocturneDbContext Context() => _db.CreateContext(_tenantId);
 
-    private TenantService Service() => new(
-        _db.ContextFactory.AsNocturneFactory(_tenantId),
-        new TenantRepository(_db.ContextFactory.AsNocturneFactory(_tenantId)),
-        new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(_tenantId), AccountLinkRoutes.Off),
-        new SubjectRepository(_db.ContextFactory.AsNocturneFactory(_tenantId), AccountLinkRoutes.Off, time: TimeProvider.System),
-        new MemoryCache(new MemoryCacheOptions()),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(
-            new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-        TimeProvider.System,
-        Mock.Of<ILogger<TenantService>>(), AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
+    private TenantService Service() => TestTenantService.Build(_db.ContextFactory.AsNocturneFactory(_tenantId));
 
     /// <summary>Adds a membership, optionally carrying the owner role or being a system subject.</summary>
     private async Task<Guid> SeedMemberAsync(

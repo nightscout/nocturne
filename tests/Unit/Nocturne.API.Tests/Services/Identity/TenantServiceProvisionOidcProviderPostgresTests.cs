@@ -8,6 +8,7 @@ using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -38,22 +39,7 @@ public class TenantServiceProvisionOidcProviderPostgresTests(TenantServiceProvis
 
     private SuppliedContextFactory Contexts() => new(Context);
 
-    private TenantService Provisioner(ConfiguredOidcProviderIds configured) => new(
-        Contexts(),
-        new TenantRepository(Contexts()),
-        new TenantMembershipRepository(Contexts(), AccountLinkRoutes.Off),
-        new SubjectRepository(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System),
-        new MemoryCache(new MemoryCacheOptions()),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(
-            new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-        TimeProvider.System,
-        NullLogger<TenantService>.Instance,
-        AccountLinkRoutes.Off,
-        InertTeamStaff.Announcer(),
-        configured);
+    private TenantService Provisioner(ConfiguredOidcProviderIds configured) => TestTenantService.Build(Contexts(), configuredProviders: configured);
 
     private Task<ProvisionResult> ProvisionAsync(ConfiguredOidcProviderIds configured, string issuer)
     {

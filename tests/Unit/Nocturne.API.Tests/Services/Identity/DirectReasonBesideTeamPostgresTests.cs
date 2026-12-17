@@ -10,6 +10,7 @@ using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
@@ -208,19 +209,10 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         AccountLinkRoutes.Off,
         Revocation(), InertTeamStaff.Announcer());
 
-    private static TenantService TenantService(SuppliedContextFactory contexts, GuestSessionCacheService? sessions = null) => new(
+    private static TenantService TenantService(SuppliedContextFactory contexts, GuestSessionCacheService? sessions = null) => TestTenantService.Build(
         contexts,
-        new TenantRepository(contexts),
-        new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
-        new MemoryCache(new MemoryCacheOptions()),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        sessions is null ? Revocation() : new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions())),
-        new FakeTimeProvider(Now),
-        Mock.Of<ILogger<TenantService>>(),
-        AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
+        revocation: sessions is null ? Revocation() : new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions())),
+        time: new FakeTimeProvider(Now));
 
     private Task<string> InviteAsync(Seeded s) => InviteByAsync(s, s.Manager);
 

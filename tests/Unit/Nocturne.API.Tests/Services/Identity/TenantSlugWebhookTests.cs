@@ -9,6 +9,7 @@ using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -35,19 +36,13 @@ public class TenantSlugWebhookTests : IDisposable
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(OperatorWebhook.SlugValidationClient))
             .Returns(() => new HttpClient(handler, disposeHandler: false) { Timeout = timeout });
-        return new TenantService(
+        return TestTenantService.Build(
             context.AsFactory(),
-            new TenantRepository(context.AsFactory()),
-            Mock.Of<ITenantMembershipRepository>(),
-            Mock.Of<ISubjectRepository>(),
-            new MemoryCache(new MemoryCacheOptions()),
-            Options.Create(new OperatorConfiguration { SlugValidationWebhookUrl = "https://operator.example/slug" }),
-            factory.Object,
-            Mock.Of<ITenantRoleService>(),
-            grantRevocation: null!,
-            new FakeTimeProvider(),
-            NullLogger<TenantService>.Instance,
-            AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
+            members: Mock.Of<ITenantMembershipRepository>(),
+            subjects: Mock.Of<ISubjectRepository>(),
+            config: new OperatorConfiguration { SlugValidationWebhookUrl = "https://operator.example/slug" },
+            httpClients: factory.Object,
+            time: new FakeTimeProvider());
     }
 
     private static Handler Silent(TaskCompletionSource? arrived = null) => new(async ct =>

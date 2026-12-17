@@ -10,6 +10,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
@@ -154,19 +155,10 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
     private static GrantRevocationService Revocation(GuestSessionCacheService? cache = null) =>
         new(cache ?? new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions()));
 
-    private TenantService TenantService(SuppliedContextFactory contexts) => new(
+    private TenantService TenantService(SuppliedContextFactory contexts) => TestTenantService.Build(
         contexts,
-        new TenantRepository(contexts),
-        new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
-        new MemoryCache(new MemoryCacheOptions()),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        Revocation(),
-        new FakeTimeProvider(Now),
-        Mock.Of<ILogger<TenantService>>(),
-        AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
+        revocation: Revocation(),
+        time: new FakeTimeProvider(Now));
 
     private SubjectDeletion Deletion(GuestSessionCacheService cache, Guid actor)
     {

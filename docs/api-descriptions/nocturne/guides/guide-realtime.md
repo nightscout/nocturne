@@ -14,12 +14,12 @@ The gateway of the Docker Compose bundle does not route `/hubs`. On an instance 
 
 | Hub | Path | What it sends | Scope |
 | --- | --- | --- | --- |
-| Data | `/hubs/data` | Each record that is created, changed or deleted in the collections the connection subscribed to. | The read scope of each collection |
-| Alerts | `/hubs/alerts` | Alert events: `alert_dispatch`, `alert_resolved`, `alert_acknowledged`, `alert_snoozed`. | `alerts.read` |
-| Alarms | `/hubs/alarms` | Alarms in the Nightscout shape: `alarm`, `urgent_alarm`, `clear_alarm`, `announcement`, `notification`. | `glucose.read` |
+| Data | `/hubs/data` | Each record that is created, changed or deleted in the collections the connection subscribed to. | The read scope of each collection: `glucose.read`, `treatments.read`, `devices.read` or `therapy.read`. `LoadRetro` needs `glucose.read`. |
+| Alerts | `/hubs/alerts` | Alert events: `alert_dispatch`, `alert_resolved`, `alert_acknowledged`, `alert_snoozed`. | `alerts.read`. `Acknowledge` needs `alerts.readwrite`. |
+| Alarms | `/hubs/alarms` | Alarms in the Nightscout shape: `alarm`, `urgent_alarm`, `clear_alarm`, `announcement`, `notification`. | `glucose.read`. `Ack` and `AckFor` need `alerts.acknowledge`. |
 | Overview | `/hubs/overview` | A signal for each tenant that a caregiver follows, when that tenant has new data. | The session of a person whose account is on this server. An OAuth token, direct grant, api-secret, guest link, platform grant or a remote account's session is refused. |
-| Home Assistant | `/hubs/home-assistant` | Glucose and alert events for the Home Assistant integration. | `alerts.read` |
-| Config | `/hubs/config` | Changes to connector configuration. | Full access |
+| Home Assistant | `/hubs/home-assistant` | Glucose and alert events for the Home Assistant integration. | `alerts.read`. `Acknowledge` needs `alerts.readwrite` or `device.notify`. |
+| Config | `/hubs/config` | Changes to connector configuration. | Full access: `*`. |
 
 ## Connect to the data hub
 

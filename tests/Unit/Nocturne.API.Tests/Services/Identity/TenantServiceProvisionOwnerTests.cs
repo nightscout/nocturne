@@ -7,6 +7,7 @@ using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
@@ -28,19 +29,7 @@ public sealed class TenantServiceProvisionOwnerTests : IDisposable
 
     /// <param name="units">The factory the provision commits through, the database's own by default.</param>
     /// <param name="configured">What the provider sync left, nothing by default.</param>
-    private TenantService Provisioner(INocturneDbContextFactory? units = null, ConfiguredOidcProviderIds? configured = null) => new(
-        units ?? _db.ContextFactory.AsNocturneFactory(),
-        new TenantRepository(_db.ContextFactory.AsNocturneFactory()),
-        new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
-        new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
-        new MemoryCache(new MemoryCacheOptions()),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(
-            new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-        TimeProvider.System,
-        NullLogger<TenantService>.Instance, AccountLinkRoutes.Off, InertTeamStaff.Announcer(), configured ?? new ConfiguredOidcProviderIds());
+    private TenantService Provisioner(INocturneDbContextFactory? units = null, ConfiguredOidcProviderIds? configured = null) => TestTenantService.Build(units ?? _db.ContextFactory.AsNocturneFactory(), _db.ContextFactory.AsNocturneFactory(), configuredProviders: configured);
 
     private async Task<Guid> SeedSubjectAsync(string email)
     {

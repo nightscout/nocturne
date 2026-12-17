@@ -13,6 +13,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -87,22 +88,7 @@ public class TenantCreationInviteServiceTests : IDisposable
     private TenantService RealTenantService(INocturneDbContextFactory units, TenantRepository? tenants = null)
     {
         var factory = _context.AsFactory();
-        return new TenantService(
-            units,
-            tenants ?? new TenantRepository(factory),
-            new TenantMembershipRepository(factory, AccountLinkRoutes.Off),
-            new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System),
-            new MemoryCache(new MemoryCacheOptions()),
-            Options.Create(new OperatorConfiguration()),
-            Mock.Of<IHttpClientFactory>(),
-            Mock.Of<ITenantRoleService>(),
-            new GrantRevocationService(
-                new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())),
-                new MemoryCache(new MemoryCacheOptions())),
-            TimeProvider.System,
-            NullLogger<TenantService>.Instance,
-            AccountLinkRoutes.Off,
-            InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
+        return TestTenantService.Build(units, factory, tenants: tenants);
     }
 
     /// <summary>The tenant store, except that finding a tenant by its slug throws.</summary>
