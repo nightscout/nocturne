@@ -1613,6 +1613,9 @@ public class TandemE2eSyncTests
             second => second.Should().Equal(Utc(2026, 5, 14, 5, 10, 0)));
         fixture.Publisher.TempBasalsKept.Should().HaveCount(2).And.AllSatisfy(kept =>
             kept.Should().BeEquivalentTo(fixture.Publisher.TempBasals.Select(b => b.LegacyId)));
+        fixture.Publisher.TempBasalsPositionOf.Should().HaveCount(2).And.AllSatisfy(positionOf =>
+            fixture.Publisher.TempBasals.Select(b => positionOf!(b.LegacyId!)!.Value.At.ToString())
+                .Should().Equal(fixture.Publisher.TempBasals.Select(b => b.PumpRecordId)));
     }
 
     [Fact]
@@ -2122,14 +2125,17 @@ public class TandemE2eSyncTests
         public Task<bool> PublishBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Record(BolusCalculations, records);
         public Task<bool> PublishTempBasalsAsync(
-            IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default, IReadOnlySet<string>? kept = null, bool reconcile = true)
+            IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default, IReadOnlySet<string>? kept = null, bool reconcile = true,
+            Func<string, SourcePosition?>? positionOf = null)
         {
             TempBasalsKept.Add(kept);
+            TempBasalsPositionOf.Add(positionOf);
             TempBasalsReconciled.Add(reconcile);
             TempBasalBatches.Add([.. records]);
             return Record(TempBasals, TempBasalBatches[^1]);
         }
         public List<bool> TempBasalsReconciled { get; } = [];
+        public List<Func<string, SourcePosition?>?> TempBasalsPositionOf { get; } = [];
         public List<DateTime?> TempBasalsKeepLengthAt { get; } = [];
         public List<Bolus> RedatedBoluses { get; } = [];
         public List<CarbIntake> RedatedCarbIntakes { get; } = [];

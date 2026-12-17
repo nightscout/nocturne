@@ -137,10 +137,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default,
         IReadOnlySet<string>? kept = null,
-        bool reconcile = true)
+        bool reconcile = true,
+        Func<string, SourcePosition?>? positionOf = null)
         => PublishAsync(
             records, _repositories.TempBasals, source, origin, cancellationToken,
-            beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, kept, reconcile, cancellationToken));
+            beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, kept, reconcile, positionOf, cancellationToken));
 
     public Task<bool> RedateTempBasalsAsync(
         IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default,
@@ -175,11 +176,12 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// Attributes the incoming temp basals and reconciles the source's window against them:
     /// soft-delete only the rows this source no longer reports, leaving still-reported rows active
     /// so <c>BulkCreateAsync</c> (which skips already-active legacy ids) makes an unchanged resync a
-    /// no-op rather than a delete-the-window-then-reinsert sweep.
+    /// no-op rather than a delete-the-window-then-reinsert sweep. With <paramref name="positionOf"/> a row
+    /// from outside what the batch read (<see cref="SourceReadRange"/>) is left active too.
     /// </summary>
     private async Task ReconcileTempBasalWindowAsync(
         List<TempBasal> recordList, string source, IReadOnlySet<string>? kept, bool reconcile,
-        CancellationToken cancellationToken)
+        Func<string, SourcePosition?>? positionOf, CancellationToken cancellationToken)
     {
         await _patientDeviceStamper.StampAsync(
             recordList, DeviceAttributionCategories.TempBasal, source, cancellationToken);
@@ -191,15 +193,21 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 .Where(id => !string.IsNullOrEmpty(id))
                 .Select(id => id!)
                 .ToHashSet();
+            var read = positionOf is null ? null : new SourceReadRange(incomingLegacyIds, positionOf);
             if (kept is not null)
                 incomingLegacyIds.UnionWith(kept);
 
+            var from = recordList.Min(r => r.StartTimestamp);
+            var to = recordList.Max(r => r.StartTimestamp);
+            if (read is not null)
+            {
+                var absent = await _repositories.TempBasals.GetAbsentLegacyIdsAsync(
+                    source, from, to, incomingLegacyIds, cancellationToken);
+                incomingLegacyIds.UnionWith(absent.Where(read.LeftOut));
+            }
+
             await _repositories.TempBasals.SoftDeleteAbsentBySourceAndDateRangeAsync(
-                source,
-                recordList.Min(r => r.StartTimestamp),
-                recordList.Max(r => r.StartTimestamp),
-                incomingLegacyIds,
-                cancellationToken);
+                source, from, to, incomingLegacyIds, cancellationToken);
         }
 
         var reclassifiedCount = await ReportedTempBasals.SettleAsync(_basalRateResolver, recordList, cancellationToken);

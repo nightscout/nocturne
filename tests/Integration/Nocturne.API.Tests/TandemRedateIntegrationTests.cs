@@ -679,6 +679,36 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         (await RowsAsync("bolus_calculations")).Select(r => (r.Id, r.At)).Should().BeEquivalentTo(before["bolus_calculations"].Select(r => (r.Id, r.At)));
     }
 
+    private static string HourlyBasals(IEnumerable<int> hours) => TandemPumpLogJson.PumpLogs(
+        hours.Select(hour => Logs.Basal(700 + hour, $"2026-11-03T{hour:00}:00:00")), []);
+
+    private static readonly string HourlyPumperJson = TandemPumpLogJson.Pumper(
+        PumpAssignment, "2026-11-03T19:30:00", "2026-11-03T00:00:00", "2026-11-03T19:30:00");
+
+    /// <summary>
+    /// An ordinary sync after a zone change deletes no stored span outside the sequence numbers it read, whose
+    /// old times lie among the new ones, and still deletes the one it read past and did not find.
+    /// </summary>
+    [Theory]
+    [InlineData("America/New_York", "Europe/London", 10, 19)]
+    [InlineData("Europe/London", "America/New_York", 5, 14)]
+    public async Task An_ordinary_sync_after_a_zone_change_deletes_only_the_span_missing_among_those_it_read(
+        string before, string after, int first, int last)
+    {
+        _config.TimeZoneId = before;
+        await SyncAsync(HourlyBasals(Enumerable.Range(0, 20)), HourlyPumperJson, From, To);
+        (await RowsAsync("temp_basals")).Should().HaveCount(20);
+        _config.TimeZoneId = after;
+
+        await SyncAsync(
+            HourlyBasals(Enumerable.Range(first, last - first + 1).Where(hour => hour != 12)), HourlyPumperJson, From, To);
+
+        var rows = await RowsAsync("temp_basals");
+        rows.Should().HaveCount(20);
+        rows.Where(row => row.DeletedAt is not null).Should().ContainSingle()
+            .Which.Should().Match<StoredRow>(row => row.PumpRecordId == "712" && !row.DeletedByUser);
+    }
+
     private static TempBasal Span(string legacyId, DateTime start) => new()
     {
         LegacyId = legacyId,
