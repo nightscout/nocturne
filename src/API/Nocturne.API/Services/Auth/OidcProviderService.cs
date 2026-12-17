@@ -155,8 +155,8 @@ public class OidcProviderService : IOidcProviderService
         if (await _relaySignIn.OfferAsync(CancellationToken.None) is not { } offer)
             return null;
 
-        var record = await _providers.FindByIssuerAsync(offer.Issuer, CancellationToken.None);
-        return record is { IsEnabled: true } && IsRelayRow(record) && record.ClientId == offer.ClientId
+        var record = await _providers.FindNocturneRelayAsync(offer.Issuer, CancellationToken.None);
+        return record is { IsEnabled: true } && record.ClientId == offer.ClientId
             ? MapToModel(record)
             : null;
     }

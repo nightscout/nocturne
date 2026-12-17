@@ -199,7 +199,7 @@ public class RelaySignInTests : IAsyncLifetime
     {
         await _rig.ConnectAsync();
         var relayRow = Guid.NewGuid();
-        _rig.Providers.Setup(p => p.FindByIssuerAsync(_rig.SignIn.Issuer, It.IsAny<CancellationToken>()))
+        _rig.Providers.Setup(p => p.FindNocturneRelayAsync(_rig.SignIn.Issuer, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Row(relayRow, OidcProvider.NocturneRelayType));
         _rig.Subjects.Setup(s => s.CountStrandedByProviderAsync(relayRow, It.IsAny<CancellationToken>())).ReturnsAsync(3);
 
@@ -207,13 +207,10 @@ public class RelaySignInTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AnotherProvidersRowAtTheRelayIssuerCountsNobody()
+    public async Task WithoutARelayRowTheStatusCountsNobody()
     {
         await _rig.ConnectAsync();
-        var row = Guid.NewGuid();
-        _rig.Providers.Setup(p => p.FindByIssuerAsync(_rig.SignIn.Issuer, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Row(row, "oidc"));
-        _rig.Subjects.Setup(s => s.CountStrandedByProviderAsync(row, It.IsAny<CancellationToken>())).ReturnsAsync(3);
+        _rig.Subjects.Setup(s => s.CountStrandedByProviderAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(3);
 
         (await _rig.Status.GetAsync(CancellationToken.None)).SignInOnlyWayIn.Should().Be(0);
     }

@@ -58,7 +58,7 @@ public class RelayOwnerRulePostgresTests(RelayOwnerRulePostgresTests.Database da
     private async Task<Guid> SeedRelayAsync(Site site)
     {
         await new OidcProviderRepository(site.Factory).SaveNocturneRelayAsync(RelayIssuer, Guid.NewGuid().ToString("D"), enabled: true, Now, Ct);
-        return (await new OidcProviderRepository(site.Factory).FindByIssuerAsync(RelayIssuer, Ct))!.Id;
+        return (await new OidcProviderRepository(site.Factory).FindNocturneRelayAsync(RelayIssuer, Ct))!.Id;
     }
 
     private async Task<Guid> RelayOnlyPersonAsync(Site site, Guid relay, string name)
@@ -114,7 +114,7 @@ public class RelayOwnerRulePostgresTests(RelayOwnerRulePostgresTests.Database da
         var providers = new OidcProviderRepository(site.Factory);
         var clientId = Guid.NewGuid().ToString("D");
         await providers.SaveNocturneRelayAsync(RelayIssuer, clientId, enabled: true, Now, Ct);
-        var relay = (await providers.FindByIssuerAsync(RelayIssuer, Ct))!.Id;
+        var relay = (await providers.FindNocturneRelayAsync(RelayIssuer, Ct))!.Id;
         var person = await RelayOnlyPersonAsync(site, relay, "Relay off");
         await providers.SaveNocturneRelayAsync(RelayIssuer, clientId, enabled: false, Now, Ct);
 

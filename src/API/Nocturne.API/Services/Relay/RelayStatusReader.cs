@@ -2,7 +2,6 @@ using Microsoft.Extensions.Options;
 using Nocturne.API.Models.Relay;
 using Nocturne.API.Multitenancy;
 using Nocturne.Core.Contracts.Auth;
-using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Services.Relay;
 
@@ -65,7 +64,7 @@ public class RelayStatusReader(
     /// as a new instance, leaves with no way in, since their relay identities stop working.
     /// </summary>
     private async Task<int> SignInOnlyWayInAsync(CancellationToken ct) =>
-        await providers.FindByIssuerAsync(options.Value.SignInIssuer, ct) is { ProviderType: OidcProvider.NocturneRelayType } row
+        await providers.FindNocturneRelayAsync(options.Value.SignInIssuer, ct) is { } row
             ? await subjects.CountStrandedByProviderAsync(row.Id, ct)
             : 0;
 

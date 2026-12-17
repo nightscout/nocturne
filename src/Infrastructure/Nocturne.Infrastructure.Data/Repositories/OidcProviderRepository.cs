@@ -65,6 +65,16 @@ public class OidcProviderRepository : IOidcProviderRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<OidcProviderRecord?> FindNocturneRelayAsync(string issuer, CancellationToken ct)
+    {
+        var stored = OidcIssuer.Stored(issuer);
+        await using var lease = await OpenAsync(ct);
+        var provider = await Providers(lease.Context)
+            .FirstOrDefaultAsync(p => p.ProviderType == OidcProvider.NocturneRelayType && p.IssuerUrl == stored, ct);
+        return provider is null ? null : ToRecord(provider);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<Guid> FindOrCreateByIssuerAsync(NewOidcProvider provider, CancellationToken ct)
     {
         if (_unit is null)

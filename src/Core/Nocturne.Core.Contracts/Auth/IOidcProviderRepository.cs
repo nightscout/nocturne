@@ -68,6 +68,12 @@ public interface IOidcProviderRepository
     /// </summary>
     Task SaveNocturneRelayAsync(string issuer, string? clientId, bool enabled, DateTime now, CancellationToken ct);
 
+    /// <summary>
+    /// The Nocturne Relay row (<see cref="OidcProvider.NocturneRelayType"/>) stored under
+    /// <paramref name="issuer"/> in its stored form; null when there is none.
+    /// </summary>
+    Task<OidcProviderRecord?> FindNocturneRelayAsync(string issuer, CancellationToken ct);
+
     /// <summary>When any provider was last updated; null when there is none.</summary>
     Task<DateTime?> LastModifiedAsync(CancellationToken ct);
 }
