@@ -389,9 +389,10 @@ public class InstallScriptsTests
     /// install.env it finds and exits with the given status, and systemctl logs what it was asked.
     /// Ends with the file as it is left.
     /// </summary>
-    private static string RunInstall(bool hadEarlierFile, int convergeStatus)
+    private static string RunInstall(bool hadEarlierFile, int convergeStatus, bool staleEarlierCopy = false)
         => ShippedInstaller(
             "mkdir opt\n" +
+            (staleEarlierCopy ? "printf 'STALE=1\\n' > opt/install.env.earlier\n" : "") +
             (hadEarlierFile ? $"printf '{EarlierSettings}' > opt/install.env\n" : "") +
             "INSTALL_DIR=$PWD/opt INSTALL_ENV=$PWD/opt/install.env SELF_PATH=$PWD/nocturne-up\n" +
             "cat > nocturne-up <<'CONVERGE_EOF'\n#!/bin/sh\n" +
@@ -414,7 +415,9 @@ public class InstallScriptsTests
         left.Should().StartWith("left:\n" + EarlierSettings.Replace("\\n", "\n"))
             .And.Contain("install.env\n")
             .And.NotContain("earlier").And.NotContain("PROXY_PORT=9090");
-        output.Should().Contain("systemctl start --no-block nocturne.service");
+        var calls = output[output.IndexOf("systemctl calls:\n", StringComparison.Ordinal)..];
+        calls.Should().Contain("systemctl start --no-block nocturne.service").And.NotContain("systemctl disable");
+        output.Should().Contain("install.env is as it was before this run");
     }
 
     [Fact]
@@ -424,7 +427,31 @@ public class InstallScriptsTests
         var output = RunInstall(hadEarlierFile: false, convergeStatus: 4);
 
         output[output.IndexOf("left:\n", StringComparison.Ordinal)..].Should().Contain("No such file").And.NotContain("PROXY_PORT=9090");
-        output.Should().Contain("systemctl stop").And.NotContain("systemctl start");
+        var calls = output[output.IndexOf("systemctl calls:\n", StringComparison.Ordinal)..];
+        calls.Should().Contain("systemctl disable nocturne.service").And.NotContain("systemctl start");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ARunTheBundleCheckRefusesOnAFirstInstallDoesNotRestoreAStaleCopyFromAKilledRun()
+    {
+        var output = RunInstall(hadEarlierFile: false, convergeStatus: 4, staleEarlierCopy: true);
+
+        var left = output[output.IndexOf("left:\n", StringComparison.Ordinal)..];
+        left.Should().Contain("No such file").And.NotContain("STALE=1");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ADownloadedBundleThatCannotTakeTheProxyPortEndsTheRunWithTheRefusedStatusAndKeepsNoNewFiles()
+    {
+        var output = ShippedInstaller(
+            "download_files() { local file; shift; for file; do echo 'ports: [8080]' > \"$file.new\"; done; }\n" +
+            "EDGE=proxy PROXY_PORT=9090 PROXY_BIND=127.0.0.1 NOCTURNE_VERSION=v1.0.0\n" +
+            "(ensure_bundle); refused=$?\n" +
+            "echo \"new files: $(ls | grep -c '\\.new$')\"; exit $refused");
+
+        output.Should().Contain("cannot keep port 9090 to PROXY_BIND").And.Contain("new files: 0").And.Contain("status=4");
     }
 
     [Theory]
@@ -441,7 +468,10 @@ public class InstallScriptsTests
         converge.Should().BeGreaterThanOrEqualTo(0);
         saved.Should().BeGreaterThan(converge).And.BeLessThan(left);
         output[left..].Should().Contain("PROXY_PORT=9090").And.NotContain("earlier");
-        output.Should().Contain("systemctl start --no-block nocturne.service");
+        if (hadEarlierFile)
+            output[left..].Should().Contain("ORACLE=1");
+        output[output.IndexOf("systemctl calls:\n", StringComparison.Ordinal)..]
+            .Should().Contain("systemctl start --no-block nocturne.service").And.NotContain("systemctl disable");
     }
 
     [Fact]

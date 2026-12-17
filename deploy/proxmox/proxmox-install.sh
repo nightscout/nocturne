@@ -801,7 +801,7 @@ run_install() {
   systemctl stop nocturne.service >/dev/null 2>&1 || true
   # --no-block, because the unit's own run has no DNS deadline: a blocking start
   # could sit here for ever. On exit, so an interrupted run leaves it waiting too.
-  # Without install.env the unit would run this install again, so it starts only with one.
+  # Without install.env the unit's converge would only fail on the missing file.
   trap '[[ ! -f "$INSTALL_ENV" ]] || systemctl start --no-block nocturne.service >/dev/null 2>&1 || true' EXIT
   # Saved once the script that reads them is in place: the trap starts the unit with it.
   install_self
@@ -825,8 +825,10 @@ run_install() {
       fi
       ;;
     "$SETTINGS_REFUSED")
+      # No earlier install.env leaves nothing to converge, so no boot should try.
+      [[ -f "$earlier" ]] || systemctl disable nocturne.service >/dev/null 2>&1 || true
       restore_install_env "$earlier"
-      info "Nothing was changed: the settings this run was given are not kept."
+      info "install.env is as it was before this run. The settings this run was given are not kept."
       return 1
       ;;
     "$DNS_PENDING")

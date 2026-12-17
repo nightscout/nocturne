@@ -703,8 +703,9 @@ run_install() {
       fi
       ;;
     "$SETTINGS_REFUSED")
+      [[ -f "$earlier" ]] || systemctl disable nocturne.service >/dev/null 2>&1 || true
       restore_install_env "$earlier"
-      info "Nothing was changed: the settings this run was given are not kept."
+      info "install.env is as it was before this run. The settings this run was given are not kept."
       return 1
       ;;
     "$DNS_PENDING")
