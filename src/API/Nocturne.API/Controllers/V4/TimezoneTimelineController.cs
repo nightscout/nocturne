@@ -3,8 +3,10 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Services.Connectors;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
-using Nocturne.Connectors.Glooko.Services;
+using Nocturne.Connectors.Glooko.Configurations;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Timezones;
@@ -18,8 +20,8 @@ namespace Nocturne.API.Controllers.V4;
 /// </summary>
 /// <remarks>
 /// The ordered record of which IANA zone the person was in over time. Connectors that store
-/// local-wall-clock-stamped-as-UTC data (e.g. Glooko) use it to convert timestamps to true UTC,
-/// honouring daylight saving and travel/relocation.
+/// local-wall-clock-stamped-as-UTC data use it to convert timestamps to true UTC, honouring daylight
+/// saving and travel/relocation.
 /// </remarks>
 /// <seealso cref="ITimezoneTimelineService"/>
 [ApiController]
@@ -32,26 +34,30 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
     /// The OAuth scope every write action on this controller requires. The timeline is patient
     /// clinical configuration in the same sense as the timezone on <c>patient_records</c>, which
     /// <c>PatientRecordController</c> gates on <c>therapy.readwrite</c>, and V1/V3 profile writes
-    /// require the same scope. <see cref="Recorrect"/> additionally triggers a Glooko re-import; the
+    /// require the same scope. <see cref="Recorrect"/> additionally triggers connector re-imports; the
     /// records it rewrites are written by the connector's own publish path, so the scope here bounds
     /// who may request the re-correction, not what the connector may write. The class-level
     /// <c>[Authorize]</c> alone is satisfied by read-only credentials such as a guest-link session.
     /// </summary>
     public string WriteScope => Scope.TherapyReadWrite;
 
-    private const string GlookoConnectorId = "glooko";
+    private static readonly string GlookoConnectorId =
+        ConnectorRegistrationAttribute.DeclaredOn(typeof(GlookoConnectorConfiguration)).ConnectorId;
 
     private readonly ITimezoneTimelineService _timeline;
     private readonly IConnectorSyncService _syncService;
+    private readonly IConnectorConfigurationService _connectorConfiguration;
     private readonly ILogger<TimezoneTimelineController> _logger;
 
     public TimezoneTimelineController(
         ITimezoneTimelineService timeline,
         IConnectorSyncService syncService,
+        IConnectorConfigurationService connectorConfiguration,
         ILogger<TimezoneTimelineController> logger)
     {
         _timeline = timeline;
         _syncService = syncService;
+        _connectorConfiguration = connectorConfiguration;
         _logger = logger;
     }
 
@@ -100,39 +106,57 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
     }
 
     /// <summary>
-    /// Re-correct already-imported data after a timeline change by re-pulling the affected window from
-    /// Glooko. Records re-flow the normal publish path and upsert in place on their stable
-    /// SyncIdentifier, so timestamps move without duplicating. Intended to be called after the user
-    /// confirms the affected window. Runs synchronously; the window is bounded.
+    /// The tenant's enabled connectors that read local clock time through the timeline under their
+    /// configuration, so a change to it moves their imported data.
     /// </summary>
-    /// <param name="request">Optional lower bound (UTC). When null, a Glooko full walk (<see cref="GlookoConnectorService.FullWalkStart"/>).</param>
+    [HttpGet("connectors")]
+    [RequireScope(Scope.TherapyRead)]
+    [RemoteQuery]
+    public async Task<ActionResult<IReadOnlyList<TimelineConnector>>> GetConnectors(CancellationToken cancellationToken)
+    {
+        var readers = await _connectorConfiguration.GetTimelineReadersAsync(DateTime.UtcNow, cancellationToken);
+        return Ok(readers.Select(r => new TimelineConnector(r.ConnectorId, r.DisplayName)).ToList());
+    }
+
+    /// <summary>
+    /// Re-correct already-imported data after a timeline change by re-pulling the affected window from
+    /// each connector <see cref="GetConnectors"/> lists, one after another. Records re-flow the normal
+    /// publish path and upsert in place on their stable SyncIdentifier, so timestamps move without
+    /// duplicating. A connector already running is its own outcome and the others still run.
+    /// </summary>
+    /// <param name="request">Optional UTC lower bound for every connector. When null, each starts from its own re-correction start.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     [HttpPost("recorrect")]
     [RequireDeclaredWriteScope]
     [RemoteCommand]
-    [ProducesResponseType(typeof(RecorrectResult), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<RecorrectResult>> Recorrect(
+    public async Task<ActionResult<IReadOnlyList<RecorrectOutcome>>> Recorrect(
         [FromBody] RecorrectRequest request,
         CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
-        var syncRequest = new SyncRequest
+        var outcomes = new List<RecorrectOutcome>();
+
+        foreach (var reader in await _connectorConfiguration.GetTimelineReadersAsync(now, cancellationToken))
         {
-            From = request.From ?? GlookoConnectorService.FullWalkStart(now),
-            To = now,
-            DataTypes = [],
-        };
+            var syncRequest = new SyncRequest
+            {
+                From = request.From ?? reader.RecorrectFrom,
+                To = now,
+                DataTypes = [],
+            };
 
-        _logger.LogInformation(
-            "Timezone re-correction requested: re-syncing Glooko from {From} to now", syncRequest.From.Value.ToString("o", CultureInfo.InvariantCulture));
+            // Stryker disable once Statement,String : the log line and its text are not observable from a unit test
+            _logger.LogInformation(
+                "Timezone re-correction requested: re-syncing {ConnectorId} from {From} to now",
+                reader.ConnectorId, syncRequest.From.Value.ToString("o", CultureInfo.InvariantCulture));
 
-        var result = await _syncService.TriggerSyncAsync(GlookoConnectorId, syncRequest, cancellationToken);
+            var result = await _syncService.TriggerSyncAsync(reader.ConnectorId, syncRequest, cancellationToken);
+            outcomes.Add(new RecorrectOutcome(reader.ConnectorId, result.AlreadyRunning
+                ? RecorrectOutcomeKind.AlreadyRunning
+                : result.Success ? RecorrectOutcomeKind.Resynced : RecorrectOutcomeKind.Failed));
+        }
 
-        if (result.AlreadyRunning)
-            return Problem(detail: result.Message, statusCode: 409, title: "Conflict");
-
-        return Ok(new RecorrectResult(result.Success, result.Message));
+        return Ok(outcomes);
     }
 
     /// <summary>
@@ -170,7 +194,25 @@ public record UpsertTimezoneEntryRequest(Guid? Id, DateTime EffectiveFrom, strin
 /// <param name="From">Optional UTC lower bound for the re-pull window.</param>
 public record RecorrectRequest(DateTime? From);
 
-/// <summary>Outcome of a re-correction re-sync.</summary>
-/// <param name="Success">Whether the re-sync succeeded.</param>
-/// <param name="Message">Human-readable status message.</param>
-public record RecorrectResult(bool Success, string Message);
+/// <summary>A connector that reads local clock time through the timeline.</summary>
+/// <param name="ConnectorId">The connector's id.</param>
+/// <param name="DisplayName">The connector's brand name.</param>
+public record TimelineConnector(string ConnectorId, string DisplayName);
+
+/// <summary>What a re-correction did for one connector.</summary>
+/// <param name="ConnectorId">The connector's id.</param>
+/// <param name="Outcome">How its re-sync ended.</param>
+public record RecorrectOutcome(string ConnectorId, RecorrectOutcomeKind Outcome);
+
+/// <summary>How one connector's re-correction re-sync ended.</summary>
+public enum RecorrectOutcomeKind
+{
+    /// <summary>The re-sync completed.</summary>
+    Resynced,
+
+    /// <summary>The re-sync ran and did not complete.</summary>
+    Failed,
+
+    /// <summary>A sync of the connector was already running, so no re-sync started.</summary>
+    AlreadyRunning,
+}

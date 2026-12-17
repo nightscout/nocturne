@@ -632,7 +632,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
     /// <summary>The default initial backfill window: <see cref="ConnectorRunLimits.DefaultInitialSyncMonths"/> before now.</summary>
     protected DateTime DefaultInitialSyncFloor() =>
-        Clock.GetUtcNow().UtcDateTime.AddMonths(-ConnectorRunLimits.DefaultInitialSyncMonths);
+        ConnectorRunLimits.InitialSyncFloor(Clock.GetUtcNow().UtcDateTime);
 
     /// <summary>
     ///     Where a scheduled sync of a family with nothing stored starts: the later of
