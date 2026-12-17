@@ -3,7 +3,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const invalidate = vi.hoisted(() => vi.fn(async (_key: string) => {}));
 const goto = vi.hoisted(() => vi.fn(async () => {}));
 const invalidateAll = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock("$app/navigation", () => ({ invalidate, goto, invalidateAll }));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  invalidate,
+  goto,
+  invalidateAll,
+}));
 
 import { lateSignIn } from "./late-sign-in.svelte";
 import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";

@@ -91,6 +91,7 @@ MIN_COMPOSE=2.23.1
 DEFAULT_PROXY_PORT=8080
 DNS_PENDING=3
 SETTINGS_REFUSED=4
+LOCK_FILE=/var/lock/nocturne-up.lock
 
 GENERATED_SECRETS=(INSTANCE_KEY POSTGRES_APP_PASSWORD POSTGRES_MIGRATOR_PASSWORD POSTGRES_PASSWORD POSTGRES_WEB_PASSWORD WATCHTOWER_API_TOKEN)
 
@@ -180,7 +181,7 @@ lan_ip() { hostname -I 2>/dev/null | awk '{print $1}'; }
 
 latest_version() {
   local version
-  version=$(curl -fsS -o /dev/null -w '%{redirect_url}' "$RELEASES/latest" | sed 's|.*/tag/||')
+  version=$(curl -fsS -o /dev/null -w '%{redirect_url}' "$RELEASES/latest" | sed 's|.*/tag/||') || version=""
   [[ "$version" == v* ]] || die "could not look up the latest Nocturne release; set NOCTURNE_VERSION"
   printf '%s' "$version"
 }
@@ -311,7 +312,23 @@ save_install_env() {
 }
 
 restore_install_env() {
-  if [[ -f "$1" ]]; then mv "$1" "$INSTALL_ENV"; else rm -f "$INSTALL_ENV"; fi
+  local earlier="$INSTALL_ENV.earlier"
+  [[ -e "$earlier" ]] || return 0
+  if [[ -s "$earlier" ]]; then
+    mv "$earlier" "$INSTALL_ENV"
+  else
+    rm -f "$INSTALL_ENV" "$earlier"
+    systemctl disable nocturne.service >/dev/null 2>&1 || true
+  fi
+}
+
+reserve_exit_statuses() {
+  set -E
+  trap 'exit 1' ERR
+}
+
+restore_when_refused() {
+  [[ "$1" != "$SETTINGS_REFUSED" ]] || restore_install_env
 }
 
 unit_file() {
@@ -591,18 +608,22 @@ wait_for_dns() {
 }
 
 converge() {
+  reserve_exit_statuses
+
+  exec 9>"$LOCK_FILE"
+  flock -w 600 9 || die "another nocturne-up is already running"
   [[ -f "$INSTALL_ENV" ]] || die "$INSTALL_ENV does not exist. Run this script without --converge first."
+  cd "$INSTALL_DIR"
   load_install_env
   normalise_edge
-  cd "$INSTALL_DIR"
-
-  exec 9>/var/lock/nocturne-up.lock
-  flock -w 600 9 || die "another nocturne-up is already running"
 
   ensure_firewall
   ensure_docker
   ensure_compose
+  trap 'restore_when_refused $?' EXIT
   ensure_bundle
+  trap - EXIT
+  rm -f "$INSTALL_ENV.earlier"
   ensure_env
   [[ "$EDGE" == proxy ]] || wait_for_dns || exit "$DNS_PENDING"
 
@@ -640,6 +661,7 @@ require_server() {
 }
 
 run_install() {
+  reserve_exit_statuses
   require_server
   require_dns_wait
   require_public_ip
@@ -685,7 +707,13 @@ run_install() {
   trap '[[ ! -f "$INSTALL_ENV" ]] || systemctl start --no-block nocturne.service >/dev/null 2>&1 || true' EXIT
   install_self
   local earlier="$INSTALL_ENV.earlier"
-  if [[ -f "$INSTALL_ENV" ]]; then cp -p "$INSTALL_ENV" "$earlier"; else rm -f "$earlier"; fi
+  if [[ ! -f "$INSTALL_ENV" ]]; then
+    : > "$earlier"
+  elif [[ ! -e "$earlier" ]]; then
+    cp -p "$INSTALL_ENV" "$earlier.new"
+    sync -f "$earlier.new"
+    mv "$earlier.new" "$earlier"
+  fi
   save_install_env
   info "installed $SELF_PATH and the nocturne systemd unit"
 
@@ -693,7 +721,6 @@ run_install() {
   info "Docker, the Nocturne $NOCTURNE_VERSION bundle, secrets, then the stack. Safe to repeat."
   local status=0
   NOCTURNE_DNS_TIMEOUT=$(( ${DNS_WAIT_MINUTES:-10} * 60 )) "$SELF_PATH" --converge || status=$?
-  [[ "$status" == "$SETTINGS_REFUSED" ]] || rm -f "$earlier"
   case "$status" in
     0)
       if wait_for_nocturne; then
@@ -703,8 +730,6 @@ run_install() {
       fi
       ;;
     "$SETTINGS_REFUSED")
-      [[ -f "$earlier" ]] || systemctl disable nocturne.service >/dev/null 2>&1 || true
-      restore_install_env "$earlier"
       info "install.env is as it was before this run. The settings this run was given are not kept."
       return 1
       ;;
@@ -713,7 +738,7 @@ run_install() {
       printf '\n'
       info "The server carries on by itself: it starts Nocturne once $BASE_DOMAIN and *.$BASE_DOMAIN"
       info "point at $PUBLIC_IP. Follow it with: sudo journalctl -fu nocturne"
-      return "$DNS_PENDING"
+      exit "$DNS_PENDING"
       ;;
     *)
       summary "Not finished"

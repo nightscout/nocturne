@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -670,26 +671,17 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetHeldLegacyIdsAsync" />
     /// <remarks>Reads with the history clamp lifted, as <see cref="BlockingLegacyIdsAsync"/> does.</remarks>
-    public async Task<IReadOnlySet<string>> GetHeldLegacyIdsAsync(
-        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
-        (await HeldLegacyIdsAsync(legacyIds, ct)).Held;
-
-    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetUserDeletedLegacyIdsAsync" />
-    /// <remarks>Reads with the history clamp lifted, as <see cref="BlockingLegacyIdsAsync"/> does.</remarks>
-    public async Task<IReadOnlySet<string>> GetUserDeletedLegacyIdsAsync(
-        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
-        (await HeldLegacyIdsAsync(legacyIds, ct)).DeletedByUser;
-
-    private async Task<RecreationBlocks<string>> HeldLegacyIdsAsync(
-        IReadOnlyCollection<string> legacyIds, CancellationToken ct)
+    public async Task<HeldLegacyIds> GetHeldLegacyIdsAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {
         if (legacyIds.Count == 0)
-            return RecreationBlocks<string>.None;
+            return HeldLegacyIds.None;
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var ids = legacyIds.ToHashSet(StringComparer.Ordinal);
-        return await ctx.WriteWithHistoryClampLiftedAsync(
+        var blocks = await ctx.WriteWithHistoryClampLiftedAsync(
             token => ctx.GetBlockingLegacyIdsAsync<TEntity>(ids, token), ct);
+        return blocks.ToHeldLegacyIds();
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetDeletedLegacyIdsAsync" />

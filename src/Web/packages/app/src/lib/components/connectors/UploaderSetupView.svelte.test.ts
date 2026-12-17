@@ -10,29 +10,31 @@ const mocks = vi.hoisted(() => ({
   deviceApprove: vi.fn(),
 }));
 
-vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
-  getActiveDataSources: () => ({
-    get current() {
-      return live.sources;
-    },
-    refresh: () => mocks.refresh(),
-  }),
-}));
+vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getActiveDataSources: () => remoteQuery(() => live.sources, { refresh: () => mocks.refresh() }),
+  };
+});
 
-vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
-  create: (...args: unknown[]) => mocks.createGrant(...args),
-}));
+vi.mock("#lib/api/generated/directGrants.generated.remote.js", async () => {
+  const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
+  return { create: remoteCommand((...args) => mocks.createGrant(...args)) };
+});
 
-vi.mock("#routes/(authenticated)/oauth/oauth.remote.js", () => ({
-  getDeviceInfo: (args: unknown) => createQueryResource(() => mocks.lookup(args)),
-}));
+vi.mock("#routes/(authenticated)/oauth/oauth.remote.js", async () => {
+  const { createQueryResource } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getDeviceInfo: (args: unknown) => createQueryResource(() => mocks.lookup(args)),
+  };
+});
 
-vi.mock("#lib/api/generated/oAuths.generated.remote.js", () => ({
-  deviceApprove: (...args: unknown[]) => mocks.deviceApprove(...args),
-}));
+vi.mock("#lib/api/generated/oAuths.generated.remote.js", async () => {
+  const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
+  return { deviceApprove: remoteCommand((...args) => mocks.deviceApprove(...args)) };
+});
 
 import UploaderSetupView from "./UploaderSetupView.svelte";
-import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 import { reactiveFields } from "#lib/test-stubs/reactive-fields.svelte.js";
 import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
 import { words } from "#lib/test-utils/words.js";

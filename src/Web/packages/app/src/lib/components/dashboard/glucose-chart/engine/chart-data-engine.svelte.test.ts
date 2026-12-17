@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 
@@ -29,17 +30,11 @@ const forecast = vi.hoisted(() => ({ fetches: 0 }));
 vi.mock("#lib/api/predictions.remote.js", () => ({
   getPredictions: vi.fn(() => {
     if (forecast.fetches === 0) forecast.fetches = 1;
-    const query = {
-      refresh: async () => {
+    return remoteQuery(() => (forecast.fetches > 0 ? { eventualBg: forecast.fetches } : null), {
+      refresh: () => {
         forecast.fetches++;
       },
-      then: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) =>
-        Promise.resolve(forecast.fetches > 0 ? { eventualBg: forecast.fetches } : null).then(
-          resolve,
-          reject
-        ),
-    };
-    return query;
+    });
   }),
   getPredictionStatus: vi.fn(async () => ({ available: false })),
 }));

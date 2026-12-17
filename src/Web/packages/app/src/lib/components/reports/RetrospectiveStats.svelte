@@ -12,12 +12,7 @@
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { deltaColorClass } from "@nocturne/ui/glucose";
-  import {
-    formatClock,
-    formatGlucoseDelta,
-    formatGlucoseValue,
-    getUnitLabel,
-  } from "#lib/utils/formatting.js";
+  import { formatClock, formatGlucoseDelta, getUnitLabel, bgText } from "#lib/utils/formatting.js";
   import { getRetrospectiveData } from "#lib/api/generated/retrospectives.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
 
@@ -108,7 +103,7 @@
             {@const TrendIcon = trend.icon}
             <div class="flex items-center gap-1">
               <span class="text-lg font-semibold tabular-nums">
-                {formatGlucoseValue(data.glucose.value ?? 0, units)}
+                {bgText(data.glucose.value ?? 0, units)}
               </span>
               <span class="text-sm text-muted-foreground">{unitLabel}</span>
             </div>

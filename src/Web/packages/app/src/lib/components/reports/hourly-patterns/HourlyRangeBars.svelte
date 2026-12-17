@@ -4,6 +4,7 @@
   summary above names hours the reader should be able to find here.
 -->
 <script lang="ts">
+  import { typedPercent } from "#lib/utils/formatting.js";
   import { BarChart } from "layerchart";
   import type { GlycemicThresholds, HourlyPattern } from "#lib/api/index.js";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
@@ -51,11 +52,11 @@
       padding={{ top: 8, right: 8, bottom: 28, left: 40 }}
       props={{
         xAxis: { format: axisLabel },
-        yAxis: { format: (v: number) => `${v}%`, ticks: [0, 25, 50, 75, 100] },
+        yAxis: { format: (v: number) => typedPercent(v), ticks: [0, 25, 50, 75, 100] },
         bars: { strokeWidth: 0 },
         tooltip: {
           header: { format: (v: number) => hourSpan(v) },
-          item: { format: (v: number) => `${v}%` },
+          item: { format: (v: number) => typedPercent(v) },
           hideTotal: true,
         },
       }}

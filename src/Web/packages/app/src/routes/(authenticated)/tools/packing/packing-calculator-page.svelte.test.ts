@@ -6,7 +6,10 @@ import { decodePackingEntries } from "./packing-link.js";
 
 const goto = vi.hoisted(() => vi.fn());
 
-vi.mock("$app/navigation", () => ({ goto }));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  goto,
+}));
 
 vi.mock("./packing.remote", () => ({
   getPackingHints: () => remoteQuery(() => ({ avgTdd: 40, eventIntervals: {} })),

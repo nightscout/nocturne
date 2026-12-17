@@ -8,10 +8,10 @@ import {
   type ErroneousReadingsDay,
 } from "#lib/api/index.js";
 import { PRINT_LAYOUT_CLASS } from "#lib/components/charts/print/print-mode.svelte.js";
-import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { contextQuery, remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const resource = vi.hoisted(() => ({
-  current: null as unknown,
+  answer: null as unknown,
   refresh: vi.fn(),
 }));
 const toasts = vi.hoisted(() => ({
@@ -29,7 +29,7 @@ vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({ dateRangeInput: {} }),
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
-  contextResource: () => resource,
+  contextResource: () => contextQuery(() => resource.answer, { refresh: () => resource.refresh() }),
 }));
 vi.mock("#lib/api/generated/erroneousReadings.generated.remote.js", () => ({
   getErroneousReadingsDay: (input: unknown) => remoteQuery(() => marks.day(input)),
@@ -107,7 +107,7 @@ const day = (
 /** Newest day first, as the API sends them. */
 const show = (days: ErroneousReadingsDay[], readingsIncluded = true) => {
   const invalid = days.reduce((n, d) => n + (d.invalidReadings ?? 0), 0);
-  resource.current = {
+  resource.answer = {
     readingsIncluded,
     days,
     summary: {

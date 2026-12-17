@@ -32,7 +32,7 @@ describe("a filter's sentence", () => {
     glucoseUnits.current = "mmol";
     const high = { ...below, field: "mean", value: 180 };
     expect(filterSentence(high, { fact: mean })).toBe(
-      "Mean glucose in the last 14 days is above 10 mmol/L"
+      "Mean glucose in the last 14 days is above 10.0 mmol/L"
     );
   });
 

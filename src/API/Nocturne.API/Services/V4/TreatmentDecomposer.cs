@@ -1732,7 +1732,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             t => t.Treatment.IsValid,
             (t, valid) => t.Treatment.IsValid = valid,
             t => live.Contains(t.Treatment.Id!) || stored.SpanKeys.ContainsKey(t.Treatment.Id!),
-            t => NamesStoredTreatment(t.Treatment, result),
+            t => NamesStoredTreatment(t.Treatment),
             _keys.GetDeletedLegacyIdsAsync,
             TreatmentClientId.IsSynthetic), ct);
         foreach (var treatment in writing.Where(t => t.Treatment.IsValid == false))
@@ -1744,10 +1744,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// Whether <paramref name="treatment"/>'s id is the client's name for a stored treatment: an
     /// <c>_id</c> or <c>syncIdentifier</c> it sent, or the id reads serve a stored treatment under,
     /// keyed to that treatment's upsert key. A synthetic id is derived from content, which two records
-    /// can share.
+    /// can share, so it names a stored treatment only when the write names it (<see cref="NamedRecordScope"/>).
     /// </summary>
-    private static bool NamesStoredTreatment(Treatment treatment, TreatmentDecomposition result) =>
-        treatment.Id is { } id && (!TreatmentClientId.IsSynthetic(id) || result.IsKeyedToServed(treatment));
+    private static bool NamesStoredTreatment(Treatment treatment) =>
+        treatment.Id is { } id && (!TreatmentClientId.IsSynthetic(id) || NamedRecordScope.Names(id));
 
     /// <summary>
     /// Deletes what <see cref="SortInvalidAsync"/> found the client invalidated, and stores the other
@@ -2510,7 +2510,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             .ToList();
         var deleted = unstored.Count == 0
             ? new HashSet<string>()
-            : await _profileActivationRepository.GetHeldLegacyIdsAsync(unstored, ct);
+            : (await _profileActivationRepository.GetHeldLegacyIdsAsync(unstored, ct)).Held;
 
         var writes = new List<ProfileActivationWrite>();
         foreach (var (_, model) in activations)

@@ -48,7 +48,7 @@ public class ProfileDecomposerInvalidUploadTests
         where TRepository : class, ILegacyKeyedRepository<TRecord>
         where TRecord : class, IV4Record
     {
-        var mock = new Mock<TRepository>().RefusingNothing<TRepository, TRecord>();
+        var mock = new Mock<TRepository>().HoldingNothing<TRepository, TRecord>();
         mock.As<ILegacyKeyedRepository<TRecord>>()
             .Setup(r => r.BulkUpsertByLegacyIdAsync(
                 It.IsAny<IReadOnlyList<TRecord>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))

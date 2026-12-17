@@ -27,11 +27,10 @@ vi.mock("$app/state", async () => {
   return { ...stub, page: reactiveFields({ ...stub.page }) };
 });
 
-vi.mock("$app/navigation", async () => {
-  const stub = await vi.importActual<typeof import("$app/navigation")>("$app/navigation");
+vi.mock("$app/navigation", async (importOriginal) => {
   const { page: state } = await import("$app/state");
   return {
-    ...stub,
+    ...(await importOriginal<typeof import("$app/navigation")>()),
     goto: (url: string, options?: { replace?: boolean }) => {
       const next = new URL(url, state.url.href);
       if (options?.replace) nav.history[nav.history.length - 1] = next.href;
