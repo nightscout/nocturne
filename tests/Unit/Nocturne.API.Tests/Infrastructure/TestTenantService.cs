@@ -2,7 +2,6 @@ using Nocturne.API.Tests.Services.Identity;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
@@ -15,9 +14,8 @@ using Nocturne.Tests.Shared.Infrastructure;
 namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
-/// The real <see cref="TenantService"/> over a test's contexts. Every dependency a test does not name is the
-/// inert or real one a test with no opinion about it wants, so a new constructor argument changes this
-/// file only.
+/// The real <see cref="TenantService"/> over a test's contexts. Every dependency a test does not name is an
+/// inert or real default.
 /// </summary>
 public static class TestTenantService
 {
@@ -25,8 +23,8 @@ public static class TestTenantService
 
     /// <param name="contexts">What the service itself opens contexts from.</param>
     /// <param name="repositoryContexts">What the default repositories read through, <paramref name="contexts"/> by default.</param>
-    /// <param name="revocation">A real service over fresh caches by default.</param>
-    /// <param name="roles">An empty mock by default.</param>
+    /// <param name="time">The service's clock only: the default repositories always use <see cref="TimeProvider.System"/>.</param>
+    /// <param name="linkRoute">The service's route only: the default repositories always use <see cref="AccountLinkRoutes.Off"/>.</param>
     public static TenantService Build(
         INocturneDbContextFactory contexts,
         INocturneDbContextFactory? repositoryContexts = null,

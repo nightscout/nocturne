@@ -1,21 +1,12 @@
 using Nocturne.API.Tests.Infrastructure;
-using Nocturne.API.Tests.Services.Identity;
-using Nocturne.API.Services.Auth;
 using Nocturne.Tests.Shared.Infrastructure;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Moq;
-using Nocturne.API.Configuration;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Repositories;
-using Xunit;
 
 namespace Nocturne.API.Tests.Multitenancy;
 

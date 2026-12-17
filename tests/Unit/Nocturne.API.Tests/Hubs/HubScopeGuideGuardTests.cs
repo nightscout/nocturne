@@ -1,9 +1,7 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
-using FluentAssertions;
 using Nocturne.API.Hubs;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 
 namespace Nocturne.API.Tests.Hubs;
 
@@ -20,13 +18,14 @@ public sealed partial class HubScopeGuideGuardTests
 
     private static readonly string Program = Path.Combine(RepoTree.Root, "src", "API", "Nocturne.API", "Program.cs");
 
-    [GeneratedRegex(@"MapHub<(?<hub>\w+)>\(""(?<path>[^""]+)""\)")]
+    [GeneratedRegex(@"MapHub<(?<hub>\w+)>\(\s*""(?<path>[^""]+)""")]
     private static partial Regex MapHubCall();
 
+    private static IReadOnlyList<(string Path, string Name)> MappedNames() =>
+        [.. MapHubCall().Matches(File.ReadAllText(Program)).Select(m => (m.Groups["path"].Value, m.Groups["hub"].Value))];
+
     private static IReadOnlyList<(string Path, Type Hub)> MappedHubs() =>
-        [.. MapHubCall().Matches(File.ReadAllText(Program)).Select(m => (
-            m.Groups["path"].Value,
-            typeof(DataHub).Assembly.GetTypes().Single(t => t.Name == m.Groups["hub"].Value)))];
+        [.. MappedNames().Select(m => (m.Path, HubReflection.Hubs().Single(t => t.Name == m.Name)))];
 
     private static IReadOnlyDictionary<string, string> ScopeCellsByPath() =>
         File.ReadAllLines(Guide)
@@ -35,7 +34,8 @@ public sealed partial class HubScopeGuideGuardTests
             .ToDictionary(cells => cells[2].Trim('`'), cells => cells[^2]);
 
     private static IReadOnlyList<string> ScopesOf(Type hub) =>
-        [.. hub.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+        [.. HubReflection.Methods()
+            .Where(method => method.DeclaringType == hub)
             .Select(method => method.GetCustomAttribute<HubScopeAttribute>())
             .OfType<HubScopeAttribute>()
             .SelectMany(attribute => attribute.Scopes)
@@ -67,11 +67,14 @@ public sealed partial class HubScopeGuideGuardTests
     }
 
     [Fact]
-    public void TheGuardFindsTheHubsAndTheirScopes()
+    public void TheMappedHubsAreTheHubsOfTheAssembly()
     {
-        var hubs = MappedHubs();
+        var mapped = MappedNames().Select(hub => hub.Name).Order(StringComparer.Ordinal).ToList();
+        var defined = HubReflection.Hubs().Select(hub => hub.Name).Order(StringComparer.Ordinal).ToList();
 
-        hubs.Select(hub => hub.Hub).Should().Contain([typeof(AlarmHub), typeof(HomeAssistantHub), typeof(ConfigHub)]);
-        ScopesOf(typeof(AlarmHub)).Should().Contain(Nocturne.Core.Models.Authorization.Scope.AlertsAcknowledge);
+        mapped.Except(defined).Should().BeEmpty("Program.cs maps only hubs the API defines");
+        defined.Except(mapped).Should().BeEmpty(
+            "every hub the API defines is mapped in Program.cs, and the guard reads that mapping");
+        mapped.Should().OnlyHaveUniqueItems();
     }
 }
