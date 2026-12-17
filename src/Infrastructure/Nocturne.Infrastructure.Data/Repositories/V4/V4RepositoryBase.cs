@@ -1106,7 +1106,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
                 model.Id = entity.Id;
                 var before = ToDomain(entity);
-                ApplyUpdate(entity, model);
+                entity.UpsertKeepingSyncKey(() => ApplyUpdate(entity, model));
                 matched.Add((legacyId, entity, before));
             }
             else
@@ -1670,7 +1670,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// A stored <see cref="IPatientDeviceLinked.PatientDeviceId"/> is carried onto a record that
     /// resolved none, so a re-send whose attribution has since become ambiguous cannot unattribute
     /// the row. A row the history clamp hides keeps its correlation id (<see cref="KeepCorrelationId"/>).
-    /// A row the match re-attributes keeps its stored sync key when another row holds the new one
+    /// A row stored with a data source keeps its sync key (<see cref="StoredDataSourceExtensions"/>). A row
+    /// stored with none that the match claims keeps its stored sync key when another row holds the new one
     /// (<see cref="KeepSyncKeysHeldElsewhereAsync"/>).
     /// </remarks>
     private async Task<UpsertSplit> SplitLegacyIdUpdatesAsync(
@@ -1726,7 +1727,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             var before = ToDomain(entity);
             var storedCorrelationId = entity.CorrelationId;
             var storedSyncKey = (entity.DataSource, (entity as ISyncDedupable)?.SyncIdentifier);
-            ApplyUpdate(entity, record);
+            entity.UpsertKeepingSyncKey(() => ApplyUpdate(entity, record));
             if (sent is not null)
                 KeepCorrelationId(entity, storedCorrelationId);
             applied.Add((entity, before, sent, storedSyncKey));
@@ -1741,14 +1742,15 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <summary>
-    /// Puts back the stored sync key of each row in <paramref name="updated"/> that the write moved onto a
-    /// (DataSource, SyncIdentifier) another live row holds, or an earlier row of the batch has taken, as
-    /// <see cref="StoredDataSourceExtensions.EditKeepingSyncKey"/> keeps it on an edit.
+    /// Puts back the stored sync key of each row in <paramref name="updated"/> that the write claimed for a
+    /// (DataSource, SyncIdentifier) another live row holds, or an earlier row of the batch has taken. Only a row
+    /// stored with no data source can move
+    /// (<see cref="StoredDataSourceExtensions.UpsertKeepingSyncKey(ISourcedEntity, Action)"/>).
     /// </summary>
     /// <remarks>
     /// A Nightscout import stores rows with no data source, which the partial unique index on the sync key
     /// does not compare, so it can hold two copies of one uploader record (one sync identifier, two legacy
-    /// ids). A connector that later re-sends both re-attributes each to its own source by legacy id, and the
+    /// ids). A connector that later re-sends both claims each for its own source by legacy id, and the
     /// second would break the index and the whole batch. A key the batch moves a row off still counts as
     /// held: the save orders its updates freely.
     /// </remarks>

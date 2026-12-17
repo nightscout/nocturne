@@ -331,7 +331,7 @@ public class StateSpanRepository : IStateSpanRepository
             if (stateSpan.EndTimestamp != entity.EndTimestamp)
                 mapped.Add((entity, stateSpan, StateSpanSupersessionExtensions.SupersededEnd(entity, superseders)));
             vacated.AddRange(VacatedBy(entity, stateSpan.Category));
-            StateSpanMapper.UpdateEntity(entity, stateSpan);
+            entity.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(entity, stateSpan));
         }
 
         // Ends are decided once every span is mapped, so a superseder the fold moves is judged where it now starts.
@@ -400,7 +400,7 @@ public class StateSpanRepository : IStateSpanRepository
             foreach (var row in rows)
             {
                 vacated.AddRange(VacatedBy(row, sent[row.LegacyId!].Category));
-                StateSpanMapper.UpdateEntity(row, sent[row.LegacyId!]);
+                row.UpsertKeepingSyncKey(() => StateSpanMapper.UpdateEntity(row, sent[row.LegacyId!]));
             }
 
             var byId = rows.ToDictionary(r => r.Id);
@@ -643,7 +643,7 @@ public class StateSpanRepository : IStateSpanRepository
                 var supersededEnd = StateSpanSupersessionExtensions.SupersededEnd(governing, storedSuperseder);
                 var endedNothing = StateSpanSuccession.EndsNothing(governing);
                 vacated.AddRange(VacatedBy(governing, stateSpan.Category));
-                StateSpanMapper.UpdateEntity(governing, stateSpan);
+                governing.UpsertKeepingSyncKey(() => StateSpanMapper.UpdateEntity(governing, stateSpan));
                 (governing.EndTimestamp, governing.SupersededById) = StateSpanSupersessionExtensions.UploadedEnd(
                     governing, stateSpan, supersededEnd,
                     by is { } pointer ? tracked.GetValueOrDefault(pointer) ?? storedSuperseder : null);
@@ -884,11 +884,10 @@ public class StateSpanRepository : IStateSpanRepository
         if (entity == null)
             return null;
 
-        var (source, legacyId) = (entity.Source, entity.LegacyId);
+        var legacyId = entity.LegacyId;
         var vacated = VacatedBy(entity, stateSpan.Category);
-        StateSpanMapper.UpdateEntity(entity, stateSpan);
+        entity.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(entity, stateSpan));
         TakeEditedEnd(entity, stateSpan);
-        entity.Source = source;
         if (keepRecordId)
             entity.LegacyId = legacyId;
         var changed = ChangedOf(db, [entity]);

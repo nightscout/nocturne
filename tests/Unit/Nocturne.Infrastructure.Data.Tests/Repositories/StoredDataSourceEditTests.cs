@@ -2,8 +2,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -11,9 +14,9 @@ using Nocturne.Tests.Shared.Infrastructure;
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
 /// <summary>
-/// An edit of a stored row keeps the sync key (data source and sync identifier) the row was stored with, so the
-/// reconcile that finds a connector's rows by it still finds an edited one. An upsert that matches a row by its record id
-/// re-attributes it.
+/// A write to a stored row keeps the sync key (data source and sync identifier) the row was stored with, so the
+/// reconcile that finds a connector's rows by it still finds a row another uploader sent again or a person edited. A
+/// row stored with no data source is claimed by the upsert that matches it.
 /// </summary>
 [Trait("Category", "Unit")]
 [Trait("Category", "Repository")]
@@ -165,15 +168,198 @@ public class StoredDataSourceEditTests : IDisposable
     }
 
     [Fact]
-    public async Task ALegacyIdUpsert_StillReattributesTheRowItMatches()
+    public async Task ALegacyIdUpsert_KeepsTheStoredSourceOfTheRowItMatches()
     {
         await Meters().BulkUpsertByLegacyIdAsync(
             [new MeterGlucose { Mgdl = 110, Timestamp = At, DataSource = Stored, LegacyId = "meter-1" }], WriteOrigin.Live);
 
         await Meters().BulkUpsertByLegacyIdAsync(
+            [new MeterGlucose { Mgdl = 130, Timestamp = At, DataSource = "adopter", LegacyId = "meter-1" }], WriteOrigin.Live);
+
+        var row = _context.MeterGlucose.AsNoTracking().Single();
+        (row.Mgdl, row.DataSource).Should().Be((130, Stored));
+    }
+
+    [Fact]
+    public async Task ALegacyIdUpsert_ClaimsARowStoredWithNoSource()
+    {
+        await Meters().BulkUpsertByLegacyIdAsync(
+            [new MeterGlucose { Mgdl = 110, Timestamp = At, LegacyId = "meter-1" }], WriteOrigin.Live);
+
+        await Meters().BulkUpsertByLegacyIdAsync(
             [new MeterGlucose { Mgdl = 110, Timestamp = At, DataSource = "adopter", LegacyId = "meter-1" }], WriteOrigin.Live);
 
         _context.MeterGlucose.AsNoTracking().Single().DataSource.Should().Be("adopter");
+    }
+
+    [Fact]
+    public async Task ALegacyIdResend_ThatChangesOnlyTheSource_IsUnchanged()
+    {
+        await Meters().BulkUpsertByLegacyIdAsync(
+            [new MeterGlucose { Mgdl = 110, Timestamp = At, DataSource = Stored, LegacyId = "meter-1" }], WriteOrigin.Live);
+
+        var batch = await Meters().BulkUpsertByLegacyIdAsync(
+            [new MeterGlucose { Mgdl = 110, Timestamp = At, DataSource = "adopter", LegacyId = "meter-1" }], WriteOrigin.Live);
+
+        batch.Outcomes["meter-1"].Outcome.Should().Be(UpsertOutcome.Unchanged);
+    }
+
+    [Fact]
+    public async Task ABulkUpsertOfABolus_KeepsTheStoredSyncKeyOfTheRowItMatches()
+    {
+        await Boluses().BulkUpsertAsync(
+            [new Bolus { Insulin = 2, Timestamp = At, DataSource = Stored, SyncIdentifier = "b-1", LegacyId = "bolus-1" }],
+            WriteOrigin.Live);
+
+        await Boluses().BulkUpsertAsync(
+            [new Bolus { Insulin = 3, Timestamp = At, DataSource = "adopter", SyncIdentifier = "b-2", LegacyId = "bolus-1" }],
+            WriteOrigin.Live);
+
+        var row = _context.Boluses.AsNoTracking().Single();
+        (row.Insulin, row.DataSource, row.SyncIdentifier).Should().Be((3, Stored, "b-1"));
+    }
+
+    [Fact]
+    public async Task ABulkUpsertOfABolus_ClaimsARowStoredWithNoSource_AsAPair()
+    {
+        await Boluses().BulkUpsertAsync(
+            [new Bolus { Insulin = 2, Timestamp = At, LegacyId = "bolus-1" }], WriteOrigin.Live);
+
+        await Boluses().BulkUpsertAsync(
+            [new Bolus { Insulin = 2, Timestamp = At, DataSource = "adopter", SyncIdentifier = "b-2", LegacyId = "bolus-1" }],
+            WriteOrigin.Live);
+
+        var row = _context.Boluses.AsNoTracking().Single();
+        (row.DataSource, row.SyncIdentifier).Should().Be(("adopter", "b-2"));
+    }
+
+    [Fact]
+    public async Task AHeartRateUpsertMatchedByItsRecordId_KeepsTheStoredSyncKey()
+    {
+        const string recordId = "5f0000000000000000000001";
+        await HeartRates().UpsertAsync(
+            [new HeartRate { Id = recordId, Mills = At.ToMills(), Bpm = 60, DataSource = Stored, SyncIdentifier = "hr-1" }]);
+
+        await HeartRates().UpsertAsync(
+            [new HeartRate { Id = recordId, Mills = At.ToMills(), Bpm = 70, DataSource = "adopter", SyncIdentifier = "hr-2" }]);
+
+        var row = _context.HeartRates.AsNoTracking().Single();
+        (row.Bpm, row.DataSource, row.SyncIdentifier).Should().Be((70, Stored, "hr-1"));
+    }
+
+    [Fact]
+    public async Task AStateSpanUpsertMatchedByItsOriginalId_KeepsTheStoredSource()
+    {
+        await StateSpans().UpsertStateSpanAsync(Span(Stored), WriteOrigin.Live);
+
+        var resent = Span("adopter");
+        resent.State = "Cycling";
+        await StateSpans().UpsertStateSpanAsync(resent, WriteOrigin.Live);
+
+        var row = _context.StateSpans.AsNoTracking().Single();
+        (row.State, row.Source).Should().Be(("Cycling", Stored));
+    }
+
+    [Fact]
+    public async Task AStateSpanUpsert_ClaimsASpanStoredWithNoSource()
+    {
+        await StateSpans().UpsertStateSpanAsync(Span(null), WriteOrigin.Live);
+
+        await StateSpans().UpsertStateSpanAsync(Span("adopter"), WriteOrigin.Live);
+
+        _context.StateSpans.AsNoTracking().Single().Source.Should().Be("adopter");
+    }
+
+    [Theory]
+    [InlineData("someone-else")]
+    [InlineData(null)]
+    public async Task ABatchEditOfStateSpans_KeepsTheStoredSource(string? sent)
+    {
+        await StateSpans().UpsertStateSpanAsync(Span(Stored), WriteOrigin.Live);
+        var edited = Span(sent);
+        edited.State = "Cycling";
+        edited.Id = "span-1";
+
+        await StateSpans().UpdateStateSpansAsync([edited], WriteOrigin.Live);
+
+        var row = _context.StateSpans.AsNoTracking().Single();
+        (row.State, row.Source).Should().Be(("Cycling", Stored));
+    }
+
+    [Fact]
+    public async Task ABatchEditOfStateSpans_DoesNotClaimASpanStoredWithNoSource()
+    {
+        await StateSpans().UpsertStateSpanAsync(Span(null), WriteOrigin.Live);
+        var edited = Span("someone-else");
+        edited.Id = "span-1";
+
+        await StateSpans().UpdateStateSpansAsync([edited], WriteOrigin.Live);
+
+        _context.StateSpans.AsNoTracking().Single().Source.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ASystemEventUpsertMatchedByItsOriginalId_KeepsTheStoredSource()
+    {
+        var events = new SystemEventRepository(_factory);
+        await events.UpsertSystemEventAsync(
+            new SystemEvent { Mills = At.ToMills(), Source = Stored, OriginalId = "event-1", Description = "first" });
+
+        await events.UpsertSystemEventAsync(
+            new SystemEvent { Mills = At.ToMills(), Source = "adopter", OriginalId = "event-1", Description = "second" });
+
+        var row = _context.SystemEvents.AsNoTracking().Single();
+        (row.Description, row.Source).Should().Be(("second", Stored));
+    }
+
+    [Fact]
+    public async Task ASystemEventUpsert_ClaimsAnEventStoredWithNoSource()
+    {
+        var events = new SystemEventRepository(_factory);
+        await events.UpsertSystemEventAsync(new SystemEvent { Mills = At.ToMills(), OriginalId = "event-1" });
+
+        await events.UpsertSystemEventAsync(
+            new SystemEvent { Mills = At.ToMills(), Source = "adopter", OriginalId = "event-1" });
+
+        _context.SystemEvents.AsNoTracking().Single().Source.Should().Be("adopter");
+    }
+
+    [Fact]
+    public async Task ASourceKeyedRead_StillFindsARowAnotherUploaderSentAgain()
+    {
+        const string recordId = "5f0000000000000000000001";
+        await HeartRates().UpsertAsync(
+            [new HeartRate { Id = recordId, Mills = At.ToMills(), Bpm = 60, DataSource = Stored }]);
+        await HeartRates().UpsertAsync(
+            [new HeartRate { Id = recordId, Mills = At.ToMills(), Bpm = 70, DataSource = "adopter" }]);
+
+        var found = await new DecomposedActivityKeys(_factory).GetFingerprintsFromSourceAsync(Stored, [recordId]);
+
+        found.Keys.Should().ContainSingle().Which.Should().Be(recordId);
+    }
+
+    [Fact]
+    public async Task EditingAHeartRateStoredWithNoSource_DoesNotClaimIt()
+    {
+        await HeartRates().UpsertAsync([new HeartRate { Mills = At.ToMills(), Bpm = 60 }]);
+        var id = _context.HeartRates.Single().Id.ToString();
+
+        await HeartRates().UpdateAsync(id, new HeartRate { Mills = At.ToMills(), Bpm = 90, DataSource = "someone-else" });
+
+        _context.HeartRates.AsNoTracking().Single().DataSource.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AHeartRateUpsertMatchedBySyncKey_UpdatesTheStoredRow()
+    {
+        await HeartRates().UpsertAsync(
+            [new HeartRate { Mills = At.ToMills(), Bpm = 60, DataSource = Stored, SyncIdentifier = "hr-1" }]);
+
+        await HeartRates().UpsertAsync(
+            [new HeartRate { Mills = At.ToMills(), Bpm = 80, DataSource = Stored, SyncIdentifier = "hr-1" }]);
+
+        var row = _context.HeartRates.AsNoTracking().Single();
+        (row.Bpm, row.DataSource, row.SyncIdentifier).Should().Be((80, Stored, "hr-1"));
     }
 
     [Fact]
