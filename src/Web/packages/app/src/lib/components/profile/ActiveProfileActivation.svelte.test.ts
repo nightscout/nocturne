@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -7,12 +8,8 @@ let renew_args: unknown[];
 let end_args: unknown[];
 
 vi.mock("#lib/api/generated/profileActivations.generated.remote.js", () => ({
-  getActivationStatus: () => ({
-    current: status_current,
-    loading: false,
-    error: undefined,
-    refresh: () => Promise.resolve(),
-  }),
+  getActivationStatus: () =>
+    remoteQuery(() => status_current, { refresh: () => Promise.resolve() }),
   renewActivation: (id: unknown) => {
     renew_args.push(id);
     return Promise.resolve({});

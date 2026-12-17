@@ -31,49 +31,40 @@ let catalogError: Error | undefined;
 let statusCurrent: ChannelStatusResponse | undefined;
 let statusError: Error | undefined;
 
-vi.mock("#lib/api/generated/linkedPlatforms.generated.remote.js", () => ({
-  getLinkedPlatforms: () => ({
-    get current() {
-      return { platforms: [] };
-    },
-  }),
-}));
+vi.mock("#lib/api/generated/linkedPlatforms.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return { getLinkedPlatforms: () => remoteQuery(() => ({ platforms: [] })) };
+});
 
-vi.mock("#lib/api/generated/systems.generated.remote.js", () => ({
-  getChannelStatuses: () => ({
-    get current() {
-      return statusCurrent;
-    },
-    get error() {
-      return statusError;
-    },
-  }),
-}));
+vi.mock("#lib/api/generated/systems.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getChannelStatuses: () => remoteQuery(() => statusCurrent, { error: () => statusError }),
+  };
+});
 
-vi.mock("#lib/api/generated/clientDevices.generated.remote.js", () => ({
-  getCapabilityCatalog: () => ({
-    get current() {
-      return catalogCurrent;
-    },
-    get error() {
-      return catalogError;
-    },
-  }),
-}));
+vi.mock("#lib/api/generated/clientDevices.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getCapabilityCatalog: () => remoteQuery(() => catalogCurrent, { error: () => catalogError }),
+  };
+});
 
 let recipientsCurrent: InAppRecipientResponse[] | undefined;
-const getInAppRecipients = vi.fn(() => ({
-  get current() {
-    return recipientsCurrent;
-  },
-}));
+const getInAppRecipients = vi.fn();
 
 const keepChannel = vi.fn();
 
-vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
-  getInAppRecipients: () => getInAppRecipients(),
-  keepChannel: (args: unknown) => keepChannel(args),
-}));
+vi.mock("#lib/api/generated/alertRules.generated.remote.js", async () => {
+  const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getInAppRecipients: () => {
+      getInAppRecipients();
+      return remoteQuery(() => recipientsCurrent);
+    },
+    keepChannel: remoteCommand((args) => keepChannel(args)),
+  };
+});
 
 import ChannelsSection from "./ChannelsSection.svelte";
 import { CHANNEL_META } from "./channelMeta";

@@ -36,8 +36,8 @@ const mocks = vi.hoisted(() => ({
   guards: [] as ((navigation: Navigation) => void)[],
 }));
 
-vi.mock("$app/navigation", async (original) => ({
-  ...(await original<object>()),
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   goto: (url: unknown) => {
     mocks.gotos.push(url);
     return Promise.resolve();
