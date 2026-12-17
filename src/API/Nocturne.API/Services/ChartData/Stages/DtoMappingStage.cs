@@ -34,6 +34,11 @@ namespace Nocturne.API.Services.ChartData.Stages;
 /// <seealso cref="ChartDataContext"/>
 internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService) : IChartDataStage
 {
+    private const int MarkerLabelLength = 20;
+
+    private static string MarkerLabel(IEnumerable<string> foodNames) =>
+        ColumnText.Fit(string.Join(", ", foodNames), MarkerLabelLength);
+
     public async Task<ChartDataContext> ExecuteAsync(ChartDataContext context, CancellationToken cancellationToken)
     {
         var runs = GlucoseGaps.Mark(context.SensorGlucoseList.OrderBy(r => r.Mills).ToList(), context.SensorGlucoseBefore);
@@ -286,12 +291,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
                 var offsetTime = baseMills + offsetMs;
                 var totalCarbs = group.Sum(f => (double)f.Carbs);
                 var labels = group.Where(f => f.FoodName != null).Select(f => f.FoodName!).ToList();
-                var label =
-                    labels.Count > 0
-                        ? string.Join(", ", labels)[
-                            ..Math.Min(string.Join(", ", labels).Length, 20)
-                        ]
-                        : null;
+                var label = labels.Count > 0 ? MarkerLabel(labels) : null;
 
                 carbMarkers.Add(
                     new CarbMarkerDto
@@ -320,8 +320,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
                     );
                     if (baseMarker != null)
                     {
-                        var joined = string.Join(", ", baseLabels);
-                        baseMarker.Label = joined[..Math.Min(joined.Length, 20)];
+                        baseMarker.Label = MarkerLabel(baseLabels);
                     }
                 }
             }
