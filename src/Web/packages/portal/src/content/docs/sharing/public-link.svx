@@ -64,7 +64,7 @@ independently:
 
 | Category | What it shares |
 |----------|----------------|
-| Blood glucose | Your glucose readings and the graph of them |
+| Blood glucose | Your glucose readings, the graph of them, and the periods that statistics do not use |
 | Treatments | Logged insulin doses, carbs and other entries |
 | Device status | The state of your pump, CGM and closed loop, including insulin on board |
 | Alerts | An alarm that is firing now, with its name and severity. Your alert rules, quiet hours and alert history stay private |
@@ -104,16 +104,13 @@ chose:
 
 <Screenshot id="share-anonymous-view" />
 
-<Callout type="note" title="Statistics on the link can differ from yours">
-
-  Your statistics do not use the readings from some periods. These are periods
-  that you marked as not accurate, and periods that Nocturne set aside for you,
-  such as a sensor error. A public link does not get these periods. Thus the
-  statistics on the link, such as time in range and average glucose, use all of
-  the readings. They can be different from the statistics that you see when you
-  sign in.
-
-</Callout>
+Nocturne does not use the readings from some periods in statistics. You marked these
+periods as not accurate, or Nocturne set them aside for you, such as a sensor error.
+If **Blood glucose** is on, the link shows when each of these periods was and what
+kind of period it is. It does not show who marked the period, or any other details.
+The statistics on the link, such as time in range and average glucose, do not use
+those readings either. Thus they match the statistics that you see for the same days
+when you sign in.
 
 ## Turning it off or replacing it
 

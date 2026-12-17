@@ -134,6 +134,16 @@ describe("erroneous readings page", () => {
     for (const fn of Object.values(marks)) fn.mockReset();
   });
 
+  it("shows no figures and no marking when the server refuses the report, as it does a share", async () => {
+    resource.answer = undefined;
+    pageState.data = { isShareHost: true, effectivePermissions: ["glucose.read"] };
+
+    const { container } = await render(ErroneousReadingsPage, {});
+
+    expect(container.textContent?.trim()).toBe("");
+    expect(marks.day).not.toHaveBeenCalled();
+  });
+
   it("says so when the sensor marked nothing as not reliable", async () => {
     show([]);
 

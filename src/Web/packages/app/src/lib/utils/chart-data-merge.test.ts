@@ -351,6 +351,47 @@ describe("replaceWindow", () => {
     expect(result.pumpModeSpans).toHaveLength(1);
   });
 
+  describe("a marked period", () => {
+    const period = (id: string, startIso: string, endIso: string | null) =>
+      ({ id, startTime: T(startIso), endTime: endIso && T(endIso) }) as never;
+    const shaded = (older: never[], fresh: never[]) =>
+      replaceWindow(
+        chartData({ dataExclusionSpans: older }),
+        chartData({ dataExclusionSpans: fresh }),
+        start
+      ).dataExclusionSpans.map((s) => s.startTime.toISOString());
+
+    it("has one band when a share's window moves its start", () => {
+      const end = "2026-08-29T12:00:00Z";
+
+      expect(
+        shaded(
+          [period("UserMarked@1", "2026-08-29T08:00:00Z", end)],
+          [period("UserMarked@1", "2026-08-29T08:05:00Z", end)]
+        )
+      ).toEqual(["2026-08-29T08:05:00.000Z"]);
+    });
+
+    it("has one band when it ends between two loads and its key changes", () => {
+      expect(
+        shaded(
+          [period("UserMarked@", "2026-08-29T08:00:00Z", null)],
+          [period("UserMarked@1", "2026-08-29T08:00:00Z", "2026-08-29T12:00:00Z")]
+        )
+      ).toEqual(["2026-08-29T08:00:00.000Z"]);
+    });
+
+    it("loses its band when the server no longer returns it", () => {
+      expect(shaded([period("a", "2026-08-29T08:00:00Z", "2026-08-29T10:00:01Z")], [])).toEqual([]);
+    });
+
+    it("keeps its band when it ended before the refreshed window", () => {
+      expect(shaded([period("a", "2026-08-29T08:00:00Z", "2026-08-29T10:00:00Z")], [])).toEqual([
+        "2026-08-29T08:00:00.000Z",
+      ]);
+    });
+  });
+
   it("lets the scale maxima fall back to the data that remains", () => {
     const point = (iso: string, value: number) => ({ time: T(iso), value });
     const result = replaceWindow(

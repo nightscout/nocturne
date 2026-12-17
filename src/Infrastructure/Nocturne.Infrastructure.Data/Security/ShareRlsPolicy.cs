@@ -45,8 +45,8 @@ public static class ShareRlsPolicy
     /// A non-share connection (<c>app.is_share</c> is not 'true') passes the category gate; a
     /// public share sees the table's rows only when <paramref name="governingScope"/> is present
     /// in <c>app.visible_categories</c>, and a table with no governing scope is hidden from shares
-    /// entirely. When <paramref name="recencyColumn"/> is given, a history-clamped connection sees
-    /// only rows from the last 24 hours. A share is clamped unless <c>app.share_full_history</c> is
+    /// but for its <paramref name="sharedRows"/>. When <paramref name="recencyColumn"/> is given, a
+    /// history-clamped connection sees only rows from the last 24 hours. A share is clamped unless <c>app.share_full_history</c> is
     /// 'true' (fail-closed); any other connection is clamped only when <c>app.history_clamped</c>
     /// is 'true' (fail-open, so a connection that never sets it reads full history). The policy is
     /// FOR SELECT only, so writes (background ingest) are unaffected.
@@ -73,6 +73,8 @@ public static class ShareRlsPolicy
     /// <param name="spanEarlyEndColumn">With <paramref name="spanEndColumn"/>, a second column that can end the span
     /// first: the span ends at the earlier of the two that is set, so it stays visible while each is null or inside
     /// the last 24 hours.</param>
+    /// <param name="sharedRows">For a table with no <paramref name="governingScope"/>, the rows a share
+    /// granted their scope sees of it; every other row stays hidden from shares.</param>
     public static string BuildPolicySql(
         string table,
         string? governingScope,
@@ -83,8 +85,16 @@ public static class ShareRlsPolicy
         string? parentRecencyColumn = null,
         string? parentSpanEndColumn = null,
         OpenSpanBound? openSpanBound = null,
-        string? spanEarlyEndColumn = null)
+        string? spanEarlyEndColumn = null,
+        SharedRows? sharedRows = null)
     {
+        if (sharedRows is not null)
+        {
+            if (governingScope is not null)
+                throw new ArgumentException("A table a scope governs shows a share every row.", nameof(sharedRows));
+            SqlIdentifier.Require(sharedRows.Column, nameof(sharedRows));
+        }
+
         if (spanEarlyEndColumn is not null)
         {
             if (spanEndColumn is null || openSpanBound is not null)
@@ -102,8 +112,10 @@ public static class ShareRlsPolicy
         }
 
         SqlIdentifier.Require(table, nameof(table));
-        if (governingScope is not null && !ScopePattern.IsMatch(governingScope))
-            throw new ArgumentException($"Unsafe scope identifier '{governingScope}'.", nameof(governingScope));
+        // Stryker disable once NullCoalescing : the check above refuses the two together, so their order does not show
+        var shareScope = governingScope ?? sharedRows?.Scope;
+        if (shareScope is not null && !ScopePattern.IsMatch(shareScope))
+            throw new ArgumentException($"Unsafe scope identifier '{shareScope}'.", nameof(governingScope));
         if (recencyColumn is not null)
             SqlIdentifier.Require(recencyColumn, nameof(recencyColumn));
         if (spanEndColumn is not null)
@@ -128,10 +140,12 @@ public static class ShareRlsPolicy
         }
 
         var usingExpr = "current_setting('app.is_share', true) IS DISTINCT FROM 'true'";
-        if (governingScope is not null)
+        if (shareScope is not null)
         {
-            usingExpr =
-                $"({usingExpr} OR '{governingScope}' = ANY(string_to_array(current_setting('app.visible_categories', true), ',')))";
+            var granted = $"'{shareScope}' = ANY(string_to_array(current_setting('app.visible_categories', true), ','))";
+            if (sharedRows is not null)
+                granted = $"(\"{sharedRows.Column}\" = '{sharedRows.Category}' AND {granted})";
+            usingExpr = $"({usingExpr} OR {granted})";
         }
 
         var windowStart = recencyIsUnixMillis

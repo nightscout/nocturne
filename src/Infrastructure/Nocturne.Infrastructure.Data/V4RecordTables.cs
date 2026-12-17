@@ -1,11 +1,14 @@
 using System.Collections.Concurrent;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq.Expressions;
+using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
@@ -620,7 +623,8 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         _buckets = buckets;
         _writerBuckets = writerBuckets;
         TimedTable = eventTime is null ? null : new TimedRecordTable<T>(this, eventTime);
-        LastModifiedAsync = newestStamp is null ? null : (db, ct) => newestStamp(Set(db), ct);
+        // Stryker disable once Conditional : every table registered carries the stamp, so none is built without one
+        LastModifiedAsync = newestStamp is null ? null : (db, ct) => newestStamp(Described(db), ct);
     }
 
     public Func<NocturneDbContext, DbSet<T>> Set { get; }
@@ -664,6 +668,17 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         var rows = Set(db).ExcludeDuplicatesWhereFlagged();
         return _shownOnly is null ? rows : rows.Where(_shownOnly);
     }
+
+    /// <summary>
+    /// The rows whose source, number and change times the reader of <paramref name="db"/> may learn. None of a
+    /// table in <see cref="ShareDataCategories.PartlySharedTables"/> for a share, which is served the bounds and kind
+    /// of its rows and nothing else.
+    /// </summary>
+    public IQueryable<T> Described(NocturneDbContext db) =>
+        db.IsShareContext && PartlyShared ? Set(db).Where(_ => false) : Set(db);
+
+    private static readonly bool PartlyShared =
+        typeof(T).GetCustomAttribute<TableAttribute>() is { } table && ShareDataCategories.SharedRowsFor(table.Name) is not null;
 
     public IQueryable<T> Owned(NocturneDbContext db, string by) => Set(db).Where(_ownedBy(by));
 
@@ -801,8 +816,9 @@ internal sealed class TimedRecordTable<T>(V4RecordTable<T> table, Expression<Fun
         return (latest ? edges.Select(g => g.Max()) : edges.Select(g => g.Min())).FirstOrDefaultAsync(ct);
     }
 
+    // Stryker disable once Conditional : DataOverviewTablesTests covers it, in a test project Stryker.NET does not run for this one
     public override IDataOverviewTable ToOverview(bool attributed) =>
-        new DataOverviewTable<T>(table.DataType, table.Set, eventTime, attributed ? table.Source : null);
+        new DataOverviewTable<T>(table.DataType, table.Described, eventTime, attributed ? table.Source : null);
 }
 
 /// <summary>

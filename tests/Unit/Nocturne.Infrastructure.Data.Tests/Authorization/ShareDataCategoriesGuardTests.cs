@@ -111,6 +111,16 @@ public class ShareDataCategoriesGuardTests
     }
 
     [Fact]
+    public void PartlySharedTables_OnlyReferenceRealTenantScopedTables()
+    {
+        var real = TenantScopedTables.Value;
+
+        ShareDataCategories.PartlySharedTables.Keys
+            .Where(t => !real.Contains(t))
+            .Should().BeEmpty("a table a share reads part of must not be a stale, non-ITenantScoped one");
+    }
+
+    [Fact]
     public void ClampedHiddenTables_AreAllStillTenantScoped()
     {
         var real = TenantScopedTables.Value;
