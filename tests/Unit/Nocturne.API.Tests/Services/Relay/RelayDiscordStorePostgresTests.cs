@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Relay;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -41,7 +42,7 @@ public sealed class RelayDiscordStorePostgresTests(RelayDiscordStorePostgresTest
         await using (var connection = new NpgsqlConnection(database.Value.SuperuserConnectionString))
         {
             await connection.OpenAsync();
-            await using var command = new NpgsqlCommand("TRUNCATE relay_registration; TRUNCATE relay_link_proofs;", connection);
+            await using var command = new NpgsqlCommand("TRUNCATE relay_registration; TRUNCATE relay_link_proofs; DELETE FROM chat_identity_directory;", connection);
             await command.ExecuteNonQueryAsync();
         }
 
@@ -139,6 +140,44 @@ public sealed class RelayDiscordStorePostgresTests(RelayDiscordStorePostgresTest
     [Fact]
     public async Task NoDiscordUserIsLinkedOnAnEmptyInstance() =>
         (await Store.LinkedUsersAsync(CancellationToken.None)).Should().BeEmpty();
+
+    [Fact]
+    public async Task TheLinkedDiscordAccountsAreReadForTheInstanceAndForOneMemberOfATenant()
+    {
+        var home = Guid.NewGuid();
+        var away = Guid.NewGuid();
+        var dana = Guid.CreateVersion7();
+        var eli = Guid.CreateVersion7();
+        await NpgsqlTestCommands.SeedTenantAsync(database.Value.SuperuserConnectionString, home, $"home-{home:N}");
+        await NpgsqlTestCommands.SeedTenantAsync(database.Value.SuperuserConnectionString, away, $"away-{away:N}");
+        await using (var db = TestContexts.Context(database.Value.AppConnectionString))
+        {
+            db.Subjects.AddRange(new SubjectEntity { Id = dana, Name = "dana" }, new SubjectEntity { Id = eli, Name = "eli" });
+            db.ChatIdentityDirectory.AddRange(
+                Link("discord", "111", home, dana, "home"),
+                Link("discord", "222", away, dana, "away"),
+                Link("discord", "333", home, eli, "home"),
+                Link("discord", "111", away, eli, "away"),
+                Link("telegram", "444", home, dana, "home"));
+            await db.SaveChangesAsync();
+        }
+
+        (await Store.LinkedUsersAsync(CancellationToken.None)).Should().BeEquivalentTo(["111", "222", "333"]);
+        (await Store.LinkedUsersOfAsync(home, dana, CancellationToken.None)).Should().BeEquivalentTo(["111"]);
+        (await Store.LinkedUsersOfAsync(away, dana, CancellationToken.None)).Should().BeEquivalentTo(["222"]);
+        (await Store.LinkedUsersOfAsync(away, eli, CancellationToken.None)).Should().BeEquivalentTo(["111"]);
+    }
+
+    private static ChatIdentityDirectoryEntry Link(string platform, string user, Guid tenant, Guid member, string label) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        Platform = platform,
+        PlatformUserId = user,
+        TenantId = tenant,
+        NocturneUserId = member,
+        Label = label,
+        DisplayName = label,
+    };
 
     private async Task ConnectAsync(string deviceCode, string instanceId)
     {

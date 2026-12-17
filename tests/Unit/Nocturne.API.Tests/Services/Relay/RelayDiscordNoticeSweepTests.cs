@@ -368,6 +368,53 @@ public sealed class RelayDiscordNoticeSweepTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ANoticeKeptWhileItSettlesKeepsTheSweepFromGoingQuiet()
+    {
+        var notice = Notice(Unheld);
+        _rig.DiscordStore.Record = RelayDiscordRecord.None;
+        _health = Carrying("telegram");
+        var sweep = Sweep();
+
+        await sweep.SweepAsync(CancellationToken.None);
+        _archived.Should().BeEmpty();
+
+        _rig.Time.Advance(RelayDiscordNoticeSweep.SettleTime);
+        await sweep.SweepAsync(CancellationToken.None);
+        _archived.Should().Equal(notice);
+    }
+
+    [Fact]
+    public async Task ATenantWhoseReadFailedKeepsTheSweepFromGoingQuiet()
+    {
+        var notice = Notice(Unheld);
+        _rig.DiscordStore.Record = RelayDiscordRecord.None;
+        _health = RelayHealth.NotConnected;
+        _failingTenants.Add(Tenant);
+        var sweep = Sweep();
+
+        await sweep.SweepAsync(CancellationToken.None);
+        _archived.Should().BeEmpty();
+
+        _failingTenants.Clear();
+        await sweep.SweepAsync(CancellationToken.None);
+        _archived.Should().Equal(notice);
+    }
+
+    [Fact]
+    public async Task ASweepThatFindsTheRelaysDiscordApplicationDoesNotGoQuiet()
+    {
+        var sweep = Sweep();
+        await sweep.SweepAsync(CancellationToken.None);
+
+        var notice = Notice(Unheld);
+        _rig.DiscordStore.Record = RelayDiscordRecord.None;
+        _health = RelayHealth.NotConnected;
+        await sweep.SweepAsync(CancellationToken.None);
+
+        _archived.Should().Equal([notice], "the first sweep after the application is cleared visits every tenant");
+    }
+
+    [Fact]
     public async Task WhenTheRelayTakesALinkTheNoticesOfEveryMemberWithThatAccountGo()
     {
         await Sweep().ClearLinkedAsync(Unheld, CancellationToken.None);
