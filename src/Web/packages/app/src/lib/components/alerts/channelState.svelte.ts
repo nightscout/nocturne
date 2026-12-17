@@ -41,6 +41,12 @@ export function channelStateLine(channel: ChannelState): ChannelStateLine | null
         : `This channel stopped on ${date}.`,
     };
   }
+  if (channel.state === AlertChannelState.RelayUnavailable) {
+    return {
+      tone: "warn",
+      text: "This channel uses Nocturne Relay, which does not send alerts now. Alerts go to the fallback channels.",
+    };
+  }
   if (channel.state === AlertChannelState.Active && date) {
     return {
       tone: "quiet",
@@ -90,6 +96,9 @@ export function channelNotSentMessage(
   }
   if (notSent.state === AlertChannelState.Stopped) {
     return `${name} did not get the test alert. This channel has stopped.`;
+  }
+  if (notSent.state === AlertChannelState.RelayUnavailable) {
+    return `${name} did not get the test alert. Nocturne Relay does not send alerts now.`;
   }
   return `${name} did not get the test alert.`;
 }

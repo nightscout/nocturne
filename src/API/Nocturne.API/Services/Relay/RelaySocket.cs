@@ -60,7 +60,7 @@ public sealed class RelayConnectionState(TimeProvider time)
     private readonly object _lock = new();
     private bool _connected;
     private bool _heldHere;
-    private DateTimeOffset? _since;
+    private DateTimeOffset? _since = time.GetUtcNow();
     private DateTimeOffset? _lastHeartbeatAt;
     private int? _lastRoundTrip;
     private List<RelayTransportStatus> _transports = [];
@@ -102,6 +102,13 @@ public sealed class RelayConnectionState(TimeProvider time)
             _lastRoundTrip = (int)Math.Round(roundTrip.TotalMilliseconds, MidpointRounding.AwayFromZero);
             _transports = transports;
         }
+    }
+
+    /// <summary>What the holder records of the socket when it renews the lease.</summary>
+    public RelaySocketReport Report()
+    {
+        lock (_lock)
+            return new RelaySocketReport(_connected, _since, _lastHeartbeatAt, [.. _transports]);
     }
 
     public RelaySocketSummary Snapshot()

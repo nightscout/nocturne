@@ -68,6 +68,7 @@ public class NotificationTypeGuardTests
         "system.instance_key_changed_platform",
         "system.release_installed",
         "system.relay_ending",
+        "system.relay_outage",
         "system.statistics_summary",
         "system.update_available",
         "team.renamed",

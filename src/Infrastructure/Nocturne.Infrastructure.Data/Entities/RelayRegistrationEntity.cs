@@ -96,6 +96,52 @@ public class RelayRegistrationEntity : ISystemTimestamped
     [Column("socket_lease_expires_at")]
     public DateTime? SocketLeaseExpiresAt { get; set; }
 
+    /// <summary>
+    /// Whether the holder's socket was open when it last renewed the lease. The socket columns are
+    /// the holder's report, so every replica judges the relay's health from the same facts.
+    /// </summary>
+    [Column("socket_open")]
+    public bool SocketOpen { get; set; }
+
+    /// <summary>When the holder's socket last opened or closed, or the holder started without one.</summary>
+    [Column("socket_changed_at")]
+    public DateTime? SocketChangedAt { get; set; }
+
+    /// <summary>When the relay last answered a heartbeat.</summary>
+    [Column("socket_heartbeat_at")]
+    public DateTime? SocketHeartbeatAt { get; set; }
+
+    /// <summary>The relay's status of each transport from its last <c>pong</c>, as JSON.</summary>
+    [Column("socket_transports", TypeName = "jsonb")]
+    public string? SocketTransports { get; set; }
+
+    /// <summary>
+    /// Sends the relay failed in a row through its own fault, reset by one that arrived and by a
+    /// socket that opened again.
+    /// </summary>
+    [Column("send_failures")]
+    public int SendFailures { get; set; }
+
+    /// <summary>When the last of <see cref="SendFailures"/> failed.</summary>
+    [Column("send_failed_at")]
+    public DateTime? SendFailedAt { get; set; }
+
+    /// <summary>
+    /// The chat platforms the bot reaches through the relay, by name,
+    /// from its latest heartbeat, sorted and comma separated; null until the bot has reported since
+    /// the server connected.
+    /// </summary>
+    [Column("relay_platforms")]
+    [MaxLength(200)]
+    public string? RelayPlatforms { get; set; }
+
+    /// <summary>
+    /// When the relay last stopped delivering, while it still does not; null while it delivers. The
+    /// replica that sets or clears it sends the message that the relay stopped or came back.
+    /// </summary>
+    [Column("outage_since")]
+    public DateTime? OutageSince { get; set; }
+
     [Column("sys_created_at")]
     public DateTime SysCreatedAt { get; set; }
 

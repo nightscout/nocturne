@@ -68,6 +68,7 @@ const pageData: HarnessProps["data"] = {
   showRecoveryEmailPrompt: false,
   recoveryEmailHasAddress: false,
   relayNotice: { show: false },
+  relayAlertStatus: { show: false },
   tenantTargets: [],
   isDemo: false,
   isGuestSession: false,

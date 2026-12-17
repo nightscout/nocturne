@@ -18,6 +18,11 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
     private Guid? _holder;
     private DateTimeOffset? _leaseUntil;
     private int _holdFailures;
+    private RelaySocketReport _report = RelaySocketReport.Closed;
+    private int _sendFailures;
+    private DateTimeOffset? _sendFailedAt;
+    private string? _relayPlatforms;
+    private DateTimeOffset? _outageSince;
 
     /// <summary>The registration as <see cref="ReadAsync"/> reads it.</summary>
     public RelayRegistration Current
@@ -37,7 +42,12 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
         {
             var r = _registration;
             return Task.FromResult(_exists
-                ? new RelayRegistrationSummary(r.InstanceId, r.Key?.Thumbprint, r.EntitlementToken, r.EntitlementFetchedAt, r.Problem)
+                ? new RelayRegistrationSummary(
+                    r.InstanceId, r.Key?.Thumbprint, r.EntitlementToken, r.EntitlementFetchedAt, r.Problem, r.ConnectedAt,
+                    new RelaySocketRecord(_report, _leaseUntil, _sendFailures, _sendFailedAt), _outageSince)
+                {
+                    RelayPlatforms = RelayPlatformList.Read(_relayPlatforms),
+                }
                 : RelayRegistrationSummary.None);
         }
     }
@@ -117,6 +127,9 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
 
             _registration = new RelayRegistration(
                 instanceId, pending.Key, now, null, entitlementToken, entitlementToken is null ? null : now, null);
+            _sendFailures = 0;
+            _sendFailedAt = null;
+            _relayPlatforms = null;
             return Task.FromResult(true);
         }
     }
@@ -167,12 +180,18 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
             _exists = false;
             _holder = null;
             _leaseUntil = null;
+            _report = RelaySocketReport.Closed;
+            _sendFailures = 0;
+            _sendFailedAt = null;
+            _relayPlatforms = null;
+            _outageSince = null;
         }
 
         return Task.CompletedTask;
     }
 
-    public Task<bool> TryHoldSocketAsync(Guid holder, DateTimeOffset now, DateTimeOffset until, CancellationToken ct)
+    public Task<bool> TryHoldSocketAsync(
+        Guid holder, DateTimeOffset now, DateTimeOffset until, RelaySocketReport report, CancellationToken ct)
     {
         lock (_lock)
         {
@@ -185,13 +204,16 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
             if (!_exists || (_holder is { } other && other != holder && _leaseUntil >= now))
                 return Task.FromResult(false);
 
+            if (report.Open && (!_report.Open || _report.ChangedAt != report.ChangedAt))
+                _sendFailures = 0;
             _holder = holder;
             _leaseUntil = until;
+            _report = report;
             return Task.FromResult(true);
         }
     }
 
-    public Task ReleaseSocketAsync(Guid holder, CancellationToken ct)
+    public Task ReleaseSocketAsync(Guid holder, DateTimeOffset now, CancellationToken ct)
     {
         lock (_lock)
         {
@@ -199,10 +221,63 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
             {
                 _holder = null;
                 _leaseUntil = null;
+                _report = _report with { Open = false, ChangedAt = now };
             }
         }
 
         return Task.CompletedTask;
+    }
+
+    public Task RecordSendAsync(bool delivered, DateTimeOffset now, CancellationToken ct)
+    {
+        lock (_lock)
+        {
+            if (!_exists)
+                return Task.CompletedTask;
+            if (delivered)
+            {
+                _sendFailures = 0;
+            }
+            else
+            {
+                _sendFailures++;
+                _sendFailedAt = now;
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task RecordRelayPlatformsAsync(IReadOnlyCollection<string> platforms, CancellationToken ct)
+    {
+        lock (_lock)
+        {
+            if (_exists)
+                _relayPlatforms = RelayPlatformList.Write(platforms);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> TryBeginOutageAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        lock (_lock)
+        {
+            if (!_exists || _outageSince is not null)
+                return Task.FromResult(false);
+            _outageSince = now;
+            return Task.FromResult(true);
+        }
+    }
+
+    public Task<DateTimeOffset?> TryEndOutageAsync(CancellationToken ct)
+    {
+        lock (_lock)
+        {
+            var since = _outageSince;
+            _outageSince = null;
+            return Task.FromResult(since);
+        }
     }
 
     /// <summary>Gives the lease to another process until <paramref name="until"/>.</summary>

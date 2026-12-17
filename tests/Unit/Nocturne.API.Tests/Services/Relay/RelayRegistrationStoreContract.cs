@@ -51,7 +51,7 @@ public abstract class RelayRegistrationStoreContract
     public async Task NothingIsStoredAtFirst()
     {
         (await Store.ReadAsync(CancellationToken.None)).Should().Be(RelayRegistration.None);
-        (await Store.TryHoldSocketAsync(Guid.NewGuid(), Now, Now.AddMinutes(1), CancellationToken.None)).Should().BeFalse();
+        (await Store.TryHoldSocketAsync(Guid.NewGuid(), Now, Now.AddMinutes(1), RelaySocketReport.Closed, CancellationToken.None)).Should().BeFalse();
     }
 
     [Fact]
@@ -209,28 +209,129 @@ public abstract class RelayRegistrationStoreContract
         var first = Guid.NewGuid();
         var second = Guid.NewGuid();
 
-        (await Store.TryHoldSocketAsync(first, Now, Now.AddMinutes(1), CancellationToken.None)).Should().BeTrue();
-        (await Store.TryHoldSocketAsync(second, Now.AddSeconds(30), Now.AddSeconds(90), CancellationToken.None)).Should().BeFalse();
-        (await Store.TryHoldSocketAsync(first, Now.AddSeconds(30), Now.AddSeconds(90), CancellationToken.None)).Should().BeTrue();
-        (await Store.TryHoldSocketAsync(second, Now.AddSeconds(91), Now.AddSeconds(151), CancellationToken.None)).Should().BeTrue();
+        (await Store.TryHoldSocketAsync(first, Now, Now.AddMinutes(1), RelaySocketReport.Closed, CancellationToken.None)).Should().BeTrue();
+        (await Store.TryHoldSocketAsync(second, Now.AddSeconds(30), Now.AddSeconds(90), RelaySocketReport.Closed, CancellationToken.None)).Should().BeFalse();
+        (await Store.TryHoldSocketAsync(first, Now.AddSeconds(30), Now.AddSeconds(90), RelaySocketReport.Closed, CancellationToken.None)).Should().BeTrue();
+        (await Store.TryHoldSocketAsync(second, Now.AddSeconds(91), Now.AddSeconds(151), RelaySocketReport.Closed, CancellationToken.None)).Should().BeTrue();
 
-        await Store.ReleaseSocketAsync(first, CancellationToken.None);
-        (await Store.TryHoldSocketAsync(first, Now.AddSeconds(92), Now.AddSeconds(152), CancellationToken.None)).Should().BeFalse();
+        await Store.ReleaseSocketAsync(first, Now.AddSeconds(91), CancellationToken.None);
+        (await Store.TryHoldSocketAsync(first, Now.AddSeconds(92), Now.AddSeconds(152), RelaySocketReport.Closed, CancellationToken.None)).Should().BeFalse();
 
-        await Store.ReleaseSocketAsync(second, CancellationToken.None);
-        (await Store.TryHoldSocketAsync(first, Now.AddSeconds(93), Now.AddSeconds(153), CancellationToken.None)).Should().BeTrue();
+        await Store.ReleaseSocketAsync(second, Now.AddSeconds(91), CancellationToken.None);
+        (await Store.TryHoldSocketAsync(first, Now.AddSeconds(93), Now.AddSeconds(153), RelaySocketReport.Closed, CancellationToken.None)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task TheSummaryReadsTheSocketTheHolderReported()
+    {
+        await ConnectedAsync();
+        var holder = Guid.NewGuid();
+        var report = new RelaySocketReport(
+            true, Now.AddSeconds(5), Now.AddSeconds(25),
+            [new RelayTransportStatus { Name = "discord", Ok = true }, new RelayTransportStatus { Name = "slack", Ok = false, Reason = "rate_limited" }]);
+
+        (await Store.TryHoldSocketAsync(holder, Now.AddSeconds(30), Now.AddSeconds(90), report, CancellationToken.None)).Should().BeTrue();
+
+        var summary = await Store.ReadSummaryAsync(CancellationToken.None);
+        summary.ConnectedAt.Should().Be(Now);
+        summary.Socket!.LeaseExpiresAt.Should().Be(Now.AddSeconds(90));
+        summary.Socket.Report.Open.Should().BeTrue();
+        summary.Socket.Report.ChangedAt.Should().Be(Now.AddSeconds(5));
+        summary.Socket.Report.HeartbeatAt.Should().Be(Now.AddSeconds(25));
+        summary.Socket.Report.Transports.Should().BeEquivalentTo(report.Transports);
+
+        await Store.ReleaseSocketAsync(holder, Now.AddSeconds(40), CancellationToken.None);
+
+        summary = await Store.ReadSummaryAsync(CancellationToken.None);
+        summary.Socket!.Report.Open.Should().BeFalse();
+        summary.Socket.Report.ChangedAt.Should().Be(Now.AddSeconds(40));
+        summary.Socket.LeaseExpiresAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SendsThatFailInARowAreCountedUntilOneIsDeliveredOrTheKeyIsSwapped()
+    {
+        await ConnectedAsync();
+
+        await Store.RecordSendAsync(false, Now, CancellationToken.None);
+        await Store.RecordSendAsync(false, Now.AddSeconds(5), CancellationToken.None);
+        var socket = (await Store.ReadSummaryAsync(CancellationToken.None)).Socket!;
+        socket.SendFailures.Should().Be(2);
+        socket.SendFailedAt.Should().Be(Now.AddSeconds(5));
+
+        await Store.RecordSendAsync(true, Now.AddSeconds(10), CancellationToken.None);
+        (await Store.ReadSummaryAsync(CancellationToken.None)).Socket!.SendFailures.Should().Be(0);
+
+        await Store.RecordSendAsync(false, Now.AddSeconds(15), CancellationToken.None);
+        await Store.BeginConnectAsync(Pending("device-2"), CancellationToken.None);
+        await Store.CompleteConnectAsync("device-2", "inst-1", "token-3", Now, CancellationToken.None);
+        socket = (await Store.ReadSummaryAsync(CancellationToken.None)).Socket!;
+        socket.SendFailures.Should().Be(0);
+        socket.SendFailedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ASocketThatOpensAgainClearsTheFailedSends()
+    {
+        await ConnectedAsync();
+        var holder = Guid.NewGuid();
+        var opened = new RelaySocketReport(true, Now, Now, []);
+        await Store.TryHoldSocketAsync(holder, Now, Now.AddMinutes(1), opened, CancellationToken.None);
+        await Store.RecordSendAsync(false, Now, CancellationToken.None);
+
+        await Store.TryHoldSocketAsync(holder, Now.AddSeconds(20), Now.AddMinutes(1), opened with { HeartbeatAt = Now.AddSeconds(20) }, CancellationToken.None);
+        (await Store.ReadSummaryAsync(CancellationToken.None)).Socket!.SendFailures.Should().Be(1, "the same socket is still open");
+
+        var reopened = new RelaySocketReport(true, Now.AddSeconds(30), Now.AddSeconds(30), []);
+        await Store.TryHoldSocketAsync(holder, Now.AddSeconds(30), Now.AddMinutes(2), reopened, CancellationToken.None);
+        (await Store.ReadSummaryAsync(CancellationToken.None)).Socket!.SendFailures.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ThePlatformsOnTheRelayAreStoredUntilTheNextConnect()
+    {
+        await Store.RecordRelayPlatformsAsync(["discord"], CancellationToken.None);
+        (await Store.ReadSummaryAsync(CancellationToken.None)).RelayPlatforms.Should().BeNull("nothing is stored");
+
+        await ConnectedAsync();
+        (await Store.ReadSummaryAsync(CancellationToken.None)).RelayPlatforms.Should().BeNull("the bot has not reported");
+
+        await Store.RecordRelayPlatformsAsync(["telegram", "discord", "discord"], CancellationToken.None);
+        (await Store.ReadSummaryAsync(CancellationToken.None)).RelayPlatforms.Should().BeEquivalentTo(["discord", "telegram"]);
+
+        await Store.RecordRelayPlatformsAsync([], CancellationToken.None);
+        (await Store.ReadSummaryAsync(CancellationToken.None)).RelayPlatforms.Should().BeEmpty();
+
+        await Store.BeginConnectAsync(Pending("device-2"), CancellationToken.None);
+        await Store.CompleteConnectAsync("device-2", "inst-1", "token-3", Now, CancellationToken.None);
+        (await Store.ReadSummaryAsync(CancellationToken.None)).RelayPlatforms.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task OneCallerBeginsAnOutageAndOneEndsIt()
+    {
+        (await Store.TryBeginOutageAsync(Now, CancellationToken.None)).Should().BeFalse("nothing is stored");
+        await ConnectedAsync();
+
+        (await Store.TryBeginOutageAsync(Now, CancellationToken.None)).Should().BeTrue();
+        (await Store.TryBeginOutageAsync(Now.AddMinutes(1), CancellationToken.None)).Should().BeFalse();
+        (await Store.ReadSummaryAsync(CancellationToken.None)).OutageSince.Should().Be(Now);
+
+        (await Store.TryEndOutageAsync(CancellationToken.None)).Should().Be(Now);
+        (await Store.TryEndOutageAsync(CancellationToken.None)).Should().BeNull();
+        (await Store.ReadSummaryAsync(CancellationToken.None)).OutageSince.Should().BeNull();
     }
 
     [Fact]
     public async Task DeletingForgetsEverything()
     {
         await ConnectedAsync();
-        await Store.TryHoldSocketAsync(Guid.NewGuid(), Now, Now.AddMinutes(1), CancellationToken.None);
+        await Store.TryHoldSocketAsync(Guid.NewGuid(), Now, Now.AddMinutes(1), RelaySocketReport.Closed, CancellationToken.None);
 
         await Store.DeleteAsync(CancellationToken.None);
 
         (await Store.ReadAsync(CancellationToken.None)).Should().Be(RelayRegistration.None);
-        (await Store.TryHoldSocketAsync(Guid.NewGuid(), Now, Now.AddMinutes(1), CancellationToken.None)).Should().BeFalse();
+        (await Store.TryHoldSocketAsync(Guid.NewGuid(), Now, Now.AddMinutes(1), RelaySocketReport.Closed, CancellationToken.None)).Should().BeFalse();
     }
 }
 

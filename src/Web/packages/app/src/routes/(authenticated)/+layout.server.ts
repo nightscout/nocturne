@@ -5,7 +5,7 @@ import { getRequestStatus } from "#lib/server/request-status.js";
 import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
 import { SHARE_UNAVAILABLE_PATH } from "#lib/share-host.js";
 import { toIsoString } from "#lib/utils/api-date.js";
-import type { RelayNoticeResponse } from "#lib/api/index.js";
+import type { RelayAlertStatusResponse, RelayNoticeResponse } from "#lib/api/index.js";
 import { toTenantSwitcherTargets, type TenantSwitcherTarget } from "#lib/utils/tenant-host.js";
 import { autoLoginEndpoint, autoLoginRedirect } from "#lib/server/auto-login.js";
 import { refuseExpiredGuestLink } from "#lib/navigation/guest-link-expired.js";
@@ -35,6 +35,18 @@ async function readShowBackupSignInPrompt(apiClient: App.Locals["apiClient"]): P
   } catch (error) {
     console.error("Failed to read the backup sign-in prompt:", error);
     return false;
+  }
+}
+
+/** A failed read hides the relay-down banner, for the same reason. */
+async function readRelayAlertStatus(
+  apiClient: App.Locals["apiClient"]
+): Promise<RelayAlertStatusResponse> {
+  try {
+    return await apiClient.relayAlertStatus.getRelayAlertStatus();
+  } catch (error) {
+    console.error("Failed to read the relay alert status:", error);
+    return { show: false };
   }
 }
 
@@ -108,6 +120,10 @@ export const load: LayoutServerLoad = async ({
   const relayNotice: Promise<RelayNoticeResponse> =
     locals.user && !locals.isGuestSession
       ? readRelayNotice(locals.apiClient)
+      : Promise.resolve({ show: false });
+  const relayAlertStatus: Promise<RelayAlertStatusResponse> =
+    locals.user && !locals.isGuestSession
+      ? readRelayAlertStatus(locals.apiClient)
       : Promise.resolve({ show: false });
   const recoveryEmailPrompt =
     locals.user && !locals.isGuestSession
@@ -219,6 +235,7 @@ export const load: LayoutServerLoad = async ({
     showRecoveryEmailPrompt,
     recoveryEmailHasAddress: recoveryEmail.hasAddress,
     relayNotice: !tenantless && !isDemo ? await relayNotice : { show: false },
+    relayAlertStatus: !tenantless && !isDemo ? await relayAlertStatus : { show: false },
     tenantTargets: resolvedTenantTargets,
     isDemo,
     nextResetAt,

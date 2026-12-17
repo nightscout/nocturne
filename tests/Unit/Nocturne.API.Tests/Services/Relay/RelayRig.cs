@@ -23,7 +23,7 @@ internal sealed class RelayRig : IAsyncDisposable
         Wakeup = new RelayWakeup();
         var baseDomain = Microsoft.Extensions.Options.Options.Create(BaseDomain);
         Connector = new RelayConnector(
-            Store, Client, Entitlements, Wakeup, Options, baseDomain, Time, NullLogger<RelayConnector>.Instance);
+            Store, Client, Entitlements, Wakeup, OutageNotices, Options, baseDomain, Time, NullLogger<RelayConnector>.Instance);
         State = new RelayConnectionState(Time);
         Worker = new RelayWorker(
             Store, Connector, Entitlements, Client, Relay.SocketConnector, State, Wakeup, Time, WorkerLog)
@@ -34,6 +34,20 @@ internal sealed class RelayRig : IAsyncDisposable
     }
 
     public ListLogger<RelayWorker> WorkerLog { get; } = new();
+
+    /// <summary>The outage messages the connector clears on a disconnect; none here.</summary>
+    public CountingOutageNotices OutageNotices { get; } = new();
+
+    internal sealed class CountingOutageNotices : IRelayOutageNotices
+    {
+        public int Cleared { get; private set; }
+
+        public Task ClearAsync(CancellationToken ct)
+        {
+            Cleared++;
+            return Task.CompletedTask;
+        }
+    }
 
     /// <summary>The server's base domain, which a test may change before it connects.</summary>
     public BaseDomainOptions BaseDomain { get; } = new() { BaseDomain = "night.example" };
