@@ -12,6 +12,19 @@ public class LegacyNotificationStoreTests
     private readonly FakeTimeProvider _time = new(DateTimeOffset.Parse("2026-01-01T00:00:00Z"));
 
     [Fact]
+    public void AdminNotification_TextCutToTheLimitNeverEndsOnHalfASurrogatePair()
+    {
+        var store = new LegacyNotificationStore(_time);
+        var text = new string('a', LegacyNotificationStore.MaxTextLength - 1) + "\U0001F600";
+
+        store.AddAdminNotification(Tenant, new AdminNotification { Title = text, Message = text });
+
+        var listed = store.ListAdminNotifications(Tenant).Should().ContainSingle().Subject;
+        listed.Title.Should().Be(new string('a', LegacyNotificationStore.MaxTextLength - 1));
+        listed.Message.Should().Be(new string('a', LegacyNotificationStore.MaxTextLength - 1));
+    }
+
+    [Fact]
     public void AdminNotification_SameMessageCountsAgain()
     {
         var store = new LegacyNotificationStore(_time);

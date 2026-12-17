@@ -127,8 +127,7 @@ public class ExternalNotificationsController(
 
         var name = new[] { client.DisplayName, client.ClientName, client.ClientId }
             .First(n => !string.IsNullOrWhiteSpace(n))!.Trim();
-        if (name.Length > MaxSenderNameLength)
-            name = name[..MaxSenderNameLength];
+        name = ColumnText.Fit(name, MaxSenderNameLength);
 
         return (
             ExternalNotificationSender.App(
