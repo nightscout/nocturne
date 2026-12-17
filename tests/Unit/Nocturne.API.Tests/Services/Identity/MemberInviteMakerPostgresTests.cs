@@ -123,7 +123,7 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
         Revocation(),
         new FakeTimeProvider(Now),
         Mock.Of<ILogger<TenantService>>(),
-        AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+        AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
 
     private async Task<(Guid Id, string Token)> InviteByAsync(
         Seeded s, Guid maker, DateTime? expiresAt = null, int? maxUses = null)

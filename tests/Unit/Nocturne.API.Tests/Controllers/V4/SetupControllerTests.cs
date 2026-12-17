@@ -1140,7 +1140,7 @@ public class SetupControllerTests : IDisposable
     {
         var ownerSubjectId = await SeedOwnerlessTenantWithOwnerSubjectAsync();
         StubRegistrationChallengeMintedFor(ownerSubjectId);
-        _recoveryCodeService.Setup(s => s.GenerateCodesAsync(ownerSubjectId))
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(ownerSubjectId))
             .ReturnsAsync(["code-1"]);
         _sessionService
             .Setup(s => s.IssueSessionAsync(ownerSubjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()))
@@ -1155,8 +1155,34 @@ public class SetupControllerTests : IDisposable
             CancellationToken.None);
 
         var ok = result.Should().BeOfType<OkObjectResult>().Subject;
-        ok.Value.Should().BeOfType<SetupOwnerCompleteResponse>().Subject.Success.Should().BeTrue();
+        var response = ok.Value.Should().BeOfType<SetupOwnerCompleteResponse>().Subject;
+        response.Success.Should().BeTrue();
+        response.RecoveryCodes.Should().Equal("code-1");
         _subjectService.Verify(s => s.UpdateLastLoginAsync(ownerSubjectId), Times.Once);
+    }
+
+    [Fact]
+    public async Task OwnerComplete_WhenTheRuleGivesNoFirstCodes_AnswersWithAnEmptyList()
+    {
+        var ownerSubjectId = await SeedOwnerlessTenantWithOwnerSubjectAsync();
+        StubRegistrationChallengeMintedFor(ownerSubjectId);
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(ownerSubjectId))
+            .ReturnsAsync((List<string>?)null);
+        _sessionService
+            .Setup(s => s.IssueSessionAsync(ownerSubjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SessionTokenPair("access", "refresh", 900, ownerSubjectId));
+
+        var result = await _controller.OwnerComplete(
+            new SetupOwnerCompleteRequest
+            {
+                AttestationResponseJson = "{}",
+                ChallengeToken = "challenge-for-owner",
+            },
+            CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>().Subject.Value
+            .Should().BeOfType<SetupOwnerCompleteResponse>().Subject.RecoveryCodes.Should().BeEmpty();
+        _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]
@@ -1181,6 +1207,7 @@ public class SetupControllerTests : IDisposable
             Times.Once,
             "the session is issued before last-login, and its refresh token is never delivered");
         _controller.HttpContext.Response.Headers.SetCookie.Should().BeEmpty();
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
         VerifyNoLoginRow();
     }
@@ -1398,6 +1425,7 @@ public class SetupControllerTests : IDisposable
 
         var result = await CompleteOwnerSetupAsync();
 
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
@@ -1619,6 +1647,7 @@ public class SetupControllerTests : IDisposable
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Never);
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
         VerifyNoLoginRow();
     }
@@ -1684,6 +1713,7 @@ public class SetupControllerTests : IDisposable
         _auditService.Verify(a => a.LogAsync(
             AuthAuditEventType.Login, subjectId, false, It.IsAny<string?>(), It.IsAny<string?>(), null,
             """{"method":"passkey","enrolment":"setup","secondFactorPending":true}""", null, null, null));
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
 
         await AssertOwnerCanSignInAsync(tenantId, subjectId);
@@ -1706,6 +1736,7 @@ public class SetupControllerTests : IDisposable
         _auditService.Verify(a => a.LogAsync(
             AuthAuditEventType.FailedAuth, subjectId, false, It.IsAny<string?>(), It.IsAny<string?>(), null,
             """{"method":"passkey","enrolment":"setup","reason":"not_a_member"}""", null, null, null));
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
         VerifyNoLoginRow();
     }
@@ -1719,7 +1750,7 @@ public class SetupControllerTests : IDisposable
     {
         var (tenantId, subjectId) = await SeedSoleTenantWithOwnerRoleAsync();
         StubStoredPasskey(subjectId);
-        _recoveryCodeService.Setup(s => s.GenerateCodesAsync(subjectId))
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(subjectId))
             .ThrowsAsync(new DbUpdateException("the codes were not stored"));
 
         var act = () => CompleteOwnerSetupAsync();
@@ -1743,6 +1774,7 @@ public class SetupControllerTests : IDisposable
         var act = () => CompleteOwnerSetupAsync();
 
         await act.Should().ThrowAsync<DbUpdateException>();
+        _recoveryCodeService.Verify(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()), Times.Never);
         _recoveryCodeService.Verify(s => s.GenerateCodesAsync(It.IsAny<Guid>()), Times.Never);
         _subjectService.Verify(s => s.UpdateLastLoginAsync(It.IsAny<Guid>()), Times.Never);
         _controller.HttpContext.Response.Headers.SetCookie.Should().BeEmpty();
@@ -1927,7 +1959,7 @@ public class SetupControllerTests : IDisposable
         string Ended() =>
             FreshContext().Tenants.Single(t => t.Id == tenantId).SetupOwnerSubjectId == null ? " (setup ended)" : "";
 
-        _recoveryCodeService.Setup(s => s.GenerateCodesAsync(It.IsAny<Guid>()))
+        _recoveryCodeService.Setup(s => s.GenerateFirstCodesAsync(It.IsAny<Guid>()))
             .Callback(() => steps.Add("recovery-codes" + Ended()))
             .ReturnsAsync(["code-1", "code-2"]);
         _sessionService
@@ -2108,7 +2140,7 @@ public class SetupControllerTests : IDisposable
                 It.IsAny<string>(), It.IsAny<string>(), PasskeyRegistrationFlow.SetupOwner, It.IsAny<Guid>(), subjectId, It.IsAny<string?>()))
             .ReturnsAsync(new PasskeyCredentialResult(Guid.CreateVersion7(), subjectId));
         _recoveryCodeService
-            .Setup(s => s.GenerateCodesAsync(subjectId))
+            .Setup(s => s.GenerateFirstCodesAsync(subjectId))
             .ReturnsAsync(["code-1", "code-2"]);
         _sessionService
             .Setup(s => s.IssueSessionAsync(subjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()))

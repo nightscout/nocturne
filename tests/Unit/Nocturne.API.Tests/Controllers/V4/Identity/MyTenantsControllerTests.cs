@@ -281,7 +281,7 @@ public class MyTenantsControllerTests
             AuthType.RemoteSession,
         };
         foreach (var type in Enum.GetValues<AuthType>())
-            if (!MemberScopeResolver.UnscopedCredentialTypes.Contains(type))
+            if (!SessionCredentials.SignIn.Contains(type))
                 refused.Add(type);
 
         var data = new TheoryData<AuthType>();

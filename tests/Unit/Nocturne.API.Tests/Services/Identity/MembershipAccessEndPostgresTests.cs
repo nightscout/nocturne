@@ -325,7 +325,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         new GrantRevocationService(sessions, routes ?? new MemoryCache(new MemoryCacheOptions())),
         new FakeTimeProvider(Now),
         Mock.Of<ILogger<TenantService>>(),
-        AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+        AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
 
     private static GuestSessionCacheService Sessions() => new(new MemoryCache(new MemoryCacheOptions()));
 

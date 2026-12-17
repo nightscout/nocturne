@@ -482,6 +482,6 @@ public partial class TeamAccessEndPostgresTests
             new FakeTimeProvider(new DateTimeOffset(Now)),
             NullLogger<TenantService>.Instance,
             AccountLinkRoutes.Off,
-            Announcer(contexts));
+            Announcer(contexts), new ConfiguredOidcProviderIds());
     }
 }

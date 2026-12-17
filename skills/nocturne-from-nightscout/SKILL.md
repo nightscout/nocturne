@@ -87,7 +87,8 @@ Move one app at a time, and check that its connection shows **Active** before th
 **Legacy > Move from Nightscout > Status** shows:
 
 - **Migration status**: the record counts from Nightscout by data type, and the last sync.
-- **Write-back health** for the last 24 hours, or **Paused** when write-back fails.
+- **Write-back health**: **Healthy**, **Paused** when the Nightscout site refused a write (no API
+  secret, or a wrong one), or **Failing** when the write-back breaker is open.
 - **API compatibility**, when the compatibility check runs: how often Nocturne's API responses
   match the Nightscout site's.
 - **Safe to disconnect**: **Not ready**, **Almost ready** or **Safe to disconnect**, with the

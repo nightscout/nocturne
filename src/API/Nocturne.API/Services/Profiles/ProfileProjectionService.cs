@@ -65,17 +65,27 @@ public class ProfileProjectionService : IProfileProjectionService
         IReadOnlyCollection<string> ids, CancellationToken ct = default)
     {
         var documentIds = new Dictionary<string, string>(StringComparer.Ordinal);
+        var rows = new Dictionary<string, IReadOnlyList<TherapySettings>>(StringComparer.Ordinal);
         foreach (var id in ids.Distinct(StringComparer.Ordinal))
         {
-            if (await ResolveDocumentIdAsync(id, ct) is { } documentId)
-                documentIds[id] = documentId;
+            if (await ResolveAsync(id, ct) is not { } resolved)
+                continue;
+
+            documentIds[id] = resolved.DocumentId;
+            if (resolved.Rows is not null)
+                rows.TryAdd(resolved.DocumentId, resolved.Rows);
         }
 
         if (documentIds.Count == 0)
             return new Dictionary<string, Profile>(StringComparer.Ordinal);
 
-        var rows = await _therapyRepo.GetDocumentRowsAsync(
-            [.. documentIds.Values.Distinct(StringComparer.Ordinal)], ct);
+        var unread = documentIds.Values.Distinct(StringComparer.Ordinal).Where(d => !rows.ContainsKey(d)).ToList();
+        if (unread.Count > 0)
+        {
+            foreach (var (documentId, documentRows) in await _therapyRepo.GetDocumentRowsAsync(unread, ct))
+                rows[documentId] = documentRows;
+        }
+
         var documents = rows.Values.Where(r => r.Count > 0).ToList();
         if (documents.Count == 0)
             return new Dictionary<string, Profile>(StringComparer.Ordinal);
@@ -94,8 +104,8 @@ public class ProfileProjectionService : IProfileProjectionService
 
     private async Task<Profile?> GetProfileByIdAsync(string id, bool withRemoteControl, CancellationToken ct)
     {
-        if (await ResolveDocumentIdAsync(id, ct) is not { } documentId
-            || await _therapyRepo.GetDocumentRowsAsync(documentId, ct) is not { Count: > 0 } rows)
+        if (await ResolveAsync(id, ct) is not { } resolved
+            || (resolved.Rows ?? await _therapyRepo.GetDocumentRowsAsync(resolved.DocumentId, ct)) is not { Count: > 0 } rows)
             return null;
 
         var remoteControl = withRemoteControl ? await RemoteControlAsync(newestDocument: null, ct) : null;
@@ -112,7 +122,16 @@ public class ProfileProjectionService : IProfileProjectionService
     /// Exact keys are tried before the served <see cref="MongoObjectId.Coerce"/> forms, so a stored
     /// ObjectId wins over a prefix or hash match.
     /// </remarks>
-    public async Task<string?> ResolveDocumentIdAsync(string id, CancellationToken ct = default)
+    public async Task<string?> ResolveDocumentIdAsync(string id, CancellationToken ct = default) =>
+        (await ResolveAsync(id, ct))?.DocumentId;
+
+    /// <summary>
+    /// The document <paramref name="id"/> names, with its rows when the resolution read them as that
+    /// document's (<paramref name="id"/> is its id), so a caller that wants them does not read them again.
+    /// </summary>
+    private sealed record Resolved(string DocumentId, IReadOnlyList<TherapySettings>? Rows);
+
+    private async Task<Resolved?> ResolveAsync(string id, CancellationToken ct)
     {
         var settings = await _therapyRepo.GetByLegacyIdAsync(id, ct);
 
@@ -120,18 +139,23 @@ public class ProfileProjectionService : IProfileProjectionService
             settings = await _therapyRepo.GetByIdAsync(guid, ct);
 
         if (settings is not null)
-            return TherapySettings.DocumentIdOf(settings);
+            return new Resolved(TherapySettings.DocumentIdOf(settings), null);
 
         if (await _therapyRepo.GetDocumentRowsAsync(id, ct) is { Count: > 0 } rows)
-            return TherapySettings.DocumentIdOf(rows[0]);
+        {
+            var documentId = TherapySettings.DocumentIdOf(rows[0]);
+            return new Resolved(documentId, documentId == id ? rows : null);
+        }
 
         if (!MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high))
             return null;
 
         if (await _therapyRepo.GetByGuidRangeAsync(low, high, ct) is { } ranged)
-            return TherapySettings.DocumentIdOf(ranged);
+            return new Resolved(TherapySettings.DocumentIdOf(ranged), null);
 
-        return (await _therapyRepo.GetDocumentIdsAsync(ct)).FirstOrDefault(d => MongoObjectId.Coerce(d) == id);
+        return (await _therapyRepo.GetDocumentIdsAsync(ct)).FirstOrDefault(d => MongoObjectId.Coerce(d) == id) is { } coerced
+            ? new Resolved(coerced, null)
+            : null;
     }
 
     /// <inheritdoc />

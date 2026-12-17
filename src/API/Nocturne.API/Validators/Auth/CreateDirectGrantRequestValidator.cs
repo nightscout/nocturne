@@ -1,5 +1,6 @@
 using FluentValidation;
 using Nocturne.API.Controllers.Authentication;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Validators.Auth;
@@ -29,7 +30,7 @@ public class CreateDirectGrantRequestValidator : AbstractValidator<CreateDirectG
         RuleFor(x => x.Label).NotEmpty().MaximumLength(200);
         RuleFor(x => x.Scopes).NotEmpty().WithMessage("At least one scope is required");
         RuleForEach(x => x.Scopes).Must(Scope.IsValid)
-            .WithMessage(scope => $"Invalid scope: {scope}");
+            .WithMessage((_, scope) => $"Invalid scope: {LogText.Quote(scope)}");
         RuleFor(x => x.ExpiresAt).Must(expiresAt => expiresAt > DateTime.UtcNow)
             .When(x => x.ExpiresAt.HasValue)
             .WithMessage("ExpiresAt must be in the future");

@@ -137,24 +137,12 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
             TenantId = _tenantId,
         };
 
+        // The real tenant service: setting an end date also caps the guest links the member made.
+        // The real role service, not a mock: the tenant check and the ceiling are the properties
+        // under test, and a mock would assert the mock.
         return new MemberInviteController(
             invites,
-            // The real service: setting an end date also caps the guest links the member made.
-            new TenantService(
-                _dbContext.AsFactory(),
-                new TenantRepository(_dbContext.AsFactory()),
-                new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
-                new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
-                new MemoryCache(new MemoryCacheOptions()),
-                Options.Create(new OperatorConfiguration()),
-                Mock.Of<IHttpClientFactory>(),
-                Mock.Of<ITenantRoleService>(),
-                new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-                TimeProvider.System,
-                Mock.Of<ILogger<TenantService>>(),
-                AccountLinkRoutes.Off, InertTeamStaff.Announcer()),
-            // The real service, not a mock: the tenant check and the ceiling are the properties
-            // under test, and a mock would assert the mock.
+            TestTenantService.Over(_dbContext),
             new TenantRoleService(new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), TimeProvider.System, Moq.Mock.Of<Nocturne.Core.Contracts.Identity.IMemberInviteRepository>(), new Nocturne.Infrastructure.Data.Repositories.TeamRepository(_dbContext.AsFactory()), _dbContext.AsFactory(), new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())), new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))),
             Mock.Of<ITenantMemberService>(),
             tenantAccessor,

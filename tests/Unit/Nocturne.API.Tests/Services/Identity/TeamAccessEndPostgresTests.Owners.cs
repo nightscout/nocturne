@@ -49,7 +49,7 @@ public partial class TeamAccessEndPostgresTests
         new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
         new FakeTimeProvider(new DateTimeOffset(Now)),
         Mock.Of<ILogger<TenantService>>(),
-        AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+        AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
 
     private MemberInviteService Invites(Site site, Guid actor) => new(
         new TenantMembershipRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off),

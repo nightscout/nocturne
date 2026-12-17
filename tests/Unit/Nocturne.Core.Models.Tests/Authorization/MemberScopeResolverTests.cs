@@ -32,11 +32,11 @@ public class MemberScopeResolverTests
     // ---- the discriminator ----
 
     [Fact]
-    public void UnscopedCredentialTypes_IsExactlyTheCredentialsThatCarryNoGrant()
+    public void SignIn_IsExactlyTheCredentialsThatCarryNoGrant()
     {
         // A mutation here is the whole security boundary: adding a delegated type erases consent,
         // removing an unscoped type resolves that credential to nothing.
-        MemberScopeResolver.UnscopedCredentialTypes.Should().BeEquivalentTo(ExpectedUnscopedTypes);
+        SessionCredentials.SignIn.Should().BeEquivalentTo(ExpectedUnscopedTypes);
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public class MemberScopeResolverTests
         var scoped = Enum.GetValues<AuthType>().Except(ExpectedUnscopedTypes);
 
         scoped.Should().OnlyContain(
-            authType => !MemberScopeResolver.UnscopedCredentialTypes.Contains(authType));
+            authType => !SessionCredentials.SignIn.Contains(authType));
     }
 
     [Theory]

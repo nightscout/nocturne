@@ -65,12 +65,16 @@ public class OidcProviderRepository : IOidcProviderRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<OidcProviderRecord?> FindByIssuerAsync(string issuerUrl, CancellationToken ct)
+    public virtual async Task<Guid> FindOrCreateByIssuerAsync(NewOidcProvider provider, CancellationToken ct)
     {
-        var normalized = OidcIssuer.Stored(issuerUrl);
-        await using var lease = await OpenAsync(ct);
-        var provider = await Providers(lease.Context).FirstOrDefaultAsync(p => p.IssuerUrl == normalized, ct);
-        return provider is null ? null : ToRecord(provider);
+        if (_unit is null)
+            throw new InvalidOperationException("Only a unit's transaction holds the sync lock until the new row commits.");
+
+        var issuer = OidcIssuer.Stored(provider.IssuerUrl);
+        // Stryker disable once Statement : the lock is a no-op on SQLite; TenantServiceProvisionOidcProviderPostgresTests pins it on PostgreSQL, which this project's mutate run does not reach
+        await _unit.Context.LockOidcConfigSyncAsync(ct);
+        var rows = await _unit.Context.OidcProviders.ToListAsync(ct);
+        return ByStoredIssuer(rows, issuer)?.Id ?? await CreateAsync(provider with { IssuerUrl = issuer }, ct);
     }
 
     /// <inheritdoc/>
@@ -210,9 +214,7 @@ public class OidcProviderRepository : IOidcProviderRepository
             if (matched[i] is not null)
                 continue;
 
-            var issuer = OidcIssuer.Stored(configured[i].IssuerUrl);
-            var candidates = existing.Where(p => !kept.Contains(p.Id) && OidcIssuer.Stored(p.IssuerUrl) == issuer).ToList();
-            matched[i] = candidates.FirstOrDefault(p => p.IssuerUrl == issuer) ?? candidates.FirstOrDefault();
+            matched[i] = ByStoredIssuer(existing.Where(p => !kept.Contains(p.Id)), OidcIssuer.Stored(configured[i].IssuerUrl));
             if (matched[i] is { } byIssuer)
                 kept.Add(byIssuer.Id);
         }
@@ -267,6 +269,16 @@ public class OidcProviderRepository : IOidcProviderRepository
         }
 
         return ids;
+    }
+
+    /// <summary>
+    /// The row among <paramref name="rows"/> whose issuer in stored form is <paramref name="issuer"/>,
+    /// preferring one already stored in that form.
+    /// </summary>
+    private static OidcProviderEntity? ByStoredIssuer(IEnumerable<OidcProviderEntity> rows, string issuer)
+    {
+        var candidates = rows.Where(p => OidcIssuer.Stored(p.IssuerUrl) == issuer).ToList();
+        return candidates.FirstOrDefault(p => p.IssuerUrl == issuer) ?? candidates.FirstOrDefault();
     }
 
     private sealed class IssuerPlan(Guid id, string? current, string? final)

@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Tests.Infrastructure;
@@ -95,7 +96,7 @@ public sealed class ShareLinkServiceTests : IDisposable
                 new MemoryCache(new MemoryCacheOptions()), new TenantMembershipRepository(factory.Object.AsNocturneFactory(), AccountLinkRoutes.Off), NullLogger<PublicAccessCacheService>.Instance),
             secrets,
             logger ?? NullLogger<ShareLinkService>.Instance,
-            Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.run" }), AccountLinkRoutes.Off);
+            Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.run:8443" }), AccountLinkRoutes.Off);
     }
 
     public void Dispose() => _db.Dispose();
@@ -122,7 +123,7 @@ public sealed class ShareLinkServiceTests : IDisposable
         var dto = await _service.RotateAsync(TenantId);
 
         dto.Enabled.Should().BeTrue();
-        dto.Url.Should().MatchRegex(@"^https://[0-9a-z]+\.share\.nocturne\.run$");
+        dto.Url.Should().MatchRegex(@"^https://[0-9a-z]+\.share\.nocturne\.run:8443$");
 
         // The URL carries the token; the column carries only its digest.
         var token = new Uri(dto.Url!).Host.Split('.')[0];
@@ -140,7 +141,7 @@ public sealed class ShareLinkServiceTests : IDisposable
 
         dto.Enabled.Should().BeTrue();
         dto.Url.Should().BeNull("the secret travels only when the owner asks for it");
-        dto.RedactedUrl.Should().Be("https://••••••••••••••••.share.nocturne.run");
+        dto.RedactedUrl.Should().Be("https://••••••••••••••••.share.nocturne.run:8443");
         dto.CanReveal.Should().BeTrue();
     }
 
@@ -685,4 +686,15 @@ public sealed class ShareLinkServiceTests : IDisposable
         appearance.GlucoseUnits.Should().Be("mmol", "a deactivated subject cannot sign in either");
     }
 
+    [Fact]
+    public async Task An_invalid_scope_is_quoted_to_one_short_line()
+    {
+        var scope = new string('s', 30) + "\n" + new string('t', 470);
+
+        var refused = await FluentActions.Awaiting(() => _service.SetScopesAsync(TenantId, [scope])).Should().ThrowAsync<ArgumentException>();
+
+        refused.Which.Message.Should().StartWith($"Invalid public share scopes: {LogText.Quote(scope)}");
+        LogText.Quote(scope).Should().HaveLength(LogText.MaxQuotedLength);
+        refused.Which.Message.Should().NotContain("\n");
+    }
 }

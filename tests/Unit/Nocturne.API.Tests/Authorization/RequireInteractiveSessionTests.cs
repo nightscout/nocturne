@@ -219,6 +219,25 @@ public class RequireInteractiveSessionTests
     }
 
     /// <summary>
+    /// The filter, the membership resolver and the overview all read one set, so a credential type
+    /// cannot reach one of them and not the others. The resolver widens a membership holding
+    /// everything to the administrative permissions only for a type in that set.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(CredentialTypes))]
+    public void TheFilterTheResolverAndTheOverviewAgree_OnEveryCredentialType(AuthType authType)
+    {
+        var auth = new AuthContext { IsAuthenticated = true, AuthType = authType, SubjectId = Guid.CreateVersion7() };
+        var signIn = SessionCredentials.SignIn.Contains(authType);
+
+        (Run(auth) is null).Should().Be(signIn, "the filter admits exactly the sign-in types");
+        OverviewCredential.Admits(auth).Should().Be(signIn);
+        MemberScopeResolver.Resolve(
+                new HashSet<string> { Scope.FullAccess }, authType, new HashSet<string>())
+            .Intersect(Scope.AdministrativePermissions).Any().Should().Be(signIn);
+    }
+
+    /// <summary>
     /// A session redeemed from a login code is a sign-in credential type that someone else
     /// started, so it is refused, with the code the web answers by asking the member to sign in.
     /// </summary>

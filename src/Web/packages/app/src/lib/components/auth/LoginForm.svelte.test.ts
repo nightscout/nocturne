@@ -36,6 +36,9 @@ vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", async () => ({
     get pending() {
       return pending.authenticator;
     },
+    get result() {
+      return signIn.authenticatorResult;
+    },
     enhance: (callback: unknown) => {
       signIn.authenticatorEnhance = callback as typeof signIn.authenticatorEnhance;
       return {};
@@ -89,6 +92,7 @@ const signIn = vi.hoisted(() => {
       | undefined
       | ((args: { submit: () => Submitted }) => Promise<void>),
     recoveryResult: undefined as undefined | { enrolment: string },
+    authenticatorResult: { recoveryCodes: [] as string[] },
     autofillAvailable: false,
     beforeAssertion: undefined as undefined | ((conditional: boolean) => Promise<void>),
   };
@@ -152,6 +156,7 @@ async function buttonOrder(): Promise<string[]> {
 }
 
 beforeEach(() => {
+  signIn.authenticatorResult = { recoveryCodes: [] };
   signIn.autofillAvailable = false;
   signIn.beforeAssertion = undefined;
 });
@@ -573,6 +578,72 @@ describe("LoginForm after a passkey sign-in that issued the first recovery codes
     form.unmount();
 
     expect(lateSignIn.recoveryCodes).toEqual([]);
+  });
+});
+
+/**
+ * The authenticator step that completes a passkey sign-in answers a member who has never held
+ * recovery codes with their first set, which the API shows nowhere else.
+ */
+describe("LoginForm after an authenticator sign-in that issued the first recovery codes", () => {
+  beforeEach(() => {
+    providersLoading = false;
+    providers = [];
+    setLastSignIn(null);
+    signIn.goToReturnUrl.mockClear();
+    signIn.invalidate.mockClear();
+    signIn.authenticatorResult = { recoveryCodes: ["AAAAA-BBBBB", "CCCCC-DDDDD"] };
+  });
+
+  it("shows the codes and moves on only once they are saved", async () => {
+    render(LoginForm, { props: { pendingStepUpToken: "step-up-token", returnUrl: "/reports" } });
+    await expect.element(page.getByTestId("authenticator-step")).toBeVisible();
+
+    await signIn.authenticatorEnhance!({
+      submit: () => submission(Promise.resolve(true)).submitted,
+    });
+
+    await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+    await expect.element(page.getByText("CCCCC-DDDDD")).toBeVisible();
+    const next = page.getByRole("button", { name: "Continue" });
+    await expect.element(next).toBeDisabled();
+    expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
+
+    await page.getByRole("checkbox").click();
+    await next.click();
+
+    await vi.waitFor(() =>
+      expect(signIn.goToReturnUrl).toHaveBeenCalledWith("/reports", { refreshAll: true })
+    );
+  });
+
+  it("hands codes it has not saved yet to the shell when the form unmounts", async () => {
+    const form = render(LoginForm, { props: { pendingStepUpToken: "step-up-token" } });
+    await signIn.authenticatorEnhance!({
+      submit: () => submission(Promise.resolve(true)).submitted,
+    });
+    await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+
+    form.unmount();
+
+    expect(lateSignIn.recoveryCodes).toEqual(["AAAAA-BBBBB", "CCCCC-DDDDD"]);
+    expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
+  });
+
+  it("hands the codes to the shell when the answer comes after the form closed", async () => {
+    let release!: (value: boolean) => void;
+    const answer = new Promise<boolean>((resolve) => (release = resolve));
+    const form = render(LoginForm, { props: { pendingStepUpToken: "step-up-token" } });
+    await expect.element(page.getByTestId("authenticator-step")).toBeVisible();
+    const entered = signIn.authenticatorEnhance!({ submit: () => submission(answer).submitted });
+
+    form.unmount();
+    release(true);
+    await entered;
+
+    expect(lateSignIn.recoveryCodes).toEqual(["AAAAA-BBBBB", "CCCCC-DDDDD"]);
+    expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
+    expect(signIn.invalidate).toHaveBeenCalledWith(SHELL_DATA_KEY);
   });
 });
 

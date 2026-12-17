@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.API.Models.Responses;
 using Nocturne.API.Multitenancy;
@@ -92,7 +93,7 @@ public sealed class ShareLinkService : IShareLinkService
     private readonly PublicAccessCacheService _publicAccessCache;
     private readonly ISecretEncryptionService _secrets;
     private readonly ILogger<ShareLinkService> _logger;
-    private readonly string _baseDomain;
+    private readonly BaseDomainOptions _baseDomain;
     private readonly IAccountLinkRoute _linkRoute;
 
     public ShareLinkService(
@@ -115,7 +116,7 @@ public sealed class ShareLinkService : IShareLinkService
         _publicAccessCache = publicAccessCache;
         _secrets = secrets;
         _logger = logger;
-        _baseDomain = baseDomain.Value.BaseDomain;
+        _baseDomain = baseDomain.Value;
         _linkRoute = linkRoute;
     }
 
@@ -226,7 +227,7 @@ public sealed class ShareLinkService : IShareLinkService
     {
         var invalid = scopes.Where(s => !Scope.PublicShareScopes.Contains(s)).ToList();
         if (invalid.Count > 0)
-            throw new ArgumentException($"Invalid public share scopes: {string.Join(", ", invalid)}", nameof(scopes));
+            throw new ArgumentException($"Invalid public share scopes: {LogText.QuoteList(invalid)}", nameof(scopes));
 
         await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
         var tenants = new TenantRepository(unit);
@@ -309,7 +310,7 @@ public sealed class ShareLinkService : IShareLinkService
         };
     }
 
-    private string ShareUrl(string token) => $"https://{token}.share.{_baseDomain}";
+    private string? ShareUrl(string token) => _baseDomain.ShareOrigin(token);
 
     /// <summary>
     /// Ciphertext of <paramref name="token"/>, or null when it could not be produced. Minting is

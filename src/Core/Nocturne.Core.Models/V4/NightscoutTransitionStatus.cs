@@ -19,7 +19,7 @@ public class NightscoutTransitionStatus
     public MigrationStatusInfo Migration { get; set; } = new();
 
     /// <summary>
-    /// Health metrics for the legacy write-back proxy over the last 24 hours.
+    /// Health of the write-back to the legacy Nightscout site.
     /// </summary>
     public WriteBackHealthInfo WriteBack { get; set; } = new();
 
@@ -48,6 +48,9 @@ public class CompatibilityInfo
     /// Percentage (0–100) of API response fields that matched between legacy and V4 (null if not computed).
     /// </summary>
     public double? CompatibilityScore { get; set; }
+
+    /// <summary>What <see cref="CompatibilityScore"/> means over <see cref="TotalComparisons"/> comparisons.</summary>
+    public CompatibilityBand Band { get; set; }
 
     public int TotalComparisons { get; set; }
 
@@ -79,27 +82,12 @@ public class MigrationStatusInfo
 }
 
 /// <summary>
-/// Health metrics for the legacy Nightscout write-back proxy over a rolling 24-hour window.
+/// Health of the write-back to the legacy Nightscout site.
 /// </summary>
 public class WriteBackHealthInfo
 {
     /// <summary>
-    /// Total write-back requests made to the legacy API in the last 24 hours.
-    /// </summary>
-    public int RequestsLast24h { get; set; }
-
-    /// <summary>
-    /// Successful write-back requests in the last 24 hours.
-    /// </summary>
-    public int SuccessesLast24h { get; set; }
-
-    /// <summary>
-    /// Failed write-back requests in the last 24 hours.
-    /// </summary>
-    public int FailuresLast24h { get; set; }
-
-    /// <summary>
-    /// Whether the circuit breaker is currently open (proxy is pausing requests due to repeated failures).
+    /// Whether the write-back circuit breaker is currently open (write-back is stopped after repeated failures).
     /// </summary>
     public bool CircuitBreakerOpen { get; set; }
 
@@ -107,11 +95,6 @@ public class WriteBackHealthInfo
     /// Why write-back sends nothing because the source refused its credential (null when it is not paused).
     /// </summary>
     public ConnectorWriteBackPause? Pause { get; set; }
-
-    /// <summary>
-    /// Timestamp of the most recent successful write-back (null if none in the window).
-    /// </summary>
-    public DateTimeOffset? LastSuccessTime { get; set; }
 }
 
 /// <summary>
