@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, describe, it, expect, vi } from "vitest";
@@ -18,17 +19,14 @@ vi.mock("#lib/api/chart-data.remote.js", () => ({
     })
   ),
 }));
-// A remote query is both awaited (the engine) and read through `current` (the card).
 vi.mock("#lib/api/predictions.remote.js", () => ({
   getPredictions: vi.fn(async () => null),
-  getPredictionStatus: vi.fn(() =>
-    Object.assign(Promise.resolve(predictionStatus.value), { current: predictionStatus.value })
-  ),
+  getPredictionStatus: vi.fn(() => remoteQuery(() => predictionStatus.value)),
 }));
 
 vi.mock("#lib/api/generated/metadatas.generated.remote.js", async () => {
   const { servedChartOptions } = await import("#lib/test-fixtures/served-chart-options.js");
-  return { getChartOptions: () => ({ current: servedChartOptions }) };
+  return { getChartOptions: () => remoteQuery(() => servedChartOptions) };
 });
 
 import Harness from "./DeferredPlotHarness.test.svelte";

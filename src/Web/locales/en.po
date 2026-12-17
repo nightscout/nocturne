@@ -62987,3 +62987,11 @@ msgstr "Poor"
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Write-back health"
 msgstr "Write-back health"
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "estimated HbA1c"
+msgstr "estimated HbA1c"
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "Two periods compared"
+msgstr "Two periods compared"

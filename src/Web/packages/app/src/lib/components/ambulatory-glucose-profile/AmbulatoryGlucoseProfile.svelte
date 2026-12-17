@@ -8,7 +8,7 @@
     bgText,
     bgLabel,
     bgRange,
-    formatLocale,
+    displayGlucoseText,
   } from "#lib/utils/formatting.js";
   import { CHART_TEXTURES, patternClass } from "@nocturne/charts/core";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
@@ -31,7 +31,6 @@
 
   // Reactive unit-aware data transformation
   const units = $derived(glucoseUnits.current);
-  const isMMOL = $derived(units === "mmol");
 
   const data = $derived(transformStats(rawData, units));
 
@@ -80,12 +79,7 @@
 
   // Format an already-unit-converted glucose value for the tooltip
   const formatValue = $derived((v?: number | null) =>
-    v == null
-      ? "–"
-      : v.toLocaleString(formatLocale(), {
-          minimumFractionDigits: isMMOL ? 1 : 0,
-          maximumFractionDigits: isMMOL ? 1 : 0,
-        })
+    v == null ? "–" : displayGlucoseText(v, units)
   );
 
   const { outer: BAND_OUTER, inner: BAND_INNER, median: MEDIAN_COLOR } = GLUCOSE_BANDS;

@@ -34,7 +34,14 @@
   import { plural } from "#lib/utils/plural.js";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { bg, bgEdges, bgLabel, convertToDisplayUnits, hourLabel } from "#lib/utils/formatting.js";
+  import {
+    bgEdges,
+    bgLabel,
+    convertToDisplayUnits,
+    hourLabel,
+    bgText,
+    wholePercent,
+  } from "#lib/utils/formatting.js";
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import TimeOfDayPanel from "./TimeOfDayPanel.svelte";
   import { PercentileBands } from "@nocturne/charts";
@@ -204,7 +211,7 @@
 
   const u2 = (v: number) => v.toFixed(2);
   const u1 = (v: number) => v.toFixed(1);
-  const glucoseText = (v: number) => String(bg(v));
+  const glucoseText = (v: number) => bgText(v);
   const axisGlucose = (v: number) => (units === "mmol" ? v.toFixed(0) : String(Math.round(v)));
 
   const COMPONENT_COLORS = {
@@ -218,7 +225,7 @@
   const TARGET_EDGE = CHART_TEXTURES["target-range-limit"].color;
 
   const summary = $derived(primary?.summary);
-  const percent = (v: number | undefined) => `${(v ?? 0).toFixed(0)}%`;
+  const percent = (v: number | undefined) => wholePercent(v ?? 0);
   const hiddenFigure = (label: string): Figure => ({ label, value: "–", note: hiddenText() });
 
   const figures = $derived.by<Figure[]>(() => {
@@ -273,10 +280,10 @@
         note:
           correctionDays == null
             ? tddPercent != null
-              ? `${tddPercent.toFixed(0)}% of total insulin`
+              ? `${wholePercent(tddPercent)} of total insulin`
               : undefined
             : tddPercent != null
-              ? `${tddPercent.toFixed(0)}% of total insulin, ${plural(correctionDays, ["over # day", "over # days"])}`
+              ? `${wholePercent(tddPercent)} of total insulin, ${plural(correctionDays, ["over # day", "over # days"])}`
               : plural(correctionDays, ["Over # day", "Over # days"]),
       });
     }

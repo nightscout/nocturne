@@ -13,7 +13,6 @@ import type { ProfileActivationDto } from "../dto.js";
 import type { PredictionData } from "../predictions.js";
 import { STALE_THRESHOLD_MS } from "../staleness.js";
 import type { TransformedChartData } from "../transform.js";
-import { profileActivationLabel } from "./profile-activation.js";
 import { TREATMENT_PROXIMITY_MS } from "./proximity.js";
 import {
   glucoseAxisMax,
@@ -136,11 +135,6 @@ export interface DisplaySpan extends StateSpan {
   displayEnd: Date;
 }
 
-/** A profile span with its activation's label */
-export interface DisplayProfileSpan extends DisplaySpan {
-  profileName: string;
-}
-
 /** A temporary target with display-clipped start/end times; bounds in mg/dL */
 export type DisplayTemporaryTargetSpan =
   TransformedChartData["temporaryTargetSpans"][number] & {
@@ -212,7 +206,7 @@ export interface SeriesFinders {
   findActivePumpMode: (time: Date) => DisplaySpan | undefined;
   findActiveOverride: (time: Date) => DisplaySpan | undefined;
   findActiveTemporaryTarget: (time: Date) => DisplayTemporaryTargetSpan | undefined;
-  findActiveProfile: (time: Date) => DisplayProfileSpan | undefined;
+  findActiveProfile: (time: Date) => DisplaySpan | undefined;
   findActiveActivities: (time: Date) => DisplaySpan[];
   findActiveTempBasal: (time: Date) => DisplayTempBasalSpan | undefined;
   findActiveBasalDelivery: (time: Date) => DisplayBasalDeliverySpan | undefined;
@@ -301,7 +295,7 @@ export interface ChartDataView {
   readonly displayPumpModeSpans: DisplaySpan[];
   readonly displayOverrideSpans: DisplaySpan[];
   readonly displayTemporaryTargetSpans: DisplayTemporaryTargetSpan[];
-  readonly displayProfileSpans: DisplayProfileSpan[];
+  readonly displayProfileSpans: DisplaySpan[];
   readonly displayActivitySpans: DisplaySpan[];
   /** The time statistics leave out, which the chart shades over its readings. */
   readonly displayDataExclusionSpans: DisplaySpan[];
@@ -498,12 +492,7 @@ export function createChartDataView(
       rangeEnd
     );
 
-    const profile = processSpans(profileSpans, rangeStart, rangeEnd).map(
-      (span) => ({
-        ...span,
-        profileName: profileActivationLabel(span.profileActivation) ?? span.state ?? "",
-      })
-    );
+    const profile = processSpans(profileSpans, rangeStart, rangeEnd);
 
     const activity = processSpans(activitySpans, rangeStart, rangeEnd);
 

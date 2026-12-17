@@ -1,4 +1,4 @@
-import { bg } from "#lib/utils/formatting.js";
+import { bgText } from "#lib/utils/formatting.js";
 import { CHART_TEXTURES, patternClass, type GlucoseRange } from "@nocturne/charts/core";
 import type { ExtendedTimeInRangePercentages, GlycemicThresholds } from "#lib/api/index.js";
 
@@ -20,7 +20,7 @@ const band = (key: HourlyBandKey, label: string, texture: GlucoseRange): HourlyB
   props: { class: patternClass(texture) },
 });
 
-const edge = (mgdl: number | undefined) => (mgdl == null ? null : String(bg(mgdl)));
+const edge = (mgdl: number | undefined) => (mgdl == null ? null : bgText(mgdl));
 
 const span = (low: number | undefined, high: number | undefined) => {
   const from = edge(low);

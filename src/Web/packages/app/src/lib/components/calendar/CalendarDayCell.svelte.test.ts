@@ -5,14 +5,8 @@ import type { PunchCardDay } from "#lib/api/index.js";
 import CalendarDayCellHarness from "./CalendarDayCellHarness.test.svelte";
 
 vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
-  const { resolveChartThresholds } = await import("@nocturne/charts/core");
-  return {
-    tenantChartThresholds: () => ({
-      get current() {
-        return resolveChartThresholds(null);
-      },
-    }),
-  };
+  const { tenantThresholds } = await import("#lib/test-stubs/tenant-thresholds.js");
+  return { tenantChartThresholds: tenantThresholds() };
 });
 
 const noop = () => {};

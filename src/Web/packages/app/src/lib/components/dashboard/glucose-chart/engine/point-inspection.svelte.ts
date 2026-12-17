@@ -9,7 +9,7 @@ import {
   type MissingTherapySetting,
 } from "@nocturne/charts";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import { bg, bgLabel, formatCarbDisplay, formatInsulinDisplay } from "#lib/utils/formatting.js";
+import { bgLabel, formatCarbDisplay, formatInsulinDisplay, bgText } from "#lib/utils/formatting.js";
 
 // ===== Types =====
 
@@ -106,7 +106,7 @@ export function createPointInspection(
 
     const opts: InspectionPickerOption[] = [];
 
-    const reading = `${bg(glucosePoint.sgv, glucoseUnits())} ${bgLabel(glucoseUnits())}`;
+    const reading = `${bgText(glucosePoint.sgv, glucoseUnits())} ${bgLabel(glucoseUnits())}`;
     opts.push({
       type: "glucose",
       label: "Glucose",
@@ -143,7 +143,7 @@ export function createPointInspection(
 
   const bgCheckSummary = $derived(
     context?.nearbyBgCheck
-      ? `${bg(context.nearbyBgCheck.glucose, glucoseUnits())} ${bgLabel(glucoseUnits())}`
+      ? `${bgText(context.nearbyBgCheck.glucose, glucoseUnits())} ${bgLabel(glucoseUnits())}`
       : null
   );
 

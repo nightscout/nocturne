@@ -8,10 +8,10 @@
   import { FormError, FormField } from "#lib/forms/index.js";
   import {
     formatGlucoseRange,
-    formatGlucoseValue,
     getUnitLabel,
     isGlucoseUnits,
     type GlucoseUnits,
+    bgText,
   } from "#lib/utils/formatting.js";
   import type { NightscoutDisplaySettings } from "#lib/api/index.js";
   import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
@@ -114,7 +114,7 @@
               Example reading
             </span>
             <span class="font-mono text-3xl text-foreground">
-              {formatGlucoseValue(EXAMPLE_READING_MGDL, option.value)}
+              {bgText(EXAMPLE_READING_MGDL, option.value)}
               <span class="text-base text-muted-foreground">{label}</span>
             </span>
             <span class="text-sm text-muted-foreground">

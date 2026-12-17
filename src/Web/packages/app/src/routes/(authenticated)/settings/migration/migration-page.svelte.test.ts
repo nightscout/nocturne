@@ -33,7 +33,7 @@ const remote = vi.hoisted(() => ({
 // The factory is hoisted above every declaration in this file, so anything it evaluates eagerly
 // has to be built inside it; only the lazy `history` read may reach out.
 vi.mock("#lib/api/generated/migrations.generated.remote.js", async () => {
-  const { remoteFormFields } = await import("#lib/test-stubs/remote-resource.js");
+  const { remoteCommand, remoteFormFields } = await import("#lib/test-stubs/remote-resource.js");
   const inertForm = {
     enhance: () => ({}),
     pending: 0,
@@ -71,10 +71,9 @@ vi.mock("#lib/api/generated/migrations.generated.remote.js", async () => {
         return {};
       },
     },
-    cancelMigration: () => {
+    cancelMigration: remoteCommand(() => {
       remote.onCancel?.();
-      return Promise.resolve();
-    },
+    }),
   };
 });
 
@@ -82,15 +81,10 @@ const transition = vi.hoisted(() => ({
   status: undefined as object | undefined,
 }));
 
-vi.mock("#lib/api/generated/nightscoutTransitions.generated.remote.js", () => ({
-  getTransitionStatus: () => ({
-    get current() {
-      return transition.status;
-    },
-    loading: false,
-    error: undefined,
-  }),
-}));
+vi.mock("#lib/api/generated/nightscoutTransitions.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return { getTransitionStatus: () => remoteQuery(() => transition.status) };
+});
 
 import MigrationPage from "./+page.svelte";
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";

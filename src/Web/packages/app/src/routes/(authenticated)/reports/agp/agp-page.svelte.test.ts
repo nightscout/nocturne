@@ -14,6 +14,7 @@ import {
 } from "@nocturne/api-client";
 import { applyPreferences } from "#lib/stores/appearance-store.svelte.js";
 import {
+  contextQuery,
   deferredQuery,
   pendingQuery,
   remoteQuery,
@@ -92,13 +93,8 @@ vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
   useResourceContext: () => {},
   contextResource: (read: () => unknown) => {
     analysis.read = read;
-    return {
-      date: {
-        from: new Date(2026, 10, 17),
-        to: new Date(2026, 10, 30, 23, 59, 59, 999),
-        dayCount: 14,
-      },
-      current: {
+    return contextQuery(
+      () => ({
         analysis: {
           basicStats: {
             mean: 154,
@@ -142,8 +138,15 @@ vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
             },
           },
         },
-      },
-    };
+      }),
+      {
+        date: {
+          from: new Date(2026, 10, 17),
+          to: new Date(2026, 10, 30, 23, 59, 59, 999),
+          dayCount: 14,
+        },
+      }
+    );
   },
 }));
 
@@ -604,7 +607,7 @@ describe("the AGP page's glucose metrics", () => {
 
     const metrics = page.getByTestId("agp-section").nth(2);
     await expect.element(metrics).toHaveTextContent("Average glucose – mg/dL");
-    await expect.element(metrics).toHaveTextContent("Glucose management indicator (GMI) – %");
+    await expect.element(metrics).toHaveTextContent("Glucose management indicator (GMI) –");
   });
 });
 

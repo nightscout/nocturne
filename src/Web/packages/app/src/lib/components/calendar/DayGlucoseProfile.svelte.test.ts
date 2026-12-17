@@ -4,14 +4,8 @@ import { describe, it, expect, vi } from "vitest";
 import DayGlucoseProfile from "./DayGlucoseProfile.svelte";
 
 vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
-  const { resolveChartThresholds } = await import("@nocturne/charts/core");
-  return {
-    tenantChartThresholds: () => ({
-      get current() {
-        return resolveChartThresholds(null);
-      },
-    }),
-  };
+  const { tenantThresholds } = await import("#lib/test-stubs/tenant-thresholds.js");
+  return { tenantChartThresholds: tenantThresholds() };
 });
 
 const hour = 3_600_000;
