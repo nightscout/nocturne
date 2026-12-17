@@ -341,7 +341,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         var unheld = entries.Select(e => e.LegacyId).Where(id => !live.Contains(id)).Distinct(StringComparer.Ordinal).ToList();
         IReadOnlySet<string> refused = unheld.Count == 0
             ? new HashSet<string>()
-            : await _therapySettingsRepo.GetUserDeletedLegacyIdsAsync(unheld, ct);
+            : (await _therapySettingsRepo.GetHeldLegacyIdsAsync(unheld, ct)).DeletedByUser;
         var refusedDocuments = entries
             .GroupBy<StoreEntry, Profile>(e => e.Profile, ReferenceEqualityComparer.Instance)
             .Where(d => d.All(e => refused.Contains(e.LegacyId)))
