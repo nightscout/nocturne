@@ -61716,9 +61716,8 @@ msgstr "Minutos sin datos nuevos antes de que el estado pase de desactualizado a
 msgid "Enable write-back"
 msgstr "Activar escritura en el origen"
 
-#: src/lib/config/connector-property-labels.svelte.ts
-msgid "Allow writing data back to the source service"
-msgstr "Permitir la escritura de datos en el servicio de origen"
+#~ msgid "Allow writing data back to the source service"
+#~ msgstr "Permitir la escritura de datos en el servicio de origen"
 
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Write-back batch size"
@@ -66132,4 +66131,8 @@ msgstr ""
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
 msgid "How the server operator configures app builds"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Send the records you add or change in Nocturne to the source"
 msgstr ""
