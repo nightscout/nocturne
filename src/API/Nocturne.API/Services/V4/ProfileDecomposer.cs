@@ -257,7 +257,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         CancellationToken ct)
     {
         var documents = profiles
-            .Where(profile => profile.Id is not null && profile.Store.Keys.Any(store => !IsProfileSwitchStoreName(store)))
+            .Where(profile => profile.Id is not null && CarriesWritableStore(profile))
             .GroupBy(profile => profile.Id!, StringComparer.Ordinal)
             .ToList();
         if (documents.Count == 0)
@@ -310,6 +310,15 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// which is the switch's <see cref="V4Models.ProfileActivation"/> snapshot here and no profile.
     /// </summary>
     internal static bool IsProfileSwitchStoreName(string storeName) => ProfileSwitchStoreName.IsMatch(storeName);
+
+    /// <summary>
+    /// Whether <paramref name="profile"/> carries a store a decomposition writes, which is any but a
+    /// profile-switch snapshot (<see cref="IsProfileSwitchStoreName"/>). The one rule for "nothing to write".
+    /// </summary>
+    // NIGHTSCOUT-COMPAT: Nightscout saves a document whatever its stores. Here one with none to write answers
+    // 400 on a PUT, since saving it would tell a client its document was stored when nothing was.
+    internal static bool CarriesWritableStore(Profile profile) =>
+        profile.Store.Keys.Any(store => !IsProfileSwitchStoreName(store));
 
     private static readonly Regex ProfileSwitchStoreName = new("@@@@@[0-9]+$", RegexOptions.Compiled);
 
@@ -970,7 +979,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             .GroupBy(profile => profile.Id!, StringComparer.Ordinal)
             .Select(document => (
                 Id: document.Key,
-                Written: document.LastOrDefault(profile => profile.Store.Keys.Any(store => !IsProfileSwitchStoreName(store))),
+                Written: document.LastOrDefault(CarriesWritableStore),
                 All: document.ToList()))
             .ToList();
         foreach (var document in documents)

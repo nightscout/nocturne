@@ -298,6 +298,9 @@ public class ProfileController : BaseV3Controller<Profile>
         if (await _writeService.UpdateProfileAsync(id, sent, ct) is not { } updated)
             return await ProfileMissingAsync(id, ct);
 
+        if (updated.NothingToWrite)
+            return NothingToWrite();
+
         return V3Deduplicated(stored.Id, (updated.ReadBack ?? stored).SrvModified);
     }
 
@@ -364,10 +367,16 @@ public class ProfileController : BaseV3Controller<Profile>
         if (updatedProfile == null)
             return await ProfileMissingAsync(id, cancellationToken);
 
+        if (updatedProfile.NothingToWrite)
+            return NothingToWrite();
+
         _logger.LogDebug("Successfully updated profile with ID {Id}", id);
 
         return V3Replaced();
     }
+
+    private ActionResult NothingToWrite() =>
+        CreateV3ErrorResponse(400, "Invalid request body", ProfileUpdate.NothingToWriteMessage);
 
     /// <summary>
     /// Delete a profile by ID
