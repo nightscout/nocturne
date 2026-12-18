@@ -388,4 +388,15 @@ public class JsonMergePatchTests
 
         act.Should().Throw<ArgumentException>().WithMessage($"{path} *");
     }
+
+    [Theory]
+    [InlineData("""{"notes":"x","carbs":null}""", "notes,carbs")]
+    [InlineData("""[{"notes":"x"}]""", "")]
+    [InlineData("null", "")]
+    public void NamesOf_names_the_fields_of_an_object_patch_and_none_of_anything_else(string patch, string names)
+    {
+        using var body = JsonDocument.Parse(patch);
+
+        string.Join(",", JsonMergePatch.NamesOf(body.RootElement)).Should().Be(names);
+    }
 }

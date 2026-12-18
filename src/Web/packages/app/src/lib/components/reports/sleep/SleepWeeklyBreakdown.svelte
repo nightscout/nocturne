@@ -11,7 +11,7 @@
     weekdayIndex,
     weekdayLabels,
   } from "#lib/components/calendar/calendar-date.js";
-  import { formatLocale } from "#lib/utils/formatting.js";
+  import { formatLocale, typedPercent } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
 
   interface Props {
@@ -79,7 +79,7 @@
     if (week.meanTirPct != null) {
       const tir = Math.round(week.meanTirPct);
       // @wc-include
-      parts.push(`TIR ${tir}%`);
+      parts.push(`TIR ${typedPercent(tir)}`);
       parts.push(plural(week.totalHypoCount ?? 0, ["# low", "# lows"]));
     }
     return parts;

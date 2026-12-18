@@ -4,10 +4,12 @@ using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
 
@@ -156,13 +158,13 @@ public class PumpModeLineSuccessionTests : IAsyncLifetime
     private async Task UpsertAsync(StateSpan span)
     {
         await using var scope = _provider.CreateAsyncScope();
-        await Repository(scope).BulkUpsertAsync([span]);
+        await Repository(scope).BulkUpsertAsync([span], WriteOrigin.Live);
     }
 
     private async Task UpdateAsync(params StateSpan[] spans)
     {
         await using var scope = _provider.CreateAsyncScope();
-        (await Repository(scope).UpdateStateSpansAsync(spans)).Should().NotContainNulls();
+        (await Repository(scope).UpdateStateSpansAsync(spans, WriteOrigin.Live)).Should().NotContainNulls();
     }
 
     private StateSpanRepository Repository(AsyncServiceScope scope)
@@ -171,7 +173,7 @@ public class PumpModeLineSuccessionTests : IAsyncLifetime
         return new StateSpanRepository(
             scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<StateSpanRepository>.Instance);
     }
 

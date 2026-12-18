@@ -67,8 +67,6 @@ internal sealed class SensitivityResolver : ISensitivityResolver
     {
         var nowMills = _time.GetUtcNow().ToUnixTimeMilliseconds();
         var active = await _activations.GetAtAsync(nowMills, ct);
-        if (active is null || active.Activation.Percentage <= 0)
-            return null;
-        return 10_000.0 / active.Activation.Percentage;
+        return active is null ? null : 10_000.0 / CircadianAdjustment.Of(active.Activation).Percentage;
     }
 }

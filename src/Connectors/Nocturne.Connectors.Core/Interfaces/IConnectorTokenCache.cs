@@ -20,7 +20,7 @@ public interface IConnectorTokenCache : IConnectorCacheInvalidator
     /// </summary>
     string? GetSignInFailure(string connectorName, Guid tenantId);
 
-    /// <param name="reason">Null when the sign-in succeeded.</param>
     /// <inheritdoc cref="GetSignInFailure"/>
+    /// <remarks><paramref name="reason"/> is null when the sign-in succeeded.</remarks>
     void SetSignInFailure(string connectorName, Guid tenantId, string? reason);
 }

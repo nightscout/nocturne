@@ -1,14 +1,14 @@
 ---
-title: Data Quality
+title: Data quality
 ---
 
 <script>
   import Video from '#lib/components/docs/Video.svelte';
 </script>
 
-# Data Quality
+# Data quality
 
-The Data Quality report answers the question "which readings may come from the
+The Data quality report answers the question "which readings may come from the
 sensor, and not from my glucose?". It finds possible compression lows and
 other sensor problems, and lets you review them.
 
@@ -23,37 +23,39 @@ sensor and the pressure changes the reading.
 
 The strip at the top counts the possible compression lows by status:
 
-- **Pending Review**: found, but not reviewed yet.
+- **Pending review**: found, but not reviewed yet.
 - **Accepted**: you marked them as false lows from pressure on the sensor.
 - **Dismissed**: you marked them as real lows.
 
 If some are pending, a card says how many wait for review. Select **Review
-Now** to review them.
+now** to review them.
 
-### Data Quality Categories
+### Data quality categories
 
 Select a category to open its own page:
 
-- **Compression Lows**: the list of possible compression lows, night by night.
-- **Signal Integrity**: periods where the readings go up and down in a way that
+- **Compression lows**: the list of possible compression lows, night by night.
+- **Erroneous readings**: readings that the sensor marked as not reliable. Only
+  some uploaders can send them.
+- **Signal integrity**: periods where the readings go up and down in a way that
   a real glucose change is unlikely to cause.
-- **CGM Comparison**: how far apart two sensors read over the same period.
-- **Rejected Uploads**: records that an uploader sent and that Nocturne could
+- **CGM comparison**: how far apart two sensors read over the same period.
+- **Rejected uploads**: records that an uploader sent and that Nocturne could
   not store, with their number.
 
 ## How to use it
 
 To scan for compression lows:
 
-1. In the **Run Detection** card, enter the **Start Date**.
-2. Optional: to scan more nights, enter an **End Date**.
-3. Select **Run Detection**. A message shows how many possible compression lows
+1. In the **Run detection** card, enter the **Start date**.
+2. Optional: to scan more nights, enter an **End date**.
+3. Select **Run detection**. A message shows how many possible compression lows
    the scan found, and in how many nights.
-4. The new results show under **Pending Review**.
+4. The new results show under **Pending review**.
 
 To review a possible compression low:
 
-1. Select **Review Now**, or select **Compression Lows**.
+1. Select **Review now**, or select **Compression lows**.
 2. Select a night in the list. The chart shows your glucose for that night, with
    the period of the possible compression low. The figures show the **Lowest**
    glucose, the **Drop Rate** and the **Recovery** time.
@@ -70,7 +72,7 @@ To review more than one item at a time:
 1. Select the first item.
 2. Hold Shift and select the last item. All the items between them are
    selected.
-3. Select **Accept All** or **Dismiss All**.
+3. Select **Accept all** or **Dismiss all**.
 
 ## Good to know
 

@@ -1,5 +1,7 @@
+using System.ComponentModel.DataAnnotations;
 using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Core.Models.Services;
 
@@ -41,8 +43,16 @@ public class DataSourceInfo
     [JsonPropertyName("id")]
     public string Id { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The brand of the connector or app, or, when <see cref="Kind"/> is set, the cleaned identifier
+    /// the client shows only if it cannot word the kind.
+    /// </summary>
     [JsonPropertyName("name")]
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>What a source with no brand is, which the client words; null for a branded or unrecognized source.</summary>
+    [JsonPropertyName("kind")]
+    public DataSourceKind? Kind { get; set; }
 
     /// <summary>
     /// The raw device identifier string from entries
@@ -244,27 +254,26 @@ public class SelectOption
 [JsonConverter(typeof(JsonStringEnumConverter<UploaderPlatform>))]
 public enum UploaderPlatform
 {
-    [JsonStringEnumMemberName("android")] Android,
-    [JsonStringEnumMemberName("ios")] iOS,
-    [JsonStringEnumMemberName("desktop")] Desktop,
-    [JsonStringEnumMemberName("web")] Web,
+    [EnumMember(Value = "android"), JsonStringEnumMemberName("android")] Android,
+    [EnumMember(Value = "ios"), JsonStringEnumMemberName("ios")] iOS,
+    [EnumMember(Value = "desktop"), JsonStringEnumMemberName("desktop")] Desktop,
+    [EnumMember(Value = "web"), JsonStringEnumMemberName("web")] Web,
 
     /// <summary>One app with a build for Android and one for iOS.</summary>
-    [JsonStringEnumMemberName("mobile")] Mobile,
+    [EnumMember(Value = "mobile"), JsonStringEnumMemberName("mobile")] Mobile,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<UploaderCategory>))]
 public enum UploaderCategory
 {
-    [JsonStringEnumMemberName("cgm")] Cgm,
-    [JsonStringEnumMemberName("aid-system")] AidSystem,
-    [JsonStringEnumMemberName("uploader")] Uploader,
+    [EnumMember(Value = "cgm"), JsonStringEnumMemberName("cgm")] Cgm,
+    [EnumMember(Value = "aid-system"), JsonStringEnumMemberName("aid-system")] AidSystem,
+    [EnumMember(Value = "uploader"), JsonStringEnumMemberName("uploader")] Uploader,
 }
 
 /// <summary>
-/// Uploader application that can push data to Nocturne.
-/// Display strings (name, description, setup instructions) live on the frontend,
-/// keyed by <see cref="Id"/>.
+/// Uploader application that can push data to Nocturne. Its description and setup instructions live
+/// on the frontend, keyed by <see cref="Id"/>.
 /// </summary>
 public class UploaderApp
 {
@@ -273,6 +282,11 @@ public class UploaderApp
     /// </summary>
     [JsonPropertyName("id")]
     public string Id { get; set; } = string.Empty;
+
+    /// <summary>The app's brand name: its <see cref="DataSourceNames.Brands"/> entry under <see cref="Id"/>.</summary>
+    [Required]
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
 
     [JsonPropertyName("platform")]
     public UploaderPlatform Platform { get; set; }

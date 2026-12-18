@@ -48,15 +48,17 @@ export function monthDayOfIso(iso: string | undefined): { month: number; date: n
   return { month: (m ?? 1) - 1, date: d ?? 1 };
 }
 
-/** Days in a calendar year. */
-export const daysInYear = (year: number) =>
-  new Date(Date.UTC(year, 1, 29)).getUTCMonth() === 1 ? 366 : 365;
-
-/** The 0-based day of the year each month starts on. */
-export const monthStarts = (year: number) =>
-  Array.from({ length: 12 }, (_, m) =>
-    Math.round((Date.UTC(year, m, 1) - Date.UTC(year, 0, 1)) / 86_400_000)
-  );
+/**
+ * The months of the window, in its order: each month's number, 1 to 12, and the day of the window
+ * it starts on. The window need not start in January, so a chart of the year reads its months
+ * here.
+ */
+export function windowMonths(days: readonly WrappedDay[]): { month: number; at: number }[] {
+  return days.flatMap((day, at) => {
+    const { month, date } = monthDayOfIso(day.date);
+    return at === 0 || date === 1 ? [{ month: month + 1, at }] : [];
+  });
+}
 
 /**
  * Which item each dot draws, for a chart with one dot per item (a day, a pair, a date). The dots
@@ -107,7 +109,7 @@ export const ringRadius = (mgdl: number, R: number) =>
   R * (RING.inner + level(mgdl, RING.lo, RING.hi) * (RING.outer - RING.inner));
 
 /**
- * `yearDays` is the length of the whole year, so a year to date leaves its last weeks empty. With
+ * `yearDays` is the length of the whole window, so the ring closes where the window ends. With
  * `fit`, the ring runs from the first dot to the last instead, with a day's gap where they meet: a
  * ring with no calendar ticks, which a month of data would otherwise leave as one short arc.
  */
@@ -326,9 +328,19 @@ export const swarm =
     });
   };
 
-/** `month` is 1 to 12, as the API sends it. */
-export const monthSwarm = (days: readonly WrappedDay[], month: number) =>
-  swarm(days, 12, (d) => monthDayOfIso(d.date).month, month - 1);
+/**
+ * `month` is 1 to 12, as the API sends it. The columns stand in the window's order
+ * (`windowMonths`).
+ */
+export function monthSwarm(days: readonly WrappedDay[], month: number): Build {
+  const order = windowMonths(days).map((m) => m.month);
+  return swarm(
+    days,
+    12,
+    (d) => order.indexOf(monthDayOfIso(d.date).month + 1),
+    order.indexOf(month)
+  );
+}
 
 /** `weekday` is ISO, 1 (Monday) to 7. */
 export const weekdaySwarm = (days: readonly WrappedDay[], weekday: number) =>

@@ -79,4 +79,14 @@ describe("Authentication error page", () => {
       .element(page.getByRole("link", { name: "Request a new link" }))
       .toHaveAttribute("href", "/auth/recovery/email");
   });
+
+  it("says that new relay links wait for the plan to be paid, not to link the relay", async () => {
+    visit("relay_not_linked");
+
+    await expect.element(page.getByText("New sign-ins paused")).toBeVisible();
+    await expect.element(page.getByText(/grace period/)).toBeVisible();
+    await expect
+      .element(page.getByText(/You cannot link it until the plan is paid again/))
+      .toBeVisible();
+  });
 });

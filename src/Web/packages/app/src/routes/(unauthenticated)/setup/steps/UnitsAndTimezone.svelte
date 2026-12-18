@@ -3,14 +3,15 @@
   import Info from "@lucide/svelte/icons/info";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import * as RadioGroup from "#lib/components/ui/radio-group/index.js";
+  import ChoiceCard from "#lib/components/wizard/ChoiceCard.svelte";
   import TimezoneCombobox from "#lib/components/patient/TimezoneCombobox.svelte";
   import { FormError, FormField } from "#lib/forms/index.js";
   import {
     formatGlucoseRange,
-    formatGlucoseValue,
     getUnitLabel,
     isGlucoseUnits,
     type GlucoseUnits,
+    bgText,
   } from "#lib/utils/formatting.js";
   import type { NightscoutDisplaySettings } from "#lib/api/index.js";
   import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
@@ -99,41 +100,33 @@
   >
     {#each OPTIONS as option (option.value)}
       {@const label = getUnitLabel(option.value)}
-      <RadioGroup.Card value={option.value} aria-label={`${label}, ${option.name}`}>
-        {#snippet children({ checked })}
-          <span class="flex w-full flex-col gap-4 p-2">
-            <span
-              class="absolute right-4 top-4 block h-5 w-5 rounded-full border-2 transition-colors {checked
-                ? 'border-primary bg-primary inset-ring-4 inset-ring-card'
-                : 'border-border'}"
-            ></span>
-
-            <span class="flex flex-col gap-1">
-              <span class="font-brand text-xl font-normal leading-snug text-foreground">
-                {label}
-              </span>
-              <span class="text-sm text-muted-foreground">{option.name}</span>
+      <ChoiceCard value={option.value} aria-label={`${label}, ${option.name}`}>
+        <span class="flex w-full flex-col gap-4 p-2">
+          <span class="flex flex-col gap-1">
+            <span class="font-brand text-xl font-normal leading-snug text-foreground">
+              {label}
             </span>
+            <span class="text-sm text-muted-foreground">{option.name}</span>
+          </span>
 
-            <span class="flex flex-col gap-1" data-testid="units-example">
-              <span class="text-xs uppercase tracking-wide text-muted-foreground">
-                Example reading
-              </span>
-              <span class="font-mono text-3xl text-foreground">
-                {formatGlucoseValue(EXAMPLE_READING_MGDL, option.value)}
-                <span class="text-base text-muted-foreground">{label}</span>
-              </span>
-              <span class="text-sm text-muted-foreground">
-                Example range: {formatGlucoseRange(
-                  EXAMPLE_RANGE_MGDL[0],
-                  EXAMPLE_RANGE_MGDL[1],
-                  option.value
-                )}
-              </span>
+          <span class="flex flex-col gap-1" data-testid="units-example">
+            <span class="text-xs uppercase tracking-wide text-muted-foreground">
+              Example reading
+            </span>
+            <span class="font-mono text-3xl text-foreground">
+              {bgText(EXAMPLE_READING_MGDL, option.value)}
+              <span class="text-base text-muted-foreground">{label}</span>
+            </span>
+            <span class="text-sm text-muted-foreground">
+              Example range: {formatGlucoseRange(
+                EXAMPLE_RANGE_MGDL[0],
+                EXAMPLE_RANGE_MGDL[1],
+                option.value
+              )}
             </span>
           </span>
-        {/snippet}
-      </RadioGroup.Card>
+        </span>
+      </ChoiceCard>
     {/each}
   </RadioGroup.Root>
 

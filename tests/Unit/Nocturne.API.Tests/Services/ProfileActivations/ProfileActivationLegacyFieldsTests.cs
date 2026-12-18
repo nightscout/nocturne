@@ -69,6 +69,18 @@ public class ProfileActivationLegacyFieldsTests
     }
 
     [Fact]
+    public void ASwitchWhoseMetadataNamesNoConcentrationReadsWithNone()
+    {
+        var withConcentration = ProfileActivationLegacyFields.FromSpanMetadata(Stored(
+            """{"profileName":"Day","insulinName":"Fiasp","insulinDia":"5.0","insulinPeak":"55","insulinConcentration":"200"}"""), Start);
+        var without = ProfileActivationLegacyFields.FromSpanMetadata(Stored(
+            """{"profileName":"Day","insulinName":"Fiasp","insulinDia":"5.0","insulinPeak":"55"}"""), Start);
+
+        withConcentration.Snapshot!.Insulin!.Concentration.Should().Be(200);
+        without.Snapshot!.Insulin!.Concentration.Should().BeNull();
+    }
+
+    [Fact]
     public void ASwitchUploadedWithoutAPercentageReadsBackWithoutOne()
     {
         var omitted = ProfileActivationLegacyFields.FromSpanMetadata(Stored("""{"profileName":"Sick"}"""), Start);

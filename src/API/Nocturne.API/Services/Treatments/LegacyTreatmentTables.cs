@@ -9,6 +9,7 @@ using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -17,6 +18,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 
 namespace Nocturne.API.Services.Treatments;
@@ -127,7 +129,7 @@ internal interface ILegacyTreatmentTable
         CancellationToken ct
     );
 
-    /// <summary>The query <see cref="AtAsync"/> runs.</summary>
+    /// <summary>The shape of the query <see cref="AtAsync"/> runs.</summary>
     IQueryable AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants);
 
     /// <summary>
@@ -211,9 +213,23 @@ internal interface ILegacyKeyedTreatmentTable : ILegacyTreatmentTable
     LegacyKeyedRecords Records { get; }
 }
 
+/// <summary>What to do with the repository of one keyed table, whose record type the caller does not name.</summary>
+internal interface IKeyedRepositoryReader<out TResult>
+{
+    TResult Read<TRecord>(ILegacyKeyedRepository<TRecord> repository) where TRecord : class, IV4Record;
+}
+
 /// <summary>The stored records of one <see cref="ILegacyKeyedTreatmentTable"/>, through its repository.</summary>
 internal abstract class LegacyKeyedRecords
 {
+    /// <summary>The live records stored under any of <paramref name="legacyIds"/>.</summary>
+    internal abstract Task<IReadOnlyList<IV4Record>> GetByLegacyIdsAsync(
+        LegacyTreatmentRepositories repositories, IReadOnlyCollection<string> legacyIds, CancellationToken ct);
+
+    /// <summary>Hands this table's repository to <paramref name="reader"/>, typed by its record.</summary>
+    internal abstract TResult ReadRepository<TResult>(
+        LegacyTreatmentRepositories repositories, IKeyedRepositoryReader<TResult> reader);
+
     /// <summary>The record <paramref name="key"/> names in this table, or none.</summary>
     internal abstract Task<IV4Record?> FindAsync(LegacyTreatmentRepositories repositories, LegacyRecordKey key, CancellationToken ct);
 
@@ -254,6 +270,14 @@ internal sealed class LegacyKeyedRecords<TRecord>(
 ) : LegacyKeyedRecords
     where TRecord : class, IV4Record
 {
+    internal override async Task<IReadOnlyList<IV4Record>> GetByLegacyIdsAsync(
+        LegacyTreatmentRepositories repositories, IReadOnlyCollection<string> legacyIds, CancellationToken ct) =>
+        [.. await repository(repositories).GetByLegacyIdsAsync(legacyIds, ct)];
+
+    internal override TResult ReadRepository<TResult>(
+        LegacyTreatmentRepositories repositories, IKeyedRepositoryReader<TResult> reader) =>
+        reader.Read(repository(repositories));
+
     internal override async Task<IV4Record?> FindAsync(
         LegacyTreatmentRepositories repositories, LegacyRecordKey key, CancellationToken ct) =>
         await key.FindInAsync(repository(repositories), ct) is { } record && (served?.Invoke(record) ?? true)
@@ -299,13 +323,23 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     Func<TEntity, TRecord> toRecord,
     Func<TRecord, CarbFoodIndex, Treatment> project,
     Func<NocturneDbContext, DateTime?, DateTime?, CancellationToken, Task<long>>? count = null,
-    Func<LegacyTreatmentRepositories, IReadOnlyCollection<Guid>, CancellationToken, Task<IEnumerable<TRecord>>>? correlated = null
+    Func<LegacyTreatmentRepositories, IReadOnlyCollection<Guid>, CancellationToken, Task<IEnumerable<TRecord>>>? correlated = null,
+    Expression<Func<TEntity, bool>>? served = null,
+    Func<LegacyTreatmentRepositories, LegacyTreatmentRange, CancellationToken, Task<IReadOnlyList<HistoryRecord<TRecord>>>>? inRange = null
 ) : ILegacyKeyedTreatmentTable
     where TRecord : class, IV4Record
     where TEntity : class, ISystemTimestamped, IDuplicateFlagged, ILegacyIdentified, IObservationTimestamped, IWriterStamped
 {
     /// <inheritdoc />
     public string RecordType { get; } = typeof(TRecord).Name;
+
+    /// <summary>
+    /// The rows a legacy client may read: <paramref name="served"/> of the table, else all of it. A table with
+    /// <paramref name="served"/> gives <paramref name="inRange"/>, the repository's window read over the same rows,
+    /// so a page holds as many rows as it would without the others.
+    /// </summary>
+    private IQueryable<TEntity> Table(NocturneDbContext context) =>
+        served is null ? table(context) : table(context).Where(served);
 
     /// <inheritdoc />
     public Type Model => typeof(TRecord);
@@ -323,7 +357,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
 
     /// <inheritdoc />
     public IQueryable<string> TreatmentKeys(NocturneDbContext context) =>
-        table(context)
+        Table(context)
             .Where(e => EF.Property<string?>(e, nameof(IV4Record.LegacyId)) != null)
             .Select(e => EF.Property<string>(e, nameof(IV4Record.LegacyId)));
 
@@ -335,6 +369,12 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
         CancellationToken ct
     )
     {
+        if (inRange is not null)
+        {
+            var served = await inRange(repositories, range, ct);
+            return served.Select(row => Fetch(row.Record, row.Deleted)).ToList();
+        }
+
         if (range.IncludeDeleted)
         {
             var rows = await repository(repositories).GetIncludingDeletedAsync(
@@ -371,7 +411,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
 
     private IQueryable<TEntity> At(NocturneDbContext context, IReadOnlyCollection<DateTime> instants)
     {
-        return table(context)
+        return Table(context)
             .AsNoTracking()
             .ExcludeDuplicates()
             .AtInstants(instants)
@@ -400,7 +440,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     {
         var entities = await HistoryPage.GetAsync(
             context,
-            table(context).IncludingDeleted().AsNoTracking().ExcludeDuplicatesKeepingDeleted(),
+            Table(context).IncludingDeleted().AsNoTracking().ExcludeDuplicatesKeepingDeleted(),
             e => e.SysUpdatedAt,
             e => e.Id,
             cursorMills,
@@ -439,7 +479,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     private async Task<IReadOnlyList<FetchedRecord>> LiveAsync(
         NocturneDbContext context, Expression<Func<TEntity, bool>> filter, CancellationToken ct)
     {
-        var entities = await table(context)
+        var entities = await Table(context)
             .AsNoTracking()
             .ExcludeDuplicates()
             .Where(filter)
@@ -496,7 +536,7 @@ internal sealed class LegacyStateSpanTable(
         LegacyTreatmentRepositories repositories, NocturneDbContext context, DateTime? from, DateTime? to,
         ILogger logger, CancellationToken ct) =>
         LegacyTreatmentTables.GuardedAsync(
-            this, logger, () => Visible(context).InWindow(s => s.StartTimestamp, from, to).LongCountAsync(ct), 0L);
+            this, logger, () => ReadVisibleAsync(context, InWindow(context, from, to), (spans, token) => spans.LongCountAsync(token), ct), 0L);
 
     /// <summary>
     /// Every served span of this category, duplicate copies included: the id lookups and the bulk
@@ -512,9 +552,14 @@ internal sealed class LegacyStateSpanTable(
     internal IQueryable<StateSpanEntity> Named(NocturneDbContext context) =>
         context.StateSpans.AsNoTracking().Where(s => s.Category == _category);
 
-    /// <summary>The served spans a read shows, one per duplicate group (<see cref="DuplicateGroupServing.ShownOnce"/>).</summary>
-    private IQueryable<StateSpanEntity> Visible(NocturneDbContext context) =>
-        DuplicateGroupServing.ShownOnce(context, Rows(context), Rows(context), keepDeleted: false);
+    /// <summary>
+    /// <paramref name="read"/> over the served spans of <paramref name="rows"/> a read shows, one per duplicate
+    /// group (<see cref="DuplicateGroupServing.ReadShownOnceAsync{TResult}"/>).
+    /// </summary>
+    private Task<TResult> ReadVisibleAsync<TResult>(
+        NocturneDbContext context, IQueryable<StateSpanEntity> rows,
+        Func<IQueryable<StateSpanEntity>, CancellationToken, Task<TResult>> read, CancellationToken ct) =>
+        DuplicateGroupServing.ReadShownOnceAsync(context, rows, Rows(context), keepDeleted: false, read, ct);
 
     /// <inheritdoc />
     public IQueryable<string> TreatmentKeys(NocturneDbContext context) => Rows(context).Select(s => s.LegacyId!);
@@ -542,13 +587,15 @@ internal sealed class LegacyStateSpanTable(
         CancellationToken ct
     )
     {
-        var rows = range.IncludeDeleted
-            ? DuplicateGroupServing.ShownOnce(
-                context, Served(context.StateSpans.IncludingDeleted().AsNoTracking()), Rows(context), keepDeleted: false)
-            : Visible(context);
-        var spans = await InStartOrder(rows.InWindow(s => s.StartTimestamp, range.From, range.To), range.Descending)
-            .Take(range.Limit)
-            .ToListAsync(ct);
+        var rows = range.IncludeDeleted ? Served(context.StateSpans.IncludingDeleted().AsNoTracking()) : Rows(context);
+        var spans = await DuplicateGroupServing.ReadShownPageAsync(
+            context,
+            rows.InWindow(s => s.StartTimestamp, range.From, range.To),
+            Rows(context),
+            keepDeleted: false,
+            new ShownPage(s => s.StartTimestamp, range.Descending, range.Limit),
+            (shown, token) => InStartOrder(shown, range.Descending).Take(range.Limit).ToListAsync(token),
+            ct);
 
         return spans.Select(Fetched).ToList();
     }
@@ -561,19 +608,16 @@ internal sealed class LegacyStateSpanTable(
         CancellationToken ct
     )
     {
-        var spans = await At(context, instants).ToListAsync(ct);
+        var spans = await ReadVisibleAsync(
+            context, Rows(context).AtInstants(instants), (shown, token) => InStartOrder(shown, descending: true).ToListAsync(token), ct);
 
         return LegacyTreatmentTables.FirstAtEach(spans, s => s.StartTimestamp, limit).Select(Fetched).ToList();
     }
 
     /// <inheritdoc />
+    /// <remarks>As it runs when no copy is shown: which copies are shown is read before it.</remarks>
     IQueryable ILegacyTreatmentTable.AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants) =>
-        At(context, instants);
-
-    private IQueryable<StateSpanEntity> At(NocturneDbContext context, IReadOnlyCollection<DateTime> instants)
-    {
-        return InStartOrder(Visible(context).AtInstants(instants), descending: true);
-    }
+        InStartOrder(DuplicateGroupServing.ShownAmong(Rows(context).AtInstants(instants), keepDeleted: false, []), descending: true);
 
     private static IOrderedQueryable<StateSpanEntity> InStartOrder(IQueryable<StateSpanEntity> spans, bool descending) =>
         (descending ? spans.OrderByDescending(s => s.StartTimestamp) : spans.OrderBy(s => s.StartTimestamp))
@@ -588,11 +632,18 @@ internal sealed class LegacyStateSpanTable(
         CancellationToken ct
     )
     {
-        var spans = await HistoryPage.GetAsync(
+        // The horizon is read outside a transaction (HistoryHorizon), and the shown-once read may open one.
+        using var horizon = HistoryHorizon.Share();
+        await HistoryHorizon.GetAsync(context, logger, ct);
+        var from = HistoryPage.From(cursorMills);
+        var spans = await DuplicateGroupServing.ReadShownPageAsync(
             context,
-            DuplicateGroupServing.ShownOnce(
-                context, Served(context.StateSpans.IncludingDeleted().AsNoTracking()), Rows(context), keepDeleted: true),
-            s => s.SysUpdatedAt, s => s.Id, cursorMills, limit, logger, RecordType, ct);
+            Served(context.StateSpans.IncludingDeleted().AsNoTracking()).Where(s => s.SysUpdatedAt >= from),
+            Rows(context),
+            keepDeleted: true,
+            new ShownPage(s => s.SysUpdatedAt, Descending: false, limit, HistoryPage.Through),
+            (shown, token) => HistoryPage.GetAsync(context, shown, s => s.SysUpdatedAt, s => s.Id, cursorMills, limit, logger, RecordType, token),
+            ct);
 
         return spans.Select(Fetched).ToList();
     }
@@ -613,7 +664,8 @@ internal sealed class LegacyStateSpanTable(
     )
     {
         var keys = LegacyIdCase.LookupForms(treatmentKeys);
-        var spans = await Visible(context).Where(s => keys.Contains(s.LegacyId!)).ToListAsync(ct);
+        var spans = await ReadVisibleAsync(
+            context, Rows(context).Where(s => keys.Contains(s.LegacyId!)), (shown, token) => shown.ToListAsync(token), ct);
         return spans.Select(Fetched).ToList();
     }
 
@@ -941,6 +993,15 @@ internal static class LegacyTreatmentTables
         NotesKeyedBy(context.Notes.Where(n => n.DataSource == source), spans.Select(s => s.LegacyId!));
 
     /// <summary>
+    /// The Notes beside one of <paramref name="spans"/> that a delete of the span takes with it: those of
+    /// <paramref name="source"/> (<see cref="NotesServedWithSpans"/>) and those with no data source, which
+    /// is what a v1 upload that sent none stores beside a span sourced from its <c>enteredBy</c>.
+    /// </summary>
+    internal static IQueryable<NoteEntity> NotesDeletedWithSpans(
+        NocturneDbContext context, string source, IQueryable<StateSpanEntity> spans) =>
+        NotesKeyedBy(context.Notes.Where(n => n.DataSource == source || n.DataSource == null), spans.Select(s => s.LegacyId!));
+
+    /// <summary>
     /// The Notes of <paramref name="notes"/> whose legacy id is one of <paramref name="keys"/>, a uuid in
     /// either table in the case its uploader sent until the legacy id backfill job reaches it
     /// (<see cref="LegacyIdCase.LookupForms(string)"/>).
@@ -1065,7 +1126,11 @@ internal static class LegacyTreatmentTables
             c => c.CarbIntakes, CarbIntakeMapper.ToDomainModel,
             (r, foods) => ProjectCarbCorrection(r, foods.For(r.Id)),
             CountCarbIntakesServedApartAsync,
-            (repositories, ids, ct) => repositories.CarbIntakes.GetByCorrelationIdsAsync(ids, ct)),
+            async (repositories, ids, ct) => (await repositories.CarbIntakes.GetByCorrelationIdsAsync(ids, ct))
+                .Where(c => FoodLogCarbs.ServedToLoops(c.SyncIdentifier)),
+            CarbIntakeRepository.ServedToLoops,
+            (repositories, range, ct) => repositories.CarbIntakes.GetServedToLoopsAsync(
+                range.From, range.To, range.Limit, range.Descending, range.IncludeDeleted, ct)),
         new LegacyTreatmentTable<BGCheck, BGCheckEntity>(
             repositories => repositories.BGChecks,
             c => c.BGChecks, BGCheckMapper.ToDomainModel,
@@ -1102,6 +1167,24 @@ internal static class LegacyTreatmentTables
         }.Select(model => All.OfType<ILegacyKeyedTreatmentTable>().Single(table => table.Model == model)),
     ];
 
+    /// <summary>
+    /// The models a stored group's correlation id is taken from, first to last: a bolus first, a bolus
+    /// calculation before a device event. A table this does not name comes after those it does.
+    /// </summary>
+    private static readonly Type[] CorrelationOrder =
+    [
+        typeof(Bolus), typeof(CarbIntake), typeof(BGCheck), typeof(Note), typeof(BolusCalculation),
+        typeof(DeviceEvent), typeof(TempBasal), typeof(ProfileActivation),
+    ];
+
+    /// <summary>The place of <paramref name="model"/> in <see cref="CorrelationOrder"/>; a model it does not name sorts last.</summary>
+    internal static int CorrelationRank(Type model) =>
+        Array.IndexOf(CorrelationOrder, model) is var rank and >= 0 ? rank : int.MaxValue;
+
+    /// <summary>The keyed tables in <see cref="CorrelationOrder"/>, which is also the order the rows stored under a treatment's id are read in.</summary>
+    internal static readonly IReadOnlyList<ILegacyKeyedTreatmentTable> ByCorrelationPrecedence =
+        [.. All.OfType<ILegacyKeyedTreatmentTable>().OrderBy(table => CorrelationRank(table.Model))];
+
     /// <summary>The keyed table of <typeparamref name="TRecord"/>.</summary>
     internal static ILegacyKeyedTreatmentTable KeyedTableOf<TRecord>() where TRecord : IV4Record =>
         ByServedPrecedence.Single(table => table.Model == typeof(TRecord));
@@ -1125,7 +1208,7 @@ internal static class LegacyTreatmentTables
     private static async Task<long> CountCarbIntakesServedApartAsync(
         NocturneDbContext context, DateTime? from, DateTime? to, CancellationToken ct)
     {
-        var carbs = VisibleInWindow(context.CarbIntakes, from, to);
+        var carbs = VisibleInWindow(context.CarbIntakes.Where(CarbIntakeRepository.ServedToLoops), from, to);
         var boluses = VisibleInWindow(context.Boluses, from, to);
         var pairedMeals = carbs
             .Where(c => c.CorrelationId != null && boluses.Any(b => b.CorrelationId == c.CorrelationId))

@@ -84,6 +84,7 @@ public class TherapySetupServiceTests : IDisposable
         new TargetRangeScheduleRepository(_factory, _audit, NullLogger<TargetRangeScheduleRepository>.Instance),
         TempBasalTestDeps.NoReresolution(),
         Moq.Mock.Of<ILoopClosedLoopStamper>(),
+        MoveStamperTestDeps.Inert().Object,
         Moq.Mock.Of<IProfileProjectionService>(),
         _audit,
         NullLogger<ProfileDecomposer>.Instance,
@@ -245,7 +246,7 @@ public class TherapySetupServiceTests : IDisposable
     {
         var confirm = () => Service().ConfirmAsync(CancellationToken.None);
 
-        await confirm.Should().ThrowAsync<InvalidOperationException>();
+        (await confirm.Should().ThrowAsync<SetupConflictException>()).WithMessage("There is no synced or imported profile to confirm.");
     }
 
     [Fact]
@@ -283,24 +284,25 @@ public class TherapySetupServiceTests : IDisposable
     [Theory]
     [MemberData(nameof(IncompleteEntries))]
     public async Task AnIncompleteEntry_IsRefused_AndWritesNothing(
-        List<TherapyEntryInput> basal, List<TargetEntryInput> target)
+        List<TherapyEntryInput> basal, List<TargetEntryInput> target, string text)
     {
         var enter = () => Service().EnterAsync("mg/dl", basal, [], [], target, null, CancellationToken.None);
 
-        await enter.Should().ThrowAsync<ArgumentException>();
+        (await enter.Should().ThrowAsync<SetupInputException>()).WithMessage(text);
         (await _db.TherapySettings.AnyAsync()).Should().BeFalse();
     }
 
-    public static TheoryData<List<TherapyEntryInput>, List<TargetEntryInput>> IncompleteEntries => new()
+    public static TheoryData<List<TherapyEntryInput>, List<TargetEntryInput>, string> IncompleteEntries => new()
     {
-        { [], [] },
-        { [new("00:00", null), new("00:00", null)], [] },
-        { [new("00:00", 0.8), new("06:00", null)], [] },
-        { [new("06:00", 0.8)], [] },
-        { [new("00:00", 0.8), new("00:00", 0.9)], [] },
-        { [new("00:00", 0)], [] },
-        { [], [new("00:00", 100, null)] },
-        { [], [new("00:00", 140, 100)] },
+        { [], [], "Enter at least one schedule or the carbs absorbed per hour." },
+        { [new("00:00", null), new("00:00", null)], [], "Enter at least one schedule or the carbs absorbed per hour." },
+        { [new("00:00", 0.8), new("06:00", null)], [], "Every time block of the basal rates needs a value above zero." },
+        { [new("06:00", 0.8)], [], "The basal rates needs a time block starting at midnight (00:00)." },
+        { [new("00:00", 0.8), new("00:00", 0.9)], [], "The basal rates has two time blocks starting at the same time." },
+        { [new("6am", 0.8)], [], "Every time block of the basal rates needs a start time." },
+        { [new("00:00", 0)], [], "Every time block of the basal rates needs a value above zero." },
+        { [], [new("00:00", 100, null)], "Every time block of the target range needs a low and a high above zero." },
+        { [], [new("00:00", 140, 100)], "Each low target must not be above its high target." },
     };
 
     [Fact]
@@ -337,7 +339,7 @@ public class TherapySetupServiceTests : IDisposable
     {
         var enter = () => Service().EnterAsync("mg/dl", One(0.8), [], [], [], carbsHr, CancellationToken.None);
 
-        await enter.Should().ThrowAsync<ArgumentException>();
+        await enter.Should().ThrowAsync<SetupInputException>();
         (await _db.TherapySettings.AnyAsync()).Should().BeFalse();
         (await Patients.GetCarbAbsorptionRateAsync()).Should().BeNull();
     }
@@ -349,7 +351,7 @@ public class TherapySetupServiceTests : IDisposable
 
         var enter = () => Service().EnterAsync("mg/dl", [], [], [], [], 0, CancellationToken.None);
 
-        await enter.Should().ThrowExactlyAsync<ArgumentException>()
+        await enter.Should().ThrowExactlyAsync<SetupInputException>()
             .WithMessage("Carbs absorbed per hour needs a value above zero.");
     }
 
@@ -358,7 +360,7 @@ public class TherapySetupServiceTests : IDisposable
     {
         var enter = () => Service().EnterAsync("mg/dl", [], [], [], [], null, CancellationToken.None);
 
-        await enter.Should().ThrowExactlyAsync<ArgumentException>()
+        await enter.Should().ThrowExactlyAsync<SetupInputException>()
             .WithMessage("Enter at least one schedule or the carbs absorbed per hour.");
     }
 
@@ -369,7 +371,7 @@ public class TherapySetupServiceTests : IDisposable
 
         var enter = () => Service().EnterAsync("mg/dl", One(0.8), [], [], [], null, CancellationToken.None);
 
-        await enter.Should().ThrowAsync<InvalidOperationException>();
+        (await enter.Should().ThrowAsync<SetupConflictException>()).WithMessage("A therapy profile already exists.");
     }
 
     [Fact]
@@ -428,21 +430,21 @@ public class TherapySetupServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task TheController_EntersOnce_ThenRefusesToEnterOrConfirmOverIt()
+    public async Task TheController_EntersOnce_ThenLeavesTheRefusalsToTheSetupFilter()
     {
         var controller = Controller(Scope.FullAccess);
         var request = new EnterTherapySettingsRequest { GlucoseUnits = "mg/dl", Basal = One(0.8) };
 
-        (await controller.EnterTherapySettings(new EnterTherapySettingsRequest { GlucoseUnits = "mg/dl" }, CancellationToken.None))
-            .Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
-        (await controller.EnterTherapySettings(request with { CarbsHr = 0 }, CancellationToken.None))
-            .Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+        var empty = () => controller.EnterTherapySettings(new EnterTherapySettingsRequest { GlucoseUnits = "mg/dl" }, CancellationToken.None);
+        await empty.Should().ThrowAsync<SetupInputException>();
+        var noCarbs = () => controller.EnterTherapySettings(request with { CarbsHr = 0 }, CancellationToken.None);
+        await noCarbs.Should().ThrowAsync<SetupInputException>();
         (await controller.EnterTherapySettings(request, CancellationToken.None))
             .Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<TherapyReview>()
             .Which.Source.Should().Be(TherapySource.Entered);
-        (await controller.EnterTherapySettings(request, CancellationToken.None))
-            .Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(409);
-        (await controller.ConfirmTherapySettings(CancellationToken.None))
-            .Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(409, "an entered profile needs no confirming");
+        var again = () => controller.EnterTherapySettings(request, CancellationToken.None);
+        await again.Should().ThrowAsync<SetupConflictException>();
+        var confirm = () => controller.ConfirmTherapySettings(CancellationToken.None);
+        await confirm.Should().ThrowAsync<SetupConflictException>("an entered profile needs no confirming");
     }
 }

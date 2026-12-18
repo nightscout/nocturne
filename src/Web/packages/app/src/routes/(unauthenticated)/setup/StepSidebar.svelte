@@ -61,37 +61,43 @@
       {@const isFuture = index > currentStep}
       {@const isLast = index === steps.length - 1}
 
-      <li class="flex gap-3">
-        <div class="flex flex-col items-center">
-          <button
-            type="button"
-            onclick={() => onJumpToStep(index)}
-            aria-current={isCurrent ? "step" : undefined}
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm transition-all
+      <li class="flex flex-col">
+        <button
+          type="button"
+          onclick={() => onJumpToStep(index)}
+          aria-current={isCurrent ? "step" : undefined}
+          data-testid="step-{step.id}"
+          class="group flex items-center gap-3 rounded-md text-left text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <span
+            aria-hidden="true"
+            data-step-marker
+            class="flex size-8 shrink-0 items-center justify-center rounded-full transition-colors
               {isDone ? 'bg-primary text-primary-foreground' : ''}
               {isCurrent ? 'border-2 border-primary text-foreground' : ''}
               {isFuture ? 'border border-border text-muted-foreground' : ''}"
           >
             {#if isDone}
-              <Check class="h-4 w-4" />
+              <Check class="size-4" />
             {:else}
               {index + 1}
             {/if}
-          </button>
-
-          {#if !isLast}
-            <div class="w-px grow my-1 min-h-4 bg-border"></div>
-          {/if}
-        </div>
-
-        <button
-          type="button"
-          onclick={() => onJumpToStep(index)}
-          class="pt-1 text-left text-sm transition-colors
-            {isCurrent ? 'font-medium text-foreground' : 'text-muted-foreground'}"
-        >
-          {step.label}
+          </span>
+          <span
+            data-step-label
+            class="transition-colors {isCurrent
+              ? 'font-medium text-foreground'
+              : 'text-muted-foreground group-hover:text-foreground'}"
+          >
+            {step.label}
+          </span>
         </button>
+
+        {#if !isLast}
+          <span aria-hidden="true" data-step-connector class="my-1 flex w-8 justify-center">
+            <span class="h-4 w-px bg-border"></span>
+          </span>
+        {/if}
       </li>
     {/each}
   </ol>

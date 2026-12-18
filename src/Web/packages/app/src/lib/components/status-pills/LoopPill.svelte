@@ -1,6 +1,7 @@
 <script lang="ts">
   import StatusPill from "./StatusPill.svelte";
-  import { bg, bgLabel, relativeAge, time } from "#lib/utils/formatting.js";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import { bgLabel, relativeAge, time, bgText } from "#lib/utils/formatting.js";
   import {
     LoopStatus,
     type LoopPillData,
@@ -47,7 +48,8 @@
       if (enacted.reason) items.push({ label: "Reason", value: enacted.reason });
       if (data.iob != null) items.push({ label: "IOB", value: `${data.iob.toFixed(2)}U` });
       if (data.cob != null) items.push({ label: "COB", value: `${Math.round(data.cob)}g` });
-      if (data.eventualBG != null) items.push({ label: "Eventual BG", value: bg(data.eventualBG) });
+      if (data.eventualBG != null)
+        items.push({ label: "Eventual BG", value: bgText(data.eventualBG) });
     }
 
     // Error information
@@ -87,8 +89,8 @@
     }
   });
 
-  // The symbols lib/plugins/loop.js shows for each status.
-  const nightscoutSymbol = $derived.by((): string => {
+  // The symbols lib/plugins/loop.js shows for each status; its warning sign is the TriangleAlert icon.
+  const nightscoutSymbol = $derived.by((): string | null => {
     switch (data?.status) {
       case LoopStatus.Enacted:
         return "⌁";
@@ -97,7 +99,7 @@
       case LoopStatus.Looping:
         return "↻";
       case LoopStatus.Warning:
-        return "⚠";
+        return null;
       case LoopStatus.Error:
         return "x";
       default:
@@ -107,7 +109,7 @@
 
   const pillLabel = $derived(
     variant === "nightscout"
-      ? `${data?.loopName ?? "Loop"} ${nightscoutSymbol}`
+      ? [data?.loopName ?? "Loop", nightscoutSymbol].filter(Boolean).join(" ")
       : `${data?.loopName ?? "Loop"} · ${statusWord}`
   );
 
@@ -117,13 +119,13 @@
 
     if (variant === "nightscout") {
       const age = relativeAge(data.lastLoopTime);
-      return data.eventualBG != null ? `${age} ↝ ${bg(data.eventualBG)}` : age;
+      return data.eventualBG != null ? `${age} ↝ ${bgText(data.eventualBG)}` : age;
     }
 
     const at = time(data.lastLoopTime);
 
     if (data.eventualBG != null) {
-      return `${at} · eventual ${bg(data.eventualBG)} ${bgLabel()}`;
+      return `${at} · eventual ${bgText(data.eventualBG)} ${bgLabel()}`;
     }
 
     return at;
@@ -133,4 +135,13 @@
   const isStale = $derived(data?.isStale ?? !data?.lastLoopTime);
 </script>
 
-<StatusPill value={display ?? "---"} label={pillLabel} {info} {level} {isStale} />
+<StatusPill
+  value={display ?? "---"}
+  label={pillLabel}
+  labelIcon={variant === "nightscout" && data?.status === LoopStatus.Warning
+    ? TriangleAlert
+    : undefined}
+  {info}
+  {level}
+  {isStale}
+/>

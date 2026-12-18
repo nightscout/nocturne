@@ -38,7 +38,19 @@ public class OidcProviderRepositoryTests : IDisposable
         ClientSecretEncrypted: [1, 2, 3], Scopes: ["openid", "email"], ClaimMappingsJson: "{\"a\":\"b\"}", DefaultRoles: ["readable"]);
 
     [Fact]
-    public async Task ACreatedProviderReadsBackAsStoredAndIsFoundByIssuerWithOrWithoutASlash()
+    public async Task OnlyTheRelayRowIsFoundAsTheRelay()
+    {
+        await Providers().CreateAsync(Keycloak(), CancellationToken.None);
+        await Providers().SaveNocturneRelayAsync("https://relay.example/api/v1/signin", "instance-1", enabled: true, Now, CancellationToken.None);
+
+        (await Providers().FindNocturneRelayAsync("https://relay.example/api/v1/signin/", CancellationToken.None))
+            .Should().BeEquivalentTo(new { ProviderType = OidcProvider.NocturneRelayType, ClientId = "instance-1" });
+        (await Providers().FindNocturneRelayAsync("https://issuer.example", CancellationToken.None))
+            .Should().BeNull("another provider's row is not the relay's");
+    }
+
+    [Fact]
+    public async Task ACreatedProviderReadsBackAsStored()
     {
         var wanted = Guid.CreateVersion7();
         var id = await Providers().CreateAsync(Keycloak(wanted), CancellationToken.None);
@@ -52,10 +64,61 @@ public class OidcProviderRepositoryTests : IDisposable
         });
         provider!.Scopes.Should().Equal("openid", "email");
         provider.DefaultRoles.Should().Equal("readable");
-        (await Providers().FindByIssuerAsync("https://issuer.example/", CancellationToken.None))!.Id.Should().Be(id);
-        (await Providers().FindByIssuerAsync("https://issuer.example", CancellationToken.None))!.Id.Should().Be(id);
-        (await Providers().FindByIssuerAsync("https://other.example", CancellationToken.None)).Should().BeNull();
         (await Providers().LastModifiedAsync(CancellationToken.None)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task OnAUnitAProviderIsFoundByItsStoredIssuerAndOtherwiseStoredWithItsIssuerInThatForm()
+    {
+        var stored = await Providers().CreateAsync(Keycloak(), CancellationToken.None);
+        var wanted = Guid.CreateVersion7();
+        Guid found, created;
+        await using (var unit = DbUnitOfWork.Own(_db.CreateContext(Guid.Empty)))
+        {
+            var providers = new OidcProviderRepository(unit);
+            found = await providers.FindOrCreateByIssuerAsync(
+                Keycloak(Guid.CreateVersion7()) with { IssuerUrl = " https://issuer.example/ " }, CancellationToken.None);
+            created = await providers.FindOrCreateByIssuerAsync(
+                new NewOidcProvider("Other", "oidc", " https://other.example/ ", "", Id: wanted), CancellationToken.None);
+            await unit.Context.SaveChangesAsync();
+        }
+
+        found.Should().Be(stored);
+        created.Should().Be(wanted);
+        (await Providers().GetAsync(wanted, CancellationToken.None))!.IssuerUrl.Should().Be("https://other.example");
+        (await Providers().ListAsync(enabledOnly: false, CancellationToken.None)).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task OnAUnitALegacyRowWhoseIssuerHasASlashIsFoundAndARowInStoredFormIsPreferred()
+    {
+        var legacy = await Providers().CreateAsync(Keycloak() with { IssuerUrl = "https://legacy.example/ " }, CancellationToken.None);
+        await Providers().CreateAsync(Keycloak() with { IssuerUrl = "https://both.example/" }, CancellationToken.None);
+        var stored = await Providers().CreateAsync(Keycloak() with { IssuerUrl = "https://both.example" }, CancellationToken.None);
+        Guid foundLegacy, foundStored;
+        await using (var unit = DbUnitOfWork.Own(_db.CreateContext(Guid.Empty)))
+        {
+            var providers = new OidcProviderRepository(unit);
+            foundLegacy = await providers.FindOrCreateByIssuerAsync(
+                Keycloak(Guid.CreateVersion7()) with { IssuerUrl = "https://legacy.example" }, CancellationToken.None);
+            foundStored = await providers.FindOrCreateByIssuerAsync(
+                Keycloak(Guid.CreateVersion7()) with { IssuerUrl = "https://both.example/" }, CancellationToken.None);
+            await unit.Context.SaveChangesAsync();
+        }
+
+        foundLegacy.Should().Be(legacy);
+        foundStored.Should().Be(stored);
+        (await Providers().ListAsync(enabledOnly: false, CancellationToken.None)).Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task FindingOrCreatingByIssuerOffAUnitIsRefused()
+    {
+        var act = () => Providers().FindOrCreateByIssuerAsync(Keycloak(), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("Only a unit's transaction holds the sync lock until the new row commits.");
+        (await Providers().ListAsync(enabledOnly: false, CancellationToken.None)).Should().BeEmpty();
     }
 
     [Fact]

@@ -394,10 +394,6 @@ public class StorageDeleteBroadcastContractTests
         public string? CreatedAt { get; set; }
         public long Mills { get; set; }
         public int? UtcOffset { get; set; }
-
-        public Dictionary<string, string?> GetSanitizableFields() => [];
-
-        public void SetSanitizedField(string fieldName, string? sanitizedValue) { }
     }
 
     [Fact]
@@ -453,12 +449,12 @@ public class StorageDeleteBroadcastContractTests
             .Setup(s => s.GetActivityByIdAsync(RecordGuid, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Activity { Id = RecordGuid, Type = "exercise" });
         stateSpans
-            .Setup(s => s.DeleteActivityAsync(RecordGuid, It.IsAny<CancellationToken>()))
+            .Setup(s => s.DeleteActivityAsync(RecordGuid, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<string>)[RecordGuid]);
 
         var capture = new StorageBroadcastCapture();
         await CreateActivityService(capture, stateSpans, new Mock<ISleepService>())
-            .DeleteActivityAsync(RecordGuid, CancellationToken.None);
+            .DeleteActivityAsync(RecordGuid, WriteOrigin.Live, CancellationToken.None);
 
         capture.Delete.GetProperty("colName").GetString().Should().Be("activity");
         Identifier(capture.Delete).Should().Be(RecordGuid);
@@ -477,7 +473,7 @@ public class StorageDeleteBroadcastContractTests
 
         var capture = new StorageBroadcastCapture();
         await CreateActivityService(capture, new Mock<IStateSpanService>(), sleep)
-            .DeleteActivityAsync(RecordGuid, CancellationToken.None);
+            .DeleteActivityAsync(RecordGuid, WriteOrigin.Live, CancellationToken.None);
 
         capture.Delete.GetProperty("colName").GetString().Should().Be("activity");
         Identifier(capture.Delete).Should().Be(RecordGuid);

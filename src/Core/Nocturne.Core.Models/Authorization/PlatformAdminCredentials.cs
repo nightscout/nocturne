@@ -26,9 +26,10 @@ namespace Nocturne.Core.Models.Authorization;
 /// </para>
 /// <para>
 /// This is deliberately its own set rather than a reuse of
-/// <see cref="MemberScopeResolver.UnscopedCredentialTypes"/>. That set answers "does this credential
-/// carry a scope grant of its own"; this one answers "did the person sign in for it". Tying them
-/// together would let a change to scope handling silently move a privilege boundary.
+/// <see cref="SessionCredentials.SignIn"/>. That set decides membership widening, the
+/// interactive-session gate and the overview; this one decides instance-wide platform standing,
+/// and adds <see cref="AuthType.PlatformAccess"/>. Tying them together would let a change to one
+/// silently move the other's privilege boundary.
 /// </para>
 /// </remarks>
 public static class PlatformAdminCredentials

@@ -293,7 +293,7 @@ public class PumpModeFoldLateDataIntegrationTests : ApiIntegrationTestBase
             EndTimestamp = end,
             Source = "other",
             OriginalId = id,
-        });
+        }, WriteOrigin.Live);
     }
 
     /// <summary>Sets the end of the suspension starting at <paramref name="start"/> as a person does, by its id.</summary>
@@ -304,7 +304,7 @@ public class PumpModeFoldLateDataIntegrationTests : ApiIntegrationTestBase
         var span = (await spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode))
             .Single(s => s.State == Suspended && s.StartTimestamp == start);
         span.EndTimestamp = end;
-        (await spans.UpdateStateSpanAsync(span.Id!, span)).Should().NotBeNull();
+        (await spans.UpdateStateSpanAsync(span.Id!, span, WriteOrigin.Live)).Should().NotBeNull();
     }
 
     private async Task<List<(DateTime Start, DateTime? End)>> SuspensionsAsync(TenantContext tenant)

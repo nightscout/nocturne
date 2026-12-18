@@ -1,12 +1,19 @@
 ---
-title: Sleep & Overnight
+title: Sleep & overnight
 ---
 
-# Sleep & Overnight
+<script>
+  import Cite from '#lib/components/docs/Cite.svelte';
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
+</script>
 
-The Sleep & Overnight report answers the question "how do I sleep, and what
+# Sleep & overnight
+
+The Sleep & overnight report answers the question "how do I sleep, and what
 does my glucose do while I sleep?". It shows your sleep night by night, with
 your overnight glucose.
+
+<Screenshot id="report-sleep" />
 
 ## What it shows
 
@@ -34,23 +41,24 @@ CGM data for the nights:
 
 Some captions compare the last 7 nights with the 7 nights before.
 
-### Weekly Breakdown
+### Weekly breakdown
 
 Each row is one week. The row shows how many nights you tracked, with the
 figures for that week. Each letter is one night. Select a letter to open the
 full report for that night. A pale letter is a night with no data.
 
-### Sleep Composition
+### Sleep composition
 
 The chart shows the time in each sleep stage, night by night: **Deep**,
-**REM**, **Light** and **Awake**. **Asleep (unstaged)** is sleep that the source
-did not split into stages.
+**REM**, **Light** and **Awake**. **Unspecified** is sleep that the source did
+not split into stages.
 
 Next to the chart, the report shows your average share of **Deep** and **REM**
 sleep. A band shows the typical range, and a mark shows your own value. The
 caption under the band says which group of people the typical range is for.
+The typical ranges are from <Cite id="ohayon2004" />.
 
-### Sleep Actogram
+### Sleep actogram
 
 The actogram has one row for each day. The newest day is at the top. The
 colored blocks show your sleep stages. The line and dots show your glucose.
@@ -66,12 +74,12 @@ To look at more nights:
 
 1. At the top of the report, select the date range.
 2. Select **30 Days**.
-3. Select **Apply Filters**. The report loads again for 30 days.
-4. In **Weekly Breakdown**, find a week with low time in range or lows.
+3. Select **Apply filters**. The report loads again for 30 days.
+4. In **Weekly breakdown**, find a week with low time in range or lows.
 5. Select a night in that week to open its full report.
 
 If you have more than one sleep source, use the menu in the **Sleep
-Composition** card to show one source only.
+composition** card to show one source only.
 
 ## Good to know
 

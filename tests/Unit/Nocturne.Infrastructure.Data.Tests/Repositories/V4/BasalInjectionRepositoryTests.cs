@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
@@ -31,7 +30,7 @@ public class BasalInjectionRepositoryTests : IDisposable
 
         _repo = new BasalInjectionRepository(
             new TestNocturneDbContextFactory(_context),
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<BasalInjectionRepository>.Instance);
     }
 

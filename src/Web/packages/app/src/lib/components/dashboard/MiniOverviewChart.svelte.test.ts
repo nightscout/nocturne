@@ -14,7 +14,6 @@ const thresholds = {
   high: 180,
   veryLow: 54,
   veryHigh: 250,
-  glucoseYMax: 300,
   targetLow: null,
   targetHigh: null,
 };

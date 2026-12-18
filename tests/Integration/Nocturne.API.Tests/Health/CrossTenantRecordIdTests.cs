@@ -127,7 +127,7 @@ public sealed class CrossTenantRecordIdTests(CrossTenantRecordIdFixture fixture)
             [
                 TemporaryTarget($"{id}:older", state, timestamp),
                 TemporaryTarget(id, state, timestamp.AddHours(1)),
-            ]);
+            ], WriteOrigin.Live);
 
         foreach (var (tenant, state) in new[] { (tenantA, "a"), (tenantB, "b") })
         {
@@ -143,8 +143,8 @@ public sealed class CrossTenantRecordIdTests(CrossTenantRecordIdFixture fixture)
     [MemberData(nameof(SharedIds))]
     public async Task Both_tenants_keep_a_sleep_session_and_its_stages_with_the_same_id(string id)
     {
-        await new SleepSessionRepository(Tenant(tenantA).AsFactory()).UpsertSessionAsync(Sleep(id, SleepStageType.Deep));
-        await new SleepSessionRepository(Tenant(tenantB).AsFactory()).UpsertSessionAsync(Sleep(id, SleepStageType.Rem));
+        await new SleepSessionRepository(Tenant(tenantA).AsFactory(), time: TimeProvider.System).UpsertSessionAsync(Sleep(id, SleepStageType.Deep));
+        await new SleepSessionRepository(Tenant(tenantB).AsFactory(), time: TimeProvider.System).UpsertSessionAsync(Sleep(id, SleepStageType.Rem));
 
         foreach (var (tenant, stage) in new[] { (tenantA, SleepStageType.Deep), (tenantB, SleepStageType.Rem) })
         {
@@ -207,7 +207,7 @@ public sealed class CrossTenantRecordIdTests(CrossTenantRecordIdFixture fixture)
     private FoodRepository Foods(Guid tenant) => new(Tenant(tenant).AsFactory(), NullLogger<FoodRepository>.Instance);
 
     private StateSpanRepository StateSpans(Guid tenant) => new(
-        Tenant(tenant).AsFactory(), Mock.Of<IDuplicateLinker>(), Mock.Of<IAuditContext>(),
+        Tenant(tenant).AsFactory(), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
         NullLogger<StateSpanRepository>.Instance);
 
     private BodyWeightService BodyWeights(Guid tenant) => new(

@@ -15,7 +15,7 @@ look. They cannot change anything. It **expires on its own 48 hours after you ma
 it** and can only be used **once**, so there is nothing to remember to switch off
 afterwards.
 
-You create and manage guest links from **Site settings > Sharing & Privacy**, where
+You create and manage guest links from **Site settings > Sharing & privacy**, where
 they sit alongside the people you have invited and your public link:
 
 <Screenshot id="sharing-guest-links" />
@@ -57,7 +57,10 @@ else. Your rules, quiet hours and alert history stay private.
 
 ## Revoking and re-issuing
 
-- **Revoke** a guest link at any time before it is used and it dies immediately.
+Two buttons on a guest link let you end it or replace it:
+
+- **Revoke** a guest link at any time and it stops working immediately, also for a
+  guest who already opened it.
 - **New code** re-issues one that expired before the appointment happened, or whose
   code went to the wrong person. It produces a fresh code. The old one is no longer
   valid.

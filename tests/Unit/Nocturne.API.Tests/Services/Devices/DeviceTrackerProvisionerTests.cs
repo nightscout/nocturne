@@ -48,18 +48,18 @@ public class DeviceTrackerProvisionerTests
             });
         _lock.Setup(t => t.ExecuteAsync(
                 It.IsAny<Func<ITrackerRepository, DbUnitOfWork, CancellationToken, Task<List<CreatedConsumableTracker>>>>(),
-                It.IsAny<Func<ITrackerRepository, List<CreatedConsumableTracker>, CancellationToken, Task<bool>>?>(),
+                It.IsAny<Func<List<CreatedConsumableTracker>, bool>>(),
                 It.IsAny<CancellationToken>()))
             .Returns((Func<ITrackerRepository, DbUnitOfWork, CancellationToken, Task<List<CreatedConsumableTracker>>> work,
-                Func<ITrackerRepository, List<CreatedConsumableTracker>, CancellationToken, Task<bool>>? _,
+                Func<List<CreatedConsumableTracker>, bool> _,
                 CancellationToken ct) => work(_trackers.Object, null!, ct));
         _trackers.Setup(t => t.ExecuteUnderDefinitionLockAsync(
                 It.IsAny<Guid>(),
                 It.IsAny<Func<ITrackerRepository, CancellationToken, Task<TrackerSuccessionResult>>>(),
-                It.IsAny<Func<ITrackerRepository, TrackerSuccessionResult, CancellationToken, Task<bool>>?>(),
+                It.IsAny<Func<TrackerSuccessionResult, bool>>(),
                 It.IsAny<CancellationToken>()))
             .Returns((Guid _, Func<ITrackerRepository, CancellationToken, Task<TrackerSuccessionResult>> work,
-                Func<ITrackerRepository, TrackerSuccessionResult, CancellationToken, Task<bool>>? _,
+                Func<TrackerSuccessionResult, bool> _,
                 CancellationToken ct) => work(_trackers.Object, ct));
         _trackers.Setup(t => t.GetActiveInstancesForDefinitionAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) => _started.Where(i => i.DefinitionId == id).ToList());
@@ -295,30 +295,23 @@ public class DeviceTrackerProvisionerTests
     }
 
     [Fact]
-    public async Task ACommitThatReportedFailure_LandedWhenItsDefinitionAndRunExist()
+    public async Task ACommitThatReportedFailure_StandsUnjudgedOnlyWhenNothingWasCreated()
     {
-        Func<ITrackerRepository, List<CreatedConsumableTracker>, CancellationToken, Task<bool>>? verify = null;
+        Func<List<CreatedConsumableTracker>, bool>? standsWithoutCheck = null;
         _lock.Setup(t => t.ExecuteAsync(
                 It.IsAny<Func<ITrackerRepository, DbUnitOfWork, CancellationToken, Task<List<CreatedConsumableTracker>>>>(),
-                It.IsAny<Func<ITrackerRepository, List<CreatedConsumableTracker>, CancellationToken, Task<bool>>?>(),
+                It.IsAny<Func<List<CreatedConsumableTracker>, bool>>(),
                 It.IsAny<CancellationToken>()))
             .Callback((Func<ITrackerRepository, DbUnitOfWork, CancellationToken, Task<List<CreatedConsumableTracker>>> _,
-                Func<ITrackerRepository, List<CreatedConsumableTracker>, CancellationToken, Task<bool>>? v,
-                CancellationToken _) => verify = v)
+                Func<List<CreatedConsumableTracker>, bool> stands,
+                CancellationToken _) => standsWithoutCheck = stands)
             .ReturnsAsync([]);
         await _provisioner.ProvisionAsync(Device("dexcom-g7", DeviceCategory.CGM), UserId);
 
         var definition = TrackerDefinition.Restore(Guid.NewGuid(), string.Empty);
-        var run = new TrackerInstance { Id = Guid.NewGuid(), Definition = definition };
         var spec = SpecOf("dexcom-g7", TrackerCategory.Sensor);
-        var stored = new Mock<ITrackerRepository>();
-        stored.Setup(t => t.GetDefinitionByIdAsync(definition.Id, It.IsAny<CancellationToken>())).ReturnsAsync(definition);
-
-        (await verify!(stored.Object, [new(definition, spec, null, null)], default)).Should().BeTrue();
-        (await verify(stored.Object, [new(definition, spec, run, null)], default)).Should().BeFalse();
-        stored.Setup(t => t.GetInstanceByIdAsync(run.Id, It.IsAny<CancellationToken>())).ReturnsAsync(run);
-        (await verify(stored.Object, [new(definition, spec, run, null)], default)).Should().BeTrue();
-        (await verify(new Mock<ITrackerRepository>().Object, [new(definition, spec, null, null)], default)).Should().BeFalse();
+        standsWithoutCheck!([]).Should().BeTrue();
+        standsWithoutCheck([new(definition, spec, null, null)]).Should().BeFalse();
     }
 
     [Fact]
@@ -337,7 +330,7 @@ public class DeviceTrackerProvisionerTests
     {
         _lock.Setup(t => t.ExecuteAsync(
                 It.IsAny<Func<ITrackerRepository, DbUnitOfWork, CancellationToken, Task<List<CreatedConsumableTracker>>>>(),
-                It.IsAny<Func<ITrackerRepository, List<CreatedConsumableTracker>, CancellationToken, Task<bool>>?>(),
+                It.IsAny<Func<List<CreatedConsumableTracker>, bool>>(),
                 It.IsAny<CancellationToken>()))
             .ThrowsAsync(new RetryLimitExceededException("retries exhausted", new TimeoutException()));
 

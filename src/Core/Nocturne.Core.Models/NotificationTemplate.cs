@@ -10,10 +10,7 @@ namespace Nocturne.Core.Models;
 /// <seealso cref="NotificationUrgency"/>
 public class NotificationTemplate
 {
-    /// <summary>
-    /// Dot-delimited type string (e.g., "meal_matching.suggested_match", "alert.firing")
-    /// </summary>
-    public required string Type { get; init; }
+    public required InAppNotificationType Type { get; init; }
 
     /// <summary>
     /// Broad rendering category that determines visual treatment

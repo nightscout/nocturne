@@ -24,7 +24,7 @@ A food is a name plus a set of numbers for one portion of it:
 | **Carbs** | Grams per portion. The number that does the work. |
 | **Per** and **unit** | The portion this food's numbers describe: 100 g, 1 pcs, 250 ml, 1 serving. |
 | **GI** | Low, medium or high. Defaults to medium. |
-| **Fat**, **protein**, **energy** | Optional. Energy is entered as kcal in the editor. |
+| **Fat**, **protein**, **energy** | Optional. Energy is entered in kcal or kJ, as set in **Food energy units** under **Appearance**. |
 | **Category** and **subcategory** | Free-form grouping: "Breakfast", "Dairy", whatever suits you. |
 
 <Screenshot id="food-composer" />
@@ -80,16 +80,17 @@ rather than a separate thing.
 ## Deleting a food that is in use
 
 Foods get referenced by attributions on your meal history, sometimes years of
-them. Deleting one therefore asks a question first: Nocturne counts how many
-attributions point at the food and tells you the number. You then choose what
-happens to them:
+them. Deleting one therefore asks you to confirm first, and Nocturne tells you
+how many treatments use the food. There are two ways to handle those
+attributions:
 
-- **Clear the references** (the default). The attribution lines stay on your
-  meals, with their carbs and portions intact, but no longer point at a catalog
-  entry. Your history keeps its shape. The deleted food stops being
-  linkable.
-- **Remove the attributions.** The lines go too. Your carb entries keep their
-  totals (deleting an attribution never changes how many carbs were recorded)
+- **Clear the references** (the default, and what the **Food** page does). The
+  attribution lines stay on your meals, with their carbs and portions intact,
+  but no longer point at a catalog entry. Your history keeps its shape. The
+  deleted food stops being linkable.
+- **Remove the attributions** (through the API only). The lines go too. Your
+  carb entries keep their totals (deleting an attribution never changes how
+  many carbs were recorded)
   but the breakdown of what those carbs were is gone, and the carbs return to
   being unspecified.
 

@@ -64,6 +64,22 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public const int SystemTimestampGroupSize = 1000;
 
     /// <summary>
+    /// The stamp of the row at <paramref name="index"/> in a write stamped from <paramref name="at"/>:
+    /// <see cref="SystemTimestampGroupSize"/> rows to a millisecond.
+    /// </summary>
+    internal static DateTime StampAt(DateTime at, int index) => at.AddMilliseconds(index / SystemTimestampGroupSize);
+
+    /// <summary>
+    /// <paramref name="items"/> in groups of <see cref="SystemTimestampGroupSize"/>, each with the stamp
+    /// (<see cref="StampAt"/>) its rows take, for a write that stamps a group by one statement. The
+    /// first group is group <paramref name="firstGroup"/> of the write, for a write that stamps in several parts.
+    /// </summary>
+    internal static IEnumerable<(T[] Items, DateTime Stamp)> StampGroups<T>(
+        IEnumerable<T> items, DateTime at, int firstGroup = 0) =>
+        items.Chunk(SystemTimestampGroupSize)
+            .Select((group, i) => (group, StampAt(at, (firstGroup + i) * SystemTimestampGroupSize)));
+
+    /// <summary>
     /// The context's clock, <see cref="TimeProvider.System"/> unless <see cref="INocturneDbContextFactory"/>
     /// set the scope's, so a stamp and a service that compares it read one clock.
     /// </summary>
@@ -184,6 +200,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<StepCountEntity> StepCounts { get; set; }
 
+    public DbSet<FluidIntakeEntity> FluidIntakes { get; set; }
+
     public DbSet<HeartRateEntity> HeartRates { get; set; }
 
     public DbSet<BodyWeightEntity> BodyWeights { get; set; }
@@ -217,6 +235,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<TotpCredentialEntity> TotpCredentials { get; set; }
 
     public DbSet<TotpStepUpTokenEntity> TotpStepUpTokens { get; set; }
+
+    public DbSet<PendingIdentityLinkEntity> PendingIdentityLinks { get; set; }
 
     public DbSet<SpentPasskeyChallengeEntity> SpentPasskeyChallenges { get; set; }
 
@@ -331,6 +351,12 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     /// <summary>The other Nocturne servers this one has linked with (not tenant-scoped).</summary>
     public DbSet<PeerEntity> Peers { get; set; } = null!;
+
+    /// <summary>This instance's registration with Nocturne Relay, one row at most (not tenant-scoped).</summary>
+    public DbSet<RelayRegistrationEntity> RelayRegistrations { get; set; } = null!;
+
+    /// <summary>Relay-signed proofs naming Discord users, held until their link reaches the relay.</summary>
+    public DbSet<RelayLinkProofEntity> RelayLinkProofs { get; set; } = null!;
 
     public DbSet<PeerKeyEntity> PeerKeys { get; set; } = null!;
 
@@ -1186,7 +1212,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
                 Stamp(
                     entry,
                     nameof(ISystemTimestamped.SysUpdatedAt),
-                    utcNow.AddMilliseconds(index / SystemTimestampGroupSize));
+                    StampAt(utcNow, index));
             }
 
             // Auth/identity tables use the created_at / updated_at convention instead.
@@ -1240,8 +1266,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     private static void ApplyWrittenLive(EntityEntry entry)
     {
         if (entry.State is EntityState.Added or EntityState.Modified
-            && entry.Entity is IWriteBackTracked { WrittenLive: false }
-            && LiveWriteScope.IsOpen)
+            && entry.Entity is IWriteBackTracked { WrittenLive: false } row
+            && LiveWriteScope.IsOpen
+            && !LiveWriteScope.IsPull(row.Id))
             entry.Property(nameof(IWriteBackTracked.WrittenLive)).CurrentValue = true;
     }
 

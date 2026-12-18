@@ -148,6 +148,15 @@ public class ConnectorCaptureAdminControllerTests
     }
 
     [Fact]
+    public async Task A_long_unknown_connector_is_quoted_cut_to_the_bound()
+    {
+        var result = await Controller().Arm(_tenantId, new string('x', 500), new ArmConnectorCaptureRequest(), default);
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject.Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Detail.Should().Be($"No tenant {_tenantId} with a connector '{new string('x', 61)}...' exists.");
+    }
+
+    [Fact]
     public async Task An_unknown_tenant_connector_or_capture_is_a_not_found_problem()
     {
         var controller = Controller();

@@ -7,7 +7,10 @@ use water_ui_core::domain::{
 };
 
 use super::geometry::{Crescent, Frame, bell_outline};
-use super::{Painting, SQUARE, Style, brush, role, tapered, water};
+use super::{
+    Painting, SQUARE, Style, brush, circle_outline, map_path, rect_outline, role, tapered,
+    wash_stroke, water,
+};
 
 /// Pale gold body whose convex side bleeds into a pre-wetted halo while the
 /// concave edge dries crisp against the mask, with a whisper of the shadow
@@ -202,10 +205,10 @@ fn bell(style: &Style, palette: &Palette, tilt: f32) -> Painting {
     // The stencil owns the silhouette; the body only has to deliver pigment
     // inside it. One wide stamp would do that on the reveal's first step, so
     // the footprint is pre-wet in a single pass — water alone leaves no mark —
-    // and the pigment is hatched in, giving the pen a path long enough to
-    // pace. The turns at x 0.06 and 0.94 fall outside the mask.
+    // and the pigment is worked outward from the middle of the bell, giving
+    // the pen a path long enough to pace.
     let (band_top, band_bottom) = (top - 0.01, lip + lip_depth * 1.2);
-    let rows = if style.fine() { 7 } else { 5 };
+    let rows = if style.fine() { 9 } else { 6 };
     p.at(
         0.0,
         water(
@@ -217,13 +220,18 @@ fn bell(style: &Style, palette: &Palette, tilt: f32) -> Painting {
     );
     p.at(
         0.0,
-        brush(
-            swing(frame.hatch(0.06, 0.94, band_top, band_bottom, rows)),
-            frame.hatch_radius(band_top, band_bottom, rows),
-            base,
-            style.conc(0.42),
-            style.water(0.42),
-            0.75,
+        map_path(
+            wash_stroke(
+                &frame,
+                style,
+                &rect_outline(0.5 - lip_hw, band_top, 0.5 + lip_hw, band_bottom),
+                rows,
+                base,
+                style.conc(0.42),
+                style.water(0.42),
+                0.75,
+            ),
+            swing,
         ),
     );
     p.at(
@@ -364,11 +372,11 @@ pub(super) fn report_pages(style: &Style, palette: &Palette) -> Scene {
     let fill = |rect: [f32; 4], pigment: usize, conc: f32| {
         let (x0, y0, x1, y1) = (rect[0], rect[1], rect[2], rect[3]);
         let cx = (x0 + x1) * 0.5;
-        let rows = if style.fine() { 7 } else { 5 };
-        let radius = frame.hatch_radius(y0, y1, rows);
+        let rows = if style.fine() { 9 } else { 6 };
         // The stencil owns the silhouette; the body only has to deliver
-        // pigment inside it. Pre-wet the footprint, then hatch the pigment
-        // in so the reveal has a path to pace. The turns sit outside the mask.
+        // pigment inside it. Pre-wet the footprint, then work the pigment
+        // outward from the middle of the sheet so the reveal has a path to
+        // pace.
         (
             water(
                 frame.line(cx, y0 + 0.12, cx, y1 - 0.12),
@@ -376,9 +384,11 @@ pub(super) fn report_pages(style: &Style, palette: &Palette) -> Scene {
                 style.water(0.75),
                 0.15,
             ),
-            brush(
-                frame.hatch(x0 - radius - 0.02, x1 + radius + 0.02, y0, y1, rows),
-                radius,
+            wash_stroke(
+                &frame,
+                style,
+                &rect_outline(x0, y0, x1, y1),
+                rows,
                 pigment,
                 style.conc(conc * 0.6),
                 style.water(0.42),
@@ -399,37 +409,31 @@ pub(super) fn report_pages(style: &Style, palette: &Palette) -> Scene {
     let (front_wet, front_hatch) = fill(front, base, 0.55);
     p.at(0.45, front_wet);
     p.at(0.45, front_hatch);
-    if style.fine() {
+    // The lines of text go on the dry sheet with a nearly dry brush, so each
+    // stays a line: fewer and heavier as the size falls, two bars at `Small`.
+    p.glaze(0.75, 0.1);
+    let (lines, weight): (&[(f32, f32)], f32) = if style.full() {
+        (
+            &[(0.5, 0.63), (0.58, 0.63), (0.66, 0.58), (0.74, 0.52)],
+            0.011,
+        )
+    } else if style.fine() {
+        (&[(0.52, 0.63), (0.62, 0.63), (0.72, 0.56)], 0.012)
+    } else {
+        (&[(0.54, 0.64), (0.68, 0.58)], 0.022)
+    };
+    for &(y, x1) in lines {
         p.at(
-            0.5,
+            0.75,
             brush(
-                vec![frame.pt(0.62, 0.78)],
-                0.07,
+                frame.line(0.43, y, x1, y),
+                weight,
                 shadow,
-                style.conc(0.35),
-                style.water(0.25),
-                0.9,
+                style.conc(0.9),
+                style.water(0.15),
+                0.3,
             ),
         );
-        p.glaze(0.75, 0.1);
-        let lines: &[(f32, f32)] = if style.full() {
-            &[(0.5, 0.63), (0.58, 0.63), (0.66, 0.58), (0.74, 0.52)]
-        } else {
-            &[(0.52, 0.63), (0.62, 0.63), (0.72, 0.56)]
-        };
-        for &(y, x1) in lines {
-            p.at(
-                0.75,
-                brush(
-                    frame.line(0.43, y, x1, y),
-                    0.011,
-                    shadow,
-                    style.conc(0.9),
-                    style.water(0.15),
-                    0.3,
-                ),
-            );
-        }
     }
     p.settle(0.9, 3.0);
     style.scene(
@@ -453,11 +457,10 @@ pub(super) fn magnifying_glass(style: &Style, palette: &Palette) -> Scene {
     let ring_at = if style.fine() && !style.dark() {
         let lens_r = r - 0.02;
         let rows = 7;
-        let radius = frame.hatch_radius(cy - lens_r, cy + lens_r, rows);
         p.mask(0.0, frame.circle(cx, cy, lens_r, 32), 0.008);
         // The stencil owns the silhouette; the body only has to deliver pigment
-        // inside it. Pre-wet the footprint, then hatch the pigment in so the
-        // reveal has a path to pace. The turns sit outside the mask.
+        // inside it. Pre-wet the footprint, then work the pigment outward
+        // from the middle so the reveal has a path to pace.
         p.at(
             0.0,
             water(
@@ -469,15 +472,11 @@ pub(super) fn magnifying_glass(style: &Style, palette: &Palette) -> Scene {
         );
         p.at(
             0.0,
-            brush(
-                frame.hatch(
-                    cx - lens_r - radius,
-                    cx + lens_r + radius,
-                    cy - lens_r,
-                    cy + lens_r,
-                    rows,
-                ),
-                radius,
+            wash_stroke(
+                &frame,
+                style,
+                &circle_outline(cx, cy, lens_r),
+                rows,
                 glow,
                 style.conc(0.25 * 0.6),
                 style.water(0.42),

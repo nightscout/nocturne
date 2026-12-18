@@ -57,7 +57,7 @@ public class TrackerLegacyFallbacksControllerTests
             AuthType = AuthType.SessionCookie,
             SubjectId = SubjectId,
         };
-        return new TrackerLegacyFallbacksController(_service.Object)
+        return new TrackerLegacyFallbacksController(_service.Object, timeProvider: TimeProvider.System)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };

@@ -19,12 +19,8 @@
   import { reachedUrgency } from "#lib/components/trackers/schedule.js";
   import { ageHoursSince, formatAge, formatLifespan } from "#lib/components/trackers/age.svelte.js";
   import { legacyKindLabel } from "#lib/components/trackers/legacy-kind-label.svelte.js";
-  import {
-    VALUE_TONE,
-    alertLevel,
-    alertLevelPrefix,
-    trackerPillClasses,
-  } from "./tracker-pill-style.svelte";
+  import { alertLevelPrefix, trackerPillClasses } from "./tracker-pill-style.svelte";
+  import { alertLevel, SEVERITY_STYLES } from "#lib/utils/severity-style.js";
 
   interface Props {
     fallback: LegacyFallbackDto;
@@ -106,7 +102,7 @@
       {label}
     </span>
     <span
-      class="flex items-center gap-1 text-sm font-medium tabular-nums {VALUE_TONE[level]}"
+      class="flex items-center gap-1 text-sm font-medium tabular-nums {SEVERITY_STYLES[level].text}"
       data-pill-value
     >
       {#if alertPrefix}

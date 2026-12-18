@@ -24,6 +24,9 @@ public class NotificationBellTests
         [InAppNotificationType.AlertChannelNotSending] = (AlwaysInBellReason.Safety, false, true),
         [InAppNotificationType.AlertsDeviceClockAhead] = (AlwaysInBellReason.Safety, false, true),
         [InAppNotificationType.TeamStaffWaiting] = (AlwaysInBellReason.Safety, false, true),
+        [InAppNotificationType.SystemRelayEnding] = (AlwaysInBellReason.Safety, false, true),
+        [InAppNotificationType.SystemRelayOutage] = (AlwaysInBellReason.Safety, false, true),
+        [InAppNotificationType.SystemRelayDiscordNotLinked] = (AlwaysInBellReason.Safety, false, true),
 
         [InAppNotificationType.TeamStaffJoined] = (null, false, true),
         [InAppNotificationType.TeamRenamed] = (null, false, true),
@@ -68,15 +71,15 @@ public class NotificationBellTests
         Classification.Keys.Should().BeEquivalentTo(Enum.GetValues<InAppNotificationType>(),
             "say whether a member can take each type out of their bell and whether a device raises it");
 
-        Classification.Where(entry => Templates.GetTemplate(entry.Key.ToWireString())?.AlwaysInBell != entry.Value.AlwaysInBell)
+        Classification.Where(entry => Templates.GetTemplate(entry.Key)?.AlwaysInBell != entry.Value.AlwaysInBell)
             .Select(entry => entry.Key)
             .Should().BeEmpty("the template's AlwaysInBell is the one place the API reads");
 
-        Classification.Where(entry => (Templates.GetTemplate(entry.Key.ToWireString())?.RaisedOnDevice ?? false) != entry.Value.RaisedOnDevice)
+        Classification.Where(entry => (Templates.GetTemplate(entry.Key)?.RaisedOnDevice ?? false) != entry.Value.RaisedOnDevice)
             .Select(entry => entry.Key)
             .Should().BeEmpty("the template's RaisedOnDevice is the one place the API reads");
 
-        Classification.Where(entry => (Templates.GetTemplate(entry.Key.ToWireString())?.MirroredToDevices ?? true) != entry.Value.MirroredToDevices)
+        Classification.Where(entry => (Templates.GetTemplate(entry.Key)?.MirroredToDevices ?? true) != entry.Value.MirroredToDevices)
             .Select(entry => entry.Key)
             .Should().BeEmpty("the template's MirroredToDevices is the one place the API reads");
     }
@@ -86,7 +89,7 @@ public class NotificationBellTests
     {
         var repository = new Mock<IInAppNotificationRepository>();
         var service = new InAppNotificationService(
-            repository.Object, _broadcast.Object, Templates, _bell, [], NullLogger<InAppNotificationService>.Instance);
+            repository.Object, _broadcast.Object, Templates, _bell, new NotificationActionHandlerTable([]), NullLogger<InAppNotificationService>.Instance);
         var user = Member.ToString();
         await _bell.SetShownInBellAsync(Member, InAppNotificationType.MealMatchingSuggestedMatch, false);
         await _mutes.SetMutedAsync(Member, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), true);
@@ -196,10 +199,10 @@ public class NotificationBellTests
         repository.Setup(r => r.CreateAsync(It.IsAny<InAppNotification>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((InAppNotification n, CancellationToken _) => n);
         var service = new InAppNotificationService(
-            repository.Object, _broadcast.Object, Templates, bell, [], NullLogger<InAppNotificationService>.Instance);
+            repository.Object, _broadcast.Object, Templates, bell, new NotificationActionHandlerTable([]), NullLogger<InAppNotificationService>.Instance);
         var user = Member.ToString();
 
-        await service.CreateNotificationAsync(user, InAppNotificationType.AlertHeld.ToWireString(), "held");
+        await service.CreateNotificationAsync(user, InAppNotificationType.AlertHeld, "held");
 
         _broadcast.Verify(b => b.BroadcastNotificationCreatedAsync(user, It.Is<InAppNotificationDto>(
             d => d.Type == InAppNotificationType.AlertHeld.ToWireString() && d.ShownInBell)), Times.Once);
@@ -229,7 +232,7 @@ public class NotificationBellTests
     public async Task TheListReadAndEveryPushCarryTheRecipientsSwitch()
     {
         var service = new InAppNotificationService(
-            _notifications.Object, _broadcast.Object, Templates, _bell, [], NullLogger<InAppNotificationService>.Instance);
+            _notifications.Object, _broadcast.Object, Templates, _bell, new NotificationActionHandlerTable([]), NullLogger<InAppNotificationService>.Instance);
         var user = Member.ToString();
         var muted = Stored(user, InAppNotificationType.MealMatchingSuggestedMatch);
         var shown = Stored(user, InAppNotificationType.MembershipApproved);
@@ -245,8 +248,8 @@ public class NotificationBellTests
         _notifications.Setup(r => r.MarkAllAsReadAsync(user, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([shown]);
 
         var listed = await service.GetActiveNotificationsAsync(user);
-        await service.CreateNotificationAsync(user, InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(), "due");
-        await service.CreateNotificationAsync(user, InAppNotificationType.MembershipApproved.ToWireString(), "approved");
+        await service.CreateNotificationAsync(user, InAppNotificationType.MealMatchingSuggestedMatch, "due");
+        await service.CreateNotificationAsync(user, InAppNotificationType.MembershipApproved, "approved");
         await service.MarkAsReadAsync(muted.Id, user);
         await service.MarkAllAsReadAsync(user);
 
@@ -267,14 +270,13 @@ public class NotificationBellTests
     }
 
     [Theory]
-    [InlineData("alert.firing", false)]
-    [InlineData("alert.unevaluable", true)]
-    [InlineData("alert.held", true)]
-    [InlineData("a.type.with.no.template", true)]
-    public async Task ANoticeReachesNativeDevicesExactlyWhenItsTemplateMirrorsIt(string type, bool mirrored)
+    [InlineData(InAppNotificationType.AlertFiring, false)]
+    [InlineData(InAppNotificationType.AlertUnevaluable, true)]
+    [InlineData(InAppNotificationType.AlertHeld, true)]
+    public async Task ANoticeReachesNativeDevicesExactlyWhenItsTemplateMirrorsIt(InAppNotificationType type, bool mirrored)
     {
         var service = new InAppNotificationService(
-            _notifications.Object, _broadcast.Object, Templates, _bell, [], NullLogger<InAppNotificationService>.Instance);
+            _notifications.Object, _broadcast.Object, Templates, _bell, new NotificationActionHandlerTable([]), NullLogger<InAppNotificationService>.Instance);
         var user = Member.ToString();
         _notifications.Setup(r => r.GetActiveBySourceAsync(user, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _notifications.Setup(r => r.CreateAsync(It.IsAny<InAppNotification>(), It.IsAny<CancellationToken>()))
@@ -284,7 +286,7 @@ public class NotificationBellTests
             user, type, "A rule name", NotificationCategory.Alert, NotificationUrgency.Urgent, source: "alerts");
 
         _broadcast.Verify(
-            b => b.BroadcastDeviceNotificationAsync(It.Is<DeviceNotificationMirror>(m => m.Notification.Type == type)),
+            b => b.BroadcastDeviceNotificationAsync(It.Is<DeviceNotificationMirror>(m => m.Notification.Type == type.ToWireString())),
             mirrored ? Times.Once() : Times.Never());
     }
 

@@ -93,6 +93,9 @@ internal static class ReportDataSources
     public static readonly ReportDataSource StepCount = new("stepCounts", [Scope.StepCountRead],
         (_, r, from, to, _, ct) => r.Steps.AnyObservedInAsync(from, to, ct));
 
+    public static readonly ReportDataSource FluidIntake = new("fluidIntakes", [Scope.FoodRead],
+        (_, r, from, to, _, ct) => r.Fluids.AnyObservedInAsync(from, to, ct));
+
     public static readonly ReportDataSource SleepSession = new("sleepSessions", [Scope.SleepRead],
         (_, r, from, to, _, ct) => r.Sleep.AnySessionOverlappingAsync(from, to, ct));
 
@@ -278,6 +281,7 @@ internal sealed class ReportSignalAvailability(
 internal sealed record ReportSourceRepositories(
     IHeartRateRepository Heart,
     IObservedHealthSeriesRepository<StepCount> Steps,
+    IObservedHealthSeriesRepository<FluidIntake> Fluids,
     IBodyWeightRepository Weight,
     ISleepSessionRepository Sleep,
     IDndWindowRepository Dnd,

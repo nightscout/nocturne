@@ -76,6 +76,12 @@ public class DashboardChartData
     /// </summary>
     public List<GlucosePointDto> InvalidGlucoseData { get; set; } = new();
 
+    /// <summary>
+    /// The highest reading of <see cref="GlucoseData"/> and <see cref="InvalidGlucoseData"/> in mg/dL;
+    /// null when the window holds none.
+    /// </summary>
+    public double? GlucoseMax => GlucosePointDto.Highest(GlucoseData, InvalidGlucoseData);
+
     /// <summary>Glucose threshold configuration derived from the active <see cref="Profile"/>.</summary>
     public ChartThresholdsDto Thresholds { get; set; } = new();
 
@@ -157,6 +163,9 @@ public class DashboardChartData
 
     /// <summary>Step count series for background chart bubble overlay.</summary>
     public List<StepBubbleDto> StepSeries { get; set; } = new();
+
+    /// <summary>Each fluid intake record in the window, as a marker.</summary>
+    public List<FluidMarkerDto> FluidMarkers { get; set; } = new();
 }
 
 /// <summary>
@@ -188,7 +197,6 @@ public record ChartThresholdsDto
     public double High { get; init; }
     public double VeryLow { get; init; }
     public double VeryHigh { get; init; }
-    public double GlucoseYMax { get; init; }
 
     /// <summary>Personal BG target lower bound (mg/dL) from the active profile; null when no profile.</summary>
     public double? TargetLow { get; init; }
@@ -244,6 +252,10 @@ public class GlucosePointDto
     /// earlier reading to judge it by.
     /// </summary>
     public bool StartsRun { get; set; }
+
+    /// <summary>The highest reading of <paramref name="series"/> in mg/dL; null when they hold none.</summary>
+    internal static double? Highest(params IEnumerable<GlucosePointDto>[] series) =>
+        series.SelectMany(s => s).Max(p => (double?)p.Sgv);
 }
 
 /// <summary>
@@ -435,6 +447,14 @@ public class HeartRatePointDto
 {
     public long Time { get; set; }
     public int Bpm { get; set; }
+}
+
+/// <summary>One fluid intake record on the chart.</summary>
+public class FluidMarkerDto
+{
+    public long Time { get; set; }
+    public decimal VolumeMl { get; set; }
+    public string? DataSource { get; set; }
 }
 
 /// <summary>

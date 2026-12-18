@@ -13,6 +13,7 @@ import RefreshCw from "@lucide/svelte/icons/refresh-cw";
 import WifiOff from "@lucide/svelte/icons/wifi-off";
 import Gift from "@lucide/svelte/icons/gift";
 import KeyRound from "@lucide/svelte/icons/key-round";
+import RadioTower from "@lucide/svelte/icons/radio-tower";
 import Activity from "@lucide/svelte/icons/activity";
 import Zap from "@lucide/svelte/icons/zap";
 import Shield from "@lucide/svelte/icons/shield";
@@ -46,6 +47,7 @@ const ICON_MAP: Record<string, Component> = {
   "wifi-off": WifiOff,
   gift: Gift,
   "key-round": KeyRound,
+  "radio-tower": RadioTower,
   activity: Activity,
   zap: Zap,
   shield: Shield,

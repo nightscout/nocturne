@@ -45,6 +45,7 @@ public partial class TenantService : ITenantService
     private readonly TimeProvider _time;
     private readonly ILogger<TenantService> _logger;
     private readonly IAccountLinkRoute _linkRoute;
+    private readonly ConfiguredOidcProviderIds _configuredProviders;
 
     private static readonly HashSet<string> ReservedSlugs =
     [
@@ -86,6 +87,7 @@ public partial class TenantService : ITenantService
     /// <param name="timeProvider">Clock for the handover, passkey and OIDC identity timestamps.</param>
     /// <param name="logger">Logs a tenant left without its public membership.</param>
     /// <param name="teamStaff">Recounts the team staff who wait at a site once a member becomes or stops being its owner.</param>
+    /// <param name="configuredProviders">The rows serving the configured OIDC providers, which a provisioned owner's identity links to.</param>
     public TenantService(
         INocturneDbContextFactory factory,
         ITenantRepository tenants,
@@ -99,7 +101,8 @@ public partial class TenantService : ITenantService
         TimeProvider timeProvider,
         ILogger<TenantService> logger,
         IAccountLinkRoute linkRoute,
-        TeamStaffAnnouncer teamStaff)
+        TeamStaffAnnouncer teamStaff,
+        ConfiguredOidcProviderIds configuredProviders)
     {
         _factory = factory;
         _tenants = tenants;
@@ -114,38 +117,37 @@ public partial class TenantService : ITenantService
         _logger = logger;
         _linkRoute = linkRoute;
         _teamStaff = teamStaff;
+        _configuredProviders = configuredProviders;
     }
 
-    public async Task<TenantCreatedDto> CreateAsync(
-        string slug, string displayName, Guid creatorSubjectId, CancellationToken ct = default)
-    {
-        var created = await CreateWithoutOwnerAsync(slug, displayName, ct);
+    public Task<TenantCreatedDto> CreateAsync(
+        string slug, string displayName, Guid creatorSubjectId, CancellationToken ct = default) =>
+        CreateOwnedTenantAsync(slug, displayName, creatorSubjectId, MembershipMadeBy.Caller, ct);
 
-        var ownerRoleId = await _members.FindRoleIdBySlugAsync(created.Id, RoleSeeds.Owner, ct)
-            ?? throw new InvalidOperationException($"Tenant {created.Id} has no owner role after seeding.");
-        if (!await _members.AddMemberAsync(
-                new NewTenantMember(created.Id, creatorSubjectId, [ownerRoleId]) { How = MembershipJoinHow.Setup, By = null }, ct))
-            throw new InvalidOperationException($"Subject {creatorSubjectId} is already a member of the new tenant {created.Id}.");
+    public Task<TenantCreatedDto> CreateWithOwnerAsync(
+        string slug, string displayName, Guid ownerSubjectId, CancellationToken ct = default) =>
+        CreateOwnedTenantAsync(slug, displayName, ownerSubjectId, MembershipMadeBy.Member, ct);
 
-        return created;
-    }
-
-    public async Task<TenantCreatedDto> CreateWithOwnerAsync(
-        string slug, string displayName, Guid ownerSubjectId, string? ownerUsername = null, CancellationToken ct = default)
+    /// <summary>
+    /// <see cref="ITenantService.CreateWithOwnerAsync"/>, with the owner membership recorded as made by
+    /// <paramref name="madeBy"/>.
+    /// </summary>
+    private async Task<TenantCreatedDto> CreateOwnedTenantAsync(
+        string slug, string displayName, Guid ownerSubjectId, MembershipMadeBy madeBy, CancellationToken ct)
     {
         await using var unit = await DbUnitOfWork.OpenPlatformAsync(_factory, ct);
         var tenants = new TenantRepository(unit);
         var members = new TenantMembershipRepository(unit, _linkRoute);
+        var subjects = new SubjectRepository(unit, _linkRoute, _time);
         var tenant = await unit.CommitAsync(async token =>
             {
                 await unit.LockSubjectRowSharedAsync(ownerSubjectId, token);
+                var ownerUsername = (await subjects.GetAsync(ownerSubjectId, token))?.Username;
                 var id = await CreateSeededTenantAsync(unit, tenants, members, slug, displayName, token);
 
-                var ownerRoleId = await members.FindRoleIdBySlugAsync(id, RoleSeeds.Owner, token)
-                    ?? throw new InvalidOperationException($"Tenant {id} has no owner role after seeding.");
+                var ownerRoleId = await OwnerRoleIdAsync(members, id, token);
                 await members.AddMemberAsync(
-                    new NewTenantMember(
-                        id, ownerSubjectId, [ownerRoleId], Username: ownerUsername, MadeBy: MembershipMadeBy.Member)
+                    new NewTenantMember(id, ownerSubjectId, [ownerRoleId], Username: ownerUsername, MadeBy: madeBy)
                     { How = MembershipJoinHow.Setup, By = null },
                     token);
                 await unit.Context.SaveChangesAsync(token);
@@ -547,13 +549,17 @@ public partial class TenantService : ITenantService
         ProvisionCredentialData? credential, ProvisionOidcIdentityData? oidcIdentity,
         CancellationToken ct = default)
     {
+        var username = UsernameRules.Normalize(ownerUsername);
+        if (UsernameRules.Refusal(username) is { } refusal)
+            throw new ProvisionRefusedException(refusal);
+
         // One unit: the owner, its credential and its membership land with the tenant or not at all.
         await using var unit = await DbUnitOfWork.OpenPlatformAsync(_factory, ct);
         var context = unit.Context;
         var tenants = new TenantRepository(unit);
         var members = new TenantMembershipRepository(unit, _linkRoute);
         var providers = new OidcProviderRepository(unit);
-        var subjects = new SubjectRepository(unit, _linkRoute);
+        var subjects = new SubjectRepository(unit, _linkRoute, _time);
         var passkeys = new PasskeyCredentialRepository(unit);
         var provisioned = await unit.CommitAsync(async token =>
         {
@@ -561,7 +567,7 @@ public partial class TenantService : ITenantService
             // tenants, so an already-linked identity names the owner even when the checkout email
             // differs. Nothing else does: the owner email is never matched to an existing subject,
             // since a subject's email proves nothing about who holds the new credential.
-            var normalizedIssuer = oidcIdentity?.Issuer.TrimEnd('/');
+            var normalizedIssuer = oidcIdentity is null ? null : OidcIssuer.Stored(oidcIdentity.Issuer);
             var existingIdentity = oidcIdentity is null
                 ? null
                 : await subjects.FindByOidcIdentityAsync(oidcIdentity.OidcSubjectId, normalizedIssuer!, token);
@@ -571,6 +577,7 @@ public partial class TenantService : ITenantService
             var tenantId = await CreateSeededTenantAsync(unit, tenants, members, slug, displayName, token);
 
             Guid ownerSubjectId;
+            string? ownerSubjectUsername;
             if (existingIdentity is null)
             {
                 ownerSubjectId = credential?.SubjectId ?? oidcIdentity?.SubjectId ?? Guid.CreateVersion7();
@@ -583,15 +590,17 @@ public partial class TenantService : ITenantService
                 await subjects.CreateAsync(
                     new NewSubject(
                         ownerUsername,
-                        Username: ownerUsername.ToLowerInvariant(),
+                        Username: username,
                         Email: ownerEmail,
                         Id: ownerSubjectId),
                     token);
                 await context.SaveChangesAsync(token);
+                ownerSubjectUsername = username;
             }
             else
             {
                 ownerSubjectId = existingIdentity.Subject.Id;
+                ownerSubjectUsername = existingIdentity.Subject.Username;
             }
 
             if (credential is not null)
@@ -612,27 +621,11 @@ public partial class TenantService : ITenantService
             {
                 if (existingIdentity is null)
                 {
-                    // A config-managed provider has a deterministic id but may have no row yet;
-                    // the identity's foreign key needs one. Its client id is populated by the
-                    // config sync on the next startup.
-                    var providerId = (await providers.FindByIssuerAsync(normalizedIssuer!, token))?.Id;
-                    if (providerId is null)
-                    {
-                        providerId = await providers.CreateAsync(
-                            new NewOidcProvider(
-                                oidcIdentity.Provider,
-                                ProviderType: "oidc",
-                                normalizedIssuer!,
-                                ClientId: string.Empty,
-                                Id: OidcProviderService.CreateDeterministicGuid(normalizedIssuer!)),
-                            token);
-                        await context.SaveChangesAsync(token);
-                    }
-
+                    var providerId = await OwnerProviderIdAsync(providers, oidcIdentity.Provider, normalizedIssuer!, token);
                     await subjects.AddOidcIdentityAsync(
                         new NewSubjectOidcIdentity(
                             ownerSubjectId,
-                            providerId.Value,
+                            providerId,
                             oidcIdentity.OidcSubjectId,
                             normalizedIssuer!,
                             oidcIdentity.Email,
@@ -643,15 +636,16 @@ public partial class TenantService : ITenantService
                 {
                     // The identity already links to the owner subject resolved above; record the reuse.
                     await subjects.TouchOidcIdentityAsync(
-                        existingIdentity.Identity.Id, _time.GetUtcNow().UtcDateTime, email: null, token);
+                        existingIdentity.Identity.Id, _time.GetUtcNow().UtcDateTime, email: null, accountName: null, token);
                 }
             }
             await context.SaveChangesAsync(token);
 
-            var ownerRoleId = await members.FindRoleIdBySlugAsync(tenantId, RoleSeeds.Owner, token)
-                ?? throw new InvalidOperationException($"Tenant {tenantId} has no owner role after seeding.");
+            var ownerRoleId = await OwnerRoleIdAsync(members, tenantId, token);
             await members.AddMemberAsync(
-                new NewTenantMember(tenantId, ownerSubjectId, [ownerRoleId]) { How = MembershipJoinHow.Setup, By = null }, token);
+                new NewTenantMember(tenantId, ownerSubjectId, [ownerRoleId], Username: ownerSubjectUsername)
+                { How = MembershipJoinHow.Setup, By = null },
+                token);
             await context.SaveChangesAsync(token);
 
             return new ProvisionResult(tenantId, ownerSubjectId, ITenantService.NormalizeSlug(slug));
@@ -659,6 +653,41 @@ public partial class TenantService : ITenantService
 
         TenantCacheEviction.Evict(_cache, provisioned.Slug);
         return provisioned;
+    }
+
+    /// <summary>The id of the owner role <see cref="CreateSeededTenantAsync"/> seeded on <paramref name="tenantId"/>.</summary>
+    private static async Task<Guid> OwnerRoleIdAsync(TenantMembershipRepository members, Guid tenantId, CancellationToken token)
+    {
+        // Stryker disable once String : the message of a seeding invariant that no caller can break
+        return await members.FindRoleIdBySlugAsync(tenantId, RoleSeeds.Owner, token)
+            ?? throw new InvalidOperationException($"Tenant {tenantId} has no owner role after seeding.");
+    }
+
+    /// <summary>
+    /// The provider row a provisioned owner's identity at <paramref name="issuer"/> links to. A
+    /// configured provider's is the one its sync serves (<see cref="ConfiguredOidcProviderIds"/>), and
+    /// one the sync gave no row is refused, since no sign-in through it could reach the identity. Any
+    /// other issuer's row is found or stored under the sync's lock, with the id the sync gives a new
+    /// row of that issuer, so the sync keeps it when the issuer is configured later or on another
+    /// process.
+    /// </summary>
+    /// <exception cref="ProvisionConflictException">The issuer is configured and the sync gave it no row.</exception>
+    private async Task<Guid> OwnerProviderIdAsync(
+        OidcProviderRepository providers, string name, string issuer, CancellationToken token)
+    {
+        if (_configuredProviders.TryGet(issuer, out var served))
+            return served;
+        if (_configuredProviders.IsConfigured(issuer))
+        {
+            throw new ProvisionConflictException(
+                $"The OIDC provider configured at {issuer} has no row the provider sync serves; the start log names the row that holds its issuer.");
+        }
+
+        return await providers.FindOrCreateByIssuerAsync(
+            new NewOidcProvider(
+                name, ProviderType: "oidc", issuer, ClientId: string.Empty,
+                Id: OidcProviderService.CreateDeterministicGuid(issuer)),
+            token);
     }
 
     /// <summary>

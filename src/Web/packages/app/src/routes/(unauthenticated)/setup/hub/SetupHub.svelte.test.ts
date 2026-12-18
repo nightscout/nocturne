@@ -173,13 +173,12 @@ describe("SetupHub", () => {
     expect(gaps.element().querySelector("a")).toBeNull();
   });
 
-  it("paints one stop per resolved item", async () => {
-    const { fakePlayer } = await import("#lib/test-stubs/Artwork.test-stub.svelte");
-    fakePlayer.seeks = [];
+  it("shows no painting in the header", async () => {
     hub.status = hubWith(4);
     render(SetupHub);
 
-    await expect.poll(() => fakePlayer.seeks.at(-1)).toBe(4 / 6);
+    await expect.element(page.getByTestId("hub-header")).toBeVisible();
+    expect(page.getByTestId("hub-header").getByTestId("artwork").query()).toBeNull();
   });
 
   it("speaks of the patient by name", async () => {
@@ -204,25 +203,24 @@ describe("SetupHub", () => {
     await expect.element(page.getByTestId("hub-header")).not.toBeInTheDocument();
   });
 
-  it("paints the last stage, then washes, then collapses, when it was last seen unfinished", async () => {
-    const { fakePlayer } = await import("#lib/test-stubs/Artwork.test-stub.svelte");
-    Object.assign(fakePlayer.state, { mode: "live", motion: "full", progress: 0, playing: false });
-    sessionStorage.setItem("nocturne.setup-hub.stop", "5");
+  it("washes, then collapses, when it was last seen unfinished", async () => {
+    sessionStorage.setItem("nocturne.setup-hub.open", "true");
     hub.status = hubWith(6);
     render(SetupHub);
 
-    await expect.poll(() => fakePlayer.state.playing).toBe(true);
-    // Longer than the wash: the collapse waits on the painting, not on a clock.
-    await new Promise((resolve) => setTimeout(resolve, 3500));
     await expect.element(page.getByTestId("hub-header")).toBeVisible();
-
-    fakePlayer.state.progress = 1;
-    fakePlayer.present();
-    fakePlayer.present();
-
     await expect
-      .poll(() => page.getByTestId("hub-all-set").query(), { timeout: 5000 })
+      .poll(() => page.getByTestId("hub-all-set").query(), { timeout: 6000 })
       .not.toBeNull();
+    expect(sessionStorage.getItem("nocturne.setup-hub.open")).toBe("false");
+  });
+
+  it("remembers an unfinished hub as open", async () => {
+    hub.status = hubWith(2);
+    render(SetupHub);
+
+    await expect.element(page.getByTestId("hub-header")).toBeVisible();
+    await expect.poll(() => sessionStorage.getItem("nocturne.setup-hub.open")).toBe("true");
   });
 
   it("edits the units from Basics, saying which unit therapy settings are entered in", async () => {

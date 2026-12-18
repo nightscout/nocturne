@@ -28,8 +28,7 @@ public class AddMemberCallerAllowlistTests
         // A demo clinic person's owner: a new demo subject with no passkey, for whom no session is issued.
         "src/API/Nocturne.API/Services/Demo/DemoTenantService.cs: DemoTenantService.EnsurePersonOwnerAsync",
         // A new tenant's owner, which no team can hold a reason on before the tenant exists.
-        "src/API/Nocturne.API/Services/Identity/TenantService.cs: TenantService.CreateAsync",
-        "src/API/Nocturne.API/Services/Identity/TenantService.cs: TenantService.CreateWithOwnerAsync",
+        "src/API/Nocturne.API/Services/Identity/TenantService.cs: TenantService.CreateOwnedTenantAsync",
         "src/API/Nocturne.API/Services/Identity/TenantService.cs: TenantService.ProvisionWithOwnerAsync",
         // The Public system member.
         "src/API/Nocturne.API/Services/Identity/TenantService.cs: TenantService.CreatePublicSubjectMembershipAsync",

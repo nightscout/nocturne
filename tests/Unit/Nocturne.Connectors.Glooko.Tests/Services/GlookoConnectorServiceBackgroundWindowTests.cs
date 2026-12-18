@@ -380,7 +380,7 @@ public class GlookoConnectorServiceBackgroundWindowTests
 
         var result = await Scheduled(Service(handler, state: store), ScheduledConfig());
 
-        result.Success.Should().BeTrue();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("Profiles");
         handler.WindowCount.Should().Be(FullWalkChunks());
     }
 
@@ -395,12 +395,12 @@ public class GlookoConnectorServiceBackgroundWindowTests
 
         var result = await Scheduled(Service(handler, state: store), ScheduledConfig());
 
-        result.Success.Should().BeTrue();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("Profiles");
         handler.WindowCount.Should().Be(FullWalkChunks());
     }
 
     [Fact]
-    public async Task ScheduledRun_WhenTheStoreIsDownForTheWalkRecord_StillSucceeds()
+    public async Task ScheduledRun_WhenTheStoreIsDownForTheWalkRecord_StillWalksTheWindow()
     {
         var handler = new GlookoEndpointHandler();
         var store = new InMemoryConnectorStateStore
@@ -410,7 +410,7 @@ public class GlookoConnectorServiceBackgroundWindowTests
 
         var result = await Scheduled(Service(handler, state: store), ScheduledConfig());
 
-        result.Success.Should().BeTrue();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("Profiles");
         handler.WindowCount.Should().Be(FullWalkChunks());
         store.Resume.Should().BeEmpty();
     }
@@ -463,7 +463,7 @@ public class GlookoConnectorServiceBackgroundWindowTests
     }
 
     [Fact]
-    public async Task ScheduledRun_WhenRecordingTheWalkTimesOut_StillSucceeds()
+    public async Task ScheduledRun_WhenRecordingTheWalkTimesOut_StillWalksTheWindow()
     {
         var handler = new GlookoEndpointHandler();
         var store = new InMemoryConnectorStateStore
@@ -473,7 +473,7 @@ public class GlookoConnectorServiceBackgroundWindowTests
 
         var result = await Scheduled(Service(handler, state: store), ScheduledConfig());
 
-        result.Success.Should().BeTrue();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("Profiles");
         handler.WindowCount.Should().Be(FullWalkChunks());
         store.Resume.Should().BeEmpty();
     }

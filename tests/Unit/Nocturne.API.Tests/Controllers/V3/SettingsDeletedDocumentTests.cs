@@ -165,7 +165,7 @@ public class SettingsDeletedDocumentTests : IDisposable
 
         var result = await _controller.PatchSettings(
             "aaps",
-            Json("""{"runningConfig":{"pump":"Omnipod"},"kept":null,"added":"x","identifier":"other","srvCreated":1,"isValid":true}"""));
+            Json("""{"runningConfig":{"pump":"Omnipod"},"kept":null,"added":"x","isValid":true}"""));
 
         var ok = result.Should().BeOfType<OkObjectResult>().Subject;
         Serialize(ok.Value).GetRawText().Should().Be("""{"status":200}""");

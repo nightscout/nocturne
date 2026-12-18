@@ -14,15 +14,16 @@ correction of the loop, the insulin above your schedule since the event, and
 insulin and carbs on board. You can compare a maximum of three kinds of event
 (cohorts).
 
-The [Loop Analysis overview](/docs/reports/loop-analysis) tells you about the
+The [Loop analysis overview](/docs/reports/loop-analysis) tells you about the
 filters, net loop correction and how to read the charts. They are the same on
 all the pages.
 
 <Screenshot id="loop-analysis-event-glucose-change" />
 
-For each cohort, you can select a time of day. For meals, you can also select a
-range of grams. Select the time to show before and after each event. The
-default is 1 hour before and 5 hours after.
+For each cohort, you can select a time of day and days of the week. For meals,
+you can also select a range of grams, foods or a food category. Select the time
+to show before and after each event. The default is 1 hour before and 5 hours
+after.
 
 <Screenshot id="loop-analysis-meals-events" />
 
@@ -30,6 +31,8 @@ The report uses only events whose full window is before now. The report does
 not use an event until its window is complete.
 
 ## The events that you can select
+
+You can align these events:
 
 - **Meals**: a carb entry. Entries at the same time count as one meal.
 - **Correction boluses**: a manual bolus that is not paired with a meal. No carb
@@ -39,6 +42,16 @@ not use an event until its window is complete.
   logged. See below.
 - **Sensor starts**, and the start of **exercise**, an **override** or a
   **temporary target**.
+- **Low starts** and **high starts**: the first reading of a low or a high. A
+  low is glucose below 70 mg/dL (3.9 mmol/L) for 15 minutes or more. A high is
+  glucose above 180 mg/dL (10.0 mmol/L) for 15 minutes or more.
+- **Low treatments**: the first carb entry during a low.
+- **Boluses**: all manual boluses, for a meal or not. Automatic boluses are not
+  included.
+- **Site changes**: a site, cannula or pod change, or a pod activation. Records
+  within 2 hours are one change.
+- **Sleep starts** and **wake-ups**: the start and the end of a sleep session,
+  also a nap.
 
 ## How the report finds an unannounced rise
 
@@ -70,9 +83,12 @@ removes rises that your loop did not treat as real.
 
 <Screenshot id="loop-analysis-event-metrics" />
 
-Each kind of event has a usual direction. After a meal, an unannounced rise or a
-sensor start, the table shows rise figures. After a correction bolus, the start
-of exercise, an override or a temporary target, the table shows fall figures.
+Each kind of event has a usual direction. After a meal, an unannounced rise, a
+high start or a low treatment, the table shows rise figures. Sensor starts, site
+changes, sleep starts and wake-ups have no usual direction, and the table also
+shows rise figures for them. After a correction bolus, a bolus, a low start, the
+start of exercise, an override or a temporary target, the table shows fall
+figures.
 
 For a rise, the table shows the **peak rise**, the **time to peak**, and the
 time until glucose is again within 20 mg/dL (1.1 mmol/L) of the start glucose.

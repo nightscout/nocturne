@@ -34,13 +34,11 @@ public class ChartDataServiceTests
     public class BuildGlucoseDataTests
     {
         [Fact]
-        public void EmptyList_ReturnsEmptyData_And_DefaultYMax()
+        public void EmptyList_ReturnsEmptyData()
         {
-            var (data, yMax) = ChartDataService.BuildGlucoseData(new List<SensorGlucose>());
+            var data = ChartDataService.BuildGlucoseData(new List<SensorGlucose>());
 
             data.Should().BeEmpty();
-            // maxSgv defaults to 280 when no data, so yMax = Min(400, Max(280, 280) + 20) = 300
-            yMax.Should().Be(300);
         }
 
         [Fact]
@@ -56,14 +54,12 @@ public class ChartDataServiceTests
                 },
             };
 
-            var (data, yMax) = ChartDataService.BuildGlucoseData(readings);
+            var data = ChartDataService.BuildGlucoseData(readings);
 
             data.Should().HaveCount(1);
             data[0].Time.Should().Be(TestMills);
             data[0].Sgv.Should().Be(120.0);
             data[0].Direction.Should().Be("Flat");
-            // maxSgv=120, yMax = Min(400, Max(280, 120) + 20) = Min(400, 300) = 300
-            yMax.Should().Be(300);
         }
 
         [Fact]
@@ -79,7 +75,7 @@ public class ChartDataServiceTests
                 },
             };
 
-            var (data, _) = ChartDataService.BuildGlucoseData(readings);
+            var data = ChartDataService.BuildGlucoseData(readings);
 
             data[0].Direction.Should().Be("NOT COMPUTABLE");
         }
@@ -103,7 +99,7 @@ public class ChartDataServiceTests
                 },
             };
 
-            var (data, _) = ChartDataService.BuildGlucoseData(readings);
+            var data = ChartDataService.BuildGlucoseData(readings);
 
             data.Should().HaveCount(2);
             data.Should().OnlyContain(g => g.Sgv > 0);
@@ -119,7 +115,7 @@ public class ChartDataServiceTests
                 new() { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(TestMills + 1000).UtcDateTime, Mgdl = 130.0 },
             };
 
-            var (data, _) = ChartDataService.BuildGlucoseData(readings);
+            var data = ChartDataService.BuildGlucoseData(readings);
 
             data.Should().HaveCount(3);
             data[0].Time.Should().Be(TestMills);
@@ -135,27 +131,9 @@ public class ChartDataServiceTests
                 new() { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(TestMills).UtcDateTime, Mgdl = 120.0, Direction = null },
             };
 
-            var (data, _) = ChartDataService.BuildGlucoseData(readings);
+            var data = ChartDataService.BuildGlucoseData(readings);
 
             data[0].Direction.Should().BeNull();
-        }
-
-        [Theory]
-        [InlineData(100, 300)] // maxSgv=100 < 280, yMax = Min(400, 280+20) = 300
-        [InlineData(280, 300)] // maxSgv=280 = 280, yMax = Min(400, 280+20) = 300
-        [InlineData(300, 320)] // maxSgv=300 > 280, yMax = Min(400, 300+20) = 320
-        [InlineData(390, 400)] // maxSgv=390, yMax = Min(400, 390+20) = 400
-        [InlineData(500, 400)] // maxSgv=500, yMax = Min(400, 500+20) = 400
-        public void YMaxCalculation_VariousMgdlValues(double mgdl, double expectedYMax)
-        {
-            var readings = new List<SensorGlucose>
-            {
-                new() { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(TestMills).UtcDateTime, Mgdl = mgdl },
-            };
-
-            var (_, yMax) = ChartDataService.BuildGlucoseData(readings);
-
-            yMax.Should().Be(expectedYMax);
         }
     }
 

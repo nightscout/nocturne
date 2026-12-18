@@ -194,7 +194,7 @@ public class SessionResolutionPersistenceTests : IDisposable
             Options.Create(new JwtOptions { RefreshTokenLifetimeDays = 7 }),
             _logger);
         _controller = new SessionResolutionController(
-            _refreshTokens, new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off))
+            _refreshTokens, new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System))
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

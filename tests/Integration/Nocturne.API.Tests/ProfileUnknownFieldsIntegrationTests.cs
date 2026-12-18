@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Models;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -130,7 +131,7 @@ public class ProfileUnknownFieldsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task AnIdentifierTheUploaderSends_IsNotServedAsTheRecordsIdentity()
+    public async Task AnIdentifierTheUploaderSends_IsTheRecordsIdentityAndNotAnUnknownField()
     {
         var client = CreateAuthenticatedClient();
         const string id = "5f8d0c1e8a7b4c3d9e5f7205";
@@ -142,7 +143,7 @@ public class ProfileUnknownFieldsIntegrationTests : ApiIntegrationTestBase
         v1.ContainsKey("identifier").Should().BeFalse();
         v1["watchDeviceToken"]!.GetValue<string>().Should().Be("abc");
 
-        var v3 = JsonNode.Parse(await client.GetStringAsync($"/api/v3/profile/{id}"))!["result"]!.AsObject();
-        v3["identifier"]!.GetValue<string>().Should().Be(id);
+        var v3 = JsonNode.Parse(await client.GetStringAsync("/api/v3/profile/client-uuid-1"))!["result"]!.AsObject();
+        v3["identifier"]!.GetValue<string>().Should().Be(MongoObjectId.Coerce("client-uuid-1")).And.NotBe(id);
     }
 }

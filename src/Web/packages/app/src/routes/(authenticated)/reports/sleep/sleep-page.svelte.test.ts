@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { TimeZoneUnavailableReason } from "#lib/api/index.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { servedDays } from "#lib/test-stubs/actogram-days.js";
+import { contextQuery } from "#lib/test-stubs/remote-resource.js";
 
 const CHATHAM_MINUTES = 13 * 60 + 45;
 
@@ -17,24 +18,14 @@ vi.mock("#lib/hooks/actogram-report.svelte.js", () => ({
       dateRangeInput: {},
       dayCount: 1,
     },
-    resource: {
-      get current() {
-        return { sleepSpans: hoisted.sleepSpans, glucoseData: [] };
-      },
-    },
+    resource: contextQuery(() => ({ sleepSpans: hoisted.sleepSpans, glucoseData: [] })),
     days: servedDays("2026-01-10", 3, CHATHAM_MINUTES).reverse(),
     rangeDayCount: 3,
   }),
 }));
 vi.mock("#lib/api/reports.remote.js", () => ({ getSleepTrends: vi.fn() }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
-  contextResource: () => ({
-    get current() {
-      return hoisted.trends;
-    },
-    loading: false,
-    error: null,
-  }),
+  contextResource: () => contextQuery(() => hoisted.trends),
 }));
 vi.mock("runed/kit", () => ({
   useSearchParams: () => ({ source: null }),

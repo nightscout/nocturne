@@ -1,4 +1,5 @@
 // A .svelte.ts module so wuchale extracts its strings.
+import { wholePercent } from "#lib/utils/formatting.js";
 import { getContext, setContext } from "svelte";
 import {
   type ChartOptionsDto,
@@ -10,7 +11,7 @@ import {
   type ClockTrackerDto,
 } from "@nocturne/api-client";
 import { ClockChartConfigSchema } from "@nocturne/api-client/schemas";
-import { readDashboardVisibility, shownAtVisibility } from "#lib/utils/dashboard-visibility.js";
+import { hasShown } from "#lib/components/trackers/schedule.js";
 import { scopeLabels } from "#lib/constants/scope-labels.svelte.js";
 import type { PredictionData, TransformedChartData } from "@nocturne/charts/core";
 
@@ -23,11 +24,19 @@ export interface ClockFaceDataSource {
   readonly data: ClockFaceData | null;
   readonly chart: TransformedChartData | null;
   readonly predictions: PredictionData | null;
+  /** Why the latest chart read failed; null once a read has succeeded. */
+  readonly chartError: string | null;
 }
 
 const CLOCK_FACE_DATA_KEY = "nocturne:app:clock-face-data";
 
-const NO_DATA: ClockFaceDataSource = { data: null, chart: null, predictions: null };
+// Stryker disable next-line ObjectLiteral: reading it needs a component; ClockChart.svelte.test.ts "is none, and no forecast is drawn, when the face holds no data source" fails on it
+const NO_DATA: ClockFaceDataSource = {
+  data: null,
+  chart: null,
+  predictions: null,
+  chartError: null,
+};
 
 export function setClockFaceDataSource(source: ClockFaceDataSource): void {
   setContext(CLOCK_FACE_DATA_KEY, source);
@@ -63,18 +72,19 @@ export function clockDefaultsOf(options: ChartOptionsDto | undefined): ClockDefa
 
 /** A summary element's time in range, as the face shows it. */
 export function inRangeLabel(percent: number): string {
-  return `${Math.round(percent)}% in range`;
+  return `${wholePercent(percent)} in range`;
 }
 
 /**
  * The trackers a tracker element shows: the one it names, or every one in its categories (all of
- * them when it names none), at or above its visibility threshold.
+ * them when it names none), once the time the server resolved for the element's threshold has
+ * passed.
  */
 export function visibleTrackers(
   element: ClockElement,
-  data: ClockFaceData | null
+  data: ClockFaceData | null,
+  now: number
 ): ClockTrackerDto[] {
-  const visibility = readDashboardVisibility(element.visibilityThreshold);
   const categories = element.categories ?? [];
   return (data?.trackers ?? []).filter((tracker) => {
     if (element.type === "tracker" && tracker.definitionId !== element.definitionId) return false;
@@ -84,7 +94,7 @@ export function visibleTrackers(
       !categories.includes(tracker.category ?? "")
     )
       return false;
-    return shownAtVisibility(tracker.urgency, visibility);
+    return hasShown(tracker.shownFrom?.[element.visibilityThreshold ?? ""], now);
   });
 }
 
@@ -128,6 +138,7 @@ export function dataShapeOf(config: ClockFaceConfig): ClockFaceConfig {
             hours: e.hours ?? undefined,
             minutesAhead: e.minutesAhead ?? undefined,
             definitionId: e.definitionId || undefined,
+            visibilityThreshold: e.visibilityThreshold || undefined,
           })),
       },
     ],

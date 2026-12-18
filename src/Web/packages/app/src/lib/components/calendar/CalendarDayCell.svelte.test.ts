@@ -5,14 +5,8 @@ import type { PunchCardDay } from "#lib/api/index.js";
 import CalendarDayCellHarness from "./CalendarDayCellHarness.test.svelte";
 
 vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
-  const { resolveChartThresholds } = await import("@nocturne/charts/core");
-  return {
-    tenantChartThresholds: () => ({
-      get current() {
-        return resolveChartThresholds({ glucoseYMax: 400 });
-      },
-    }),
-  };
+  const { tenantThresholds } = await import("#lib/test-stubs/tenant-thresholds.js");
+  return { tenantChartThresholds: tenantThresholds() };
 });
 
 const noop = () => {};
@@ -35,8 +29,8 @@ function renderCell(
     unitLabel: "mg/dL",
     handleDayClick: noop,
     getDefinition: () => undefined,
-    getTrackerLevel: () => "none",
-    getTrackerTone: () => "none",
+    getTrackerLevel: () => "none" as const,
+    getTrackerTone: () => "text-muted-foreground",
     formatTrackerStartTime: () => null,
     openCompletionDialog: noop,
   });

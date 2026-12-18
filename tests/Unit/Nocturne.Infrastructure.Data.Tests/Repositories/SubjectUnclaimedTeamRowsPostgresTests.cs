@@ -36,7 +36,7 @@ public class SubjectUnclaimedTeamRowsPostgresTests(SubjectUnclaimedTeamRowsPostg
         var home = await TenantAsync("home");
         var elsewhere = await TenantAsync("elsewhere");
         var subjects = new SubjectRepository(
-            new SuppliedContextFactory(() => Context(database.AppConnectionString, home)), AccountLinkRoutes.Off);
+            new SuppliedContextFactory(() => Context(database.AppConnectionString, home)), AccountLinkRoutes.Off, time: TimeProvider.System);
         var provider = Guid.CreateVersion7();
         var team = Guid.CreateVersion7();
         var taker = await subjects.CreateAsync(new NewSubject("taker"), Ct);

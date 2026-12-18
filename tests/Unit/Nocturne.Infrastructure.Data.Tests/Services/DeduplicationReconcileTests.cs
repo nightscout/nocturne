@@ -651,6 +651,72 @@ public class DeduplicationReconcileTests : IDisposable
             .RecordId.Should().Be(HigherRecordId);
     }
 
+    [Theory]
+    [InlineData(DataSources.DexcomConnector)]
+    [InlineData(DataSources.XDrip)]
+    public void PickSurvivor_PrefersTheCgmsOwnReadingToTwiistsEarlierCopy(string cgm)
+    {
+        LinkedRecordEntity[] rows =
+        [
+            new() { RecordId = LowerRecordId, SourceTimestamp = 1_700_000_000_000, DataSource = DataSources.TwiistConnector, IsPrimary = true },
+            new() { RecordId = HigherRecordId, SourceTimestamp = 1_700_000_060_000, DataSource = cgm },
+        ];
+
+        DuplicateMatching.PickSurvivor(RecordType.SensorGlucose, rows, Promotable(LowerRecordId, HigherRecordId))
+            .RecordId.Should().Be(HigherRecordId);
+    }
+
+    [Theory]
+    [InlineData(RecordType.Bolus)]
+    [InlineData(RecordType.CarbIntake)]
+    [InlineData(RecordType.BGCheck)]
+    public void PickSurvivor_KeepsTwiistsEarlierRecordOfEveryOtherKindOverARelaysCopy(RecordType recordType)
+    {
+        LinkedRecordEntity[] rows =
+        [
+            new() { RecordId = HigherRecordId, SourceTimestamp = 1_700_000_000_000, DataSource = DataSources.TwiistConnector, IsPrimary = true },
+            new() { RecordId = LowerRecordId, SourceTimestamp = 1_700_000_060_000, DataSource = DataSources.NightscoutConnector },
+        ];
+
+        DuplicateMatching.PickSurvivor(recordType, rows, Promotable(LowerRecordId, HigherRecordId))
+            .RecordId.Should().Be(HigherRecordId);
+    }
+
+    [Theory]
+    [InlineData(RecordType.Bolus)]
+    [InlineData(RecordType.CarbIntake)]
+    public void PickSurvivor_PrefersTwiistsRecordToARelaysEarlierCopyOfEveryOtherKind(RecordType recordType)
+    {
+        LinkedRecordEntity[] rows =
+        [
+            new() { RecordId = LowerRecordId, SourceTimestamp = 1_700_000_000_000, DataSource = DataSources.NightscoutConnector, IsPrimary = true },
+            new() { RecordId = HigherRecordId, SourceTimestamp = 1_700_000_060_000, DataSource = DataSources.TwiistConnector },
+        ];
+
+        DuplicateMatching.PickSurvivor(recordType, rows, Promotable(LowerRecordId, HigherRecordId))
+            .RecordId.Should().Be(HigherRecordId);
+    }
+
+    [Fact]
+    public void RankOf_PutsAFoodLogsCarbIntakeBehindThePumpsAndOnlyForCarbs()
+    {
+        DuplicateMatching.RankOf(RecordType.CarbIntake, null, DataSources.GoogleHealthConnector)
+            .Should().BeGreaterThan(DuplicateMatching.RankOf(RecordType.CarbIntake, null, DataSources.CareLinkConnector),
+                "a loop reads only some food logs, so the pump's carbs lead the group");
+        DuplicateMatching.RankOf(RecordType.Bolus, null, DataSources.GoogleHealthConnector)
+            .Should().Be(DuplicateMatching.RankOf(RecordType.Bolus, null, DataSources.CareLinkConnector));
+    }
+
+    [Fact]
+    public void RankOf_PutsAFoodLogsCarbIntakeBehindARelaysCopyOfTheLoopsCarbs()
+    {
+        DuplicateMatching.RankOf(RecordType.CarbIntake, null, DataSources.GoogleHealthConnector)
+            .Should().BeGreaterThan(DuplicateMatching.RankOf(RecordType.CarbIntake, null, DataSources.NightscoutConnector),
+                "the loop's carbs lead the group even when a relay brought them");
+        DuplicateMatching.RankOf(RecordType.CarbIntake, null, DataSources.NightscoutConnector)
+            .Should().BeGreaterThan(DuplicateMatching.RankOf(RecordType.CarbIntake, null, DataSources.CareLinkConnector));
+    }
+
     [Fact]
     public void RankOf_PutsDeviceEventPrecedenceBeforeRelayness()
     {

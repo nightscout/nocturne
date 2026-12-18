@@ -2,6 +2,7 @@ using System.Text.Json;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 
 namespace Nocturne.Core.Contracts.Connectors;
@@ -92,6 +93,9 @@ public class ConnectorConfigurationResponse
     /// The error message from the most recent failure.
     /// </summary>
     public string? LastErrorMessage { get; set; }
+
+    /// <summary>Why the most recent sync failed, which the web app words.</summary>
+    public ConnectorSyncReason? LastErrorReason { get; set; }
 
     public DateTime? LastErrorAt { get; set; }
 
@@ -268,6 +272,23 @@ public interface IConnectorConfigurationService
     /// </summary>
     Task<ConnectorHistoryReach?> GetHistoryReachAsync(string connectorName, CancellationToken ct = default);
 
+    /// <summary>
+    /// Whether the connector is enabled and sends records back to its source under the tenant's stored
+    /// configuration bound over the instance's settings. Reads no secret or address and writes no health
+    /// state. A stored document that is not a JSON object reads as disabled. Null when the tenant stores
+    /// none or the connector is unknown.
+    /// </summary>
+    Task<ConnectorWriteBackSettings?> GetWriteBackSettingsAsync(string connectorName, CancellationToken ct = default);
+
+    /// <summary>
+    /// The tenant's enabled connectors that read local clock time through its time zone history under
+    /// their stored configuration, each bound over the instance's settings as a run binds it. Reads no
+    /// secret or address. A stored document that is not a JSON object reads as disabled.
+    /// </summary>
+    /// <param name="now">Now, which each connector's re-correction start is counted back from.</param>
+    /// <param name="ct">Cancels the operation</param>
+    Task<IReadOnlyList<ConnectorTimelineReader>> GetTimelineReadersAsync(DateTime now, CancellationToken ct = default);
+
     /// <returns>The health state, or null if the connector is not found</returns>
     Task<ConnectorHealthStateDto?> GetHealthStateAsync(
         string connectorName,
@@ -277,7 +298,8 @@ public interface IConnectorConfigurationService
     /// <param name="connectorName">The connector name</param>
     /// <param name="lastSyncAttempt">When the connector last attempted to sync</param>
     /// <param name="lastSuccessfulSync">When the connector last successfully completed a sync</param>
-    /// <param name="lastErrorMessage">The error message from the most recent failure</param>
+    /// <param name="lastErrorMessage">The detail of the most recent failure, for logs</param>
+    /// <param name="lastErrorReason">Why the most recent failure happened; cleared with an empty <paramref name="lastErrorMessage"/></param>
     /// <param name="lastErrorAt">When the error occurred</param>
     /// <param name="isHealthy">Current health status</param>
     /// <param name="ct">Cancels the operation</param>
@@ -286,6 +308,7 @@ public interface IConnectorConfigurationService
         DateTime? lastSyncAttempt = null,
         DateTime? lastSuccessfulSync = null,
         string? lastErrorMessage = null,
+        ConnectorSyncReason? lastErrorReason = null,
         DateTime? lastErrorAt = null,
         bool? isHealthy = null,
         CancellationToken ct = default

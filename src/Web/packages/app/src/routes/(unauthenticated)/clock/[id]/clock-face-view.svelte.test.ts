@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page as browserPage, userEvent } from "vitest/browser";
 import { page } from "$app/state";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { createQueryResource, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const navigation = vi.hoisted(() => ({ goto: vi.fn(async () => {}) }));
 const face = vi.hoisted(() => ({ settings: {} as Record<string, unknown> }));
@@ -21,7 +21,10 @@ vi.mock("#lib/audio/alarm-sounds.js", async () => {
   const tracked = fakeTrackedAlarms((id, options) => audio.startAlarmSound(id, options));
   return { ...audio, trackAlarm: tracked.trackAlarm };
 });
-vi.mock("$app/navigation", () => navigation);
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  ...navigation,
+}));
 vi.mock("#lib/stores/public-clock-store.svelte.js", () => ({
   PublicClockStore: class {
     demoMode = false;
@@ -55,18 +58,12 @@ const savedFace = () =>
 /** A query whose first read and each refresh after it answer the next step, the last one for good. */
 function faceAnswers(...steps: Array<{ fail: unknown } | { face: unknown }>) {
   let at = 0;
-  const read = () => {
-    const step = steps[Math.min(at, steps.length - 1)];
-    return "fail" in step ? Promise.reject(step.fail) : Promise.resolve(step.face);
-  };
-  const query = {
-    refresh: vi.fn(async () => {
-      at++;
-      await read();
-    }),
-    then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
-      read().then(resolve, reject),
-  };
+  const query = createQueryResource(async () => {
+    const step = steps[Math.min(at++, steps.length - 1)];
+    if ("fail" in step) throw step.fail;
+    return step.face;
+  });
+  vi.spyOn(query, "refresh");
   remote.getById.mockReturnValue(query);
   return query;
 }
@@ -259,11 +256,8 @@ describe("clock face view", () => {
     try {
       let failRead: (reason: unknown) => void = () => {};
       const inFlight = new Promise<never>((_, reject) => (failRead = reject));
-      const query = {
-        refresh: vi.fn(async () => {}),
-        then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
-          inFlight.then(resolve, reject),
-      };
+      const query = createQueryResource(() => inFlight);
+      vi.spyOn(query, "refresh");
       remote.getById.mockReturnValue(query);
       const view = render(ClockFaceView);
       await vi.waitFor(() => expect(remote.getById).toHaveBeenCalledOnce());

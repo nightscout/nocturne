@@ -10,14 +10,13 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use water_ui_core::domain::{Palette, Paper, PigmentRole, Scene};
 
 use super::geometry::Frame;
-use super::{Painting, SQUARE, Shape, Style, brush, role, stencil_body, tapered, water};
+use super::{Painting, SQUARE, Shape, Style, brush, lift, role, stencil_body, tapered, water};
 
 /// Two lobes above a point. The cusp between the lobes has to stay open or
 /// the shape reads as a circle.
 pub(super) fn heart(style: &Style, palette: &Palette) -> Scene {
     let frame = Frame::new(SQUARE);
     let accent = role(palette, PigmentRole::Accent);
-    let shadow = role(palette, PigmentRole::Shadow);
     let mut p = Painting::new(style.ticks(340));
     let body = Shape::sampled(72, |t| {
         let a = t * TAU;
@@ -28,14 +27,20 @@ pub(super) fn heart(style: &Style, palette: &Palette) -> Scene {
     });
     stencil_body(&mut p, &frame, style, &body, 0.012, accent, 0.5, 0.0);
     if style.fine() {
+        // A highlight lifted out of the wet wash, round the shoulder of the
+        // left lobe where the light would catch it. Shadow pigment dropped
+        // here instead lands on a wash that has stopped moving and stays a
+        // hard dab.
         p.at(
             0.22,
-            brush(
-                frame.line(0.36, 0.38, 0.32, 0.5),
-                0.05,
-                shadow,
-                style.conc(0.25),
-                style.water(0.5),
+            lift(
+                vec![
+                    frame.pt(0.25, 0.43),
+                    frame.pt(0.26, 0.35),
+                    frame.pt(0.32, 0.29),
+                ],
+                0.034,
+                0.5,
                 0.9,
             ),
         );
@@ -190,29 +195,31 @@ pub(super) fn shield(style: &Style, palette: &Palette) -> Scene {
             .chain((0..=14).map(|i| {
                 let t = i as f32 / 14.0;
                 let x = 0.5 - 0.3 * t;
-                (x, 0.88 - 0.4 * (t * FRAC_PI_2).sin())
+                // The mirror of the right flank, walked up from the point.
+                (x, 0.48 + 0.4 * (t * FRAC_PI_2).cos())
             }))
             .collect(),
     );
     stencil_body(&mut p, &frame, style, &body, 0.012, base, 0.46, 0.0);
     p.glaze(0.58, 0.1).clear_mask(0.58);
-    if style.fine() {
-        p.at(
-            0.6,
-            brush(
-                vec![
-                    frame.pt(0.38, 0.46),
-                    frame.pt(0.47, 0.57),
-                    frame.pt(0.64, 0.36),
-                ],
-                0.032,
-                shadow,
-                style.conc(0.85),
-                style.water(0.3),
-                0.45,
-            ),
-        );
-    }
+    // The tick is what makes it a shield rather than a pennant, so it is
+    // drawn at every size; heavier at `Small`, where a thin one is lost.
+    let tick = if style.fine() { 0.032 } else { 0.05 };
+    p.at(
+        0.6,
+        brush(
+            vec![
+                frame.pt(0.38, 0.46),
+                frame.pt(0.47, 0.57),
+                frame.pt(0.64, 0.36),
+            ],
+            tick,
+            shadow,
+            style.conc(0.95),
+            style.water(0.22),
+            0.4,
+        ),
+    );
     p.settle(0.84, 3.0);
     style.scene(
         "shield",

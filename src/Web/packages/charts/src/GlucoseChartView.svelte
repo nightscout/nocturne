@@ -21,6 +21,7 @@
   import TrackerMarkers from "./markers/TrackerMarkers.svelte";
   import BasalInjectionMarkers from "./markers/BasalInjectionMarkers.svelte";
   import BgCheckMarkers from "./markers/BgCheckMarkers.svelte";
+  import FluidMarkers from "./markers/FluidMarkers.svelte";
   import { createLegendState } from "./legend-state.svelte.js";
   import { BasalDeliveryOrigin, LineColorMode, PredictionDisplayMode } from "./enums.js";
   import type { ChartInspector, LegendState } from "./context.svelte.js";
@@ -113,6 +114,13 @@
     return new Date(to).getTime() - new Date(from).getTime();
   });
 
+  // Nightscout has no cone: that mode draws the main forecast's dots.
+  const drawnPredictions = $derived(
+    variant === "nightscout" && predictions?.displayMode === PredictionDisplayMode.Cone
+      ? { ...predictions, displayMode: PredictionDisplayMode.Main }
+      : predictions,
+  );
+
   const hasUnreportedBasal = $derived(
     legend.basal &&
       (view.staleBasalData != null ||
@@ -141,6 +149,7 @@
       {printing}
       {brushDomain}
       {padding}
+      predictions={drawnPredictions}
       layoutMode={variant}
       timeAxisClass={variant === "nightscout" ? "fill-foreground" : undefined}
     >
@@ -159,17 +168,7 @@
             axisPlacement="inside-right"
             axisTicks={nightscoutTicks(glucoseUnits, view.thresholds)}
           />
-          {#if predictions?.show}
-            <!-- Nightscout has no cone: that mode draws the main forecast's dots. -->
-            <PredictionTrack
-              displayMode={predictions.displayMode === PredictionDisplayMode.Cone
-                  ? PredictionDisplayMode.Main
-                  : predictions.displayMode}
-              enabled={predictions.enabled}
-              markStyle="dots"
-              dotRadius={forecastDotRadius(plotWidth, focusMs)}
-            />
-          {/if}
+          <PredictionTrack markStyle="dots" dotRadius={forecastDotRadius(plotWidth, focusMs)} />
           <IobCobTrack variant="nightscout" {onMarkerClick} />
           <DeviceEventMarkers {onMarkerClick} />
           <BgCheckMarkers />
@@ -181,15 +180,14 @@
         <ThresholdRules />
         <TemporaryTargetTrack />
         <GlucoseTrack {...appearance} />
-        {#if predictions?.show}
-          <PredictionTrack displayMode={predictions.displayMode} enabled={predictions.enabled} />
-        {/if}
+        <PredictionTrack />
         <IobCobTrack {onMarkerClick} />
         <DeviceEventMarkers {onMarkerClick} />
         <SystemEventMarkers />
         <TrackerMarkers />
         <BasalInjectionMarkers />
         <BgCheckMarkers />
+        <FluidMarkers />
         <ChartHighlight />
         {/if}
       {/snippet}

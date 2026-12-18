@@ -1,5 +1,6 @@
 <script lang="ts">
-  import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
+  import { createMessageState } from "#lib/hooks/message-state.svelte.js";
+  import MessageBanner from "#lib/forms/MessageBanner.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
@@ -7,7 +8,6 @@
   import Monitor from "@lucide/svelte/icons/monitor";
   import Smartphone from "@lucide/svelte/icons/smartphone";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Clock from "@lucide/svelte/icons/clock";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import LogOut from "@lucide/svelte/icons/log-out";
@@ -35,16 +35,8 @@
   let logoutForm = $state<HTMLFormElement | undefined>(undefined);
   let isRevoking = $state<string | null>(null);
   let isRevokingOthers = $state(false);
-  let errorMessage = $state<string | null>(null);
-  let successMessage = $state<string | null>(null);
 
-  /** Clear messages after a delay */
-  function clearMessages() {
-    setTimeout(() => {
-      successMessage = null;
-      errorMessage = null;
-    }, 3000);
-  }
+  const message = createMessageState({ clearAfterMs: 3000 });
 
   const MOBILE_DEVICES = ["iphone", "ipad", "android", "phone", "mobile"];
 
@@ -57,7 +49,7 @@
   /** Handle revoking a session */
   async function handleRevoke(sessionId: string, isCurrent: boolean) {
     isRevoking = sessionId;
-    errorMessage = null;
+    message.clear();
     try {
       await revoke(sessionId);
       if (isCurrent) {
@@ -66,11 +58,9 @@
         logoutForm?.requestSubmit();
         return;
       }
-      successMessage = "Session signed out.";
-      clearMessages();
+      message.success("Session signed out.", { wash: false });
     } catch (err) {
-      errorMessage = describeSubmitError(err, "Failed to sign out the session. Try again.");
-      clearMessages();
+      message.error(describeSubmitError(err, "Failed to sign out the session. Try again."));
     } finally {
       isRevoking = null;
     }
@@ -79,14 +69,12 @@
   /** Handle signing out everywhere else */
   async function handleRevokeOthers() {
     isRevokingOthers = true;
-    errorMessage = null;
+    message.clear();
     try {
       await revokeOthers();
-      successMessage = "All other sessions signed out.";
-      clearMessages();
+      message.success("All other sessions signed out.", { wash: false });
     } catch (err) {
-      errorMessage = describeSubmitError(err, "Failed to sign out other sessions. Try again.");
-      clearMessages();
+      message.error(describeSubmitError(err, "Failed to sign out other sessions. Try again."));
     } finally {
       isRevokingOthers = false;
     }
@@ -135,18 +123,7 @@
     {/if}
   </div>
 
-  {#if errorMessage}
-    <div
-      class="flex items-start gap-3 rounded-md border border-destructive/20 bg-destructive/5 p-3"
-    >
-      <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-      <p class="text-sm text-destructive">{errorMessage}</p>
-    </div>
-  {/if}
-
-  {#if successMessage}
-    <SuccessBanner wash={false}>{successMessage}</SuccessBanner>
-  {/if}
+  <MessageBanner message={message.current} />
 
   {#if sessions.length === 0}
     <EmptyState art="phone" variant="card" title="No active sessions found" />

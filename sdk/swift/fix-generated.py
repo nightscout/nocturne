@@ -16,11 +16,6 @@ public extension members they are visible in every file of a module that
 imports the SDK, where overload resolution prefers them to the standard
 library's generic encode and decode: that module's own Codable types then
 write a Decimal as a string and fail to read one written as a number.
-
-Writes the case names of integer enums in lowerCamelCase, the case style of a
-string enum's cases. The generator takes an integer enum's case names verbatim
-from x-enum-varnames, which hold the API's PascalCase member names
-(sdk/filter-v4-spec.js).
 """
 import re
 import glob
@@ -62,33 +57,6 @@ DECIMAL_CODING = re.compile(
 # changed, and its Decimal overloads need looking at again before the SDK is published.
 DECIMAL_CODING_OVERLOADS = 4
 
-INT_ENUM = re.compile(r"(public enum \w+: Int(?:8|16|32|64)?, [^{\n]*\{\n)(.*?)(\n\})", re.DOTALL)
-INT_ENUM_CASE = re.compile(r"^(\s*case )([A-Z]\w*)( = -?\d+)$", re.MULTILINE)
-# Names a lowercased member must not take: the reserved words that cannot name a case without
-# backticks, and none and some, which an optional of the enum would read as Optional's own
-# cases, so that `value == .none` compiles and compares against nil.
-UNUSABLE_CASE_NAMES = {
-    "as", "associatedtype", "break", "case", "catch", "class", "continue", "default", "defer",
-    "deinit", "do", "else", "enum", "extension", "fallthrough", "false", "fileprivate", "for",
-    "func", "guard", "if", "import", "in", "init", "inout", "internal", "is", "let", "nil",
-    "operator", "precedencegroup", "private", "protocol", "public", "repeat", "rethrows",
-    "return", "self", "static", "struct", "subscript", "super", "switch", "throw", "throws",
-    "true", "try", "typealias", "var", "where", "while", "none", "some",
-}
-# The leading capital, or a leading acronym such as the API of APIKey.
-LEADING_CAPITALS = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\d|$)|[A-Z]")
-
-
-def lower_camel_case(m: re.Match) -> str:
-    name = LEADING_CAPITALS.sub(lambda c: c.group(0).lower(), m.group(2), count=1)
-    if name in UNUSABLE_CASE_NAMES:
-        sys.exit(f"Integer enum member {m.group(2)} would become the Swift case {name}, which cannot be used.")
-    return m.group(1) + name + m.group(3)
-
-
-def lower_camel_case_cases(m: re.Match) -> str:
-    return m.group(1) + INT_ENUM_CASE.sub(lower_camel_case, m.group(2)) + m.group(3)
-
 
 def fix_file(path: str) -> int:
     with open(path) as f:
@@ -108,7 +76,6 @@ def fix_file(path: str) -> int:
 
     patched = RULE_PATTERN.sub(swift_pattern, PATTERN.sub(replacer, src))
     patched, decimal_overloads = DECIMAL_CODING.subn(r"\1", patched)
-    patched = INT_ENUM.sub(lower_camel_case_cases, patched)
     if patched != src:
         with open(path, "w") as f:
             f.write(patched)

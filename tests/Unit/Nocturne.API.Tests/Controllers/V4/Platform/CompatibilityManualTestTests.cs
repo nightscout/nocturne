@@ -14,6 +14,7 @@ using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Abstractions;
 using Xunit;
 using Nocturne.Tests.Shared.Logging;
@@ -83,7 +84,8 @@ public class CompatibilityManualTestTests
             factory.Object,
             Options.Create(new CompatibilityProxyConfiguration()),
             nightscoutConfig ?? new NightscoutConnectorConfiguration(),
-            new NightscoutCircuitBreaker(),
+            new NightscoutCircuitBreaker(TimeProvider.System),
+            Mock.Of<ITenantAccessor>(),
             Mock.Of<ICorrelationService>(),
             CredentialRouteRedactor.Create(),
             new ListLogger<RequestForwardingService>());
@@ -353,6 +355,49 @@ public class CompatibilityManualTestTests
         nocturne.Requests[0].Headers.GetValues("api-secret").Should().Equal("typed-secret");
         nocturne.Requests[1].Method.Should().Be(HttpMethod.Get);
         nocturne.Sent[1].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_nocturne_request_carries_the_typed_secret_and_the_json_body_and_nothing_else()
+    {
+        var nocturne = new RecordingHandler();
+
+        await Test(new ListLogger<CompatibilityController>(), new ManualTestRequest
+        {
+            NightscoutUrl = $"http://{Unanswered}",
+            QueryPath = "api/v1/treatments?count=1&token=x",
+            Method = "post",
+            RequestBody = "{\"notes\":\"é\"}",
+            ApiSecret = "typed-secret",
+        }, nocturne: nocturne);
+
+        var sent = nocturne.Requests.Should().ContainSingle().Subject;
+        sent.Method.Should().Be(HttpMethod.Post);
+        sent.RequestUri!.AbsoluteUri.Should().Be($"http://{Unanswered}/api/v1/treatments?count=1&token=x");
+        sent.Headers.Select(h => h.Key).Should().Equal("api-secret");
+        sent.Headers.GetValues("api-secret").Should().Equal("typed-secret");
+        sent.Content!.Headers.ContentType!.ToString().Should().Be("application/json; charset=utf-8");
+        nocturne.Sent.Should().Equal("{\"notes\":\"é\"}");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task No_api_secret_is_sent_to_either_side_when_none_is_typed(string? apiSecret)
+    {
+        var nightscout = new RecordingHandler();
+        var nocturne = new RecordingHandler();
+
+        await Test(new ListLogger<CompatibilityController>(), new ManualTestRequest
+        {
+            NightscoutUrl = $"http://{Unanswered}",
+            QueryPath = "/api/v1/status",
+            ApiSecret = apiSecret,
+        }, nightscout: nightscout, nocturne: nocturne);
+
+        nightscout.Requests.Should().ContainSingle().Which.Headers.Contains("api-secret").Should().BeFalse();
+        nocturne.Requests.Should().ContainSingle().Which.Headers.Should().BeEmpty();
     }
 
     [Fact]

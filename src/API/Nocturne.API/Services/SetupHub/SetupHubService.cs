@@ -57,7 +57,7 @@ public class SetupHubService : ISetupHubService
         var row = rows.FirstOrDefault(r => r.ItemKey == key)
             ?? throw new KeyNotFoundException($"{key} is not on this tenant's setup hub.");
         if (row.State == SetupHubItemState.Done)
-            throw new InvalidOperationException($"{key} is done.");
+            throw new SetupConflictException("A done item stays done.");
 
         if (row.State != state)
         {
@@ -73,7 +73,7 @@ public class SetupHubService : ISetupHubService
         await using (var db = await _contexts.CreateAsync(ct))
         {
             var recordId = await db.PatientRecords.AsNoTracking().Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct)
-                ?? throw new InvalidOperationException("There is no patient record to confirm.");
+                ?? throw new SetupConflictException("There is no patient record to confirm.");
 
             var rows = await SettleAsync(db, ct);
             var row = rows.FirstOrDefault(r => r.ItemKey == SetupHubItemKey.About)

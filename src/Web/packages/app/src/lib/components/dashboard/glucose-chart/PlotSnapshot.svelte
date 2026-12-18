@@ -76,7 +76,6 @@
     predictionData: null,
     predictionError: null,
     chartDataError: null,
-    predictionServiceAvailable: false,
     predictionAvailability: "unknown",
     effectiveShowPredictions: forecastMinutes > 0,
     nowMinute,

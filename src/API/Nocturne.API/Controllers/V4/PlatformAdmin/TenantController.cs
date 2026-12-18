@@ -8,6 +8,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -166,10 +167,10 @@ public class TenantController : ControllerBase
     [HttpPost("provision")]
     [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(typeof(ProvisionResult), StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Provision(
-        [FromBody] ProvisionRequest request, CancellationToken ct)
+        [FromBody] ProvisionRequest request, [FromServices] IRelaySignIn relaySignIn, CancellationToken ct)
     {
         if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
             return Challenge();
@@ -178,6 +179,12 @@ public class TenantController : ControllerBase
             return this.BadRequestProblem("Either Credential or OidcIdentity must be provided");
         if (request.Credential is not null && request.OidcIdentity is not null)
             return this.BadRequestProblem("Provide either Credential or OidcIdentity, not both");
+
+        // An owner keeps a way in that outlasts the relay, and a relay identity is the relay's
+        // pairwise subject, which only a sign-in through the relay can prove.
+        if (request.OidcIdentity is { } identity
+            && OidcIssuer.Stored(identity.Issuer) == OidcIssuer.Stored(relaySignIn.Issuer))
+            return this.BadRequestProblem("The owner of a provisioned site cannot sign in through Nocturne Relay.");
 
         try
         {
@@ -195,6 +202,10 @@ public class TenantController : ControllerBase
         catch (ProvisionConflictException ex)
         {
             return Problem(detail: ex.Message, statusCode: 409, title: "Conflict");
+        }
+        catch (ProvisionRefusedException ex)
+        {
+            return this.BadRequestProblem(ex.Message);
         }
     }
 
@@ -224,11 +235,13 @@ public class TenantController : ControllerBase
 
     /// <summary>
     /// Attaches an OIDC identity to a member subject. Returns 404 for a subject whose account is on
-    /// another server, which holds no way to sign in here.
+    /// another server, which holds no way to sign in here, and 400 when the provider id names no
+    /// provider or the issuer is not that provider's.
     /// </summary>
     [HttpPost("{id:guid}/members/{subjectId:guid}/credentials/oidc")]
     [RemoteCommand(Invalidates = ["GetMemberCredentials"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> AttachOidcIdentity(
@@ -236,6 +249,7 @@ public class TenantController : ControllerBase
         [FromBody] AdminAttachOidcRequest request,
         [FromServices] ISubjectService subjectService,
         [FromServices] ISubjectRepository subjects,
+        [FromServices] IOidcProviderService providers,
         CancellationToken ct)
     {
         if (!await IsCallerTenantOwnerAsync(id, ct))
@@ -243,6 +257,15 @@ public class TenantController : ControllerBase
 
         if (await subjects.GetSignInStateAsync(subjectId, ct) is not { } state || !AccountOfThisServer.Is(state.Kind))
             return NotFound();
+
+        // A relay identity is the relay's pairwise subject, which only a sign-in through the relay can prove.
+        if (await providers.GetProviderByIdAsync(request.ProviderId) is not { IsNocturneRelay: false } provider)
+            return this.ProblemWithCode(
+                AdminOidcAttachProblemCodes.UnknownProvider, "No sign-in provider has this id.", StatusCodes.Status400BadRequest);
+
+        if (OidcIssuer.Stored(provider.IssuerUrl) != OidcIssuer.Stored(request.Issuer))
+            return this.ProblemWithCode(
+                AdminOidcAttachProblemCodes.IssuerMismatch, "The issuer is not the issuer of this provider.", StatusCodes.Status400BadRequest);
 
         var (outcome, _) = await subjectService.AttachOidcIdentityAsync(
             subjectId, request.ProviderId, request.OidcSubjectId, request.Issuer, request.Email, emailVerified: false);
@@ -572,3 +595,13 @@ public record AdminSetEmailRequest(
     string? Email);
 public record EmailConfirmedDto(DateTime ConfirmedAt);
 public record AdminAttachOidcRequest(Guid ProviderId, string OidcSubjectId, string Issuer, string? Email);
+
+/// <summary>The codes <see cref="TenantController.AttachOidcIdentity"/> refuses a provider it cannot attach with.</summary>
+public static class AdminOidcAttachProblemCodes
+{
+    /// <summary>The provider id names no provider.</summary>
+    public const string UnknownProvider = "oidc_provider_unknown";
+
+    /// <summary>The issuer is not the provider's.</summary>
+    public const string IssuerMismatch = "oidc_issuer_mismatch";
+}

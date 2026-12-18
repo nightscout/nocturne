@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import type { AlertRuleResponse } from "@nocturne/api-client";
 import { ALERT_SETTING_OPTIONS } from "#lib/test-stubs/alert-setting-options.js";
-import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { remoteCommand, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 const RULE_ID = "11111111-1111-1111-1111-111111111111";
 
@@ -32,15 +32,15 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getRules: () => remoteQuery(() => [state.rule]),
   getRule: () => remoteQuery(() => state.rule),
   getSettingOptions: () =>
-    state.optionsFail
-      ? { current: undefined, error: new Error("down"), loading: false, ready: false }
-      : remoteQuery(() => state.options),
+    state.optionsFail ? remoteQueryError(new Error("down")) : remoteQuery(() => state.options),
   updateRule: remoteCommand((request: unknown) => state.update(request)),
   deleteRule: remoteCommand(() => Promise.resolve()),
   testFire: remoteCommand(() => Promise.resolve({ notSent: [] })),
   getInAppRecipients: () => remoteQuery(() => []),
   keepChannel: remoteCommand(() => Promise.reject(new Error("not under test"))),
   suggestAutoResolve: remoteCommand(() => Promise.resolve({ condition: null })),
+  classifyForecastUse: remoteCommand(() => Promise.resolve({ forecastUse: "none" })),
+  classifyRelayChannelRequirement: remoteCommand(() => Promise.resolve({ requirement: "none" })),
 }));
 
 vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({

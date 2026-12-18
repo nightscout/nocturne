@@ -10,37 +10,39 @@ const mocks = vi.hoisted(() => ({
   deviceApprove: vi.fn(),
 }));
 
-vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
-  getActiveDataSources: () => ({
-    get current() {
-      return live.sources;
-    },
-    refresh: () => mocks.refresh(),
-  }),
-}));
+vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getActiveDataSources: () => remoteQuery(() => live.sources, { refresh: () => mocks.refresh() }),
+  };
+});
 
-vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
-  create: (...args: unknown[]) => mocks.createGrant(...args),
-}));
+vi.mock("#lib/api/generated/directGrants.generated.remote.js", async () => {
+  const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
+  return { create: remoteCommand((...args) => mocks.createGrant(...args)) };
+});
 
-vi.mock("#routes/(authenticated)/oauth/oauth.remote.js", () => ({
-  getDeviceInfo: (args: unknown) => createQueryResource(() => mocks.lookup(args)),
-}));
+vi.mock("#routes/(authenticated)/oauth/oauth.remote.js", async () => {
+  const { createQueryResource } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getDeviceInfo: (args: unknown) => createQueryResource(() => mocks.lookup(args)),
+  };
+});
 
-vi.mock("#lib/api/generated/oAuths.generated.remote.js", () => ({
-  deviceApprove: (...args: unknown[]) => mocks.deviceApprove(...args),
-}));
+vi.mock("#lib/api/generated/oAuths.generated.remote.js", async () => {
+  const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
+  return { deviceApprove: remoteCommand((...args) => mocks.deviceApprove(...args)) };
+});
 
 import UploaderSetupView from "./UploaderSetupView.svelte";
-import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 import { reactiveFields } from "#lib/test-stubs/reactive-fields.svelte.js";
 import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
 import { words } from "#lib/test-utils/words.js";
 
 const live = reactiveFields({ sources: [] as unknown[] });
 
-const XDRIP: UploaderApp = { id: "xdrip", platform: UploaderPlatform.Android };
-const AAPS: UploaderApp = { id: "aaps", platform: UploaderPlatform.Android };
+const XDRIP: UploaderApp = { id: "xdrip", name: "xDrip+", platform: UploaderPlatform.Android };
+const AAPS: UploaderApp = { id: "aaps", name: "AndroidAPS", platform: UploaderPlatform.Android };
 
 const OAUTH_SETUP = { connectUrl: "https://demo.example/connect/xdrip" };
 const MANUAL_SETUP = { baseUrl: "https://demo.example" };
@@ -117,12 +119,12 @@ describe("UploaderSetupView", () => {
 
       await expect.element(page.getByText("Connection details")).toBeVisible();
       await expect
-        .element(page.getByText("Enter these values in AAPS's Nightscout settings."))
+        .element(page.getByText("Enter these values in AndroidAPS's Nightscout settings."))
         .toBeVisible();
       await expect.element(page.getByText("https://demo.example")).toBeVisible();
       await expect.element(page.getByText("Generating API key...")).toBeVisible();
       expect(mocks.createGrant).toHaveBeenCalledWith(
-        expect.objectContaining({ label: "AAPS", scopes: ["health.readwrite"] })
+        expect.objectContaining({ label: "AndroidAPS", scopes: ["health.readwrite"] })
       );
     });
 
@@ -141,7 +143,7 @@ describe("UploaderSetupView", () => {
 
     await expect.element(page.getByText("Failed to load setup instructions")).toBeVisible();
     await expect
-      .element(page.getByText("Could not load setup details for AAPS. Try again."))
+      .element(page.getByText("Could not load setup details for AndroidAPS. Try again."))
       .toBeVisible();
   });
 });

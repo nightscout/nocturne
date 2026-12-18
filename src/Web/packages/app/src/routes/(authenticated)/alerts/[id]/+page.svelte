@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unnamedLabel } from "#lib/components/alerts/alert-labels.svelte.js";
   import { formatDayTime } from "#lib/utils/formatting.js";
   import { page } from "$app/state";
   import { beforeNavigate, goto } from "$app/navigation";
@@ -65,6 +66,7 @@
   import ReplayPanel from "#lib/components/alerts/ReplayPanel.svelte";
   import HistoryCheck from "#lib/components/alerts/HistoryCheck.svelte";
   import OpenOnlyWarning from "#lib/components/alerts/OpenOnlyWarning.svelte";
+  import AlertFallbacks from "#lib/components/alerts/AlertFallbacks.svelte";
   import AlertTimeline from "#lib/components/alerts/AlertTimeline.svelte";
   import { severity } from "#lib/components/alerts/severity.js";
   import { endsLowCover, lastLowCoverMessage } from "#lib/components/alerts/lastLowCover.svelte.js";
@@ -123,7 +125,7 @@
 
   const otherRules = $derived((rulesQuery.current ?? []).filter((r) => r.id !== ruleId));
   const availableRules = $derived<{ id: string; name: string }[]>(
-    otherRules.map((r) => ({ id: r.id ?? "", name: r.name ?? "(unnamed)" }))
+    otherRules.map((r) => ({ id: r.id ?? "", name: r.name ?? unnamedLabel() }))
   );
   const history = $derived<HistoryExcursionResponse[]>(historyQuery.current?.items ?? []);
   const historyLoading = $derived(historyQuery.current === undefined);
@@ -523,7 +525,12 @@
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-3">
-            <ChannelsSection bind:channels={editor.channels} severity={editor.severity} {ruleId} />
+            <ChannelsSection
+              bind:channels={editor.channels}
+              severity={editor.severity}
+              condition={editor.condition}
+              {ruleId}
+            />
             <OpenOnlyWarning channels={editor.channels} />
           </CardContent>
         </Card>
@@ -767,6 +774,12 @@
                   </div>
                   <AlertTimeline
                     timeline={h.timeline}
+                    startedAt={h.startedAt}
+                    endedAt={h.endedAt}
+                    class="px-2 pb-1.5"
+                  />
+                  <AlertFallbacks
+                    fallbacks={h.fallbacks}
                     startedAt={h.startedAt}
                     endedAt={h.endedAt}
                     class="px-2 pb-1.5"

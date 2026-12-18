@@ -22,8 +22,8 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// transaction is rolled back, which discards the GUC.
 /// </para>
 /// <para>
-/// Every time leaves as its UTC date. A connector's error message is read to classify it
-/// (<see cref="ConnectorErrorCategory"/>) and goes no further.
+/// Every time leaves as its UTC date. A connector's error reason, and its message when no reason is stored, are read
+/// to classify it (<see cref="ConnectorErrorCategory"/>) and go no further.
 /// </para>
 /// </remarks>
 public sealed class TenantUsageReader(INocturneDbContextFactory contexts, TimeProvider time) : ITenantUsageReader
@@ -32,12 +32,12 @@ public sealed class TenantUsageReader(INocturneDbContextFactory contexts, TimePr
 
     private const string SetTenantSql = "SELECT set_config('app.current_tenant_id', $1, true)";
 
-    private const string CountsSql = """
+    private static readonly string CountsSql = LiveRows.Expand("""
         SELECT
             (SELECT count(*) FROM alert_rules WHERE tenant_id = $1)::int,
             (SELECT coalesce(array_agg(DISTINCT channel_type ORDER BY channel_type), '{}')
                FROM alert_rule_channels WHERE tenant_id = $1),
-            (SELECT count(*) FROM report_specs WHERE tenant_id = $1 AND deleted_at IS NULL)::int,
+            (SELECT count(*) FROM report_specs r WHERE LIVE_ROWS(r))::int,
             (SELECT count(*) FROM tracker_definitions WHERE tenant_id = $1)::int,
             (SELECT count(*) FROM clock_faces WHERE tenant_id = $1)::int,
             (SELECT count(*) FROM oauth_grants
@@ -46,11 +46,11 @@ public sealed class TenantUsageReader(INocturneDbContextFactory contexts, TimePr
             (SELECT count(*) FROM oauth_clients WHERE tenant_id = $1)::int,
             (SELECT count(*) FROM coach_mark_states
                WHERE tenant_id = $1 AND (seen_at IS NOT NULL OR completed_at IS NOT NULL))::int
-        """;
+        """, "$1", "r");
 
     private const string ConnectorsSql = """
         SELECT connector_name, configuration::text, last_successful_sync, last_error_at,
-               last_error_message, is_healthy
+               last_error_message, is_healthy, last_error_reason
         FROM connector_configurations
         WHERE tenant_id = $1
         ORDER BY connector_name
@@ -205,13 +205,15 @@ public sealed class TenantUsageReader(INocturneDbContextFactory contexts, TimePr
                     var lastSuccessfulSync = Utc(reader, 2);
                     var lastErrorAt = Utc(reader, 3);
                     var isHealthy = reader.GetBoolean(5);
+                    var reason = StoredReason(reader.IsDBNull(6) ? null : reader.GetString(6));
+                    var message = reader.IsDBNull(4) ? null : reader.GetString(4);
                     connectors.Add(new ConnectorUsage(
                         type,
                         ConnectorEnabledKey.IsEnabled(reader.GetString(1)),
                         ConnectorSyncStatus.Of(isHealthy, lastErrorAt, lastSuccessfulSync, now, staleAfter(type)),
                         On(lastSuccessfulSync),
                         On(lastErrorAt),
-                        ConnectorErrorCategory.Classify(isHealthy, reader.IsDBNull(4) ? null : reader.GetString(4))));
+                        ConnectorErrorCategory.Classify(isHealthy, reason, message)));
                 }
 
                 await reader.NextResultAsync(ct);
@@ -238,6 +240,15 @@ public sealed class TenantUsageReader(INocturneDbContextFactory contexts, TimePr
     }
 
     private static DateOnly? On(DateTime? utc) => utc is { } at ? DateOnly.FromDateTime(at) : null;
+
+    /// <summary>
+    /// A name this build does not define was written by a newer one; it still counts as a stored reason,
+    /// and reads as <see cref="ConnectorSyncReason.Failed"/>.
+    /// </summary>
+    internal static ConnectorSyncReason? StoredReason(string? name) =>
+        name is null ? null
+        : Enum.TryParse<ConnectorSyncReason>(name, out var reason) && Enum.IsDefined(reason) ? reason
+        : ConnectorSyncReason.Failed;
 
     private static DateTime? Utc(DbDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : DateTime.SpecifyKind(reader.GetDateTime(ordinal), DateTimeKind.Utc);

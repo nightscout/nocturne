@@ -12,6 +12,7 @@
   import { Axis, getChartContext, Group, Line, Rect, Text } from "layerchart";
   import { scaleLinear, scaleTime } from "d3-scale";
   import { untrack } from "svelte";
+  import type { ChartFormat } from "../../format.js";
   import type { ChartLabels } from "../../labels.js";
   import type { TextureKey } from "../../print/patterns.js";
   import type { GradientStop } from "../../view/glucose-gradient-stops.js";
@@ -60,6 +61,7 @@
     gradient?: (stops: GradientStop[], height: number) => string | undefined;
     tickLabels: Record<string, unknown>;
     text: MarkText;
+    format: ChartFormat;
     /** A tick's words on an axis along `kind`. */
     formatTick: (value: unknown, kind: ReportXKind) => string;
     /** Draw a rule at the slot under the pointer, on the page. */
@@ -82,6 +84,7 @@
     gradient,
     tickLabels,
     text,
+    format,
     formatTick,
     hover = false,
     valueExtents,
@@ -304,7 +307,7 @@
     {#if layer.mark === "spans"}
       <MarkSpans {layer} {band} {x} {paint} {text} laneX={-chart.padding.left + 6} />
     {:else if layer.mark === "markers"}
-      <MarkMarkers {layer} {track} {band} {x} yOf={(l) => sideOf(t, l)?.toPixel ?? null} {paint} {labels} {text} />
+      <MarkMarkers {layer} {track} {band} {x} yOf={(l) => sideOf(t, l)?.toPixel ?? null} {paint} {labels} {text} {format} />
     {:else if side}
       {#if layer.mark === "line"}
         <MarkLine layer={closedDay(layer)} {x} y={side.toPixel} {paint} glucoseStops={glucoseStops(side)} {gradient} plotHeight={chart.height} />

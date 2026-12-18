@@ -104,7 +104,7 @@ public static class PeerJws
         text is { Length: KeyIdLength } && TryDecodeCanonical(text, out var bytes) && bytes.Length == CoordinateLength;
 
     /// <summary>The RFC 7638 thumbprint: SHA-256 over the required members in lexical order.</summary>
-    private static string Thumbprint(string x, string y) =>
+    internal static string Thumbprint(string x, string y) =>
         Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes(
             $$"""{"crv":"{{Curve}}","kty":"{{KeyType}}","x":"{{x}}","y":"{{y}}"}""")));
 

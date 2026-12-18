@@ -73,10 +73,7 @@ public class DecomposedTreatmentKeysStampTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var recorder = new StatementRecorder();
-        var context = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(recorder)
-            .Options) { TenantId = tenant };
+        var context = TestContexts.ContextOver(conn, tenant, recorder);
         return new Store(conn, context, recorder, tenant);
     }
 

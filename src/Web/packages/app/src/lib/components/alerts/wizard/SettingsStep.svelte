@@ -7,16 +7,17 @@
   import { Switch } from "#lib/components/ui/switch/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import {
-    bg,
     bgLabel,
     convertFromDisplayUnits,
     convertRateFromDisplayUnits,
     convertRateToDisplayUnits,
+    bg,
   } from "#lib/utils/formatting.js";
   import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import AdvancedSection from "../AdvancedSection.svelte";
   import RuleBuilder from "../RuleBuilder.svelte";
+  import ForecastOffWarning from "../ForecastOffWarning.svelte";
   import type { RuleEditorState } from "../types";
   import { valueStep } from "../valueStep";
   import NumberField from "./NumberField.svelte";
@@ -137,6 +138,7 @@
         value={payload.within_minutes ?? 0}
         onChange={(v) => (payload.within_minutes = v)}
       />
+      <ForecastOffWarning inline />
     {:else if leaf.reservoir}
       {@const payload = leaf.reservoir}
       <NumberField

@@ -37,7 +37,7 @@ public static class WrappedGlucoseYear
     /// Sensor readings in any order; duplicates, implausible values and readings outside the window
     /// are left out.
     /// </param>
-    /// <param name="window">Local dates, both inclusive; a year to date ends today.</param>
+    /// <param name="window">Local dates, both inclusive; a window still running ends today.</param>
     /// <param name="zone">The zone local days, hours and clock times are read in.</param>
     /// <param name="unit">The person's unit, which decides the facts about displayed values.</param>
     /// <param name="seed">A stable per-person, per-year number that picks the dots and examples.</param>

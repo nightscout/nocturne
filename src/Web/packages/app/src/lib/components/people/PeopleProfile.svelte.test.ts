@@ -31,10 +31,9 @@ function reviewOf(list: TenantOverviewItem[]): TenantReviewResponse {
   );
 }
 
-vi.mock("$app/navigation", () => ({
-  goto: async () => {},
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   replaceState: () => {},
-  afterNavigate: () => {},
 }));
 
 vi.mock(

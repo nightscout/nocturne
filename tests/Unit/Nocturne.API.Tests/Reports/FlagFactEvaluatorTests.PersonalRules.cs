@@ -219,6 +219,11 @@ public partial class FlagFactEvaluatorTests
                 Harness.JudgeOnceAsync(harness.For(Guid.NewGuid()), second, [TimeBelow(harness)], false, CancellationToken.None))
             .WaitAsync(Eventually.DefaultPatience);
         await harness.GlucoseReadsAtOnceReach(2).WaitAsync(Eventually.DefaultPatience);
+        harness.Reads.Counts.Reading.Should().Be(2);
+        await Eventually.UntilAsync(
+            "the other eight glucose reads to wait for a slot",
+            () => harness.Reads.Counts.Waiting == 8,
+            lastSeen: () => harness.Reads.Counts.ToString());
         var overview = RulesPassAsync(harness, rules, [devices]);
         var finished = await Task.WhenAny(overview, Task.Delay(Eventually.DefaultPatience));
 
@@ -229,6 +234,7 @@ public partial class FlagFactEvaluatorTests
         await harness.Reads.WhenIdleAsync();
         harness.MostGlucoseReadsAtOnce.Should().Be(2);
         harness.GlucoseReads.Should().Be(10);
+        harness.Reads.Counts.Should().Be(new FlagFactReadCounts(Kept: 11, Failed: 0, Died: 0, Reading: 0, Waiting: 0));
         var (judged, pending) = await RulesPassAsync(harness, rules, [devices]);
         pending.Should().Be(0);
         judged.Single().Should().ContainSingle().Which.Rule!.Field.Should().Be("reservoir");

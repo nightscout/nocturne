@@ -38,7 +38,7 @@ public class LegacyIdUuidPrefixLookupPlanTests(RlsCompletenessFixture fx)
             "(id, tenant_id, timestamp, mgdl, legacy_id, deleted_at, deleted_by_user, sys_created_at, sys_updated_at)",
             $"gen_random_uuid(), @tid, now() - make_interval(mins => g), 100, {SeedLegacyId}, {SeedDeletion}, now(), now()",
             factory => new SensorGlucoseRepository(
-                    factory, new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
+                    factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
                     NullLogger<SensorGlucoseRepository>.Instance)
                 .ResolveUuidLegacyIdsAsync,
             ["ix_sensor_glucose_tenant_legacy_id", "ix_sensor_glucose_tenant_legacy_id_deleted"],
@@ -51,7 +51,7 @@ public class LegacyIdUuidPrefixLookupPlanTests(RlsCompletenessFixture fx)
             "(id, tenant_id, start_timestamp, rate, origin, legacy_id, deleted_at, deleted_by_user, sys_created_at, sys_updated_at)",
             $"gen_random_uuid(), @tid, now() - make_interval(mins => g), 1.0, 'Algorithm', {SeedLegacyId}, {SeedDeletion}, now(), now()",
             factory => new TempBasalRepository(
-                    factory, new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
+                    factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
                     NullLogger<TempBasalRepository>.Instance)
                 .ResolveUuidLegacyIdsAsync,
             ["ix_temp_basals_tenant_legacy_id", "ix_temp_basals_tenant_legacy_id_deleted"],
@@ -94,11 +94,7 @@ public class LegacyIdUuidPrefixLookupPlanTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options)
-        { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         (await lookup(new TestNocturneDbContextFactory(ctx))(ids, CancellationToken.None)).Should().BeEquivalentTo(
             expected, "a live row and a deleted row both resolve their uuid prefix, in either stored form, read in lower case");

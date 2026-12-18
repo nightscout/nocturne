@@ -110,35 +110,47 @@ class Program
             ).WithPublishMetadata(
                 "PostgreSQL bootstrap username",
                 defaultValue: ServiceNames.Defaults.PostgresUsername);
-            var postgresPassword = builder.AddParameter(
+            var postgresPasswordParameter = builder.AddParameter(
                 ServiceNames.Parameters.PostgresPassword,
                 new GenerateParameterDefault { MinLength = 32, Special = false },
                 secret: true
-            ).WithPublishMetadata(
+            );
+            // Stryker disable once String,Boolean : the AppHost entry point has no unit-test seam; the compose-bundle-drift job fails a changed description or required flag
+            var postgresPassword = postgresPasswordParameter.WithPublishMetadata(
                 "PostgreSQL bootstrap password",
-                "Used only at first container start to create runtime roles");
+                "Used only at first container start to create runtime roles",
+                required: true);
 
             // Non-bootstrap role passwords. The Postgres container's init script reads them via
             // env vars and creates nocturne_migrator, nocturne_app and nocturne_web at first
             // container start.
-            postgresMigratorPassword = builder.AddParameter(
+            var postgresMigratorPasswordParameter = builder.AddParameter(
                 ServiceNames.Parameters.PostgresMigratorPassword,
                 secret: true
-            ).WithPublishMetadata(
+            );
+            // Stryker disable once String,Boolean : the AppHost entry point has no unit-test seam; the compose-bundle-drift job fails a changed description or required flag
+            postgresMigratorPassword = postgresMigratorPasswordParameter.WithPublishMetadata(
                 "Migrator role password",
-                "Password for nocturne_migrator: owns the schema, runs EF migrations");
-            postgresAppPassword = builder.AddParameter(
+                "Password for nocturne_migrator: owns the schema, runs EF migrations",
+                required: true);
+            var postgresAppPasswordParameter = builder.AddParameter(
                 ServiceNames.Parameters.PostgresAppPassword,
                 secret: true
-            ).WithPublishMetadata(
+            );
+            // Stryker disable once String,Boolean : the AppHost entry point has no unit-test seam; the compose-bundle-drift job fails a changed description or required flag
+            postgresAppPassword = postgresAppPasswordParameter.WithPublishMetadata(
                 "App role password",
-                "Password for nocturne_app: runtime role, cannot bypass Row Level Security");
-            postgresWebPassword = builder.AddParameter(
+                "Password for nocturne_app: runtime role, cannot bypass Row Level Security",
+                required: true);
+            var postgresWebPasswordParameter = builder.AddParameter(
                 ServiceNames.Parameters.PostgresWebPassword,
                 secret: true
-            ).WithPublishMetadata(
+            );
+            // Stryker disable once String,Boolean : the AppHost entry point has no unit-test seam; the compose-bundle-drift job fails a changed description or required flag
+            postgresWebPassword = postgresWebPasswordParameter.WithPublishMetadata(
                 "Web role password",
-                "Password for nocturne_web: bot-framework state, cannot bypass Row Level Security");
+                "Password for nocturne_web: bot-framework state, cannot bypass Row Level Security",
+                required: true);
 
             // Container init lives in docs/postgres/container-init. Only
             // 00-init.sh is mounted into /docker-entrypoint-initdb.d so the
@@ -150,9 +162,7 @@ class Program
 
             var postgres = builder
                 .AddPostgres(ServiceNames.PostgreSql + "-server")
-                // Aspire's default moves with its releases (18.x from 13.5); a major
-                // Postgres upgrade cannot reuse an existing data volume.
-                .WithImageTag("17.6")
+                .WithImageTag(PublishedStack.PostgresImageTag)
                 // max_connections: API pool 100 (PostgreSqlConfiguration.MaxPoolSize) + web pool 10 (@chat-adapter/state-pg's pg.Pool default)
                 // + migrator 5 + superuser_reserved_connections 3 + 12 for operators and sibling tools = 130.
                 // The stock 100 lets the API pool alone take every slot.
@@ -248,14 +258,17 @@ class Program
         // ------------------------------------------------------------------
         // Generated and kept in user secrets on first run; a value already set there wins. Publish
         // leaves it blank in the .env template.
-        var instanceKey = builder
+        // Stryker disable once Boolean : the AppHost entry point has no unit-test seam; the compose-bundle-drift job fails a flipped secret flag (INSTANCE_KEY leaves the installer's secret list), and Special only sets the character set of the value run mode generates
+        var instanceKeyParameter = builder
             .AddParameter(
                 ServiceNames.Parameters.InstanceKey,
                 new GenerateParameterDefault { MinLength = 64, Special = false },
-                secret: true)
-            .WithPublishMetadata(
-                "Instance key",
-                "Minimum 32 characters: used for JWT signing and service authentication");
+                secret: true);
+        // Stryker disable once String,Boolean : the AppHost entry point has no unit-test seam; the compose-bundle-drift job fails a changed description or required flag
+        var instanceKey = instanceKeyParameter.WithPublishMetadata(
+            "Instance key",
+            "Minimum 32 characters: used for JWT signing and service authentication",
+            required: true);
 
         // Discord bot credentials. Optional — only required if Discord bot
         // features are enabled for a deployment. Empty-string defaults let
@@ -274,10 +287,13 @@ class Program
         // Production should set this to e.g. "nocturne.run" via user-secrets. Reaches the API and
         // SvelteKit as BASE_DOMAIN in publish mode only; run mode overrides it further down with a
         // value derived from the live gateway endpoint.
-        var baseDomain = builder.AddParameter("base-domain", "")
-            .WithPublishMetadata(
-                "Base domain",
-                "The hostname tenant subdomains hang off, e.g. example.com or nocturne.example.com. At least two labels; not an IP address.");
+        // Stryker disable once String : the AppHost entry point has no unit-test seam; the compose-bundle-drift job fails a changed variable name, and publish leaves the value blank whatever the default
+        var baseDomainParameter = builder.AddParameter("base-domain", "");
+        // Stryker disable once String,Boolean : the AppHost entry point has no unit-test seam; the compose-bundle-drift job fails a changed description or required flag
+        var baseDomain = baseDomainParameter.WithPublishMetadata(
+            "Base domain",
+            "The hostname tenant subdomains hang off, e.g. example.com or nocturne.example.com. At least two labels; not an IP address.",
+            required: true);
 
         // CDN/proxy ranges the bundled Caddy will believe a client-address header from. Empty
         // means only the socket peer counts, which is right whenever Caddy is the outermost hop.
@@ -406,11 +422,11 @@ class Program
                 .WithEnvironment("DOTNET_GCConserveMemory", "5")
                 .PublishAsDockerComposeService((_, service) =>
                     service.StopGracePeriod = ApplicationConstants.Shutdown.ContainerStopGracePeriod)
-                .WithRemoteImageName("ghcr.io/nightscout/nocturne/nocturne-api")
+                .WithRemoteImageName($"{PublishedStack.ImageRepository}/nocturne-api")
                 .WithRemoteImageTag("latest")
                 .WithPublishImageMetadata(
                     imageLabel: "API image",
-                    imageDefault: "ghcr.io/nightscout/nocturne/nocturne-api:latest");
+                    imageDefault: $"{PublishedStack.ImageRepository}/nocturne-api:latest");
         }
 
         var apiEnvironment = (IResourceBuilder<IResourceWithEnvironment>)api;
@@ -612,11 +628,11 @@ class Program
                 .WithHttpEndpoint(env: "PORT")
                 .WaitFor(api)
                 .PublishAsDockerComposeService((_, _) => { })
-                .WithRemoteImageName("ghcr.io/nightscout/nocturne/nocturne-web")
+                .WithRemoteImageName($"{PublishedStack.ImageRepository}/nocturne-web")
                 .WithRemoteImageTag("latest")
                 .WithPublishImageMetadata(
                     imageLabel: "Web image",
-                    imageDefault: "ghcr.io/nightscout/nocturne/nocturne-web:latest");
+                    imageDefault: $"{PublishedStack.ImageRepository}/nocturne-web:latest");
 
             ConfigureWebEnvironment(dockerWeb);
 
@@ -668,6 +684,22 @@ class Program
 #pragma warning disable ASPIRECERTIFICATES001
         var gateway = builder.AddYarp("gateway");
 
+        // Publish mode runs Nocturne's own gateway image (see GatewayHost in src/Gateway); run mode
+        // keeps the prebuilt one, which needs no build. The compose image carries a default so an
+        // .env written before this variable existed still resolves.
+        if (builder.ExecutionContext.IsPublishMode)
+        {
+            const string gatewayImageDefault = "ghcr.io/nightscout/nocturne/nocturne-gateway:latest";
+            var gatewayImage = builder
+                .AddParameter("gateway-image", gatewayImageDefault)
+                .WithPublishMetadata("Gateway image", defaultValue: gatewayImageDefault);
+            gateway.PublishAsDockerComposeService((resource, service) =>
+            {
+                var placeholder = gatewayImage.Resource.AsEnvironmentPlaceholder(resource);
+                service.Image = placeholder.Replace("}", $":-{gatewayImageDefault}}}");
+            });
+        }
+
         // The gateway is the externally-published edge only in run mode (dev TLS)
         // or when no bundled Caddy is present. With Caddy enabled in publish mode
         // it stays internal — Caddy is the sole host-published service and reaches
@@ -714,9 +746,9 @@ class Program
         else if (!enableCaddy)
         {
             // Publish mode with a bring-your-own reverse proxy: expose plain
-            // HTTP on 8080 for an external proxy (nginx/Traefik/Caddy) to
-            // terminate TLS in front of the gateway.
-            gateway.WithHostPort(8080);
+            // HTTP for an external proxy (nginx/Traefik/Caddy) to terminate TLS in
+            // front of the gateway.
+            gateway.WithHostPort(PublishedStack.ProxyPort);
         }
         // else: the bundled Caddy service (added below) is the TLS-terminating
         // edge and the only host-published service. The gateway stays internal
@@ -751,7 +783,7 @@ class Program
         // With X-Forwarded Off, YARP's default Host rewrite (to the destination
         // service name) discards the only copy of the public host when nothing
         // is in front of the gateway — e.g. the byo-proxy bundle accessed
-        // directly on :8080 before a proxy is set up — leaving the API and the
+        // directly on the proxy port before a proxy is set up — leaving the API and the
         // web app to resolve tenants and reconstruct origins against
         // cluster-internal hostnames. Caddy and compliant byo proxies pass the
         // original Host through, so the preserved value always matches
@@ -837,7 +869,7 @@ class Program
             var caddyfilePath = Path.Join(builder.AppHostDirectory, "caddy", "Caddyfile");
 
             builder
-                .AddContainer("caddy", "caddy", "2")
+                .AddContainer("caddy", PublishedStack.CaddyImage, PublishedStack.CaddyTag)
                 .WithBindMount(caddyfilePath, "/etc/caddy/Caddyfile", isReadOnly: true)
                 // Persist issued certificates and the ACME account across
                 // restarts so we re-use certs instead of re-issuing (and risking
@@ -1012,6 +1044,7 @@ class Program
             builder.AddByoProxyComposePublisher();
             builder.AddPostgresDataComposePublisher();
             builder.AddInstallScriptPublisher();
+            builder.AddHomeAssistantAppPublisher();
         }
 
         var app = builder.Build();

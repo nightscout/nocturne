@@ -496,7 +496,9 @@ pub(crate) fn payload(kind: ConditionKind, child: &BoxedStrategy<Value>) -> Boxe
         K::GlucoseBucket => words::<GlucoseBucket>()
             .prop_map(|buckets| json!({ "buckets": buckets }))
             .boxed(),
-        K::TimeSinceLastCarb | K::TimeSinceLastBolus => minutes_compare("minutes"),
+        K::TimeSinceLastCarb | K::TimeSinceLastBolus | K::TimeSinceLastFluid => {
+            minutes_compare("minutes")
+        }
         K::DayOfWeek => words::<DayOfWeek>()
             .prop_map(|days| json!({ "days": days }))
             .boxed(),

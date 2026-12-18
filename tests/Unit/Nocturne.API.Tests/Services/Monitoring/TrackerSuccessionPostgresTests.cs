@@ -57,7 +57,7 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
     }
 
     private sealed class MeetAfterReadRepository(NocturneDbContext context, Rendezvous rendezvous)
-        : TrackerRepository(context.AsFactory())
+        : TrackerRepository(context.AsFactory(), timeProvider: TimeProvider.System)
     {
         public override async Task<IReadOnlyList<TrackerInstance>> GetActiveInstancesForDefinitionAsync(
             Guid definitionId, CancellationToken cancellationToken = default)
@@ -142,7 +142,7 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
         var lostChanges = new RecordingRecordChanges();
         await using (var first = Context(tenant))
         {
-            var won = await new TrackerRepository(first.AsFactory(), changes: wonChanges).CompleteInstanceAsync(
+            var won = await new TrackerRepository(first.AsFactory(), changes: wonChanges, timeProvider: TimeProvider.System).CompleteInstanceAsync(
                 instanceId, CompletionReason.ReplacedEarly, "first", completedAt: Now.AddHours(-1));
             won.Should().NotBeNull();
             won!.CompletionReason.Should().Be(CompletionReason.ReplacedEarly);
@@ -150,7 +150,7 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
 
         await using (var second = Context(tenant))
         {
-            var lost = await new TrackerRepository(second.AsFactory(), changes: lostChanges).CompleteInstanceAsync(
+            var lost = await new TrackerRepository(second.AsFactory(), changes: lostChanges, timeProvider: TimeProvider.System).CompleteInstanceAsync(
                 instanceId, CompletionReason.Failed, "second", "treatment", Now);
             lost.Should().BeNull();
         }
@@ -173,7 +173,7 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
         var changes = new ReadAtPublishRecordChanges<int>(async () => (await RunningAsync(tenant, definition.Id)).Count);
         await using var db = Context(tenant);
 
-        await StartAsync(new TrackerRepository(db.AsFactory(), changes: changes), definition, Now);
+        await StartAsync(new TrackerRepository(db.AsFactory(), changes: changes, timeProvider: TimeProvider.System), definition, Now);
 
         var published = changes.Published.Should().ContainSingle().Subject;
         published.Types.Should().Equal(typeof(TrackerInstance));
@@ -188,13 +188,14 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
         var changes = new RecordingRecordChanges();
         await using var db = Context(tenant);
 
-        var start = () => new TrackerRepository(db.AsFactory(), changes: changes).ExecuteUnderDefinitionLockAsync<bool>(
+        var start = () => new TrackerRepository(db.AsFactory(), changes: changes, timeProvider: TimeProvider.System).ExecuteUnderDefinitionLockAsync<bool>(
             definition.Id,
             async (tx, ct) =>
             {
                 await tx.StartInstanceAsync(definition.Id, OwnerId, startedAt: Now, cancellationToken: ct);
                 throw new InvalidOperationException("refused");
-            });
+            },
+            standsWithoutCheck: _ => false);
 
         await start.Should().ThrowAsync<InvalidOperationException>();
         changes.Batches.Should().BeEmpty();
@@ -234,8 +235,8 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
         await using var second = Context(tenant);
 
         var results = await Task.WhenAll(
-            Task.Run(() => StartAsync(new TrackerRepository(first.AsFactory()), definition, Now, Now.AddDays(7))),
-            Task.Run(() => StartAsync(new TrackerRepository(second.AsFactory()), definition, Now, Now.AddDays(14))));
+            Task.Run(() => StartAsync(new TrackerRepository(first.AsFactory(), timeProvider: TimeProvider.System), definition, Now, Now.AddDays(7))),
+            Task.Run(() => StartAsync(new TrackerRepository(second.AsFactory(), timeProvider: TimeProvider.System), definition, Now, Now.AddDays(14))));
 
         results.Should().OnlyContain(r => r.Outcome == TrackerSuccessionOutcome.Started);
         (await RunningAsync(tenant, definition.Id)).Should().HaveCount(2);
@@ -259,7 +260,7 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
     private static Task<TrackerStartRevert?> RevertAsync(
         TrackerRepository repository, TrackerDefinition definition, string eventId) =>
         repository.ExecuteUnderDefinitionLockAsync(
-            definition.Id, (tx, ct) => tx.RevertStartAsync(definition.Id, eventId, ct));
+            definition.Id, (tx, ct) => tx.RevertStartAsync(definition.Id, eventId, ct), revert => revert is null);
 
     [Fact]
     public async Task RevertingTheRunningRunsStart_DeletesItAndResumesTheRunItReplaced()
@@ -268,11 +269,11 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
         var definition = await SeedDefinitionAsync(tenant, TrackerMode.Duration, Now.AddDays(-2));
         var replacedId = (await RunningAsync(tenant, definition.Id)).Single().Id;
         await using (var db = Context(tenant))
-            await StartFromEventAsync(new TrackerRepository(db.AsFactory()), definition, Now, "change");
+            await StartFromEventAsync(new TrackerRepository(db.AsFactory(), timeProvider: TimeProvider.System), definition, Now, "change");
 
         TrackerStartRevert? revert;
         await using (var db = Context(tenant))
-            revert = await RevertAsync(new TrackerRepository(db.AsFactory()), definition, "change");
+            revert = await RevertAsync(new TrackerRepository(db.AsFactory(), timeProvider: TimeProvider.System), definition, "change");
 
         revert.Should().NotBeNull();
         revert!.Reopened.Should().ContainSingle().Which.Id.Should().Be(replacedId);
@@ -296,14 +297,14 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
         var definition = await SeedDefinitionAsync(tenant, TrackerMode.Duration, Now.AddDays(-2));
         await using (var db = Context(tenant))
         {
-            var repository = new TrackerRepository(db.AsFactory());
+            var repository = new TrackerRepository(db.AsFactory(), timeProvider: TimeProvider.System);
             await StartFromEventAsync(repository, definition, Now.AddDays(-1), "first");
             await StartFromEventAsync(repository, definition, Now, "second");
         }
 
         TrackerStartRevert? revert;
         await using (var db = Context(tenant))
-            revert = await RevertAsync(new TrackerRepository(db.AsFactory()), definition, "first");
+            revert = await RevertAsync(new TrackerRepository(db.AsFactory(), timeProvider: TimeProvider.System), definition, "first");
 
         revert.Should().BeNull();
         (await RunningAsync(tenant, definition.Id)).Should().ContainSingle().Which.StartTreatmentId.Should().Be("second");
@@ -320,12 +321,12 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
         var definition = await SeedDefinitionAsync(tenant, TrackerMode.Duration, Now.AddDays(-2));
         var replacedId = (await RunningAsync(tenant, definition.Id)).Single().Id;
         await using (var db = Context(tenant))
-            await StartFromEventAsync(new TrackerRepository(db.AsFactory()), definition, Now, "inferred");
+            await StartFromEventAsync(new TrackerRepository(db.AsFactory(), timeProvider: TimeProvider.System), definition, Now, "inferred");
         var recordedAt = Now.AddMinutes(minutesLater);
 
         await using (var db = Context(tenant))
         {
-            var repository = new TrackerRepository(db.AsFactory());
+            var repository = new TrackerRepository(db.AsFactory(), timeProvider: TimeProvider.System);
             await RevertAsync(repository, definition, "inferred");
             (await StartFromEventAsync(repository, definition, recordedAt, "entry"))
                 .Outcome.Should().Be(TrackerSuccessionOutcome.Started);
@@ -350,13 +351,13 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
         var definition = await SeedDefinitionAsync(tenant, TrackerMode.Duration, Now.AddDays(-2));
         await using (var db = Context(tenant))
         {
-            var repository = new TrackerRepository(db.AsFactory());
+            var repository = new TrackerRepository(db.AsFactory(), timeProvider: TimeProvider.System);
             await StartFromEventAsync(repository, definition, Now.AddDays(-1), "replaced");
             await StartFromEventAsync(repository, definition, Now, "running");
         }
 
         await using var read = Context(tenant);
-        var found = await new TrackerRepository(read.AsFactory()).GetRunningStartedByAsync(["replaced", "running", "unknown"]);
+        var found = await new TrackerRepository(read.AsFactory(), timeProvider: TimeProvider.System).GetRunningStartedByAsync(["replaced", "running", "unknown"]);
 
         found.Should().ContainSingle().Which.Should().Match<TrackerInstance>(
             i => i.StartTreatmentId == "running" && i.Definition.Id == definition.Id);
@@ -375,7 +376,7 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
         var definition = await SeedDefinitionAsync(tenant, TrackerMode.Duration, runningSince: null);
         await using (var db = Context(tenant))
         {
-            var repository = new TrackerRepository(db.AsFactory());
+            var repository = new TrackerRepository(db.AsFactory(), timeProvider: TimeProvider.System);
             await StartFromEventAsync(repository, definition, Now, "inferred");
             await RevertAsync(repository, definition, "inferred");
             if (endedSince)
@@ -388,7 +389,7 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
         TrackerSuccessionResult result;
         await using (var db = Context(tenant))
         {
-            var repository = new TrackerRepository(db.AsFactory());
+            var repository = new TrackerRepository(db.AsFactory(), timeProvider: TimeProvider.System);
             result = await TrackerSuccession.StartAsync(
                 repository, Mock.Of<ISignalRBroadcastService>(), TimeProvider.System, NullLogger.Instance, definition, Now.AddMinutes(-10),
                 completionNotes: null, completeTreatmentId: "recorded",
@@ -467,7 +468,7 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
     private static Task<IReadOnlyList<TrackerInstance>> ReopenAsync(
         TrackerRepository repository, TrackerDefinition definition, string eventId) =>
         repository.ExecuteUnderDefinitionLockAsync(
-            definition.Id, (tx, ct) => tx.ReopenCompletedByAsync(definition.Id, [eventId], ct));
+            definition.Id, (tx, ct) => tx.ReopenCompletedByAsync(definition.Id, [eventId], ct), reopened => reopened.Count == 0);
 
     [Fact]
     public async Task ReopeningAnEnd_ResumesTheRunItCompleted()
@@ -476,12 +477,12 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
         var definition = await SeedDefinitionAsync(tenant, TrackerMode.Duration, Now.AddDays(-2));
         var endedId = (await RunningAsync(tenant, definition.Id)).Single().Id;
         await using (var db = Context(tenant))
-            await new TrackerRepository(db.AsFactory()).CompleteInstanceAsync(
+            await new TrackerRepository(db.AsFactory(), timeProvider: TimeProvider.System).CompleteInstanceAsync(
                 endedId, CompletionReason.ReplacedEarly, "ended", "deactivated", Now);
 
         await using (var db = Context(tenant))
         {
-            var repository = new TrackerRepository(db.AsFactory());
+            var repository = new TrackerRepository(db.AsFactory(), timeProvider: TimeProvider.System);
             (await repository.GetDefinitionsCompletedByAsync(["deactivated", "unknown"]))
                 .Should().Equal(definition.Id);
             (await ReopenAsync(repository, definition, "deactivated"))
@@ -509,7 +510,7 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
         var endedId = (await RunningAsync(tenant, definition.Id)).Single().Id;
         await using (var db = Context(tenant))
         {
-            var repository = new TrackerRepository(db.AsFactory());
+            var repository = new TrackerRepository(db.AsFactory(), timeProvider: TimeProvider.System);
             await repository.CompleteInstanceAsync(endedId, CompletionReason.ReplacedEarly, "ended", "deactivated", Now);
             await StartFromEventAsync(repository, definition, Now.AddMinutes(10), "activated");
             await repository.CompleteInstanceAsync(
@@ -518,7 +519,7 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
         }
 
         await using (var db = Context(tenant))
-            (await ReopenAsync(new TrackerRepository(db.AsFactory()), definition, "deactivated")).Should().BeEmpty();
+            (await ReopenAsync(new TrackerRepository(db.AsFactory(), timeProvider: TimeProvider.System), definition, "deactivated")).Should().BeEmpty();
 
         (await RunningAsync(tenant, definition.Id)).Should().BeEmpty();
     }

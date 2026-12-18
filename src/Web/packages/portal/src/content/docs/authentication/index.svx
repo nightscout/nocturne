@@ -14,8 +14,8 @@ on a phone, laptop or security key and unlocked with a fingerprint, a face scan 
 as its primary credential. There are no passwords to set, rotate, or leak. On top of
 passkeys you can optionally offer **social sign-in** through any OIDC provider (OpenID
 Connect, the standard that lets you sign in using an account you already have with Google,
-GitHub and others), and every account keeps an **authenticator app** and **recovery codes**
-as fallbacks.
+GitHub and others). Every account can add an **authenticator app** as a second step, and
+keeps **recovery codes** as a fallback.
 
 This page is for operators deciding which sign-in methods to offer on their instance.
 If you are building an app or device that talks to the Nocturne API, see
@@ -68,9 +68,9 @@ guide:
 
 <Callout type="tip" title="Providers are platform-wide">
 
-  OIDC providers are configured once for the whole instance. Every tenant shares the
-  same set. You only register one callback URL with the provider regardless of how many
-  tenants you run.
+  OIDC providers are configured once for the whole instance. Every site shares the
+  same set. You register the same [redirect URIs](/docs/authentication/oidc#the-redirect-uris)
+  with the provider however many sites you run.
 
 </Callout>
 
@@ -125,4 +125,4 @@ second step after the passkey or the social sign-in.
 | Passkeys | Always on. Nothing to configure. |
 | Social sign-in | Add a provider. See [Google](/docs/authentication/google), [GitHub](/docs/authentication/github), or [generic OIDC](/docs/authentication/oidc). |
 | Authenticator app / recovery codes | Always available. Users set these up from their account settings. |
-| Request membership | On by default. Each instance owner can switch it off under **Site settings > Sharing & Privacy**. |
+| Request membership | On by default. Each instance owner can switch it off under **Site settings > Sharing & privacy**. |

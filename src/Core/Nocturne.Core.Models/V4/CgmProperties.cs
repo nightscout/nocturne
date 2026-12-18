@@ -35,4 +35,7 @@ public record CgmProperties
     /// Maximum lifetime of the separate transmitter in days (null when <see cref="HasSeparateTransmitter"/> is false).
     /// </summary>
     public int? TransmitterDurationDays { get; init; }
+
+    /// <summary>Whether a clinician places the sensor under the skin, so a gap in readings says nothing about it being changed.</summary>
+    public bool IsImplanted { get; init; }
 }

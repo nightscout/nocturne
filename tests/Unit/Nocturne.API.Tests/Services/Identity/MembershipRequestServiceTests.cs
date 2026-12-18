@@ -51,7 +51,7 @@ public class MembershipRequestServiceTests : IDisposable
 
         _notificationService
             .Setup(n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(),
@@ -60,7 +60,7 @@ public class MembershipRequestServiceTests : IDisposable
             .ReturnsAsync(new InAppNotificationDto());
         _notificationService
             .Setup(n => n.CreateNotificationUnlessActiveAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
@@ -68,7 +68,7 @@ public class MembershipRequestServiceTests : IDisposable
         _service = new MembershipRequestService(
             new TenantRepository(_dbContext.AsFactory()),
             new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
-            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             _dbContext.AsFactory(),
             new TenantRoleService(new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), _time, Moq.Mock.Of<Nocturne.Core.Contracts.Identity.IMemberInviteRepository>(), new Nocturne.Infrastructure.Data.Repositories.TeamRepository(_dbContext.AsFactory()), _dbContext.AsFactory(), new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())), new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))),
             _notificationService.Object,
@@ -194,7 +194,7 @@ public class MembershipRequestServiceTests : IDisposable
         var request = await _dbContext.MembershipRequests.AsNoTracking().SingleAsync();
         _notificationService.Verify(n => n.CreateNotificationUnlessActiveAsync(
             _adminSubjectId.ToString(),
-            "membership.requested",
+            InAppNotificationType.MembershipRequested,
             It.Is<string>(s => s.Contains("Requester User")),
             request.Id.ToString(),
             It.IsAny<NotificationCategory?>(), It.IsAny<string?>(),
@@ -276,7 +276,7 @@ public class MembershipRequestServiceTests : IDisposable
     private IReadOnlyList<string> NotifiedSubjectIds() =>
         _notificationService.Invocations
             .Where(i => i.Method.Name == nameof(IInAppNotificationService.CreateNotificationUnlessActiveAsync)
-                && (string)i.Arguments[1]! == "membership.requested")
+                && (InAppNotificationType)i.Arguments[1]! == InAppNotificationType.MembershipRequested)
             .Select(i => (string)i.Arguments[0]!)
             .ToList();
 
@@ -309,7 +309,8 @@ public class MembershipRequestServiceTests : IDisposable
             .SingleAsync(m => m.TenantId == _tenantId && m.SubjectId == _subjectId);
         member.LimitTo24Hours.Should().BeFalse();
         member.MemberRoles.Select(r => r.TenantRoleId).Should().BeEquivalentTo(roleIds);
-        ApprovalNotifications().Should().ContainSingle();
+        ApprovalNotifications().Should().ContainSingle()
+            .Which.Arguments[2].Should().Be(NotificationLabel.MembershipApproved.ToWireString());
     }
 
     [Fact]
@@ -436,7 +437,7 @@ public class MembershipRequestServiceTests : IDisposable
     private IReadOnlyList<IInvocation> ApprovalNotifications() =>
         _notificationService.Invocations
             .Where(i => i.Method.Name == nameof(IInAppNotificationService.CreateNotificationAsync)
-                && (string)i.Arguments[1]! == "membership.approved")
+                && (InAppNotificationType)i.Arguments[1]! == InAppNotificationType.MembershipApproved)
             .ToList();
 
     [Fact]
@@ -529,6 +530,11 @@ public class MembershipRequestServiceTests : IDisposable
         request.Status.Should().Be("denied");
         request.DecidedBySubjectId.Should().Be(_adminSubjectId);
         request.DecidedAt.Should().NotBeNull();
+        _notificationService.Invocations
+            .Where(i => i.Method.Name == nameof(IInAppNotificationService.CreateNotificationAsync)
+                && (InAppNotificationType)i.Arguments[1]! == InAppNotificationType.MembershipDenied)
+            .Should().ContainSingle()
+            .Which.Arguments[2].Should().Be(NotificationLabel.MembershipDenied.ToWireString());
     }
 
     [Fact]
@@ -648,7 +654,7 @@ public class MembershipRequestServiceTests : IDisposable
         subject.IsActive.Should().BeTrue();
         subject.ApprovalStatus.Should().Be("Approved");
         (await _dbContext.TenantMembers.AnyAsync(m => m.TenantId == _tenantId && m.SubjectId == requester)).Should().BeTrue();
-        (await new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off).ListPendingAccessRequestsAsync(CancellationToken.None))
+        (await new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System).ListPendingAccessRequestsAsync(CancellationToken.None))
             .Should().NotContain(s => s.Id == requester, "an approved requester leaves the platform administrators' list");
         AccessDecisionAudits(requester).Should().ContainSingle().Which.Should().Contain("Approved");
     }
@@ -715,7 +721,7 @@ public class MembershipRequestServiceTests : IDisposable
         subject.IsActive.Should().BeFalse();
         subject.ApprovalStatus.Should().Be("Denied");
         (await _dbContext.TenantMembers.AnyAsync(m => m.SubjectId == requester)).Should().BeFalse();
-        (await new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off).ListPendingAccessRequestsAsync(CancellationToken.None))
+        (await new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System).ListPendingAccessRequestsAsync(CancellationToken.None))
             .Should().NotContain(s => s.Id == requester);
         AccessDecisionAudits(requester).Should().ContainSingle().Which.Should().Contain("Denied");
     }

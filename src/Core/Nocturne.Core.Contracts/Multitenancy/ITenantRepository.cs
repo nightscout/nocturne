@@ -77,6 +77,7 @@ public interface ITenantRepository
     /// Deletes the tenant. Every tenant-scoped row goes with it by the database's cascade from
     /// <c>tenants</c>; false when there is no such tenant.
     /// </summary>
+    /// <exception cref="InvalidOperationException">On a unit of work, no transaction is open.</exception>
     Task<bool> DeleteAsync(Guid id, CancellationToken ct);
 }
 

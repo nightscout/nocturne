@@ -38,6 +38,9 @@ public interface IProfileScopedRepository<TRecord> : ILegacyKeyedRepository<TRec
     Task<IEnumerable<TRecord>> GetNewestByProfileNamesAsync(
         IEnumerable<string> profileNames, CancellationToken ct = default);
 
+    /// <summary>Every distinct profile name a live record is filed under.</summary>
+    Task<IReadOnlyList<string>> GetProfileNamesAsync(CancellationToken ct = default);
+
     /// <summary>Every record filed under any of <paramref name="profileNames"/>, in one query.</summary>
     Task<IEnumerable<TRecord>> GetByProfileNamesAsync(
         IEnumerable<string> profileNames, CancellationToken ct = default);

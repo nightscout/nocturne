@@ -10,9 +10,12 @@ namespace Nocturne.Connectors.GoogleHealth.Configurations;
     GoogleHealthConnectorService.ConnectorName, ServiceNames.GoogleHealthConnector, "GOOGLE_HEALTH",
     nameof(ConnectSource.GoogleHealth), DataSources.GoogleHealthConnector, "google-health",
     ConnectorCategory.Sync, "Import health and fitness data from Google Health", "Google Health",
+    Manufacturer = null, Relay = false,
     SupportsHistoricalSync = true,
     SupportsManualSync = true,
-    SupportedDataTypes = [SyncDataType.Steps, SyncDataType.HeartRate, SyncDataType.BodyWeight, SyncDataType.Sleep],
+    SupportedDataTypes = [
+        SyncDataType.Steps, SyncDataType.HeartRate, SyncDataType.BodyWeight, SyncDataType.Sleep,
+        SyncDataType.Food, SyncDataType.Hydration],
     DefaultActiveThresholdMinutes = 30,
     DefaultStaleThresholdMinutes = 180,
     DocumentationUrl = UrlConstants.External.DocsGoogleHealth,
@@ -22,10 +25,16 @@ namespace Nocturne.Connectors.GoogleHealth.Configurations;
     KeptOutPurgeClears = ConnectorStateSlots.None)]
 public sealed class GoogleHealthConnectorConfiguration : BaseConnectorConfiguration
 {
+    /// <remarks>
+    /// Meals and fluid intake are imported only once a person selects them: a connection stored before
+    /// they could be imported has no key for them, and must keep importing just the types it chose.
+    /// </remarks>
     public GoogleHealthConnectorConfiguration()
     {
         ConnectSource = ConnectSource.GoogleHealth;
         SyncIntervalMinutes = 15;
+        SyncFood = false;
+        SyncHydration = false;
     }
 
     [ConnectorProperty(ConnectorPropertyKey.RefreshToken, Secret = true, Hidden = true)]
@@ -77,4 +86,12 @@ public sealed class GoogleHealthConnectorConfiguration : BaseConnectorConfigurat
 
     [ConnectorProperty(ConnectorPropertyKey.SyncSleep, DefaultValue = "true")]
     public bool SyncSleep { get; set; } = true;
+
+    /// <inheritdoc cref="Nocturne.Core.Models.Health.GoogleHealthOptions.NutritionAsCarbs"/>
+    [ConnectorProperty(ConnectorPropertyKey.NutritionAsCarbs, DefaultValue = "false", Hidden = true)]
+    public bool NutritionAsCarbs { get; set; }
+
+    /// <inheritdoc cref="Nocturne.Core.Models.Health.GoogleHealthOptions.NutritionToLoops"/>
+    [ConnectorProperty(ConnectorPropertyKey.NutritionToLoops, DefaultValue = "false", Hidden = true)]
+    public bool NutritionToLoops { get; set; }
 }

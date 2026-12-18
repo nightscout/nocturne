@@ -41,6 +41,12 @@ public static class DelegatedConfigurationGuard
         property.GetCustomAttribute<ConnectorPropertyAttribute>()?.SendsRecords == true;
 
     /// <summary>
+    ///     Whether <paramref name="config"/> has a <see cref="ConnectorPropertyAttribute.SendsRecords"/>
+    ///     property that is on.
+    /// </summary>
+    public static bool IsSendingRecords(object config) => IsSendingRecords(Properties(config), config);
+
+    /// <summary>
     ///     The keys of <paramref name="proposed"/> a delegated credential may not save over
     ///     <paramref name="stored"/>. A save replaces the stored document, so both are bound over
     ///     <paramref name="baseline"/> and compared value by value.
@@ -60,7 +66,7 @@ public static class DelegatedConfigurationGuard
         var after = Bind(baseline, proposed);
 
         var carries = Carries(properties, before, holdsStoredSecret)
-                      || properties.Any(p => SendsRecords(p) && p.GetValue(after) is true);
+                      || IsSendingRecords(properties, after);
 
         return properties
             .Where(p =>
@@ -99,7 +105,10 @@ public static class DelegatedConfigurationGuard
     private static bool Carries(List<PropertyInfo> properties, object before, bool holdsStoredSecret) =>
         holdsStoredSecret
         || properties.Any(p => IsSecret(p) && p.GetValue(before) is string { Length: > 0 })
-        || properties.Any(p => SendsRecords(p) && p.GetValue(before) is true);
+        || IsSendingRecords(properties, before);
+
+    private static bool IsSendingRecords(List<PropertyInfo> properties, object config) =>
+        properties.Any(p => SendsRecords(p) && p.GetValue(config) is true);
 
     private static bool IsSecret(PropertyInfo property) =>
         property.GetCustomAttribute<ConnectorPropertyAttribute>()?.Secret == true;

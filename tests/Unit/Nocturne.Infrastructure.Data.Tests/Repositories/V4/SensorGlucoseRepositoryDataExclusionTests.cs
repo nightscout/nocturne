@@ -31,7 +31,7 @@ public class SensorGlucoseRepositoryDataExclusionTests : IDisposable
         _repo = new SensorGlucoseRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<SensorGlucoseRepository>.Instance,
             entrySink: new Mock<IDataEventSink<Entry>>().Object);
     }

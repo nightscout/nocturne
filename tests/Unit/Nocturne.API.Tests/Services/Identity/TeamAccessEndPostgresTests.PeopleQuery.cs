@@ -1,7 +1,6 @@
 using FluentAssertions;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -48,7 +47,7 @@ public partial class TeamAccessEndPostgresTests
         var overview = Overview(new ListLogger<TenantOverviewService>(), withReading: Guid.Empty);
 
         async Task<IEnumerable<Guid>> Read(PeopleQuery query) =>
-            (await overview.GetOverviewAsync(staff, SessionScopes, AuthType.SessionCookie, OverviewRuleSet.Fixed, query, false, Ct))
+            (await overview.GetOverviewAsync(staff, OverviewRuleSet.Fixed, query, false, Ct))
             .Tenants.Select(t => t.TenantId);
 
         (await Read(PeopleQuery.Empty)).Should().BeEquivalentTo([direct.Tenant, viaWard.Tenant, both.Tenant, lapsed.Tenant]);
@@ -87,7 +86,7 @@ public partial class TeamAccessEndPostgresTests
         var overview = Overview(new ListLogger<TenantOverviewService>(), withReading: Guid.Empty);
 
         async Task<IEnumerable<Guid>> Read(PeopleQuery query) =>
-            (await overview.GetOverviewAsync(staff, SessionScopes, AuthType.SessionCookie, OverviewRuleSet.Fixed, query, false, Ct))
+            (await overview.GetOverviewAsync(staff, OverviewRuleSet.Fixed, query, false, Ct))
             .Tenants.Select(t => t.TenantId);
 
         (await Read(Only(Kind(PeopleFilterKind.SourceDirect)))).Should().BeEquivalentTo([adopted.Tenant, declined.Tenant, left.Tenant]);
@@ -112,7 +111,7 @@ public partial class TeamAccessEndPostgresTests
         var overview = Overview(new ListLogger<TenantOverviewService>(), withReading: Guid.Empty);
 
         async Task<IEnumerable<Guid>> Read(PeopleQuery query) =>
-            (await overview.GetOverviewAsync(staff, SessionScopes, AuthType.SessionCookie, OverviewRuleSet.Fixed, query, false, Ct))
+            (await overview.GetOverviewAsync(staff, OverviewRuleSet.Fixed, query, false, Ct))
             .Tenants.Select(t => t.TenantId);
 
         (await Read(PeopleQuery.Empty)).Should().BeEquivalentTo([inBirch.Tenant, outside.Tenant]);
@@ -139,7 +138,7 @@ public partial class TeamAccessEndPostgresTests
 
         async Task<IEnumerable<Guid>> Read(Guid group) =>
             (await overview.GetOverviewAsync(
-                staff, SessionScopes, AuthType.SessionCookie, OverviewRuleSet.Fixed,
+                staff, OverviewRuleSet.Fixed,
                 Only(Kind(PeopleFilterKind.InGroup) with { GroupId = group }), false, Ct))
             .Tenants.Select(t => t.TenantId);
 

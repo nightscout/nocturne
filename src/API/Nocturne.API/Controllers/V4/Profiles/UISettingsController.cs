@@ -8,6 +8,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Platform;
@@ -182,7 +183,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
         if (UISettingsSections.Find(section) is not { } known)
         {
             return Problem(
-                detail: $"Unknown settings section: {section}",
+                detail: $"Unknown settings section: {LogText.Quote(section)}",
                 statusCode: 404,
                 title: "Not Found"
             );
@@ -334,9 +335,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
 
         try
         {
-            Request.Body.Position = 0;
-            // Decoded with the request's charset, as the typed binder decodes it.
-            var patch = await Request.ReadFromJsonAsync<JsonElement>(cancellationToken);
+            var patch = await Request.ReadBufferedJsonAsync(cancellationToken);
 
             if (_demoMode.IsEnabled)
             {

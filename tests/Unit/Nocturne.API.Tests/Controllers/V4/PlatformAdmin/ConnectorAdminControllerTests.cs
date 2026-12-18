@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
@@ -58,6 +59,7 @@ public class ConnectorAdminControllerTests
                 ConnectorName = "dexcom",
                 IsHealthy = false,
                 LastErrorMessage = "boom",
+                LastErrorReason = ConnectorSyncReason.Failed,
             });
 
         db.SaveChanges();
@@ -71,7 +73,7 @@ public class ConnectorAdminControllerTests
             Mock.Of<ILogger<ConnectorAdminController>>());
 
     private static ConnectorCursorResetService Engine(NocturneDbContext db) =>
-        new(new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)), new TenantRepository(new TestNocturneDbContextFactory(db)), Mock.Of<IConnectorSyncService>(), new SettableTenantAccessor(),
+        new(new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db), time: TimeProvider.System), new TenantRepository(new TestNocturneDbContextFactory(db)), Mock.Of<IConnectorSyncService>(), new SettableTenantAccessor(),
             TimeProvider.System,
             Mock.Of<ILogger<ConnectorCursorResetService>>());
 
@@ -227,7 +229,7 @@ public class ConnectorAdminControllerTests
         var payload = ok.Value.Should().BeOfType<TenantConnectorsDto>().Subject;
         payload.TenantSlug.Should().Be("erik");
         payload.Connectors.Should().HaveCount(2);
-        payload.Connectors.Should().Contain(c => c.ConnectorName == "dexcom" && !c.IsHealthy && c.LastErrorMessage == "boom");
+        payload.Connectors.Should().Contain(c => c.ConnectorName == "dexcom" && !c.IsHealthy && c.LastErrorReason == ConnectorSyncReason.Failed);
     }
 
     [Fact]

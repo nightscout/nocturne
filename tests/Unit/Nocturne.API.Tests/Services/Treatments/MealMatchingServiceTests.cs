@@ -138,7 +138,7 @@ public class MealMatchingServiceTests
 
         _notificationService.Verify(
             n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
@@ -166,12 +166,42 @@ public class MealMatchingServiceTests
 
         _notificationService.Verify(
             n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task ProcessNewFoodEntriesAsync_FilesTheActionsWithLabelKeys()
+    {
+        var id = Guid.NewGuid();
+        _foodEntryRepository
+            .Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Entry(id)]);
+        List<NotificationActionDto>? filed = null;
+        _notificationService
+            .Setup(n => n.CreateNotificationAsync(
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
+                It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+            .Callback<string, InAppNotificationType, string, NotificationCategory?, NotificationUrgency?, string?, string?, string?, string?,
+                List<NotificationActionDto>?, ResolutionConditions?, Dictionary<string, object>?, CancellationToken>(
+                (_, _, _, _, _, _, _, _, _, actions, _, _, _) => filed = actions)
+            .ReturnsAsync(new InAppNotificationDto());
+
+        await NewService().ProcessNewFoodEntriesAsync(UserId, [id]);
+
+        filed.Should().NotBeNull();
+        filed!.Select(a => a.Label).Should().Equal(
+            NotificationLabel.Accept.ToWireString(),
+            NotificationLabel.Review.ToWireString(),
+            NotificationLabel.Dismiss.ToWireString());
+        filed.Select(a => a.Variant).Should().Equal("default", "outline", "outline");
     }
 
     [Fact]
@@ -203,7 +233,7 @@ public class MealMatchingServiceTests
         {
             _notificationService.Verify(
                 n => n.CreateNotificationAsync(
-                    UserId, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
+                    UserId, It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
                     It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                     It.IsAny<string?>(), id.ToString(), It.IsAny<List<NotificationActionDto>?>(),
                     It.IsAny<ResolutionConditions?>(), It.IsAny<Dictionary<string, object>?>(),
@@ -215,7 +245,7 @@ public class MealMatchingServiceTests
     private void FailNotificationFor(Guid entryId, Exception failure) =>
         _notificationService
             .Setup(n => n.CreateNotificationAsync(
-                UserId, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
+                UserId, It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
                 It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<string?>(), entryId.ToString(), It.IsAny<List<NotificationActionDto>?>(),
                 It.IsAny<ResolutionConditions?>(), It.IsAny<Dictionary<string, object>?>(),
@@ -258,7 +288,7 @@ public class MealMatchingServiceTests
 
         _notificationService.Verify(
             n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
@@ -278,7 +308,7 @@ public class MealMatchingServiceTests
 
         _notificationService.Verify(
             n => n.CreateNotificationAsync(
-                UserId, "meal_matching.suggested_match", It.IsAny<string>(),
+                UserId, InAppNotificationType.MealMatchingSuggestedMatch, It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), id.ToString(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
@@ -344,12 +374,12 @@ public class MealMatchingServiceTests
         string? title = null;
         _notificationService
             .Setup(n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, string _, string t, NotificationCategory? _, NotificationUrgency? _,
+            .Callback((string _, InAppNotificationType _, string t, NotificationCategory? _, NotificationUrgency? _,
                 string? _, string? _, string? _, string? _, List<NotificationActionDto>? _,
                 ResolutionConditions? _, Dictionary<string, object>? _, CancellationToken _) => title = t);
 

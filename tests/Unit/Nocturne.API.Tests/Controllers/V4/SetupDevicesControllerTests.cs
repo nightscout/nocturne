@@ -13,6 +13,7 @@ using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.SetupHub;
@@ -36,13 +37,13 @@ public class SetupDevicesControllerTests
         var factory = new TestNocturneDbContextFactory(db);
         var service = new DeviceSetupService(
             factory,
-            new ConnectorConfigurationRepository(factory),
-            new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance),
-            new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance),
+            new ConnectorConfigurationRepository(factory, time: TimeProvider.System),
+            new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System),
+            new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance, time: TimeProvider.System),
             new PatientRecordRepository(factory, NullLogger<PatientRecordRepository>.Instance),
             Mock.Of<IDeviceReattributionService>(),
-            new TrackerRepository(factory),
-            new TrackerRepository(factory),
+            new TrackerRepository(factory, timeProvider: TimeProvider.System),
+            new TrackerRepository(factory, timeProvider: TimeProvider.System),
             Mock.Of<ITrackerAlertRuleSyncService>(),
             Mock.Of<ITherapySettingsResolver>(t =>
                 t.GetActionTimeAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>())
@@ -110,15 +111,15 @@ public class SetupDevicesControllerTests
     }
 
     [Fact]
-    public async Task Writes_MapABadCatalogueIdTo400_AndNoneOverAnInsulinTo409()
+    public async Task Writes_LeaveABadCatalogueIdAndNoneOverAnInsulinToTheSetupFilter()
     {
         var controller = Build(Scope.FullAccess);
 
-        (await controller.ConfirmSetupDevice(new() { CatalogId = "not-a-device" }, CancellationToken.None))
-            .Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+        var badId = () => controller.ConfirmSetupDevice(new() { CatalogId = "not-a-device" }, CancellationToken.None);
+        await badId.Should().ThrowAsync<SetupInputException>();
 
         await controller.AddSetupInsulin(new() { FormulationId = "humalog" }, CancellationToken.None);
-        (await controller.SetTakesNoInsulin(new() { TakesNoInsulin = true }, CancellationToken.None))
-            .Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(409);
+        var none = () => controller.SetTakesNoInsulin(new() { TakesNoInsulin = true }, CancellationToken.None);
+        await none.Should().ThrowAsync<SetupConflictException>();
     }
 }

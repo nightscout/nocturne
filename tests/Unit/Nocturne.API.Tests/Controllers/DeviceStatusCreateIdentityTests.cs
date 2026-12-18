@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Legacy;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
@@ -38,12 +39,13 @@ public class DeviceStatusCreateIdentityTests
 
     private V1DeviceStatusController V1() => WithContext(new V1DeviceStatusController(
         _deviceStatuses.Object,
+        new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
         TimeProvider.System,
         NullLogger<V1DeviceStatusController>.Instance));
 
     private V3DeviceStatusController V3() => WithContext(new V3DeviceStatusController(
         _deviceStatuses.Object,
-        Mock.Of<IDocumentProcessingService>(),
+        new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
         NullLogger<V3DeviceStatusController>.Instance));
 
     [Fact]
@@ -96,6 +98,45 @@ public class DeviceStatusCreateIdentityTests
         body.GetProperty("identifier").GetString().Should().Be(wireId);
         body.GetProperty("status").GetInt32().Should().Be(200);
         body.TryGetProperty("lastModified", out _).Should().BeTrue();
+        _created.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task V1_create_with_a_markup_only_id_stores_the_status_under_a_fresh_object_id()
+    {
+        await V1().CreateDeviceStatus(Json("""{"_id":"<script>x</script>","device":"loop://a"}"""));
+
+        MongoObjectId.IsObjectId(_created.Should().ContainSingle().Subject.Id!).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task V3_create_with_a_markup_only_id_stores_the_status_under_a_fresh_object_id()
+    {
+        await V3().CreateDeviceStatus(Json("""{"_id":"<script>x</script>","device":"loop://a","app":"Loop"}"""));
+
+        MongoObjectId.IsObjectId(_created.Should().ContainSingle().Subject.Id!).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task V3_create_with_a_markup_only_created_at_stamps_the_arrival_time()
+    {
+        await V3().CreateDeviceStatus(Json("""{"device":"loop://a","app":"Loop","created_at":"<script>x</script>"}"""));
+
+        _created.Should().ContainSingle().Which.CreatedAt.Should().NotBeNullOrEmpty().And.NotContain("<");
+    }
+
+    [Fact]
+    public async Task V3_repost_of_a_stored_id_wrapped_in_markup_answers_deduplication()
+    {
+        const string id = "5f0000000000000000000001";
+        _deviceStatuses
+            .Setup(s => s.GetDeviceStatusByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DeviceStatus { Id = id, Device = "loop://a", SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() });
+
+        var result = await V3().CreateDeviceStatus(Json("""{"_id":"<script>x</script>5f0000000000000000000001","device":"loop://a","app":"Loop"}"""));
+
+        var body = JsonSerializer.SerializeToElement(result.Should().BeOfType<OkObjectResult>().Which.Value);
+        body.GetProperty("isDeduplication").GetBoolean().Should().BeTrue();
         _created.Should().BeEmpty();
     }
 

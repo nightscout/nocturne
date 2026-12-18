@@ -10,12 +10,14 @@ import {
   glucoseUnits,
 } from "#lib/stores/appearance-store.svelte.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
-import { getTemplateRun } from "#lib/api/report-template-run.remote.js";
+import { runCustomReportTemplate } from "#lib/api/generated/customReportTemplateRuns.generated.remote.js";
 
 vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
-  getV4ApiLimits: () => ({ current: { maxDateSpanDays: 366 } }),
+  getV4ApiLimits: () => remoteQuery(() => ({ maxDateSpanDays: 366 })),
 }));
-vi.mock("#lib/api/report-template-run.remote.js", () => ({ getTemplateRun: vi.fn() }));
+vi.mock("#lib/api/generated/customReportTemplateRuns.generated.remote.js", () => ({
+  runCustomReportTemplate: vi.fn(),
+}));
 
 const urlParams = vi.hoisted(() => ({
   preset: "custom",
@@ -48,7 +50,7 @@ type Row = {
 const USER = { subjectId: "0193b6a0-0000-7000-8000-0000000000c1", name: "Reader" };
 const READER = ["glucose.read", "reports.read"];
 
-let asked: Parameters<typeof getTemplateRun>[0][];
+let asked: Parameters<typeof runCustomReportTemplate>[0][];
 let rows: Row[];
 let timeZoneUnavailableReason: string | undefined;
 
@@ -150,10 +152,12 @@ beforeEach(() => {
   ];
   pageState.data = { user: USER, effectivePermissions: READER };
   applyPreferences({ glucoseUnits: "mg/dl" });
-  vi.mocked(getTemplateRun).mockImplementation(((input: Parameters<typeof getTemplateRun>[0]) => {
+  vi.mocked(runCustomReportTemplate).mockImplementation(((
+    input: Parameters<typeof runCustomReportTemplate>[0]
+  ) => {
     asked.push(input);
     return remoteQuery(run);
-  }) as unknown as typeof getTemplateRun);
+  }) as unknown as typeof runCustomReportTemplate);
 });
 
 afterEach(() => {
@@ -168,12 +172,14 @@ describe("the comparison page", () => {
 
     await cells("In range");
     expect(asked.at(-1)).toEqual({
-      template: "comparison",
+      id: "comparison",
       units: "mmol",
-      periods: {
-        a: { label: "Before", from: "2026-09-01", to: "2026-09-14" },
-        b: { label: "After", from: "2026-09-15", to: "2026-09-28" },
-      },
+      aFrom: "2026-09-01",
+      aTo: "2026-09-14",
+      aLabel: "Before",
+      bFrom: "2026-09-15",
+      bTo: "2026-09-28",
+      bLabel: "After",
     });
   });
 

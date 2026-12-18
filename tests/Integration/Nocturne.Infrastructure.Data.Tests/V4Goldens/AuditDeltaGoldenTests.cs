@@ -3,6 +3,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.V4Goldens;
 
@@ -45,7 +46,7 @@ public class AuditDeltaGoldenTests
     /// request. Without this a golden runs under the fixture's default system attribution.
     /// </summary>
     private static void AttributeScopeToUser(IServiceScope scope) =>
-        scope.ServiceProvider.GetRequiredService<TestAuditContext>().AttributeToUser(Guid.NewGuid());
+        scope.ServiceProvider.GetRequiredService<TestAuditActor>().AttributeToUser(Guid.NewGuid());
 
     [Fact]
     public async Task D5_FormerlyRawType_BGCheck_DeleteByLegacyId_WritesAuditRow()

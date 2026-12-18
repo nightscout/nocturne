@@ -1,6 +1,4 @@
 <script lang="ts">
-    import { ArtworkHero } from "water-ui";
-    import { DOCS_HERO } from "#lib/data/docs-artwork.js";
     import Callout from "@nocturne/cms/components/Callout.svelte";
     import NextSteps from "#lib/components/docs/NextSteps.svelte";
     import SupportNocturne from "#lib/components/docs/SupportNocturne.svelte";
@@ -50,19 +48,9 @@
             description: "The account stays Always Free and cannot be billed. A research client runs on the server for two hours each night.",
         },
     ];
-
-    const hero = DOCS_HERO["installation/oracle-cloud"];
 </script>
 
 <div class="max-w-3xl">
-    <ArtworkHero
-        artwork={hero.artwork}
-        palette={hero.palette}
-        motion="auto"
-        autoplay="once"
-        size={400}
-        wrap={hero.wrap ?? true}
-    />
     <h1 class="text-4xl font-bold tracking-tight mb-4">Oracle Cloud</h1>
     <p class="text-lg text-muted-foreground mb-8">
         Run Nocturne on Oracle Cloud's Always Free tier. One command in the browser sets
@@ -88,7 +76,7 @@
         </li>
     </ul>
 
-    <InstallGuideBar steps={STEPS} placeholder="yourname.duckdns.org" />
+    <InstallGuideBar steps={STEPS} />
 
     {#if !guide.host || duckDns}
     <h2 id="duckdns" class="text-2xl font-bold mt-8 mb-4 scroll-mt-36">
@@ -100,7 +88,7 @@
             The installer uses the token in
             <a href="#step-2" class="text-primary hover:underline">Step 2</a>.
         {:else}
-            Then enter your domain in the bar at the top of the page. If you already own a
+            Then enter your domain in the docs menu. If you already own a
             domain, enter that domain instead and ignore this section.
         {/if}
     </p>
@@ -175,7 +163,7 @@
         </p>
     {:else}
         <p class="text-muted-foreground mb-4">
-            Enter your domain in the bar at the top of the page, such as
+            Enter your domain in the docs menu, such as
             <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">yourname.duckdns.org</code>.
             The command below then contains it. Nocturne will answer on that name. Every site
             you create gets a subdomain under it, so pick something you are happy to keep.
@@ -276,6 +264,7 @@
     </p>
 
     <h2 class="text-2xl font-bold mt-8 mb-4">Afterwards</h2>
+    <p class="text-muted-foreground mb-2">Read these notes after the installation:</p>
     <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-8">
         <li>
             The script ends by printing your <strong>instance key</strong>. It is the master

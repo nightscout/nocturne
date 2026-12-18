@@ -51,8 +51,8 @@ TELEGRAM_WEBHOOK_SECRET_TOKEN=...
 
 <Callout type="warning" title="The webhook secret token is required">
 
-  Nocturne refuses every Telegram webhook call until a webhook secret token is configured, and
-  every call that does not carry it.
+  Until a webhook secret token is configured, Nocturne refuses every Telegram webhook call.
+  After that, it refuses every call that does not carry the token.
 
 </Callout>
 
@@ -67,7 +67,7 @@ configured so Telegram includes it on every call:
 
 ```bash
 curl "https://api.telegram.org/bot<YOUR_BOT_TOKEN>/setWebhook" \
-  -d "url=https://your-instance.com/api/v4/webhooks/telegram" \
+  -d "url=https://nocturne.example.com/api/v4/webhooks/telegram" \
   -d "secret_token=<YOUR_SECRET_TOKEN>"
 ```
 
