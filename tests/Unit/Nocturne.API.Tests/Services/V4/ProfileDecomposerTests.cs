@@ -527,6 +527,36 @@ public class ProfileDecomposerTests
     }
 
     [Fact]
+    public async Task DecomposeBatchAsync_ADocumentWithNoLiveRowThatItsUserDeleted_IsRefusedWholeWhateverStoresItSends()
+    {
+        var repos = new Repositories(
+            storedSettings: [StoredDefault("older:Default", 1700000000000)],
+            userDeletedDocuments: ["deleted"]);
+        var deleted = BuildProfile(id: "deleted", mills: 1700000600000, stores: ["Default", "Extra"]);
+        var kept = BuildProfile(id: "kept", mills: 1700000300000);
+
+        var result = await repos.Decomposer.DecomposeBatchAsync([deleted, kept], WriteOrigin.Live);
+
+        result.Refused.Should().ContainSingle().Which.Should().BeSameAs(deleted);
+        result.SkippedDeleted.Should().Be(2);
+        repos.Written.OfType<TherapySettings>().Select(r => r.LegacyId).Should().Equal(["kept:Default"]);
+        repos.UserDeletedAsked.Should().ContainSingle().Which.Should().BeEquivalentTo(["deleted", "kept"]);
+    }
+
+    [Fact]
+    public async Task DecomposeBatchAsync_ADocumentWithALiveRow_IsNotAskedAboutAndIsWritten()
+    {
+        var repos = new Repositories(storedDocuments: ["profile1"], userDeletedDocuments: ["profile1"]);
+        var profile = BuildProfile(id: "profile1");
+
+        var result = await repos.Decomposer.DecomposeBatchAsync([profile], WriteOrigin.Live);
+
+        result.Refused.Should().BeEmpty();
+        repos.UserDeletedAsked.Should().BeEmpty("a document with a live row is never refused whole");
+        repos.Written.OfType<TherapySettings>().Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task DecomposeBatchAsync_ARefusedNewestDocument_LeavesTheDefaultToTheNewestOneWritten()
     {
         var repos = new Repositories(refusedLegacyIds: ["deleted:Default"]);
@@ -556,7 +586,7 @@ public class ProfileDecomposerTests
     }
 
     [Fact]
-    public async Task DecomposeBatchAsync_ADocumentWhoseDefaultStoreWasRefused_ClaimsWithNoStoreAsAnUnwrittenClaimDoes()
+    public async Task DecomposeBatchAsync_ADocumentWhoseDefaultStoreWasRefused_LeavesTheStoredDefaultAsItWas()
     {
         var repos = new Repositories(refusedLegacyIds: ["mixed:Default"]);
         var mixed = BuildProfile(id: "mixed", stores: ["Default", "Weekend"]);
@@ -565,7 +595,39 @@ public class ProfileDecomposerTests
 
         result.Refused.Should().BeEmpty();
         repos.Written.OfType<TherapySettings>().Select(t => t.LegacyId).Should().Equal(["mixed:Weekend"]);
-        repos.SetDefaultCalls.Should().Equal([(Guid?)null]);
+        repos.SetDefaultCalls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DecomposeBatchAsync_ADefaultThatIsAProfileSwitchSnapshotStore_LeavesTheStoredDefaultAsItWas()
+    {
+        var repos = new Repositories(storedSettings:
+        [
+            new TherapySettings
+            {
+                LegacyId = "stored:Default", ProfileName = "Default", IsDefault = true,
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(1699999000000).UtcDateTime,
+            },
+        ]);
+        var sent = BuildProfile(id: "sent", stores: ["Default", "Night@@@@@1700000000000"], defaultProfile: "Night@@@@@1700000000000");
+
+        await repos.Decomposer.DecomposeBatchAsync([sent], WriteOrigin.Live);
+
+        repos.SetDefaultCalls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DecomposeBatchAsync_ANewerDocumentWhoseDefaultStoreWasRefused_LetsTheOlderOneClaim_AsOneAtATimeDoes()
+    {
+        var repos = new Repositories(refusedLegacyIds: ["newer:Default"]);
+        var older = BuildProfile(id: "older", stores: ["Default"], mills: 1700000000000);
+        var newer = BuildProfile(id: "newer", stores: ["Default", "Weekend"], mills: 1700000600000);
+
+        await repos.Decomposer.DecomposeBatchAsync([older, newer], WriteOrigin.Live);
+
+        var flagged = WrittenDefaults(repos).Should().ContainSingle().Subject;
+        flagged.LegacyId.Should().Be("older:Default");
+        repos.SetDefaultCalls.Should().Equal([flagged.Id]);
     }
 
     /// <summary>
@@ -620,6 +682,7 @@ public class ProfileDecomposerTests
         public Dictionary<Type, bool> PreserveFlags { get; } = [];
         public List<int> Calls { get; } = [];
         public List<Guid?> SetDefaultCalls { get; } = [];
+        public List<IReadOnlyCollection<string>> UserDeletedAsked { get; } = [];
         public Mock<ITempBasalRateReresolver> TempBasalRates { get; } = new();
         public Mock<ILoopClosedLoopStamper> ClosedLoop { get; } = new();
         public Mock<IProfileMoveStamper> Moves { get; } = MoveStamperTestDeps.Inert();
@@ -634,7 +697,8 @@ public class ProfileDecomposerTests
             IRemoteControlRegistrationRepository? registrations = null,
             IReadOnlyCollection<string>? storedDocuments = null,
             Func<string, IReadOnlyList<TherapySettings>>? rowsOf = null,
-            ILogger<ProfileDecomposer>? logger = null)
+            ILogger<ProfileDecomposer>? logger = null,
+            IReadOnlyCollection<string>? userDeletedDocuments = null)
         {
             _outcome = outcome;
             var refused = refusedLegacyIds ?? [];
@@ -650,6 +714,13 @@ public class ProfileDecomposerTests
             therapyMock
                 .Setup(x => x.GetDefaultsAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(stored.Where(s => s.IsDefault).ToList());
+            therapyMock
+                .Setup(x => x.GetUserDeletedDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
+                {
+                    UserDeletedAsked.Add(ids);
+                    return ids.Where(id => userDeletedDocuments?.Contains(id) == true).ToHashSet(StringComparer.Ordinal);
+                });
             therapyMock
                 .Setup(x => x.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => ids

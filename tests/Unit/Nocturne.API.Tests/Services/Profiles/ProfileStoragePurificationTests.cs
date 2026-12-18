@@ -42,11 +42,6 @@ public class ProfileStoragePurificationTests
         var written = new List<Profile>();
         var decomposer = new Mock<IProfileDecomposer>();
         decomposer
-            .Setup(d => d.DecomposeBatchAsync(
-                It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
-            .Callback((IReadOnlyList<Profile> batch, WriteOrigin _, RemoteControlStamp _, CancellationToken _) => written.AddRange(batch))
-            .ReturnsAsync(new InvalidatingDecomposition<Profile>());
-        decomposer
             .Setup(d => d.ReplaceBatchAsync(
                 It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyList<Profile> batch, WriteOrigin _, RemoteControlStamp _, CancellationToken _) => written.AddRange(batch))
@@ -55,6 +50,9 @@ public class ProfileStoragePurificationTests
         projection
             .Setup(p => p.GetProfilesByIdAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, Profile>());
+        projection
+            .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string>());
         var service = new ProfileWriteService(
             decomposer.Object, projection.Object, Mock.Of<ITherapySettingsRepository>(),
             Mock.Of<IRecordChangePublisher>(), Mock.Of<IDataEventSink<Profile>>(), Processing,

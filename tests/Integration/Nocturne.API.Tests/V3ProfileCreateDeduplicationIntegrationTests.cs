@@ -120,6 +120,52 @@ public class V3ProfileCreateDeduplicationIntegrationTests : ApiIntegrationTestBa
         (await DefaultsAsync(client)).Should().Be(defaultBefore);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACreateOfAnErasedDocument_UnderItsServedIdOrItsStoredIdWithANewStore_AnswersADeduplication_AndWritesNothing(
+        bool underServedId)
+    {
+        var stored = Guid.NewGuid().ToString();
+        var sentAs = underServedId ? Nocturne.Core.Models.MongoObjectId.Coerce(stored)! : stored;
+        var client = CreateAuthenticatedClient();
+        var original = Document("_id", "A");
+        original["_id"] = stored;
+        (await client.PostAsJsonAsync("/api/v3/profile", original)).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await client.DeleteAsync($"/api/v3/profile/{stored}?permanent=true")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var resent = Document("_id", "A", "C");
+        resent["_id"] = sentAs;
+
+        var response = await client.PostAsJsonAsync("/api/v3/profile", resent);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var answer = await ReadAsync(response);
+        answer.GetProperty("isDeduplication").GetBoolean().Should().BeTrue();
+        answer.GetProperty("identifier").GetString().Should().Be(Nocturne.Core.Models.MongoObjectId.Coerce(stored), "a v3 answer names a document by the id it is served as");
+        (await ReadAsync(await client.GetAsync("/api/v3/profile?limit=100"))).GetProperty("result").EnumerateArray().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Snapshot@@@@@1700000000")]
+    public async Task ACreateOfADeletedId_WithNoWritableStore_AnswersADeduplication_AndWritesNothing(string switchStore)
+    {
+        var client = CreateAuthenticatedClient();
+        (await client.PostAsJsonAsync("/api/v3/profile", Document("_id", "A"))).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await client.DeleteAsync($"/api/v3/profile/{Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var resent = Document("_id", "A");
+        resent["store"] = switchStore.Length == 0
+            ? new JsonObject()
+            : new JsonObject { [switchStore] = JsonSerializer.SerializeToNode(StoreData(3)) };
+
+        var response = await client.PostAsJsonAsync("/api/v3/profile", resent);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await ReadAsync(response)).GetProperty("isDeduplication").GetBoolean().Should().BeTrue();
+        (await client.GetAsync($"/api/v3/profile/{Id}")).StatusCode.Should().Be(HttpStatusCode.Gone);
+        (await ReadAsync(await client.GetAsync("/api/v3/profile?limit=100"))).GetProperty("result").EnumerateArray().Should().BeEmpty();
+    }
+
     [Fact]
     public async Task ACreateOfADeletedId_DoesNotMoveTheDefaultProfileOfAnotherDocument()
     {

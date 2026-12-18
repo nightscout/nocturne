@@ -156,6 +156,14 @@ public class ProfileDecomposerFixedQueryTests
         return _doubles.Sum(d => d.Invocations.Count);
     }
 
+    private static IProfileProjectionService NoDocumentIds(Mock<IProfileProjectionService> projection)
+    {
+        projection
+            .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string>());
+        return projection.Object;
+    }
+
     private Mock<T> Double<T>() where T : class
     {
         var mock = new Mock<T>();
@@ -186,6 +194,7 @@ public class ProfileDecomposerFixedQueryTests
         therapy.Setup(r => r.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
                 _stored.Where(document => ids.Contains(document.Key)).ToDictionary(document => document.Key, document => document.Value));
+        therapy.Setup(r => r.GetUserDeletedDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<string>());
         therapy.Setup(r => r.GetDocumentRowsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         therapy.Setup(r => r.DeleteByLegacyIdPrefixAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
@@ -200,7 +209,7 @@ public class ProfileDecomposerFixedQueryTests
             Double<ITempBasalRateReresolver>().Object,
             Double<ILoopClosedLoopStamper>().Object,
             _moves.Object,
-            Double<IProfileProjectionService>().Object,
+            NoDocumentIds(Double<IProfileProjectionService>()),
             new AuditContext(),
             NullLogger<ProfileDecomposer>.Instance,
             registrations.Object,

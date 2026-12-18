@@ -120,10 +120,36 @@ public class ProfileProjectionService : IProfileProjectionService
     /// <inheritdoc />
     /// <remarks>
     /// Exact keys are tried before the served <see cref="MongoObjectId.Coerce"/> forms, so a stored
-    /// ObjectId wins over a prefix or hash match.
+    /// ObjectId wins over a prefix or hash match. An id that is the document id of stored rows is settled by
+    /// one read for all of them; only the others are resolved one at a time, and a deleted document is looked
+    /// up (<see cref="ITherapySettingsRepository.GetServedDeletedDocumentIdsAsync"/>) for those no stored one answers to.
     /// </remarks>
-    public async Task<string?> ResolveDocumentIdAsync(string id, CancellationToken ct = default) =>
-        (await ResolveAsync(id, ct))?.DocumentId;
+    public async Task<IReadOnlyDictionary<string, string>> ResolveDocumentIdsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        var asked = ids.Distinct(StringComparer.Ordinal).ToList();
+        var resolved = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var documentId in (await _therapyRepo.GetDocumentRowsAsync(asked, ct)).Keys)
+            resolved[documentId] = documentId;
+
+        var servedIds = new Lazy<Task<IReadOnlyList<string>>>(() => _therapyRepo.GetDocumentIdsAsync(ct));
+        var unresolved = new List<string>();
+        foreach (var id in asked.Where(id => !resolved.ContainsKey(id)))
+        {
+            if (await ResolveAsync(id, servedIds, ct) is { } stored)
+                resolved[id] = stored.DocumentId;
+            else
+                unresolved.Add(id);
+        }
+
+        if (unresolved.Count > 0)
+        {
+            foreach (var (id, documentId) in await _therapyRepo.GetServedDeletedDocumentIdsAsync(unresolved, ct))
+                resolved[id] = documentId;
+        }
+
+        return resolved;
+    }
 
     /// <summary>
     /// The document <paramref name="id"/> names, with its rows when the resolution read them as that
@@ -131,7 +157,14 @@ public class ProfileProjectionService : IProfileProjectionService
     /// </summary>
     private sealed record Resolved(string DocumentId, IReadOnlyList<TherapySettings>? Rows);
 
-    private async Task<Resolved?> ResolveAsync(string id, CancellationToken ct)
+    private Task<Resolved?> ResolveAsync(string id, CancellationToken ct) =>
+        ResolveAsync(id, new Lazy<Task<IReadOnlyList<string>>>(() => _therapyRepo.GetDocumentIdsAsync(ct)), ct);
+
+    /// <summary>
+    /// <see cref="ResolveAsync(string, CancellationToken)"/> with every stored document id read at most once, through
+    /// <paramref name="documentIds"/>, however many ids are resolved.
+    /// </summary>
+    private async Task<Resolved?> ResolveAsync(string id, Lazy<Task<IReadOnlyList<string>>> documentIds, CancellationToken ct)
     {
         var settings = await _therapyRepo.GetByLegacyIdAsync(id, ct);
 
@@ -153,7 +186,7 @@ public class ProfileProjectionService : IProfileProjectionService
         if (await _therapyRepo.GetByGuidRangeAsync(low, high, ct) is { } ranged)
             return new Resolved(TherapySettings.DocumentIdOf(ranged), null);
 
-        return (await _therapyRepo.GetDocumentIdsAsync(ct)).FirstOrDefault(d => MongoObjectId.Coerce(d) == id) is { } coerced
+        return (await documentIds.Value).FirstOrDefault(d => MongoObjectId.Coerce(d) == id) is { } coerced
             ? new Resolved(coerced, null)
             : null;
     }

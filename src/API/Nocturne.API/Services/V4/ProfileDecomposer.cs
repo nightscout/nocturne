@@ -1,5 +1,4 @@
 using System.Text.RegularExpressions;
-using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Constants;
@@ -8,7 +7,6 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Entities.V4;
 
 using V4Models = Nocturne.Core.Models.V4;
 using StoredRows = System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Generic.IReadOnlyList<Nocturne.Core.Models.V4.TherapySettings>>;
@@ -84,14 +82,10 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     }
 
     /// <inheritdoc />
-    public Task<V4Models.InvalidatingDecomposition<Profile>> DecomposeBatchAsync(
-        IReadOnlyList<Profile> profiles, WriteOrigin origin, CancellationToken ct = default) =>
-        DecomposeBatchAsync(profiles, origin, StampOf(origin), ct);
-
-    /// <inheritdoc />
     public async Task<V4Models.InvalidatingDecomposition<Profile>> DecomposeBatchAsync(
-        IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp, CancellationToken ct = default)
+        IReadOnlyList<Profile> profiles, WriteOrigin origin, CancellationToken ct = default)
     {
+        var stamp = StampOf(origin);
         var result = new V4Models.InvalidatingDecomposition<Profile>();
         if (!profiles.Any(p => p.IsValid == false))
         {
@@ -140,12 +134,15 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     private async Task<(List<Profile> Writing, StoredRows Stored)> SettleInvalidAsync(
         IReadOnlyList<Profile> profiles, WriteOrigin origin, V4Models.InvalidatingDecomposition<Profile> result, CancellationToken ct)
     {
-        foreach (var versions in profiles
-                     .Where(p => p.Id is not null)
-                     .GroupBy(p => p.Id!, StringComparer.Ordinal)
-                     .Where(v => v.Last().IsValid == false))
+        var invalid = profiles
+            .Where(p => p.Id is not null)
+            .GroupBy(p => p.Id!, StringComparer.Ordinal)
+            .Where(v => v.Last().IsValid == false)
+            .ToList();
+        var documentIds = await _projection.ResolveDocumentIdsAsync([.. invalid.Select(v => v.Key)], ct);
+        foreach (var versions in invalid)
         {
-            if (await _projection.ResolveDocumentIdAsync(versions.Key, ct) is { } documentId)
+            if (documentIds.TryGetValue(versions.Key, out var documentId))
             {
                 foreach (var version in versions)
                     version.Id = documentId;
@@ -316,6 +313,24 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
 
     private static readonly Regex ProfileSwitchStoreName = new("@@@@@[0-9]+$", RegexOptions.Compiled);
 
+    /// <summary>
+    /// The ids of the documents of <paramref name="profiles"/> that no live row in <paramref name="stored"/> holds and
+    /// whose user deleted or erased some of it. Nothing is read when every document is stored.
+    /// </summary>
+    private async Task<IReadOnlySet<string>> UserDeletedDocumentsAsync(
+        IEnumerable<Profile> profiles, StoredRows stored, CancellationToken ct)
+    {
+        var absent = profiles
+            .Select(profile => profile.Id)
+            .OfType<string>()
+            .Where(id => !stored.ContainsKey(id))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        return absent.Count == 0
+            ? new HashSet<string>()
+            : await _therapySettingsRepo.GetUserDeletedDocumentIdsAsync(absent, ct);
+    }
+
     /// <summary>The write phases of <see cref="DecomposeBatchAsync(IReadOnlyList{Profile}, WriteOrigin, RemoteControlStamp, V4Models.InvalidatingDecomposition{Profile}, ScheduleChanges?, StoredRows, CancellationToken)"/>.</summary>
     private async Task WriteStoresAsync(
         IReadOnlyList<Profile> profiles,
@@ -330,27 +345,32 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         result.CorrelationId = firstMinted;
 
         var entries = StoreEntries(profiles, firstMinted);
-        if (entries.Count == 0)
-            return;
-
-        // NIGHTSCOUT-COMPAT: Nightscout 15.0.9 inserts a re-sent document its user deleted. Here the recreation
-        // guard refuses its stores, so a document of which every store is refused is neither announced nor
-        // allowed to claim the default.
+        var deletedDocuments = await UserDeletedDocumentsAsync(profiles, stored, ct);
+        var refusedDocuments = profiles
+            .Where(profile => profile.Id is { } id && deletedDocuments.Contains(id))
+            .ToHashSet<Profile>(ReferenceEqualityComparer.Instance);
+        // NIGHTSCOUT-COMPAT: Nightscout 15.0.9 inserts a re-sent document its user deleted. Here a document with no
+        // live row, of which a user deleted or erased any row, is refused whole, whatever stores it sends or none, so it is neither
+        // announced nor allowed to claim the default. Of a document that has a live row only a store whose key a user deleted is refused.
         // A key a live row holds is never refused (RecreationBlocks.From), so only the ids no stored live row holds are asked.
         var live = stored.Values.SelectMany(rows => rows).Select(row => row.LegacyId).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var unheld = entries.Select(e => e.LegacyId).Where(id => !live.Contains(id)).Distinct(StringComparer.Ordinal).ToList();
         IReadOnlySet<string> refused = unheld.Count == 0
             ? new HashSet<string>()
             : (await _therapySettingsRepo.GetHeldLegacyIdsAsync(unheld, ct)).DeletedByUser;
-        var refusedDocuments = entries
+        refusedDocuments.UnionWith(entries
             .GroupBy<StoreEntry, Profile>(e => e.Profile, ReferenceEqualityComparer.Instance)
             .Where(d => d.All(e => refused.Contains(e.LegacyId)))
-            .Select(d => d.Key)
-            .ToHashSet<Profile>(ReferenceEqualityComparer.Instance);
+            .Select(d => d.Key));
         foreach (var document in refusedDocuments)
             result.AddRefused(document);
+        result.SkippedDeleted += entries.Count(e => refusedDocuments.Contains(e.Profile));
+        entries = [.. entries.Where(e => !refusedDocuments.Contains(e.Profile))];
 
-        var claim = await ResolveDefaultClaimAsync([.. entries.Where(e => !refusedDocuments.Contains(e.Profile))], ct);
+        if (entries.Count == 0)
+            return;
+
+        var claim = await ResolveDefaultClaimAsync(entries, refused, ct);
         var storedDefaults = claim.Claims
             ? []
             : (await _therapySettingsRepo.GetDefaultsAsync(ct))
@@ -413,7 +433,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// <summary>
     /// What past registrations served (<see cref="ProfileUploaderFields.Keep"/>), and which of <paramref name="profiles"/>
     /// carrying remote-control fields replace a document already stored: a read saved back can only be such a write
-    /// (a PUT, a socket <c>dbUpdate</c>, or a POST or <c>dbAdd</c> of a stored <c>_id</c>), and an upload of a new
+    /// (a PUT, a socket <c>dbUpdate</c>, or a POST or <c>dbAdd</c> of a stored <c>_id</c> or the id a stored document was served under), and an upload of a new
     /// document is never one.
     /// </summary>
     private async Task<(IReadOnlyList<V4Models.RemoteControlEcho> Echoes, IReadOnlySet<string> Replacing)> SavedBackAsync(
@@ -496,24 +516,31 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// <c>_id</c> desc) as <c>store[defaultProfile]</c>, an exact key lookup. So only the batch's
     /// newest document claims, and only when nothing already stored is newer; a document whose
     /// <c>defaultProfile</c> names none of its stores claims with no store, leaving no default, as
-    /// Nightscout finds none, and so does a claim whose store row was not written. A batch that does
-    /// not claim keeps the stored flags as they are, so re-syncing an older document neither takes
-    /// the default nor drops a user's choice.
+    /// Nightscout finds none. A batch that does not claim keeps the stored flags as they are, so
+    /// re-syncing an older document neither takes the default nor drops a user's choice.
+    /// <para>
+    /// A document whose default store is one it carries but is not written (<paramref name="refused"/>, a store a user
+    /// deleted, or a profile switch's inline store, which is no profile here) cannot take the default, so it is left out
+    /// when the newest document is chosen: the one before it claims, as when they are sent one at a time, and when none
+    /// can, the stored default stays. A row a live row holds is updated, one a system deleted is written again, and a
+    /// store repeated in the batch is written once, so none of these is left out.
+    /// </para>
     /// A document sent more than once in the batch claims as its last version, the one the bulk upsert
     /// writes. A batch with no entries to claim through, as when every document was refused, claims nothing.
     /// </remarks>
-    private async Task<DefaultClaim> ResolveDefaultClaimAsync(List<StoreEntry> entries, CancellationToken ct)
+    private async Task<DefaultClaim> ResolveDefaultClaimAsync(
+        List<StoreEntry> entries, IReadOnlySet<string> refused, CancellationToken ct)
     {
-        if (entries.Count == 0)
-            return new DefaultClaim(false, null);
-
         var newest = entries
             .Select(e => e.Profile)
             .GroupBy(p => p.Id, StringComparer.Ordinal)
             .Select(versions => versions.Last())
+            .Where(p => DefaultStoreOf(p) is not { } store || !IsUnwritten(p, store, refused))
             .OrderByDescending(VersionStart)
             .ThenByDescending(p => p.Id, StringComparer.Ordinal)
-            .First();
+            .FirstOrDefault();
+        if (newest is null)
+            return new DefaultClaim(false, null);
 
         var storedNewest = await _therapySettingsRepo.GetNewestDocumentRowAsync(ct);
         var claims = storedNewest is null
@@ -522,9 +549,15 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         if (!claims)
             return new DefaultClaim(false, null);
 
-        var store = newest.Store.Keys.FirstOrDefault(k => string.Equals(k, newest.DefaultProfile, StringComparison.Ordinal));
-        return new DefaultClaim(true, store is null ? null : $"{newest.Id}:{store}");
+        return new DefaultClaim(true, DefaultStoreOf(newest) is { } store ? $"{newest.Id}:{store}" : null);
     }
+
+    /// <summary>The store <paramref name="profile"/> names as its default among those it carries, an exact match.</summary>
+    private static string? DefaultStoreOf(Profile profile) =>
+        profile.Store.Keys.FirstOrDefault(k => string.Equals(k, profile.DefaultProfile, StringComparison.Ordinal));
+
+    private static bool IsUnwritten(Profile profile, string store, IReadOnlySet<string> refused) =>
+        IsProfileSwitchStoreName(store) || refused.Contains($"{profile.Id}:{store}");
 
     /// <summary>The outcome of <see cref="ResolveDefaultClaimAsync"/>.</summary>
     private sealed record DefaultClaim(bool Claims, string? LegacyId);
@@ -920,8 +953,10 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     }
 
     /// <summary>
-    /// The one replace rule: each document with a store is decomposed, and once every one of its stores
-    /// is written the stored stores it no longer carries are soft-deleted.
+    /// The one replace rule: of the versions of a document sent together only the last that carries a store
+    /// is decomposed, and once every one of its stores is written the stored stores it no longer carries are
+    /// soft-deleted. The versions it supersedes are recorded as such (<see cref="V4Models.InvalidatingDecomposition{TRecord}.Superseded"/>),
+    /// and refused when it is.
     /// </summary>
     /// <remarks>
     /// A row that does not carry the <c>"{_id}:{storeName}"</c> key (a v4 row served under its own id)
@@ -935,21 +970,44 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp,
         V4Models.InvalidatingDecomposition<Profile> result, StoredRows? read, CancellationToken ct)
     {
-        var carried = profiles
+        var documents = profiles
             .Where(profile => profile.Id is not null)
             .GroupBy(profile => profile.Id!, StringComparer.Ordinal)
-            .ToDictionary(
-                document => document.Key,
-                document => document
-                    .SelectMany(profile => profile.Store.Keys)
-                    .Where(store => !IsProfileSwitchStoreName(store))
-                    .Select(store => $"{document.Key}:{store}")
-                    .ToHashSet(StringComparer.Ordinal),
-                StringComparer.Ordinal);
-        foreach (var empty in carried.Where(document => document.Value.Count == 0).Select(document => document.Key).ToList())
-            carried.Remove(empty);
+            .Select(document => (
+                Id: document.Key,
+                Written: document.LastOrDefault(profile => profile.Store.Keys.Any(store => !IsProfileSwitchStoreName(store))),
+                All: document.ToList()))
+            .ToList();
+        foreach (var document in documents)
+        {
+            var kept = document.Written ?? document.All[^1];
+            foreach (var superseded in document.All.Where(profile => !ReferenceEquals(profile, kept)))
+                result.AddSuperseded(superseded);
+        }
 
-        var replacing = profiles.Where(profile => profile.Id is not null && carried.ContainsKey(profile.Id)).ToList();
+        var versions = documents.Where(document => document.Written is not null).ToList();
+        var carried = versions.ToDictionary(
+            document => document.Id,
+            document => document.Written!.Store.Keys
+                .Where(store => !IsProfileSwitchStoreName(store))
+                .Select(store => $"{document.Id}:{store}")
+                .ToHashSet(StringComparer.Ordinal),
+            StringComparer.Ordinal);
+
+        var replacing = versions.Select(document => document.Written!).ToList();
+        var unwritable = documents.Where(document => document.Written is null).ToList();
+        if (unwritable.Count > 0)
+        {
+            var kept = unwritable.Select(document => document.All[^1]).ToList();
+            read ??= await ReadStoredAsync([.. kept, .. replacing], ct);
+            var deleted = await UserDeletedDocumentsAsync(kept, read, ct);
+            foreach (var document in unwritable.Where(document => deleted.Contains(document.Id)))
+            {
+                foreach (var version in document.All)
+                    result.AddRefused(version);
+            }
+        }
+
         if (replacing.Count == 0)
             return [];
 
@@ -967,6 +1025,12 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             }
 
             await DecomposeBatchAsync(replacing, origin, stamp, result, changes, stored, ct);
+            foreach (var document in versions.Where(document => result.Refused.Contains(document.Written!)))
+            {
+                foreach (var superseded in document.All.Where(profile => !ReferenceEquals(profile, document.Written)))
+                    result.AddRefused(superseded);
+            }
+
             var changed = result.CreatedRecords.Concat(result.UpdatedRecords)
                 .OfType<V4Models.TherapySettings>()
                 .Select(row => row.LegacyId)
