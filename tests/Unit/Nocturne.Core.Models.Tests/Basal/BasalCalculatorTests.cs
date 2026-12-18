@@ -10,6 +10,7 @@ public class BasalCalculatorTests
 {
     private const long HourMs = 3_600_000L;
     private const long DayMs = 24 * HourMs;
+    private const long HalfMinuteMs = 30_000L;
 
     /// <summary>2026-01-15 00:00:00 UTC — a non-DST winter date for clean math.</summary>
     private const long Jan15Midnight = 1768435200000L;
@@ -52,7 +53,7 @@ public class BasalCalculatorTests
     // ─── single-entry schedule ─────────────────────────────────────────────────
 
     [Fact]
-    public void Single_entry_24h_emits_one_segment_clipped_to_window()
+    public void Single_entry_24h_is_cut_where_the_next_day_starts_clipped_to_window()
     {
         var window = new BasalWindow(Jan15Midnight, Jan15Midnight + DayMs);
         var assignment = Assign(Jan15Midnight - DayMs, Jan15Midnight + 2 * DayMs,
@@ -60,11 +61,10 @@ public class BasalCalculatorTests
 
         var segs = BasalCalculator.BuildSegments(window, [assignment]).ToList();
 
-        segs.Should().HaveCount(1);
-        segs[0].StartMills.Should().Be(Jan15Midnight);
-        segs[0].EndMills.Should().Be(Jan15Midnight + DayMs);
-        segs[0].UnitsPerHour.Should().Be(0.8);
-        segs[0].Units.Should().BeApproximately(0.8 * 24, 1e-9);
+        segs.Select(s => (s.StartMills, s.EndMills, s.UnitsPerHour)).Should().Equal(
+            (Jan15Midnight, Jan15Midnight + DayMs - HalfMinuteMs, 0.8),
+            (Jan15Midnight + DayMs - HalfMinuteMs, Jan15Midnight + DayMs, 0.8));
+        segs.Sum(s => s.Units).Should().BeApproximately(0.8 * 24, 1e-9);
     }
 
     [Fact]
@@ -106,16 +106,12 @@ public class BasalCalculatorTests
 
         var segs = BasalCalculator.BuildSegments(window, [assignment]).ToList();
 
-        // Three rate slots within the day: 00–06 (0.5), 06–22 (1.0), 22–24 (0.7)
-        segs.Should().HaveCount(3);
-        segs[0].UnitsPerHour.Should().Be(0.5);
-        segs[0].DurationMills.Should().Be(6 * HourMs);
-        segs[1].UnitsPerHour.Should().Be(1.0);
-        segs[1].DurationMills.Should().Be(16 * HourMs);
-        segs[2].UnitsPerHour.Should().Be(0.7);
-        segs[2].DurationMills.Should().Be(2 * HourMs);
-
-        // Total units = 0.5 * 6 + 1.0 * 16 + 0.7 * 2 = 3 + 16 + 1.4 = 20.4
+        // Each entry takes effect half a minute before its time, as a lookup rounds to the minute.
+        segs.Select(s => (s.StartMills - Jan15Midnight, s.EndMills - Jan15Midnight, s.UnitsPerHour)).Should().Equal(
+            (0L, 6 * HourMs - HalfMinuteMs, 0.5),
+            (6 * HourMs - HalfMinuteMs, 22 * HourMs - HalfMinuteMs, 1.0),
+            (22 * HourMs - HalfMinuteMs, DayMs - HalfMinuteMs, 0.7),
+            (DayMs - HalfMinuteMs, DayMs, 0.5));
         segs.Sum(s => s.Units).Should().BeApproximately(20.4, 1e-9);
     }
 
@@ -130,12 +126,9 @@ public class BasalCalculatorTests
 
         var segs = BasalCalculator.BuildSegments(window, [assignment]).ToList();
 
-        segs.Should().HaveCount(2);
-        segs[0].UnitsPerHour.Should().Be(0.5);
-        segs[0].DurationMills.Should().Be(3 * HourMs);
-        segs[1].UnitsPerHour.Should().Be(1.0);
-        segs[1].DurationMills.Should().Be(3 * HourMs);
-        segs.Sum(s => s.Units).Should().BeApproximately(0.5 * 3 + 1.0 * 3, 1e-9);
+        segs.Select(s => (s.StartMills, s.EndMills, s.UnitsPerHour)).Should().Equal(
+            (Jan15Midnight + 3 * HourMs, Jan15Midnight + 6 * HourMs - HalfMinuteMs, 0.5),
+            (Jan15Midnight + 6 * HourMs - HalfMinuteMs, Jan15Midnight + 9 * HourMs, 1.0));
     }
 
     [Fact]
@@ -169,25 +162,18 @@ public class BasalCalculatorTests
     }
 
     [Fact]
-    public void Ccp_timeshift_advances_the_schedule_lookup()
+    public void A_timeshift_starts_each_entry_that_many_hours_later()
     {
-        // Schedule: 00:00 → 0.5, 06:00 → 1.0. Timeshift = +1h means at wall-clock 05:00,
-        // we look up 06:00 → rate is 1.0 from 05:00 onwards instead of 06:00.
-        var window = new BasalWindow(Jan15Midnight + 4 * HourMs, Jan15Midnight + 7 * HourMs);
+        var window = new BasalWindow(Jan15Midnight + 4 * HourMs, Jan15Midnight + 8 * HourMs);
         var assignment = Assign(0, long.MaxValue,
             [Entry("00:00", 0.5), Entry("06:00", 1.0)],
             timeshiftMs: HourMs);
 
         var segs = BasalCalculator.BuildSegments(window, [assignment]).ToList();
 
-        // 04:00..05:00 at 0.5 (lookup 05:00→entry[00:00]=0.5),
-        // 05:00..07:00 at 1.0 (lookup ≥06:00→entry[06:00]=1.0)
-        segs.Should().HaveCount(2);
-        segs[0].StartMills.Should().Be(Jan15Midnight + 4 * HourMs);
-        segs[0].EndMills.Should().Be(Jan15Midnight + 5 * HourMs);
-        segs[0].UnitsPerHour.Should().Be(0.5);
-        segs[1].StartMills.Should().Be(Jan15Midnight + 5 * HourMs);
-        segs[1].UnitsPerHour.Should().Be(1.0);
+        segs.Select(s => (s.StartMills, s.EndMills, s.UnitsPerHour)).Should().Equal(
+            (Jan15Midnight + 4 * HourMs, Jan15Midnight + 7 * HourMs - HalfMinuteMs, 0.5),
+            (Jan15Midnight + 7 * HourMs - HalfMinuteMs, Jan15Midnight + 8 * HourMs, 1.0));
     }
 
     // ─── multiple assignments (mid-window switch) ──────────────────────────────
@@ -205,11 +191,9 @@ public class BasalCalculatorTests
 
         var segs = BasalCalculator.BuildSegments(window, [profileA, profileB]).ToList();
 
-        segs.Should().HaveCount(2);
-        segs[0].ProfileName.Should().Be("A");
-        segs[0].UnitsPerHour.Should().Be(0.5);
-        segs[1].ProfileName.Should().Be("B");
-        segs[1].UnitsPerHour.Should().Be(1.5);
+        segs.Select(s => (s.ProfileName, s.UnitsPerHour)).Should().Equal(("A", 0.5), ("B", 1.5), ("B", 1.5));
+        for (var i = 1; i < segs.Count; i++)
+            segs[i].StartMills.Should().Be(segs[i - 1].EndMills);
         segs.Sum(s => s.Units).Should().BeApproximately(0.5 * 12 + 1.5 * 12, 1e-9);
     }
 
@@ -225,9 +209,7 @@ public class BasalCalculatorTests
 
         var segs = BasalCalculator.BuildSegments(window, [second, first]).ToList();
 
-        segs.Should().HaveCount(2);
-        segs[0].ProfileName.Should().Be("A");
-        segs[1].ProfileName.Should().Be("B");
+        segs.Select(s => s.ProfileName).Should().Equal("A", "B", "B");
     }
 
     [Fact]
@@ -256,11 +238,9 @@ public class BasalCalculatorTests
 
         var segs = BasalCalculator.BuildSegments(window, [assignment]).ToList();
 
-        // Two slots: 00–06 (0.4), 06–24 (0.5). The 0.9 must NOT appear.
-        segs.Should().HaveCount(2);
-        segs[0].UnitsPerHour.Should().Be(0.4);
-        segs[1].UnitsPerHour.Should().Be(0.5);
-        segs.Sum(s => s.Units).Should().BeApproximately(0.4 * 6 + 0.5 * 18, 1e-9);
+        // The 0.9 must NOT appear.
+        segs.Select(s => s.UnitsPerHour).Should().Equal(0.4, 0.5, 0.4);
+        segs[1].StartMills.Should().Be(Jan15Midnight + 6 * HourMs - HalfMinuteMs);
     }
 
     // ─── DST handling (review #2) ──────────────────────────────────────────────
@@ -279,8 +259,8 @@ public class BasalCalculatorTests
 
         var segs = BasalCalculator.BuildSegments(window, [assignment]).ToList();
 
-        // The 02:30 boundary should land at exactly 03:00 EDT = 07:00 UTC
-        var transitionUtc = new DateTimeOffset(2026, 3, 8, 7, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        // The 02:30 boundary lands at 03:00 EDT = 07:00 UTC, less the half minute a lookup rounds by
+        var transitionUtc = new DateTimeOffset(2026, 3, 8, 7, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds() - HalfMinuteMs;
         var transitionSeg = segs.FirstOrDefault(s => s.StartMills == transitionUtc);
         transitionSeg.UnitsPerHour.Should().Be(1.0,
             "the 02:30 entry should activate at the end of the DST gap");
@@ -300,8 +280,8 @@ public class BasalCalculatorTests
 
         var segs = BasalCalculator.BuildSegments(window, [assignment]).ToList();
 
-        // First occurrence of 01:30 EDT = 05:30 UTC
-        var firstOccurrenceUtc = new DateTimeOffset(2026, 11, 1, 5, 30, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        // First occurrence of 01:30 EDT = 05:30 UTC, less the half minute a lookup rounds by
+        var firstOccurrenceUtc = new DateTimeOffset(2026, 11, 1, 5, 30, 0, TimeSpan.Zero).ToUnixTimeMilliseconds() - HalfMinuteMs;
         var firstOccurrenceSeg = segs.FirstOrDefault(s => s.StartMills == firstOccurrenceUtc);
         firstOccurrenceSeg.UnitsPerHour.Should().Be(1.0,
             "the 01:30 entry should activate at the first (DST-active) occurrence");
@@ -310,15 +290,8 @@ public class BasalCalculatorTests
     // ─── timeshift edge cases ──────────────────────────────────────────────────
 
     [Fact]
-    public void Negative_timeshift_emits_segments_in_chronological_order()
+    public void A_negative_timeshift_starts_each_entry_that_many_hours_earlier_in_order()
     {
-        // Schedule: 00:00 → 0.5, 06:00 → 1.0. Timeshift = -2h means lookup time = wall - 2h.
-        // At wall 00:00 we look up 22:00 → entry[06:00]=1.0 (last-active-of-previous-day).
-        // At wall 02:00 we look up 00:00 → entry[00:00]=0.5.
-        // At wall 08:00 we look up 06:00 → entry[06:00]=1.0.
-        // Boundaries land at absolute midnight + entry.Seconds - timeshiftMs:
-        //   00:00 boundary at midnight + 0  - (-2h) = +2h
-        //   06:00 boundary at midnight + 6h - (-2h) = +8h
         var window = new BasalWindow(Jan15Midnight, Jan15Midnight + DayMs);
         var assignment = Assign(0, long.MaxValue,
             [Entry("00:00", 0.5), Entry("06:00", 1.0)],
@@ -326,17 +299,10 @@ public class BasalCalculatorTests
 
         var segs = BasalCalculator.BuildSegments(window, [assignment]).ToList();
 
-        segs.Should().HaveCount(3);
-        segs[0].StartMills.Should().Be(Jan15Midnight);
-        segs[0].EndMills.Should().Be(Jan15Midnight + 2 * HourMs);
-        segs[0].UnitsPerHour.Should().Be(1.0);
-        segs[1].EndMills.Should().Be(Jan15Midnight + 8 * HourMs);
-        segs[1].UnitsPerHour.Should().Be(0.5);
-        segs[2].UnitsPerHour.Should().Be(1.0);
-
-        // Segments should be strictly chronological with no gaps.
-        for (int i = 1; i < segs.Count; i++)
-            segs[i].StartMills.Should().Be(segs[i - 1].EndMills);
+        segs.Select(s => (s.StartMills, s.EndMills, s.UnitsPerHour)).Should().Equal(
+            (Jan15Midnight, Jan15Midnight + 4 * HourMs - HalfMinuteMs, 0.5),
+            (Jan15Midnight + 4 * HourMs - HalfMinuteMs, Jan15Midnight + 22 * HourMs - HalfMinuteMs, 1.0),
+            (Jan15Midnight + 22 * HourMs - HalfMinuteMs, Jan15Midnight + DayMs, 0.5));
     }
 
     [Fact]

@@ -143,8 +143,8 @@ internal sealed partial class LoopAnalysisService
                     versions[span.ProfileName], mills.ToUtcDateTime())?.Entries;
             if (entries is null)
                 return null;
-            var shifted = mills + (span.Adjustment?.TimeshiftMs ?? 0);
-            return ScheduleResolution.FindRangeAtTime(entries, ScheduleEntryTime.SecondsOfDay(shifted, zone));
+            return ScheduleResolution.FindRangeAtTime(
+                entries, ScheduleShift.SecondOfDayAt(mills, zone, span.Adjustment?.TimeshiftMs ?? 0));
         };
     }
 

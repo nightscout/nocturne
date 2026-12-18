@@ -43,7 +43,8 @@ public sealed class UploadedProfileSwitchesTests : IDisposable
         var therapy = new Mock<ITherapySettingsRepository>();
         therapy.Setup(r => r.GetByProfileNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _resolver = new ProfileActivationResolver(
-            _repository, new ProfileStoreTimelineSource(therapy.Object), TestTenantCache.Create(_memory));
+            _repository, new ProfileStoreTimelineSource(therapy.Object), TestTenantCache.Create(_memory),
+            new ScheduleConvention());
         _uploaded = new UploadedProfileSwitches(
             _repository, ProfileActivationTestDeps.Writer(_repository),
             Mock.Of<IPatientDeviceRepository>(), Mock.Of<IPatientDeviceStamper>());

@@ -69,7 +69,7 @@ public interface IActiveProfileResolver
 public sealed record ActiveProfileAt(string ProfileName, ResolvedProfileActivation? Active);
 
 /// <summary>
-/// A percentage and timeshift to apply to a profile's schedules.
+/// A percentage and timeshift to apply to a profile's schedules, as <see cref="ScheduleShift"/> applies them.
 /// </summary>
 /// <remarks>
 /// <para>

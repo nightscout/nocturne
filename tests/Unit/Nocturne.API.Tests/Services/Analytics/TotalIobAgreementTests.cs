@@ -16,6 +16,7 @@ using Nocturne.API.Services.ChartData;
 using Nocturne.API.Services.ChartData.Stages;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Services.Glucose;
@@ -159,7 +160,7 @@ public class TotalIobAgreementTests
         long at, IBolusRepository? boluses = null, ITempBasalRepository? temps = null, IStateSpanRepository? spans = null) =>
         new IobCobReader(
             _calculator, _cob.Object, boluses ?? Boluses(at), temps ?? TempBasals(at), _carbs.Object, _timeline,
-            _segments, spans ?? MockStateSpans.Empty().Object, _aps.Object, _pump.Object, TestTenantCache.Create(), NullLogger<IobCobReader>.Instance);
+            _segments, spans ?? MockStateSpans.Empty().Object, _aps.Object, _pump.Object, TestTenantCache.Create(), new ScheduleConvention(), NullLogger<IobCobReader>.Instance);
 
     private IobController V1(IobCobReader reader) =>
         new(_calculator, reader, reader, new FakeTimeProvider(Reading));

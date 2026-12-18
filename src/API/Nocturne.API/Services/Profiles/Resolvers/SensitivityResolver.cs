@@ -57,7 +57,7 @@ internal sealed class SensitivityResolver : ISensitivityResolver
             s => s.Entries, s => s.Sensitivity, _therapyRepo, _patientRecordRepo, ct);
 
     private static double Scaled(double value, ActiveSchedule.At<ScheduleEntry> schedule) =>
-        schedule.Adjustment is { } adjustment ? value * 100.0 / adjustment.Percentage : value;
+        schedule.Adjustment is { } adjustment ? ScheduleShift.Inverse(value, adjustment.Percentage) : value;
 
     /// <remarks>
     /// Read off the activation itself, which carries its percentage whether or not its schedules

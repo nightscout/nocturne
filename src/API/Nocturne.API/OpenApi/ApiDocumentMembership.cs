@@ -29,7 +29,8 @@ public static class ApiDocumentMembership
             || InVersion(controllerNamespace, "V3");
     }
 
-    private static bool InVersion(string controllerNamespace, string version) =>
+    /// <summary>Whether a controller in <paramref name="controllerNamespace"/> serves API <paramref name="version"/> (<c>"V1"</c>).</summary>
+    internal static bool InVersion(string controllerNamespace, string version) =>
         controllerNamespace.Contains($".Controllers.{version}.", StringComparison.Ordinal)
         || controllerNamespace.EndsWith($".Controllers.{version}", StringComparison.Ordinal);
 

@@ -11,7 +11,7 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 
 /// <summary>
 /// Builds the per-tenant <see cref="ScheduleAssignment"/> timeline for a query window by combining
-/// the profile activations, schedule-version history, CCP adjustment, and timezone, then delegates the
+/// the profile activations, schedule-version history, percentage and timeshift, and timezone, then delegates the
 /// segment math to the pure <see cref="BasalCalculator"/>.
 /// </summary>
 /// <remarks>
@@ -23,6 +23,7 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 /// sub-divided by schedule version. A stretch with no schedule yields no segment, as
 /// <see cref="IBasalSegmentService"/> states; <see cref="BasalCalculator"/> renders no entries as nothing.
 /// The versions are read through <see cref="ProfileVersionCache"/>, as every profile resolver reads them.
+/// A named profile is read with neither percentage nor timeshift, as <see cref="ActiveSchedule"/> reads one.
 /// </remarks>
 internal sealed class BasalSegmentService : IBasalSegmentService
 {
@@ -86,7 +87,7 @@ internal sealed class BasalSegmentService : IBasalSegmentService
         var active = await _activeProfileResolver.GetProfileSpansForRangeAsync(window.StartMills, window.EndMills, ct);
         IReadOnlyList<ProfileSpan> spans = specProfile is null
             ? active
-            : [.. active.Select(s => s with { ProfileName = specProfile, Schedules = null })];
+            : [.. active.Select(s => s with { ProfileName = specProfile, Adjustment = null, Schedules = null })];
 
         // Sequential: see INocturneDbContextFactory.
         var patientTimezone = (await _patientRecordRepo.GetAsync(ct))?.Timezone;

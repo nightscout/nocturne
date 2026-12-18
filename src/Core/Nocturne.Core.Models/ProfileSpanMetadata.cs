@@ -29,6 +29,9 @@ public sealed record ProfileSpanMetadata
     public const string ProfileJsonKey = "profileJson";
     public const string DurationInMillisecondsKey = "durationInMilliseconds";
 
+    /// <summary>The flag an AAPS 2.x circadian percentage switch is uploaded with.</summary>
+    public const string CircadianPercentageProfileKey = "CircadianPercentageProfile";
+
     /// <summary>
     /// The <c>eventType</c> a span was uploaded under, kept only when it is not "Profile Switch": an
     /// AAPS effective profile switch, uploaded as a <c>Note</c>.
@@ -85,6 +88,8 @@ public sealed record ProfileSpanMetadata
 
     public string? App { get; init; }
 
+    public bool CircadianPercentageProfile { get; init; }
+
     /// <summary>The shift as the profile resolvers apply it: within a day, in milliseconds.</summary>
     public long TimeshiftMs => (long)(TimeshiftHours % 24 * MillisPerHour);
 
@@ -131,6 +136,8 @@ public sealed record ProfileSpanMetadata
             OriginalEnd = (long?)metadata.TryReadDecimal(OriginalEndKey),
             DurationInMilliseconds = (long?)metadata.TryReadDecimal(DurationInMillisecondsKey),
             App = metadata.TryReadString(UploadedAppFields.AppKey),
+            CircadianPercentageProfile = metadata?.TryGetValue(CircadianPercentageProfileKey, out var ccp) == true
+                && StateSpanMetadataExtensions.IsTrue(ccp),
         };
     }
 

@@ -66,7 +66,7 @@ public sealed class NativeProfileSwitchesTests : IDisposable
             .ReturnsAsync(new TargetRangeSchedule { ProfileName = "Rhys", Entries = RhysTargets });
         var audit = new TestAuditActor { SubjectName = Person };
 
-        _resolver = new ProfileActivationResolver(_repository, new ProfileStoreTimelineSource(therapy.Object), cache);
+        _resolver = new ProfileActivationResolver(_repository, new ProfileStoreTimelineSource(therapy.Object), cache, new ScheduleConvention());
         _native = new NativeProfileSwitches(
             _repository, new ProfileActivationWriter(_repository, TempBasalTestDeps.NoReresolution()), _resolver, therapy.Object, basal.Object,
             carbRatio.Object, sensitivity.Object, targets.Object, audit, _time);

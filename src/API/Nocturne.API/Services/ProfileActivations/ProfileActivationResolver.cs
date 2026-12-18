@@ -27,15 +27,18 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
     private readonly IProfileActivationRepository _activations;
     private readonly ProfileStoreTimelineSource _stores;
     private readonly ITenantCache _cache;
+    private readonly ScheduleConvention _convention;
 
     public ProfileActivationResolver(
         IProfileActivationRepository activations,
         ProfileStoreTimelineSource stores,
-        ITenantCache cache)
+        ITenantCache cache,
+        ScheduleConvention convention)
     {
         _activations = activations;
         _stores = stores;
         _cache = cache;
+        _convention = convention;
     }
 
     public async Task<ResolvedProfileActivation?> GetAtAsync(long timeMills, CancellationToken ct = default)
@@ -133,7 +136,7 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
     {
         var name = activation.BaseProfileName;
         var snapshot = activation.Snapshot is { HasSchedules: true } schedules ? schedules : null;
-        var scaling = CircadianAdjustment.Of(activation);
+        var scaling = _convention.AdjustmentOf(activation);
 
         if (snapshot is { HasEverySchedule: true } && activation.SnapshotIsCustomized)
             return new ResolvedProfileActivation(activation, name, ProfileScheduleSource.CustomizedSnapshot, snapshot, null);

@@ -126,6 +126,27 @@ public class ProfileSpanMetadataTests
         parsed.App.Should().Be("AAPS");
     }
 
+    public static TheoryData<object?, bool> CircadianPercentageFlags => new()
+    {
+        { true, true },
+        { JsonSerializer.Deserialize<JsonElement>("true"), true },
+        { false, false },
+        { JsonSerializer.Deserialize<JsonElement>("false"), false },
+        { "true", false },
+        { null, false },
+    };
+
+    [Theory]
+    [MemberData(nameof(CircadianPercentageFlags))]
+    public void A_circadian_percentage_switch_is_one_whose_flag_is_true(object? flag, bool expected)
+    {
+        var metadata = new Dictionary<string, object> { ["profileName"] = "Rhys" };
+        if (flag is not null)
+            metadata[ProfileSpanMetadata.CircadianPercentageProfileKey] = flag;
+
+        ProfileSpanMetadata.Parse(metadata).CircadianPercentageProfile.Should().Be(expected);
+    }
+
     [Fact]
     public void A_span_with_no_metadata_parses_empty()
     {

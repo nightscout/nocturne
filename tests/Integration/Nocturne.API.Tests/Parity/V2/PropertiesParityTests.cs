@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using FluentAssertions;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
@@ -531,6 +532,74 @@ public class PropertiesParityTests : ParityTestBase
         await SeedProfileForTestAsync(flat: true);
 
         await WaitForNightscoutBodyAsync("/api/v2/summary", body => body?["profile"] is JsonObject { Count: > 0 });
+        await AssertGetParityAsync("/api/v2/properties/basal");
+    }
+
+    /// <summary>
+    /// An AAPS 3.x switch with its profile in <c>profileJson</c>, shifted +2 h and at 150%: Nightscout reads
+    /// each hour's basal two hours later, so at any hour the basal is the entry two hours before it,
+    /// scaled. The schedule changes every hour, so a lookup shifted the other way reads another value.
+    /// </summary>
+    [Fact]
+    public async Task GetSpecificProperty_Basal_UnderAShiftedAapsSwitch_ReadsEachEntryTwoHoursLater()
+    {
+        var now = DateTimeOffset.UtcNow;
+        static JsonArray Hourly(Func<int, double> value) =>
+        [
+            .. Enumerable.Range(0, 24).Select(h => (JsonNode)new JsonObject
+            {
+                ["time"] = $"{h:00}:00",
+                ["timeAsSeconds"] = h * 3600,
+                ["value"] = value(h),
+            }),
+        ];
+        JsonObject Profile() => new()
+        {
+            ["dia"] = 3,
+            ["carbs_hr"] = 20,
+            ["delay"] = 20,
+            ["timezone"] = "UTC",
+            ["units"] = "mg/dL",
+            ["basal"] = Hourly(h => (h + 1) * 0.25),
+            ["carbratio"] = Hourly(_ => 10),
+            ["sens"] = Hourly(_ => 100),
+            ["target_low"] = Hourly(_ => 100),
+            ["target_high"] = Hourly(_ => 180),
+        };
+        var store = new JsonObject
+        {
+            ["defaultProfile"] = "Hourly",
+            ["startDate"] = Iso(now.AddDays(-1)),
+            ["mills"] = now.AddDays(-1).ToUnixTimeMilliseconds(),
+            ["units"] = "mg/dL",
+            ["store"] = new JsonObject { ["Hourly"] = Profile() },
+        };
+        var profileSwitch = new JsonObject
+        {
+            ["eventType"] = "Profile Switch",
+            ["created_at"] = Iso(now.AddMinutes(-10)),
+            ["enteredBy"] = "openaps://AndroidAPS",
+            ["profile"] = "Hourly (150%,2h)",
+            ["originalProfileName"] = "Hourly",
+            ["percentage"] = 150,
+            ["timeshift"] = 7_200_000,
+            ["duration"] = 0,
+            ["profileJson"] = Profile().ToJsonString(),
+        };
+        foreach (var client in new[] { NightscoutClient, NocturneClient })
+        {
+            (await client.PostAsJsonAsync("/api/v1/profile", store)).EnsureSuccessStatusCode();
+            (await client.PostAsJsonAsync("/api/v1/treatments", profileSwitch)).EnsureSuccessStatusCode();
+        }
+
+        var hour = DateTimeOffset.FromUnixTimeMilliseconds(
+            Nocturne.Core.Models.V4.ScheduleShift.NearestMinute(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())).Hour;
+        var expected = ((hour + 22) % 24 + 1) * 0.25 * 150 / 100;
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/basal",
+            body => body?["basal"]?["current"]?["basal"]?.GetValue<double>() == expected);
+        var nocturne = await NocturneClient.GetFromJsonAsync<JsonObject>("/api/v2/properties/basal");
+        nocturne!["basal"]!["current"]!["basal"]!.GetValue<double>().Should().Be(expected);
         await AssertGetParityAsync("/api/v2/properties/basal");
     }
 

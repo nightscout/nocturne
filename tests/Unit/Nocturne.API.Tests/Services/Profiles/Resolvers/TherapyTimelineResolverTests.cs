@@ -83,6 +83,20 @@ public sealed class TherapyTimelineResolverTests : IDisposable
     }
 
     [Fact]
+    public async Task ANamedProfileIsReadWithoutTheActivationsAdjustment_TheActiveOneWithIt()
+    {
+        _therapySettings.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _activeProfile.Setup(a => a.GetCircadianAdjustmentAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CircadianAdjustment(150, 7_200_000));
+
+        (await _sut.BuildAsync(From, To, "Rhys")).SnapshotAt(Middle).CcpPercentage.Should().BeNull();
+        (await _sut.GetSnapshotAtAsync(Middle, "Rhys")).CcpPercentage.Should().BeNull();
+        var active = await _sut.GetSnapshotAtAsync(Middle);
+        active.CcpPercentage.Should().Be(150);
+        active.CcpTimeshiftMs.Should().Be(7_200_000);
+    }
+
+    [Fact]
     public async Task BuildAsync_SplitsWhereANewCarbRatioVersionTakesEffect()
     {
         SetupSpans(new ProfileSpan("Rhys", From, To, null));

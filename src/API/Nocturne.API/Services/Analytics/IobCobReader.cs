@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
@@ -14,7 +15,9 @@ namespace Nocturne.API.Services.Analytics;
 /// <inheritdoc cref="IIobCobReader"/>
 /// <remarks>
 /// A live reading is held in the local tier of <see cref="ITenantCache"/> for a minute, so a
-/// history-clamped reader, which has no cache partition, always computes it. A reading at a past
+/// history-clamped reader, which has no cache partition, always computes it. It is keyed by the
+/// scope's <see cref="ScheduleConvention.Reading"/>, which the scheduled basal and sensitivity it
+/// reads depend on. A reading at a past
 /// instant (replay, a requested time) is never cached: the key names only the present. A series is
 /// never cached.
 /// </remarks>
@@ -30,6 +33,7 @@ public sealed class IobCobReader(
     IApsSnapshotRepository apsSnapshotRepository,
     IPumpSnapshotRepository pumpSnapshotRepository,
     ITenantCache cache,
+    ScheduleConvention convention,
     ILogger<IobCobReader> logger
 ) : IIobCobReader, IIobCobSeriesReader
 {
@@ -69,7 +73,7 @@ public sealed class IobCobReader(
     /// <inheritdoc />
     public Task<IobCobReading> ReadTotalAsync(long at, bool live, CancellationToken ct = default) =>
         live
-            ? cache.GetOrCreateLocalAsync(LiveCacheKey, () => ComputeAsync(at, live: true, ct), LiveCacheDuration, ct)
+            ? cache.GetOrCreateLocalAsync($"{LiveCacheKey}:{convention.Reading}", () => ComputeAsync(at, live: true, ct), LiveCacheDuration, ct)
             : ComputeAsync(at, live: false, ct);
 
     private async Task<IobCobReading> ComputeAsync(long at, bool live, CancellationToken ct)
