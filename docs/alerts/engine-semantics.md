@@ -1400,9 +1400,8 @@ Every other wall-clock rule keeps the 30 s cadence:
   that leaves it as it was announces nothing) each announce a move of `time_zone`.
 - `target_range` is moved by a target-range schedule, a profile activation, a therapy settings
   write or a change of the patient's timezone, each of which announces itself, and with the clock at
-  each schedule boundary. The engine
-  knows no boundary and reports none, so a rule whose limit names `target_low` or `target_high`
-  never waits; only such rules lose the wait, and a rule whose limit is a number or names
+  each schedule boundary. The engine knows no boundary and reports none, so a rule whose limit
+  names `target_low` or `target_high` never waits; only such rules lose the wait, and a rule whose limit is a number or names
   `latest_glucose` reads only `glucose` and `sensor_state` for it. A target rule that is not
   wall-clock is, like a `glucose_bucket` rule, evaluated at the next reading after a boundary
   (§5.1).
