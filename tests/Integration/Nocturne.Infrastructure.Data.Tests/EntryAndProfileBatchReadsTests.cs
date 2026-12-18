@@ -187,20 +187,26 @@ public class EntryAndProfileBatchReadsTests(RlsCompletenessFixture fx)
     {
         await using var store = await OpenAsync();
         var settings = Settings(store);
-        var ids = Enumerable.Range(0, 3).Select(_ => Guid.CreateVersion7()).Order().ToList();
-        // Stored highest first, so an unordered read finds the highest row of the range first.
+        var ids = Enumerable.Range(0, 4).Select(_ => Guid.CreateVersion7()).Order().ToList();
         var rows = (await settings.BulkCreateAsync(
-            [Setting(null, "C", 2, ids[2]), Setting(null, "A", 0, ids[0]), Setting(null, "B", 1, ids[1])], WriteOrigin.Live))
+            [Setting(null, "A", 0, ids[0]), Setting(null, "B", 1, ids[1]), Setting(null, "C", 2, ids[2]), Setting(null, "D", 3, ids[3])], WriteOrigin.Live))
             .OrderBy(row => row.Id)
             .ToList();
         rows.Select(row => row.Id).Should().Equal(ids);
-        var range = ("wide", rows[0].Id, rows[^1].Id);
+        // The update writes the lowest row's live version after the others, so the heap does not hold it first.
+        var lowest = rows[0];
+        lowest.Dia = 4;
+        await settings.UpdateAsync(lowest.Id, lowest, WriteOrigin.Live);
+        var ranges = new[] { ("wide", rows[0].Id, rows[2].Id), ("alone", rows[3].Id, rows[3].Id) };
 
-        (await settings.GetByGuidRangesAsync([range]))["wide"].Id.Should().Be(rows[0].Id);
+        var found = await settings.GetByGuidRangesAsync(ranges);
+
+        found["wide"].Id.Should().Be(rows[0].Id);
+        found["alone"].Id.Should().Be(rows[3].Id);
 
         await settings.DeleteAsync(rows[0].Id, WriteOrigin.Live);
 
-        (await settings.GetByGuidRangesAsync([range]))["wide"].Id.Should().Be(rows[1].Id);
+        (await settings.GetByGuidRangesAsync(ranges))["wide"].Id.Should().Be(rows[1].Id);
     }
 
     [Fact]

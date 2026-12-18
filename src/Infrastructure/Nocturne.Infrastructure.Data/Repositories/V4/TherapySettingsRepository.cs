@@ -383,7 +383,7 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
         // Stryker disable once Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
         foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
         {
-            // Stryker disable once Linq : Postgres reads an id range in primary key order whether or not it is asked to, so no test tells the dropped OrderBy apart; Stryker.NET does not run the Postgres integration tests either
+            // Stryker disable once Linq : the dropped OrderBy is pinned by GetByGuidRangesAsync_OfARangeHoldingSeveralRows_FindsTheLowestLiveId, a Postgres integration test, which Stryker.NET does not run
             var rows = await ctx.TherapySettings.AsNoTracking()
                 .Where(LegacyWireIdLookups.IdInAnyRange<TherapySettingsEntity>(chunk))
                 .OrderBy(e => e.Id)

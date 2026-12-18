@@ -143,13 +143,12 @@ public class ProfileProjectionService : IProfileProjectionService
     private sealed record Resolved(string DocumentId, IReadOnlyList<TherapySettings>? Rows);
 
     /// <summary>
-    /// The stored document each of <paramref name="ids"/> names, in one query per way of naming it, whatever the number
-    /// of ids, except the named-row and guid-range reads, which take 200 ids to a query; an id that names none is absent.
-    /// Each id is settled by the first way that
-    /// finds it: the document's own id, the legacy id of a row, the id of a row, the
-    /// uuid prefix a row's id is served as (<see cref="MongoObjectId.TryGetGuidPrefixRange"/>), and last
-    /// the <see cref="MongoObjectId.Coerce"/> form of a document's id. Exact keys come before the served forms, so a stored ObjectId
-    /// wins over a prefix or hash match.
+    /// The stored document each of <paramref name="ids"/> names (an id that names none is absent), settled for each id
+    /// by the first of these that finds it, each read in a query of its own (the named rows and the id ranges take 200
+    /// ids to a query): the document's own id, the legacy id of a row, the id of a row, the named row
+    /// (<c>{document}:{store}</c>, tried only for an id with a colon), the uuid prefix a row's id is served as
+    /// (<see cref="MongoObjectId.TryGetGuidPrefixRange"/>), and last the <see cref="MongoObjectId.Coerce"/> form of a
+    /// document's id, so a stored ObjectId wins over a prefix or hash match.
     /// </summary>
     private async Task<IReadOnlyDictionary<string, Resolved>> ResolveStoredAsync(
         IReadOnlyCollection<string> ids, CancellationToken ct)
