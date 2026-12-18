@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.ClientDevices;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.ClientDevices;
@@ -133,7 +134,7 @@ public class ClientDeviceServiceTests
 
         var act = () => svc.RegisterAsync(Guid.NewGuid(), Req("i", "smartfridge"), FullDeviceScopes, null);
 
-        await act.Should().ThrowAsync<ArgumentException>().WithMessage("Unknown device kind 'smartfridge'.*");
+        await act.Should().ThrowAsync<InputRefusedException>().WithMessage("Unknown device kind 'smartfridge'.*");
     }
 
     [Fact]
@@ -145,7 +146,7 @@ public class ClientDeviceServiceTests
 
         var act = () => svc.RegisterAsync(Guid.NewGuid(), Req("i", kind), FullDeviceScopes, null);
 
-        await act.Should().ThrowAsync<ArgumentException>()
+        await act.Should().ThrowAsync<InputRefusedException>()
             .WithMessage($"Unknown device kind '{new string('k', 61)}...'.*");
     }
 
@@ -157,7 +158,7 @@ public class ClientDeviceServiceTests
 
         var act = () => svc.RegisterAsync(Guid.NewGuid(), Req("   ", DeviceKinds.Prelude), FullDeviceScopes, null);
 
-        await act.Should().ThrowAsync<ArgumentException>();
+        await act.Should().ThrowAsync<InputRefusedException>();
     }
 
     [Fact]
@@ -269,7 +270,7 @@ public class ClientDeviceServiceTests
 
         var act = () => svc.RegisterAsync(attacker, Req("shared-install", DeviceKinds.Prelude, "Hijack"), FullDeviceScopes, null);
 
-        await act.Should().ThrowAsync<InvalidOperationException>();
+        await act.Should().ThrowAsync<ConflictRefusedException>();
         ctx.ClientDevices.Should().ContainSingle().Which.SubjectId.Should().Be(owner);
     }
 

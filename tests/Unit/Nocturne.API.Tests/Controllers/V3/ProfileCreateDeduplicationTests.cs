@@ -181,6 +181,19 @@ public class ProfileCreateDeduplicationTests
     }
 
     [Fact]
+    public async Task A_dedup_with_nothing_to_write_answers_400()
+    {
+        Stores();
+        _writes
+            .Setup(w => w.UpdateProfileAsync(Id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, Profile profile, CancellationToken _) => new ProfileUpdate(profile, null, NothingToWrite: true));
+
+        var result = await Controller().CreateProfile(Json($$$"""{"_id":"{{{Id}}}","defaultProfile":"Default","created_at":"{{{CreatedAt}}}","store":{}}"""));
+
+        result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+    }
+
+    [Fact]
     public async Task A_dedup_that_cannot_read_the_document_back_answers_the_stored_modified_time()
     {
         Stores();

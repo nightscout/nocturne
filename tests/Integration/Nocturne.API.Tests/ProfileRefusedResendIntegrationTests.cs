@@ -318,6 +318,63 @@ public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
     }
 
     [Theory]
+    [InlineData("/api/v1/profile", HttpStatusCode.OK)]
+    [InlineData("/api/v3/profile/5f8d0c1e8a7b4c3d9e5f0a01", HttpStatusCode.OK)]
+    public async Task APutOfALiveDocumentOneStoreOfWhichItsUserDeleted_WritesTheOthers_AndLeavesTheDeletedOne(
+        string path, HttpStatusCode expected)
+    {
+        var client = CreateAuthenticatedClient();
+        (await client.PostAsJsonAsync("/api/v1/profile", Document(Gone, TimeSpan.FromHours(5), "Default", "Weekend")))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var refusedRow = await WithTenantScopeAsync(async services =>
+            (await services.GetRequiredService<ITherapySettingsRepository>().GetDocumentRowsAsync(Gone))
+                .Single(row => row.ProfileName == "Default"));
+        (await client.DeleteAsync($"/api/v4/profile/settings/{refusedRow.Id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var put = await client.PutAsJsonAsync(path, Document(Gone, TimeSpan.FromHours(1), "Default", "Weekend", "Night"));
+
+        put.StatusCode.Should().Be(expected);
+        (await StoredStoresAsync())[Gone].Should().Equal("Night", "Weekend");
+    }
+
+    [Fact]
+    public async Task AV1PutOfAnInvalidDocument_DeletesTheStoredOne_AsAV1PostDoes()
+    {
+        var client = CreateAuthenticatedClient();
+        (await client.PostAsJsonAsync("/api/v1/profile", Document(Gone, TimeSpan.FromHours(5), "Default")))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var sent = Document(Gone, TimeSpan.FromHours(1), "Default");
+        sent["isValid"] = false;
+
+        var put = await client.PutAsJsonAsync("/api/v1/profile", sent);
+
+        put.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await StoredStoresAsync()).Keys.Should().NotContain(Gone);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/profile", false)]
+    [InlineData("/api/v1/profile", true)]
+    [InlineData("/api/v3/profile/5f8d0c1e8a7b4c3d9e5f0a01", false)]
+    [InlineData("/api/v3/profile/5f8d0c1e8a7b4c3d9e5f0a01", true)]
+    public async Task APutWithNoStoreToWrite_Answers400_AndLeavesTheStoredDocumentAsItWas(string path, bool switchStoresOnly)
+    {
+        var client = CreateAuthenticatedClient();
+        (await client.PostAsJsonAsync("/api/v1/profile", Document(Gone, TimeSpan.FromHours(5), "Default", "Weekend")))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var sent = Document(Gone, TimeSpan.FromHours(1), "Default");
+        sent["store"] = switchStoresOnly
+            ? new JsonObject { ["Default@@@@@1700000000000"] = JsonSerializer.SerializeToNode(StoreData()) }
+            : new JsonObject();
+
+        var put = await client.PutAsJsonAsync(path, sent);
+
+        put.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await put.Content.ReadAsStringAsync()).Should().Contain(ProfileUpdate.NothingToWriteMessage);
+        (await StoredStoresAsync())[Gone].Should().Equal("Default", "Weekend");
+    }
+
+    [Theory]
     [InlineData(CreatePath.V1Post)]
     [InlineData(CreatePath.SocketDbAdd)]
     [InlineData(CreatePath.V3Array)]

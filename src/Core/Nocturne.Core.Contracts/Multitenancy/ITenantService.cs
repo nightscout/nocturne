@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
 
@@ -298,10 +299,10 @@ public record ProvisionOidcIdentityData(
 public record ProvisionResult(Guid TenantId, Guid SubjectId, string Slug);
 
 /// <summary>A provision that would reuse an existing subject it has no claim to.</summary>
-public sealed class ProvisionConflictException(string message) : Exception(message);
+public sealed class ProvisionConflictException(string message) : ConflictRefusedException(message);
 
 /// <summary>A provision refused for its input, with the reason as its message.</summary>
-public sealed class ProvisionRefusedException(string message) : Exception(message);
+public sealed class ProvisionRefusedException(string message) : InputRefusedException(message);
 
 /// <summary>
 /// Outcome of removing a membership. <paramref name="Ok"/> is false only for a refusal, which

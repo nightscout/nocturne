@@ -234,7 +234,7 @@ public class AuthorizationServiceCrudTests : IDisposable
             Roles = ["a-role-nocturne-cannot-translate"],
         }, maker: null);
 
-        await create.Should().ThrowAsync<ArgumentException>();
+        await create.Should().ThrowAsync<InputRefusedException>();
         _mockDirectGrantService.Verify(
             d => d.CreateAsync(
                 It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
@@ -424,6 +424,28 @@ public class AuthorizationServiceCrudTests : IDisposable
 
     [Fact]
     [Trait("Category", "Unit")]
+    public async Task CreateSubjectAsync_WhenTheGrantIsRefused_ThrowsTheRefusalWithItsText()
+    {
+        ReturnsRolesDifferingByCase();
+        _mockDirectGrantService
+            .Setup(d => d.CreateAsync(
+                It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
+                It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DirectGrantCreationResult.Invalid("That label is taken."));
+
+        var create = () => _authorizationService.CreateSubjectAsync(new LegacySubject
+        {
+            Name = "Cased",
+            Roles = ["Foo"],
+        }, maker: null);
+
+        (await create.Should().ThrowAsync<InputRefusedException>()).Which.Message.Should().Be("That label is taken.");
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public async Task CreateSubjectAsync_WithRolesThatDifferOnlyByCase_GrantsTheScopesOfTheNamesGiven()
     {
         ReturnsRolesDifferingByCase();
@@ -519,7 +541,7 @@ public class AuthorizationServiceCrudTests : IDisposable
         var create = () => _authorizationService.CreateSubjectAsync(
             new LegacySubject { Name = "Cased", Roles = [name] }, maker: null);
 
-        await create.Should().ThrowAsync<ArgumentException>();
+        await create.Should().ThrowAsync<InputRefusedException>();
         _mockDirectGrantService.Verify(
             d => d.CreateAsync(
                 It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
@@ -626,7 +648,7 @@ public class AuthorizationServiceCrudTests : IDisposable
             Roles = ["a-role-nocturne-cannot-translate"],
         });
 
-        await update.Should().ThrowAsync<ArgumentException>();
+        await update.Should().ThrowAsync<InputRefusedException>();
 
         // Answering 200 here leaves a token that authenticates and then refuses every request it is
         // used for, with nothing said about why.

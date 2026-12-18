@@ -95,14 +95,6 @@ public class GuestLinkController : ControllerBase
                 statusCode: StatusCodes.Status403Forbidden,
                 title: ex.Violation.Code);
         }
-        catch (ArgumentException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
     }
 
     /// <summary>

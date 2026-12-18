@@ -52,6 +52,9 @@ public enum InAppNotificationType
     [EnumMember(Value = "system.instance_key_changed_platform"), JsonStringEnumMemberName("system.instance_key_changed_platform")]
     SystemInstanceKeyChangedPlatform,
 
+    [EnumMember(Value = "system.key_ring_unencrypted"), JsonStringEnumMemberName("system.key_ring_unencrypted")]
+    SystemKeyRingUnencrypted,
+
     /// <summary>The notice that Nocturne Relay, and every alert sent through it, stops soon. Sent to owners and platform admins.</summary>
     [EnumMember(Value = "system.relay_ending"), JsonStringEnumMemberName("system.relay_ending")]
     SystemRelayEnding,

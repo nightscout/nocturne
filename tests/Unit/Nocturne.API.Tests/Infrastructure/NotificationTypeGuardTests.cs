@@ -68,6 +68,7 @@ public class NotificationTypeGuardTests
         "system.help_response",
         "system.instance_key_changed",
         "system.instance_key_changed_platform",
+        "system.key_ring_unencrypted",
         "system.release_installed",
         "system.relay_discord_not_linked",
         "system.relay_ending",

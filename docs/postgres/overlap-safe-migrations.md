@@ -136,14 +136,15 @@ column's type (`AlterColumn` with a new `type`, `ALTER x TYPE …`) fails the gu
 
 `DatabaseStartup.ApplyAsync` also reconciles the share policies, the tenant tables' storage
 parameters and the team membership reasons from the code, and runs the passes that convert rows
-into the format the build reads (`CredentialAtRestStartupTask`, `ConditionSchemaMigration`).
-`migrate` runs them with the migrations. They have no declaration of their own, and
+into the format the build reads (`CredentialAtRestStartupTask`, `ConditionSchemaMigration`,
+and `KeyRingProtection`, which encrypts the stored Data Protection keys when `DATA_PROTECTION_KEY`
+is set). `migrate` runs them with the migrations. They have no declaration of their own, and
 `migration-plan` sees only migrations.
 
 So a change to them ships with a migration (`dotnet ef migrations add`, empty when nothing in the
 model changed), declared `[NotOverlapSafe("…")]`, or `[OverlapSafe("…")]` with why an older version
 is unaffected. `DataPassPinTests` enforces this: it pins the condition schema version, the code of
-the two passes (comments and whitespace aside), the storage parameters and the share policy of each
+the three passes (comments and whitespace aside), the storage parameters and the share policy of each
 tenant table, and fails until a change is appended to its `History` with a newer migration. The
 migration also makes an older version that starts during the update leave the new policies and rows
 alone: it finds a migration newer than itself. The membership reasons reconciler is not pinned; it

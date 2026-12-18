@@ -225,6 +225,7 @@ public class V4WriteScopeGatingTests
             // for the whole tenant, applied to every member's analysis.
             ["ExerciseAdjustmentsController"] = NotDataCategory.TenantSettingsScope,
             ["WebhookSettingsController"] = NotDataCategory.TenantSettingsScope,
+            ["AppBuildsController"] = NotDataCategory.TenantSettingsScope,
 
             ["CareLinkConnectController"] = NotDataCategory.ConnectorHandlerGuard,
 

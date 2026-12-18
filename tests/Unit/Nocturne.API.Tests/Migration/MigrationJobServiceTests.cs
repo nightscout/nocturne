@@ -275,12 +275,12 @@ public class MigrationJobServiceTests
     {
         var job = CreateJob();
         job.UpdateCollectionProgress("entries", 10, 4, 0, false);
-        job.RecordCollectionFailure("entries", "the source stopped answering");
+        job.RecordCollectionFailure("entries", MigrationFailureCause.Unreachable);
 
         job.UpdateCollectionProgress("entries", 10, 5, 1, true);
 
         var progress = job.GetStatus().CollectionProgress["entries"];
-        progress.FailureReason.Should().Be("the source stopped answering");
+        progress.FailureCause.Should().Be(MigrationFailureCause.Unreachable);
         progress.DocumentsMigrated.Should().Be(5);
         progress.DocumentsFailed.Should().Be(1);
     }
@@ -289,11 +289,11 @@ public class MigrationJobServiceTests
     public void UpdateCollectionProgress_keeps_a_recorded_skip_reason()
     {
         var job = CreateJob();
-        job.RecordCollectionSkipped("profile", "no profile endpoint");
+        job.RecordCollectionSkipped("profile", MigrationSkipCause.NoProfileEndpoint);
 
         job.UpdateCollectionProgress("profile", 3, 3, 0, true);
 
-        job.GetStatus().CollectionProgress["profile"].SkippedReason.Should().Be("no profile endpoint");
+        job.GetStatus().CollectionProgress["profile"].SkipCause.Should().Be(MigrationSkipCause.NoProfileEndpoint);
     }
 
     /// <summary>Never answers, and says when a request has arrived.</summary>

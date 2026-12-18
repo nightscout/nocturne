@@ -144,7 +144,7 @@ public class OidcControllerLinkTests
         var result = await _controller.LinkCallback("code", "expected-state", null, null);
 
         result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be(
-            "/auth/error?error=callback_failed&description=" + Uri.EscapeDataString("Your session has ended. Sign in again."));
+            "/auth/error?error=callback_failed");
         _controller.HttpContext.Response.Headers.SetCookie.ToString()
             .Should().Contain(_options.Cookie.LinkStateCookieName, "the link state is cleared");
         _authService.Verify(
@@ -187,7 +187,7 @@ public class OidcControllerLinkTests
         _authService
             .Setup(s => s.HandleLinkCallbackAsync(
                 "code", "expected-state", "expected-state", subjectId,
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()))
             .ReturnsAsync(OidcLinkResult.Succeeded(Guid.NewGuid(), "/settings/account"));
 
         var result = await _controller.LinkCallback("code", "expected-state", null, null);
@@ -215,7 +215,7 @@ public class OidcControllerLinkTests
         _authService
             .Setup(s => s.HandleLinkCallbackAsync(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), subjectId,
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()))
             .ReturnsAsync(OidcLinkResult.Failed("identity_already_linked", "already linked"));
 
         var result = await _controller.LinkCallback("code", "state", null, null);

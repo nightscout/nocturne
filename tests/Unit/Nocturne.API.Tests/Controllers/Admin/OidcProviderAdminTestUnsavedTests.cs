@@ -36,7 +36,7 @@ public sealed class OidcProviderAdminTestUnsavedTests
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient("OidcProvider")).Returns(new HttpClient(handler));
         var controller = new OidcProviderAdminController(
-            Mock.Of<IOidcProviderService>(), Mock.Of<ISubjectRepository>(), factory.Object)
+            Mock.Of<IOidcProviderService>(), Mock.Of<ISubjectRepository>(), factory.Object, Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.API.Controllers.V4.TenantAdmin.OidcProviderAdminController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
