@@ -18,8 +18,9 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// sends a pull to the Nightscout it came from, and nothing else runs as one.
 /// </summary>
 /// <remarks>
-/// Every method of every publisher is called through the store a connector holds, so a method added to one is
-/// checked unasked. The connector's constructors are read for what else it could write through.
+/// Every method of every publisher but its listed reads is called through the store a connector holds, so a
+/// method added to one is checked unasked, whatever its name. The connector's constructors are read for what
+/// else it could write through.
 /// <para>
 /// It cannot see a store that puts its work on a queue: the mark follows the awaited call, and work another
 /// scope runs later announces without it. It cannot see a service the connector takes from an
@@ -92,11 +93,30 @@ public class NightscoutPullGuardTests
             .MakeGenericMethod(store)
             .Invoke(null, [method, source])!;
 
-    private static IEnumerable<(Type Store, MethodInfo Method)> Writes =>
+    /// <summary>The publishers' reads, which store nothing. Every other method of a publisher is a write.</summary>
+    private static readonly string[] Reads =
+    [
+        $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetStoredEntryIdsAsync)}",
+        $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetLatestEntryTimestampAsync)}",
+        $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetLatestSensorGlucoseTimestampAsync)}",
+        $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetLatestTreatmentTimestampAsync)}",
+        $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetStoredTreatmentIdsAsync)}",
+        $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetOpenSpanTreatmentsAsync)}",
+        $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetStoredCarbIntakeIdsAsync)}",
+        $"{nameof(IDevicePublisher)}.{nameof(IDevicePublisher.GetLatestDeviceStatusTimestampAsync)}",
+        $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetStoredActivityIdsAsync)}",
+        $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetLatestActivityTimestampAsync)}",
+        $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetLatestStateSpanTimestampAsync)}",
+    ];
+
+    private static IEnumerable<(Type Store, MethodInfo Method)> Methods =>
         from store in Publishers
         from method in store.GetMethods()
-        where !method.Name.StartsWith("Get", StringComparison.Ordinal)
         select (store, method);
+
+    private static string NameOf((Type Store, MethodInfo Method) method) => $"{method.Store.Name}.{method.Method.Name}";
+
+    private static IEnumerable<(Type Store, MethodInfo Method)> Writes => Methods.Where(m => !Reads.Contains(NameOf(m)));
 
     [Fact]
     public async Task EveryWriteTheNightscoutConnectorMakes_RunsAsAPull_AndNoOtherConnectorsDoes()
@@ -127,6 +147,7 @@ public class NightscoutPullGuardTests
             nameof(IMetadataPublisher.PublishActivityAsync), nameof(IMetadataPublisher.PublishRecentActivityAsync),
             nameof(IMetadataPublisher.PublishFoodAsync), nameof(IMetadataPublisher.PublishProfilesAsync),
         ]);
+        Methods.Select(NameOf).Should().Contain(Reads, "a read left on the list after it is gone would let a write of its name go unchecked");
     }
 
     private static IEnumerable<(string Owner, Type Given)> GivenInTheConnector =>

@@ -215,7 +215,7 @@ public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightsco
 
     public static TheoryData<string> EveryKind => [.. Kinds.Keys];
 
-    public static TheoryData<string> Fingerprinted => ["sgv", "mbg", "cal", "treatment", "target", "activity"];
+    public static TheoryData<string> Fingerprinted => ["sgv", "mbg", "cal", "treatment", "target", "activity", "heart rate", "steps", "sleep"];
 
     private async Task<List<JsonObject>> ReadAsync(HttpClient client, Kind kind)
     {
@@ -349,8 +349,8 @@ public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightsco
         return kept;
     }
 
-    private static IQueryable<IWriteBackSent>[] Rows(NocturneDbContext db) =>
-        [db.SensorGlucose, db.MeterGlucose, db.Calibrations, db.Boluses, db.StateSpans];
+    private static IQueryable<IWriteBackFingerprinted>[] Rows(NocturneDbContext db) =>
+        [db.SensorGlucose, db.MeterGlucose, db.Calibrations, db.Boluses, db.StateSpans, db.HeartRates, db.StepCounts, db.SleepSessions];
 
     /// <summary>Publishes copies Nightscout served earlier, as a pull that read them then and stores them only now.</summary>
     private async Task PullAsync(Kind kind, List<JsonObject> served)
@@ -441,7 +441,7 @@ public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightsco
             ((string?)(await UpstreamAsync(kind)).Single()["created_at"]).Should().Be(Iso(_at));
         Sent.Should().ContainSingle();
         var writes = _upstream.Writes.Count;
-        if (kind.Collection is "entries" or "treatments" || name == "activity")
+        if (kind.Collection is "entries" or "treatments" or "activity")
             await AssertKeptIsHeldAsync(kind);
 
         await SyncAsync();
@@ -473,6 +473,37 @@ public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightsco
 
         (await OneStoredAsync(kind)).Should().Be(50);
         (await OneUpstreamAsync(kind)).Should().Be(50);
+        _upstream.Writes.Should().HaveCount(writes);
+    }
+
+    /// <summary>
+    /// A pull that read the copy an edit replaces and stores it while the edit's first send is under way,
+    /// before Nightscout answers, is an echo: applying it would undo the edit here while Nightscout takes it.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Fingerprinted))]
+    public async Task APullOfTheCopyAnEditReplaces_DuringItsFirstSend_LeavesTheEdit(string name)
+    {
+        var kind = Kinds[name];
+        await WriteUpstreamAsync(kind, kind.Document(_at, 40));
+        await SyncAsync();
+        var original = await UpstreamAsync(kind);
+        var pulled = 0;
+        _upstream.WhileWriting = async _ =>
+        {
+            await PullAsync(kind, original);
+            pulled++;
+        };
+
+        await EditAsync(kind, 45);
+
+        _upstream.WhileWriting = null;
+        pulled.Should().Be(1);
+        (await OneStoredAsync(kind)).Should().Be(45);
+        (await OneUpstreamAsync(kind)).Should().Be(45);
+        var writes = _upstream.Writes.Count;
+        await SyncAsync();
+        (await OneStoredAsync(kind)).Should().Be(45);
         _upstream.Writes.Should().HaveCount(writes);
     }
 
@@ -563,7 +594,7 @@ public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightsco
         var aged = DateTimeOffset.UtcNow.AddHours(-2).ToUnixTimeSeconds();
         foreach (var rows in Rows(db))
         {
-            foreach (var row in await rows.AsTracking().ToListAsync())
+            foreach (var row in await rows.AsTracking().Where(r => r.WriteBackSentFingerprint != null).ToListAsync())
                 row.WriteBackSentFingerprint = System.Text.RegularExpressions.Regex.Replace(row.WriteBackSentFingerprint!, "[0-9]{10}@", $"{aged}@");
         }
 
@@ -610,7 +641,7 @@ public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightsco
         await WriteUpstreamAsync(kind, kind.Document(_at.AddMinutes(20), 110));
         var neighbour = (await UpstreamAsync(kind)).Single();
         if (origin == "pulled")
-            await WriteUpstreamAsync(kind, kind.Document(_at, 100));
+            await WriteUpstreamAsync(kind, And(kind.Document(_at, 100), d => d["uploaderOnly"] = "kept"));
         else
             await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/entries", new JsonArray(kind.Document(_at, 100)));
         await SyncAsync();
@@ -635,6 +666,16 @@ public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightsco
         var other = held.Single(d => (string)d["_id"]! != (string)neighbour["_id"]!);
         ((long)other["date"]!).Should().Be(to.ToUnixTimeMilliseconds());
         ((string)other["type"]!).Should().Be(moved == "type" ? "mbg" : "sgv");
+        if (origin == "pulled")
+            ((string?)other["uploaderOnly"]).Should().Be("kept", "Nocturne does not store it, and the copy that held it is gone");
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            IQueryable<IWriteBackFingerprinted> movedRows = moved == "type"
+                ? db.MeterGlucose.Where(r => r.Mgdl == 100)
+                : db.SensorGlucose.Where(r => r.Mgdl == 100);
+            var kept = await movedRows.Select(r => r.WriteBackSentFingerprint).SingleAsync();
+            WriteBackFingerprint.Sends(kept!).First().Should().Equal(WriteBackFingerprint.Of(AsPulled<Entry>(other)));
+        }
 
         var writes = _upstream.Writes.Count;
         await SyncAsync();
@@ -643,19 +684,18 @@ public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightsco
     }
 
     /// <summary>
-    /// A send Nightscout refused leaves the edit in Nocturne alone, with nothing kept of it. The syncs the
-    /// connector runs on its own leave it, since the document there has not changed since it was stored. A
-    /// change made there is applied over it, and so is the document as it stands by a sync of a chosen range,
-    /// which restates what Nightscout holds.
+    /// A send Nightscout refused leaves the edit in Nocturne, and the copy it was to replace is kept as what
+    /// Nightscout holds. A pull of that copy, by any sync, is an echo and changes nothing. A change made at
+    /// Nightscout is applied over the edit, and the next edit is sent.
     /// </summary>
     [Theory]
     [InlineData("sgv", "changed")]
     [InlineData("treatment", "changed")]
     [InlineData("activity", "changed")]
-    [InlineData("sgv", "ranged")]
-    [InlineData("treatment", "ranged")]
-    [InlineData("activity", "ranged")]
-    public async Task AnEditNightscoutRefused_KeepsNoFingerprint_AndStaysUntilNightscoutSaysOtherwise(string name, string then)
+    [InlineData("sgv", "edited again")]
+    [InlineData("treatment", "edited again")]
+    [InlineData("activity", "edited again")]
+    public async Task AnEditNightscoutRefused_StaysHere_UntilNightscoutChangesOrTheNextEditIsSent(string name, string then)
     {
         var kind = Kinds[name];
         await WriteUpstreamAsync(kind, kind.Document(_at, 40));
@@ -665,24 +705,25 @@ public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightsco
         await EditAsync(kind, 45);
 
         _upstream.Refuses = null;
-        (await KeptAsync()).Should().OnlyContain(kept => kept == null);
         (await OneUpstreamAsync(kind)).Should().Be(40);
         await SyncAsync();
+        await SyncAsync(Sync.Ranged);
         (await OneStoredAsync(kind)).Should().Be(45);
+        _upstream.Writes.Should().BeEmpty();
 
         if (then == "changed")
         {
             await ChangeUpstreamAsync(kind, 50);
             await SyncAsync();
             (await OneStoredAsync(kind)).Should().Be(50);
+            _upstream.Writes.Should().BeEmpty();
         }
         else
         {
-            await SyncAsync(Sync.Ranged);
-            (await OneStoredAsync(kind)).Should().Be(40);
+            await EditAsync(kind, 46);
+            (await OneUpstreamAsync(kind)).Should().Be(46);
+            Sent.Should().ContainSingle();
         }
-
-        _upstream.Writes.Should().BeEmpty();
     }
 }
 

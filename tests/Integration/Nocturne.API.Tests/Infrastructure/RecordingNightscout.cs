@@ -37,6 +37,9 @@ public sealed class RecordingNightscout : IAsyncDisposable
     /// <summary>The writes answered with 500 in place of being passed on. They are kept in no list.</summary>
     public Func<RecordedUpstreamWrite, bool>? Refuses { get; set; }
 
+    /// <summary>Runs as each write arrives, before it is passed on: what happens while Nocturne waits on a send.</summary>
+    public Func<RecordedUpstreamWrite, Task>? WhileWriting { get; set; }
+
     public static async Task<RecordingNightscout> StartAsync(string target)
     {
         var builder = WebApplication.CreateSlimBuilder();
@@ -64,6 +67,8 @@ public sealed class RecordingNightscout : IAsyncDisposable
             }
 
             _writes.Enqueue(write);
+            if (WhileWriting is { } during)
+                await during(write);
         }
 
         using var request = new HttpRequestMessage(new HttpMethod(context.Request.Method), path);

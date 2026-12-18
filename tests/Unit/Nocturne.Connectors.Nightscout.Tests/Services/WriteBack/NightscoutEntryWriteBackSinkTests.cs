@@ -207,7 +207,7 @@ public class NightscoutEntryWriteBackSinkTests
         await Sink(upstream).OnUpdatedAsync(Edited());
 
         upstream.Writes.Should().Equal("POST /api/v1/entries");
-        upstream.Sending.Should().ContainSingle();
+        upstream.Sending.Should().HaveCount(2).And.OnlyContain(s => s.After < upstream.Requests.Count);
         upstream.Sent.Should().BeEmpty();
     }
 
@@ -220,13 +220,87 @@ public class NightscoutEntryWriteBackSinkTests
         await Sink(upstream).OnUpdatedAsync(edited);
 
         var expected = NightscoutEntryWriteBackSink.AsPulled(edited);
-        upstream.Sending.Should().ContainSingle().Which.After.Should().Be(0);
-        var sent = upstream.Sent.Should().ContainSingle().Subject;
-        sent.Should().BeEquivalentTo(upstream.Sending[0].Record with { Replaced = sent.Replaced });
-        sent.Should().BeEquivalentTo(new WriteBackSentRecord(
-            Id, null, [expected],
-            WriteBackFingerprint.Of(JsonSerializer.Deserialize<Entry[]>(upstream.ById, UpstreamIdentityJson.ReadOptions)![0])));
-        sent.Replaced.Should().NotBe(expected);
+        var replaced = WriteBackFingerprint.Of(JsonSerializer.Deserialize<Entry[]>(upstream.ById, UpstreamIdentityJson.ReadOptions)![0]);
+        var sent = new WriteBackSentRecord(Id, null, [expected], replaced);
+        upstream.Sending.Should().BeEquivalentTo(
+            [(sent with { Replaced = null }, 0), (sent, upstream.Requests.ToList().IndexOf("POST /api/v1/entries"))],
+            o => o.WithStrictOrdering());
+        upstream.Sent.Should().ContainSingle().Which.Should().BeEquivalentTo(sent);
+        replaced.Should().NotBe(expected);
+    }
+
+    [Fact]
+    public async Task An_edit_upstream_refuses_leaves_the_copy_it_was_to_replace_recorded_with_it()
+    {
+        var upstream = new HeldUpstream { ById = Held(), Refuses = uri => uri.AbsolutePath == "/api/v1/entries" };
+
+        await Sink(upstream).OnUpdatedAsync(Edited());
+
+        upstream.Sending.Should().HaveCount(2);
+        upstream.Sending[1].Record.Replaced.Should().NotBeNull();
+        upstream.Sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_edit_sent_again_after_a_refusal_names_only_the_copy_it_replaces_now()
+    {
+        var upstream = new HeldUpstream { ById = Held(), Refuses = uri => uri.AbsolutePath == "/api/v1/entries" };
+        var sink = Sink(upstream);
+        var edited = Edited();
+        await sink.OnUpdatedAsync(edited);
+        var changed = JsonNode.Parse(Held())![0]!.AsObject();
+        changed["sgv"] = 130;
+        upstream.ById = new JsonArray(changed.DeepClone()).ToJsonString();
+        upstream.Refuses = _ => false;
+
+        await sink.OnUpdatedAsync(edited);
+
+        upstream.Sent.Should().ContainSingle().Which.Replaced.Should().Be(
+            WriteBackFingerprint.Of(JsonSerializer.Deserialize<Entry>(changed.ToJsonString(), UpstreamIdentityJson.ReadOptions)!));
+    }
+
+    /// <summary>The fields only the uploader set, which the delete of the copy would lose with it.</summary>
+    [Fact]
+    public async Task An_edit_moved_off_its_copy_carries_the_fields_only_its_uploader_set()
+    {
+        var copy = JsonNode.Parse(Held(date: At - 60_000, sysTime: "2026-12-01T07:59:00.250Z", utcOffset: 60, identifier: OtherId))![0]!.AsObject();
+        copy["xDrip_raw"] = new JsonObject { ["counts"] = 151234.5 };
+        copy["uploaderNote"] = "kept";
+        copy["units"] = "mmol";
+        copy["direction"] = "DoubleUp";
+        copy["mgdl"] = 100;
+        copy["dateString"] = "2026-12-01T08:59:00.250+01:00";
+        copy["srvModified"] = 1;
+        copy["srvCreated"] = 1;
+        copy["mills"] = At - 60_000;
+        copy["isValid"] = true;
+        var upstream = new HeldUpstream { ById = new JsonArray(copy.DeepClone()).ToJsonString() };
+        var edited = Edited();
+        edited.AdditionalProperties = new() { ["uploaderNote"] = JsonSerializer.SerializeToElement("edited") };
+
+        await Sink(upstream).OnUpdatedAsync(edited);
+
+        var posted = Posted(upstream);
+        posted["xDrip_raw"]!.ToJsonString().Should().Be("""{"counts":151234.5}""");
+        ((string?)posted["uploaderNote"]).Should().Be("edited");
+        ((string?)posted["identifier"]).Should().Be(Id);
+        ((double)posted["sgv"]!).Should().Be(120);
+        ((string?)posted["dateString"]).Should().Be("2026-12-01T08:00:00.250+00:00");
+        ((long)posted["date"]!).Should().Be(At);
+        foreach (var stamped in (string[])["_id", "sysTime", "utcOffset", "srvModified", "srvCreated", "mills", "isValid", "direction", "mgdl", "units"])
+            posted[stamped]?.ToJsonString().Should().NotBe(copy[stamped]!.ToJsonString(), stamped);
+    }
+
+    [Fact]
+    public async Task An_edit_in_place_takes_nothing_from_the_copy_it_writes_onto()
+    {
+        var copy = JsonNode.Parse(Held())![0]!.AsObject();
+        copy["uploaderNote"] = "upstream";
+        var upstream = new HeldUpstream { ById = new JsonArray(copy.DeepClone()).ToJsonString() };
+
+        await Sink(upstream).OnUpdatedAsync(Edited());
+
+        Posted(upstream).ContainsKey("uploaderNote").Should().BeFalse("the POST of an edit in place is a $set, which keeps it");
     }
 
     [Fact]

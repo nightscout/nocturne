@@ -25,7 +25,7 @@ public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackS
         string source, DateTime from, DateTime to, CancellationToken ct = default);
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync" />
-    /// <remarks>Only an activity stored as a state span is among them.</remarks>
+    /// <remarks>A heart rate, step count or sleep session row is among them only once write-back has sent it.</remarks>
     Task<IEnumerable<WriteBackSendable>> GetLegacyIdsWriteBackMaySendAsync(
         IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct = default);
 

@@ -125,10 +125,12 @@ public class NightscoutActivityWriteBackSinkTests
 
         await Sink(upstream).OnUpdatedAsync(edited);
 
-        upstream.Sending.Should().ContainSingle().Which.After.Should().Be(0);
-        upstream.Sent.Should().ContainSingle().Which.Should().BeEquivalentTo(new WriteBackSentRecord(
+        var sent = new WriteBackSentRecord(
             Id, null, [NightscoutActivityWriteBackSink.AsPulled(edited)],
-            WriteBackFingerprint.Of(JsonSerializer.Deserialize<Activity[]>(upstream.ById, UpstreamIdentityJson.ReadOptions)![0])));
+            WriteBackFingerprint.Of(JsonSerializer.Deserialize<Activity[]>(upstream.ById, UpstreamIdentityJson.ReadOptions)![0]));
+        upstream.Sending.Should().BeEquivalentTo(
+            [(sent with { Replaced = null }, 0), (sent, upstream.Requests.Count - 1)], o => o.WithStrictOrdering());
+        upstream.Sent.Should().ContainSingle().Which.Should().BeEquivalentTo(sent);
     }
 
     [Fact]

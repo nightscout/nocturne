@@ -255,6 +255,32 @@ public class DecomposedActivityKeysTests : IDisposable
         (await other.HeartRates.Select(h => h.UpstreamFingerprint).ToListAsync()).Should().Equal([(string?)null]);
     }
 
+    /// <summary>
+    /// A heart rate, step count or sleep session write-back sent may be sent again, by what it keeps. One that
+    /// keeps nothing was never sent, whoever wrote it, and a row the ids do not name is not read.
+    /// </summary>
+    [Fact]
+    public async Task AHealthRowWriteBackSent_MaySendByWhatItKeeps_AndOneThatKeepsNothingMayNot()
+    {
+        T Sent<T>(T row, string fingerprint) where T : IWriteBackFingerprinted
+        {
+            row.WriteBackSentFingerprint = fingerprint;
+            return row;
+        }
+
+        await StoreAsync(_tenant,
+            Sent(From(Heart("heart"), "uploader"), "heart-sent"),
+            From(Heart("heart-unsent"), "uploader"),
+            Sent(From(Steps("steps"), Connector), "steps-sent"),
+            Sent(Sleep("sleep", ActivityStateSpanMapper.StoredSleepSessionSource), "sleep-sent"),
+            Sent(From(Heart("unnamed"), "uploader"), "unnamed-sent"));
+
+        var sendable = await Keys(_tenant).GetLegacyIdsWriteBackMaySendAsync(["heart", "heart-unsent", "steps", "sleep"], Connector);
+
+        sendable.Select(s => (s.LegacyId, s.SentFingerprint)).Should().BeEquivalentTo(
+            [("heart", "heart-sent"), ("steps", "steps-sent"), ("sleep", "sleep-sent")]);
+    }
+
     [Fact]
     public async Task ADeleteRemovesTheSourcesActivitiesUnderTheIdsAsASystemSweep()
     {

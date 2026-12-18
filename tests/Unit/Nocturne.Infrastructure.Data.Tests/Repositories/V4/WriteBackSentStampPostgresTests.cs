@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -49,15 +50,27 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     private IWriteBackSends Keys(string table) => table switch
     {
         "bolus" => new DecomposedTreatmentKeys(Contexts(), _time),
-        "span" => new DecomposedActivityKeys(Contexts(), _time),
+        "span" or "heart rate" or "steps" or "sleep" => new DecomposedActivityKeys(Contexts(), _time),
         _ => new DecomposedEntryKeys(Contexts(), _time),
     };
 
-    private static IWriteBackSent Row(string table, string? legacyId)
+    private static IWriteBackFingerprinted Row(string table, string? legacyId)
     {
         var at = Now.UtcDateTime;
         return table switch
         {
+            "heart rate" => new HeartRateEntity { Id = Guid.CreateVersion7(), Timestamp = at, Bpm = 70, OriginalId = legacyId },
+            "steps" => new StepCountEntity { Id = Guid.CreateVersion7(), Timestamp = at, Metric = 100, OriginalId = legacyId },
+            "sleep" => new SleepSessionEntity
+            {
+                Id = Guid.CreateVersion7(),
+                StartTime = at.AddHours(-8),
+                EndTime = at,
+                Type = "sleep",
+                DetectionMethod = "manual",
+                Source = ActivityStateSpanMapper.StoredSleepSessionSource,
+                OriginalId = legacyId,
+            },
             "sgv" => new SensorGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = at, Mgdl = 120, LegacyId = legacyId },
             "mbg" => new MeterGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = at, Mgdl = 120, LegacyId = legacyId },
             "cal" => new CalibrationEntity { Id = Guid.CreateVersion7(), Timestamp = at, Slope = 1, LegacyId = legacyId },
@@ -74,8 +87,11 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         };
     }
 
-    private static IQueryable<IWriteBackSent> Rows(NocturneDbContext db, string table) => table switch
+    private static IQueryable<IWriteBackFingerprinted> Rows(NocturneDbContext db, string table) => table switch
     {
+        "heart rate" => db.HeartRates,
+        "steps" => db.StepCounts,
+        "sleep" => db.SleepSessions,
         "sgv" => db.SensorGlucose,
         "mbg" => db.MeterGlucose,
         "cal" => db.Calibrations,
@@ -84,7 +100,7 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         _ => db.StateSpans,
     };
 
-    private async Task StoreAsync(params IWriteBackSent[] rows)
+    private async Task StoreAsync(params IWriteBackFingerprinted[] rows)
     {
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
@@ -102,12 +118,11 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         await db.SaveChangesAsync();
     }
 
-    private async Task<string?> KeptAsync(string table, IWriteBackSent row)
+    private async Task<string?> KeptAsync(string table, IWriteBackFingerprinted row)
     {
         await using var db = Context();
-        var id = ((IIdentified)row).Id;
         return (await Rows(db, table).IgnoreQueryFilters().AsNoTracking().ToListAsync())
-            .Single(r => ((IIdentified)r).Id == id).WriteBackSentFingerprint;
+            .Single(r => r.Id == row.Id).WriteBackSentFingerprint;
     }
 
     public static TheoryData<string, bool> EachTableByEachName
@@ -115,7 +130,7 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         get
         {
             var data = new TheoryData<string, bool>();
-            foreach (var table in (string[])["sgv", "mbg", "cal", "span", "bolus"])
+            foreach (var table in (string[])["sgv", "mbg", "cal", "span", "bolus", "heart rate", "steps", "sleep"])
             {
                 data.Add(table, true);
                 data.Add(table, false);
@@ -138,12 +153,12 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
 
         await Keys(table).RecordSentAsync(
         [
-            new WriteBackSentRecord(byLegacyId ? "record" : null, ((IIdentified)named).Id, [Sent]),
+            new WriteBackSentRecord(byLegacyId ? "record" : null, named.Id, [Sent]),
             new WriteBackSentRecord("deleted", null, [Sent]),
         ]);
 
         (await KeptAsync(table, named)).Should().Be(Sent);
-        foreach (var other in (IWriteBackSent[])[neighbour, unnamed, deleted])
+        foreach (var other in (IWriteBackFingerprinted[])[neighbour, unnamed, deleted])
             (await KeptAsync(table, other)).Should().BeNull();
         _statements.Sql.Should().Contain(s => s.Contains("pg_advisory_xact_lock", StringComparison.Ordinal),
             "two sends of one record would otherwise each write over what the other added");
@@ -154,6 +169,7 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     [InlineData("sgv")]
     [InlineData("span")]
     [InlineData("bolus")]
+    [InlineData("sleep")]
     public async Task A_send_that_names_its_uuid_in_upper_case_is_kept_on_its_row(string table)
     {
         const string uuid = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
@@ -196,6 +212,48 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
 
         (await KeptAsync("span", sentBefore)).Should().Be(WriteBackFingerprint.Sending(Earlier, [Sent], Now));
         (await KeptAsync("span", never)).Should().BeNull();
+    }
+
+    /// <summary>
+    /// An edit begun onto a held upstream document keeps that document on a row that kept nothing, so a pull
+    /// of it before the send is accepted reads as an echo rather than undoing the edit.
+    /// </summary>
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("span")]
+    [InlineData("bolus")]
+    [InlineData("sleep")]
+    public async Task A_send_begun_onto_a_document_it_replaces_keeps_that_document_on_a_row_that_keeps_none(string table)
+    {
+        var row = Row(table, "record");
+        await StoreAsync(row);
+
+        await Keys(table).RecordSendingAsync([new WriteBackSentRecord("record", null, [Sent], Replaced)]);
+
+        var kept = await KeptAsync(table, row);
+        kept.Should().Be(WriteBackFingerprint.Sending(null, [Sent], Now, Replaced));
+        WriteBackFingerprint.MayBeSent(kept!, Replaced, Now).Should().BeTrue();
+        WriteBackFingerprint.MayBeSent(kept!, Sent, Now).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// The halves of a split meal each replace their own upstream document: the second half's send adds the
+    /// document only it replaced to the row the first half began on.
+    /// </summary>
+    [Fact]
+    public async Task A_second_send_begun_adds_the_document_only_it_replaces()
+    {
+        const string other = "other-replaced-document";
+        var row = Row("bolus", "meal");
+        await StoreAsync(row);
+        var keys = Keys("bolus");
+
+        await keys.RecordSendingAsync([new WriteBackSentRecord("meal", null, [Sent], Replaced)]);
+        await keys.RecordSendingAsync([new WriteBackSentRecord("meal", null, [Sent], $"{Replaced} {other}")]);
+
+        var kept = await KeptAsync("bolus", row);
+        foreach (var document in (string[])[Replaced, other, Sent])
+            WriteBackFingerprint.MayBeSent(kept!, document, Now).Should().BeTrue(document);
     }
 
     [Fact]

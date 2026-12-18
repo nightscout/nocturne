@@ -119,7 +119,7 @@ public sealed class DecomposedEntryKeys(INocturneDbContextFactory contexts, Time
 
     private Task StampAsync(
         IReadOnlyList<WriteBackSentRecord> records,
-        Func<string?, IReadOnlyList<string>, DateTimeOffset, string?> next,
+        Func<string?, IReadOnlyList<string>, DateTimeOffset, string?, string?> next,
         CancellationToken ct)
         => WriteBackSentStamp.RunAsync(contexts, time, records, next, async (db, stamp, token) =>
         {

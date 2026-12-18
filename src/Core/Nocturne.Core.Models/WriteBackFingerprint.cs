@@ -183,44 +183,62 @@ public static class WriteBackFingerprint
     /// What a row stores once upstream has accepted its record as <paramref name="documents"/>, from
     /// what it stores (<paramref name="stored"/>, null for nothing): that send as the confirmed one,
     /// then each send begun after it. The confirmed send and those begun before this one become
-    /// earlier sends, which a pull that read them before this send can still bring back.
+    /// earlier sends, which a pull that read them before this send can still bring back. A row that
+    /// stores nothing takes the upstream documents the send took the place of (<paramref name="replaced"/>,
+    /// as <see cref="Stored"/> lists them) as its confirmed send.
     /// </summary>
-    public static string Accepted(string? stored, IReadOnlyList<string> documents, DateTimeOffset now)
+    public static string Accepted(string? stored, IReadOnlyList<string> documents, DateTimeOffset now, string? replaced = null)
     {
         var send = Stored(documents);
-        var history = SendHistory.Parse(stored, now);
+        var history = SendHistory.Parse(stored ?? replaced, now);
         if (history.Current.Count == 0)
             return send;
 
         var at = history.Current.LastIndexOf(send);
-        var replaced = at < 0 ? history.Current.Take(1) : history.Current.Take(at);
+        // Stryker disable once Equality : at 0 Take(1) adds only the send kept, which Supersede leaves out
+        var superseded = at < 0 ? history.Current.Take(1) : history.Current.Take(at);
         var after = at < 0 ? history.Current.Skip(1) : history.Current.Skip(at + 1);
-        return (history with { Current = [send, .. after] }).Supersede(replaced, send, now).Format();
+        return (history with { Current = [send, .. after] }).Supersede(superseded, send, now).Format();
     }
 
     /// <summary>
     /// What a row stores while its record goes upstream as <paramref name="documents"/>, before upstream
     /// answers: what it stores, with this send as the latest begun, so a pull at any moment of the
     /// send reads any document of it as an echo, and one the send fails part way through too. A send
-    /// already begun moves to the latest, so accepting it lets go of those begun before it. A row that
-    /// stores nothing stays so: only <see cref="Accepted"/> says write-back sent a record.
+    /// already begun moves to the latest, so accepting it lets go of those begun before it.
     /// </summary>
-    public static string? Sending(string? stored, IReadOnlyList<string> documents, DateTimeOffset now)
+    /// <remarks>
+    /// The upstream documents the send takes the place of (<paramref name="replaced"/>, as <see cref="Stored"/>
+    /// lists them) read as echoes too: a pull may have read one before the send and store it after, which
+    /// would undo the edit here while upstream holds it. A row that stores nothing takes them as its
+    /// confirmed send, and stays so with none. Any of them a row does not hold becomes an earlier send.
+    /// </remarks>
+    public static string? Sending(string? stored, IReadOnlyList<string> documents, DateTimeOffset now, string? replaced = null)
     {
-        var history = SendHistory.Parse(stored, now);
+        var history = SendHistory.Parse(stored ?? replaced, now);
         if (history.Current.Count == 0)
             return stored;
 
         var send = Stored(documents);
         var confirmed = history.Current[0];
         List<string> pending = [.. history.Current.Skip(1).Where(s => s != send)];
-        if (send == confirmed && pending.Count == 0)
-            return stored;
+        var changed = stored is null;
+        if (send != confirmed || pending.Count > 0)
+        {
+            pending.Add(send);
+            var overflow = Math.Max(pending.Count - MaxUnconfirmedSends, 0);
+            history = (history with { Current = [confirmed, .. pending.Skip(overflow)] }).Supersede(pending.Take(overflow), send, now);
+            changed = true;
+        }
 
-        pending.Add(send);
-        var overflow = Math.Max(pending.Count - MaxUnconfirmedSends, 0);
-        var kept = history with { Current = [confirmed, .. pending.Skip(overflow)] };
-        return kept.Supersede(pending.Take(overflow), send, now).Format();
+        List<string> unheld = [.. (replaced ?? "").Split(DocumentSeparator, StringSplitOptions.RemoveEmptyEntries).Where(d => !history.Holds(d))];
+        if (unheld.Count > 0)
+        {
+            history = history.Supersede(unheld, send, now);
+            changed = true;
+        }
+
+        return changed ? history.Format() : stored;
     }
 
     /// <summary>
@@ -231,9 +249,7 @@ public static class WriteBackFingerprint
     public static bool MayBeSent(string stored, string fingerprint, DateTimeOffset now)
     {
         var history = SendHistory.Parse(stored, now);
-        return history.LostUntil is not null
-            || history.Current.Concat(history.Earlier.Select(e => e.Send))
-                .Any(send => send.Split(DocumentSeparator).Contains(fingerprint, StringComparer.Ordinal));
+        return history.LostUntil is not null || history.Holds(fingerprint);
     }
 
     /// <summary>
@@ -297,6 +313,11 @@ public static class WriteBackFingerprint
 
             return new SendHistory(current, earlier, lostUntil);
         }
+
+        /// <summary>Whether a send it keeps, current or earlier, went as the document of <paramref name="fingerprint"/>.</summary>
+        public bool Holds(string fingerprint) =>
+            Current.Concat(Earlier.Select(e => e.Send))
+                .Any(send => send.Split(DocumentSeparator).Contains(fingerprint, StringComparer.Ordinal));
 
         private static bool TryReadSecond(string text, out long second) =>
             long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out second);

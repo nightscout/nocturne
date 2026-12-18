@@ -19,12 +19,12 @@ internal sealed class WriteBackSentStamp
     /// <summary>Serialises the stamps of a tenant, each of which reads what its rows store and writes it on.</summary>
     private const int LockClass = 0x4E57_4253;
 
-    private readonly Func<string?, IReadOnlyList<string>, DateTimeOffset, string?> _next;
+    private readonly Func<string?, IReadOnlyList<string>, DateTimeOffset, string?, string?> _next;
     private readonly DateTimeOffset _now;
 
     private WriteBackSentStamp(
         IReadOnlyList<WriteBackSentRecord> records,
-        Func<string?, IReadOnlyList<string>, DateTimeOffset, string?> next,
+        Func<string?, IReadOnlyList<string>, DateTimeOffset, string?, string?> next,
         DateTimeOffset now)
     {
         _next = next;
@@ -51,7 +51,7 @@ internal sealed class WriteBackSentStamp
     /// <summary>
     /// Runs <paramref name="stamp"/> in one transaction, under a lock on the tenant, so two sends of one
     /// record cannot each write over what the other added. <paramref name="next"/> gives what a row stores
-    /// from what it stored and its record's documents.
+    /// from what it stored, its record's documents, the time and the upstream documents the send replaced.
     /// </summary>
     /// <remarks>
     /// Runs with the member history clamp lifted: the record was sent because its writer may write it, and a
@@ -62,7 +62,7 @@ internal sealed class WriteBackSentStamp
         INocturneDbContextFactory contexts,
         TimeProvider time,
         IReadOnlyList<WriteBackSentRecord> records,
-        Func<string?, IReadOnlyList<string>, DateTimeOffset, string?> next,
+        Func<string?, IReadOnlyList<string>, DateTimeOffset, string?, string?> next,
         Func<NocturneDbContext, WriteBackSentStamp, CancellationToken, Task> stamp,
         CancellationToken ct)
     {
@@ -102,14 +102,34 @@ internal sealed class WriteBackSentStamp
             ct);
     }
 
+    /// <summary>
+    /// Stamps the live rows among <paramref name="rows"/> a record names by their original id or their own.
+    /// An original id is not read under <see cref="LegacyIdCase.Stored"/>, so it is looked up in that form.
+    /// </summary>
+    public async Task WriteByOriginalIdAsync<T>(IQueryable<T> rows, CancellationToken ct)
+        where T : class, IOriginalIdentified, IWriteBackFingerprinted
+    {
+        var ids = LegacyIdCase.LookupForms(ByLegacyId.Keys);
+        Guid[] rowIds = [.. ByRow.Keys];
+        var found = await rows.AsNoTracking()
+            .Where(e => (e.OriginalId != null && ids.Contains(e.OriginalId)) || rowIds.Contains(e.Id))
+            .Select(e => new { e.Id, e.OriginalId, e.WriteBackSentFingerprint })
+            .ToListAsync(ct);
+        await WriteAsync(
+            rows,
+            found.Select(r => new SentRow(
+                r.Id, ByRow.GetValueOrDefault(r.Id) ?? NamedBy(LegacyIdCase.Stored(r.OriginalId))!, r.WriteBackSentFingerprint)),
+            ct);
+    }
+
     /// <summary>Stamps each of <paramref name="sent"/> among <paramref name="rows"/> whose value changes, in one statement.</summary>
     public async Task WriteAsync<T>(IQueryable<T> rows, IEnumerable<SentRow> sent, CancellationToken ct)
-        where T : class, IIdentified, IWriteBackSent
+        where T : class, IWriteBackFingerprinted
     {
         var stamped = new Dictionary<Guid, string>();
         foreach (var row in sent)
         {
-            if (_next(row.Stored ?? row.Sent.Replaced, row.Sent.Documents, _now) is { } value && value != row.Stored)
+            if (_next(row.Stored, row.Sent.Documents, _now, row.Sent.Replaced) is { } value && value != row.Stored)
                 stamped[row.Id] = value;
         }
 

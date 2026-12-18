@@ -13,7 +13,19 @@ namespace Nocturne.Infrastructure.Data.Migrations
         {
             migrationBuilder.AddColumn<string>(
                 name: "write_back_sent_fingerprint",
+                table: "step_counts",
+                type: "text",
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
+                name: "write_back_sent_fingerprint",
                 table: "state_spans",
+                type: "text",
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
+                name: "write_back_sent_fingerprint",
+                table: "sleep_sessions",
                 type: "text",
                 nullable: true);
 
@@ -31,6 +43,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
             migrationBuilder.AddColumn<string>(
                 name: "write_back_sent_fingerprint",
+                table: "heart_rates",
+                type: "text",
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
+                name: "write_back_sent_fingerprint",
                 table: "calibrations",
                 type: "text",
                 nullable: true);
@@ -41,7 +59,15 @@ namespace Nocturne.Infrastructure.Data.Migrations
         {
             migrationBuilder.DropColumn(
                 name: "write_back_sent_fingerprint",
+                table: "step_counts");
+
+            migrationBuilder.DropColumn(
+                name: "write_back_sent_fingerprint",
                 table: "state_spans");
+
+            migrationBuilder.DropColumn(
+                name: "write_back_sent_fingerprint",
+                table: "sleep_sessions");
 
             migrationBuilder.DropColumn(
                 name: "write_back_sent_fingerprint",
@@ -50,6 +76,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
             migrationBuilder.DropColumn(
                 name: "write_back_sent_fingerprint",
                 table: "meter_glucose");
+
+            migrationBuilder.DropColumn(
+                name: "write_back_sent_fingerprint",
+                table: "heart_rates");
 
             migrationBuilder.DropColumn(
                 name: "write_back_sent_fingerprint",

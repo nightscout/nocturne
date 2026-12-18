@@ -5,8 +5,10 @@ namespace Nocturne.Core.Contracts.Treatments;
 /// <summary>
 /// The upstream documents of each stored row's record a pull may bring back as an echo, by their
 /// <see cref="WriteBackFingerprint"/>, in the list <see cref="WriteBackFingerprint.Stored"/> describes. A
-/// row holds them only once upstream has accepted a send of its record, so their presence also answers
-/// whether write-back ever sent it.
+/// row holds them once write-back has begun an edit of its record onto a document upstream holds, or
+/// upstream has accepted a send of it, so their presence also answers whether write-back ever sent it. An
+/// edit upstream refused leaves them: the edit stays here, a pull of the document it was to replace is an
+/// echo, a later change made upstream is applied, and the next edit is sent.
 /// </summary>
 public interface IWriteBackSends
 {
@@ -18,8 +20,9 @@ public interface IWriteBackSends
 
     /// <summary>
     /// Adds the documents each of <paramref name="records"/> is about to go upstream as to its live rows
-    /// that already hold some (<see cref="WriteBackFingerprint.Sending"/>), before the send, so a pull
-    /// during it, or after it fails part way, reads them as echoes. A row that holds none is left so.
+    /// (<see cref="WriteBackFingerprint.Sending"/>), before the send, so a pull during it, or after it fails
+    /// part way, reads them as echoes, and those of <see cref="WriteBackSentRecord.Replaced"/> too. A row
+    /// that holds none is left so when the record names no upstream document it replaces.
     /// </summary>
     Task RecordSendingAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default);
 }
@@ -58,8 +61,8 @@ public interface IWriteBackSentRecords : IWriteBackSends
 /// <see cref="PreBolusSplit.ForWriteBack"/> splits into its bolus and its carbs.
 /// </param>
 /// <param name="Replaced">
-/// The <see cref="WriteBackFingerprint"/> of the upstream document the send took the place of. A row that
-/// holds none yet keeps it as an earlier send, which a pull that read it before this one can still bring back.
+/// The <see cref="WriteBackFingerprint"/> of each upstream document the send takes the place of, as
+/// <see cref="WriteBackFingerprint.Stored"/> lists them: a pull that read one before the send can still bring it back.
 /// </param>
 public sealed record WriteBackSentRecord(
     string? LegacyId, Guid? RecordId, IReadOnlyList<string> Documents, string? Replaced = null);

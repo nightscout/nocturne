@@ -149,9 +149,36 @@ public sealed class DecomposedActivityKeys(
             return [];
 
         await using var db = await contexts.CreateAsync(ct);
-        return await StateSpanLegacyKeys.WriteBackMaySendAsync(
-            StateSpanRepository.Activities(db.StateSpans.IncludingDeleted().AsNoTracking()), legacyIds, skippedSource, ct);
+        var ids = LegacyIdCase.LookupForms(legacyIds);
+        List<LegacyWireIdLookups.WriteBackCandidate> fingerprinted =
+        [
+            .. await Named(db.HeartRates, ids).Select(r => Candidate(r.OriginalId!, r.Id, r.DataSource, r.WriteBackSentFingerprint)).ToListAsync(ct),
+            .. await Named(db.StepCounts, ids).Select(r => Candidate(r.OriginalId!, r.Id, r.DataSource, r.WriteBackSentFingerprint)).ToListAsync(ct),
+            .. await Named(Sessions(db), ids).Select(r => Candidate(r.OriginalId!, r.Id, null, r.WriteBackSentFingerprint)).ToListAsync(ct),
+        ];
+        return
+        [
+            .. await StateSpanLegacyKeys.WriteBackMaySendAsync(
+                StateSpanRepository.Activities(db.StateSpans.IncludingDeleted().AsNoTracking()), legacyIds, skippedSource, ct),
+            .. LegacyWireIdLookups.WriteBackMaySend(fingerprinted, skippedSource)
+                .Select(r => new WriteBackSendable(r.LegacyId, r.Source, r.SentFingerprint)),
+        ];
     }
+
+    /// <summary>The live rows among <paramref name="ids"/> of a table no live write marks (<see cref="IWriteBackTracked"/>).</summary>
+    private static IQueryable<T> Named<T>(IQueryable<T> rows, IReadOnlyList<string> ids)
+        where T : class, IOriginalIdentified, IWriteBackFingerprinted =>
+        rows.AsNoTracking().Where(r => ids.Contains(r.OriginalId!));
+
+    /// <summary>
+    /// A row of a table no live write marks, as never written live: one that keeps nothing was never sent,
+    /// whoever wrote it.
+    /// </summary>
+    private static LegacyWireIdLookups.WriteBackCandidate Candidate(string originalId, Guid id, string? source, string? fingerprint) =>
+        new(originalId, id, source, DeletedAt: null, WrittenLive: false, fingerprint);
+
+    private static IQueryable<SleepSessionEntity> Sessions(NocturneDbContext db) =>
+        db.SleepSessions.Where(s => s.Source == ActivityStateSpanMapper.StoredSleepSessionSource);
 
     /// <inheritdoc />
     public async Task<IEnumerable<UnkeyedOwnId>> FindUnkeyedOwnIdsAsync(
@@ -201,7 +228,11 @@ public sealed class DecomposedActivityKeys(
         StateSpanRepository.Activities(db.StateSpans.IncludingDeleted()).Where(s => s.LegacyId == null && ids.Contains(s.Id));
 
     /// <inheritdoc />
-    /// <remarks>Only a span keeps what was sent: no write by id reaches a heart rate, step count or sleep session.</remarks>
+    /// <remarks>
+    /// Every table an activity is stored in keeps what was sent, since an edit by id reaches each: a span, a
+    /// sleep session by its uuid (<c>ActivityService.UpdateActivityAsync</c>), and a heart rate, step count or
+    /// sleep session by its original id, which a v1 PUT or a re-send of the activity upserts.
+    /// </remarks>
     public Task RecordSentAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
         => StampAsync(records, WriteBackFingerprint.Accepted, ct);
 
@@ -211,10 +242,16 @@ public sealed class DecomposedActivityKeys(
 
     private Task StampAsync(
         IReadOnlyList<WriteBackSentRecord> records,
-        Func<string?, IReadOnlyList<string>, DateTimeOffset, string?> next,
+        Func<string?, IReadOnlyList<string>, DateTimeOffset, string?, string?> next,
         CancellationToken ct)
         => WriteBackSentStamp.RunAsync(
-            contexts, time, records, next, (db, stamp, token) => stamp.WriteAsync(Spans(db), token), ct);
+            contexts, time, records, next, async (db, stamp, token) =>
+            {
+                await stamp.WriteAsync(Spans(db), token);
+                await stamp.WriteByOriginalIdAsync(db.HeartRates, token);
+                await stamp.WriteByOriginalIdAsync(db.StepCounts, token);
+                await stamp.WriteByOriginalIdAsync(Sessions(db), token);
+            }, ct);
 
     private static IQueryable<StateSpanEntity> Spans(NocturneDbContext db) => StateSpanRepository.Activities(db.StateSpans);
 }

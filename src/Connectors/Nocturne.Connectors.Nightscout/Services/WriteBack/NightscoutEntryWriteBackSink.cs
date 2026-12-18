@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
@@ -74,11 +75,14 @@ public class NightscoutEntryWriteBackSink(
         if (await FindHeldAsync(config, id, copy => InPlace(copy, item), ct) is not { } held)
             return false;
 
-        if (held.FirstOrDefault() is { } replaced)
-            Replaces(item, WriteBackFingerprint.Of(replaced.Read<Entry>()));
+        var named = held.FirstOrDefault();
+        if (named is not null)
+            await ReplacesAsync(item, WriteBackFingerprint.Of(named.Read<Entry>()), ct);
 
         var target = held.FirstOrDefault(copy => InPlace(copy, item));
         var payload = UpstreamIdentityJson.Payload(item, id: null, target is null ? id : target.Identifier);
+        if (target is null && named is not null)
+            KeepUploaderFields(payload, named);
         payload["dateString"] = At(
             target is null ? DateTimeOffset.FromUnixTimeMilliseconds(item.Mills) : Instant(target.SysTime)!.Value,
             item.UtcOffset ?? target?.UtcOffset);
@@ -89,6 +93,18 @@ public class NightscoutEntryWriteBackSink(
         foreach (var old in held.Where(copy => copy.Id != target?.Id))
             await RemoveAsync(config, old, ct);
         return true;
+    }
+
+    /// <summary>
+    /// Gives an edit moved off <paramref name="copy"/> the fields only its uploader set, which Nocturne does not
+    /// store: the copy is deleted, and its document is all that holds them. What the edit sends wins. No field
+    /// <see cref="Entry"/> reads is taken from the copy, which leaves out every field Nightscout stamps on a stored
+    /// entry and the values of each type.
+    /// </summary>
+    private static void KeepUploaderFields(JsonObject payload, UpstreamCopy copy)
+    {
+        foreach (var (name, value) in copy.Read<Entry>().AdditionalProperties ?? [])
+            payload.TryAdd(name, JsonSerializer.SerializeToNode(value));
     }
 
     /// <summary>

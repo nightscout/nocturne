@@ -185,6 +185,25 @@ public class TreatmentWriteBackSentRecordTests
     }
 
     [Fact]
+    public async Task AFirstEditOfAMealUpstreamHoldsAsItsBolusAndItsCarbs_KeepsBothDocumentsItReplaced()
+    {
+        var upstream = new PreBolusSplittingNightscout();
+        var sink = Sink(upstream);
+        await sink.OnCreatedAsync([Meal(preBolus: 15)]);
+        var held = JsonNode.Parse(upstream.Served())!.AsArray().Select(d => FingerprintOf(d!.AsObject())).ToList();
+        _recorded.Clear();
+        _sending.Clear();
+        var edited = Meal(preBolus: 15);
+        edited.Notes = "dinner";
+
+        await sink.OnUpdatedAsync(edited);
+
+        held.Should().HaveCount(2).And.OnlyHaveUniqueItems();
+        WriteBackFingerprint.Sends(_recorded.Single().Replaced!).Single().Should().BeEquivalentTo(held);
+        WriteBackFingerprint.Sends(_sending.Last().Record.Replaced!).Single().Should().BeEquivalentTo(held);
+    }
+
+    [Fact]
     public async Task AnEditWithWriteBackOff_LooksUpNothing()
     {
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();

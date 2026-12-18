@@ -34,7 +34,7 @@ internal sealed class HeldUpstream
                 : uri.Query.Contains("find[_id]=", StringComparison.Ordinal) ? ById : "[]"),
         };
 
-    public string ById { get; init; } = "[]";
+    public string ById { get; set; } = "[]";
 
     public string ByIdentifier { get; init; } = "[]";
 

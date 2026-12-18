@@ -60,6 +60,50 @@ public class UploadedPumpFieldsTests
         served.PumpSerial.Should().Be("33013206");
     }
 
+    /// <summary>A record with no pump record id of its own, as AAPS finds it again by these fields.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_record_without_a_pump_record_id_serves_every_pump_field_as_uploaded(bool readBack)
+    {
+        var record = UploadedPumpFields.KeepWithPumpId(null, new Treatment
+        {
+            IsValid = true,
+            PumpId = 4102,
+            EndId = 4103,
+            PumpType = "OMNIPOD_DASH",
+            PumpSerial = "33013206",
+            BolusType = "SMB",
+        });
+        var kept = readBack
+            ? JsonSerializer.Deserialize<Dictionary<string, object?>>(JsonSerializer.Serialize(record))
+            : record;
+
+        var served = new Treatment();
+        UploadedPumpFields.RestoreWithPumpId(served, kept);
+
+        served.IsValid.Should().BeTrue();
+        served.PumpId.Should().Be(4102);
+        served.EndId.Should().Be(4103);
+        served.PumpType.Should().Be("OMNIPOD_DASH");
+        served.PumpSerial.Should().Be("33013206");
+        record.Should().NotContainKey("type");
+    }
+
+    [Fact]
+    public void A_temp_basal_serves_the_sync_identifier_its_uploader_names_it_by()
+    {
+        var tempBasal = new Nocturne.Core.Models.V4.TempBasal
+        {
+            AdditionalProperties = TempBasalUploadedFields.Keep(null, new Treatment { SyncIdentifier = "loop-sync-1" }),
+        };
+
+        var served = new Treatment();
+        TempBasalUploadedFields.Restore(served, tempBasal);
+
+        served.SyncIdentifier.Should().Be("loop-sync-1");
+    }
+
     [Fact]
     public void A_span_keeps_no_type()
     {

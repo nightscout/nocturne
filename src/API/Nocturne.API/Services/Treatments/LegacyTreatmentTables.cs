@@ -1331,7 +1331,7 @@ internal static class LegacyTreatmentTables
     internal const string NotesKey = "notes";
 
     /// <summary>Metadata key for the <c>syncIdentifier</c> NightscoutKit reads on every treatment.</summary>
-    internal const string SyncIdentifierKey = "syncIdentifier";
+    internal const string SyncIdentifierKey = UploadedSyncIdentifier.Key;
 
     /// <summary>Metadata key for the <c>insulinType</c> NightscoutKit reads on every treatment.</summary>
     internal const string InsulinTypeKey = "insulinType";
@@ -1601,6 +1601,7 @@ internal static class LegacyTreatmentTables
             UtcOffset = carb.UtcOffset,
         };
         UploadedAppFields.RestoreAll(treatment, carb.AdditionalProperties, carb.App, carb.Device);
+        UploadedPumpFields.RestoreWithPumpId(treatment, carb.AdditionalProperties);
         return treatment;
     }
 
@@ -1641,6 +1642,7 @@ internal static class LegacyTreatmentTables
             UtcOffset = bgCheck.UtcOffset,
         };
         UploadedAppFields.RestoreAll(treatment, bgCheck.AdditionalProperties, bgCheck.App, bgCheck.Device);
+        UploadedPumpFields.RestoreWithPumpId(treatment, bgCheck.AdditionalProperties);
         return treatment;
     }
 
@@ -1662,6 +1664,7 @@ internal static class LegacyTreatmentTables
             UtcOffset = note.UtcOffset,
         };
         UploadedAppFields.RestoreAll(treatment, note.AdditionalProperties, note.App, note.Device);
+        UploadedPumpFields.RestoreWithPumpId(treatment, note.AdditionalProperties);
         return treatment;
     }
 
@@ -1683,6 +1686,7 @@ internal static class LegacyTreatmentTables
             UtcOffset = deviceEvent.UtcOffset,
         };
         UploadedAppFields.RestoreAll(treatment, deviceEvent.AdditionalProperties, deviceEvent.App, deviceEvent.Device);
+        UploadedPumpFields.RestoreWithPumpId(treatment, deviceEvent.AdditionalProperties);
         return treatment;
     }
 
@@ -1716,6 +1720,8 @@ internal static class LegacyTreatmentTables
             UtcOffset = bc.UtcOffset,
         };
         UploadedAppFields.RestoreAll(treatment, bc.AdditionalProperties, bc.App, bc.Device);
+        UploadedPumpFields.RestoreWithPumpId(treatment, bc.AdditionalProperties);
+        UploadedSyncIdentifier.Restore(treatment, bc.AdditionalProperties);
         return treatment;
     }
 }
