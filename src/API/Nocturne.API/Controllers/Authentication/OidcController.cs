@@ -189,6 +189,7 @@ public class OidcController : ControllerBase
         [FromQuery] string? state,
         [FromQuery] string? error,
         [FromQuery] string? error_description,
+        [FromQuery(Name = "provider_user")] string? providerUser = null,
         [FromQuery] string? iss = null
     )
     {
@@ -234,6 +235,7 @@ public class OidcController : ControllerBase
             Request.Headers.UserAgent,
             currentTenantId,
             Request.Cookies[SessionCookieExtensions.TrustedDeviceCookieName],
+            providerUser,
             iss
         );
 
@@ -433,10 +435,11 @@ public class OidcController : ControllerBase
         [FromQuery] string? state,
         [FromQuery] string? error,
         [FromQuery] string? error_description,
+        [FromQuery(Name = "provider_user")] string? providerUser = null,
         [FromQuery] string? iss = null)
     {
         if (!string.IsNullOrEmpty(state) && _authService.IsRecoveryState(state))
-            return await RecoveryLinkCallbackAsync(code, state, error, error_description, iss);
+            return await RecoveryLinkCallbackAsync(code, state, error, error_description, providerUser, iss);
 
         var auth = HttpContext.GetAuthContext();
         if (auth == null || !auth.IsAuthenticated || !auth.SubjectId.HasValue)
@@ -479,6 +482,7 @@ public class OidcController : ControllerBase
             auth.SubjectId.Value,
             HttpContext.GetClientAddress(),
             Request.Headers.UserAgent,
+            providerUser,
             iss);
 
         if (!result.Success)
@@ -505,7 +509,7 @@ public class OidcController : ControllerBase
     }
 
     private async Task<IActionResult> RecoveryLinkCallbackAsync(
-        string? code, string state, string? error, string? errorDescription, string? iss)
+        string? code, string state, string? error, string? errorDescription, string? providerUser, string? iss)
     {
         ClearLinkStateCookie();
         if (!string.IsNullOrEmpty(error))
@@ -520,7 +524,8 @@ public class OidcController : ControllerBase
 
         var enrolment = await _recoverySession.EnrolAsync(
             HttpContext,
-            (subjectId, _) => _authService.HandleRecoveryLinkCallbackAsync(code, state, expectedState, subjectId, iss),
+            (subjectId, _) => _authService.HandleRecoveryLinkCallbackAsync(
+                code, state, expectedState, subjectId, providerUser, iss),
             result => result.Success,
             HttpContext.RequestAborted);
 

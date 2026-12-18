@@ -62,6 +62,7 @@ public class OidcAuthServiceLoginGateTests
             _tenants.Object,
             new SignInCompletion(_totpService.Object, _tenantMemberService.Object,
                 _sessionService.Object, _subjectService.Object, new Mock<IAuthAuditService>().Object),
+            new NoProviderGrants(),
             Mock.Of<IRelaySignIn>(),
             PendingIdentityLinks.OfferingNothing(),
             new EphemeralDataProtectionProvider(),
