@@ -459,6 +459,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "profile_activations",
         "linked_records",
         "therapy_settings",
+        "recreation_blocks",
         "basal_schedules",
         "carb_ratio_schedules",
         "sensitivity_schedules",

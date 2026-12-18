@@ -133,6 +133,14 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             beforeWrite: recordList => _patientDeviceStamper.StampDeviceEventsAsync(
                 recordList, source, cancellationToken));
 
+    public Task<bool> RedateDeviceEventsAsync(
+        IEnumerable<DeviceEvent> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(records, _deviceEventRepository, source, StoredRedate.Record, cancellationToken);
+
+    public Task<bool> RedatePumpSnapshotsAsync(
+        IEnumerable<PumpSnapshot> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(records, _pumpSnapshotRepository, source, StoredRedate.Snapshot, cancellationToken);
+
     /// <inheritdoc cref="ConnectorPublisherBase.LatestTimestampAsync" />
     /// <remarks>A device-status sync stores APS, pump, and uploader snapshots.</remarks>
     public Task<DateTime?> GetLatestDeviceStatusTimestampAsync(

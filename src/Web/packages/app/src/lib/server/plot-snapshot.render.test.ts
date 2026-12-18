@@ -17,7 +17,7 @@ const snapshot = () =>
         time: now - i * 5 * 60 * 1000,
         sgv: 120,
       })),
-      thresholds: { low: 70, high: 180, veryLow: 54, veryHigh: 250, glucoseYMax: 300 },
+      thresholds: { low: 70, high: 180, veryLow: 54, veryHigh: 250 },
     }),
     nowMs: now,
     lookbackHours: 3,

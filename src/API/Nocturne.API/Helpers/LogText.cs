@@ -45,6 +45,12 @@ internal static class LogText
         return Fold(ColumnText.Fit(value, MaxQuotedLength - CutMarker.Length)) + CutMarker;
     }
 
+    /// <summary>
+    /// Several client values as one refusal quotes them: joined with <c>, </c> and quoted as a whole,
+    /// so the list is held to <see cref="MaxQuotedLength"/> however many values the client sent.
+    /// </summary>
+    public static string QuoteList(IEnumerable<string> values) => Quote(string.Join(", ", values));
+
     private static string Fold(string text) =>
         string.Create(text.Length, text, static (span, source) =>
         {

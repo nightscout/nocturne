@@ -88,14 +88,17 @@ UNIT_PATH=/etc/systemd/system/nocturne.service
 RELEASES=https://github.com/nightscout/nocturne/releases
 SCRIPT_FILE="${BASH_SOURCE[0]:-}"
 MIN_COMPOSE=2.23.1
-PROXY_PORT=8080
+DEFAULT_PROXY_PORT=8080
 DNS_PENDING=3
+SETTINGS_REFUSED=4
+LOCK_FILE=/var/lock/nocturne-up.lock
 
 GENERATED_SECRETS=(INSTANCE_KEY POSTGRES_APP_PASSWORD POSTGRES_MIGRATOR_PASSWORD POSTGRES_PASSWORD POSTGRES_WEB_PASSWORD WATCHTOWER_API_TOKEN)
 
 log()  { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
 info() { printf '    %s\n' "$*"; }
-die()  { printf '\n\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+fail() { local status="$1"; shift; printf '\n\033[1;31merror:\033[0m %s\n' "$*" >&2; exit "$status"; }
+die()  { fail 1 "$@"; }
 warn() { printf '\n\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
 
 
@@ -158,6 +161,13 @@ normalise_edge() {
     || die "EDGE must be caddy (the bundled HTTPS) or proxy (your own reverse proxy), not $EDGE"
   PROXY_BIND="${PROXY_BIND:-127.0.0.1}"
   require_bind_address "$PROXY_BIND"
+  PROXY_PORT="${PROXY_PORT:-$DEFAULT_PROXY_PORT}"
+  require_proxy_port "$PROXY_PORT"
+}
+
+require_proxy_port() {
+  [[ "$1" =~ ^[1-9][0-9]{0,4}$ && "$1" -le 65535 ]] \
+    || die "PROXY_PORT must be a port number from 1 to 65535, such as $DEFAULT_PROXY_PORT, not $1"
 }
 
 gateway_host() { [[ "$PROXY_BIND" == 0.0.0.0 ]] && printf '127.0.0.1' || printf '%s' "$PROXY_BIND"; }
@@ -171,7 +181,7 @@ lan_ip() { hostname -I 2>/dev/null | awk '{print $1}'; }
 
 latest_version() {
   local version
-  version=$(curl -fsS -o /dev/null -w '%{redirect_url}' "$RELEASES/latest" | sed 's|.*/tag/||')
+  version=$(curl -fsS -o /dev/null -w '%{redirect_url}' "$RELEASES/latest" | sed 's|.*/tag/||') || version=""
   [[ "$version" == v* ]] || die "could not look up the latest Nocturne release; set NOCTURNE_VERSION"
   printf '%s' "$version"
 }
@@ -279,8 +289,8 @@ setup_dns() {
 
 
 install_env() {
-  printf 'BASE_DOMAIN=%s\nPUBLIC_IP=%s\nNOCTURNE_VERSION=%s\nEDGE=%s\nPROXY_BIND=%s\n' \
-    "$BASE_DOMAIN" "${PUBLIC_IP:-}" "$NOCTURNE_VERSION" "$EDGE" "$PROXY_BIND"
+  printf 'BASE_DOMAIN=%s\nPUBLIC_IP=%s\nNOCTURNE_VERSION=%s\nEDGE=%s\nPROXY_BIND=%s\nPROXY_PORT=%s\n' \
+    "$BASE_DOMAIN" "${PUBLIC_IP:-}" "$NOCTURNE_VERSION" "$EDGE" "$PROXY_BIND" "$PROXY_PORT"
 }
 
 load_install_env() {
@@ -295,10 +305,30 @@ load_install_env() {
 
 save_install_env() {
   local kept=""
-  [[ -f "$INSTALL_ENV" ]] && kept=$(grep -vE '^(BASE_DOMAIN|PUBLIC_IP|NOCTURNE_VERSION|EDGE|PROXY_BIND)=' "$INSTALL_ENV" || true)
+  [[ -f "$INSTALL_ENV" ]] && kept=$(grep -vE '^(BASE_DOMAIN|PUBLIC_IP|NOCTURNE_VERSION|EDGE|PROXY_BIND|PROXY_PORT)=' "$INSTALL_ENV" || true)
   { install_env; [[ -z "$kept" ]] || printf '%s\n' "$kept"; } > "$INSTALL_ENV.new"
   chmod 600 "$INSTALL_ENV.new"
   mv "$INSTALL_ENV.new" "$INSTALL_ENV"
+}
+
+restore_install_env() {
+  local earlier="$INSTALL_ENV.earlier"
+  [[ -e "$earlier" ]] || return 0
+  if [[ -s "$earlier" ]]; then
+    mv "$earlier" "$INSTALL_ENV"
+  else
+    rm -f "$INSTALL_ENV" "$earlier"
+    systemctl disable nocturne.service >/dev/null 2>&1 || true
+  fi
+}
+
+reserve_exit_statuses() {
+  set -E
+  trap 'exit 1' ERR
+}
+
+restore_when_refused() {
+  [[ "$1" != "$SETTINGS_REFUSED" ]] || restore_install_env
 }
 
 unit_file() {
@@ -322,7 +352,7 @@ UNIT_EOF
 settings_unknown_to() {
   local key
   while IFS= read -r key; do
-    grep -qw -- "$key" "$1" || printf ' %s' "$key"
+    grep -qF -- "$key=%s" "$1" || printf ' %s' "$key"
   done < <(install_env | cut -d= -f1)
 }
 
@@ -459,13 +489,16 @@ download_files() {
   done
 }
 
-require_proxy_bind() {
-  [[ "$EDGE" != proxy ]] || grep -q NOCTURNE_PROXY_BIND "$1" \
-    || die "the $NOCTURNE_VERSION bundle cannot keep port $PROXY_PORT to PROXY_BIND. Use EDGE=proxy with a newer release."
+require_proxy_settings() {
+  [[ "$EDGE" == proxy ]] || return 0
+  grep -q NOCTURNE_PROXY_BIND "$1" \
+    || fail "$SETTINGS_REFUSED" "the $NOCTURNE_VERSION bundle cannot keep port $PROXY_PORT to PROXY_BIND. Use EDGE=proxy with a newer release."
+  [[ "$PROXY_PORT" == "$DEFAULT_PROXY_PORT" ]] || grep -q NOCTURNE_PROXY_PORT "$1" \
+    || fail "$SETTINGS_REFUSED" "the $NOCTURNE_VERSION bundle cannot publish port $PROXY_PORT. Use the default PROXY_PORT of $DEFAULT_PROXY_PORT, or a newer release."
 }
 
 ensure_bundle() {
-  local want="$NOCTURNE_VERSION" have="" try file missing="" files
+  local want="$NOCTURNE_VERSION" have="" try file missing="" files refused
   mapfile -t files < <(compose_files)
   files+=(default.env.example)
   [[ -f .bundle-version ]] && have=$(cat .bundle-version)
@@ -473,17 +506,19 @@ ensure_bundle() {
     [[ -f "$file" ]] || missing=1
   done
   if [[ -z "$missing" && "$have" == "$want" ]]; then
-    require_proxy_bind docker-compose.byo-proxy.yaml
+    require_proxy_settings docker-compose.byo-proxy.yaml
     return 0
   fi
   info "downloading Nocturne $want"
   for try in $(seq 1 20); do
     if download_files "$RELEASES/download/$want" "${files[@]}"; then
-      if ! (require_proxy_bind docker-compose.byo-proxy.yaml.new); then
+      refused=0
+      (require_proxy_settings docker-compose.byo-proxy.yaml.new) || refused=$?
+      if (( refused )); then
         for file in "${files[@]}"; do
           rm -f "$file.new"
         done
-        exit 1
+        exit "$refused"
       fi
       for file in "${files[@]}"; do
         mv "$file.new" "$file"
@@ -541,6 +576,8 @@ ensure_env() {
     else
       set_env NOCTURNE_PROXY_BIND "$PROXY_BIND"
     fi
+    grep -q '^NOCTURNE_PROXY_PORT=' .env || printf 'NOCTURNE_PROXY_PORT=\n' >> .env
+    set_env NOCTURNE_PROXY_PORT "$PROXY_PORT"
   fi
 
   for key in "${GENERATED_SECRETS[@]}"; do
@@ -571,18 +608,22 @@ wait_for_dns() {
 }
 
 converge() {
+  reserve_exit_statuses
+
+  exec 9>"$LOCK_FILE"
+  flock -w 600 9 || die "another nocturne-up is already running"
   [[ -f "$INSTALL_ENV" ]] || die "$INSTALL_ENV does not exist. Run this script without --converge first."
+  cd "$INSTALL_DIR"
   load_install_env
   normalise_edge
-  cd "$INSTALL_DIR"
-
-  exec 9>/var/lock/nocturne-up.lock
-  flock -w 600 9 || die "another nocturne-up is already running"
 
   ensure_firewall
   ensure_docker
   ensure_compose
+  trap 'restore_when_refused $?' EXIT
   ensure_bundle
+  trap - EXIT
+  rm -f "$INSTALL_ENV.earlier"
   ensure_env
   [[ "$EDGE" == proxy ]] || wait_for_dns || exit "$DNS_PENDING"
 
@@ -620,6 +661,7 @@ require_server() {
 }
 
 run_install() {
+  reserve_exit_statuses
   require_server
   require_dns_wait
   require_public_ip
@@ -662,8 +704,16 @@ run_install() {
 
   log "Setup scripts"
   systemctl stop nocturne.service >/dev/null 2>&1 || true
-  trap 'systemctl start --no-block nocturne.service >/dev/null 2>&1 || true' EXIT
+  trap '[[ ! -f "$INSTALL_ENV" ]] || systemctl start --no-block nocturne.service >/dev/null 2>&1 || true' EXIT
   install_self
+  local earlier="$INSTALL_ENV.earlier"
+  if [[ ! -f "$INSTALL_ENV" ]]; then
+    : > "$earlier"
+  elif [[ ! -e "$earlier" ]]; then
+    cp -p "$INSTALL_ENV" "$earlier.new"
+    sync -f "$earlier.new"
+    mv "$earlier.new" "$earlier"
+  fi
   save_install_env
   info "installed $SELF_PATH and the nocturne systemd unit"
 
@@ -679,12 +729,16 @@ run_install() {
         summary "Installed, not answering yet"
       fi
       ;;
+    "$SETTINGS_REFUSED")
+      info "install.env is as it was before this run. The settings this run was given are not kept."
+      return 1
+      ;;
     "$DNS_PENDING")
       summary "Waiting for DNS"
       printf '\n'
       info "The server carries on by itself: it starts Nocturne once $BASE_DOMAIN and *.$BASE_DOMAIN"
       info "point at $PUBLIC_IP. Follow it with: sudo journalctl -fu nocturne"
-      return "$DNS_PENDING"
+      exit "$DNS_PENDING"
       ;;
     *)
       summary "Not finished"
@@ -795,7 +849,7 @@ NOCTURNE_EMBED_EOF
 NOCTURNE_INSTALL_LIB=1 . "$WORK/nocturne-up"
 # The instance answers HTTPS itself with the bundled Caddy, whatever the caller's environment says.
 # shellcheck disable=SC2034 # read by the library's functions
-EDGE=caddy PROXY_BIND=127.0.0.1
+EDGE=caddy PROXY_BIND=127.0.0.1 PROXY_PORT="$DEFAULT_PROXY_PORT"
 require_dns_wait
 normalise_version
 

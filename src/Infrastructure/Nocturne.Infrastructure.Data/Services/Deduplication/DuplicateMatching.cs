@@ -164,17 +164,14 @@ internal static class DuplicateMatching
     }
 
     /// <summary>
-    /// True when a data source can establish cross-source provenance: it is present and is neither
-    /// <see cref="DeduplicationInput.UnknownDataSource"/> nor one of
-    /// <see cref="DataSources.NamesNoSingleUploader"/>. Those name no single uploader, so they cannot
-    /// distinguish a second connector's copy of a dose from a manually entered second dose.
+    /// True when a data source can establish cross-source provenance: it names one uploader
+    /// (<see cref="DataSources.NamesOneUploader"/>) and is not
+    /// <see cref="DeduplicationInput.UnknownDataSource"/>, which stands here for a row with no source. Any other
+    /// cannot distinguish a second connector's copy of a dose from a manually entered second dose.
     /// </summary>
     internal static bool CanEstablishCrossSource([NotNullWhen(true)] string? dataSource) =>
-        !string.IsNullOrEmpty(dataSource) && !NamesNoUploader(dataSource);
-
-    private static bool NamesNoUploader(string dataSource) =>
-        string.Equals(dataSource, DeduplicationInput.UnknownDataSource, StringComparison.OrdinalIgnoreCase)
-        || DataSources.NamesNoSingleUploader.Contains(dataSource);
+        DataSources.NamesOneUploader(dataSource)
+        && !string.Equals(dataSource, DeduplicationInput.UnknownDataSource, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// True when a canonical group's data sources can establish cross-source provenance: the group

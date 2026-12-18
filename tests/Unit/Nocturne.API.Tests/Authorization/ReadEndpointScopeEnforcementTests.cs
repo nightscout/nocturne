@@ -116,6 +116,8 @@ public class ReadEndpointScopeEnforcementTests
             ["FlagRulesController.GetFlagRuleFacts"] = V4Reason.OwnDataInteractiveOnly,
             ["FlagRulesController.GetTeamFlagRules"] = V4Reason.OwnDataInteractiveOnly,
             ["FlagRulesController.PreviewFlagRule"] = V4Reason.ActionChecksAccess,
+            ["RelayNoticeController.GetRelayNotice"] = V4Reason.ActionChecksAccess,
+            ["RelayDiscordController.GetRelayDiscordStatus"] = V4Reason.StaticReference,
             ["PeopleViewsController.GetPeopleViews"] = V4Reason.OwnDataInteractiveOnly,
             ["RecoveryEmailPromptController.GetRecoveryEmailPrompt"] = V4Reason.OwnData,
             ["MembershipRequestController.GetMyRequest"] = V4Reason.OwnData,
@@ -174,6 +176,7 @@ public class ReadEndpointScopeEnforcementTests
             ["PeerAdminController.GetAddressRules"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PeerAdminController.ReviewIdentity"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PeerAdminController.GetKeyBlocks"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["RelayAdminController.GetRelayStatus"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantUsageController.Get"] = V4ScopeGuardExemptions.PlatformAdminRole,
 
             ["WebhookSettingsController.GetWebhookSettings"] = V4Reason.NotStored,

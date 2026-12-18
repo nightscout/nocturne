@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -5,18 +6,19 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 let revokeImpl: () => Promise<unknown>;
 
 vi.mock("#lib/api/generated/sessions.generated.remote.js", () => ({
-  list: () => ({
-    current: [
-      {
-        sessionId: "other-session",
-        deviceDescription: "Firefox on Linux",
-        isCurrent: false,
-        lastActiveAt: "2026-09-01T00:00:00Z",
-        expiresAt: "2026-10-01T00:00:00Z",
-      },
-    ],
-    refresh: () => Promise.resolve(),
-  }),
+  list: () =>
+    remoteQuery(
+      () => [
+        {
+          sessionId: "other-session",
+          deviceDescription: "Firefox on Linux",
+          isCurrent: false,
+          lastActiveAt: "2026-09-01T00:00:00Z",
+          expiresAt: "2026-10-01T00:00:00Z",
+        },
+      ],
+      { refresh: () => Promise.resolve() }
+    ),
   revoke: () => revokeImpl(),
   revokeOthers: () => Promise.resolve({}),
 }));

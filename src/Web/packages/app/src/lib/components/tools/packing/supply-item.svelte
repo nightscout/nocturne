@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { wholePercent } from "#lib/utils/formatting.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
@@ -141,7 +142,7 @@
               class="w-16"
             />
             <Label size="sm" variant="muted">
-              ({Math.round(buffer * 100)}%) buffer
+              ({wholePercent(buffer * 100)}) buffer
             </Label>
           </div>
         </div>

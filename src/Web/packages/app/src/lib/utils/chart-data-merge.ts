@@ -147,14 +147,8 @@ export function mergeChartData(
     basalDeliverySpans: mergeSpansById(initial.basalDeliverySpans, historical.basalDeliverySpans),
     lastPumpSyncMills: highestOf(initial.lastPumpSyncMills, historical.lastPumpSyncMills),
 
-    // Thresholds are profile-derived and identical across both halves, except
-    // glucoseYMax, which the server sizes to the max SGV it was asked for — the
-    // streamed half can carry a higher excursion, and the chart's yDomain clips
-    // anything above it.
-    thresholds: {
-      ...initial.thresholds,
-      glucoseYMax: highestOf(initial.thresholds.glucoseYMax, historical.thresholds.glucoseYMax),
-    },
+    // Thresholds are profile-derived and identical across both halves.
+    thresholds: initial.thresholds,
 
     // Take the max values from either dataset
     maxIob: Math.max(initial.maxIob, historical.maxIob),
@@ -262,15 +256,6 @@ export function replaceWindow(
     recent.invalidGlucoseData,
     (p) => p.time
   );
-  // Mirrors the server's sizing: 20 over the highest reading, invalid ones included, between 300 and 400.
-  const olderPeak = peak(
-    0,
-    [...glucoseData, ...invalidGlucoseData].map((p) => p.sgv)
-  );
-  const glucoseYMax =
-    recent.thresholds.glucoseYMax === null
-      ? null
-      : Math.max(recent.thresholds.glucoseYMax, Math.min(400, Math.max(280, olderPeak) + 20));
   const iobSeries = swap(current.iobSeries, recent.iobSeries, (p) => p.time);
   const cobSeries = swap(current.cobSeries, recent.cobSeries, (p) => p.time);
   const basalSeries = swap(current.basalSeries, recent.basalSeries, (p) => p.timestamp);
@@ -329,7 +314,7 @@ export function replaceWindow(
     tempBasalSpans: swapSpans(current.tempBasalSpans, recent.tempBasalSpans),
     basalDeliverySpans: swapSpans(current.basalDeliverySpans, recent.basalDeliverySpans),
     lastPumpSyncMills: highestOf(current.lastPumpSyncMills, recent.lastPumpSyncMills),
-    thresholds: { ...current.thresholds, glucoseYMax },
+    thresholds: current.thresholds,
     maxIob: peak(
       recent.maxIob,
       iobSeries.map((p) => p.value)

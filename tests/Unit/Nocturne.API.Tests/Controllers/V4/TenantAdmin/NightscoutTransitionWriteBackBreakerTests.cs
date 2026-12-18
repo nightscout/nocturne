@@ -29,7 +29,7 @@ public class NightscoutTransitionWriteBackBreakerTests
     private readonly Mock<IConnectorConfigurationService> _connectors = new();
 
     private NightscoutTransitionController Controller(
-        ConnectorWriteBackSettings? settings, bool synced, double? compatibilityScore = null)
+        ConnectorWriteBackSettings? settings, bool synced, double? compatibilityScore = null, int totalRequests = 100)
     {
         _connectors
             .Setup(c => c.GetWriteBackSettingsAsync("Nightscout", It.IsAny<CancellationToken>()))
@@ -45,7 +45,7 @@ public class NightscoutTransitionWriteBackBreakerTests
                 It.IsAny<DateTimeOffset?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CompatibilityMetrics
             {
-                TotalRequests = 100,
+                TotalRequests = totalRequests,
                 CompatibilityScore = compatibilityScore ?? 100,
             });
         return new NightscoutTransitionController(
@@ -59,8 +59,8 @@ public class NightscoutTransitionWriteBackBreakerTests
     }
 
     private async Task<NightscoutTransitionStatus> StatusAsync(
-        ConnectorWriteBackSettings? settings, bool synced = true, double? compatibilityScore = null) =>
-        ((await Controller(settings, synced, compatibilityScore).GetTransitionStatus()).Result as OkObjectResult)!.Value
+        ConnectorWriteBackSettings? settings, bool synced = true, double? compatibilityScore = null, int totalRequests = 100) =>
+        ((await Controller(settings, synced, compatibilityScore, totalRequests).GetTransitionStatus()).Result as OkObjectResult)!.Value
             .Should().BeOfType<NightscoutTransitionStatus>().Subject;
 
     private void Fail(Guid tenant, NightscoutBreakerTraffic traffic)
@@ -151,16 +151,32 @@ public class NightscoutTransitionWriteBackBreakerTests
     }
 
     [Theory]
-    [InlineData(94.9, true)]
-    [InlineData(95.0, false)]
-    public async Task ACompatibilityScoreBelowTheBar_BlocksDisconnect(double score, bool blocked)
+    [InlineData(0, CompatibilityBand.Critical, true)]
+    [InlineData(84.9, CompatibilityBand.Fair, true)]
+    [InlineData(94.9, CompatibilityBand.Good, true)]
+    [InlineData(95.0, CompatibilityBand.Excellent, false)]
+    [InlineData(100, CompatibilityBand.Excellent, false)]
+    public async Task ACompatibilityBandBelowExcellent_BlocksDisconnect(
+        double score, CompatibilityBand band, bool blocked)
     {
         var status = await StatusAsync(WriteBackOn, compatibilityScore: score);
 
         status.Compatibility!.CompatibilityScore.Should().Be(score);
+        status.Compatibility.Band.Should().Be(band);
         status.Recommendation.Status.Should().Be(blocked ? "almost-ready" : "safe");
         status.Recommendation.Blockers.Should().Equal(
             blocked ? [DisconnectBlocker.CompatibilityBelowThreshold] : []);
+    }
+
+    [Fact]
+    public async Task AProxyWithNoComparisons_HasNoDataAndDoesNotBlockDisconnect()
+    {
+        var status = await StatusAsync(WriteBackOn, compatibilityScore: 0, totalRequests: 0);
+
+        status.Compatibility!.Band.Should().Be(CompatibilityBand.NoData);
+        status.Compatibility.CompatibilityScore.Should().BeNull();
+        status.Recommendation.Status.Should().Be("safe");
+        status.Recommendation.Blockers.Should().BeEmpty();
     }
 
     [Fact]

@@ -28,35 +28,33 @@ const choices: TargetGroupState["choices"] = [
   },
 ];
 
-vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
-  getTargetGroup: () => ({
-    get current(): TargetGroupState {
-      return { group, default: DiabetesPopulation.Type1Adult, choices };
-    },
-    loading: false,
-    error: undefined,
-  }),
-  setTargetGroup: (args: { group: DiabetesPopulation }) => {
-    set_args.push(args);
-    return set_impl().then((result) => {
-      group = args.group;
-      return result;
-    });
-  },
-}));
-vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
-  getProfileSummary: () => ({
-    get current() {
-      return { therapySettings: therapy_settings };
-    },
-    loading: false,
-    error: undefined,
-  }),
-  createTargetRangeSchedule: (args: unknown) => {
-    range_writes.push(args);
-    return Promise.resolve({});
-  },
-}));
+vi.mock("#lib/api/generated/patientRecords.generated.remote.js", async () => {
+  const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getTargetGroup: () =>
+      remoteQuery(
+        (): TargetGroupState => ({ group, default: DiabetesPopulation.Type1Adult, choices })
+      ),
+    setTargetGroup: remoteCommand((arg) => {
+      const args = arg as { group: DiabetesPopulation };
+      set_args.push(args);
+      return set_impl().then((result) => {
+        group = args.group;
+        return result;
+      });
+    }),
+  };
+});
+vi.mock("#lib/api/generated/profiles.generated.remote.js", async () => {
+  const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getProfileSummary: () => remoteQuery(() => ({ therapySettings: therapy_settings })),
+    createTargetRangeSchedule: remoteCommand((args) => {
+      range_writes.push(args);
+      return Promise.resolve({});
+    }),
+  };
+});
 
 import TargetGroupCard from "./TargetGroupCard.svelte";
 

@@ -224,6 +224,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
     ///     skip the provider and a cache write would overwrite the tenant's live session.
     /// </summary>
     /// <param name="config">The configuration carrying the credentials to verify.</param>
+    /// <param name="cancellationToken">Cancels the sign-in.</param>
     /// <returns>
     ///     Verified, or failed with the reason <see cref="SignInFailureReason"/> gives a sync that
     ///     failed the same way.
@@ -385,6 +386,8 @@ public abstract class AuthTokenProviderBase<TConfig>(
     ///     the failure is worth another attempt.
     /// </param>
     /// <param name="maxRetries">Total attempts, not retries on top of a first try; clamped to a floor of one.</param>
+    /// <param name="operationName">Names the sign-in in log messages.</param>
+    /// <param name="cancellationToken">Cancels the attempts and the delays between them.</param>
     protected async Task<T?> ExecuteWithRetryAsync<T>(
         Func<int, Task<(T? Result, bool ShouldRetry)>> operation,
         int maxRetries,
@@ -513,6 +516,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
     /// </summary>
     /// <param name="response">The failed HTTP response (caller must verify !IsSuccessStatusCode before calling)</param>
     /// <param name="operationName">A human-readable name for the operation, used in log messages</param>
+    /// <param name="cancellationToken">Cancels reading the body.</param>
     /// <returns>True if the error is retryable and the caller should retry; false otherwise</returns>
     protected async Task<bool> HandleErrorResponseAsync(
         HttpResponseMessage response,

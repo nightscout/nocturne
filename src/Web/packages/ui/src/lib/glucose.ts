@@ -66,17 +66,25 @@ export function formatGlucoseValue(mgdl: number, units: GlucoseUnits): number {
   return Math.round(value);
 }
 
+/** Places a glucose value is written to: one in mmol/L, none in mg/dL. */
+const glucoseDigits = (units: GlucoseUnits) => (units === "mmol" ? 1 : 0);
+
 /**
- * A glucose value as text in the locale, with mmol/L always to one place ("3.0", "10.0") so
- * a threshold reads the same wherever it is written. {@link formatGlucoseValue} gives a number,
- * which drops a trailing zero.
+ * A glucose value already in display units as text in the locale, with mmol/L always to one place
+ * ("3.0", "10.0") so a threshold reads the same wherever it is written. {@link formatGlucoseValue}
+ * gives a number, which drops a trailing zero.
  */
-export function formatGlucoseText(mgdl: number, units: GlucoseUnits, locale: string): string {
-  const digits = units === "mmol" ? 1 : 0;
-  return formatGlucoseValue(mgdl, units).toLocaleString(locale, {
+export function formatDisplayGlucoseText(value: number, units: GlucoseUnits, locale: string): string {
+  const digits = glucoseDigits(units);
+  return value.toLocaleString(locale, {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   });
+}
+
+/** A glucose value in mg/dL as text in the locale, in the display units. */
+export function formatGlucoseText(mgdl: number, units: GlucoseUnits, locale: string): string {
+  return formatDisplayGlucoseText(formatGlucoseValue(mgdl, units), units, locale);
 }
 
 /** The two edges of a glucose range as an en-dash range, with no unit: "3.9–10.0" or "70–180". */
@@ -99,19 +107,27 @@ export function formatGlucoseRangeText(
   return `${formatGlucoseEdges(lowMgdl, highMgdl, units, locale)} ${getUnitLabel(units)}`;
 }
 
-/** Format a glucose delta for display, with a leading +/- sign by default. Empty when there is no delta. */
+/**
+ * A glucose delta as text in the locale, to the places a glucose value has. A sign shows on a rise
+ * by default, and on a fall always; zero has none. Empty when there is no delta.
+ */
 export function formatGlucoseDelta(
   deltaMgdl: number | null | undefined,
   units: GlucoseUnits,
+  locale: string,
   includeSign: boolean = true,
 ): string {
   if (deltaMgdl == null) return "";
-  const value = convertToDisplayUnits(deltaMgdl, units);
-  const sign = includeSign && value > 0 ? "+" : "";
-  if (units === "mmol") {
-    return `${sign}${value.toFixed(1)}`;
-  }
-  return `${sign}${Math.round(value)}`;
+  const digits = glucoseDigits(units);
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    signDisplay: "exceptZero",
+  })
+    .formatToParts(convertToDisplayUnits(deltaMgdl, units))
+    .filter((part) => includeSign || part.type !== "plusSign")
+    .map((part) => part.value)
+    .join("");
 }
 
 /** Human-readable unit label. */

@@ -220,6 +220,7 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IRoleRepository, RoleRepository>();
         services.AddTransient<IPasskeyCredentialRepository, PasskeyCredentialRepository>();
         services.AddTransient<ISpentPasskeyChallengeRepository, SpentPasskeyChallengeRepository>();
+        services.AddTransient<IPendingIdentityLinkRepository, PendingIdentityLinkRepository>();
         services.AddTransient<ITotpCredentialRepository, TotpCredentialRepository>();
         services.AddTransient<ITrustedDeviceRepository, TrustedDeviceRepository>();
         services.AddTransient<IRecoveryCodeRepository, RecoveryCodeRepository>();

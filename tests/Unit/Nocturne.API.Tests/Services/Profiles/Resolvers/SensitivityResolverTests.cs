@@ -17,6 +17,7 @@ public class SensitivityResolverTests : IDisposable
     private readonly Mock<ITherapySettingsRepository> _therapyRepo = new();
     private readonly Mock<IPatientRecordRepository> _patientRecordRepo = new();
     private readonly Mock<IActiveProfileResolver> _activeProfileResolver = ActiveProfileResolverMock.WithDefault();
+    private readonly Mock<IProfileActivationResolver> _activations = new();
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
     private readonly SensitivityResolver _sut;
 
@@ -31,7 +32,7 @@ public class SensitivityResolverTests : IDisposable
             _patientRecordRepo.Object,
             _activeProfileResolver.Object,
             new ProfileVersionCache(TestTenantCache.Create(_cache)),
-            Mock.Of<IProfileActivationResolver>(),
+            _activations.Object,
             TimeProvider.System,
             NullLogger<SensitivityResolver>.Instance);
     }
@@ -73,6 +74,52 @@ public class SensitivityResolverTests : IDisposable
         var result = await _sut.FindSensitivityAsync(NoonMills);
 
         result.Should().Be(25.0); // 50 * 100 / 200
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    public async Task AStoredPercentageAtOrBelowZero_LeavesTheSensitivityUnadjusted(int percentage)
+    {
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
+            .ReturnsAsync(new[] { MakeSchedule((0, 50.0)) });
+        _activeProfileResolver.Setup(r => r.GetCircadianAdjustmentAsync(NoonMills, default))
+            .ReturnsAsync(CircadianAdjustment.Of(new ProfileActivation { Percentage = percentage }));
+
+        (await _sut.FindSensitivityAsync(NoonMills)).Should().Be(50.0);
+    }
+
+    private void ActivationNow(int percentage, ProfileScheduleSource source = ProfileScheduleSource.ProfileStore)
+    {
+        var activation = new ProfileActivation { BaseProfileName = "Default", Percentage = percentage };
+        _activations.Setup(a => a.GetAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ResolvedProfileActivation(
+                activation, "Default", source, null,
+                source == ProfileScheduleSource.CustomizedSnapshot ? null : CircadianAdjustment.Of(activation)));
+    }
+
+    [Fact]
+    public async Task WithNoActivation_TheSensitivityPercentIsUnknown() =>
+        (await _sut.GetCurrentSensitivityPercentAsync()).Should().BeNull();
+
+    [Theory]
+    [InlineData(ProfileScheduleSource.ProfileStore)]
+    [InlineData(ProfileScheduleSource.CustomizedSnapshot)]
+    public async Task TheSensitivityPercent_IsTheInverseOfTheActivationsPercentage(ProfileScheduleSource source)
+    {
+        ActivationNow(50, source);
+
+        (await _sut.GetCurrentSensitivityPercentAsync()).Should().Be(200);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    public async Task AStoredPercentageAtOrBelowZero_GivesASensitivityPercentOf100(int percentage)
+    {
+        ActivationNow(percentage);
+
+        (await _sut.GetCurrentSensitivityPercentAsync()).Should().Be(100);
     }
 
     [Fact]

@@ -17,6 +17,7 @@
   import TrackAxis from "./TrackAxis.svelte";
   import TrackLabel from "./TrackLabel.svelte";
   import { markerKey } from "../keys.js";
+  import { typedPercent } from "../format.js";
   import { spansInDomain } from "../view/visible-spans.js";
 
   interface Props {
@@ -173,7 +174,7 @@
           dy="-0.355em"
           class="text-4xs fill-entry-basal font-medium"
         >
-          {span.percent}%
+          {typedPercent(span.percent, ctx.format.locale)}
         </text>
       {/if}
     {/each}

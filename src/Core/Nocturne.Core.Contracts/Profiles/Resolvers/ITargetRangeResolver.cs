@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.V4;
+
 namespace Nocturne.Core.Contracts.Profiles.Resolvers;
 
 /// <summary>
@@ -26,4 +28,11 @@ public interface ITargetRangeResolver
     /// in place of the defaults.
     /// </summary>
     Task<(double Low, double High)?> FindBGTargetRangeAsync(long timeMills, string? specProfile = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// The schedule entry in effect at the given time, whose range <see cref="FindBGTargetRangeAsync"/>
+    /// returns and whose very-low, tight-high and very-high boundaries it carries; null when no schedule
+    /// gives one.
+    /// </summary>
+    Task<TargetRangeEntry?> FindBGTargetEntryAsync(long timeMills, string? specProfile = null, CancellationToken ct = default);
 }

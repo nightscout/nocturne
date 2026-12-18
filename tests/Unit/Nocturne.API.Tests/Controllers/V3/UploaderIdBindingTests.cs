@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Legacy;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.API.Controllers.V3;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -89,7 +90,7 @@ public class UploaderIdBindingTests
             .Callback<IEnumerable<Profile>, CancellationToken>((p, _) => created.AddRange(p))
             .ReturnsAsync((IEnumerable<Profile> p, CancellationToken _) => [.. p]);
         var controller = WithContext(new ProfileController(
-            Mock.Of<IProfileProjectionService>(),
+            ProfileProjectionDoubles.Empty(),
             writeService.Object,
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>()));

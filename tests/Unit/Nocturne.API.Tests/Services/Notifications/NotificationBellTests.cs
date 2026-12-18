@@ -24,6 +24,9 @@ public class NotificationBellTests
         [InAppNotificationType.AlertChannelNotSending] = (AlwaysInBellReason.Safety, false, true),
         [InAppNotificationType.AlertsDeviceClockAhead] = (AlwaysInBellReason.Safety, false, true),
         [InAppNotificationType.TeamStaffWaiting] = (AlwaysInBellReason.Safety, false, true),
+        [InAppNotificationType.SystemRelayEnding] = (AlwaysInBellReason.Safety, false, true),
+        [InAppNotificationType.SystemRelayOutage] = (AlwaysInBellReason.Safety, false, true),
+        [InAppNotificationType.SystemRelayDiscordNotLinked] = (AlwaysInBellReason.Safety, false, true),
 
         [InAppNotificationType.TeamStaffJoined] = (null, false, true),
         [InAppNotificationType.TeamRenamed] = (null, false, true),

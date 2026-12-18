@@ -12,16 +12,12 @@ const holder = vi.hoisted(() => ({
   refresh: vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
-  getSummary: () => ({
-    ready: true,
-    loading: false,
-    get current() {
-      return holder.state?.current;
-    },
-    refresh: holder.refresh,
-  }),
-}));
+vi.mock("#lib/api/generated/summaries.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getSummary: () => remoteQuery(() => holder.state?.current, { refresh: holder.refresh }),
+  };
+});
 
 const summaryState = $state<{
   current?: { current?: { mills: number; status?: GlucoseStatus } };

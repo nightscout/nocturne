@@ -5,6 +5,7 @@ using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -37,15 +38,29 @@ public class ProfileDecomposerReplaceBatchTests
 
     public ProfileDecomposerReplaceBatchTests()
     {
+        _projection
+            .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string>());
         _settings
             .Setup(r => r.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, IReadOnlyList<TherapySettings>>());
+        _settings
+            .Setup(r => r.GetUserDeletedDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string>());
         _settings
             .Setup(r => r.GetDocumentRowsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _settings
             .Setup(r => r.GetDeletedLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<string>());
+        _settings
+            .Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
+            {
+                var refused = ids.Where(_refused.Contains).ToHashSet(StringComparer.Ordinal);
+                // Every id asked for is held, so a refusal that reads Held instead of DeletedByUser refuses them all.
+                return new HeldLegacyIds(ids.ToHashSet(StringComparer.Ordinal), refused);
+            });
         _settings.Setup(r => r.GetDefaultsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         Upserting<ITherapySettingsRepository, TherapySettings>(_settings);
         Upserting<IBasalScheduleRepository, BasalSchedule>(_basal);
@@ -142,6 +157,79 @@ public class ProfileDecomposerReplaceBatchTests
             Times.Once);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TwoVersionsOfADocument_WriteOnlyTheLast_AndDeleteAStoreOnlyAnEarlierOneCarried(bool earlierStoreIsStored)
+    {
+        if (earlierStoreIsStored)
+            Holds("Weekday", "Weekend");
+        var earlier = Document(("Weekday", 1.0), ("Weekend", 0.8));
+        var last = Document(("Weekday", 1.2));
+
+        await Decomposer().ReplaceBatchAsync([earlier, last], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        VerifyDeleted("Weekend", earlierStoreIsStored ? Times.Once() : Times.Never());
+        _basal.As<ILegacyKeyedRepository<BasalSchedule>>().Verify(
+            r => r.BulkUpsertByLegacyIdAsync(
+                It.Is<IReadOnlyList<BasalSchedule>>(s =>
+                    s.Select(b => b.LegacyId).SequenceEqual(new[] { $"{Id}:Weekday" })
+                    && s.Single().Entries.Single().Value == 1.2),
+                WriteOrigin.Live, It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task TwoVersionsOfADocument_WhoseLastWasRefused_AreBothRefused()
+    {
+        _refused = [$"{Id}:Weekday"];
+        var earlier = Document(("Weekday", 1.0), ("Weekend", 0.8));
+        var last = Document(("Weekday", 1.2));
+
+        var result = await Decomposer().ReplaceBatchAsync([earlier, last], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        result.Refused.Should().BeEquivalentTo([earlier, last], options => options.Using(ReferenceEqualityComparer.Instance as IEqualityComparer<Profile>));
+    }
+
+    [Fact]
+    public async Task ALastVersionWithNoStore_LeavesTheVersionBeforeItAsTheDocument()
+    {
+        var earlier = Document(("Weekday", 1.0));
+        var last = Document(("Weekday", 1.0));
+        last.Store.Clear();
+
+        await Decomposer().ReplaceBatchAsync([earlier, last], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        _basal.As<ILegacyKeyedRepository<BasalSchedule>>().Verify(
+            r => r.BulkUpsertByLegacyIdAsync(
+                It.Is<IReadOnlyList<BasalSchedule>>(s => s.Single().LegacyId == $"{Id}:Weekday"),
+                WriteOrigin.Live, It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task TheVersionsOfADocumentThatWereNotWritten_AreSuperseded()
+    {
+        var earlier = Document(("Weekday", 1.0), ("Weekend", 0.8));
+        var last = Document(("Weekday", 1.2));
+
+        var result = await Decomposer().ReplaceBatchAsync([earlier, last], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        result.Superseded.Should().BeEquivalentTo([earlier], options => options.Using(ReferenceEqualityComparer.Instance as IEqualityComparer<Profile>));
+    }
+
+    [Fact]
+    public async Task ALastVersionWithNoStore_IsTheSupersededOne()
+    {
+        var earlier = Document(("Weekday", 1.0));
+        var last = Document(("Weekday", 1.0));
+        last.Store.Clear();
+
+        var result = await Decomposer().ReplaceBatchAsync([earlier, last], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        result.Superseded.Should().BeEquivalentTo([last], options => options.Using(ReferenceEqualityComparer.Instance as IEqualityComparer<Profile>));
+    }
+
     [Fact]
     public async Task AnUnchangedDocument_DeletesNothing_AndRewritesNothing()
     {
@@ -207,6 +295,30 @@ public class ProfileDecomposerReplaceBatchTests
     }
 
     [Fact]
+    public async Task AReplaceOfAWhollyRefusedNewestDocument_LeavesTheStoredDefault()
+    {
+        _refused = [$"{Id}:Weekday"];
+
+        await Decomposer().ReplaceBatchAsync(
+            [Document(("Weekday", 1.0))], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        _settings.Verify(r => r.SetDefaultAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ADocumentWhoseStoresAreAllLive_AsksNoRepositoryWhichAUserDeleted()
+    {
+        Holds("Weekday");
+
+        await Decomposer().ReplaceBatchAsync(
+            [Document(("Weekday", 1.0))], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        _settings.Verify(
+            r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
     public async Task ADocumentWithNoStore_DeletesNothing()
     {
         Holds("Weekday");
@@ -215,6 +327,66 @@ public class ProfileDecomposerReplaceBatchTests
             [new Profile { Id = Id, Store = [] }], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
 
         VerifyDeleted("Weekday", Times.Never());
+    }
+
+    [Fact]
+    public async Task ADocumentWithNoStore_WhoseUserDeletedIt_IsRefusedWithItsSupersededVersions()
+    {
+        _settings
+            .Setup(r => r.GetUserDeletedDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string> { Id });
+        var first = new Profile { Id = Id, Store = [] };
+        var last = new Profile { Id = Id, Store = [] };
+
+        var result = await Decomposer().ReplaceBatchAsync(
+            [first, last], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        result.Refused.Should().BeEquivalentTo([first, last]);
+        _settings.Verify(
+            r => r.GetUserDeletedDocumentIdsAsync(
+                It.Is<IReadOnlyCollection<string>>(ids => ids.SequenceEqual(new[] { Id })), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ADocumentWithNoStore_ThatIsStored_AsksNoRepositoryWhichAUserDeleted()
+    {
+        Holds("Weekday");
+
+        var result = await Decomposer().ReplaceBatchAsync(
+            [new Profile { Id = Id, Store = [] }], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        result.Refused.Should().BeEmpty();
+        _settings.Verify(
+            r => r.GetUserDeletedDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task ADocumentWithNoStore_NextToAnInvalidOne_ReadsTheStoredRowsOnce()
+    {
+        var invalid = Document(("Weekday", 1.0));
+        invalid.Id = "glooko_1800000000000";
+        invalid.IsValid = false;
+
+        await Decomposer().ReplaceBatchAsync(
+            [new Profile { Id = Id, Store = [] }, invalid], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        _settings.Verify(r => r.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ADocumentWithNoStore_NextToAWritableOne_ReadsTheStoredRowsOnce()
+    {
+        var writable = Document(("Weekday", 1.0));
+        writable.Id = "glooko_1800000000000";
+
+        await Decomposer().ReplaceBatchAsync(
+            [new Profile { Id = Id, Store = [] }, writable], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        _settings.Verify(r => r.GetDocumentRowsAsync(
+            It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 2), It.IsAny<CancellationToken>()), Times.Once);
+        _settings.Verify(r => r.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

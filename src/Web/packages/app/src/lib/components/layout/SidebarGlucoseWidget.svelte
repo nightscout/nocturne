@@ -3,7 +3,7 @@
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { GLUCOSE_WINDOW_HOURS } from "#lib/stores/initial-reads.js";
   import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
-  import { formatGlucoseValue, formatGlucoseDelta } from "#lib/utils/formatting.js";
+  import { formatGlucoseDelta, bgText } from "#lib/utils/formatting.js";
   import { deltaColorClass, trendAngle } from "@nocturne/ui/glucose";
   import {
     chartLineColor,
@@ -60,7 +60,7 @@
   const isDisconnected = $derived(realtimeStore?.connectionUnavailable ?? false);
   const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
   const units = $derived(glucoseUnits.current);
-  const displayBG = $derived(value === null ? "—" : formatGlucoseValue(value, units));
+  const displayBG = $derived(value === null ? "\u2014" : bgText(value, units));
 
   // Trend metadata
   const bgDelta = $derived(glucose.bgDelta);

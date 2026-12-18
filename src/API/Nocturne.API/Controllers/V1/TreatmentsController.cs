@@ -515,18 +515,8 @@ public class TreatmentsController : ControllerBase
             : await _treatmentService.ReplaceHiddenSameEventAsync(treatment, cancellationToken);
     }
 
-    private static Treatment? ReadTreatment(JsonElement document)
-    {
-        var treatment = NightscoutJsonBody.ReadObject<Treatment>(document);
-        if (treatment is not null
-            && document.ValueKind == JsonValueKind.Object
-            && document.TryGetProperty("identifier", out var identifier)
-            && identifier.ValueKind == JsonValueKind.String
-            && !string.IsNullOrWhiteSpace(identifier.GetString()))
-            treatment.Id = identifier.GetString();
-
-        return treatment;
-    }
+    private static Treatment? ReadTreatment(JsonElement document) =>
+        NightscoutJsonBody.ReadObject<Treatment>(document, (treatment, identifier) => treatment.Id = identifier);
 
     private OkObjectResult NothingSaved(string? id)
     {

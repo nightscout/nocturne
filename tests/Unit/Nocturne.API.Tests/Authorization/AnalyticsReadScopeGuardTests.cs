@@ -232,6 +232,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         data.GlucoseData.Should().BeEmpty();
         data.InvalidGlucoseData.Should().BeEmpty();
+        data.GlucoseMax.Should().BeNull("the highest reading is a reading");
         data.DataExclusionSpans.Should().BeEmpty();
         data.IobSeries.Should().BeEmpty();
         data.DeviceEventMarkers.Should().BeEmpty();
@@ -992,7 +993,6 @@ public partial class AnalyticsReadScopeGuardTests
 
         var data = result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<CurrentTherapyStateResponse>().Subject;
-        data.Thresholds.GlucoseYMax.Should().BeGreaterThan(0);
         data.Thresholds.Should().NotBe(new ChartThresholdsDto());
         data.CurrentPumpMode.Should().BeNull();
         data.SensitivityPercent.Should().BeNull();

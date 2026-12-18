@@ -34,17 +34,20 @@ public class OperatorConfiguration
     /// delivered:
     /// <code>
     /// {
-    ///   "kind": "recovery" | "email_confirmation",
+    ///   "kind": "recovery" | "email_confirmation" | "sign_in_method_added",
     ///   "email": "the recipient address",
     ///   "link": "https://{slug}.{base domain}/auth/recovery?code=...",
     ///   "expiresAt": "2026-11-21T10:30:00Z",
     ///   "siteSlug": "the site's slug",
     ///   "siteDisplayName": "the site's display name",
-    ///   "accountDisplayName": "the display name of the account the link is for"
+    ///   "accountDisplayName": "the display name of the account the link is for",
+    ///   "providerName": "the identity provider added, for sign_in_method_added only"
     /// }
     /// </code>
     /// The link is a bearer secret until it expires: the receiver must send it only to the address
-    /// named and must not log it.
+    /// named and must not log it. A <c>sign_in_method_added</c> message is a notice that an identity
+    /// provider was added to the account as a way to sign in: its link is the account page
+    /// (<c>/settings/account</c>) with no code, and its <c>expiresAt</c> is null.
     /// </summary>
     public string? AccountLinkWebhookUrl { get; set; }
 

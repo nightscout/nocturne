@@ -59,11 +59,7 @@ vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
   getCatalog: () => remoteQuery(() => []),
 }));
 vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
-  getSetupHub: () =>
-    Object.assign(
-      remoteQuery(() => undefined),
-      { refresh: state.hubRefreshed }
-    ),
+  getSetupHub: () => remoteQuery(() => undefined, { refresh: state.hubRefreshed }),
   confirmAboutSetupItem: state.confirmed,
 }));
 vi.mock("#lib/api/generated/tenantSettings.generated.remote.js", () => ({

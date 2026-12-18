@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,41 +11,33 @@ const state = vi.hoisted(() => ({
 
 vi.mock("#lib/api/generated/flagRules.generated.remote.js", async () => {
   const fixtures = await import("#lib/components/people/flag-rule-fixtures.js");
-  const read = {
-    current: { rules: [], limit: 20 },
-    error: undefined,
-    refresh: async () => {},
-  };
+  const read = () => remoteQuery(() => ({ rules: [], limit: 20 }), { refresh: async () => {} });
   return {
-    getFlagRules: () => read,
-    getFlagRuleFacts: () => ({
-      current: { presets: fixtures.FLAG_PRESETS, facts: fixtures.FLAG_FACTS },
-      error: undefined,
-      refresh: async () => {},
-    }),
+    getFlagRules: read,
+    getFlagRuleFacts: () =>
+      remoteQuery(() => ({ presets: fixtures.FLAG_PRESETS, facts: fixtures.FLAG_FACTS }), {
+        refresh: async () => {},
+      }),
     createFlagRule: async () => ({}),
     updateFlagRule: async () => ({}),
     deleteFlagRule: async () => {},
-    getTeamFlagRules: () => read,
+    getTeamFlagRules: read,
     createTeamFlagRule: async () => ({}),
     updateTeamFlagRule: async () => ({}),
     deleteTeamFlagRule: async () => {},
-    previewFlagRule: () => ({
-      current: { flagged: 0, checked: 0, pending: 0, cannotCheck: 0 },
-      error: undefined,
-      refresh: async () => {},
-    }),
+    previewFlagRule: () =>
+      remoteQuery(() => ({ flagged: 0, checked: 0, pending: 0, cannotCheck: 0 }), {
+        refresh: async () => {},
+      }),
   };
 });
 
 vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
   getMyTeams: () => {
     state.teamReads++;
-    return {
-      current: { items: state.teams, canCreate: false },
-      error: undefined,
+    return remoteQuery(() => ({ items: state.teams, canCreate: false }), {
       refresh: async () => {},
-    };
+    });
   },
 }));
 

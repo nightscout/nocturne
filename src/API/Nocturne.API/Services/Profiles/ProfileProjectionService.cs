@@ -65,17 +65,27 @@ public class ProfileProjectionService : IProfileProjectionService
         IReadOnlyCollection<string> ids, CancellationToken ct = default)
     {
         var documentIds = new Dictionary<string, string>(StringComparer.Ordinal);
+        var rows = new Dictionary<string, IReadOnlyList<TherapySettings>>(StringComparer.Ordinal);
         foreach (var id in ids.Distinct(StringComparer.Ordinal))
         {
-            if (await ResolveDocumentIdAsync(id, ct) is { } documentId)
-                documentIds[id] = documentId;
+            if (await ResolveAsync(id, ct) is not { } resolved)
+                continue;
+
+            documentIds[id] = resolved.DocumentId;
+            if (resolved.Rows is not null)
+                rows.TryAdd(resolved.DocumentId, resolved.Rows);
         }
 
         if (documentIds.Count == 0)
             return new Dictionary<string, Profile>(StringComparer.Ordinal);
 
-        var rows = await _therapyRepo.GetDocumentRowsAsync(
-            [.. documentIds.Values.Distinct(StringComparer.Ordinal)], ct);
+        var unread = documentIds.Values.Distinct(StringComparer.Ordinal).Where(d => !rows.ContainsKey(d)).ToList();
+        if (unread.Count > 0)
+        {
+            foreach (var (documentId, documentRows) in await _therapyRepo.GetDocumentRowsAsync(unread, ct))
+                rows[documentId] = documentRows;
+        }
+
         var documents = rows.Values.Where(r => r.Count > 0).ToList();
         if (documents.Count == 0)
             return new Dictionary<string, Profile>(StringComparer.Ordinal);
@@ -94,8 +104,8 @@ public class ProfileProjectionService : IProfileProjectionService
 
     private async Task<Profile?> GetProfileByIdAsync(string id, bool withRemoteControl, CancellationToken ct)
     {
-        if (await ResolveDocumentIdAsync(id, ct) is not { } documentId
-            || await _therapyRepo.GetDocumentRowsAsync(documentId, ct) is not { Count: > 0 } rows)
+        if (await ResolveAsync(id, ct) is not { } resolved
+            || (resolved.Rows ?? await _therapyRepo.GetDocumentRowsAsync(resolved.DocumentId, ct)) is not { Count: > 0 } rows)
             return null;
 
         var remoteControl = withRemoteControl ? await RemoteControlAsync(newestDocument: null, ct) : null;
@@ -110,9 +120,51 @@ public class ProfileProjectionService : IProfileProjectionService
     /// <inheritdoc />
     /// <remarks>
     /// Exact keys are tried before the served <see cref="MongoObjectId.Coerce"/> forms, so a stored
-    /// ObjectId wins over a prefix or hash match.
+    /// ObjectId wins over a prefix or hash match. An id that is the document id of stored rows is settled by
+    /// one read for all of them; only the others are resolved one at a time, and a deleted document is looked
+    /// up (<see cref="ITherapySettingsRepository.GetServedDeletedDocumentIdsAsync"/>) for those no stored one answers to.
     /// </remarks>
-    public async Task<string?> ResolveDocumentIdAsync(string id, CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<string, string>> ResolveDocumentIdsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        var asked = ids.Distinct(StringComparer.Ordinal).ToList();
+        var resolved = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var documentId in (await _therapyRepo.GetDocumentRowsAsync(asked, ct)).Keys)
+            resolved[documentId] = documentId;
+
+        var servedIds = new Lazy<Task<IReadOnlyList<string>>>(() => _therapyRepo.GetDocumentIdsAsync(ct));
+        var unresolved = new List<string>();
+        foreach (var id in asked.Where(id => !resolved.ContainsKey(id)))
+        {
+            if (await ResolveAsync(id, servedIds, ct) is { } stored)
+                resolved[id] = stored.DocumentId;
+            else
+                unresolved.Add(id);
+        }
+
+        if (unresolved.Count > 0)
+        {
+            foreach (var (id, documentId) in await _therapyRepo.GetServedDeletedDocumentIdsAsync(unresolved, ct))
+                resolved[id] = documentId;
+        }
+
+        return resolved;
+    }
+
+    /// <summary>
+    /// The document <paramref name="id"/> names, with its rows when the resolution read them as that
+    /// document's (<paramref name="id"/> is its id), so a caller that wants them does not read them again.
+    /// </summary>
+    private sealed record Resolved(string DocumentId, IReadOnlyList<TherapySettings>? Rows);
+
+    private Task<Resolved?> ResolveAsync(string id, CancellationToken ct) =>
+        ResolveAsync(id, new Lazy<Task<IReadOnlyList<string>>>(() => _therapyRepo.GetDocumentIdsAsync(ct)), ct);
+
+    /// <summary>
+    /// <see cref="ResolveAsync(string, CancellationToken)"/> with every stored document id read at most once, through
+    /// <paramref name="documentIds"/>, however many ids are resolved.
+    /// </summary>
+    private async Task<Resolved?> ResolveAsync(string id, Lazy<Task<IReadOnlyList<string>>> documentIds, CancellationToken ct)
     {
         var settings = await _therapyRepo.GetByLegacyIdAsync(id, ct);
 
@@ -120,18 +172,23 @@ public class ProfileProjectionService : IProfileProjectionService
             settings = await _therapyRepo.GetByIdAsync(guid, ct);
 
         if (settings is not null)
-            return TherapySettings.DocumentIdOf(settings);
+            return new Resolved(TherapySettings.DocumentIdOf(settings), null);
 
         if (await _therapyRepo.GetDocumentRowsAsync(id, ct) is { Count: > 0 } rows)
-            return TherapySettings.DocumentIdOf(rows[0]);
+        {
+            var documentId = TherapySettings.DocumentIdOf(rows[0]);
+            return new Resolved(documentId, documentId == id ? rows : null);
+        }
 
         if (!MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high))
             return null;
 
         if (await _therapyRepo.GetByGuidRangeAsync(low, high, ct) is { } ranged)
-            return TherapySettings.DocumentIdOf(ranged);
+            return new Resolved(TherapySettings.DocumentIdOf(ranged), null);
 
-        return (await _therapyRepo.GetDocumentIdsAsync(ct)).FirstOrDefault(d => MongoObjectId.Coerce(d) == id);
+        return (await documentIds.Value).FirstOrDefault(d => MongoObjectId.Coerce(d) == id) is { } coerced
+            ? new Resolved(coerced, null)
+            : null;
     }
 
     /// <inheritdoc />
@@ -342,6 +399,11 @@ public class ProfileProjectionService : IProfileProjectionService
     /// concerned: a document that joined a deleted row from behind another deleted row is re-sent
     /// by that one.
     /// </summary>
+    /// <remarks>
+    /// A dependent is re-sent whether or not the write changed what it reads. The page holds the row as
+    /// it stands, not as it stood before the write, so the two cannot be told apart here: a repeat
+    /// leaves a client with the copy it has, and a dependent held back could leave it with a wrong one.
+    /// </remarks>
     private static Dictionary<string, long> ResentDependents(
         IReadOnlyList<HistoryRecord<TherapySettings>> page,
         IReadOnlyList<ProfileStoreRow> storeIndex,
