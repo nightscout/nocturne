@@ -1,6 +1,5 @@
 <script lang="ts">
   import Activity from "@lucide/svelte/icons/activity";
-  import Droplet from "@lucide/svelte/icons/droplet";
   import TrendingUp from "@lucide/svelte/icons/trending-up";
   import { bgLabel } from "#lib/utils/formatting.js";
   import type {
@@ -10,6 +9,7 @@
     TargetRangeSchedule,
   } from "@nocturne/api-client";
   import ScheduleView from "./ScheduleView.svelte";
+  import CarbRatioCard from "./CarbRatioCard.svelte";
   import TargetRangeCard from "./TargetRangeCard.svelte";
 
   interface Props {
@@ -42,16 +42,9 @@
     />
   {/if}
 
-  {#if carbRatio?.entries && carbRatio.entries.length > 0}
-    <ScheduleView
-      title="Carb ratios (I:C)"
-      description="Grams of carbs per unit of insulin"
-      unit="g/U"
-      icon={Droplet}
-      iconClass="text-success"
-      entries={carbRatio.entries}
-    />
-  {/if}
+  {#key profileName}
+    <CarbRatioCard {profileName} schedule={carbRatio ?? null} {readOnly} />
+  {/key}
 
   {#if sensitivity?.entries && sensitivity.entries.length > 0}
     <ScheduleView

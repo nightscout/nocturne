@@ -8,6 +8,7 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
   setDefaultProfile: () => Promise.resolve(),
   deleteProfileByName: () => Promise.resolve(),
   createTargetRangeSchedule: () => Promise.resolve(),
+  createCarbRatioSchedule: () => Promise.resolve(),
   getRawMmolSchedules: () => remoteQuery(() => []),
   dismissRawMmolIsf: () => Promise.resolve(),
   getTargetRangeScheduleById: () => remoteQuery(() => undefined),
