@@ -16,7 +16,7 @@ namespace Nocturne.API.Tests.Controllers.V3;
 
 /// <summary>
 /// A v3 profile create whose identifier names a stored profile is a replace, answered as Nightscout answers a
-/// deduplication; one whose identifier names a deleted profile writes nothing.
+/// deduplication; one the write refuses, because its user deleted it, is answered as a deduplication.
 /// </summary>
 [Trait("Category", "Unit")]
 public class ProfileCreateDeduplicationTests
@@ -32,9 +32,6 @@ public class ProfileCreateDeduplicationTests
 
     public ProfileCreateDeduplicationTests()
     {
-        _projection
-            .Setup(p => p.GetProfileTombstonesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
         _writes
             .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Profile> profiles, CancellationToken _) =>
@@ -227,25 +224,29 @@ public class ProfileCreateDeduplicationTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task A_create_of_a_deleted_id_is_decided_before_any_write(bool deletedByUser)
+    public async Task A_create_the_write_refused_is_answered_as_a_deduplication(bool refused)
     {
-        _projection
-            .Setup(p => p.GetProfileTombstonesAsync(Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new StoredTombstone("therapy_settings", Guid.CreateVersion7(), null, deletedByUser)]);
+        _writes
+            .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Profile> profiles, CancellationToken _) =>
+            {
+                var list = profiles.ToList();
+                _created.AddRange(list);
+                return new BulkWrite<Profile>(list, refused ? 1 : 0);
+            });
 
         var result = await Controller().CreateProfile(Json($$$"""{"_id":"{{{Id}}}","defaultProfile":"Default","created_at":"{{{CreatedAt}}}","store":{}}"""));
 
-        if (deletedByUser)
+        _created.Should().ContainSingle();
+        if (refused)
         {
             var response = result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<V3CreateResponse>().Subject;
             response.IsDeduplication.Should().BeTrue();
             response.Identifier.Should().Be(Id);
-            NothingWritten();
         }
         else
         {
-            result.Should().BeOfType<CreatedAtActionResult>("a document the system deleted is written again");
-            _created.Should().ContainSingle();
+            result.Should().BeOfType<CreatedAtActionResult>("a document the write did not refuse is a created one");
         }
     }
 

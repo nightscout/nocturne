@@ -63,13 +63,29 @@ public class TreatmentCreateSpanServedIdInvalidTests : IDisposable
             .Setup(s => s.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         var projection = new V4ToLegacyProjectionService(
-            boluses.Object, carbs.Object, bgChecks.Object, notes.Object, deviceEvents.Object, tempBasals.Object,
-            calculations.Object, Mock.Of<IProfileActivationRepository>(), foods.Object, _factory,
+            TestLegacyRepositories.Of(
+                boluses: boluses.Object,
+                carbIntakes: carbs.Object,
+                bgChecks: bgChecks.Object,
+                notes: notes.Object,
+                deviceEvents: deviceEvents.Object,
+                tempBasals: tempBasals.Object,
+                bolusCalculations: calculations.Object),
+            foods.Object,
+            _factory,
             NullLogger<V4ToLegacyProjectionService>.Instance);
         _service = new TreatmentReadService(
-            projection, _decomposer,
-            tempBasals.Object, boluses.Object, carbs.Object, bgChecks.Object, notes.Object, deviceEvents.Object, calculations.Object,
-            new Mock<IProfileActivationRepository>().AnswersServedIdsPerKey<IProfileActivationRepository, Nocturne.Core.Models.V4.ProfileActivation>().Object,
+            projection,
+            _decomposer,
+            TestLegacyRepositories.Of(
+                tempBasals: tempBasals.Object,
+                boluses: boluses.Object,
+                carbIntakes: carbs.Object,
+                bgChecks: bgChecks.Object,
+                notes: notes.Object,
+                deviceEvents: deviceEvents.Object,
+                bolusCalculations: calculations.Object,
+                profileActivations: new Mock<IProfileActivationRepository>().AnswersServedIdsPerKey<IProfileActivationRepository, Nocturne.Core.Models.V4.ProfileActivation>().Object),
             _spans,
             new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);

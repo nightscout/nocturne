@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.CareLink.Mappers;
 using Nocturne.Connectors.CareLink.Models;
 using Nocturne.Connectors.Core.Models;
@@ -45,21 +46,16 @@ public class CareLinkTempBasalResyncTests : IDisposable
 
         _publisher = new TreatmentPublisher(
             Mock.Of<ITreatmentService>(),
-            Mock.Of<IBolusRepository>(),
-            Mock.Of<ICarbIntakeRepository>(),
-            Mock.Of<IBGCheckRepository>(),
-            Mock.Of<IBolusCalculationRepository>(),
-            tempBasals,
+            TestLegacyRepositories.Of(tempBasals: tempBasals),
             Mock.Of<IBasalInjectionRepository>(),
-            Mock.Of<INoteRepository>(),
-            Mock.Of<IDeviceEventRepository>(),
             Mock.Of<IPatientInsulinRepository>(),
             Mock.Of<IBasalRateResolver>(),
             Mock.Of<IPatientDeviceStamper>(),
             audit,
             new PublishSkipTally(),
             new SettableTenantAccessor(),
-            Mock.Of<IDocumentProcessingService>(), NullLogger<TreatmentPublisher>.Instance);
+            Mock.Of<IDocumentProcessingService>(),
+            NullLogger<TreatmentPublisher>.Instance);
     }
 
     public void Dispose()

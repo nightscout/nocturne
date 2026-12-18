@@ -935,6 +935,8 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IRecordChangeSubscriber, GlucoseFirstArrivalsInvalidation>();
         services.AddScoped<IRecordChangeSubscriber, DataExclusionRecordChangeSubscriber>();
 
+        // Stryker disable once Statement : only ServiceProviderValidationTests resolves the registrations, an integration test Stryker.NET does not run
+        services.AddScoped<LegacyTreatmentRepositories>();
         services.AddScoped<IV4ToLegacyProjectionService, V4ToLegacyProjectionService>();
 
         // Core domain services
@@ -1336,6 +1338,8 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IAlertChannelNotice, AlertChannelNotice>();
         services.AddSingleton<AlertChannelNoticeLog>();
         services.AddScoped<IAlertDeliveryService, AlertDeliveryService>();
+        services.AddScoped<IRelayFallbackChannels, RelayFallbackChannels>();
+        services.AddSingleton<RelayDeliveryWatch>();
         services.AddScoped<IAlertAcknowledgementService, AlertAcknowledgementService>();
         services.AddScoped<AlertReceiptService>();
         services.AddScoped<IClockAlertActions, ClockAlertActions>();

@@ -536,6 +536,24 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         (await StoredConfigurationAsync(connectorName, ct))?.HistoryReach();
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<ConnectorTimelineReader>> GetTimelineReadersAsync(DateTime now, CancellationToken ct = default)
+    {
+        var readers = new List<ConnectorTimelineReader>();
+        foreach (var entity in await _configurations.ListAsync(ct))
+        {
+            if (ConnectorMetadataService.GetConfigurationTypeByConnectorId(entity.ConnectorName) is not { } configType
+                || ConnectorMetadataService.GetRegistrationByConnectorId(entity.ConnectorName) is not { } registration
+                || BindStored(entity, configType, entity.ConnectorName) is not { Enabled: true } config
+                || config.TimelineReadFrom(now) is not { } from)
+                continue;
+
+            readers.Add(new ConnectorTimelineReader(registration.ConnectorId, registration.DisplayName, from));
+        }
+
+        return readers;
+    }
+
+    /// <inheritdoc />
     public async Task<ConnectorWriteBackSettings?> GetWriteBackSettingsAsync(string connectorName, CancellationToken ct = default) =>
         await StoredConfigurationAsync(connectorName, ct) is { } config
             ? new ConnectorWriteBackSettings(config.Enabled, DelegatedConfigurationGuard.IsSendingRecords(config))
@@ -553,7 +571,12 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             return null;
 
         var entity = await _configurations.FindAsync(connectorName, ct);
-        if (entity is null || InstanceBaseline(configType, connectorName) is not { } config)
+        return entity is null ? null : BindStored(entity, configType, connectorName);
+    }
+
+    private BaseConnectorConfiguration? BindStored(ConnectorConfigurationRecord entity, Type configType, string connectorName)
+    {
+        if (InstanceBaseline(configType, connectorName) is not { } config)
             return null;
 
         using var stored = JsonDocument.Parse(entity.ConfigurationJson);

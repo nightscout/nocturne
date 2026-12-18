@@ -1,3 +1,5 @@
+using System.Globalization;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Tandem.Mappers;
 
 namespace Nocturne.Connectors.Tandem.Models;
@@ -35,4 +37,16 @@ public sealed record TandemPumpKey(string AssignmentId, string? Qualifier)
         Qualifier is null
             ? TandemMapHelpers.EventKey(group, number)
             : $"{Qualifier}.{TandemMapHelpers.EventKey(group, number)}";
+
+    /// <summary>
+    /// The position a key of <see cref="KeyOf"/> names, or null for any other key. The number is what follows
+    /// the last dot or dash, and what leads it names the pump and the sequence group.
+    /// </summary>
+    public static SourcePosition? PositionOf(string key)
+    {
+        var number = key.LastIndexOfAny(['.', '-']) + 1;
+        return long.TryParse(key.AsSpan(number), NumberStyles.None, CultureInfo.InvariantCulture, out var at)
+            ? new SourcePosition(key[..number], at)
+            : null;
+    }
 }

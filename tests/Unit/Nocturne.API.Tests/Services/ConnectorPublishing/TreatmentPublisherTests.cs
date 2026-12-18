@@ -1,4 +1,5 @@
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
@@ -72,21 +73,23 @@ public class TreatmentPublisherTests
     {
         return new TreatmentPublisher(
             _mockTreatmentService.Object,
-            _mockBolusRepository.Object,
-            _mockCarbIntakeRepository.Object,
-            _mockBGCheckRepository.Object,
-            _mockBolusCalculationRepository.Object,
-            _mockTempBasalRepository.Object,
+            TestLegacyRepositories.Of(
+                boluses: _mockBolusRepository.Object,
+                carbIntakes: _mockCarbIntakeRepository.Object,
+                bgChecks: _mockBGCheckRepository.Object,
+                bolusCalculations: _mockBolusCalculationRepository.Object,
+                tempBasals: _mockTempBasalRepository.Object,
+                notes: _mockNoteRepository.Object,
+                deviceEvents: _mockDeviceEventRepository.Object),
             _mockBasalInjectionRepository.Object,
-            _mockNoteRepository.Object,
-            _mockDeviceEventRepository.Object,
             _mockPatientInsulinRepository.Object,
             _mockBasalRateResolver.Object,
             Mock.Of<IPatientDeviceStamper>(),
             auditContext,
             new PublishSkipTally(),
-            new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<TreatmentPublisher>.Instance
-        );
+            new SettableTenantAccessor(),
+            Mock.Of<IDocumentProcessingService>(),
+            NullLogger<TreatmentPublisher>.Instance);
     }
 
     [Fact]

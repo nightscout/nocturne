@@ -38,6 +38,7 @@
   const providersQuery = getProvidersInfo();
 
   const identities = $derived(linkedQuery.current?.identities ?? []);
+  const relayNeedsPasskey = $derived(linkedQuery.current?.relayNeedsPasskey ?? false);
   const isLoading = $derived(linkedQuery.loading);
 
   let showRemoveDialog = $state(false);
@@ -53,9 +54,26 @@
 
   const canRemove = $derived(primaryAuthFactorCount > 1);
 
+  /** A Nocturne Relay link that needs linking again leaves the relay free to pick. */
   const linkedProviderIds = $derived(
-    new Set(identities.map((i) => i.providerId).filter((id): id is string => Boolean(id)))
+    new Set(
+      identities
+        .filter((i) => !i.needsRelink)
+        .map((i) => i.providerId)
+        .filter((id): id is string => Boolean(id))
+    )
   );
+
+  const upstreamNames: Record<string, string> = {
+    google: "Google",
+    microsoft: "Microsoft",
+    github: "GitHub",
+    discord: "Discord",
+  };
+
+  function upstreamName(code: string | null | undefined): string | undefined {
+    return code ? (upstreamNames[code] ?? code) : undefined;
+  }
 
   const availableProviders = $derived(
     (providersQuery.current?.providers ?? []).filter((p) => p.id && !linkedProviderIds.has(p.id))
@@ -91,7 +109,9 @@
       message.success("Sign-in method removed.", { wash: false });
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
-      if (errorStatus(err) === 409 || errorBodyCode(err) === "last_factor") {
+      if (errorBodyCode(err) === "owner_passkey_required") {
+        message.error("You own a site. Add a passkey before you remove this sign-in method.");
+      } else if (errorStatus(err) === 409 || errorBodyCode(err) === "last_factor") {
         message.error("Cannot remove your only sign-in method. Add another first.");
       } else {
         message.error(describeSubmitError(err, "Failed to remove sign-in method."));
@@ -159,8 +179,16 @@
           <div class="space-y-1 flex-1 min-w-0">
             <p class="flex flex-wrap items-center gap-2 text-sm font-medium">
               {identity.providerName ?? "Unknown provider"}
+              {#if identity.isNocturneRelay && upstreamName(identity.upstreamProvider)}
+                <span class="font-normal text-muted-foreground">
+                  with {upstreamName(identity.upstreamProvider)}
+                </span>
+              {/if}
               {#if identity.id === justAddedId}
                 <Badge variant="secondary" size="sm">Added just now</Badge>
+              {/if}
+              {#if identity.needsRelink}
+                <Badge variant="outline" size="sm">Link again</Badge>
               {/if}
             </p>
             {#if identity.loginName}
@@ -170,6 +198,18 @@
             {:else if identity.displayName}
               <p class="text-sm" data-testid="linked-display-name">
                 Name: <ProviderAccountName name={identity.displayName} />
+              </p>
+            {/if}
+            {#if identity.needsRelink}
+              <p class="text-xs text-muted-foreground">
+                This link stopped working when this server connected to Nocturne Relay again. Link
+                Nocturne Relay again to sign in with it.
+              </p>
+            {/if}
+            {#if identity.keptForOwnerSignIn && !readOnly}
+              <p class="text-xs text-muted-foreground">
+                You own a site. Without this sign-in method, you can sign in only through Nocturne
+                Relay. Add a passkey before you remove it.
               </p>
             {/if}
             {#if identity.email}
@@ -198,8 +238,12 @@
               variant="ghost-destructive"
               size="sm"
               class="shrink-0"
-              disabled={!canRemove || isRemoving === identity.id}
-              title={!canRemove ? "This is your only sign-in method." : undefined}
+              disabled={!canRemove || identity.keptForOwnerSignIn || isRemoving === identity.id}
+              title={!canRemove
+                ? "This is your only sign-in method."
+                : identity.keptForOwnerSignIn
+                  ? "Add a passkey before you remove this sign-in method."
+                  : undefined}
               onclick={() => confirmRemove(identity)}
             >
               {#if isRemoving === identity.id}
@@ -266,14 +310,21 @@
         />
       {:else}
         {#each availableProviders as provider (provider.id)}
+          {@const needsPasskey = provider.isNocturneRelay && relayNeedsPasskey}
           <Button
             variant="outline"
             class="w-full justify-start"
+            disabled={needsPasskey}
             onclick={() => pickProvider(provider.id)}
           >
             <Link2 class="mr-2 h-4 w-4" />
             {provider.name ?? provider.id}
           </Button>
+          {#if needsPasskey}
+            <p class="text-xs text-muted-foreground">
+              You own a site. Add a passkey before you link Nocturne Relay sign-in.
+            </p>
+          {/if}
         {/each}
       {/if}
     </div>

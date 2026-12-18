@@ -50,8 +50,8 @@ public class AlertInviteRepository : IAlertInviteRepository
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Holds the maker's subject row, then their membership lock, in the order <see cref="MembershipLock"/> states, from
-    /// the check to the commit, so a removal or a lowered end commits first and is read here, or waits and stops this invite.
+    /// The maker's locks (<see cref="MemberCreations.LockMakerInForceAsync"/>) are held to the commit, so a removal or a
+    /// lowered end commits first and is read here, or waits and stops this invite.
     /// </remarks>
     public async Task<AlertInviteRecord?> CreateAsync(NewAlertInvite invite, CancellationToken ct)
     {
@@ -60,9 +60,7 @@ public class AlertInviteRepository : IAlertInviteRepository
         var stored = await unit.CommitAsync<AlertInviteEntity?>(
             async token =>
             {
-                await db.LockSubjectRowSharedAsync(invite.CreatedBy, token);
-                await db.LockMembershipAsync(db.TenantId, invite.CreatedBy, token);
-                if (!await IsMemberInForceAsync(db, invite.CreatedBy, invite.Now, token))
+                if (!await MemberCreations.LockMakerInForceAsync(db, invite.CreatedBy, invite.Now, token))
                     return null;
 
                 var entity = new AlertInviteEntity
@@ -158,9 +156,6 @@ public class AlertInviteRepository : IAlertInviteRepository
 
     private static Expression<Func<AlertInviteEntity, bool>> MadeByMemberInForce(NocturneDbContext db, DateTime now) =>
         MembershipLiveness.MadeByMemberInForce<AlertInviteEntity>(db.TenantMembers, now, i => i.TenantId, i => i.CreatedBy);
-
-    private static Task<bool> IsMemberInForceAsync(NocturneDbContext db, Guid subjectId, DateTime now, CancellationToken ct) =>
-        db.TenantMembers.IsMemberInForceAsync(db.TenantId, subjectId, now, ct);
 
     private static Task<DateTime?> AccessEndOfAsync(NocturneDbContext db, Guid subjectId, CancellationToken ct)
     {

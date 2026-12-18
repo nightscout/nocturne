@@ -22,6 +22,7 @@ using Xunit;
 using Subject = Nocturne.Core.Models.Authorization.Subject;
 using Nocturne.API.Tests.TestDoubles;
 using Npgsql;
+using Nocturne.API.Services.Relay;
 
 namespace Nocturne.API.Tests.Services.Auth;
 
@@ -100,6 +101,7 @@ public class OidcSignInCompletionTests
             Mock.Of<ITenantCreationInviteService>(),
             Mock.Of<ITenantRepository>(),
             new SignInCompletion(_totp.Object, _members.Object, _sessions.Object, _subjects.Object, _audit.Object),
+            Mock.Of<IRelaySignIn>(),
             PendingIdentityLinks.OfferingNothing(),
             new EphemeralDataProtectionProvider(),
             Options.Create(_options),

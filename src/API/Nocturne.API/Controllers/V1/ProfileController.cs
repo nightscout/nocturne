@@ -222,7 +222,9 @@ public class ProfileController : ControllerBase
 
     /// <summary>
     /// Create or update a profile.
-    /// Nightscout accepts either a single profile object or an array of profiles.
+    /// Nightscout accepts either a single profile object or an array of profiles. A document whose
+    /// <c>_id</c> names a stored profile, or the one it was served under, replaces that profile: the stores
+    /// it no longer carries are deleted.
     /// </summary>
     /// <param name="body">Profile(s) to create or update (single object or array)</param>
     /// <param name="cancellationToken">Cancellation token</param>

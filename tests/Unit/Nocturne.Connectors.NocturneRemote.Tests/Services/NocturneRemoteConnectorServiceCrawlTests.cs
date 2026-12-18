@@ -2087,9 +2087,10 @@ public class NocturneRemoteConnectorServiceCrawlTests
             treatments
                 .Setup(p => p.PublishTempBasalsAsync(
                     It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(),
-                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>()))
-                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?>(
-                    (batch, _, _, _, _) => PublishedTempBasals.AddRange(batch))
+                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(),
+                    It.IsAny<Func<string, SourcePosition?>?>()))
+                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?, bool, Func<string, SourcePosition?>?>(
+                    (batch, _, _, _, _, _, _) => PublishedTempBasals.AddRange(batch))
                 .ReturnsAsync(true);
             treatments
                 .Setup(p => p.PublishBasalInjectionsAsync(

@@ -235,7 +235,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         var tenant = state.Seeded.Tenant;
         var token = $"token-{Guid.NewGuid():N}";
         var invites = new MemberInviteRepository(state.Seeded.Contexts);
-        var inviteId = await invites.CreateAsync(
+        var inviteId = await state.Seeded.Contexts.StoreMemberInviteAsync(
             new NewMemberInvite(
                 tenant, await NewOwnerAsync(state.Seeded, "exhausted-owner"), HashUtils.Sha256Hex(token),
                 [state.Seeded.CaretakerRole], null, null, false, Now.UtcDateTime.AddDays(7), 1, Now.UtcDateTime, null),
@@ -661,7 +661,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         var link = await GuestLinkAsync(seeded, seeded.Guest, dataOwner, Now.UtcDateTime.AddHours(48), sessions);
         var token = $"token-{Guid.NewGuid():N}";
         var invites = new MemberInviteRepository(seeded.Contexts);
-        var inviteId = await invites.CreateAsync(
+        var inviteId = await seeded.Contexts.StoreMemberInviteAsync(
             new NewMemberInvite(
                 seeded.Tenant, await NewOwnerAsync(seeded, $"owner-{Guid.NewGuid():N}"), HashUtils.Sha256Hex(token),
                 [seeded.CaretakerRole], null, null, false, Now.UtcDateTime.AddDays(7), 1, Now.UtcDateTime, null),

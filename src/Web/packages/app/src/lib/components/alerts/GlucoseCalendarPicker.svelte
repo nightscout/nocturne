@@ -32,10 +32,11 @@
 </script>
 
 <GlucoseMonthGrid {initialMonth} {maxValue} {locale}>
-  {#snippet day({ date, inMonth, isToday, disabled, entries })}
+  {#snippet day({ date, inMonth, isToday, disabled, entries, ceiling })}
     <GlucosePickerCell
       {date}
       {entries}
+      {ceiling}
       {inMonth}
       {disabled}
       selected={value ? date.compare(value) === 0 : false}

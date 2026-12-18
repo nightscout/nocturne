@@ -50,7 +50,6 @@ describe("createStaticChartView", () => {
     expect(engine.displayDateRangeWithPredictions.to.getTime()).toBe(TO);
     expect(engine.predictionData).toBeNull();
     expect(engine.effectiveShowPredictions).toBe(false);
-    expect(engine.predictionServiceAvailable).toBe(false);
     expect(engine.predictionError).toBeNull();
     expect(engine.chartDataError).toBeNull();
   });

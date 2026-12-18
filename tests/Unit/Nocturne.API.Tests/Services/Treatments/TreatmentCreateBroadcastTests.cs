@@ -1,4 +1,3 @@
-using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -6,6 +5,7 @@ using Moq;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -56,14 +56,15 @@ public class TreatmentCreateBroadcastTests
         var store = new TreatmentReadService(
             _projection.Object,
             _decomposer.Object,
-            _tempBasals.Object,
-            _boluses.Object,
-            _carbs.Object,
-            new Mock<IBGCheckRepository>().AnswersServedIdsPerKey<IBGCheckRepository, BGCheck>().Object,
-            _notes.Object,
-            new Mock<IDeviceEventRepository>().AnswersServedIdsPerKey<IDeviceEventRepository, DeviceEvent>().Object,
-            new Mock<IBolusCalculationRepository>().AnswersServedIdsPerKey<IBolusCalculationRepository, BolusCalculation>().Object,
-            _activations.Object,
+            TestLegacyRepositories.Of(
+                tempBasals: _tempBasals.Object,
+                boluses: _boluses.Object,
+                carbIntakes: _carbs.Object,
+                bgChecks: new Mock<IBGCheckRepository>().AnswersServedIdsPerKey<IBGCheckRepository, BGCheck>().Object,
+                notes: _notes.Object,
+                deviceEvents: new Mock<IDeviceEventRepository>().AnswersServedIdsPerKey<IDeviceEventRepository, DeviceEvent>().Object,
+                bolusCalculations: new Mock<IBolusCalculationRepository>().AnswersServedIdsPerKey<IBolusCalculationRepository, BolusCalculation>().Object,
+                profileActivations: _activations.Object),
             Mock.Of<IStateSpanService>(),
             new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);

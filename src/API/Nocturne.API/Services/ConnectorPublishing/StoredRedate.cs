@@ -27,13 +27,14 @@ internal static class StoredRedate
 
     /// <summary>
     /// <see cref="Record{T}"/> for a span, with its end. The origin follows the record's, to be settled
-    /// again for the new start (<see cref="ReportedTempBasals.SettleAsync"/>). With <paramref name="keepEnd"/>
-    /// the stored end stays, because what ends the span lies beyond the events read.
+    /// again for the new start (<see cref="ReportedTempBasals.SettleAsync"/>). With <paramref name="keepLength"/>
+    /// the span keeps its stored length, so its end moves by what its start moves, because what ends the
+    /// span lies beyond the events read. A stored span with no end keeps none.
     /// </summary>
     /// <returns>Whether <paramref name="stored"/> moved.</returns>
-    public static bool Span(TempBasal stored, TempBasal span, bool keepEnd)
+    public static bool Span(TempBasal stored, TempBasal span, bool keepLength)
     {
-        var end = keepEnd ? stored.EndTimestamp : span.EndTimestamp;
+        var end = keepLength ? stored.EndTimestamp + (span.StartTimestamp - stored.StartTimestamp) : span.EndTimestamp;
         if (stored.StartTimestamp == span.StartTimestamp && stored.EndTimestamp == end && stored.UtcOffset == span.UtcOffset)
             return false;
 
@@ -41,6 +42,17 @@ internal static class StoredRedate
         stored.EndTimestamp = end;
         stored.UtcOffset = span.UtcOffset;
         stored.Origin = span.Origin;
+        return true;
+    }
+
+    /// <summary><see cref="Record{T}"/> for a pump snapshot, with the pump's clock it read then.</summary>
+    /// <returns>Whether <paramref name="stored"/> moved.</returns>
+    public static bool Snapshot(PumpSnapshot stored, PumpSnapshot snapshot)
+    {
+        if (!Record(stored, snapshot))
+            return false;
+
+        stored.Clock = snapshot.Clock;
         return true;
     }
 

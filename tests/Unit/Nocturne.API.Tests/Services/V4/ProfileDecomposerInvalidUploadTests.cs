@@ -32,11 +32,17 @@ public class ProfileDecomposerInvalidUploadTests
 
     public ProfileDecomposerInvalidUploadTests()
     {
+        _projection
+            .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string>());
         _settings
             .Setup(r => r.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, IReadOnlyList<TherapySettings>>());
         _settings
             .Setup(r => r.GetDeletedLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string>());
+        _settings
+            .Setup(r => r.GetUserDeletedDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<string>());
         _settings
             .Setup(r => r.GetDocumentRowsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -134,7 +140,9 @@ public class ProfileDecomposerInvalidUploadTests
     public async Task AnIdTheServedIdentifierResolves_DeletesTheDocumentItNames()
     {
         const string served = "5f8d0c1e8a7b4c3d9e5f00ff";
-        _projection.Setup(p => p.ResolveDocumentIdAsync(served, It.IsAny<CancellationToken>())).ReturnsAsync(Id);
+        _projection
+            .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string> { [served] = Id });
         _settings
             .Setup(r => r.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, IReadOnlyList<TherapySettings>>
@@ -148,6 +156,22 @@ public class ProfileDecomposerInvalidUploadTests
         var result = await Decomposer().DecomposeBatchAsync([Document(served)], WriteOrigin.Live);
 
         result.Invalidated.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task TheVersionsOfAnIdAreResolvedTogether_WhenTheLastIsInvalid()
+    {
+        const string served = "5f8d0c1e8a7b4c3d9e5f00ff";
+        _projection
+            .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string> { [served] = Id });
+        var first = Document(served, isValid: null);
+        var last = Document(served);
+
+        await Decomposer().DecomposeBatchAsync([first, last], WriteOrigin.Live);
+
+        first.Id.Should().Be(Id);
+        last.Id.Should().Be(Id);
     }
 
     [Fact]

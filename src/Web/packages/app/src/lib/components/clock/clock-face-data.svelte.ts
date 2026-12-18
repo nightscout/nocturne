@@ -24,11 +24,19 @@ export interface ClockFaceDataSource {
   readonly data: ClockFaceData | null;
   readonly chart: TransformedChartData | null;
   readonly predictions: PredictionData | null;
+  /** Why the latest chart read failed; null once a read has succeeded. */
+  readonly chartError: string | null;
 }
 
 const CLOCK_FACE_DATA_KEY = "nocturne:app:clock-face-data";
 
-const NO_DATA: ClockFaceDataSource = { data: null, chart: null, predictions: null };
+// Stryker disable next-line ObjectLiteral: reading it needs a component; ClockChart.svelte.test.ts "is none, and no forecast is drawn, when the face holds no data source" fails on it
+const NO_DATA: ClockFaceDataSource = {
+  data: null,
+  chart: null,
+  predictions: null,
+  chartError: null,
+};
 
 export function setClockFaceDataSource(source: ClockFaceDataSource): void {
   setContext(CLOCK_FACE_DATA_KEY, source);

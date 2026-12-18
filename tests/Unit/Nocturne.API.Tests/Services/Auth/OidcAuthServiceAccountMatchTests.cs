@@ -6,6 +6,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Relay;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -81,6 +82,7 @@ public class OidcAuthServiceAccountMatchTests
             new Mock<ITenantCreationInviteService>().Object,
             new Mock<ITenantRepository>().Object,
             new SignInCompletion(_totp.Object, _members.Object, _sessions.Object, _subjectService.Object, _audit.Object),
+            Mock.Of<IRelaySignIn>(),
             _pendingLinks,
             _dataProtection,
             Options.Create(new OidcOptions()),

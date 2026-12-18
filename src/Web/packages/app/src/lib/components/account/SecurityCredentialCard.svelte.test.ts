@@ -41,4 +41,18 @@ describe("SecurityCredentialCard", () => {
 
     await expect.element(page.getByText("The maximum is 1. You cannot add more.")).toBeVisible();
   });
+
+  it("gives the reason it was handed for a credential that cannot be removed", async () => {
+    render(SecurityCredentialCard, {
+      ...props,
+      credentials: [{ id: "a", label: "One" }],
+      canRemove: false,
+      cannotRemoveReason: "Keep at least one passkey.",
+    });
+
+    await expect.element(page.getByText("Keep at least one passkey.")).toBeVisible();
+    await expect
+      .element(page.getByText("You cannot remove your only credential", { exact: false }))
+      .not.toBeInTheDocument();
+  });
 });

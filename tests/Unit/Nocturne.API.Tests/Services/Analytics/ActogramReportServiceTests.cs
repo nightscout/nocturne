@@ -65,7 +65,7 @@ public class ActogramReportServiceTests
         result.Thresholds.VeryHigh.Should().Be(250);
         result.Thresholds.TargetLow.Should().BeNull();
         result.Thresholds.TargetHigh.Should().BeNull();
-        result.Thresholds.GlucoseYMax.Should().Be(300);
+        result.GlucoseMax.Should().BeNull();
     }
 
     [Fact]
@@ -175,6 +175,7 @@ public class ActogramReportServiceTests
         var result = await CreateService().GetAsync(StartMills, EndMills);
 
         result.Glucose.Should().ContainSingle().Which.Sgv.Should().Be(142);
+        result.GlucoseMax.Should().Be(142);
         result.HeartRates.Should().ContainSingle().Which.Bpm.Should().Be(72);
         result.StepCounts.Should().ContainSingle().Which.Steps.Should().Be(250);
         result.StepDayTotals["2023-11-14"].Should().Be(250);

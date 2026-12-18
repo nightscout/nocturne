@@ -598,4 +598,16 @@ public class ConnectorSyncServiceTests
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning && e.Exception is LedgerDown)
             .Which.Message.Should().Contain("could not release its ledger row; it frees itself when the lease ends");
     }
+
+    [Theory]
+    [InlineData("glooko", true)]
+    [InlineData("GLOOKO", true)]
+    [InlineData("tandem", true)]
+    [InlineData("carelink", false)]
+    public void CanSync_IsTrueOnlyForAConnectorWhoseExecutorIsRegistered(string connectorId, bool expected)
+    {
+        var service = CreateService(BuildProvider(CreateMockExecutor("glooko"), CreateMockExecutor("tandem")));
+
+        service.CanSync(connectorId).Should().Be(expected);
+    }
 }
