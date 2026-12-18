@@ -717,7 +717,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
         var v4 = new ScheduleConvention();
 
         async Task<double> RateAsync(ScheduleConvention convention) =>
-            (await Segments(Resolver(cache, convention), cache, convention)
+            (await Segments(Resolver(cache, convention), cache)
                 .GetSegmentsAsync(Midnight + 7 * Hour, Midnight + 7 * Hour + Minute).ToListAsync())
             .Single().UnitsPerHour;
 
@@ -728,12 +728,10 @@ public sealed class ProfileActivationResolverTests : IDisposable
 
     private BasalSegmentService Segments(
         IProfileActivationResolver resolver,
-        Nocturne.API.Services.Caching.ITenantCache? cache = null,
-        ScheduleConvention? convention = null) => new(
+        Nocturne.API.Services.Caching.ITenantCache? cache = null) => new(
         new ActiveProfileResolver(resolver, _repository.Object, new ProfileStoreTimelineSource(_therapy.Object)),
         _basal.Object,
         _therapy.Object,
         Mock.Of<IPatientRecordRepository>(),
-        cache ?? TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions())),
-        convention ?? _convention);
+        new ProfileVersionCache(cache ?? TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions()))));
 }
