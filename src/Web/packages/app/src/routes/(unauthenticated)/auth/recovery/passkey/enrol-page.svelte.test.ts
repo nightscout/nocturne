@@ -2,11 +2,11 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { error } from "@sveltejs/kit";
-import { remoteFormFields, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { remoteCommand, remoteFormFields, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const state = vi.hoisted(() => ({
   url: new URL("https://acme.nocturne.example/auth/recovery/passkey?username=alex"),
-  providers: [] as { id: string; name: string }[],
+  providers: [] as { id: string; name: string; isNocturneRelay?: boolean }[],
   emailRecoveryOffered: false,
   registerComplete: vi.fn(),
   loginOptions: vi.fn(),
@@ -31,10 +31,6 @@ vi.mock("$app/state", () => ({
     data: {},
   },
 }));
-vi.mock("$app/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$app/navigation")>()),
-  invalidateAll: vi.fn(async () => {}),
-}));
 vi.mock("#lib/navigation/return-url.js", () => ({
   goToReturnUrl: (url: string, options?: unknown) => state.goToReturnUrl(url, options),
 }));
@@ -44,29 +40,32 @@ vi.mock("@simplewebauthn/browser", async (importOriginal) => ({
   startAuthentication: (...args: unknown[]) => state.startAuthentication(...args),
 }));
 vi.mock("#lib/api/generated/passkeys.generated.remote.js", () => ({
-  registerOptions: async () => ({ options: "{}", challengeToken: "reg-token" }),
-  registerComplete: (request: unknown) => state.registerComplete(request),
+  registerOptions: remoteCommand(async () => ({ options: "{}", challengeToken: "reg-token" })),
+  registerComplete: remoteCommand((request) => state.registerComplete(request)),
   getAuthStatus: () => remoteQuery(() => ({ emailRecoveryOffered: state.emailRecoveryOffered })),
-  loginOptions: (request: unknown) => state.loginOptions(request),
-  discoverableLoginOptions: async () => ({ options: "{}", challengeToken: "login-token" }),
-  loginComplete: (request: unknown) => state.loginComplete(request),
+  loginOptions: remoteCommand((request) => state.loginOptions(request)),
+  discoverableLoginOptions: remoteCommand(async () => ({
+    options: "{}",
+    challengeToken: "login-token",
+  })),
+  loginComplete: remoteCommand((request) => state.loginComplete(request)),
 }));
 vi.mock("#lib/api/generated/oidcs.generated.remote.js", () => ({
-  startRecoveryLink: (request: unknown) => state.startRecoveryLink(request),
+  startRecoveryLink: remoteCommand((request) => state.startRecoveryLink(request)),
 }));
 vi.mock("#lib/api/generated/totps.generated.remote.js", () => ({
-  getTrustedDevicePolicy: () => ({ current: { days: 0 } }),
+  getTrustedDevicePolicy: () => remoteQuery(() => ({ days: 0 })),
 }));
 vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", async () => ({
-  getOidcProviders: () => ({
-    loading: false,
-    get current() {
-      return { enabled: state.providers.length > 0, providers: state.providers };
-    },
-  }),
-  setAuthCookies: vi.fn(async () => ({ success: true })),
+  getOidcProviders: () =>
+    remoteQuery(() => ({
+      enabled: state.providers.length > 0,
+      providers: state.providers,
+    })),
+  setAuthCookies: remoteCommand(async () => ({ success: true })),
   signInWithAuthenticator: {
     pending: 0,
+    result: { recoveryCodes: [] as string[] },
     enhance: (callback: NonNullable<typeof state.authenticatorEnhance>) => {
       state.authenticatorEnhance = callback;
       return {};
@@ -154,6 +153,21 @@ describe("Recovery enrolment page", () => {
       providerId: "7c1d2e3f-0000-4000-8000-000000000001",
       returnUrl: SETTINGS,
     });
+  });
+
+  it("does not offer Nocturne Relay, since an owner recovers with a passkey", async () => {
+    state.providers = [
+      { id: "7c1d2e3f-0000-4000-8000-000000000001", name: "Acme ID" },
+      { id: "7c1d2e3f-0000-4000-8000-000000000002", name: "Nocturne Relay", isNocturneRelay: true },
+    ];
+    render(EnrolPage);
+
+    await expect
+      .element(page.getByRole("button", { name: "Continue with Acme ID" }))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Continue with Nocturne Relay" }))
+      .not.toBeInTheDocument();
   });
 
   it("shows a refused provider link and leaves the passkey choice usable", async () => {

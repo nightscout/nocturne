@@ -152,6 +152,10 @@ public class TenantResolutionMiddleware
         // The web server's bot reports which chat platforms are online from the apex it was
         // configured with. The instance key authenticates it; the channel read stays per tenant.
         new TenantlessPath("/api/v4/system/heartbeat", HttpMethods.Post),
+        // The bot's sends to Discord through Nocturne Relay, from the same apex. The instance key
+        // authenticates them, and the relay registration belongs to the instance, not a tenant.
+        new TenantlessPath("/api/v4/relay/chat/discord", HttpMethods.Get),
+        new TenantlessPath("/api/v4/relay/chat/discord/send", HttpMethods.Post),
         // The page-view beacon. Counts are summed over every tenant and the request's tenant is
         // never read, so the apex's login and dashboard pages are counted like any other.
         new TenantlessPath("/api/v4/telemetry/page-view", HttpMethods.Post),
@@ -254,6 +258,7 @@ public class TenantResolutionMiddleware
         new TenantlessPath("/api/v4/admin/peers", Prefix: true),
         new TenantlessPath("/api/v4/admin/platform-policy", Prefix: true),
         new TenantlessPath("/api/v4/admin/platform-settings", Prefix: true),
+        new TenantlessPath("/api/v4/admin/relay", Prefix: true),
         new TenantlessPath("/api/v4/admin/tenant-invites", Prefix: true),
         new TenantlessPath("/api/v4/admin/tenants", Prefix: true),
         new TenantlessPath("/api/v4/admin/telemetry/page-counts", HttpMethods.Get),

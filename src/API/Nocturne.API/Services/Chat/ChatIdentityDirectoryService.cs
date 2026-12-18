@@ -90,8 +90,9 @@ public sealed class ChatIdentityDirectoryService(
         db.ChatIdentityDirectory.Where(d => d.Platform == platform && d.PlatformUserId == platformUserId);
 
     /// <summary>
-    /// Returns the entry a bare bot invocation resolves to for a platform user, or
-    /// <c>null</c> when that platform user has no default. The entry may belong to any tenant.
+    /// Returns the entry a bare bot invocation resolves to for a platform user: the default among
+    /// <see cref="GetCandidatesAsync"/>, or <c>null</c> when none of those is the default. The entry
+    /// may belong to any tenant.
     /// </summary>
     public async Task<ChatIdentityDirectoryEntry?> GetDefaultAsync(
         string platform, string platformUserId, CancellationToken ct)

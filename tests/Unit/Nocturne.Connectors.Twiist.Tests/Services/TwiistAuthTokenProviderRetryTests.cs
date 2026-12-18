@@ -97,12 +97,12 @@ public class TwiistAuthTokenProviderRetryTests
 
         using var provider = new TwiistAuthTokenProvider(
             httpClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<TwiistConnectorConfiguration>(null, null, null),
             tenantAccessor,
             logger ?? NullLogger<TwiistAuthTokenProvider>.Instance,
             retryDelay.Object,
-            Mock.Of<IConnectorConfigurationService>());
+            Mock.Of<IConnectorConfigurationService>(), timeProvider: TimeProvider.System);
 
         var config = new TwiistConnectorConfiguration
         {

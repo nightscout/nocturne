@@ -216,7 +216,7 @@ public class InstanceKeyChangeService(
 
             await notifications.CreateNotificationAsync(
                 userId: ownerId,
-                type: type.ToWireString(),
+                type: type,
                 title: (type == InAppNotificationType.SystemInstanceKeyChanged ? NotificationLabel.InstanceKeyChanged : NotificationLabel.InstanceKeyChangedPlatform).ToWireString(),
                 urgency: urgency,
                 sourceId: sourceId,

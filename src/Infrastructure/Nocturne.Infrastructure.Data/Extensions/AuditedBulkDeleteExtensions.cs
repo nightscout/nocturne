@@ -417,6 +417,20 @@ public static class AuditedBulkDeleteExtensions
             return released;
         }, ct: ct);
 
+    /// <summary>
+    /// Records the <c>bulk_delete</c> summary row of a removal a person asked for whose rows were deleted
+    /// system-attributed, so the deletes do not block a later import from writing the rows again: the row
+    /// names <paramref name="count"/> rows of <typeparamref name="T"/>, <paramref name="scope"/> and the
+    /// actor of <paramref name="auditContext"/>. Nothing is recorded for a system actor or no rows.
+    /// </summary>
+    public static Task RecordBulkDeleteSummaryAsync<T>(
+        this NocturneDbContext context,
+        int count,
+        string scope,
+        IAuditContext? auditContext,
+        CancellationToken ct = default) where T : class
+        => WriteBulkSummaryAsync<T>(context, "bulk_delete", count, scope, auditContext, ct);
+
     private static Task WriteBulkDeleteSummaryAsync<T>(
         NocturneDbContext context,
         int count,

@@ -73,7 +73,7 @@ public class DemoTenantServiceResetTests : IDisposable
 
         var contexts = dbFactory.Object.AsNocturneFactory();
         var members = new TenantMembershipRepository(contexts, AccountLinkRoutes.Off);
-        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         var deletion = new SubjectDeletion(
             contexts, subjects, AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),

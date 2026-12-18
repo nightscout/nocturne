@@ -92,7 +92,7 @@ pub(crate) fn clock_context(now: DateTime<Utc>) -> BoxedStrategy<Value> {
     ]);
     (
         (age(), age(), age(), age(), age(), age(), age()),
-        (age(), age(), age(), age(), age(), age()),
+        (age(), age(), age(), age(), age(), age(), age()),
         (
             option::of(40..300i32),
             any::<bool>(),
@@ -114,7 +114,7 @@ pub(crate) fn clock_context(now: DateTime<Utc>) -> BoxedStrategy<Value> {
         .prop_map(
             move |(
                 (reading, site, sensor, aps, enacted, carb, bolus),
-                (suspension, override_, dnd, pump_state, span, alert),
+                (suspension, override_, dnd, pump_state, span, alert, fluid),
                 (glucose, aps_cycled, pump_snapshot, mode, category, alert_state, zone),
                 (rate, trend, bucket, received, scheduled),
                 (second_mode, second_pump_state),
@@ -138,6 +138,7 @@ pub(crate) fn clock_context(now: DateTime<Utc>) -> BoxedStrategy<Value> {
                     ("has_ever_pump_snapshot", Some(pump_snapshot.into())),
                     ("last_carb_at", at(carb)),
                     ("last_bolus_at", at(bolus)),
+                    ("last_fluid_at", at(fluid)),
                     ("active_pump_suspension", started(suspension)),
                     ("active_override", started(override_)),
                     (

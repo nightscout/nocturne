@@ -284,6 +284,7 @@ public class ClockFaceDataServiceTests
 
         chart.GlucoseData.Should().ContainSingle().Which.DataSource.Should().BeNull();
         chart.GlucoseData[0].StartsRun.Should().BeTrue();
+        chart.GlucoseMax.Should().Be(120);
         chart.GlucoseGapLimitMinutes.Should().Be(15);
         chart.BolusMarkers.Should().ContainSingle().Which.TreatmentId.Should().BeNull();
         chart.BolusMarkers[0].DataSource.Should().BeNull();

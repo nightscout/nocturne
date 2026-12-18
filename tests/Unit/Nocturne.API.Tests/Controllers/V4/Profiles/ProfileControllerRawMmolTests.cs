@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Profiles;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Profiles;
@@ -48,7 +49,8 @@ public class ProfileControllerRawMmolTests
             Mock.Of<IProfileDeletionService>(),
             TempBasalTestDeps.NoReresolution(),
             Mock.Of<ILoopClosedLoopStamper>(),
-            detector.Object);
+            detector.Object,
+            Mock.Of<IProfileMoveStamper>());
 
         (await controller.DismissRawMmolIsf(Guid.CreateVersion7())).Should().BeOfType<NotFoundResult>();
     }

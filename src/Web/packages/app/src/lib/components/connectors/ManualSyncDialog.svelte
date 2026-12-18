@@ -202,6 +202,7 @@
                       <SkippedRecordsNote
                         deleted={result.itemsSkipped}
                         refused={result.itemsRefused}
+                        unreadable={result.itemsUnreadable}
                         class="text-xs text-muted-foreground"
                       />
                     </div>

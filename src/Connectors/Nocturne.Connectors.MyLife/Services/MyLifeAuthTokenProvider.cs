@@ -17,11 +17,11 @@ public class MyLifeAuthTokenProvider(
     IMyLifeSessionCache sessionCache,
     ILogger<MyLifeAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
-    TimeProvider? timeProvider = null)
+    TimeProvider timeProvider)
     : AuthTokenProviderBase<MyLifeConnectorConfiguration>(
         httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider = timeProvider;
     private readonly IMyLifeSessionCache _sessionCache = sessionCache;
     private readonly MyLifeSoapClient _soapClient = soapClient;
 

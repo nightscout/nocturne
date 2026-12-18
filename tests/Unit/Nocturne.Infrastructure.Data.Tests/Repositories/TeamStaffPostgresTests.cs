@@ -49,7 +49,7 @@ public class TeamStaffPostgresTests(TeamStaffPostgresTests.Database database)
 
     private TenantMembershipRepository Members() => new(Contexts(), AccountLinkRoutes.Off);
 
-    private SubjectRepository Subjects() => new(Contexts(), AccountLinkRoutes.Off);
+    private SubjectRepository Subjects() => new(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System);
 
     private Task<SubjectChange> DeleteSubjectAsync(Guid subjectId) =>
         SubjectDeletions.DeleteAsync(Contexts(), AccountLinkRoutes.Off, subjectId, default);

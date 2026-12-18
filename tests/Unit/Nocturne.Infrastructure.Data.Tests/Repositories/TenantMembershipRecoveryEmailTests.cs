@@ -31,7 +31,7 @@ public class TenantMembershipRecoveryEmailTests : IDisposable
         new(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), AccountLinkRoutes.Off);
 
     private SubjectRepository Subjects() =>
-        new(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)), AccountLinkRoutes.Off);
+        new(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)), AccountLinkRoutes.Off, time: TimeProvider.System);
 
     private async Task JoinAsync(string name, string? email = null, DateTime? confirmedAt = null)
     {

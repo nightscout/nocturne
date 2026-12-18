@@ -164,7 +164,17 @@
     if (mode === "recovery-codes" && !codesSaved) void lateSignIn.land(issuedRecoveryCodes);
   });
 
-  const finishAuthenticatorSignIn = () => (destroyed ? lateSignIn.land([]) : finishSignIn());
+  async function finishAuthenticatorSignIn() {
+    // Only a successful enhanced submit gets here, and the server answers every one with the codes.
+    const { recoveryCodes } = signInWithAuthenticator.result!;
+    if (destroyed) return lateSignIn.land(recoveryCodes);
+    if (recoveryCodes.length > 0) {
+      issuedRecoveryCodes = recoveryCodes;
+      mode = "recovery-codes";
+      return;
+    }
+    await finishSignIn();
+  }
 
   /** A spent recovery code holds a recovery session, not a sign-in, so it never runs `onSuccess`. */
   async function finishRecoverySignIn() {

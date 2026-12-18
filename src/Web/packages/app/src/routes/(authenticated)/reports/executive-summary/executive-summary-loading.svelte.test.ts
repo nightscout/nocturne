@@ -1,14 +1,15 @@
+import {
+  pendingQuery,
+  remoteQuery,
+  remoteQueryError,
+  type RemoteQueryStub,
+} from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
 
-interface QueryState {
-  loading: boolean;
-  error: unknown;
-  current: unknown;
-  refresh: ReturnType<typeof vi.fn>;
-}
+type QueryState = RemoteQueryStub<unknown>;
 
 const queries = vi.hoisted(() => ({
   count: undefined as unknown as QueryState,
@@ -18,7 +19,9 @@ const queries = vi.hoisted(() => ({
 
 vi.mock("#lib/api/reports.remote.js", () => ({
   getReadingCount: () => queries.count,
-  getReportsAnalysis: () => queries.analysis,
+}));
+vi.mock("#lib/hooks/report-range-read.js", () => ({
+  readOverReportRange: () => queries.analysis,
 }));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({
@@ -33,48 +36,40 @@ vi.mock("#lib/hooks/date-params.svelte.js", () => ({
 
 import Harness from "./ExecutiveSummaryGuardHarness.test.svelte";
 
-const pending = (): QueryState => ({
-  loading: true,
-  error: null,
-  current: undefined,
-  refresh: vi.fn(),
-});
+/** The stub's `refresh`, watched, as the tests count how often each query is asked again. */
+const watched = (query: QueryState): QueryState => {
+  vi.spyOn(query, "refresh");
+  return query;
+};
 
-const counted = (): QueryState => ({
-  loading: false,
-  error: null,
-  current: {
-    readingCount: 4321,
-    dateRange: { from: "2026-03-01", to: "2026-03-14" },
-  },
-  refresh: vi.fn(),
-});
+const pending = (): QueryState => watched(pendingQuery());
 
-const analysed = (): QueryState => ({
-  loading: false,
-  error: null,
-  current: {
-    analysis: {
-      basicStats: { mean: 154 },
-      glycemicVariability: {},
-      timeInRange: { percentages: { target: 70, low: 3, veryLow: 1 } },
-    },
-    averagedStats: [],
-    dateRange: {
-      from: "2026-03-01",
-      to: "2026-03-14",
-      lastUpdated: "2026-03-14T00:00:00Z",
-    },
-  },
-  refresh: vi.fn(),
-});
+const counted = (): QueryState =>
+  watched(
+    remoteQuery(() => ({
+      readingCount: 4321,
+      dateRange: { from: "2026-03-01", to: "2026-03-14" },
+    }))
+  );
 
-const failed = (message: string): QueryState => ({
-  loading: false,
-  error: new Error(message),
-  current: undefined,
-  refresh: vi.fn(),
-});
+const analysed = (): QueryState =>
+  watched(
+    remoteQuery(() => ({
+      analysis: {
+        basicStats: { mean: 154 },
+        glycemicVariability: {},
+        timeInRange: { percentages: { target: 70, low: 3, veryLow: 1 } },
+      },
+      averagedStats: [],
+      dateRange: {
+        from: "2026-03-01",
+        to: "2026-03-14",
+        lastUpdated: "2026-03-14T00:00:00Z",
+      },
+    }))
+  );
+
+const failed = (message: string): QueryState => watched(remoteQueryError(new Error(message)));
 
 const skeletons = (container: HTMLElement) => container.querySelectorAll('[data-slot="skeleton"]');
 

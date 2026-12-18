@@ -1,5 +1,6 @@
 import { GlucoseStatus } from "@nocturne/api-client";
-import { formatGlucoseValue, getUnitLabel, type GlucoseUnits } from "@nocturne/ui/glucose";
+import { getUnitLabel, type GlucoseUnits } from "@nocturne/ui/glucose";
+import { bgText } from "#lib/utils/formatting.js";
 import { getDirectionInfo } from "./direction-info.svelte.js";
 
 export interface GlucoseReadingText {
@@ -58,7 +59,7 @@ export function glucoseReadingText(
     return { announcement: "" };
   return {
     announcement: announcementOf(
-      `${formatGlucoseValue(glucose.value, units)} ${getUnitLabel(units)}`,
+      `${bgText(glucose.value, units)} ${getUnitLabel(units)}`,
       getDirectionInfo(glucose.direction).label,
       rangeLabels()[glucose.status]
     ),

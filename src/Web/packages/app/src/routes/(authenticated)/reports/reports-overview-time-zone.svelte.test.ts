@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TimeZoneUnavailableReason } from "#lib/api/index.js";
+import { contextQuery } from "#lib/test-stubs/remote-resource.js";
 
 const resource = vi.hoisted(() => ({ current: undefined as unknown }));
 
@@ -10,22 +11,17 @@ vi.mock("$app/state", () => ({
 }));
 vi.mock("#lib/api/reports.remote.js", () => ({
   getReadingCount: vi.fn(),
-  getReportsAnalysis: vi.fn(),
+  getReportRange: vi.fn(),
 }));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({ dateRangeInput: {} }),
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
   useResourceContext: () => {},
-  contextResource: () => ({
-    get current() {
-      return resource.current;
-    },
-    date: { from: new Date(2026, 2, 1), to: new Date(2026, 2, 14) },
-    loading: false,
-    error: null,
-    refresh: () => {},
-  }),
+  contextResource: () =>
+    contextQuery(() => resource.current, {
+      date: { from: new Date(2026, 2, 1), to: new Date(2026, 2, 14) },
+    }),
 }));
 vi.mock("#lib/components/reports/TIRStackedChart.svelte", async () => ({
   default: (await import("#lib/components/reports/LineChartStub.test.svelte")).default,

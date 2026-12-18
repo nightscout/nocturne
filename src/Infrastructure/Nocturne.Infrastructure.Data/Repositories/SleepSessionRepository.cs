@@ -31,17 +31,17 @@ public class SleepSessionRepository : ISleepSessionRepository
     private readonly IRecordChangePublisher? _changes;
 
     public SleepSessionRepository(
-        INocturneDbContextFactory contextFactory, TimeProvider? time = null, IRecordChangePublisher? changes = null)
+        INocturneDbContextFactory contextFactory, TimeProvider time, IRecordChangePublisher? changes = null)
     {
         _contextFactory = contextFactory;
-        _time = time ?? TimeProvider.System;
+        _time = time;
         _changes = changes;
     }
 
-    internal SleepSessionRepository(DbUnitOfWork unit, TimeProvider? time = null)
+    internal SleepSessionRepository(DbUnitOfWork unit, TimeProvider time)
     {
         _unit = unit ?? throw new ArgumentNullException(nameof(unit));
-        _time = time ?? TimeProvider.System;
+        _time = time;
     }
 
     private ValueTask<DbContextLease> OpenAsync(CancellationToken ct) =>
@@ -175,7 +175,8 @@ public class SleepSessionRepository : ISleepSessionRepository
             // that row and keeps its primary key, so the session id (and any reference to it)
             // does not churn. Otherwise dedup by the primary key, which the mapper derives from
             // an incoming session Id, so an upsert carrying an existing session's Id (with a null
-            // or different OriginalId) replaces that row rather than inserting a duplicate key.
+            // or different OriginalId) replaces that row rather than inserting a duplicate key, and
+            // a live row keeps the source record it was stored under (StoredDataSourceExtensions).
             // Both lookups read soft-deleted rows: a user tombstone forbids re-creating the
             // session, and a system-swept one is replaced like a live row. The unique
             // (tenant, source, original_id) index counts soft-deleted rows, so inserting beside
@@ -213,6 +214,8 @@ public class SleepSessionRepository : ISleepSessionRepository
             if (existing is not null)
             {
                 entity.CreatedAt = existing.CreatedAt;
+                if (existing.DeletedAt is null && !StoredDataSourceExtensions.UpsertClaims(existing.Source, entity.Source))
+                    (entity.Source, entity.OriginalId) = (existing.Source, existing.OriginalId);
                 ctx.SleepSessions.Remove(existing);
                 await SaveAsync(ctx, hidden, token);
             }

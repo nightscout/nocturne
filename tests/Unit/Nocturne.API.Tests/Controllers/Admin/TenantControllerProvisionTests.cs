@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V4.PlatformAdmin;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Multitenancy;
 
 namespace Nocturne.API.Tests.Controllers.Admin;
@@ -10,6 +11,8 @@ public class TenantControllerProvisionTests
 {
     private readonly Mock<ITenantService> _tenantService = new();
     private readonly Mock<ITenantRoleService> _roleService = new();
+    private const string RelayIssuer = "https://relay.nocturne.test/api/v1/signin";
+    private static readonly IRelaySignIn RelaySignIn = Mock.Of<IRelaySignIn>(r => r.Issuer == RelayIssuer);
     private readonly TenantController _controller;
 
     public TenantControllerProvisionTests()
@@ -44,7 +47,7 @@ public class TenantControllerProvisionTests
 
         var request = new ProvisionRequest("test-slug", "Test", "owner", "owner@test.com", credential);
 
-        var result = await _controller.Provision(request, CancellationToken.None);
+        var result = await _controller.Provision(request, RelaySignIn, CancellationToken.None);
 
         var objectResult = result.Should().BeOfType<ObjectResult>().Subject;
         objectResult.StatusCode.Should().Be(StatusCodes.Status201Created);
@@ -63,11 +66,22 @@ public class TenantControllerProvisionTests
             Convert.ToBase64String(new byte[32]), Convert.ToBase64String(new byte[64]), 0, ["internal"], null, null);
 
         var result = await _controller.Provision(
-            new ProvisionRequest("test-slug", "Test", "admin", "owner@test.com", credential), CancellationToken.None);
+            new ProvisionRequest("test-slug", "Test", "admin", "owner@test.com", credential), RelaySignIn, CancellationToken.None);
 
         var objectResult = result.Should().BeOfType<ObjectResult>().Subject;
         objectResult.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
         objectResult.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(UsernameRules.ReservedMessage);
+    }
+
+    [Fact]
+    public void Provision_DeclaresItsBadRequestAsTheProblemDetailsItReturns()
+    {
+        var declared = typeof(TenantController).GetMethod(nameof(TenantController.Provision))!
+            .GetCustomAttributes(typeof(ProducesResponseTypeAttribute), inherit: false)
+            .Cast<ProducesResponseTypeAttribute>()
+            .Single(a => a.StatusCode == StatusCodes.Status400BadRequest);
+
+        declared.Type.Should().Be<ProblemDetails>();
     }
 
     [Fact]
@@ -90,11 +104,30 @@ public class TenantControllerProvisionTests
 
         var request = new ProvisionRequest("test-slug", "Test", "owner", "owner@test.com", OidcIdentity: oidcIdentity);
 
-        var result = await _controller.Provision(request, CancellationToken.None);
+        var result = await _controller.Provision(request, RelaySignIn, CancellationToken.None);
 
         var objectResult = result.Should().BeOfType<ObjectResult>().Subject;
         objectResult.StatusCode.Should().Be(StatusCodes.Status201Created);
         objectResult.Value.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(RelayIssuer)]
+    [InlineData(RelayIssuer + "/")]
+    public async Task Provision_WithARelayIdentity_Returns400AndProvisionsNothing(string issuer)
+    {
+        var oidcIdentity = new ProvisionOidcIdentityData(
+            Provider: "Nocturne Relay", OidcSubjectId: "pairwise-sub", Issuer: issuer, Email: null, SubjectId: null);
+        var request = new ProvisionRequest("test-slug", "Test", "owner", "owner@test.com", OidcIdentity: oidcIdentity);
+
+        var result = await _controller.Provision(request, RelaySignIn, CancellationToken.None);
+
+        result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        _tenantService.Verify(
+            s => s.ProvisionWithOwnerAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<ProvisionCredentialData?>(), It.IsAny<ProvisionOidcIdentityData?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]
@@ -102,7 +135,7 @@ public class TenantControllerProvisionTests
     {
         var request = new ProvisionRequest("test-slug", "Test", "owner", "owner@test.com");
 
-        var result = await _controller.Provision(request, CancellationToken.None);
+        var result = await _controller.Provision(request, RelaySignIn, CancellationToken.None);
 
         var badRequest = result.Should().BeOfType<ObjectResult>().Subject;
         badRequest.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
@@ -130,7 +163,7 @@ public class TenantControllerProvisionTests
 
         var request = new ProvisionRequest("test-slug", "Test", "owner", "owner@test.com", credential, oidcIdentity);
 
-        var result = await _controller.Provision(request, CancellationToken.None);
+        var result = await _controller.Provision(request, RelaySignIn, CancellationToken.None);
 
         var badRequest = result.Should().BeOfType<ObjectResult>().Subject;
         badRequest.StatusCode.Should().Be(StatusCodes.Status400BadRequest);

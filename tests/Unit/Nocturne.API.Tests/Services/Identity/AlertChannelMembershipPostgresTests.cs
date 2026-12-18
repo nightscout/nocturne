@@ -16,6 +16,7 @@ using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Chat;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -89,7 +90,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         var members = new TenantMembershipRepository(contexts, AccountLinkRoutes.Off);
         await members.SeedRolesAsync(tenant, CancellationToken.None);
         var caretaker = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Caretaker, CancellationToken.None))!.Value;
-        var guest = await new SubjectRepository(contexts, AccountLinkRoutes.Off)
+        var guest = await new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject($"{slug}-guest"), CancellationToken.None);
         (await members.AddMemberAsync(new NewTenantMember(tenant, guest, [caretaker], AccessEndsAt: accessEndsAt) { How = MembershipJoinHow.Direct, By = null }, CancellationToken.None))
             .Should().BeTrue();
@@ -440,10 +441,10 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         var notifications = new Mock<Nocturne.Core.Contracts.Notifications.IInAppNotificationService>();
         notifications.Setup(n => n.GetActiveNotificationsAsync(owner, It.IsAny<CancellationToken>())).ReturnsAsync([]);
         notifications.Setup(n => n.CreateNotificationUnlessActiveAsync(
-                owner, InAppNotificationType.AlertChannelNotSending.ToWireString(), It.IsAny<string>(), It.IsAny<string>(),
+                owner, InAppNotificationType.AlertChannelNotSending, It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<Nocturne.Core.Models.NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, string _, string _, string sourceId, Nocturne.Core.Models.NotificationCategory? _, string? _,
+            .Callback((string _, InAppNotificationType _, string _, string sourceId, Nocturne.Core.Models.NotificationCategory? _, string? _,
                 string? _, Dictionary<string, object>? metadata, CancellationToken _) => raised[sourceId] = metadata)
             .ReturnsAsync(true);
         var owners = new Mock<Nocturne.Core.Contracts.Identity.ITenantOwnerResolver>();
@@ -455,14 +456,14 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
                 rule, site.Tenant, "Urgent low", AlertConditionType.Threshold, "{}", AlertRuleSeverity.Critical, "{}", 0, false, null)),
         ];
         await new AlertChannelNotice(
-                new SubjectRepository(site.Contexts, AccountLinkRoutes.Off), owners.Object,
+                new SubjectRepository(site.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System), owners.Object,
                 notifications.Object, tenantAccessor, new AlertChannelNoticeLog(site.Clock),
                 NullLogger<AlertChannelNotice>.Instance)
             .CheckAsync(
                 enabled,
                 await RuleChannelStates.LoadAsync(
                     [.. ruleIds], new AlertRuleRepository(site.Contexts, site.Clock), site.Tenant, site.UtcNow,
-                    site.Members, site.Contexts, CancellationToken.None),
+                    site.Members, site.Contexts, TestRelayGate.Off, CancellationToken.None),
                 CancellationToken.None);
         return raised;
     }
@@ -472,7 +473,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         var contexts = new SuppliedContextFactory(() => Context(Guid.Empty));
         var deletion = new SubjectDeletion(
             contexts,
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
             new NoProviderGrants(),

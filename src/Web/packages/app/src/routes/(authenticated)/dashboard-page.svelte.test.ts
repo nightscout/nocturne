@@ -58,6 +58,7 @@ function mainSection(id: WidgetId, enabled: boolean): WidgetConfig {
 // the chart area renders its chart rather than the first-reading check.
 const pageData: HarnessProps["data"] = {
   tenantless: false,
+  dataSourceLabels: [],
   isAuthenticated: true,
   hasAccount: true,
   isShareHost: false,
@@ -66,6 +67,8 @@ const pageData: HarnessProps["data"] = {
   showBackupSignInPrompt: false,
   showRecoveryEmailPrompt: false,
   recoveryEmailHasAddress: false,
+  relayNotice: { show: false },
+  relayAlertStatus: { show: false },
   tenantTargets: [],
   isDemo: false,
   isGuestSession: false,
@@ -79,6 +82,7 @@ const pageData: HarnessProps["data"] = {
   nextVisitorResetAt: null,
   demoKind: null,
   lastSignIn: null,
+  identityOffer: null,
   dashboardSlugs: [],
   effectivePermissions: [],
   limitTo24Hours: false,

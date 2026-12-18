@@ -10,6 +10,14 @@ describe("InitialReadsPrefetch", () => {
     expect(head).not.toContain('type="module"');
   });
 
+  it("tells the script it runs on a share host, and otherwise does not", () => {
+    const share = render(InitialReadsPrefetch, { props: { enabled: true, shareHost: true } });
+    const member = render(InitialReadsPrefetch, { props: { enabled: true } });
+
+    expect(share.head).toContain("window.__nocturneShareHost=true;");
+    expect(member.head).not.toContain("__nocturneShareHost=true");
+  });
+
   it("puts nothing in the head otherwise", () => {
     const { head } = render(InitialReadsPrefetch, { props: { enabled: false } });
 

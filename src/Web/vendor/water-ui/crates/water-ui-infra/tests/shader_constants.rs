@@ -38,6 +38,7 @@ fn rust_value(name: &str) -> Option<f64> {
         "LUMINOUS_MASK_THICKNESS" => optics::LUMINOUS_MASK_THICKNESS as f64,
         "MASK_MAJORITY" => optics::MASK_MAJORITY as f64,
         "MASK_THIN" => optics::MASK_THIN as f64,
+        "RELIEF_LIMIT" => optics::RELIEF_LIMIT as f64,
         "MAX_PIGMENTS" => palette::MAX_PIGMENTS as f64,
         "DRAIN_DEPTH" => sim::DRAIN_DEPTH as f64,
         "DRAIN_MIN" => sim::DRAIN_MIN as f64,

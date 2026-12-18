@@ -33,6 +33,7 @@
   } from "./alert-labels.svelte";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import ForecastOffWarning from "./ForecastOffWarning.svelte";
+  import FluidNoDataNote from "./FluidNoDataNote.svelte";
   import { untrack } from "svelte";
   import DurationInput from "./DurationInput.svelte";
   import { getDefinitions } from "#lib/api/generated/trackers.generated.remote.js";
@@ -948,7 +949,7 @@
         </ToggleGroup.Item>
       {/each}
     </ToggleGroup.Root>
-  {:else if (node.type === "time_since_last_carb" || node.type === "time_since_last_bolus") && node[node.type]}
+  {:else if (node.type === "time_since_last_carb" || node.type === "time_since_last_bolus" || node.type === "time_since_last_fluid") && node[node.type]}
     {@const payload = node[node.type]!}
     <Select.Root
       type="single"
@@ -978,6 +979,9 @@
       }}
     />
     <span class="text-xs text-muted-foreground">min</span>
+    {#if node.type === "time_since_last_fluid"}
+      <FluidNoDataNote />
+    {/if}
   {:else if node.type === "day_of_week" && node.day_of_week}
     {@const selectedDays = new Set(node.day_of_week.days ?? [])}
     <ToggleGroup.Root

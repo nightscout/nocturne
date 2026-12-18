@@ -7,6 +7,7 @@ using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Profiles;
 using Nocturne.API.Controllers.V4.Treatments;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Devices;
@@ -127,7 +128,7 @@ public class V4ListDateSpanTests
     {
         var spans = new StateSpansController(Mock.Of<IStateSpanService>());
         var sleep = new SleepController(Mock.Of<ISleepService>());
-        var carbIntakes = new CarbIntakeController(Mock.Of<ICarbIntakeRepository>(), Mock.Of<ITreatmentFoodService>());
+        var carbIntakes = new CarbIntakeController(Mock.Of<ICarbIntakeRepository>(), Mock.Of<ITreatmentFoodService>(), null!);
         var tempBasal = new TempBasalController(Mock.Of<ITempBasalRepository>(), Mock.Of<IPatientDeviceStamper>());
         var profile = new ProfileController(
             Mock.Of<ITherapySettingsRepository>(),
@@ -139,7 +140,8 @@ public class V4ListDateSpanTests
             Mock.Of<IProfileDeletionService>(),
             TempBasalTestDeps.NoReresolution(),
             Mock.Of<Nocturne.API.Services.V4.ILoopClosedLoopStamper>(),
-            Mock.Of<IRawMmolProfileDetector>());
+            Mock.Of<IRawMmolProfileDetector>(),
+            Mock.Of<IProfileMoveStamper>());
         foreach (var controller in new ControllerBase[] { spans, sleep, carbIntakes, tempBasal, profile })
             controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
 

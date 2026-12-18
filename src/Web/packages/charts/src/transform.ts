@@ -85,6 +85,11 @@ export function transformChartData(data: DashboardChartDataDto) {
       insulinName: m.insulinName,
     })),
 
+    fluidMarkers: (data.fluidMarkers ?? []).map((m) => ({
+      time: new Date(m.time ?? 0),
+      volumeMl: m.volumeMl ?? 0,
+    })),
+
     bgCheckMarkers: (data.bgCheckMarkers ?? []).map((m) => ({
       time: new Date(m.time ?? 0),
       glucose: m.glucose ?? 0,

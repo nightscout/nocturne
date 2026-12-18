@@ -10,7 +10,9 @@ use std::f32::consts::{PI, TAU};
 use water_ui_core::domain::{Palette, Paper, PigmentRole, Scene};
 
 use super::geometry::Frame;
-use super::{Painting, SQUARE, Shape, Style, brush, lift, role, stencil_body, tapered};
+use super::{
+    Painting, SQUARE, Shape, Style, brush, lift, role, stencil_body, tapered, wash_stroke,
+};
 
 /// A bow at the top and a shaft with two teeth: the teeth are what stop it
 /// reading as a balloon.
@@ -145,36 +147,58 @@ pub(super) fn apartment(style: &Style, palette: &Palette) -> Scene {
     ]);
     stencil_body(&mut p, &frame, style, &block, 0.012, base, 0.44, 0.0);
     p.glaze(0.5, 0.1).clear_mask(0.5);
-    if style.fine() {
-        for row in 0..3 {
-            for col in 0..3 {
-                let x = 0.31 + col as f32 * 0.19;
-                let y = 0.4 + row as f32 * 0.17;
-                if x > 0.5 || y > 0.32 {
-                    p.at(
-                        0.52 + row as f32 * 0.03,
-                        brush(
-                            vec![frame.pt(x, y)],
-                            0.034,
-                            shadow,
-                            style.conc(1.1),
-                            style.water(0.2),
-                            0.35,
-                        ),
-                    );
-                }
-            }
-        }
+    // Windows are upright panes laid on the dry wall with a small, nearly dry
+    // brush, so each keeps its own edge. Three columns at the finer levels,
+    // two larger panes a floor at `Small`, where three would close up. The
+    // pane over the door is left out: the door takes that bay.
+    let (columns, rows, pane): (&[f32], &[f32], (f32, f32)) = if style.fine() {
+        (&[0.31, 0.5, 0.69], &[0.4, 0.555, 0.71], (0.024, 0.018))
+    } else {
+        (&[0.36, 0.64], &[0.42, 0.63], (0.04, 0.02))
+    };
+    let mut windows: Vec<(f32, f32)> = rows
+        .iter()
+        .enumerate()
+        .flat_map(|(r, &y)| columns.iter().map(move |&x| (r, x, y)))
+        .filter(|&(r, x, y)| (x > 0.5 || y > 0.32) && !(style.fine() && r == 2 && x == 0.5))
+        .map(|(_, x, y)| (x, y))
+        .collect();
+    // Dotted in as a hand would, floor by floor but not in reading order.
+    let mut stream = style.stream(9);
+    for i in (1..windows.len()).rev() {
+        let j = i - (stream.next_u64() % 3).min(i as u64) as usize;
+        windows.swap(i, j);
     }
+    for (i, (x, y)) in windows.into_iter().enumerate() {
+        p.at(
+            0.52 + i as f32 * 0.012,
+            brush(
+                frame.line(x, y - pane.1, x, y + pane.1),
+                pane.0,
+                shadow,
+                style.conc(1.15),
+                style.water(0.16),
+                0.3,
+            ),
+        );
+    }
+    // The door stands on the ground line, so it is laid through a stencil
+    // that ends there: a free stroke rounds off below the wall.
+    let door = if style.fine() {
+        (0.455, 0.72, 0.545)
+    } else {
+        (0.43, 0.74, 0.57)
+    };
+    p.mask(0.66, frame.rect(door.0, door.1, door.2, 0.88), 0.005);
     p.at(
         0.66,
         brush(
-            frame.line(0.44, 0.88, 0.44, 0.76),
-            0.042,
+            frame.line(0.5, 0.9, 0.5, door.1 + 0.02),
+            0.08,
             shadow,
-            style.conc(1.1),
-            style.water(0.25),
-            0.4,
+            style.conc(1.25),
+            style.water(0.16),
+            0.35,
         ),
     );
     p.settle(0.84, 3.0);
@@ -479,17 +503,15 @@ pub(super) fn phone(style: &Style, palette: &Palette) -> Scene {
     // film spread again, and a bezel this narrow has no room for the creep:
     // the deeper margin below the screen is what says which way up the thing
     // stands, and it only reads while it stays clear.
-    let (top, bottom) = (0.292f32, 0.686);
-    p.mask(
-        0.5,
-        Shape::rounded_rect(0.378, 0.268, 0.622, 0.71, 0.028).polygon(&frame),
-        0.006,
-    );
+    let screen = Shape::rounded_rect(0.378, 0.268, 0.622, 0.71, 0.028);
+    p.mask(0.5, screen.polygon(&frame), 0.006);
     p.at(
         0.5,
-        brush(
-            frame.hatch(0.3, 0.7, top, bottom, 7),
-            frame.hatch_radius(top, bottom, 7),
+        wash_stroke(
+            &frame,
+            style,
+            &screen.0,
+            7,
             shadow,
             style.conc(1.7),
             style.water(0.17),
@@ -503,7 +525,9 @@ pub(super) fn phone(style: &Style, palette: &Palette) -> Scene {
             lift(frame.line(0.42, 0.43, 0.57, 0.29), 0.032, 0.6, 0.6),
         );
     }
-    p.glaze(0.8, 0.1).clear_mask(0.82);
+    // No glaze boundary before the tail: it would fix the screen in one tick
+    // and leave the tail a finished frame. The screen settles inside its
+    // stencil instead, which is also what keeps it off the bezel.
     p.settle(0.86, 3.0);
     style.scene(
         "phone",

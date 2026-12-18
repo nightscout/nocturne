@@ -51,13 +51,10 @@ public readonly record struct NotificationActionAdmission(
 /// </para>
 /// </remarks>
 public sealed class NotificationActionAccess(
-    IEnumerable<INotificationActionHandler> handlers,
+    NotificationActionHandlerTable handlers,
     IAlertAcknowledgementService acknowledgementService,
     ITenantAccessor tenantAccessor)
 {
-    private readonly Dictionary<string, INotificationActionHandler> _handlers =
-        handlers.ToDictionary(h => h.NotificationType);
-
     public static NotificationActionAdmission Admit(
         AlertAcknowledgementAuthority caller,
         string type,
@@ -109,7 +106,7 @@ public sealed class NotificationActionAccess(
             {
                 var id = action.ActionId.ParseNotificationActionId();
                 if (id?.OnlyOpensPage() != true
-                    && Admit(caller, notification.Type, action.ActionId, _handlers.GetValueOrDefault(notification.Type)).Grant
+                    && Admit(caller, notification.Type, action.ActionId, handlers.For(notification.Type)).Grant
                         == NotificationActionGrant.Refused)
                 {
                     continue;

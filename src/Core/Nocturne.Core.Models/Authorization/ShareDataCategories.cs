@@ -70,6 +70,7 @@ public static class ShareDataCategories
                 // list. Classify them explicitly if a share view should expose them.
                 "foods",
                 "connector_food_entries",
+                "fluid_intakes",
             },
         };
 
@@ -105,6 +106,7 @@ public static class ShareDataCategories
             ["alert_rules"] = null,
             ["alert_excursion_receipts"] = "seen_at",
             ["connector_food_entries"] = "consumed_at",
+            ["fluid_intakes"] = "timestamp",
         };
 
     /// <summary>

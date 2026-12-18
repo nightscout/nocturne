@@ -38,11 +38,35 @@ struct Inner {
 impl GpuContext {
     /// `Ok(None)` when the machine has no usable adapter, so callers (tests,
     /// examples) can skip rather than fail.
+    ///
+    /// Unless `WGPU_BACKEND` names the backends, the platform's first-choice
+    /// one (Vulkan, or Metal on Apple) is opened on its own, and every
+    /// backend only when that offers no discrete or integrated GPU. Opening
+    /// the others is most of a cold start: on Windows, instance and adapter
+    /// enumeration took 1.1-5.2 s across Vulkan, D3D12 and OpenGL against
+    /// 0.3-0.6 s for Vulkan alone (RTX 4070 SUPER), next to 50 ms of pipeline
+    /// compilation. With every backend open wgpu prefers a discrete GPU, then
+    /// an integrated one, and the first-choice backend among equals, so the
+    /// choice differs only on a machine whose first-choice backend sees an
+    /// integrated GPU and another backend alone sees a discrete one.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn try_new() -> Result<Option<GpuContext>, EngineError> {
-        pollster::block_on(Self::new_async(
-            wgpu::InstanceDescriptor::new_without_display_handle_from_env(),
-        ))
+        let descriptor = wgpu::InstanceDescriptor::new_without_display_handle_from_env;
+        if wgpu::Backends::from_env().is_none() {
+            let mut first = descriptor();
+            first.backends = wgpu::Backends::VULKAN | wgpu::Backends::METAL;
+            // An error here (a device request refused) is the full set's to
+            // report or to route around.
+            if let Ok(Some(ctx)) = pollster::block_on(Self::new_async(first))
+                && matches!(
+                    ctx.inner.info.device_type,
+                    wgpu::DeviceType::DiscreteGpu | wgpu::DeviceType::IntegratedGpu
+                )
+            {
+                return Ok(Some(ctx));
+            }
+        }
+        pollster::block_on(Self::new_async(descriptor()))
     }
 
     /// The browser path: `request_adapter`/`request_device` resolve through

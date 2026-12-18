@@ -34,6 +34,26 @@ public class SubjectOidcIdentity
     /// <summary>Email address from the OIDC provider's claims, if available.</summary>
     public string? Email { get; set; }
 
+    /// <summary>
+    /// What the account is called at the provider; null when the provider gives no name, or for an identity not signed in with since names were stored.
+    /// </summary>
+    public OidcAccountName? AccountName { get; set; }
+
+    /// <summary>Whether the provider is Nocturne Relay (<see cref="OidcProvider.NocturneRelayType"/>).</summary>
+    public bool IsNocturneRelay { get; set; }
+
+    /// <summary>For Nocturne Relay, the account provider it signed the person in with (such as <c>google</c>).</summary>
+    public string? UpstreamProvider { get; set; }
+
+    /// <summary>Whether the holder can sign in with this identity now (<c>WorkingOidcIdentityFilter</c>).</summary>
+    public bool IsWorking { get; set; }
+
+    /// <summary>
+    /// For Nocturne Relay, whether the identity was issued before this server connected to the relay as
+    /// a new instance, so it never signs in again and the person links the relay again.
+    /// </summary>
+    public bool NeedsRelink { get; set; }
+
     /// <summary>When this identity was first linked to the subject.</summary>
     public DateTime LinkedAt { get; set; }
 

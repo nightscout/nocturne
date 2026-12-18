@@ -121,7 +121,7 @@ public class DataSourceServiceDeleteFailureTests : IDisposable
             new SourceOwnedDataRepository(context.AsFactory(), audit),
             new SourceOwnedDataRepository(context.AsFactory(), audit),
             _demoPurge.Object,
-            new ConnectorConfigurationRepository(context.AsFactory()),
+            new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
             _sensorGlucose.Object,
             Mock.Of<IMeterGlucoseRepository>(),
             Mock.Of<ICalibrationRepository>(),

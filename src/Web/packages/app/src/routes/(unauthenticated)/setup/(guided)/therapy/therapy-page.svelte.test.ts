@@ -19,16 +19,12 @@ vi.mock("#lib/api/generated/setupTherapies.generated.remote.js", () => ({
 
 const actionTime = vi.hoisted(() => ({ value: undefined as unknown, refresh: vi.fn() }));
 vi.mock("#lib/api/generated/setupDevices.generated.remote.js", () => ({
-  getInsulinActionTime: () =>
-    Object.assign(
-      remoteQuery(() => actionTime.value),
-      { refresh: actionTime.refresh }
-    ),
+  getInsulinActionTime: () => remoteQuery(() => actionTime.value, { refresh: actionTime.refresh }),
 }));
 
 const hubRefresh = vi.hoisted(() => vi.fn());
 vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
-  getSetupHub: () => ({ refresh: hubRefresh }),
+  getSetupHub: () => remoteQuery(() => undefined, { refresh: hubRefresh }),
 }));
 
 const tenant = vi.hoisted(() => ({

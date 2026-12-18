@@ -156,8 +156,7 @@ public class CurrentTherapyStateResponse
 
     /// <summary>
     /// The glucose colouring band and the personal target in force now, as the chart data
-    /// endpoint carries them for a window ending now. <see cref="ChartThresholdsDto.GlucoseYMax"/>
-    /// is the cap on the ceiling chart data derives from its series, there being no series here.
+    /// endpoint carries them for a window ending now.
     /// </summary>
     public ChartThresholdsDto Thresholds { get; set; } = new();
 }

@@ -34,6 +34,7 @@
   import { getChartOptions } from "#lib/api/generated/metadatas.generated.remote.js";
   import { toPredictionData } from "#lib/api/prediction-data.js";
   import { transformChartData } from "@nocturne/charts/core";
+  import { chartReadError } from "#lib/components/dashboard/glucose-chart/engine/chart-read-error.svelte.js";
   import {
     canAdd,
     chartShapeOf,
@@ -154,6 +155,7 @@
     60_000,
     () => chartQuery !== null
   );
+  const chartError = $derived(chartQuery?.error ? chartReadError(chartQuery.error) : null);
   setClockFaceDataSource({
     get data() {
       return previewData;
@@ -163,6 +165,9 @@
     },
     get predictions() {
       return previewPredictions;
+    },
+    get chartError() {
+      return chartError;
     },
   });
 

@@ -339,7 +339,7 @@ public class PeopleOverviewScaleTests(ApiIntegrationTestFixture fixture, ITestOu
                 var slug = $"crowd{i:000}-{run}";
                 using var scope = Fixture.Services.CreateScope();
                 sites[i] = (await scope.ServiceProvider.GetRequiredService<ITenantService>()
-                    .CreateWithOwnerAsync(slug, slug, owner, null, ct)).Id;
+                    .CreateWithOwnerAsync(slug, slug, owner, ct)).Id;
             });
         return [.. sites];
     }

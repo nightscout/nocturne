@@ -32,7 +32,7 @@ public class SleepSessionSourceAppOperationsTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private SleepSessionRepository Repository(Guid tenant) => new(_db.CreateContext(tenant).AsFactory());
+    private SleepSessionRepository Repository(Guid tenant) => new(_db.CreateContext(tenant).AsFactory(), time: TimeProvider.System);
 
     private Guid AddSession(Guid tenant, string originalId, DateTime end, string source = "Google", string app = App,
         DateTime? deletedAt = null, bool deletedByUser = false)

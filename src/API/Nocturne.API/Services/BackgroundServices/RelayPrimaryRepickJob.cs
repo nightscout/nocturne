@@ -18,7 +18,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// </remarks>
 internal sealed class RelayPrimaryRepickJob : IScheduledJob
 {
-    internal const string JobName = "duplicate-relay-primary-repick";
+    internal const string JobName = "duplicate-relay-primary-repick-v2";
 
     public string Name => JobName;
 

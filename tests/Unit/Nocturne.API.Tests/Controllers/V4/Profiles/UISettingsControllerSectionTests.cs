@@ -162,6 +162,17 @@ public class UISettingsControllerSectionTests
     }
 
     [Fact]
+    public async Task GetSectionSettings_quotesALongUnknownSectionCutToTheBound()
+    {
+        var controller = NewController();
+
+        var result = await controller.GetSectionSettings(new string('s', 500));
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject.Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Detail.Should().Be($"Unknown settings section: {new string('s', 61)}...");
+    }
+
+    [Fact]
     public async Task GetUISettings_inDemoMode_inheritsEverySectionItDoesNotFixture()
     {
         var controller = NewController(demoMode: true);

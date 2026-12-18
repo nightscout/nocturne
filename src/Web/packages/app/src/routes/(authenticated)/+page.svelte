@@ -110,9 +110,9 @@
       {/if}
 
       {#if isMainSectionEnabled(widgets, WidgetId.GlucoseChart)}
-        {#snippet glucoseChart(chartVisible: boolean)}
+        {#snippet glucoseChart(chartStays: boolean)}
           <div
-            {@attach chartVisible
+            {@attach chartStays
               ? coachmark([
                   coachFor("quick-tour.chart"),
                   coachFor("guest-tour.chart"),

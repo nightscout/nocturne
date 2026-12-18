@@ -15,6 +15,7 @@
   import MealSuggestionRow from "./MealSuggestionRow.svelte";
   import CarbBreakdownBar from "#lib/components/treatments/CarbBreakdownBar.svelte";
   import FoodEntryDetails from "#lib/components/treatments/FoodEntryDetails.svelte";
+  import ConnectorEntryNutrients from "./ConnectorEntryNutrients.svelte";
   import { getMealNameForTime } from "#lib/constants/meal-time-labels.svelte.js";
   import { formatList, time } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
@@ -357,6 +358,10 @@
                             {/each}
                           </div>
                         </div>
+
+                        {#if (meal.connectorEntries?.length ?? 0) > 0}
+                          <ConnectorEntryNutrients entries={meal.connectorEntries ?? []} />
+                        {/if}
 
                         <!-- Quick stats -->
                         <div class="flex flex-wrap gap-4 text-sm text-muted-foreground">

@@ -29,7 +29,7 @@ public class InsulinCatalogController : ControllerBase
     [RemoteQuery]
     public ActionResult<IReadOnlyList<InsulinFormulation>> GetCatalog()
     {
-        return Ok(InsulinCatalog.GetNamed());
+        return Ok(InsulinCatalog.GetAll());
     }
 
     /// <summary>

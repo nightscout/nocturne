@@ -27,7 +27,7 @@
     type ErroneousReadingEpisode,
     type ErroneousReadingsDay,
   } from "#lib/api/index.js";
-  import { bg, bgLabel, formatLocale, time } from "#lib/utils/formatting.js";
+  import { bgEdges, bgLabel, formatLocale, time, bgText } from "#lib/utils/formatting.js";
   import ReportGlucoseChart from "#lib/components/reports/ReportGlucoseChart.svelte";
   import SelectedRange from "#lib/components/reports/SelectedRange.svelte";
   import { BgCheckMarkers, BgCheckSwatch } from "@nocturne/charts";
@@ -211,7 +211,7 @@
   function values(episode: ErroneousReadingEpisode): string {
     const { minMgdl: low, maxMgdl: high } = episode;
     if (low == null || high == null) return "-";
-    return low === high ? String(bg(low)) : `${bg(low)}–${bg(high)}`;
+    return low === high ? bgText(low) : bgEdges(low, high);
   }
 
   function withoutReadings(episode: ErroneousReadingEpisode): string {

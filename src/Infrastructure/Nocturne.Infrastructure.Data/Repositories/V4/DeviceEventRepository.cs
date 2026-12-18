@@ -252,18 +252,20 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         var entities = await ctx.ExecuteInTransactionAsync(async token =>
         {
             await ctx.PlanForEachArrayAsync(Math.Max(times.Length, excluded.Length), token);
-            return await ctx.DeviceEvents.FromSql($"""
+            return await ctx.DeviceEvents.FromSql(LiveRows.Apply(tenant, $"""
                 SELECT * FROM device_events WHERE id IN (
                     SELECT f.id FROM unnest({times}::timestamptz[]) a(at)
                     CROSS JOIN LATERAL (
                         SELECT e.id FROM device_events e
-                        WHERE e.tenant_id = {tenant} AND e.event_type = {type} AND e."timestamp" > a.at
-                          AND e.deleted_at IS NULL AND e.correlation_id IS NOT NULL AND e.legacy_id <> ''
+                        WHERE LIVE_ROWS(e) AND e.event_type = {type} AND e."timestamp" > a.at
+                          AND e.correlation_id IS NOT NULL AND e.legacy_id <> ''
                           AND NOT (e.id = ANY({excluded}))
                           AND ({storedBy}::timestamptz IS NULL OR e.sys_created_at <= {storedBy}::timestamptz)
                         ORDER BY e."timestamp", e.id
                         LIMIT 1) f)
-                """).AsNoTracking().ToListAsync(token);
+                """,
+                // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                "e")).AsNoTracking().ToListAsync(token);
         }, ct: ct);
         return [.. entities.Select(DeviceEventMapper.ToDomainModel)];
     }

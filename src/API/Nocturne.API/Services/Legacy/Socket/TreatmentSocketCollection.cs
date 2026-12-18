@@ -15,7 +15,8 @@ namespace Nocturne.API.Services.Legacy.Socket;
 /// time. Upstream finds an <c>NSCLIENT_ID</c> anywhere in the collection; a re-send carries the
 /// document it sent, so its time is the stored one's.
 /// </remarks>
-public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDocumentProcessingService processing)
+public sealed class TreatmentSocketCollection(
+    ITreatmentService treatments, IDocumentProcessingService processing, ILogger<TreatmentSocketCollection> logger)
     : LegacySocketCollection<Treatment>
 {
     /// <summary>How far apart upstream's similar match lets two treatments' times be.</summary>
@@ -63,8 +64,9 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
         {
             return [];
         }
-        catch (TreatmentBatchFailedException)
+        catch (TreatmentBatchFailedException ex)
         {
+            logger.LogError(ex, "Failed to store a batch of treatments");
             return [];
         }
     }

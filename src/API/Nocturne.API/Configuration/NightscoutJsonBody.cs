@@ -31,6 +31,24 @@ public static class NightscoutJsonBody
 
     public static T? ReadObject<T>(JsonElement body) => body.Deserialize<T>(Options);
 
+    /// <summary>
+    /// <see cref="ReadObject{T}(JsonElement)"/> keyed on the document's <c>identifier</c> when it has a non-blank
+    /// string one, as Nightscout identifies a document by <c>identifier</c> before <c>_id</c>.
+    /// </summary>
+    /// <param name="body">The document.</param>
+    /// <param name="identify">Sets the identifier as the record's id.</param>
+    public static T? ReadObject<T>(JsonElement body, Action<T, string> identify)
+    {
+        var record = ReadObject<T>(body);
+        if (record is not null
+            && body.TryGetProperty("identifier", out var identifier)
+            && identifier.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(identifier.GetString()))
+            identify(record, identifier.GetString()!);
+
+        return record;
+    }
+
     private static readonly JsonSerializerOptions ResponseOptions = NightscoutJsonOptions.Create();
 
     /// <summary><paramref name="value"/> as a v1 response serves it (<see cref="NightscoutJsonFilter"/>).</summary>

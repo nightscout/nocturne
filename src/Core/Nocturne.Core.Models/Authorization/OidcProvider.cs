@@ -4,9 +4,21 @@ namespace Nocturne.Core.Models.Authorization;
 /// <seealso cref="OidcDiscoveryDocument"/>
 public class OidcProvider
 {
+    /// <summary>
+    /// The stored <c>provider_type</c> of the one row Nocturne Relay signs in through. Neither an
+    /// administrator nor configuration can write it: both write a <see cref="OidcProviderType"/>.
+    /// </summary>
+    public const string NocturneRelayType = "nocturne-relay";
+
     public Guid Id { get; set; }
 
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Nocturne Relay's sign-in broker: an OpenID provider this instance is a client of by its relay
+    /// registration, not by anything an administrator set (<see cref="NocturneRelayType"/>).
+    /// </summary>
+    public bool IsNocturneRelay { get; set; }
 
     /// <summary>
     /// The authentication protocol this provider speaks. Defaults to standards-compliant OIDC;
@@ -58,6 +70,13 @@ public class OidcProvider
     public List<string> DefaultRoles { get; set; } = new() { "readable" };
 
     public bool IsEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Whether a verified email this provider asserts may find an existing account for one of its
+    /// identities that no account holds yet, so the person is offered to add the identity by signing
+    /// in the usual way once (<see cref="OidcEmailTrust"/>).
+    /// </summary>
+    public bool TrustEmailForAccountMatching { get; set; }
 
     /// <summary>
     /// Display order in login UI

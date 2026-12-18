@@ -30,11 +30,11 @@ const server = {
   dismissAnswer: (): Promise<unknown> => Promise.resolve(),
 };
 const shown = $state({ meals: fixture(), suggestions: suggestionsFixture() });
-const mealsResource = remoteQuery(() => shown.meals);
-mealsResource.refresh = () => {
-  shown.meals = server.meals;
-  return Promise.resolve();
-};
+const mealsResource = remoteQuery(() => shown.meals, {
+  refresh: () => {
+    shown.meals = server.meals;
+  },
+});
 /** What the meals list holds once an accept has landed on the server. */
 let mealsAfterAccept: MealEvent[];
 

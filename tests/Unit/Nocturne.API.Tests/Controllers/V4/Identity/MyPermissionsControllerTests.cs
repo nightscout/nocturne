@@ -159,7 +159,7 @@ public class MyPermissionsControllerTests
         var httpContext = controller.ControllerContext.HttpContext;
         httpContext.RequestServices = new ServiceCollection()
             .AddSingleton(factory.Object.AsNocturneFactory())
-            .AddSingleton<ISubjectRepository>(new SubjectRepository(factory.Object.AsNocturneFactory(), AccountLinkRoutes.Off))
+            .AddSingleton<ISubjectRepository>(new SubjectRepository(factory.Object.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System))
             .AddSingleton(teams.Object)
             .AddSingleton(Mock.Of<IDemoPersonaReader>())
             .BuildServiceProvider();
@@ -209,7 +209,7 @@ public class MyPermissionsControllerTests
         var httpContext = controller.ControllerContext.HttpContext;
         httpContext.RequestServices = new ServiceCollection()
             .AddSingleton(factory.Object.AsNocturneFactory())
-            .AddSingleton<ISubjectRepository>(new SubjectRepository(factory.Object.AsNocturneFactory(), AccountLinkRoutes.Off))
+            .AddSingleton<ISubjectRepository>(new SubjectRepository(factory.Object.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System))
             .AddSingleton(teams.Object)
             .AddSingleton(personas.Object)
             .BuildServiceProvider();

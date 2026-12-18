@@ -37,7 +37,7 @@ public class ReportSpecRunnerTests
     {
         var data = new DashboardChartData
         {
-            Thresholds = new ChartThresholdsDto { Low = 70, High = 180, VeryLow = 54, VeryHigh = 250, GlucoseYMax = 300 },
+            Thresholds = new ChartThresholdsDto { Low = 70, High = 180, VeryLow = 54, VeryHigh = 250 },
         };
         for (var t = from; t <= to; t += spacingMinutes * 60_000)
         {

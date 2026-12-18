@@ -89,8 +89,16 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     [ConnectorProperty(ConnectorPropertyKey.SyncActivity, DefaultValue = "true")]
     public bool SyncActivity { get; set; } = true;
 
-    [ConnectorProperty(ConnectorPropertyKey.SyncFood, DefaultValue = "true")]
+    /// <remarks>
+    /// No attribute default: binding a configuration section would apply it over a connector's own,
+    /// and a connector that starts with meals off must keep them off until a person selects them.
+    /// </remarks>
+    [ConnectorProperty(ConnectorPropertyKey.SyncFood)]
     public bool SyncFood { get; set; } = true;
+
+    /// <remarks>No attribute default, as <see cref="SyncFood"/>.</remarks>
+    [ConnectorProperty(ConnectorPropertyKey.SyncHydration)]
+    public bool SyncHydration { get; set; } = true;
 
     /// <summary>
     ///     Override for active threshold (minutes). 0 = use connector default.
@@ -189,6 +197,13 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     /// </summary>
     public virtual ConnectorHistoryReach HistoryReach() =>
         ConnectorRegistrationAttribute.Find(GetType())?.HistoryReach ?? ConnectorHistoryReach.Whole;
+
+    /// <summary>
+    ///     Where a re-correction of already-imported data starts when this configuration has the
+    ///     connector read local clock time through the tenant's time zone history, or null when it does
+    ///     not. A connector that reads the history overrides it.
+    /// </summary>
+    public virtual DateTime? TimelineReadFrom(DateTime now) => null;
 
     /// <summary>
     ///     The display names of the required properties that have no value, so a caller can say which

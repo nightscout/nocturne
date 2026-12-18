@@ -63,14 +63,14 @@ public class EmailConfirmationTests : IDisposable
             };
         }
 
-        return new EmailConfirmationController(new SubjectRepository(_contexts, AccountLinkRoutes.Off), _contexts, _loginCodes, _notifier.Object)
+        return new EmailConfirmationController(new SubjectRepository(_contexts, AccountLinkRoutes.Off, time: TimeProvider.System), _contexts, _loginCodes, _notifier.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = http },
         };
     }
 
     private AccountLinkService Links() => new(
-        _contexts, _loginCodes, new SubjectRepository(_contexts, AccountLinkRoutes.Off), _delivery,
+        _contexts, _loginCodes, new SubjectRepository(_contexts, AccountLinkRoutes.Off, time: TimeProvider.System), _delivery,
         Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example" }), TimeProvider.System);
 
     private async Task<Guid> SeedMemberAsync(string? email = Address, bool confirmed = false)

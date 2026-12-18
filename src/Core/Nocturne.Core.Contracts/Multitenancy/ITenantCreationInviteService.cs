@@ -45,12 +45,11 @@ public interface ITenantCreationInviteService
 
     /// <summary>
     /// Creates the tenant for a claimed use, with <paramref name="ownerSubjectId"/> as its owner
-    /// under <paramref name="ownerUsername"/> when one is given, and records the use. Gives the use
-    /// back when the tenant cannot be created.
+    /// (<see cref="ITenantService.CreateWithOwnerAsync"/>), and records the use. Gives the use back
+    /// when the tenant cannot be created.
     /// </summary>
     Task<TenantInviteOutcome<TenantCreationInviteRedeemed>> CreateTenantAsync(
-        Guid claimedInviteId, string slug, string displayName, Guid ownerSubjectId, string? ownerUsername,
-        CancellationToken ct);
+        Guid claimedInviteId, string slug, string displayName, Guid ownerSubjectId, CancellationToken ct);
 }
 
 /// <summary>A value, or the refusal that took its place.</summary>

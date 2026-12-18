@@ -45,7 +45,7 @@ public sealed class AccessRequestServiceTests : IDisposable
             .ReturnsAsync(RoleGrantValidation.Valid);
 
         _service = new AccessRequestService(
-            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             _dbContext.AsFactory(),
             _roles.Object,
             TimeProvider.System,

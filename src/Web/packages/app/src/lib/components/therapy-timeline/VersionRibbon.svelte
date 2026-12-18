@@ -8,6 +8,7 @@
   import { scaleLinear } from "d3-scale";
   import { curveLinear } from "d3";
   import type { GlucoseTracePoint, ProfileChange, ProfileVersion } from "#lib/api/index.js";
+  import { glucoseAxisMax, highestGlucose } from "@nocturne/charts/core";
   import { Button } from "#lib/components/ui/button/index.js";
   import { formatDateTimeCompact, formatShortDate } from "#lib/utils/formatting.js";
   import { fractionOf, isSwitch, versionLabel } from "./timeline-format.js";
@@ -17,7 +18,6 @@
     versions: ProfileVersion[];
     changes: ProfileChange[];
     glucose: GlucoseTracePoint[] | null;
-    glucoseYMax: number | null;
     /** The stage's window, or null when the stage does not draw one. */
     window: [number, number] | null;
     selectedChange: number | null;
@@ -30,7 +30,6 @@
     versions,
     changes,
     glucose,
-    glucoseYMax,
     window: stageWindow,
     selectedChange,
     onWindowMove,
@@ -59,6 +58,8 @@
       high: p.max ?? 0,
     }))
   );
+
+  const glucoseYMax = $derived(glucoseAxisMax(highestGlucose(trace.map((p) => p.high))));
 
   let track = $state<HTMLDivElement | null>(null);
   let dragStart = $state<number | null>(null);

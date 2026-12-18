@@ -1,5 +1,6 @@
 <!-- The rhythm of the year: the golden hour, the best weekday, the typical day and the archetype. -->
 <script lang="ts">
+  import { typedPercent, wholePercent } from "#lib/utils/formatting.js";
   import {
     WrappedArchetype,
     WrappedSlideKind,
@@ -24,7 +25,6 @@
   import { archetypeLine, archetypeName, traitText } from "./names.svelte.js";
   import {
     hourText,
-    numberText,
     parseIsoDate,
     storyView,
     weekdayDateText,
@@ -133,9 +133,9 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="1800ms"
     >
-      A sample of readings from across your year, by time of day. In this hour you were in range {numberText(
+      A sample of readings from across your year, by time of day. In this hour you were in range {wholePercent(
         slide.goldenHour.tirPercent ?? 0
-      )}% of the time, more than in any other waking hour.
+      )} of the time, more than in any other waking hour.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Weekday && slide.weekday}
@@ -152,7 +152,7 @@
           style:--d="1500ms"
           style:--top="{(1 - level(p, SWARM.lo, SWARM.hi)) * 100}%"
         >
-          <span>{p}%</span>
+          <span>{typedPercent(p)}</span>
         </div>
       {/each}
       <div
@@ -172,7 +172,7 @@
       style:--d="1800ms"
     >
       Each dot is one day, placed by its time in range. On this day of the week you were in range
-      {numberText(slide.weekday.tirPercent ?? 0)}% of the time, more than on any other.
+      {wholePercent(slide.weekday.tirPercent ?? 0)} of the time, more than on any other.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.TypicalDay && slide.typicalDay}

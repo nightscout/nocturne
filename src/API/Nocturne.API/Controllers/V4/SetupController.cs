@@ -204,7 +204,8 @@ public partial class SetupController : ControllerBase
 
     /// <summary>
     /// Complete passkey registration for the first owner account.
-    /// Verifies attestation, ends setup, signs the owner in, and generates recovery codes.
+    /// Verifies attestation, ends setup, signs the owner in, and generates the owner's first recovery codes
+    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>).
     /// </summary>
     /// <remarks>
     /// Setup closes when the passkey is stored (<see cref="IInstanceSetupState.TenantHasCredentialedMemberAsync"/>),
@@ -212,7 +213,7 @@ public partial class SetupController : ControllerBase
     /// of two completions under way at once only one stores a passkey; the other is answered as a
     /// completion that arrives after setup closed. A failure after the store leaves an owner who
     /// signs in with the passkey on the login page, and that sign-in gives them their codes
-    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>).
+    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesForSignInAsync"/>).
     /// </remarks>
     [HttpPost("owner/complete")]
     [EnableRateLimiting("setup")]
@@ -264,7 +265,7 @@ public partial class SetupController : ControllerBase
         switch (outcome)
         {
             case SignInOutcome.SignedIn signedIn:
-                var recoveryCodes = await _recoveryCodeService.GenerateCodesAsync(credResult.SubjectId);
+                var recoveryCodes = await _recoveryCodeService.GenerateFirstCodesAsync(credResult.SubjectId) ?? [];
                 _logger.LogInformation(
                     "Setup complete: first owner {SubjectId} registered with passkey for tenant {TenantId}",
                     credResult.SubjectId, tenant!.Id);

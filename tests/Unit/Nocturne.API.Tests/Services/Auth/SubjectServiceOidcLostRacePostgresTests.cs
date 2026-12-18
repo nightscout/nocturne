@@ -23,7 +23,7 @@ public class SubjectServiceOidcLostRacePostgresTests(SubjectServiceOidcLostRaceP
 
     /// <summary>A repository whose first identity read answers before <paramref name="winner"/> commits.</summary>
     private sealed class ReadBeforeTheWinner(SuppliedContextFactory contexts, Func<Task> winner)
-        : SubjectRepository(contexts, AccountLinkRoutes.Off)
+        : SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
     {
         private bool _raced;
 
@@ -43,7 +43,7 @@ public class SubjectServiceOidcLostRacePostgresTests(SubjectServiceOidcLostRaceP
     private SuppliedContextFactory Contexts() =>
         new(() => TestContexts.Context(database.AppConnectionString, Guid.Empty, npgsql: TestContexts.Retrying));
 
-    private SubjectRepository Subjects => new(Contexts(), AccountLinkRoutes.Off);
+    private SubjectRepository Subjects => new(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System);
 
     private SubjectService Service(Func<Task> winner) => new(
         new ReadBeforeTheWinner(Contexts(), winner),

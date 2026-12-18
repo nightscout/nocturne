@@ -24,7 +24,8 @@ public sealed record OidcProviderRecord(
     string? ButtonColor,
     DateTime CreatedAt,
     DateTime UpdatedAt,
-    string? AppleSettingsJson = null);
+    string? AppleSettingsJson = null,
+    bool? TrustEmailForAccountMatching = null);
 
 /// <summary>
 /// A provider to store. <paramref name="Id"/> is given for a config-managed provider, whose id is
@@ -45,7 +46,8 @@ public sealed record NewOidcProvider(
     int DisplayOrder = 0,
     string? Icon = null,
     string? ButtonColor = null,
-    string? AppleSettingsJson = null);
+    string? AppleSettingsJson = null,
+    bool? TrustEmailForAccountMatching = null);
 
 /// <summary>An administrator's edit of a provider. A null <paramref name="ClientSecretEncrypted"/> keeps the stored secret.</summary>
 public sealed record OidcProviderEdit(
@@ -62,7 +64,8 @@ public sealed record OidcProviderEdit(
     int DisplayOrder,
     string? Icon = null,
     string? ButtonColor = null,
-    string? AppleSettingsJson = null);
+    string? AppleSettingsJson = null,
+    bool? TrustEmailForAccountMatching = null);
 
 /// <summary>A global role to store.</summary>
 public sealed record NewRole(string Name, string? Description, IReadOnlyList<string> Permissions, bool IsSystemRole);

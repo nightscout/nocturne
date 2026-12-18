@@ -34,7 +34,8 @@ public class RecoveryCodeServiceTests : IDisposable
         });
         _dbContext.SaveChanges();
 
-        _service = new RecoveryCodeService(new RecoveryCodeRepository(_dbContext.AsFactory()), CheapDerive);
+        _service = new RecoveryCodeService(
+            new RecoveryCodeRepository(_dbContext.AsFactory()), new PasskeyCredentialRepository(_dbContext.AsFactory()), CheapDerive);
     }
 
     /// <summary>
@@ -173,6 +174,66 @@ public class RecoveryCodeServiceTests : IDisposable
         (await _service.WereCodesResetAsync(_subjectId)).Should().BeTrue();
     }
 
+    private async Task GiveAPasskeyAsync()
+    {
+        _dbContext.PasskeyCredentials.Add(new PasskeyCredentialEntity
+        {
+            Id = Guid.CreateVersion7(),
+            SubjectId = _subjectId,
+            CredentialId = [1, 2],
+            PublicKey = [1],
+            CreatedAt = DateTime.UtcNow,
+        });
+        await _dbContext.SaveChangesAsync();
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GenerateFirstCodesForSignInAsync_ForAPasskeyHolderWithNoCodesWhoShowsThem_StoresAWorkingSet()
+    {
+        await GiveAPasskeyAsync();
+
+        var codes = await _service.GenerateFirstCodesForSignInAsync(_subjectId, showsRecoveryCodes: true);
+
+        codes.Should().HaveCount(8);
+        (await _service.VerifyAndConsumeAsync(_subjectId, codes![0])).Should().BeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GenerateFirstCodesForSignInAsync_ForASubjectWithNoPasskey_MakesNone()
+    {
+        var codes = await _service.GenerateFirstCodesForSignInAsync(_subjectId, showsRecoveryCodes: true);
+
+        codes.Should().BeNull();
+        (await _service.HasCodesAsync(_subjectId)).Should().BeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GenerateFirstCodesForSignInAsync_WhenTheCallerDoesNotShowThem_MakesNone()
+    {
+        await GiveAPasskeyAsync();
+
+        var codes = await _service.GenerateFirstCodesForSignInAsync(_subjectId, showsRecoveryCodes: false);
+
+        codes.Should().BeNull();
+        (await _service.HasCodesAsync(_subjectId)).Should().BeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GenerateFirstCodesForSignInAsync_ForAHolderOfUsedUpCodes_MakesNone()
+    {
+        await GiveAPasskeyAsync();
+        foreach (var code in await _service.GenerateCodesAsync(_subjectId))
+            await _service.VerifyAndConsumeAsync(_subjectId, code);
+
+        (await _service.GenerateFirstCodesForSignInAsync(_subjectId, showsRecoveryCodes: true)).Should().BeNull();
+
+        (await _service.GetRemainingCountAsync(_subjectId)).Should().Be(0);
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public async Task VerifyAndConsumeAsync_ValidCode_ReturnsTrue()
@@ -233,7 +294,7 @@ public class RecoveryCodeServiceTests : IDisposable
     private (RecoveryCodeService Service, Func<int> Derivations) CountingService()
     {
         var count = 0;
-        var service = new RecoveryCodeService(new RecoveryCodeRepository(_dbContext.AsFactory()), (code, salt) =>
+        var service = new RecoveryCodeService(new RecoveryCodeRepository(_dbContext.AsFactory()), new PasskeyCredentialRepository(_dbContext.AsFactory()), (code, salt) =>
         {
             count++;
             return CheapDerive(code, salt);
@@ -274,7 +335,8 @@ public class RecoveryCodeServiceTests : IDisposable
         RecoveryCodeService.Derive("AAAAABBBBB", salt).Should().Equal(
             Rfc2898DeriveBytes.Pbkdf2("AAAAABBBBB", salt, 100_000, HashAlgorithmName.SHA256, 32));
 
-        var service = new RecoveryCodeService(new RecoveryCodeRepository(_dbContext.AsFactory()));
+        var service = new RecoveryCodeService(
+            new RecoveryCodeRepository(_dbContext.AsFactory()), new PasskeyCredentialRepository(_dbContext.AsFactory()));
         var codes = await service.GenerateCodesAsync(_subjectId);
 
         (await service.VerifyAndConsumeAsync(_subjectId, codes[0].ToLowerInvariant())).Should().BeTrue();

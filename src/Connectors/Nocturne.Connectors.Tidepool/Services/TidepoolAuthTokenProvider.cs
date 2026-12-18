@@ -21,11 +21,11 @@ public class TidepoolAuthTokenProvider(
     ITenantAccessor tenantAccessor,
     ILogger<TidepoolAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
-    TimeProvider? timeProvider = null)
+    TimeProvider timeProvider)
     : AuthTokenProviderBase<TidepoolConnectorConfiguration>(
         httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     /// <summary>
     ///     A session is kept for 23 hours, an upper bound and not Tidepool's own lifetime: Tidepool

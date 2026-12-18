@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import {
+  remoteCommand,
+  remoteQuery,
+  remoteQueryError,
+  type RemoteQueryStub,
+} from "#lib/test-stubs/remote-resource.js";
 
 const TENANT_ID = "00000000-0000-0000-0000-0000000000a1";
 const OWNER_ID = "00000000-0000-0000-0000-0000000000b1";
@@ -10,6 +15,8 @@ const OTHER_ID = "00000000-0000-0000-0000-0000000000b2";
 
 const mocks = vi.hoisted(() => ({
   setPlatformAdmin: vi.fn(),
+  getMyTenants: vi.fn(),
+  getById: vi.fn(),
   invalidate: vi.fn(async (_key: string) => {}),
 }));
 
@@ -45,12 +52,16 @@ vi.mock("#lib/api/generated/subjectAdmins.generated.remote.js", () => ({
 
 vi.mock("#lib/api/generated/tenants.generated.remote.js", () => ({
   getAll: () => remoteQuery(() => [tenantDetail]),
-  getById: () => remoteQuery(() => tenantDetail),
+  getById: (id: string) => {
+    mocks.getById(id);
+    return remoteQuery(() => tenantDetail);
+  },
   update: vi.fn(),
 }));
 
 vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
   createTenant: vi.fn(),
+  getMyTenants: (arg: unknown) => mocks.getMyTenants(arg) as RemoteQueryStub<unknown>,
   validateSlug: () => remoteQuery(() => ({ available: true })),
 }));
 
@@ -62,10 +73,6 @@ vi.mock("#lib/api/generated/databaseCapacities.generated.remote.js", () => ({
   get: () => remoteQuery(() => ({})),
 }));
 
-vi.mock("../../current-tenant.remote", () => ({
-  getCurrentTenantId: () => remoteQuery(() => TENANT_ID),
-}));
-
 import { page as pageState } from "$app/state";
 import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
 import TenantsPage from "./+page.svelte";
@@ -73,11 +80,71 @@ import TenantsPage from "./+page.svelte";
 const LAST_ADMIN_MESSAGE =
   "You cannot remove the last platform admin. Make another person a platform admin first.";
 
+const OTHER_TENANT_ID = "00000000-0000-0000-0000-0000000000a2";
+
+function reachable() {
+  return remoteQuery(() => [
+    { id: OTHER_TENANT_ID, slug: "other" },
+    { id: TENANT_ID, slug: "rhys" },
+  ]);
+}
+
+describe("tenants page: the tenant being viewed", () => {
+  beforeEach(() => {
+    mocks.getMyTenants.mockReset();
+    mocks.getById.mockClear();
+  });
+
+  it("asks only for the reachable tenants and shows the one the host names", async () => {
+    mocks.getMyTenants.mockImplementation(reachable);
+    pageState.data = { user: { subjectId: OWNER_ID }, tenantSlug: "rhys" };
+    render(TenantsPage);
+
+    await vi.waitFor(() => expect(mocks.getById).toHaveBeenCalledWith(TENANT_ID));
+    expect(mocks.getMyTenants).toHaveBeenCalledWith({ reachableOnly: true });
+  });
+
+  it("shows the first reachable tenant on a host that names no tenant", async () => {
+    mocks.getMyTenants.mockImplementation(reachable);
+    pageState.data = { user: { subjectId: OWNER_ID }, tenantSlug: null };
+    render(TenantsPage);
+
+    await vi.waitFor(() => expect(mocks.getById).toHaveBeenCalledWith(OTHER_TENANT_ID));
+  });
+
+  it("shows the API's refusal when it does not list the tenants", async () => {
+    mocks.getMyTenants.mockImplementation(() =>
+      remoteQueryError({ status: 403, body: { code: "sign_in_required" } })
+    );
+    pageState.data = { user: { subjectId: OWNER_ID }, tenantSlug: "rhys" };
+    render(TenantsPage);
+
+    await expect
+      .element(
+        page.getByText("Sign in again to do this. This session started from a sign-in link.")
+      )
+      .toBeVisible();
+    expect(mocks.getById).not.toHaveBeenCalled();
+  });
+
+  it("says the tenant is not found when the API fails for another reason", async () => {
+    mocks.getMyTenants.mockImplementation(() => remoteQueryError({ status: 500 }));
+    pageState.data = { user: { subjectId: OWNER_ID }, tenantSlug: "rhys" };
+    render(TenantsPage);
+
+    await expect
+      .element(page.getByText("Could not find the tenant that you are viewing."))
+      .toBeVisible();
+  });
+});
+
 describe("tenants page: platform administrator switch", () => {
   beforeEach(() => {
     mocks.setPlatformAdmin.mockReset();
     mocks.invalidate.mockClear();
-    pageState.data = { user: { subjectId: OWNER_ID } };
+    mocks.getMyTenants.mockReset();
+    mocks.getMyTenants.mockImplementation(reachable);
+    pageState.data = { user: { subjectId: OWNER_ID }, tenantSlug: "rhys" };
   });
 
   async function revoke(name: string) {

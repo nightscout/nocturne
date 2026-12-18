@@ -90,6 +90,14 @@
   let providerButtonColor = $state("");
   let providerDisplayOrder = $state(0);
   let providerIsEnabled = $state(true);
+  // The choice belongs to one issuer, so it holds only while the form has that issuer. Unset on a new
+  // provider and on a new issuer: the API sets it from the issuer when it saves.
+  let trustEmailChoice = $state<{ issuerUrl: string; trusted: boolean } | null>(null);
+  const providerTrustEmail = $derived(
+    trustEmailChoice && sameIssuer(trustEmailChoice.issuerUrl, providerIssuerUrl)
+      ? trustEmailChoice.trusted
+      : undefined
+  );
 
   // Test connection state
   let testingProvider = $state(false);
@@ -110,6 +118,7 @@
     providerButtonColor = "";
     providerDisplayOrder = 0;
     providerIsEnabled = true;
+    trustEmailChoice = null;
     oauth2AuthEndpoint = "";
     oauth2TokenEndpoint = "";
     oauth2UserInfoEndpoint = "";
@@ -120,6 +129,12 @@
     applePrimaryAppId = "";
     providerDialogError = null;
     testResult = null;
+  }
+
+  // As the API compares them: a trailing slash or other letter case is the same issuer.
+  function sameIssuer(a: string, b: string): boolean {
+    const normal = (url: string) => url.trim().replace(/\/+$/, "").toLowerCase();
+    return normal(a) === normal(b);
   }
 
   function parseList(value: string): string[] {
@@ -231,6 +246,7 @@
         buttonColor: providerButtonColor || undefined,
         displayOrder: providerDisplayOrder,
         isEnabled: providerIsEnabled,
+        trustEmailForAccountMatching: providerTrustEmail,
         oAuth2: isOAuth2
           ? {
               authorizationEndpoint: oauth2AuthEndpoint,
@@ -285,6 +301,10 @@
       providerButtonColor = editingProvider.buttonColor ?? "";
       providerDisplayOrder = editingProvider.displayOrder ?? 0;
       providerIsEnabled = editingProvider.isEnabled ?? true;
+      trustEmailChoice = {
+        issuerUrl: editingProvider.issuerUrl ?? "",
+        trusted: editingProvider.trustEmailForAccountMatching ?? false,
+      };
       oauth2AuthEndpoint = editingProvider.oAuth2?.authorizationEndpoint ?? "";
       oauth2TokenEndpoint = editingProvider.oAuth2?.tokenEndpoint ?? "";
       oauth2UserInfoEndpoint = editingProvider.oAuth2?.userInfoEndpoint ?? "";
@@ -515,6 +535,32 @@
       <div class="flex items-center gap-2">
         <Checkbox id="provider-enabled" bind:checked={providerIsEnabled} />
         <Label for="provider-enabled">Enabled</Label>
+      </div>
+
+      <div class="space-y-1" data-testid="provider-trust-email">
+        {#if providerTrustEmail === undefined}
+          <p class="text-sm font-medium">Find accounts by verified email</p>
+          <p class="text-xs text-muted-foreground">
+            Nocturne sets this for Google, Apple and GitHub when you save. You can change it after
+            you save.
+          </p>
+        {:else}
+          <div class="flex items-center gap-2">
+            <Checkbox
+              id="provider-trust-email"
+              checked={providerTrustEmail}
+              onCheckedChange={(trusted) =>
+                (trustEmailChoice = { issuerUrl: providerIssuerUrl, trusted })}
+            />
+            <Label for="provider-trust-email">Find accounts by verified email</Label>
+          </div>
+        {/if}
+        <p class="text-xs text-muted-foreground">
+          A person can sign in with a new account from this provider that has a verified email. Then
+          Nocturne finds the account that has the same confirmed email. After the person signs in to
+          that account, Nocturne asks if they want to add this provider to it. Use this only for
+          providers that verify email addresses.
+        </p>
       </div>
 
       {#if !isOAuth2}

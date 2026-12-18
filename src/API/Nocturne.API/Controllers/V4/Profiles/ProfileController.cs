@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -52,6 +53,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     private readonly ITempBasalRateReresolver _tempBasalRates;
     private readonly ILoopClosedLoopStamper _closedLoop;
     private readonly IRawMmolProfileDetector _rawMmol;
+    private readonly IProfileMoveStamper _moves;
 
     /// <summary>
     /// Initializes a new instance of <see cref="ProfileController"/>.
@@ -66,6 +68,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// <param name="tempBasalRates">Re-resolves the percent temp basals a written basal schedule covers.</param>
     /// <param name="closedLoop">Restamps the Loop snapshots written therapy settings govern.</param>
     /// <param name="rawMmol">Finds the schedules that still hold mmol/L values.</param>
+    /// <param name="moves">Stamps the rows that depended on a moved therapy settings row.</param>
     public ProfileController(
         ITherapySettingsRepository therapyRepo,
         IBasalScheduleRepository basalRepo,
@@ -76,7 +79,8 @@ public class ProfileController : ControllerBase, IWriteScopedController
         IProfileDeletionService deletionService,
         ITempBasalRateReresolver tempBasalRates,
         ILoopClosedLoopStamper closedLoop,
-        IRawMmolProfileDetector rawMmol
+        IRawMmolProfileDetector rawMmol,
+        IProfileMoveStamper moves
     )
     {
         _therapyRepo = therapyRepo;
@@ -89,6 +93,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
         _tempBasalRates = tempBasalRates;
         _closedLoop = closedLoop;
         _rawMmol = rawMmol;
+        _moves = moves;
     }
 
     #region Summary
@@ -531,6 +536,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     {
         var stored = await _therapyRepo.GetByIdAsync(id, ct);
         model.DocumentDefaultProfile = stored?.DocumentDefaultProfile;
+        var move = stored is null ? null : await _moves.BeforeWriteAsync(stored, model.Timestamp, ct);
         TherapySettings updated;
         try
         {
@@ -545,6 +551,8 @@ public class ProfileController : ControllerBase, IWriteScopedController
             await _therapyRepo.SetDefaultAsync(id, ct);
             updated.IsDefault = true;
         }
+        if (move is not null)
+            await _moves.AfterWriteAsync(move, updated, ct);
         await _tempBasalRates.AfterProfilesChangedAsync(ct);
         await _closedLoop.AfterLoopSettingsWrittenAsync(
             stored is null ? [updated.Timestamp] : [stored.Timestamp, updated.Timestamp], ct);

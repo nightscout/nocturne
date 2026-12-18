@@ -16,7 +16,7 @@ and remove.
 
 ## Inviting someone
 
-From **Site settings > Sharing & Privacy**, create an invite. You pick the role
+From **Site settings > Sharing & privacy**, create an invite. You pick the role
 first, then Nocturne gives you a link to send them:
 
 <Screenshot id="sharing-invite-card" />
@@ -108,15 +108,16 @@ Inviting someone is one direction: you reach out and hand them a link.
 **Membership requests** are the other direction: you let people **ask you** for
 access, and nothing is granted until you approve it.
 
-The toggle lives on **Site settings > Sharing & Privacy**. While it is on, your sign-in
+The toggle lives on **Site settings > Sharing & privacy**. While it is on, your sign-in
 page shows a **Request membership** link. Someone who lands on your instance types their name
 and a short note saying who they are, presses **Send request**, and makes a passkey. It
 **never grants access on its own**. It waits for approval.
 
-You review requests **in place, on Site settings > Sharing & Privacy**, the same page
+You review requests in place, on **Site settings > Sharing & privacy**, the same page
 as the toggle, and you get a notification for each new one. Each one shows who asked, their
-note, and when. Tick the roles you want them to have and approve to add them as a member, or deny
-it. It is the same roles as an invite. The only difference is who started the conversation.
+note, and when. Tick the roles you want them to have and select **Approve** to add them as a
+member, or select **Deny**. The roles are the same as for an invite. The only difference is who
+started the conversation.
 
 For what the person on the other side sees, and how to word the note, see
 [Request membership](/docs/authentication/request-membership).
@@ -133,5 +134,5 @@ For what the person on the other side sees, and how to word the note, see
 ## Removing a member
 
 Change a member's role to a narrower one, or remove them entirely, from the member
-list on **Site settings > Sharing & Privacy**. Removal takes effect immediately. Their
-own account still exists, it just no longer reaches your data.
+list on **Site settings > Sharing & privacy**. Removal takes effect immediately. Their
+own account still exists. It just no longer reaches your data.

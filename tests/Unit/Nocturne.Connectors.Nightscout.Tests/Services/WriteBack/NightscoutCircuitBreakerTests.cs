@@ -34,6 +34,18 @@ public class NightscoutCircuitBreakerTests
             breaker.RecordFailure(tenant ?? Tenant, traffic);
     }
 
+    [Theory]
+    [InlineData(NightscoutBreakerTraffic.CompatibilityProxy, false)]
+    [InlineData(NightscoutBreakerTraffic.WriteBack, true)]
+    public void IsWriteBackOpen_FollowsOnlyTheWriteBackTraffic(NightscoutBreakerTraffic opened, bool expected)
+    {
+        var breaker = CreateBreaker();
+        Fail(breaker, FailureThreshold, traffic: opened);
+
+        breaker.IsWriteBackOpen(Tenant).Should().Be(expected);
+        breaker.IsWriteBackOpen(OtherTenant).Should().BeFalse();
+    }
+
     [Fact]
     public void IsOpen_IsFalse_WhenNothingHasFailed()
     {
@@ -172,7 +184,7 @@ public class NightscoutCircuitBreakerTests
     [Fact]
     public void DefaultConstructor_UsesTheSystemClock_AndStaysClosedUntilThreshold()
     {
-        var sut = new NightscoutCircuitBreaker();
+        var sut = new NightscoutCircuitBreaker(TimeProvider.System);
 
         Fail(sut, FailureThreshold - 1);
         sut.IsOpen(Tenant, WriteBack).Should().BeFalse();

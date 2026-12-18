@@ -132,7 +132,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
         var contexts = Contexts(Guid.Empty, actor);
         return new SubjectDeletion(
             contexts,
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             AccountLinkRoutes.Off,
             new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
             new NoProviderGrants(),
@@ -144,7 +144,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
     }
 
     private Task<Guid> NewSubjectAsync(string name) =>
-        new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off).CreateAsync(new NewSubject($"{name}-{Guid.NewGuid():N}"), Ct);
+        new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject($"{name}-{Guid.NewGuid():N}"), Ct);
 
     private async Task<Site> SiteAsync(string slug)
     {
@@ -237,12 +237,12 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
                 null, site.Owner, OAuthGrantTypes.Guest, [Scope.GlucoseRead], "link", Guid.NewGuid().ToString("N"), null, null, false,
                 CreatedBySubjectId: maker),
             Ct);
-        var invite = await new MemberInviteRepository(Contexts(site.Tenant)).CreateAsync(
+        var invite = await Contexts(site.Tenant).StoreMemberInviteAsync(
             new NewMemberInvite(
                 site.Tenant, maker, HashUtils.Sha256Hex(Guid.NewGuid().ToString("N")), [site.ViewerRole], null, "Family", false,
                 Now.AddDays(7), null, Now, null),
             Ct);
-        var device = await new SubjectRepository(Contexts(site.Tenant), AccountLinkRoutes.Off).EnsureDeviceSubjectAsync(Ct);
+        var device = await new SubjectRepository(Contexts(site.Tenant), AccountLinkRoutes.Off, time: TimeProvider.System).EnsureDeviceSubjectAsync(Ct);
         var credential = await grants.CreateAsync(
             new NewOAuthGrant(
                 null, device, OAuthGrantTypes.Direct, [Scope.GlucoseRead], "uploader", Guid.NewGuid().ToString("N"), null, null, false,
@@ -620,7 +620,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
             () => Service(site.Tenant, site.Owner).StopAsync(site.Tenant, team.Id, Ct),
             () => Deletion(staff).DeleteAsync(staff, evenLastOwner, Ct));
 
-        (await new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off).GetAsync(staff, Ct)).Should().BeNull();
+        (await new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off, time: TimeProvider.System).GetAsync(staff, Ct)).Should().BeNull();
         (await AccessExistsAsync(access)).Should().BeFalse();
         (await ReadAsync($"SELECT count(*)::text FROM tenant_members WHERE subject_id = '{staff}'")).Should().Equal("0");
     }

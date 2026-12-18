@@ -414,6 +414,7 @@ public class ConnectionService(
                     DataSource = group.Key.DataSource,
                     Device = group.Key.Device,
                     Name = described.Name,
+                    Kind = described.Kind,
                     SourceType = described.SourceType,
                     Icon = described.Icon,
                     TotalRecords = group.Sum(b => b.Count),

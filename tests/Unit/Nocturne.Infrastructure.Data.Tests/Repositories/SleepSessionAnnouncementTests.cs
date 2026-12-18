@@ -58,7 +58,7 @@ public class SleepSessionAnnouncementTests : IDisposable
     {
         var app = matches ? App : OtherApp;
         var changes = new ReadAtPublishRecordChanges<int>(LiveSessions);
-        var repository = new SleepSessionRepository(_db.ContextFactory.AsNocturneFactory(), changes: changes);
+        var repository = new SleepSessionRepository(_db.ContextFactory.AsNocturneFactory(), changes: changes, time: TimeProvider.System);
 
         var written = write switch
         {

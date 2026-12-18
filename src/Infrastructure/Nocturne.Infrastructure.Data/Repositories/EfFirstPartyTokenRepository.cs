@@ -373,14 +373,13 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
 
     /// <inheritdoc />
     public async Task<bool> HasLiveSessionAsync(
-        Guid subjectId, string? sessionId, DateTime now, CancellationToken ct = default)
+        Guid subjectId, string sessionId, DateTime now, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateForSubjectAsync(subjectId, ct);
-        var live = db.RefreshTokens.Where(t =>
-            t.SubjectId == subjectId && t.RevokedAt == null && t.ExpiresAt > now);
-        if (sessionId != null)
-            live = live.Where(RefreshTokenEntity.InSession(sessionId));
-        return await live.AnyAsync(ct);
+        return await db.RefreshTokens
+            .Where(t => t.SubjectId == subjectId && t.RevokedAt == null && t.ExpiresAt > now)
+            .Where(RefreshTokenEntity.InSession(sessionId))
+            .AnyAsync(ct);
     }
 
     /// <inheritdoc />

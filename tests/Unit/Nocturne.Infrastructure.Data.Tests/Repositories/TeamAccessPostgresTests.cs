@@ -50,7 +50,7 @@ public class TeamAccessPostgresTests(TeamAccessPostgresTests.Database database)
     private TenantMembershipRepository Members(Guid? actor = null) => new(Contexts(actor), AccountLinkRoutes.Off);
 
     private Task<Guid> NewSubjectAsync(string name = "person") =>
-        new SubjectRepository(Contexts(), AccountLinkRoutes.Off).CreateAsync(new NewSubject($"{name}-{Guid.NewGuid():N}"), default);
+        new SubjectRepository(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject($"{name}-{Guid.NewGuid():N}"), default);
 
     private async Task<Site> NewSiteAsync(string name = "Site")
     {

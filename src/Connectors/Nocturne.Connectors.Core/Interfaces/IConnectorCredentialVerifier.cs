@@ -27,6 +27,7 @@ public interface IConnectorCredentialVerifier
     ///     <paramref name="secrets"/>. When any are named, the stored configuration is verified and
     ///     <paramref name="configuration"/> may only repeat it.
     /// </param>
+    /// <param name="ct">Cancels the sign-in.</param>
     /// <exception cref="InvalidVerificationRequestException">
     ///     A stored key is not a secret of the connector or is also submitted, or the submitted
     ///     configuration differs from the stored one.

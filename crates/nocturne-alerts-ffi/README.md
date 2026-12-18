@@ -369,7 +369,7 @@ more than 5 minutes ahead of `now`, which the engine reads as not known
 
 `fact` is the context field the instant came from (`last_reading_at`,
 `latest_timestamp`, `last_aps_cycle_at`, `last_aps_enacted_at`,
-`last_site_change_at`, `last_sensor_start_at`, `last_carb_at`, `last_bolus_at`,
+`last_site_change_at`, `last_sensor_start_at`, `last_carb_at`, `last_bolus_at`, `last_fluid_at`,
 `active_alerts`, `active_pump_suspension`, `active_override`,
 `active_do_not_disturb`, `active_pump_modes`, `active_state_spans`,
 `active_trackers`, `sensor_state`, `aps_determination`), the rule's `enabled_at`, or the evaluation state that held
@@ -674,7 +674,7 @@ each, in declaration order:
 The names are `glucose`, `predictions`, `insulin`, `carbs`, `pump`, `aps`,
 `uploader`, `transmitter`, `state_spans`, `device_ages`, `trackers`, `sleep`,
 `active_alerts`, `do_not_disturb`, `time_zone`, `sensor_state`, `aps_determination`,
-`target_range` and `glucose_series`. A rule with no kinds reads
+`target_range`, `glucose_series` and `fluid`. A rule with no kinds reads
 `[]`.
 
 ## References any (`nocturne_alerts_references_any`)

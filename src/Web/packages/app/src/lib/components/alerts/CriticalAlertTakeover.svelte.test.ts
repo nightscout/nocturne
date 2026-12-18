@@ -61,7 +61,7 @@ vi.mock("#lib/audio/alarm-sounds.js", async () => {
   };
 });
 vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
-  getEffectiveAlarm: () => ({ refresh: () => new Promise(() => {}), current: undefined }),
+  getEffectiveAlarm: () => remoteQuery(() => undefined, { refresh: () => new Promise(() => {}) }),
 }));
 
 import CriticalAlertTakeover from "./CriticalAlertTakeover.svelte";

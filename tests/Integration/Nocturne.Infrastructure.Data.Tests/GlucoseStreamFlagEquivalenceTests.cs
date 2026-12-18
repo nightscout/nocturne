@@ -422,7 +422,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
     {
         var tenant = await SeedTenantAsync();
         await using var scope = Scope(tenant);
-        var devices = new PatientDeviceRepository(Factory(scope), NullLogger<PatientDeviceRepository>.Instance);
+        var devices = new PatientDeviceRepository(Factory(scope), NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System);
         var cgm = await devices.CreateAsync(Cgm(rank: 1), WriteOrigin.Live);
         var pump = await devices.CreateAsync(
             new PatientDevice { DeviceCategory = DeviceCategory.InsulinPump, Manufacturer = "Test", Model = "Pump" },
@@ -504,7 +504,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         var sink = new CapturingSink();
         var at = Bucket(DateTime.UtcNow.AddMinutes(-30));
         await using var scope = Scope(tenant);
-        var devices = new PatientDeviceRepository(Factory(scope), NullLogger<PatientDeviceRepository>.Instance);
+        var devices = new PatientDeviceRepository(Factory(scope), NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System);
         var cgm = await devices.CreateAsync(Cgm(rank: 1), WriteOrigin.Live);
         var repository = Repository(scope, sink);
 
@@ -879,7 +879,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
             NullLogger<SensorGlucoseRepository>.Instance, entrySink: sink);
 
     private static PatientDeviceRepository Devices(AsyncServiceScope scope) =>
-        new(Factory(scope), NullLogger<PatientDeviceRepository>.Instance);
+        new(Factory(scope), NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System);
 
     private static PatientDevice Cgm(int rank) => new()
     {

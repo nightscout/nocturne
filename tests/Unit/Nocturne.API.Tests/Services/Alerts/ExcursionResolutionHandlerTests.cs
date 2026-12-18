@@ -118,7 +118,7 @@ public class ExcursionResolutionHandlerTests
             It.Is<AlertResolvedEvent>(e => e.ExcursionId == _excursionId && e.AlertRuleId == _ruleId),
             It.Is<IReadOnlyCollection<string>>(i => i.SequenceEqual(new[] { "kitchen-ha" }))), Times.Once);
         _notification.Verify(n => n.ArchiveBySourceAsync(
-            It.IsAny<string>(), "alert.firing", It.IsAny<string>(), It.IsAny<NotificationArchiveReason>(),
+            It.IsAny<string>(), InAppNotificationType.AlertFiring, It.IsAny<string>(), It.IsAny<NotificationArchiveReason>(),
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -177,7 +177,7 @@ public class ExcursionResolutionHandlerTests
             _tenantId,
             CancellationToken.None);
 
-        string[] alertTypes = ["alert.firing", "alert.unevaluable", "alert.held"];
+        InAppNotificationType[] alertTypes = [InAppNotificationType.AlertFiring, InAppNotificationType.AlertUnevaluable, InAppNotificationType.AlertHeld];
         foreach (var type in alertTypes)
         {
             _notification.Verify(n => n.ArchiveBySourceAsync(
@@ -185,7 +185,7 @@ public class ExcursionResolutionHandlerTests
                 It.IsAny<CancellationToken>()), Times.Once, "a notice's notification is cleared even when its rule cannot be read");
         }
         _notification.Verify(n => n.ArchiveBySourceAsync(
-            It.IsAny<string>(), It.Is<string>(type => !alertTypes.Contains(type)), It.IsAny<string>(),
+            It.IsAny<string>(), It.Is<InAppNotificationType>(type => !alertTypes.Contains(type)), It.IsAny<string>(),
             It.IsAny<NotificationArchiveReason>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -273,13 +273,13 @@ public class ExcursionResolutionHandlerTests
 
         _notification.Verify(n => n.ArchiveBySourceAsync(
             "user-a",
-            InAppNotificationType.AlertFiring.ToWireString(),
+            InAppNotificationType.AlertFiring,
             _excursionId.ToString(),
             NotificationArchiveReason.ConditionMet,
             It.IsAny<CancellationToken>()), Times.Once);
         _notification.Verify(n => n.ArchiveBySourceAsync(
             "user-b",
-            InAppNotificationType.AlertFiring.ToWireString(),
+            InAppNotificationType.AlertFiring,
             _excursionId.ToString(),
             NotificationArchiveReason.ConditionMet,
             It.IsAny<CancellationToken>()), Times.Once);
@@ -378,7 +378,7 @@ public class ExcursionResolutionHandlerTests
             .ReturnsAsync(["user-a", "user-b"]);
         _notification
             .Setup(n => n.ArchiveBySourceAsync(
-                "user-a", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationArchiveReason>(),
+                "user-a", It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<NotificationArchiveReason>(),
                 It.IsAny<CancellationToken>()))
             .ThrowsAsync(defect);
 
@@ -396,14 +396,14 @@ public class ExcursionResolutionHandlerTests
             .ReturnsAsync(["user-a", "user-b"]);
         _notification
             .Setup(n => n.ArchiveBySourceAsync(
-                "user-a", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationArchiveReason>(),
+                "user-a", It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<NotificationArchiveReason>(),
                 It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NpgsqlException("db down"));
 
         await _sut.HandleClosedAsync(Closed(), _tenantId, CancellationToken.None);
 
         _notification.Verify(n => n.ArchiveBySourceAsync(
-            "user-b", It.IsAny<string>(), _excursionId.ToString(), NotificationArchiveReason.ConditionMet,
+            "user-b", It.IsAny<InAppNotificationType>(), _excursionId.ToString(), NotificationArchiveReason.ConditionMet,
             It.IsAny<CancellationToken>()), Times.Once);
     }
 }

@@ -182,6 +182,7 @@ public class NightscoutProfileHistoryTests
             registration.Object,
             new NightscoutLookups(),
             SettableTenantAccessor.Resolved(),
+            TimeProvider.System,
             publisher);
     }
 }

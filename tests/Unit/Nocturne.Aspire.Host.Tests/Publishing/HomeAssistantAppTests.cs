@@ -1,4 +1,7 @@
+#pragma warning disable ASPIREPIPELINES001
+
 using System.Text.RegularExpressions;
+using Aspire.Hosting.Pipelines;
 using FluentAssertions;
 using Nocturne.Aspire.Host.Publishing;
 using Nocturne.Core.Constants;
@@ -82,6 +85,16 @@ public class HomeAssistantAppTests
         => file.Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Where(line => !line.StartsWith('#'))
             .ToDictionary(line => line[..line.IndexOf('=')], line => line[(line.IndexOf('=') + 1)..]);
+
+    [Fact]
+    public void TheStepRunsAfterTheHardenedComposeAndBeforePublishAndNotAfterTheEnvMetadataStep()
+    {
+        var step = HomeAssistantApp.Step(_ => Task.CompletedTask);
+
+        step.Name.Should().Be("home-assistant-app");
+        step.DependsOnSteps.Should().BeEquivalentTo("harden-main-compose");
+        step.RequiredBySteps.Should().BeEquivalentTo(WellKnownPipelineSteps.Publish);
+    }
 
     [Fact]
     public void WhatTheInitScriptFillsStaysAPlaceholder()

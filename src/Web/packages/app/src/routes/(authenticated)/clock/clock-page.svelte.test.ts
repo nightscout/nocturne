@@ -10,11 +10,7 @@ let faces: { id: string; name: string; screen?: { state: ClockScreenState } }[] 
 const mocks = vi.hoisted(() => ({ refresh: vi.fn() }));
 
 vi.mock("#lib/api/generated/clockFaces.generated.remote.js", () => ({
-  list: () =>
-    Object.assign(
-      remoteQuery(() => faces),
-      { refresh: mocks.refresh }
-    ),
+  list: () => remoteQuery(() => faces, { refresh: mocks.refresh }),
   create: vi.fn(),
   remove: vi.fn(),
   getById: (id: string) =>

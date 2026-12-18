@@ -1,5 +1,5 @@
 ---
-title: Basal Rate Analysis
+title: Basal rate analysis
 ---
 
 <script>
@@ -7,9 +7,9 @@ title: Basal Rate Analysis
   import Video from '#lib/components/docs/Video.svelte';
 </script>
 
-# Basal Rate Analysis
+# Basal rate analysis
 
-The Basal Rate Analysis answers the question "how does my basal rate change
+The Basal rate analysis answers the question "how does my basal rate change
 through the day?". It shows the basal rate that your pump delivered at each
 hour, and how often your loop changed it.
 
@@ -21,16 +21,16 @@ hour, and how often your loop changed it.
 
 | Figure | What it shows |
 |--------|---------------|
-| **Avg Rate** | The average basal rate, in units per hour |
-| **Total Basal** | The total units delivered in the period |
-| **Temp Basals** | The average number of temp basals each day |
-| **High / Low** | The number of temp basals above and below the scheduled rate |
+| **Avg rate** | The average basal rate, in units per hour |
+| **Total basal** | The total units delivered in the period |
+| **Temp basals** | The average number of temp basals each day |
+| **High / low** | The number of temp basals above and below the scheduled rate |
 
 A temp basal counts as high when its rate is above the scheduled rate at that
 time. It counts as low when its rate is below the scheduled rate. A suspend or
 a zero temp basal is not in either count.
 
-### Basal Rate Percentile Chart
+### Basal rate percentile chart
 
 This chart is like an AGP for your basal rate. The horizontal axis is the time
 of day.
@@ -43,37 +43,36 @@ of day.
 Where the median falls below your usual rate, your loop often lowers your basal
 at that hour. Where it rises, your loop often raises it.
 
-### Average Hourly Basal Delivery
+### Average hourly basal delivery
 
 This chart shows the average basal insulin delivered at each hour of the day.
 Under the chart, the units are added up for **Morning (6am-12pm)**, **Afternoon
 (12pm-6pm)** and **Evening/Night** (6pm to 6am).
 
-### Basal Insights
+### Basal insights
 
-This card gives the **Basal Rate Range** (the lowest and highest rates), the
-**Temp Basal Activity**, the number of **Suspend/Zero Temp Basals**, and the
-average **Daily Basal Insulin**.
+This card gives the **Basal rate range** (the lowest and highest rates), the
+**Temp basal activity**, the number of **Suspend/zero temp basals**, and the
+average **Daily basal insulin**.
 
 ## How to use it
 
 The report opens on the last 14 days. To see if a pattern is still true now:
 
-1. Look at the **High / Low** figure and the percentile chart for 14 days.
+1. Look at the **High / low** figure and the percentile chart for 14 days.
 2. At the top of the report, select the date range.
 3. Select **7 Days**.
-4. Select **Apply Filters**. The report loads again for the last 7 days.
+4. Select **Apply filters**. The report loads again for the last 7 days.
 5. Compare the figures with the figures for 14 days.
 
-To see your basal and bolus insulin together, select **Insulin Delivery** to
-open the [Insulin Delivery](/docs/reports/insulin-delivery) report.
+To see your basal and bolus insulin together, select **Insulin delivery** to
+open the [Insulin delivery](/docs/reports/insulin-delivery) report.
 
 ## Good to know
 
-- **Total Basal** includes the automatic boluses that your loop gave, if it
-  gives them.
-- **Avg Rate** is the average of the recorded rates. It does not take into
-  account how long each rate ran.
+- **Total basal** includes the basal from long-acting insulin injections, if
+  you record them. It does not include the automatic boluses of your loop.
+- **Avg rate** gives each rate a weight for how long it ran.
 
 <Callout type="warning" title="Talk to your care team first">
 

@@ -31,6 +31,14 @@ public abstract class ProcessableDocumentBase : IProcessableDocument
 
     private string? _upstreamIdentifier;
 
+    /// <summary>
+    /// Whether the write this document announces put a document the Nightscout connector pulled onto its
+    /// record, whose <c>data_source</c> may be another uploader's. Nightscout write-back never sends such a
+    /// document back. Set on an announced document alone; never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public bool PulledFromNightscout { get; set; }
+
     /// <inheritdoc />
     /// <remarks>
     /// Ignored for the same reason as <see cref="Id"/>: it would be written as a camelCase

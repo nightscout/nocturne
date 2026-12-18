@@ -109,6 +109,10 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         T record, JsonObject document, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<LegacySocketStored>?>(null);
 
+    /// <summary>The <c>_id</c> <paramref name="document"/> was sent with, as text, or null when it has none.</summary>
+    protected static string? SentId(JsonObject document) =>
+        document["_id"] is JsonValue sentId && sentId.ToString() is { Length: > 0 } id ? id : null;
+
     /// <summary>A document read as the collection's v1 endpoints read it, prepared as they prepare it.</summary>
     protected T Read(JsonObject document) =>
         Prepare(NightscoutJsonBody.ReadObject<T>(JsonSerializer.SerializeToElement(document))
@@ -172,7 +176,7 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         if (await DeduplicateAsync(record, document, cancellationToken) is { } duplicate)
             return duplicate;
 
-        if (document["_id"] is JsonValue sentId && sentId.ToString() is { Length: > 0 } id)
+        if (SentId(document) is { } id)
         {
             if ((await GetAsync(id, cancellationToken)).Count > 0)
                 return [];

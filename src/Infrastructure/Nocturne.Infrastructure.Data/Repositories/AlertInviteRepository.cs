@@ -1,8 +1,11 @@
+using System.Linq.Expressions;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
@@ -10,9 +13,14 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// <summary>
 /// <see cref="IAlertInviteRepository"/> over <see cref="NocturneDbContext"/>, one context per call, and
 /// the one place that writes <c>alert_invites</c>. Constructed over a caller's <see cref="DbUnitOfWork"/>
-/// it also serves the stop of what a member made: <see cref="StageRevokeLiveMadeByAsync"/> and
-/// <see cref="CapLiveMadeByAsync"/>, which <see cref="MemberCreations"/> and <c>MadeByStop</c> call.
+/// it also serves the stop of what a member made: <see cref="DeleteLiveMadeByAsync"/> and
+/// <see cref="CapLiveMadeByAsync"/>, which <c>MadeByStop</c> and <see cref="MemberCreations"/> call.
 /// </summary>
+/// <remarks>
+/// Every write after the insert is one statement whose predicate is the state it needs (unredeemed,
+/// unexpired, a maker in force), so the row's lock, not an earlier read, decides between a redeem, a
+/// revoke and a stop that race, and a write that finds its row already gone touches nothing.
+/// </remarks>
 public class AlertInviteRepository : IAlertInviteRepository
 {
     private readonly INocturneDbContextFactory? _contexts;
@@ -26,7 +34,8 @@ public class AlertInviteRepository : IAlertInviteRepository
 
     /// <summary>
     /// A repository whose stop of a maker's invites runs on <paramref name="unit"/>, which the caller owns
-    /// and has pinned to the tenant, and stages without saving.
+    /// and has pinned to the tenant, inside the work of <see cref="DbUnitOfWork.CommitAsync{T}"/>, whose
+    /// transaction then holds its statements.
     /// </summary>
     public AlertInviteRepository(DbUnitOfWork unit)
     {
@@ -37,127 +46,141 @@ public class AlertInviteRepository : IAlertInviteRepository
         "A repository over a unit of work serves only the stop of a maker's invites.");
 
     private NocturneDbContext OnUnit => _unit?.Context ?? throw new InvalidOperationException(
-        "The stop of a maker's invites stages on the caller's unit of work.");
+        "The stop of a maker's invites runs on the caller's unit of work.");
 
     /// <inheritdoc/>
-    public async Task<AlertInviteRecord> CreateAsync(NewAlertInvite invite, CancellationToken ct)
+    /// <remarks>
+    /// The maker's locks (<see cref="MemberCreations.LockMakerInForceAsync"/>) are held to the commit, so a removal or a
+    /// lowered end commits first and is read here, or waits and stops this invite.
+    /// </remarks>
+    public async Task<AlertInviteRecord?> CreateAsync(NewAlertInvite invite, CancellationToken ct)
     {
-        await using var db = await Standalone.CreateAsync(ct);
-        var entity = new AlertInviteEntity
-        {
-            Id = Guid.CreateVersion7(),
-            TenantId = db.TenantId,
-            CreatedBy = invite.CreatedBy,
-            Token = NewToken(),
-            AlertRuleChannelId = invite.AlertRuleChannelId,
-            PermissionScope = invite.PermissionScope,
-            IsUsed = false,
-            ExpiresAt = invite.Now + IAlertInviteRepository.Lifetime,
-            CreatedAt = invite.Now,
-        };
-        db.AlertInvites.Add(entity);
-        await db.SaveChangesAsync(ct);
-        return ToRecord(entity);
+        await using var unit = await DbUnitOfWork.OpenAsync(Standalone, ct);
+        var db = unit.Context;
+        var stored = await unit.CommitAsync<AlertInviteEntity?>(
+            async token =>
+            {
+                if (!await MemberCreations.LockMakerInForceAsync(db, invite.CreatedBy, invite.Now, token))
+                    return null;
+
+                var entity = new AlertInviteEntity
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantId = db.TenantId,
+                    CreatedBy = invite.CreatedBy,
+                    Token = NewToken(),
+                    AlertRuleChannelId = invite.AlertRuleChannelId,
+                    PermissionScope = invite.PermissionScope,
+                    IsUsed = false,
+                    ExpiresAt = TimeBounds.Earlier(
+                        invite.Now + IAlertInviteRepository.Lifetime, await AccessEndOfAsync(db, invite.CreatedBy, token)),
+                    CreatedAt = invite.Now,
+                };
+                db.AlertInvites.Add(entity);
+                await db.SaveChangesAsync(token);
+                return entity;
+            },
+            verifySucceeded: (entity, token) =>
+                entity is null ? Task.FromResult(false) : db.AlertInvites.AnyAsync(i => i.Id == entity.Id, token),
+            ct: ct);
+        return stored is null ? null : ToRecord(stored);
     }
 
     /// <inheritdoc/>
-    public async Task<AlertInviteRecord?> FindByTokenAsync(string token, CancellationToken ct)
+    public async Task<AlertInviteValidity> ValidateAsync(string token, DateTime now, CancellationToken ct)
     {
         await using var db = await Standalone.CreateAsync(ct);
-        var entity = await db.AlertInvites.AsNoTracking().FirstOrDefaultAsync(i => i.Token == token, ct);
-        return entity is null ? null : ToRecord(entity);
+        var (invite, refusal) = await JudgeAsync(db, i => i.Token == token, now, ct);
+        return new AlertInviteValidity(invite is null ? null : ToRecord(invite), refusal);
     }
 
     /// <inheritdoc/>
     public async Task<AlertInviteRedemption> RedeemAsync(string token, Guid? subjectId, DateTime now, CancellationToken ct)
     {
         await using var db = await Standalone.CreateAsync(ct);
-        var invite = await db.AlertInvites.FirstOrDefaultAsync(i => i.Token == token, ct);
-        if (invite is null)
-            return AlertInviteRedemption.NotFound;
-        if (invite.IsUsed)
-            return AlertInviteRedemption.AlreadyRedeemed;
-        if (invite.ExpiresAt < now)
-            return AlertInviteRedemption.Expired;
+        var (invite, refusal) = await JudgeAsync(db, i => i.Token == token, now, ct);
+        if (refusal is { } refused)
+            return refused;
         if (subjectId is not { } by)
             return AlertInviteRedemption.NoSubject;
 
-        invite.IsUsed = true;
-        invite.UsedBy = by;
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return AlertInviteRedemption.NotFound;
-        }
+        var id = invite!.Id;
+        var claimed = await db.AlertInvites
+            .Where(i => i.Id == id && !i.IsUsed && i.ExpiresAt >= now)
+            .Where(MadeByMemberInForce(db, now))
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.IsUsed, true).SetProperty(i => i.UsedBy, by), ct);
+        if (claimed == 1)
+            return AlertInviteRedemption.Redeemed;
 
-        return AlertInviteRedemption.Redeemed;
+        return (await JudgeAsync(db, i => i.Id == id, now, ct)).Refusal ?? AlertInviteRedemption.Expired;
     }
 
     /// <inheritdoc/>
     public async Task<AlertInviteRevocation> RevokeAsync(Guid id, CancellationToken ct)
     {
         await using var db = await Standalone.CreateAsync(ct);
-        var invite = await db.AlertInvites.FirstOrDefaultAsync(i => i.Id == id, ct);
-        if (invite is null)
-            return AlertInviteRevocation.NotFound;
-        if (invite.IsUsed)
-            return AlertInviteRevocation.AlreadyRedeemed;
+        if (await db.AlertInvites.Where(i => i.Id == id && !i.IsUsed).ExecuteDeleteAsync(ct) == 1)
+            return AlertInviteRevocation.Revoked;
 
-        db.AlertInvites.Remove(invite);
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return AlertInviteRevocation.NotFound;
-        }
-
-        return AlertInviteRevocation.Revoked;
+        return await db.AlertInvites.AnyAsync(i => i.Id == id, ct)
+            ? AlertInviteRevocation.AlreadyRedeemed
+            : AlertInviteRevocation.NotFound;
     }
 
     /// <summary>
-    /// Stages on the unit, without saving, the deletion of every alert invite <paramref name="subjectId"/> made
-    /// on the pinned tenant that has not been redeemed or expired at <paramref name="now"/>. A redeemed invite
-    /// has done its work, so it stays.
+    /// Deletes at once, on the unit's transaction, every alert invite <paramref name="subjectId"/> made on the
+    /// pinned tenant that is unredeemed and unexpired at <paramref name="now"/> when the statement runs. A
+    /// redeemed invite has done its work, so it stays, whenever its redeem committed.
     /// </summary>
-    /// <returns>The ids it staged, for <see cref="UnstageRevokeLiveMadeBy"/> when the removal is refused.</returns>
-    public async Task<IReadOnlyList<Guid>> StageRevokeLiveMadeByAsync(Guid subjectId, DateTime now, CancellationToken ct)
+    public async Task DeleteLiveMadeByAsync(Guid subjectId, DateTime now, CancellationToken ct)
     {
         var db = OnUnit;
         var tenantId = db.TenantId;
-        var live = await db.AlertInvites
+        await db.AlertInvites
             .Where(i => i.TenantId == tenantId && i.CreatedBy == subjectId && !i.IsUsed && i.ExpiresAt > now)
-            .ToListAsync(ct);
-        db.AlertInvites.RemoveRange(live);
-        return live.Select(i => i.Id).ToList();
-    }
-
-    /// <summary>Takes back what <see cref="StageRevokeLiveMadeByAsync"/> staged.</summary>
-    public void UnstageRevokeLiveMadeBy(IReadOnlyCollection<Guid> inviteIds)
-    {
-        var db = OnUnit;
-        foreach (var entry in db.ChangeTracker.Entries<AlertInviteEntity>()
-                     .Where(e => inviteIds.Contains(e.Entity.Id)).ToList())
-            entry.State = EntityState.Detached;
+            .ExecuteDeleteAsync(ct);
     }
 
     /// <summary>
-    /// Lowers to <paramref name="end"/> the expiry of each alert invite <paramref name="subjectId"/> made that
-    /// has not been redeemed and expires later. An invite whose deletion is already staged is left alone.
+    /// Lowers to <paramref name="end"/>, at once on the unit's transaction, the expiry of each alert invite
+    /// <paramref name="subjectId"/> made that is unredeemed and expires later when the statement runs.
     /// </summary>
     public async Task CapLiveMadeByAsync(Guid subjectId, DateTime end, CancellationToken ct)
     {
         var db = OnUnit;
         var tenantId = db.TenantId;
-        var invites = await db.AlertInvites
+        await db.AlertInvites
             .Where(i => i.TenantId == tenantId && i.CreatedBy == subjectId && !i.IsUsed && i.ExpiresAt > end)
-            .ToListAsync(ct);
-        foreach (var invite in invites.Where(i => db.Entry(i).State != EntityState.Deleted))
-            invite.ExpiresAt = end;
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.ExpiresAt, end), ct);
+    }
+
+    private static Expression<Func<AlertInviteEntity, bool>> MadeByMemberInForce(NocturneDbContext db, DateTime now) =>
+        MembershipLiveness.MadeByMemberInForce<AlertInviteEntity>(db.TenantMembers, now, i => i.TenantId, i => i.CreatedBy);
+
+    private static Task<DateTime?> AccessEndOfAsync(NocturneDbContext db, Guid subjectId, CancellationToken ct)
+    {
+        var tenantId = db.TenantId;
+        return db.TenantMembers.Where(m => m.TenantId == tenantId && m.SubjectId == subjectId).Select(m => m.AccessEndsAt).SingleAsync(ct);
+    }
+
+    /// <summary>
+    /// The invite <paramref name="which"/> names and what a redeem at <paramref name="now"/> would refuse it
+    /// for, by the predicate the claim in <see cref="RedeemAsync"/> writes under.
+    /// </summary>
+    private static async Task<(AlertInviteEntity? Invite, AlertInviteRedemption? Refusal)> JudgeAsync(
+        NocturneDbContext db, Expression<Func<AlertInviteEntity, bool>> which, DateTime now, CancellationToken ct)
+    {
+        var madeInForce = db.AlertInvites.Where(MadeByMemberInForce(db, now));
+        var found = await db.AlertInvites.AsNoTracking().Where(which)
+            .Select(i => new { Invite = i, MakerInForce = madeInForce.Any(m => m.Id == i.Id) })
+            .FirstOrDefaultAsync(ct);
+        return (found?.Invite, found switch
+        {
+            null => AlertInviteRedemption.NotFound,
+            { Invite.IsUsed: true } => AlertInviteRedemption.AlreadyRedeemed,
+            _ when found.Invite.ExpiresAt < now || !found.MakerInForce => AlertInviteRedemption.Expired,
+            _ => null,
+        });
     }
 
     private static string NewToken() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))

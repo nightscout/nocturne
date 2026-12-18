@@ -6,15 +6,17 @@ type ShellProps = {
     nowMinute: number;
     displayDateRange: { from: Date };
     displayDateRangeWithPredictions: { to: Date };
+    chartDataError: string | null;
   };
   legend: { bolus: boolean; carbs: boolean; iob: boolean };
+  predictions: { show: boolean; displayMode: string; enabled: boolean };
   tracks?: (anchor: unknown) => void;
 };
 
 const shell = vi.hoisted(() => ({
   props: undefined as undefined | ShellProps,
   glucoseTrack: undefined as undefined | { lineColorMode: string; lineColor: string },
-  predictionTrack: undefined as undefined | { displayMode: string },
+  predictionTracks: 0,
 }));
 
 vi.mock("#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte", () => ({
@@ -40,12 +42,8 @@ vi.mock("@nocturne/charts", async (original) => ({
       },
     };
   },
-  PredictionTrack: (_anchor: unknown, props: { displayMode: string }) => {
-    shell.predictionTrack = {
-      get displayMode() {
-        return props.displayMode;
-      },
-    };
+  PredictionTrack: () => {
+    shell.predictionTracks++;
   },
 }));
 
@@ -90,7 +88,7 @@ describe("ClockChart", () => {
     vi.useRealTimers();
     shell.props = undefined;
     shell.glucoseTrack = undefined;
-    shell.predictionTrack = undefined;
+    shell.predictionTracks = 0;
     predictionMinutes.current = 30;
     predictionDisplayMode.current = "cone";
     chartLineColorMode.current = "continuous";
@@ -108,8 +106,12 @@ describe("ClockChart", () => {
     });
   }
 
-  function renderWith(chartConfig: ClockChartConfig | undefined, predictions: object | null = {}) {
-    const source = { data: null, chart: null, predictions };
+  function renderWith(
+    chartConfig: ClockChartConfig | undefined,
+    predictions: object | null = {},
+    read: { chart?: object | null; chartError?: string | null } = {}
+  ) {
+    const source = { data: null, chart: null, predictions, chartError: null, ...read };
     return render(ClockChart, {
       props: { chartConfig, hours: undefined, glucoseUnits: "mg/dl", defaults: served },
       context: new Map([["nocturne:app:clock-face-data", source]]),
@@ -147,7 +149,8 @@ describe("ClockChart", () => {
       });
 
       expect(minutesAhead()).toBe(60);
-      expect(shell.predictionTrack!.displayMode).toBe("lines");
+      expect(shell.props!.predictions).toEqual({ show: true, displayMode: "lines", enabled: true });
+      expect(shell.predictionTracks).toBe(1);
       expect(shell.glucoseTrack!.lineColorMode).toBe("single");
       expect(shell.glucoseTrack!.lineColor).toBe("#112233");
     });
@@ -156,7 +159,7 @@ describe("ClockChart", () => {
       renderWith({ showPredictions: true, predictionMinutes: 60 }, null);
 
       expect(minutesAhead()).toBeLessThan(60);
-      expect(shell.predictionTrack).toBeUndefined();
+      expect(shell.props!.predictions.show).toBe(false);
     });
 
     it.each([
@@ -173,7 +176,7 @@ describe("ClockChart", () => {
       expect(shell.glucoseTrack!.lineColorMode).toBe("threshold");
       expect(shell.glucoseTrack!.lineColor).toBe("#abcdef");
       expect(minutesAhead()).toBe(120);
-      expect(shell.predictionTrack!.displayMode).toBe("lines");
+      expect(shell.props!.predictions.displayMode).toBe("lines");
       expect(lookbackHours()).toBe(6);
       expect(shell.props!.legend).toMatchObject({ bolus: false, carbs: false, iob: true });
     });
@@ -189,7 +192,7 @@ describe("ClockChart", () => {
       renderWith({ lineColorMode: "rainbow", predictionDisplayMode: "hologram" });
 
       expect(shell.glucoseTrack!.lineColorMode).toBe("threshold");
-      expect(shell.predictionTrack!.displayMode).toBe("lines");
+      expect(shell.props!.predictions.displayMode).toBe("lines");
     });
   });
 
@@ -216,5 +219,29 @@ describe("ClockChart", () => {
     await screen.unmount();
 
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  describe("the error of a failed chart read", () => {
+    it("is none, and no forecast is drawn, when the face holds no data source", () => {
+      renderChart();
+
+      expect(shell.props!.engine.chartDataError).toBeNull();
+      expect(shell.props!.predictions.show).toBe(false);
+    });
+
+    it("is the source's when there is no chart to draw", () => {
+      renderWith(undefined, null, { chartError: "The chart data could not be loaded." });
+
+      expect(shell.props!.engine.chartDataError).toBe("The chart data could not be loaded.");
+    });
+
+    it("is none over a chart that is drawn", () => {
+      renderWith(undefined, null, {
+        chart: { glucoseData: [] },
+        chartError: "The chart data could not be loaded.",
+      });
+
+      expect(shell.props!.engine.chartDataError).toBeNull();
+    });
   });
 });

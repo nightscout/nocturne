@@ -143,8 +143,8 @@ public sealed class CrossTenantRecordIdTests(CrossTenantRecordIdFixture fixture)
     [MemberData(nameof(SharedIds))]
     public async Task Both_tenants_keep_a_sleep_session_and_its_stages_with_the_same_id(string id)
     {
-        await new SleepSessionRepository(Tenant(tenantA).AsFactory()).UpsertSessionAsync(Sleep(id, SleepStageType.Deep));
-        await new SleepSessionRepository(Tenant(tenantB).AsFactory()).UpsertSessionAsync(Sleep(id, SleepStageType.Rem));
+        await new SleepSessionRepository(Tenant(tenantA).AsFactory(), time: TimeProvider.System).UpsertSessionAsync(Sleep(id, SleepStageType.Deep));
+        await new SleepSessionRepository(Tenant(tenantB).AsFactory(), time: TimeProvider.System).UpsertSessionAsync(Sleep(id, SleepStageType.Rem));
 
         foreach (var (tenant, stage) in new[] { (tenantA, SleepStageType.Deep), (tenantB, SleepStageType.Rem) })
         {

@@ -3,19 +3,15 @@ import type { ArtworkId, PaletteId } from 'water-ui';
 export interface DocsHero {
   artwork: ArtworkId;
   palette: PaletteId;
-  /** False parks the hero in the gutter instead of flowing text around it. */
-  wrap?: boolean;
 }
 
 /**
  * The hero painting for each docs page, keyed by the slug under `/docs`.
- *
- * Pages whose heading is followed by a card rather than prose carry
- * `wrap: false`; a float displaces line boxes, not block backgrounds.
+ * The docs layout places it; a page does not render its own.
  */
 export const DOCS_HERO: Record<string, DocsHero> = {
   // Landing and installation
-  '': { artwork: 'paint-palette', palette: 'dusk', wrap: false },
+  '': { artwork: 'paint-palette', palette: 'dusk' },
   'getting-started': { artwork: 'sunrise', palette: 'ember' },
   'managed-service': { artwork: 'apartment', palette: 'dusk' },
   installation: { artwork: 'world-globe', palette: 'water' },
@@ -25,7 +21,7 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   'installation/oracle-cloud': { artwork: 'chat-bubble', palette: 'water' },
   'installation/proxmox': { artwork: 'overlapping-shapes', palette: 'slate' },
   'installation/home-assistant': { artwork: 'apartment', palette: 'moss' },
-  'installation/byo-postgres': { artwork: 'key', palette: 'ember', wrap: false },
+  'installation/byo-postgres': { artwork: 'key', palette: 'ember' },
   'installation/reverse-proxy': { artwork: 'shield', palette: 'water' },
   'installation/lost-env-file': { artwork: 'key', palette: 'moonlight' },
   'installation/move-server': { artwork: 'suitcase', palette: 'water' },
@@ -65,7 +61,7 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   'connecting-apps/device-flow': { artwork: 'blood-drop', palette: 'ember' },
   'connecting-apps/aid-app-keys': { artwork: 'key', palette: 'dusk' },
   'alerts/email': { artwork: 'alarm-bell', palette: 'moonlight' },
-  configuration: { artwork: 'spanner', palette: 'slate', wrap: false },
+  configuration: { artwork: 'spanner', palette: 'slate' },
   observability: { artwork: 'distant-mountains', palette: 'slate' },
   'page-counts': { artwork: 'shield', palette: 'slate' },
   sdks: { artwork: 'magnifying-glass', palette: 'water' },

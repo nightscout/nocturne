@@ -312,6 +312,7 @@ condition_kinds! {
     GlucoseChange = "glucose_change" => GlucoseChangePayload,
     GlucoseCount = "glucose_count" => GlucoseCountPayload,
     GlucoseExtreme = "glucose_extreme" => GlucoseExtremePayload,
+    TimeSinceLastFluid = "time_since_last_fluid" => TimeSincePayload,
 }
 
 impl Payload {

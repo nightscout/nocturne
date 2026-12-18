@@ -34,7 +34,7 @@
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import { EmptyState } from "#lib/components/shared/index.js";
-  import { bg, bgLabel, formatShortDate, time } from "#lib/utils/formatting.js";
+  import { bgLabel, formatShortDate, time, bgText } from "#lib/utils/formatting.js";
   import {
     CompressionLowBatchAction,
     CompressionLowConfidenceBand,
@@ -442,10 +442,10 @@
                   {timeOrDash(suggestion.startMills)} - {timeOrDash(suggestion.endMills)}
                 </Table.Cell>
                 <Table.Cell class="text-right tabular-nums">
-                  {suggestion.lowestGlucose != null ? bg(suggestion.lowestGlucose) : "-"}
+                  {suggestion.lowestGlucose != null ? bgText(suggestion.lowestGlucose) : "-"}
                 </Table.Cell>
                 <Table.Cell class="text-right tabular-nums">
-                  {suggestion.dropRate != null ? bg(suggestion.dropRate) : "-"}
+                  {suggestion.dropRate != null ? bgText(suggestion.dropRate) : "-"}
                 </Table.Cell>
                 <Table.Cell class="text-right tabular-nums">
                   {suggestion.recoveryMinutes ?? "-"}
@@ -541,7 +541,7 @@
                     <dt class="text-sm text-muted-foreground">Lowest ({bgLabel()})</dt>
                     <dd class="m-0 mt-1 text-lg font-semibold tabular-nums">
                       {suggestionDetail.suggestion?.lowestGlucose != null
-                        ? bg(suggestionDetail.suggestion.lowestGlucose)
+                        ? bgText(suggestionDetail.suggestion.lowestGlucose)
                         : "-"}
                     </dd>
                   </div>
@@ -549,7 +549,7 @@
                     <dt class="text-sm text-muted-foreground">Drop Rate ({bgLabel()}/min)</dt>
                     <dd class="m-0 mt-1 text-lg font-semibold tabular-nums">
                       {suggestionDetail.suggestion?.dropRate != null
-                        ? bg(suggestionDetail.suggestion.dropRate)
+                        ? bgText(suggestionDetail.suggestion.dropRate)
                         : "-"}
                     </dd>
                   </div>

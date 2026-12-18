@@ -25,6 +25,7 @@ public static class SourceDataTypes
     public const string Steps = "Steps";
     public const string HeartRate = "HeartRate";
     public const string BodyWeight = "BodyWeight";
+    public const string Hydration = "Hydration";
 }
 
 /// <summary>

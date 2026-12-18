@@ -38,6 +38,12 @@ public class SyncResult
     /// Each is kept in the tenant's rejected uploads.
     /// </summary>
     public int ItemsRefused { get; set; }
+
+    /// <summary>
+    /// Records the source holds in a form the connector could not read, left out of the run. A copy read
+    /// before is kept.
+    /// </summary>
+    public int ItemsUnreadable { get; set; }
     public List<string> Errors { get; init; } = [];
 
     /// <summary>

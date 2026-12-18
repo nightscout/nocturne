@@ -40,6 +40,22 @@ public sealed class RemoteAccountAccessException(Guid subjectId) : InvalidOperat
 }
 
 /// <summary>
+/// A membership write would have made an owner of a subject whose only way in is Nocturne Relay
+/// (<see cref="RelayPasskeyStanding.SignsInOnlyThroughRelay"/>), which stops when the relay's plan ends.
+/// </summary>
+public sealed class RelayOnlyOwnerException(Guid subjectId) : InvalidOperationException(Detail)
+{
+    /// <summary>The refusal a caller reads.</summary>
+    public const string Detail =
+        "This person signs in only through Nocturne Relay. They add a passkey before they can own a site.";
+
+    /// <summary>The <c>error</c> code of the refusal, which the web reads.</summary>
+    public const string Code = "relay_only_owner";
+
+    public Guid SubjectId { get; } = subjectId;
+}
+
+/// <summary>
 /// Whether an account is an active account of a person who signs in on this server: the loaded form
 /// of the standing rule <c>OrphanedSubjectFilter</c> applies in SQL.
 /// </summary>

@@ -5,6 +5,10 @@ alerts and in-app notifications in a popup, and both as browser notifications. A
 on the site; the extension shows what the site sends to the person's account and never
 evaluates an alert.
 
+Published at the [Chrome Web Store](https://chromewebstore.google.com/detail/nocturne/hnjkbljghagjdimndibcmapgciakhmoh)
+and [Firefox Add-ons](https://addons.mozilla.org/addon/nocturne-cgm/). The user guide is
+[getnocturne.dev/docs/browser-extension](https://getnocturne.dev/docs/browser-extension).
+
 One source builds both. `vite build --mode chrome` and `--mode firefox` set `__TARGET__`
 (`src/lib/target.ts`) and write that browser's manifest (`manifest.ts`) into `dist/<target>/`.
 

@@ -26,6 +26,23 @@ public class ConnectorTraitsTests
     }
 
     [Fact]
+    public void GlucoseOnlyRelayConnectors_HoldsExactlyTheConnectorsThatDeclareRelaysGlucoseOnly()
+    {
+        var declared = Connectors
+            .Where(c => ConnectorMetadataService.GetRegistrationByConnectorId(c.ConnectorId)!.RelaysGlucoseOnly)
+            .Select(c => c.DataSourceId);
+
+        DataSources.GlucoseOnlyRelayConnectors.Should().BeEquivalentTo(declared);
+    }
+
+    [Fact]
+    public void NoConnectorDeclaresBothRelayAndRelaysGlucoseOnly()
+    {
+        Connectors.Select(c => ConnectorMetadataService.GetRegistrationByConnectorId(c.ConnectorId)!)
+            .Should().NotContain(r => r.Relay && r.RelaysGlucoseOnly);
+    }
+
+    [Fact]
     public void EveryRelayListedThatIsNotARegisteredConnector_IsAnImportSource()
     {
         var registeredIds = Connectors.Select(c => c.DataSourceId).ToHashSet(StringComparer.OrdinalIgnoreCase);

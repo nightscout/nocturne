@@ -20,7 +20,7 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
-  import { getUploaderName, getUploaderDescription } from "#lib/utils/uploader-labels.svelte.js";
+  import { getUploaderDescription } from "#lib/utils/uploader-labels.svelte.js";
 
   let {
     open = $bindable(false),
@@ -57,7 +57,7 @@
     apiTokenError = null;
     try {
       const result = await createGrant({
-        label: getUploaderName(selectedUploader),
+        label: selectedUploader.name,
         scopes: ["health.readwrite"],
       });
       apiToken = result.token ?? null;
@@ -96,7 +96,7 @@
       <Dialog.Header>
         <Dialog.Title class="flex items-center gap-2">
           <PlatformIcon class="h-5 w-5" />
-          Configure {getUploaderName(selectedUploader)}
+          Configure {selectedUploader.name}
         </Dialog.Title>
         <Dialog.Description>
           {getUploaderDescription(selectedUploader)}
@@ -192,8 +192,8 @@
                     Create API token
                   </Button>
                   <p class="text-xs text-muted-foreground mt-1.5">
-                    Creates an API token for {getUploaderName(selectedUploader)} with read and write access
-                    to health data.
+                    Creates an API token for {selectedUploader.name} with read and write access to health
+                    data.
                   </p>
                 </div>
                 {#if apiTokenError}
@@ -222,7 +222,7 @@
                 rel="noopener"
               >
                 <ExternalLink class="h-4 w-4" />
-                Visit {getUploaderName(selectedUploader)} website
+                Visit {selectedUploader.name} website
               </Button>
             </div>
           {/if}

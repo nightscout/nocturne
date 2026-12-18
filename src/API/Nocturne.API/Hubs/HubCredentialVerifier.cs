@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -73,13 +74,13 @@ public sealed class HubCredentialVerifier(IServiceProvider services, TimeProvide
             services.GetRequiredService<ISubjectRepository>().GetSignInStateAsync(subjectId, CancellationToken.None));
 
     /// <summary>
-    /// Whether the session a login belongs to still has a live refresh token, as
-    /// <see cref="IFirstPartyTokenRepository.HasLiveSessionAsync"/> judges it.
+    /// Whether the session a login belongs to is live, as a request judges it
+    /// (<see cref="CallerSessionLiveness.IsLiveAsync"/>).
     /// </summary>
     private async Task<bool> HasSessionAsync(Guid subjectId, string? sessionId) =>
         await Memo<object>(("session", subjectId, sessionId), async () =>
-            await services.GetRequiredService<IFirstPartyTokenRepository>()
-                .HasLiveSessionAsync(subjectId, sessionId, _now, CancellationToken.None)) is true;
+            await CallerSessionLiveness.IsLiveAsync(
+                services.GetRequiredService<IFirstPartyTokenRepository>(), subjectId, sessionId, _now, CancellationToken.None)) is true;
 
     private Task<TenantMemberAccess?> MembershipAsync(Guid subjectId, Guid tenantId) =>
         Memo(("member", subjectId, tenantId), () =>
@@ -176,7 +177,7 @@ public sealed class HubCredentialVerifier(IServiceProvider services, TimeProvide
             if (!IsLive(await GrantAsync(tenant.TenantId, tokenGrant)))
                 return null;
         }
-        else if (source.AuthType is AuthType.SessionCookie or AuthType.RemoteSession)
+        else if (SessionCredentials.IsSession(source.AuthType))
         {
             if (!await HasSessionAsync(subjectId, source.SessionId))
                 return null;
@@ -210,7 +211,7 @@ public sealed class HubCredentialVerifier(IServiceProvider services, TimeProvide
         if (await SubjectAsync(grant.SubjectId) is not { IsActive: true })
             return false;
 
-        if (grant.AuthType is AuthType.SessionCookie && !await HasSessionAsync(grant.SubjectId, grant.SessionId))
+        if (SessionCredentials.IsSession(grant.AuthType) && !await HasSessionAsync(grant.SubjectId, grant.SessionId))
             return false;
 
         var tenants = await services.GetRequiredService<ITenantOverviewService>()

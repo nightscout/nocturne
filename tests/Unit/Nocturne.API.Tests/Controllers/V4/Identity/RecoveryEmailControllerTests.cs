@@ -67,7 +67,7 @@ public class RecoveryEmailControllerTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private SubjectRepository Repository() => new(_contexts, AccountLinkRoutes.Off);
+    private SubjectRepository Repository() => new(_contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
 
     private RecoveryEmailController Controller(
         Guid? signedIn, AuthType authType = AuthType.SessionCookie, bool deliveryConfigured = true,

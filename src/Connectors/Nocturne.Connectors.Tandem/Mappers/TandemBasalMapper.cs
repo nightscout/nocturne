@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
@@ -80,8 +81,17 @@ public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock, Tan
         return new TandemBasalSpans(records, unclosedFrom);
     }
 
+    private const string Kind = "basal";
+
     /// <summary>The legacy id of the span <paramref name="ev"/> starts.</summary>
-    public static string LegacyIdOf(TandemPumpKey pump, TandemPumpEvent ev) => LegacyIds.Of("basal", TandemMapHelpers.EventKey(pump, ev));
+    public static string LegacyIdOf(TandemPumpKey pump, TandemPumpEvent ev) => LegacyIds.Of(Kind, TandemMapHelpers.EventKey(pump, ev));
+
+    /// <summary>
+    /// The place in the pump's log of the event an id of <see cref="LegacyIdOf"/> names, or null for any other
+    /// id. Each pump and sequence group is a sequence of its own.
+    /// </summary>
+    public static SourcePosition? PositionOf(string legacyId) =>
+        LegacyIds.KeyAfter(Kind, legacyId) is { } key ? TandemPumpKey.PositionOf(key) : null;
 
     private static TempBasalOrigin MapOrigin(string? source) => source switch
     {
