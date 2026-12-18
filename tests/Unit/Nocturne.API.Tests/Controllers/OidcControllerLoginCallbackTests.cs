@@ -279,7 +279,7 @@ public class OidcControllerLoginCallbackTests
         const string relayIssuer = "https://relay.nocturne.run/api/v1/signin";
         _authService.Setup(s => s.IsRelayIssuer(relayIssuer)).Returns(true);
 
-        var result = await _controller.Callback(null, "state", relayError, reason, relayIssuer);
+        var result = await _controller.Callback(null, "state", relayError, reason, iss: relayIssuer);
 
         var url = result.Should().BeOfType<RedirectResult>().Which.Url;
         url.Should().StartWith($"/auth/error?error={shown}&description=");
@@ -290,7 +290,7 @@ public class OidcControllerLoginCallbackTests
     [Trait("Category", "Unit")]
     public async Task Callback_PassesAnotherProvidersErrorThrough()
     {
-        var result = await _controller.Callback(null, "state", "consent_declined", "Declined", "https://accounts.google.com");
+        var result = await _controller.Callback(null, "state", "consent_declined", "Declined", iss: "https://accounts.google.com");
 
         result.Should().BeOfType<RedirectResult>()
             .Which.Url.Should().Be("/auth/error?error=consent_declined&description=Declined");
@@ -303,13 +303,13 @@ public class OidcControllerLoginCallbackTests
         _authService
             .Setup(s => s.HandleCallbackAsync(
                 "code", "state", "state", It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()))
             .ReturnsAsync(OidcCallbackResult.Failed("callback_failed"));
 
-        await _controller.Callback("code", "state", null, null, "https://relay.nocturne.run/api/v1/signin");
+        await _controller.Callback("code", "state", null, null, iss: "https://relay.nocturne.run/api/v1/signin");
 
         _authService.Verify(s => s.HandleCallbackAsync(
             "code", "state", "state", It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
-            It.IsAny<string?>(), "https://relay.nocturne.run/api/v1/signin"));
+            It.IsAny<string?>(), It.IsAny<string?>(), "https://relay.nocturne.run/api/v1/signin"));
     }
 }

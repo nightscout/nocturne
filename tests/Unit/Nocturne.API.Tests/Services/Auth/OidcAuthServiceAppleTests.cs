@@ -72,7 +72,8 @@ public class OidcAuthServiceAppleTests
         _subjects
             .Setup(s => s.FindOrCreateFromOidcAsync(
                 It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
-                It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>()))
+                It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>(),
+            It.IsAny<OidcAccountName?>(), It.IsAny<string?>()))
             .ReturnsAsync(subject);
         _subjects.Setup(s => s.GetSubjectByIdAsync(subject.Id)).ReturnsAsync(subject);
         _subjects.Setup(s => s.GetSubjectPermissionsAsync(It.IsAny<Guid>())).ReturnsAsync([]);
@@ -259,7 +260,8 @@ public class OidcAuthServiceAppleTests
 
         _subjects.Verify(s => s.FindOrCreateFromOidcAsync(
             ProviderId, "001234.apple-user", Issuer, "x7@privaterelay.appleid.com", true, "Ada Lovelace",
-            It.IsAny<IEnumerable<string>?>()));
+            It.IsAny<IEnumerable<string>?>(),
+            It.IsAny<OidcAccountName?>(), It.IsAny<string?>()));
         _grants.Verify(g => g.KeepAsync(
             It.Is<OidcProvider>(p => p.Id == ProviderId), "001234.apple-user", "apple-refresh", It.IsAny<CancellationToken>()));
     }
@@ -319,7 +321,8 @@ public class OidcAuthServiceAppleTests
         result.Error.Should().Be("invalid_intent");
         _subjects.Verify(s => s.FindOrCreateFromOidcAsync(
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
-            It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>()), Times.Never);
+            It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>(),
+            It.IsAny<OidcAccountName?>(), It.IsAny<string?>()), Times.Never);
     }
 
     [Fact]
@@ -357,7 +360,8 @@ public class OidcAuthServiceAppleTests
 
         _subjects.Verify(s => s.FindOrCreateFromOidcAsync(
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
-            It.IsAny<bool>(), null, It.IsAny<IEnumerable<string>?>()));
+            It.IsAny<bool>(), null, It.IsAny<IEnumerable<string>?>(),
+            It.IsAny<OidcAccountName?>(), It.IsAny<string?>()));
     }
 
     [Theory]
