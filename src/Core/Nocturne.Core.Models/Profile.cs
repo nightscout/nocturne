@@ -122,11 +122,17 @@ public class Profile
     /// rows it decomposes into and read by the events that follow its write.
     /// </summary>
     /// <remarks>
-    /// Never read from a body: only a connector's in-process publish sets it, so an uploader or an imported
-    /// document cannot name the connector its rows belong to.
+    /// Never read from a body: the setter is not public, so the member matches its key and skips the value, and
+    /// only <see cref="PublishedBy"/> sets it. An uploader or an imported document cannot name the connector its
+    /// rows belong to.
     /// </remarks>
-    [JsonIgnore]
-    public string? DataSource { get; set; }
+    [JsonPropertyName("data_source")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [NocturneOnly]
+    public string? DataSource { get; private set; }
+
+    /// <summary>Sets <see cref="DataSource"/> on a profile a connector publishes in-process.</summary>
+    public void PublishedBy(string? source) => DataSource = source;
 
     /// <summary>
     /// Loop-specific settings for this profile.

@@ -96,7 +96,7 @@ public class ProfileDecomposerTests
     {
         var profile = BuildProfile(stores: ["Default"]);
         profile.EnteredBy = "Glooko";
-        profile.DataSource = "glooko-connector";
+        profile.PublishedBy("glooko-connector");
         var data = profile.Store["Default"];
 
         var rows = new Nocturne.Core.Models.V4.V4RecordBase[]
@@ -133,6 +133,8 @@ public class ProfileDecomposerTests
             """{"defaultProfile":"Default","data_source":"glooko-connector","store":{}}""")!;
 
         profile.DataSource.Should().BeNull();
+        profile.ExtensionData.Should().BeNull("the key is reserved, not captured as an extra field");
+        ProfileUploaderFields.IsReserved("data_source").Should().BeTrue();
     }
 
     [Theory]

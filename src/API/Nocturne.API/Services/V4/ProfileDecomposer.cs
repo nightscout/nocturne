@@ -746,9 +746,8 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     }
 
     /// <summary>
-    /// The fields the five records of a store share. <c>Device</c> stays the uploader's own name for itself, so
-    /// the v1 and v3 documents do not change; <c>DataSource</c> is the connector that published the profile, which
-    /// only a connector's publish sets (<see cref="Profile.DataSource"/>), so a data-source delete finds the rows.
+    /// The fields the five records of a store share; <c>DataSource</c> is the connector that published the
+    /// profile (<see cref="Profile.DataSource"/>), and <c>Device</c> stays the uploader's own name.
     /// </summary>
     private static TRecord Anchored<TRecord>(Profile profile, string legacyId, Guid? correlationId, TRecord record)
         where TRecord : V4Models.V4RecordBase

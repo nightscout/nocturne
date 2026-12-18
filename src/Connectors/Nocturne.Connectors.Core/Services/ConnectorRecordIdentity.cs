@@ -49,7 +49,7 @@ internal static class ConnectorRecordIdentity
                 food.DataSource = source;
                 break;
             case Profile profile:
-                profile.DataSource = source;
+                profile.PublishedBy(source);
                 break;
         }
     }

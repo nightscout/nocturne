@@ -360,7 +360,7 @@ public class NightscoutWriteBackSinkEndpointTests
     public async Task ProfileSink_SkipsRecordsSourcedFromTheNightscoutConnector()
     {
         var handler = new RecordingHttpMessageHandler();
-        var pulled = new Profile { Id = "1", DefaultProfile = "Default", DataSource = DataSources.NightscoutConnector };
+        var pulled = PublishedProfile("1", "Default", DataSources.NightscoutConnector);
 
         await ProfileSink(handler).OnCreatedAsync(pulled);
         await ProfileSink(handler).OnCreatedAsync([pulled]);
@@ -401,6 +401,13 @@ public class NightscoutWriteBackSinkEndpointTests
         handler.Bodies.Should().ContainSingle().Which.Should().Contain("Apple").And.NotContain("Pear");
     }
 
+    private static Profile PublishedProfile(string id, string name, string? source)
+    {
+        var profile = new Profile { Id = id, DefaultProfile = name };
+        profile.PublishedBy(source);
+        return profile;
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(DataSources.DexcomConnector)]
@@ -410,8 +417,8 @@ public class NightscoutWriteBackSinkEndpointTests
 
         await ProfileSink(handler).OnCreatedAsync(new[]
         {
-            new Profile { Id = "1", DefaultProfile = "Mine", DataSource = dataSource },
-            new Profile { Id = "2", DefaultProfile = "Pulled", DataSource = DataSources.NightscoutConnector },
+            PublishedProfile("1", "Mine", dataSource),
+            PublishedProfile("2", "Pulled", DataSources.NightscoutConnector),
         });
 
         handler.Bodies.Should().ContainSingle().Which.Should().Contain("Mine").And.NotContain("Pulled");

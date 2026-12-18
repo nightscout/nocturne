@@ -30,8 +30,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                 t RECORD;
                 schedule text;
             BEGIN
-                SET LOCAL plan_cache_mode = force_custom_plan;
-
                 FOR t IN SELECT id FROM tenants LOOP
                     PERFORM set_config('app.current_tenant_id', t.id::text, true);
 

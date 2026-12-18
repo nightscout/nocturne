@@ -53,6 +53,10 @@ public class StampConnectorProfileRowsFixture : IAsyncLifetime
         await SeedAsync(First, "already-sourced", external: true, enteredBy: "Glooko", device: "Glooko", dataSource: "aaps");
         await SeedAsync(First, "stamped-settings-only", external: true, enteredBy: "Glooko", device: "Glooko",
             dataSource: "glooko-connector", schedulesDataSource: null);
+        await SeedSettingsAsync(First, "sourced-settings-null-schedules", true, "Glooko", "Glooko", false, "aaps",
+            "sourced-settings-null-schedules-legacy");
+        foreach (var table in ScheduleTables)
+            await SeedScheduleAsync(First, "sourced-settings-null-schedules", table, "sourced-settings-null-schedules-legacy", null, false);
         await SeedAsync(Second, "second-mylife", external: true, enteredBy: "MyLife", device: "MyLife");
         await SeedAsync(Second, "second-uploader", external: false, enteredBy: "MyLife", device: "MyLife");
         await SeedAsync(Empty, "empty-tenant-uploader", external: false, enteredBy: "Glooko", device: "Glooko");
@@ -179,7 +183,7 @@ public class StampConnectorProfileRowsTests(StampConnectorProfileRowsFixture fix
         foreach (var label in new[]
         {
             "glooko-uploader", "glooko-other-device", "glooko-no-legacy-id", "tandem", "nightscout-import",
-            "already-sourced", "second-uploader", "empty-tenant-uploader",
+            "already-sourced", "sourced-settings-null-schedules", "second-uploader", "empty-tenant-uploader",
             "schedule-without-settings",
         })
             foreach (var table in StampConnectorProfileRowsFixture.Tables)

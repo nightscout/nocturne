@@ -97,6 +97,17 @@ public class ConnectorProfileDeleteTests : ApiIntegrationTestBase
             rows[table].Should().NotBeEmpty();
             rows[table].Should().OnlyContain(row => row["data_source"] == null, $"{table} takes no source from a body");
         }
+
+        rows["therapy_settings"].Should().OnlyContain(
+            row => !(row["additional_properties"] ?? "").ToString().Contains("data_source"),
+            "the uploaded source is not kept as an uploader field");
+
+        foreach (var read in new[] { "/api/v1/profile", "/api/v3/profile" })
+        {
+            var body = await (await AuthenticatedClient.GetAsync(read)).Content.ReadAsStringAsync();
+            body.Should().NotContain("data_source", $"{read} does not serve a source a body named");
+            body.Should().NotContain(DataSources.GlookoConnector);
+        }
     }
 
     [Fact]
@@ -148,7 +159,7 @@ public class ConnectorProfileDeleteTests : ApiIntegrationTestBase
         WithTenantScopeAsync(async services =>
         {
             var profile = JsonSerializer.Deserialize<Profile>(Upload(DocumentId, enteredBy, null))!;
-            profile.DataSource = source;
+            profile.PublishedBy(source);
             (await services.GetRequiredService<IMetadataPublisher>()
                 .PublishProfilesAsync([profile], source, WriteOrigin.Live)).Should().BeTrue();
             return true;
