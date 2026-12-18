@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
   import type { ComponentProps } from "svelte";
+  import type { Entry } from "@nocturne/api-client";
   import { CoachMarkProvider, getCoachMarkContext, type CoachMarkAdapter } from "@nocturne/coach";
   import "@nocturne/coach/theme.css";
   import { coachLabels } from "#lib/coach-marks/copy.svelte.js";
@@ -14,15 +15,19 @@
   const {
     data,
     currentReadingLoaded,
+    readings = [],
   }: {
     data: ComponentProps<typeof Page>["data"];
-    /** Whether the realtime store's starting read has landed (with no readings: a new site). */
+    /** Whether the realtime store's starting read has landed. */
     currentReadingLoaded: boolean;
+    /** The readings the realtime store holds: none on a new site. */
+    readings?: Entry[];
   } = $props();
 
   const realtimeStore = createTestRealtimeStore();
   $effect.pre(() => {
     realtimeStore.currentReadingLoaded = currentReadingLoaded;
+    realtimeStore.entries = readings;
   });
 
   const adapter: CoachMarkAdapter = {

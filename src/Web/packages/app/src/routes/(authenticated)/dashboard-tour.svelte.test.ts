@@ -122,6 +122,9 @@ function watchTip(): { changes: string[]; stop: () => void } {
   return { changes, stop: () => clearInterval(timer) };
 }
 
+/** Lets the coach's 500 ms settle delay pass a few times, so a step it would raise has shown. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 1500));
+
 describe.each([
   { device: "phone", width: 390, height: 844 },
   { device: "desktop", width: 1280, height: 900 },
@@ -129,29 +132,46 @@ describe.each([
   beforeEach(async () => {
     releaseWatercolour();
     // The default top grid. The Current glucose widget in it carries the reading's mark once its
-    // chunk has loaded; until then the tour's first step on the page is the chart.
+    // chunk has loaded; until then the reading has no step on the page.
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd, WidgetId.BgDelta]);
     await page.viewport(width, height);
   });
 
-  it("does not take the tour off screen when the waiting-for-first-reading card replaces the chart", async () => {
+  it("does not point the tour at the chart while the waiting-for-first-reading card may replace it", async () => {
+    const tip = watchTip();
     const screen = render(DashboardTourHarness, {
       props: { data: pageData, currentReadingLoaded: false },
     });
 
-    // The first-reading check is still loading, so the chart is up and the tour points at it.
-    await expect.element(chartTip()).toBeVisible();
-    const tip = watchTip();
+    // The first-reading check is still loading: the chart is up, but the tour starts elsewhere.
+    await expect.element(page.getByRole("dialog", { name: "Customisable widgets" })).toBeVisible();
 
     // The realtime store's starting read lands with nothing in it: the site has no readings yet.
     await screen.rerender({ currentReadingLoaded: true });
     await expect.element(page.getByTestId("first-reading-empty-state")).toBeVisible();
-
-    // Three of the coach's 500 ms settle delays, so a step it moves on to has had time to show.
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await settle();
     tip.stop();
 
     // A tip the reader has not acted on stays up: it is neither withdrawn nor swapped for another.
-    expect(tip.changes).toEqual(["tip on screen (quick-tour.chart)"]);
+    expect(tip.changes.slice(tip.changes.indexOf("tip on screen (quick-tour.widgets)"))).toEqual([
+      "tip on screen (quick-tour.widgets)",
+    ]);
+    expect(tip.changes).not.toContain("tip on screen (quick-tour.chart)");
+  });
+
+  it("shows the chart step once the first reading draws the chart", async () => {
+    const screen = render(DashboardTourHarness, {
+      props: { data: pageData, currentReadingLoaded: true },
+    });
+    await expect.element(page.getByTestId("first-reading-empty-state")).toBeVisible();
+    await expect.element(page.getByRole("dialog", { name: "Customisable widgets" })).toBeVisible();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await settle();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    await screen.rerender({ readings: [{ mills: Date.now(), sgv: 120 }] });
+
+    await expect.element(page.getByTestId("first-reading-empty-state")).not.toBeInTheDocument();
+    await expect.element(chartTip()).toBeVisible();
   });
 });
