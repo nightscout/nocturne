@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -163,12 +164,12 @@ public partial class StateSpanGroupHistoryIntegrationTests(ApiIntegrationTestFix
     {
         var open = DateTime.UtcNow.AddMinutes(-90);
         var first = await WithTenantScopeAsync(sp => sp.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
-            new StateSpan { Category = StateSpanCategory.Override, State = "Custom", StartTimestamp = open, Source = "it" }));
+            new StateSpan { Category = StateSpanCategory.Override, State = "Custom", StartTimestamp = open, Source = "it" }, WriteOrigin.Live));
         var before = await SpanAsync(Guid.Parse(first.Id!));
         await Task.Delay(20);
 
         await WithTenantScopeAsync(sp => sp.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
-            new StateSpan { Category = StateSpanCategory.Override, State = "Custom", StartTimestamp = open.AddMinutes(60), Source = "it" }));
+            new StateSpan { Category = StateSpanCategory.Override, State = "Custom", StartTimestamp = open.AddMinutes(60), Source = "it" }, WriteOrigin.Live));
 
         var after = await SpanAsync(Guid.Parse(first.Id!));
         after.EndTimestamp.Should().NotBeNull("the later span ends it");
@@ -181,9 +182,9 @@ public partial class StateSpanGroupHistoryIntegrationTests(ApiIntegrationTestFix
     {
         var start = DateTime.UtcNow.AddMinutes(-90);
         var first = await WithTenantScopeAsync(sp => sp.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
-            new StateSpan { Category = StateSpanCategory.Override, State = "Custom", StartTimestamp = start, Source = "it" }));
+            new StateSpan { Category = StateSpanCategory.Override, State = "Custom", StartTimestamp = start, Source = "it" }, WriteOrigin.Live));
         var second = await WithTenantScopeAsync(sp => sp.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
-            new StateSpan { Category = StateSpanCategory.Override, State = "Custom", StartTimestamp = start.AddMinutes(60), Source = "it" }));
+            new StateSpan { Category = StateSpanCategory.Override, State = "Custom", StartTimestamp = start.AddMinutes(60), Source = "it" }, WriteOrigin.Live));
         var firstId = Guid.Parse(first.Id!);
         var secondId = Guid.Parse(second.Id!);
         var editedEnd = start.AddMinutes(30);

@@ -51,7 +51,7 @@ public class GlobalRolePermissionsMemberHistoryPostgresTests(GlobalRolePermissio
             await db.SaveChangesAsync();
         }
 
-        var admin = await new SubjectRepository(new SuppliedContextFactory(() => Context(tenant)), AccountLinkRoutes.Off)
+        var admin = await new SubjectRepository(new SuppliedContextFactory(() => Context(tenant)), AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject($"grp-admin-{tenant:N}"), Ct);
         var contexts = new SuppliedContextFactory(() => Context(tenant, admin));
 

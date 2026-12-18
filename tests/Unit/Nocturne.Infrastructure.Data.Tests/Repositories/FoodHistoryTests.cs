@@ -3,7 +3,6 @@ using Nocturne.Core.Contracts.V4;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -32,7 +31,7 @@ public class FoodHistoryTests : IDisposable
         _db = TestDbContextFactory.CreateSqliteWithTenant(
             TenantId, "test", new MutationAuditInterceptor());
         _context = _db.CreateContext();
-        _context.AttributedTo(new UserAuditContext());
+        _context.AttributedTo(User());
         _foods = new FoodRepository(_context.AsFactory(), NullLogger<FoodRepository>.Instance);
     }
 
@@ -198,17 +197,7 @@ public class FoodHistoryTests : IDisposable
         (await _foods.GetFoodAsync()).Should().ContainSingle();
     }
 
-    private sealed class UserAuditContext : IAuditContext
-    {
-        public Guid? SubjectId => Guid.Empty;
-        public string? SubjectName => "tester";
-        public string? AuthType => "SessionCookie";
-        public string? IpAddress => "127.0.0.1";
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => "DELETE /api/v3/food";
-        public bool IsSystem => false;
-    }
+    private static TestAuditActor User() => new() { SubjectName = "tester" };
 
     /// <summary>
     /// Inserts a food, then sets its write stamp alone — a touch the save path keeps as assigned.

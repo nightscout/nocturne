@@ -746,11 +746,11 @@ public class EversenseConnectorServiceTests
         public FakeEversenseAuthTokenProvider(string? tokenToReturn)
             : base(
                 new HttpClient(),
-                new Nocturne.Connectors.Core.Services.ConnectorTokenCache(),
+                new Nocturne.Connectors.Core.Services.ConnectorTokenCache(TimeProvider.System),
                 new Nocturne.Connectors.Core.Services.ConnectorServerResolver<EversenseConnectorConfiguration>(null, null, null),
                 ResolvedTenant.Accessor(),
                 NullLogger<EversenseAuthTokenProvider>.Instance,
-                Mock.Of<IRetryDelayStrategy>())
+                Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System)
         {
             _tokenToReturn = tokenToReturn;
         }
@@ -837,15 +837,15 @@ public class EversenseConnectorServiceTests
                 logger,
                 retryStrategy,
                 tokenProvider,
-                publisher,
-                clock);
+                clock ?? TimeProvider.System,
+                publisher);
             FloorProbe = new FloorProbeService(
                 httpClient,
                 new Nocturne.Connectors.Core.Services.ConnectorServerResolver<EversenseConnectorConfiguration>(null, null, null),
                 logger,
                 retryStrategy,
                 tokenProvider,
-                clock);
+                clock ?? TimeProvider.System);
         }
     }
 
@@ -855,8 +855,8 @@ public class EversenseConnectorServiceTests
         ILogger<EversenseConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         EversenseAuthTokenProvider tokenProvider,
-        TimeProvider? clock)
-        : EversenseConnectorService(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, null, clock)
+        TimeProvider clock)
+        : EversenseConnectorService(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, clock)
     {
         public DateTime? Floor => InitialSyncFloor;
     }

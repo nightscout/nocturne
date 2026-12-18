@@ -282,6 +282,24 @@ public interface IAlertRepository
         IReadOnlyCollection<ChannelType> channelTypes, DateTime createdBefore, string error, CancellationToken ct);
 
     /// <summary>
+    /// The sends through Nocturne Relay since <paramref name="since"/>, not tests and not fallbacks,
+    /// whose alert is open and not acknowledged and has no fallback since the send: those still
+    /// <c>pending</c> that were created at or before <paramref name="pendingBefore"/>, and those that
+    /// failed owing a fallback (a <c>fallback_reason</c>, or <paramref name="unreportedError"/>, which
+    /// the expiry of unreported chat deliveries writes), with the severity and scope class of their rule.
+    /// </summary>
+    Task<IReadOnlyList<RelaySendOwingFallback>> GetRelaySendsOwingFallbackAsync(
+        DateTime pendingBefore, DateTime since, string unreportedError, CancellationToken ct);
+
+    /// <summary>
+    /// The fallback deliveries created between <paramref name="since"/> and
+    /// <paramref name="createdBefore"/> still <c>pending</c> and never handed to their channel: written
+    /// by a process that stopped before it sent them. One handed to a bot that has not reported yet is
+    /// not among them.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> GetUnsentFallbacksAsync(DateTime createdBefore, DateTime since, CancellationToken ct);
+
+    /// <summary>
     /// Deletes every member's mute of an excursion, so no mute outlives the excursion it silenced.
     /// </summary>
     /// <param name="excursionId">The closed excursion.</param>
@@ -455,3 +473,16 @@ public record OwedTransition(
     ExcursionTransitionType Kind,
     DateTime TakenUpAt,
     DateTime? EndedAt);
+
+/// <summary>
+/// A send through Nocturne Relay with no status yet, or failed, whose alert has not fallen back
+/// (<see cref="IAlertRepository.GetRelaySendsOwingFallbackAsync"/>).
+/// </summary>
+/// <param name="FallbackReason">The reason written with its failure; null while it is pending or when the expiry failed it.</param>
+public sealed record RelaySendOwingFallback(
+    Guid DeliveryId,
+    DateTime CreatedAt,
+    bool Pending,
+    string? FallbackReason,
+    AlertRuleSeverity Severity,
+    RuleScopeClass ScopeClass);

@@ -2,6 +2,8 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Models.V4;
@@ -39,7 +41,7 @@ public class CarbIntakeRepositoryTests : IDisposable
         _repo = new CarbIntakeRepository(
             new TestNocturneDbContextFactory(_context),
             _linker.Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<CarbIntakeRepository>.Instance);
     }
 
@@ -159,6 +161,79 @@ public class CarbIntakeRepositoryTests : IDisposable
                     inputs.All(i => i.RecordId != existing.Id)),
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    private Task<CarbIntake> FoodLogAsync(DateTime at, string syncIdentifier) => _repo.CreateAsync(new CarbIntake
+    {
+        Timestamp = at,
+        DataSource = DataSources.GoogleHealthConnector,
+        SyncIdentifier = syncIdentifier,
+        Carbs = 20.0,
+    }, WriteOrigin.Live);
+
+    [Fact]
+    public async Task GetServedToLoopsAsync_LeavesOutAFoodLogsHeldIntakeAndStillFillsThePage()
+    {
+        var at = DateTime.UtcNow;
+        var pump = await _repo.CreateAsync(new CarbIntake { Timestamp = at, DataSource = "pump", Carbs = 50.0 }, WriteOrigin.Live);
+        var live = await FoodLogAsync(at.AddMinutes(-1), FoodLogCarbs.Live(Guid.CreateVersion7()));
+        await FoodLogAsync(at.AddMinutes(1), FoodLogCarbs.Held(Guid.CreateVersion7()));
+        await FoodLogAsync(at.AddMinutes(2), FoodLogCarbs.Held(Guid.CreateVersion7()));
+
+        var served = await _repo.GetServedToLoopsAsync(null, null, limit: 2, descending: true, includeDeleted: false);
+
+        served.Select(row => row.Record.Id).Should().Equal(pump.Id, live.Id);
+    }
+
+    [Fact]
+    public async Task GetServedToLoopsAsync_WithDeleted_ServesADeletedLiveIntakeAsDeleted()
+    {
+        var live = await FoodLogAsync(DateTime.UtcNow, FoodLogCarbs.Live(Guid.CreateVersion7()));
+        await _repo.DeleteWrittenAsync(DataSources.GoogleHealthConnector, [live.Id], WriteOrigin.Live);
+
+        (await _repo.GetServedToLoopsAsync(null, null, 10, true, includeDeleted: false)).Should().BeEmpty();
+        (await _repo.GetServedToLoopsAsync(null, null, 10, true, includeDeleted: true))
+            .Should().ContainSingle().Which.Should().Match<HistoryRecord<CarbIntake>>(row => row.Deleted && row.Record.Id == live.Id);
+    }
+
+    [Fact]
+    public async Task DeleteWrittenAsync_DeletesOnlyTheRowsOfItsSource()
+    {
+        var pump = await _repo.CreateAsync(new CarbIntake { Timestamp = DateTime.UtcNow, DataSource = "pump", Carbs = 50.0 }, WriteOrigin.Live);
+        var log = await FoodLogAsync(DateTime.UtcNow, FoodLogCarbs.Held(Guid.CreateVersion7()));
+
+        var deleted = await _repo.DeleteWrittenAsync(DataSources.GoogleHealthConnector, [pump.Id, log.Id], WriteOrigin.Live);
+
+        deleted.Should().Be(1);
+        (await _repo.GetByIdAsync(pump.Id)).Should().NotBeNull();
+        (await _repo.GetByIdAsync(log.Id)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task DeleteWrittenAsync_OfAGroupsPrimaryFoodLogCopy_LeavesThePumpsCopyServed()
+    {
+        var at = DateTime.UtcNow;
+        var log = await FoodLogAsync(at, FoodLogCarbs.Held(Guid.CreateVersion7()));
+        var pump = await _repo.CreateAsync(new CarbIntake { Timestamp = at, DataSource = "pump", Carbs = 20.0 }, WriteOrigin.Live);
+        await DuplicateGroups.LinkAsync(_context, RecordType.CarbIntake, log.Id, pump.Id);
+        (await _repo.GetAsync(null, null, null, null)).Select(c => c.Id).Should().Equal(log.Id);
+
+        await _repo.DeleteWrittenAsync(DataSources.GoogleHealthConnector, [log.Id], WriteOrigin.Live);
+
+        (await _repo.GetAsync(null, null, null, null)).Select(c => c.Id).Should().Equal(pump.Id);
+    }
+
+    [Fact]
+    public async Task GetMealCandidatesAsync_NeverOffersAFoodLogsIntake()
+    {
+        var at = DateTime.UtcNow;
+        var pump = await _repo.CreateAsync(new CarbIntake { Timestamp = at, DataSource = "pump", Carbs = 50.0 }, WriteOrigin.Live);
+        await FoodLogAsync(at, FoodLogCarbs.Live(Guid.CreateVersion7()));
+        await FoodLogAsync(at, FoodLogCarbs.Held(Guid.CreateVersion7()));
+
+        var candidates = await _repo.GetMealCandidatesAsync(at.AddHours(-1), at.AddHours(1), demo: false);
+
+        candidates.Select(c => c.Id).Should().Equal(pump.Id);
     }
 
     [Fact]

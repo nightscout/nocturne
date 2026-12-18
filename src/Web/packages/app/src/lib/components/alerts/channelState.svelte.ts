@@ -2,7 +2,8 @@ import { AlertChannelState, ChannelType } from "@nocturne/api-client";
 import type { AlertChannelNotSent, CreateAlertRuleChannelRequest } from "@nocturne/api-client";
 import { formatMediumDate } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
-import { isStringEnumMember, type ChannelState } from "./types";
+import { isStringEnumMember } from "#lib/utils/type-guards.js";
+import type { ChannelState } from "./types";
 import { channelLabel } from "./channelText.svelte";
 import type { ChannelKind } from "./channelMeta";
 
@@ -38,6 +39,12 @@ export function channelStateLine(channel: ChannelState): ChannelStateLine | null
       text: adder
         ? `This channel stopped on ${date}. ${adder} added it.`
         : `This channel stopped on ${date}.`,
+    };
+  }
+  if (channel.state === AlertChannelState.RelayUnavailable) {
+    return {
+      tone: "warn",
+      text: "This channel uses Nocturne Relay, which does not send alerts now. Alerts go to the fallback channels.",
     };
   }
   if (channel.state === AlertChannelState.Active && date) {
@@ -89,6 +96,9 @@ export function channelNotSentMessage(
   }
   if (notSent.state === AlertChannelState.Stopped) {
     return `${name} did not get the test alert. This channel has stopped.`;
+  }
+  if (notSent.state === AlertChannelState.RelayUnavailable) {
+    return `${name} did not get the test alert. Nocturne Relay does not send alerts now.`;
   }
   return `${name} did not get the test alert.`;
 }

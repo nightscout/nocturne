@@ -13,7 +13,6 @@ const pump: BasalPillData = {
   isTempBasal: false,
   isComboActive: false,
   display: "0.850U/h",
-  label: "BASAL",
   info: [],
   level: "none",
 };
@@ -25,7 +24,6 @@ const injection = (estimatedRate?: number, insulinName?: string): BasalPillData 
   isComboActive: false,
   injection: { units: 18, mills: doseAt, insulinName, estimatedRate },
   display: "18 U",
-  label: "BASAL",
   info: [],
   level: "none",
 });

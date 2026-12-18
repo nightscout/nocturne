@@ -1,4 +1,5 @@
 import { AccentedDiscordAdapter } from "../adapters/accented-discord.js";
+import { RelayDiscordAdapter } from "../adapters/relay-discord.js";
 import type { PlatformModule } from "./platform.js";
 
 export const discord = {
@@ -24,4 +25,5 @@ export const discord = {
           applicationId: credentials.applicationId!,
         })
       : new AccentedDiscordAdapter(),
+  createRelayAdapter: (connection) => new RelayDiscordAdapter(connection),
 } as const satisfies PlatformModule;

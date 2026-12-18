@@ -368,7 +368,7 @@ public class ProfileSnapshotServiceTests
             _timeline.Object,
             new BasalSegmentService(
                 activeProfile.Object, schedules.Object, Mock.Of<ITherapySettingsRepository>(),
-                Mock.Of<IPatientRecordRepository>(), cache, new ScheduleConvention()),
+                Mock.Of<IPatientRecordRepository>(), new ProfileVersionCache(cache)),
             _targetRange.Object,
             _insulins.Object,
             _clock,

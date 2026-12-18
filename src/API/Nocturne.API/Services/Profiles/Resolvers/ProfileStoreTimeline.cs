@@ -27,19 +27,43 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 internal sealed class ProfileStoreTimeline
 {
     /// <summary>The store read when there is no profile document at all.</summary>
-    private const string ImplicitDefault = "Default";
+    internal const string ImplicitDefault = "Default";
+
+    private static readonly IReadOnlyDictionary<string, string> NoSources = new Dictionary<string, string>();
 
     private readonly Epoch[] _epochs;
-    private readonly Dictionary<string, string> _documentDefaults;
+    private readonly Dictionary<string, int> _positions;
+    private readonly Dictionary<string, List<string>> _joiners;
+    private readonly Dictionary<string, List<string>> _heirs;
 
-    private ProfileStoreTimeline(Epoch[] epochs, Dictionary<string, string> documentDefaults)
+    private ProfileStoreTimeline(
+        Epoch[] epochs,
+        Dictionary<string, int> positions,
+        Dictionary<string, List<string>> joiners,
+        Dictionary<string, List<string>> heirs)
     {
         _epochs = epochs;
-        _documentDefaults = documentDefaults;
+        _positions = positions;
+        _joiners = joiners;
+        _heirs = heirs;
+        HasRowsWrittenThroughV4 = epochs.Any(e => e.Sources is not null);
     }
 
     /// <summary>The time from <paramref name="StartMills"/> on, until the next epoch starts.</summary>
-    private sealed record Epoch(long StartMills, IReadOnlySet<string> Stores, string Default);
+    /// <param name="DocumentId">The document that takes over at <paramref name="StartMills"/>.</param>
+    /// <param name="Sources">
+    /// For a row written on its own through the V4 API, each store it serves without holding it and
+    /// the document that store is read from; <c>null</c> for a document, which carries all of its stores.
+    /// </param>
+    /// <param name="Chosen">Whether <paramref name="Default"/> is the tenant's chosen default rather than one read off the documents.</param>
+    /// <param name="DiffersAsNewest">
+    /// For a row written on its own through the V4 API, whether it reads a default a legacy document
+    /// before it recorded, other than the <see cref="TherapySettings.IsDefault"/> row's store it would
+    /// read as the newest, and with it other stores. Not read for a document.
+    /// </param>
+    private sealed record Epoch(
+        long StartMills, IReadOnlySet<string> Stores, string Default, string DocumentId,
+        IReadOnlyDictionary<string, string>? Sources, bool Chosen, bool DiffersAsNewest);
 
     public static ProfileStoreTimeline From(IReadOnlyList<ProfileStoreRow> rows)
     {
@@ -50,12 +74,19 @@ internal sealed class ProfileStoreTimeline
             .ThenBy(d => d.Id, StringComparer.Ordinal)
             .ToList();
 
-        var chosen = rows.Where(r => r.IsDefault).MaxBy(r => r.Timestamp)?.ProfileName;
+        var chosenRow = rows.Where(r => r.IsDefault).MaxBy(r => r.Timestamp);
+        var chosen = chosenRow?.ProfileName;
 
         var epochs = new Epoch[documents.Count];
-        var documentDefaults = new Dictionary<string, string>(documents.Count, StringComparer.Ordinal);
+        var positions = new Dictionary<string, int>(documents.Count, StringComparer.Ordinal);
+        var joiners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        // The documents whose default is read off each document's, or off the one holding the IsDefault row.
+        var heirs = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        // The newest document so far, in this order, holding each store.
+        var holders = new Dictionary<string, string>(StringComparer.Ordinal);
         var stores = new HashSet<string>(StringComparer.Ordinal);
         string? previous = null;
+        var afterLegacy = false;
         for (var i = 0; i < documents.Count; i++)
         {
             var document = documents[i];
@@ -69,22 +100,74 @@ internal sealed class ProfileStoreTimeline
             var recorded = fromDocument
                 ? document.Rows.Select(r => r.DocumentDefault).FirstOrDefault(d => d is not null && names.Contains(d))
                 : null;
-            var defaultStore = chosen is not null && (i == documents.Count - 1 || document.Rows.Any(r => r.IsDefault))
-                ? chosen
+            var takesChosen = chosen is not null && (i == documents.Count - 1 || document.Rows.Any(r => r.IsDefault));
+            var defaultStore = takesChosen
+                ? chosen!
                 : recorded
                     ?? (fromDocument || previous is null
                         ? DocumentDefault(document.Rows, names, previous, chosen)
                         : previous);
 
+            // What the default was read off, beside the document's own rows: the IsDefault row's
+            // document, the document before this one, or, for a document without a recorded default,
+            // both, as DocumentDefault reads them.
+            if (takesChosen)
+                Inherit(heirs, chosenRow!.DocumentId, document.Id);
+            else if (recorded is null)
+            {
+                if (chosenRow is not null && (fromDocument || previous is null))
+                    Inherit(heirs, chosenRow.DocumentId, document.Id);
+                if (i > 0)
+                    Inherit(heirs, documents[i - 1].Id, document.Id);
+            }
+
+            // Without a legacy document before it, a row reading another default than the IsDefault
+            // row's comes before that row, so it was the newest only before that row was written, and
+            // that write re-sends it as a document reading its default off the row's.
+            afterLegacy |= fromDocument;
+
             if (!stores.Contains(defaultStore))
                 stores = new HashSet<string>(stores.Append(defaultStore), StringComparer.Ordinal);
 
-            epochs[i] = new Epoch(document.Start.ToMills(), stores, defaultStore);
-            documentDefaults[document.Id] = defaultStore;
+            Dictionary<string, string>? sources = null;
+            if (!fromDocument)
+            {
+                sources = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var store in stores)
+                {
+                    if (names.Contains(store))
+                        continue;
+                    var source = holders.GetValueOrDefault(store);
+                    if (source is null)
+                        continue;
+                    sources[store] = source;
+                    if (!joiners.TryGetValue(source, out var joining))
+                        joiners[source] = joining = [];
+                    joining.Add(document.Id);
+                }
+            }
+
+            foreach (var name in names)
+                holders[name] = document.Id;
+
+            var differsAsNewest = afterLegacy && chosen is not null
+                && !string.Equals(defaultStore, chosen, StringComparison.Ordinal);
+            epochs[i] = new Epoch(
+                document.Start.ToMills(), stores, defaultStore, document.Id, sources, takesChosen, differsAsNewest);
+            positions[document.Id] = i;
             previous = defaultStore;
         }
 
-        return new ProfileStoreTimeline(epochs, documentDefaults);
+        return new ProfileStoreTimeline(epochs, positions, joiners, heirs);
+    }
+
+    private static void Inherit(Dictionary<string, List<string>> heirs, string from, string heir)
+    {
+        if (string.Equals(from, heir, StringComparison.Ordinal))
+            return;
+        if (!heirs.TryGetValue(from, out var list))
+            heirs[from] = list = [];
+        list.Add(heir);
     }
 
     private static string DocumentDefault(
@@ -107,7 +190,99 @@ internal sealed class ProfileStoreTimeline
     /// The store the document <paramref name="documentId"/> defaults to while it is in force, or
     /// <c>null</c> when no row of the timeline belongs to it.
     /// </summary>
-    public string? DocumentDefaultOf(string documentId) => _documentDefaults.GetValueOrDefault(documentId);
+    public string? DocumentDefaultOf(string documentId) =>
+        _positions.TryGetValue(documentId, out var i) ? _epochs[i].Default : null;
+
+    /// <summary>
+    /// Whether the default of the document <paramref name="documentId"/> is the tenant's chosen default
+    /// (its <see cref="TherapySettings.IsDefault"/> row) and not one read off the documents.
+    /// </summary>
+    public bool DocumentDefaultIsChosen(string documentId) =>
+        _positions.TryGetValue(documentId, out var i) && _epochs[i].Chosen;
+
+    /// <summary>Whether a row of the timeline belongs to the document <paramref name="documentId"/>.</summary>
+    public bool Contains(string documentId) => _positions.ContainsKey(documentId);
+
+    /// <summary>
+    /// Whether a row of the timeline was written on its own through the V4 API: without one, no
+    /// document joins a store (<see cref="JoinedStoresOf"/>) and none has dependents.
+    /// </summary>
+    public bool HasRowsWrittenThroughV4 { get; }
+
+    /// <summary>
+    /// For a row written on its own through the V4 API, the stores the profile store holds while it
+    /// is in force besides its own, each with the document it is read from: the newest at or before
+    /// it, in this timeline's order, that holds the store. Empty for a document decomposed from a
+    /// legacy profile document, which carries all of its stores, and for one not in the timeline.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> JoinedStoresOf(string documentId) =>
+        _positions.TryGetValue(documentId, out var i) ? _epochs[i].Sources ?? NoSources : NoSources;
+
+    /// <summary>
+    /// The rows written on their own through the V4 API that join a store from the document
+    /// <paramref name="documentId"/> (<see cref="JoinedStoresOf"/>): those a write to one of its
+    /// stores' schedules changes.
+    /// </summary>
+    public IEnumerable<string> JoinersOf(string documentId) =>
+        _joiners.TryGetValue(documentId, out var joining) ? joining : [];
+
+    /// <summary>
+    /// The rows written on their own through the V4 API whose served stores or default a write to a
+    /// row of the document <paramref name="documentId"/> can change without writing them: those that
+    /// join a store from it (<see cref="JoinersOf"/>); for a legacy document, every one after it up to
+    /// the next document, whose stores it replaces; the one before it, which may have been the newest
+    /// until it came, when it is the newest or that one reads another default as an older document
+    /// than as the newest; and every one whose default is read off its, through any number of
+    /// documents: the one after it that keeps its default, or, for the document holding the
+    /// <see cref="TherapySettings.IsDefault"/> row, the newest, so a move or delete of that flag
+    /// reaches every document whose default it changes.
+    /// </summary>
+    /// <remarks>
+    /// The one before is taken for every written document, not only the newest, because an upload of
+    /// several rows after the newest pushes the document that was the newest several places back, and
+    /// a history page may hold only the first of those rows. An older document reads another default
+    /// than as the newest only when a legacy document before it recorded one other than the IsDefault
+    /// row's store, so in a tenant writing only through V4 the one before is taken for the newest alone.
+    /// </remarks>
+    public IEnumerable<string> DependentsOf(string documentId) =>
+        _positions.TryGetValue(documentId, out var i) ? DependentsAt(i).Distinct(StringComparer.Ordinal) : [];
+
+    private IEnumerable<string> DependentsAt(int i)
+    {
+        var documentId = _epochs[i].DocumentId;
+
+        if (_joiners.TryGetValue(documentId, out var joining))
+        {
+            foreach (var joiner in joining)
+                yield return joiner;
+        }
+
+        if (_epochs[i].Sources is null)
+        {
+            for (var next = i + 1; next < _epochs.Length && _epochs[next].Sources is not null; next++)
+                yield return _epochs[next].DocumentId;
+        }
+
+        if (i > 0 && _epochs[i - 1].Sources is not null
+            && (i == _epochs.Length - 1 || _epochs[i - 1].DiffersAsNewest))
+            yield return _epochs[i - 1].DocumentId;
+
+        var seen = new HashSet<string>(StringComparer.Ordinal) { documentId };
+        var pending = new Queue<string>([documentId]);
+        while (pending.TryDequeue(out var from))
+        {
+            if (!_heirs.TryGetValue(from, out var heirs))
+                continue;
+            foreach (var heir in heirs)
+            {
+                if (!seen.Add(heir))
+                    continue;
+                pending.Enqueue(heir);
+                if (_epochs[_positions[heir]].Sources is not null)
+                    yield return heir;
+            }
+        }
+    }
 
     /// <summary>The store read at <paramref name="timeMills"/> when no profile switch names one.</summary>
     public string DefaultAt(long timeMills) => EpochAt(timeMills)?.Default ?? ImplicitDefault;

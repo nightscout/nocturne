@@ -15,6 +15,7 @@ namespace Nocturne.Connectors.NocturneRemote.Configurations;
     ConnectorCategory.Sync,
     "Import data from a remote Nocturne instance",
     "Nocturne Remote",
+    Manufacturer = null, Relay = true,
     SupportsHistoricalSync = true,
     SupportsManualSync = true,
     SupportedDataTypes = [

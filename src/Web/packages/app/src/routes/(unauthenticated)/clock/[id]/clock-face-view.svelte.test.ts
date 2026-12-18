@@ -2,22 +2,29 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page as browserPage, userEvent } from "vitest/browser";
 import { page } from "$app/state";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { createQueryResource, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const navigation = vi.hoisted(() => ({ goto: vi.fn(async () => {}) }));
 const face = vi.hoisted(() => ({ settings: {} as Record<string, unknown> }));
 const store = vi.hoisted(() => ({ alerts: [] as unknown[], missing: false }));
 const audio = vi.hoisted(() => ({
   unlockAlarmAudio: vi.fn(async () => true),
-  startAlarmSound: vi.fn((id: string) => ({
+  startAlarmSound: vi.fn((id: string | null, _options?: unknown) => ({
     done: id === "chime" ? Promise.resolve() : new Promise<void>(() => {}),
     stop: () => {},
     stopUpTo: () => {},
   })),
   watchAlarmAudio: vi.fn(() => () => {}),
 }));
-vi.mock("#lib/audio/alarm-sounds.js", () => audio);
-vi.mock("$app/navigation", () => navigation);
+vi.mock("#lib/audio/alarm-sounds.js", async () => {
+  const { fakeTrackedAlarms } = await import("#lib/test-stubs/tracked-alarms.js");
+  const tracked = fakeTrackedAlarms((id, options) => audio.startAlarmSound(id, options));
+  return { ...audio, trackAlarm: tracked.trackAlarm };
+});
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  ...navigation,
+}));
 vi.mock("#lib/stores/public-clock-store.svelte.js", () => ({
   PublicClockStore: class {
     demoMode = false;
@@ -51,18 +58,12 @@ const savedFace = () =>
 /** A query whose first read and each refresh after it answer the next step, the last one for good. */
 function faceAnswers(...steps: Array<{ fail: unknown } | { face: unknown }>) {
   let at = 0;
-  const read = () => {
-    const step = steps[Math.min(at, steps.length - 1)];
-    return "fail" in step ? Promise.reject(step.fail) : Promise.resolve(step.face);
-  };
-  const query = {
-    refresh: vi.fn(async () => {
-      at++;
-      await read();
-    }),
-    then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
-      read().then(resolve, reject),
-  };
+  const query = createQueryResource(async () => {
+    const step = steps[Math.min(at++, steps.length - 1)];
+    if ("fail" in step) throw step.fail;
+    return step.face;
+  });
+  vi.spyOn(query, "refresh");
   remote.getById.mockReturnValue(query);
   return query;
 }
@@ -79,6 +80,7 @@ const rejected = (status: number, code?: string) => ({
 
 import ClockFaceView from "./+page@.svelte";
 import { words } from "#lib/test-utils/words.js";
+import { AlarmUrgency } from "@nocturne/api-client";
 
 describe("clock face view", () => {
   beforeEach(() => {
@@ -190,7 +192,10 @@ describe("clock face view", () => {
     await browserPage.getByRole("button", { name: /Sound on this screen/ }).click();
 
     await vi.waitFor(() =>
-      expect(audio.startAlarmSound).toHaveBeenCalledWith("alarm-urgent", expect.anything())
+      expect(audio.startAlarmSound).toHaveBeenCalledWith(
+        null,
+        expect.objectContaining({ urgency: AlarmUrgency.Urgent })
+      )
     );
   });
 
@@ -251,11 +256,8 @@ describe("clock face view", () => {
     try {
       let failRead: (reason: unknown) => void = () => {};
       const inFlight = new Promise<never>((_, reject) => (failRead = reject));
-      const query = {
-        refresh: vi.fn(async () => {}),
-        then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
-          inFlight.then(resolve, reject),
-      };
+      const query = createQueryResource(() => inFlight);
+      vi.spyOn(query, "refresh");
       remote.getById.mockReturnValue(query);
       const view = render(ClockFaceView);
       await vi.waitFor(() => expect(remote.getById).toHaveBeenCalledOnce());

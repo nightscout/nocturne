@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { ChartColorMode, PredictionDisplayMode } from "@nocturne/api-client";
+import { ChartAreaMode, ChartColorMode, PredictionDisplayMode } from "@nocturne/api-client";
 import {
+  areaModeDescription,
+  areaModeLabel,
   colorModeLabel,
   predictionModeLabel,
   predictionModeToggle,
@@ -13,6 +15,11 @@ describe("chart option labels", () => {
 
   it.each(Object.values(ChartColorMode))("%s has a label", (mode) => {
     expect(colorModeLabel(mode)).not.toBe(mode);
+  });
+
+  it.each(Object.values(ChartAreaMode))("%s has a label and a description", (mode) => {
+    expect(areaModeLabel(mode)).not.toBe(mode);
+    expect(areaModeDescription(mode)).toMatch(/\.$/);
   });
 
   it("keeps the wording the chart settings show", () => {
@@ -29,6 +36,12 @@ describe("chart option labels", () => {
       "Continuous gradient",
       "Threshold bands",
       "Single color",
+    ]);
+    expect(Object.values(ChartAreaMode).map(areaModeLabel)).toEqual([
+      "Off",
+      "Full",
+      "Fade (Trio style)",
+      "Outside target only",
     ]);
   });
 

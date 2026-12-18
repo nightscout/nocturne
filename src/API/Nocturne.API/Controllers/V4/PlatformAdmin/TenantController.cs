@@ -1,10 +1,14 @@
+using System.Diagnostics;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
+using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -163,10 +167,10 @@ public class TenantController : ControllerBase
     [HttpPost("provision")]
     [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(typeof(ProvisionResult), StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Provision(
-        [FromBody] ProvisionRequest request, CancellationToken ct)
+        [FromBody] ProvisionRequest request, [FromServices] IRelaySignIn relaySignIn, CancellationToken ct)
     {
         if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
             return Challenge();
@@ -175,6 +179,12 @@ public class TenantController : ControllerBase
             return this.BadRequestProblem("Either Credential or OidcIdentity must be provided");
         if (request.Credential is not null && request.OidcIdentity is not null)
             return this.BadRequestProblem("Provide either Credential or OidcIdentity, not both");
+
+        // An owner keeps a way in that outlasts the relay, and a relay identity is the relay's
+        // pairwise subject, which only a sign-in through the relay can prove.
+        if (request.OidcIdentity is { } identity
+            && OidcIssuer.Stored(identity.Issuer) == OidcIssuer.Stored(relaySignIn.Issuer))
+            return this.BadRequestProblem("The owner of a provisioned site cannot sign in through Nocturne Relay.");
 
         try
         {
@@ -192,6 +202,10 @@ public class TenantController : ControllerBase
         catch (ProvisionConflictException ex)
         {
             return Problem(detail: ex.Message, statusCode: 409, title: "Conflict");
+        }
+        catch (ProvisionRefusedException ex)
+        {
+            return this.BadRequestProblem(ex.Message);
         }
     }
 
@@ -221,11 +235,13 @@ public class TenantController : ControllerBase
 
     /// <summary>
     /// Attaches an OIDC identity to a member subject. Returns 404 for a subject whose account is on
-    /// another server, which holds no way to sign in here.
+    /// another server, which holds no way to sign in here, and 400 when the provider id names no
+    /// provider or the issuer is not that provider's.
     /// </summary>
     [HttpPost("{id:guid}/members/{subjectId:guid}/credentials/oidc")]
     [RemoteCommand(Invalidates = ["GetMemberCredentials"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> AttachOidcIdentity(
@@ -233,6 +249,7 @@ public class TenantController : ControllerBase
         [FromBody] AdminAttachOidcRequest request,
         [FromServices] ISubjectService subjectService,
         [FromServices] ISubjectRepository subjects,
+        [FromServices] IOidcProviderService providers,
         CancellationToken ct)
     {
         if (!await IsCallerTenantOwnerAsync(id, ct))
@@ -240,6 +257,15 @@ public class TenantController : ControllerBase
 
         if (await subjects.GetSignInStateAsync(subjectId, ct) is not { } state || !AccountOfThisServer.Is(state.Kind))
             return NotFound();
+
+        // A relay identity is the relay's pairwise subject, which only a sign-in through the relay can prove.
+        if (await providers.GetProviderByIdAsync(request.ProviderId) is not { IsNocturneRelay: false } provider)
+            return this.ProblemWithCode(
+                AdminOidcAttachProblemCodes.UnknownProvider, "No sign-in provider has this id.", StatusCodes.Status400BadRequest);
+
+        if (OidcIssuer.Stored(provider.IssuerUrl) != OidcIssuer.Stored(request.Issuer))
+            return this.ProblemWithCode(
+                AdminOidcAttachProblemCodes.IssuerMismatch, "The issuer is not the issuer of this provider.", StatusCodes.Status400BadRequest);
 
         var (outcome, _) = await subjectService.AttachOidcIdentityAsync(
             subjectId, request.ProviderId, request.OidcSubjectId, request.Issuer, request.Email, emailVerified: false);
@@ -404,15 +430,83 @@ public class TenantController : ControllerBase
                 return Ok(new EmailConfirmedDto(confirmed.At));
             case EmailConfirmation.NotFound:
                 return NotFound();
+            case EmailConfirmation.Contended:
+                return AddressContended();
             default:
-                // An external client branches on this code.
-                return Problem(
-                    detail: "The address named is not the address on this account.",
-                    statusCode: 409,
-                    title: "Conflict",
-                    extensions: new Dictionary<string, object?> { ["error"] = nameof(EmailConfirmation.AddressMismatch) });
+                return EmailConflict(
+                    nameof(EmailConfirmation.AddressMismatch), "The address named is not the address on this account.");
         }
     }
+
+    /// <summary>
+    /// Sets the address a member holds, confirmed, replacing any address on the account, confirmed or
+    /// not. Only the instance key may call it: a confirmed address receives recovery links. For an
+    /// operator that has proved the person controls the new inbox. Setting the address already held
+    /// and confirmed answers the same and keeps the first time. Nocturne sends nothing to either
+    /// address, so an operator that replaces an address tells the old one itself; nor is the write
+    /// sent back on <see cref="Nocturne.API.Configuration.OperatorConfiguration.EmailConfirmedWebhookUrl"/>.
+    /// </summary>
+    /// <remarks>
+    /// Returns 400 when <see cref="AdminSetEmailRequest.Email"/> is not one bare address (model
+    /// validation, before the action runs), and 404 when the subject is not a live member of the
+    /// tenant, whether or not they ever were one. 409 <c>RemoteAccount</c> when the account is another
+    /// server's and cannot hold an address here, which asking again does not change, and 409
+    /// <c>AddressContended</c> when its address changed twice while this ran, which asking again may
+    /// get past. A write that changed the account is audited, with whether it replaced a confirmed
+    /// address.
+    /// </remarks>
+    [HttpPut("{id:guid}/members/{subjectId:guid}/email")]
+    [RequireInstanceKeyAuth]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(EmailConfirmedDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> SetMemberEmail(
+        Guid id, Guid subjectId,
+        [FromBody] AdminSetEmailRequest request,
+        [FromServices] ISubjectService subjectService,
+        [FromServices] IAuthAuditService auditService,
+        [FromServices] ITenantMemberService tenantMembers,
+        CancellationToken ct)
+    {
+        if (!await tenantMembers.IsMemberAsync(subjectId, id, ct))
+            return NotFound();
+
+        switch (await subjectService.SetEmailForOperatorAsync(subjectId, request.Email!))
+        {
+            case EmailConfirmation.Confirmed confirmed:
+                if (confirmed.JustNow)
+                    await auditService.LogAsync(
+                        AuthAuditEventType.EmailSetByOperator, subjectId, success: true,
+                        ipAddress: HttpContext.GetClientAddress(),
+                        userAgent: Request.Headers.UserAgent.ToString(),
+                        detailsJson: JsonSerializer.Serialize(new { replacedConfirmed = confirmed.ReplacedConfirmed }),
+                        actor: AuthAuditActor.From(HttpContext.GetAuthContext()),
+                        tenantId: id);
+                return Ok(new EmailConfirmedDto(confirmed.At));
+            case EmailConfirmation.NotFound:
+                return NotFound();
+            case EmailConfirmation.Contended:
+                return AddressContended();
+            case EmailConfirmation.RemoteAccount:
+                return EmailConflict(
+                    nameof(EmailConfirmation.RemoteAccount), "The account belongs to another server and holds no address here.");
+            default:
+                throw new UnreachableException("Replacing any address never answers a mismatch.");
+        }
+    }
+
+    private ObjectResult AddressContended() => EmailConflict(
+        "AddressContended", "The account's address changed while this ran. Ask again.");
+
+    // An external client branches on the code.
+    private ObjectResult EmailConflict(string code, string detail) => Problem(
+        detail: detail,
+        statusCode: StatusCodes.Status409Conflict,
+        title: "Conflict",
+        extensions: new Dictionary<string, object?> { ["error"] = code });
 
     /// <param name="id">The tenant the member belongs to; the caller must own it.</param>
     /// <param name="subjectId">The member the code is issued for.</param>
@@ -493,5 +587,21 @@ public record SubjectCredentialsDto(List<PasskeyCredentialDto> Passkeys, List<Oi
 public record PasskeyCredentialDto(Guid Id, string? DisplayName, DateTime CreatedAt);
 public record OidcIdentityDto(Guid Id, string Provider, string? Email);
 public record AdminConfirmEmailRequest(string Email);
+/// <param name="Email">The address to store; one bare address, stored trimmed.</param>
+public record AdminSetEmailRequest(
+    [property: System.ComponentModel.DataAnnotations.Required]
+    [property: Nocturne.API.Attributes.BareEmailAddress]
+    [property: System.ComponentModel.DataAnnotations.StringLength(255)]
+    string? Email);
 public record EmailConfirmedDto(DateTime ConfirmedAt);
 public record AdminAttachOidcRequest(Guid ProviderId, string OidcSubjectId, string Issuer, string? Email);
+
+/// <summary>The codes <see cref="TenantController.AttachOidcIdentity"/> refuses a provider it cannot attach with.</summary>
+public static class AdminOidcAttachProblemCodes
+{
+    /// <summary>The provider id names no provider.</summary>
+    public const string UnknownProvider = "oidc_provider_unknown";
+
+    /// <summary>The issuer is not the provider's.</summary>
+    public const string IssuerMismatch = "oidc_issuer_mismatch";
+}

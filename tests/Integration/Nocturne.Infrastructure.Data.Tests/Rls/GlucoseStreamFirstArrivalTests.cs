@@ -70,7 +70,7 @@ public class GlucoseStreamFirstArrivalTests(RlsCompletenessFixture fx) : IAsyncL
         var repository = new SensorGlucoseRepository(
             scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(),
             Mock.Of<IDuplicateLinker>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             NullLogger<SensorGlucoseRepository>.Instance);
         var arrivals = (await repository.GetStreamFirstArrivalsAsync()).ToList();
         var window = (await repository.GetStreamReadingsAsync(_now.AddDays(-2), _now)).Select(r => r.Id).ToList();

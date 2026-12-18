@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json.Serialization;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Helpers;
 using Nocturne.API.Reports.Goals;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.LoopAnalysis;
@@ -168,21 +169,19 @@ internal sealed class GoalsDataset : ReportDataset<GoalsParameters>
     public override IEnumerable<(string Field, string Message)> Validate(GoalsParameters goals)
     {
         if (goals.Goal is { } goal && !Guid.TryParse(goal, out _))
-            yield return ("goal", $"'{Shorten(goal)}' is not a goal id. Send the id of a goal, as the goals list gives it.");
+            yield return ("goal", $"'{LogText.Quote(goal)}' is not a goal id. Send the id of a goal, as the goals list gives it.");
         if (goals.Fact is not { } fact)
             yield break;
 
         if (FactSources.FirstOrDefault(d => d.Name == fact.Dataset) is not { } dataset)
         {
-            yield return ("fact.dataset", $"'{Shorten(fact.Dataset)}' has no facts a goal can name. Send one of: {string.Join(", ", FactSources.Select(d => d.Name))}.");
+            yield return ("fact.dataset", $"'{LogText.Quote(fact.Dataset)}' has no facts a goal can name. Send one of: {string.Join(", ", FactSources.Select(d => d.Name))}.");
             yield break;
         }
         if (!FactFields.ContainsKey((fact.Dataset, fact.Field)))
-            yield return ("fact.field", $"'{Shorten(fact.Field)}' is not a fact of {dataset.Label} that a goal can name. "
+            yield return ("fact.field", $"'{LogText.Quote(fact.Field)}' is not a fact of {dataset.Label} that a goal can name. "
                 + $"Send one of: {string.Join(", ", FactFields.Keys.Where(k => k.Dataset == dataset.Name).Select(k => k.Field))}.");
     }
-
-    private static string Shorten(string text) => text.Length <= 40 ? text : text[..40] + "...";
 
     public override async Task<ReportDatasetOutput> RunAsync(GoalsParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {

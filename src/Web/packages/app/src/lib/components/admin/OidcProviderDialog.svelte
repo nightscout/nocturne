@@ -18,6 +18,7 @@
     TenantRoleDto,
   } from "#lib/api/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { providerErrorCodes } from "./provider-action.svelte";
 
   const OIDC_SCOPES = "openid profile email";
 
@@ -48,7 +49,7 @@
     open: boolean;
     editingProvider: OidcProviderResponse | null;
     roles: TenantRoleDto[];
-    onSave: (providerData: Record<string, unknown>) => Promise<void>;
+    onSave: (providerData: Record<string, unknown>) => Promise<boolean>;
     onCancel: () => void;
   }
 
@@ -82,6 +83,14 @@
   let providerButtonColor = $state("");
   let providerDisplayOrder = $state(0);
   let providerIsEnabled = $state(true);
+  // The choice belongs to one issuer, so it holds only while the form has that issuer. Unset on a new
+  // provider and on a new issuer: the API sets it from the issuer when it saves.
+  let trustEmailChoice = $state<{ issuerUrl: string; trusted: boolean } | null>(null);
+  const providerTrustEmail = $derived(
+    trustEmailChoice && sameIssuer(trustEmailChoice.issuerUrl, providerIssuerUrl)
+      ? trustEmailChoice.trusted
+      : undefined
+  );
 
   // Test connection state
   let testingProvider = $state(false);
@@ -102,6 +111,7 @@
     providerButtonColor = "";
     providerDisplayOrder = 0;
     providerIsEnabled = true;
+    trustEmailChoice = null;
     oauth2AuthEndpoint = "";
     oauth2TokenEndpoint = "";
     oauth2UserInfoEndpoint = "";
@@ -109,6 +119,12 @@
     oauth2ClaimMappings = {};
     providerDialogError = null;
     testResult = null;
+  }
+
+  // As the API compares them: a trailing slash or other letter case is the same issuer.
+  function sameIssuer(a: string, b: string): boolean {
+    const normal = (url: string) => url.trim().replace(/\/+$/, "").toLowerCase();
+    return normal(a) === normal(b);
   }
 
   function parseList(value: string): string[] {
@@ -132,7 +148,7 @@
     }
   }
 
-  // Quick-fill the OAuth2 fields for GitHub. Pure data — the backend treats this like any OAuth2 provider.
+  // Quick-fill the OAuth2 fields for GitHub. Pure data; the backend treats this like any OAuth2 provider.
   function applyGithubPreset() {
     providerType = OidcProviderType.OAuth2;
     providerIssuerUrl = GITHUB_PRESET.issuerUrl;
@@ -168,6 +184,12 @@
     }
   }
 
+  let saveArea = $state<HTMLElement | null>(null);
+
+  $effect(() => {
+    if (providerDialogError) saveArea?.scrollIntoView({ block: "nearest" });
+  });
+
   async function handleSave() {
     providerSaving = true;
     providerDialogError = null;
@@ -186,6 +208,7 @@
         buttonColor: providerButtonColor || undefined,
         displayOrder: providerDisplayOrder,
         isEnabled: providerIsEnabled,
+        trustEmailForAccountMatching: providerTrustEmail,
         oAuth2: isOAuth2
           ? {
               authorizationEndpoint: oauth2AuthEndpoint,
@@ -197,10 +220,18 @@
           : undefined,
       };
 
-      await onSave(providerData);
-      open = false;
+      if (await onSave(providerData)) {
+        open = false;
+      } else {
+        providerDialogError =
+          "Nocturne did not save the provider. Your changes are still in this form.";
+      }
     } catch (err: unknown) {
-      providerDialogError = describeSubmitError(err, "Failed to save provider.");
+      providerDialogError = describeSubmitError(
+        err,
+        "Failed to save provider.",
+        providerErrorCodes()
+      );
     } finally {
       providerSaving = false;
     }
@@ -225,6 +256,10 @@
       providerButtonColor = editingProvider.buttonColor ?? "";
       providerDisplayOrder = editingProvider.displayOrder ?? 0;
       providerIsEnabled = editingProvider.isEnabled ?? true;
+      trustEmailChoice = {
+        issuerUrl: editingProvider.issuerUrl ?? "",
+        trusted: editingProvider.trustEmailForAccountMatching ?? false,
+      };
       oauth2AuthEndpoint = editingProvider.oAuth2?.authorizationEndpoint ?? "";
       oauth2TokenEndpoint = editingProvider.oAuth2?.tokenEndpoint ?? "";
       oauth2UserInfoEndpoint = editingProvider.oAuth2?.userInfoEndpoint ?? "";
@@ -257,13 +292,6 @@
     </Dialog.Header>
 
     <div class="space-y-4 py-2">
-      {#if providerDialogError}
-        <Alert.Root variant="destructive">
-          <AlertTriangle class="h-4 w-4" />
-          <Alert.Description>{providerDialogError}</Alert.Description>
-        </Alert.Root>
-      {/if}
-
       <div class="space-y-2">
         <Label for="provider-name">Name</Label>
         <Input id="provider-name" bind:value={providerName} placeholder="My provider" />
@@ -398,6 +426,32 @@
         <Label for="provider-enabled">Enabled</Label>
       </div>
 
+      <div class="space-y-1" data-testid="provider-trust-email">
+        {#if providerTrustEmail === undefined}
+          <p class="text-sm font-medium">Find accounts by verified email</p>
+          <p class="text-xs text-muted-foreground">
+            Nocturne sets this for Google, Apple and GitHub when you save. You can change it after
+            you save.
+          </p>
+        {:else}
+          <div class="flex items-center gap-2">
+            <Checkbox
+              id="provider-trust-email"
+              checked={providerTrustEmail}
+              onCheckedChange={(trusted) =>
+                (trustEmailChoice = { issuerUrl: providerIssuerUrl, trusted })}
+            />
+            <Label for="provider-trust-email">Find accounts by verified email</Label>
+          </div>
+        {/if}
+        <p class="text-xs text-muted-foreground">
+          A person can sign in with a new account from this provider that has a verified email. Then
+          Nocturne finds the account that has the same confirmed email. After the person signs in to
+          that account, Nocturne asks if they want to add this provider to it. Use this only for
+          providers that verify email addresses.
+        </p>
+      </div>
+
       {#if !isOAuth2}
         <div class="border-t pt-4 space-y-2">
           <Button
@@ -442,14 +496,23 @@
       {/if}
     </div>
 
-    <Dialog.Footer>
-      <Button variant="outline" onclick={handleCancel}>Cancel</Button>
-      <Button onclick={handleSave} disabled={providerSaving}>
-        {#if providerSaving}
-          <Loader2 class="h-4 w-4 animate-spin" />
-        {/if}
-        {editingProvider ? "Save changes" : "Create provider"}
-      </Button>
-    </Dialog.Footer>
+    <div class="space-y-4" bind:this={saveArea}>
+      {#if providerDialogError}
+        <Alert.Root variant="destructive">
+          <AlertTriangle class="h-4 w-4" />
+          <Alert.Description>{providerDialogError}</Alert.Description>
+        </Alert.Root>
+      {/if}
+
+      <Dialog.Footer>
+        <Button variant="outline" onclick={handleCancel}>Cancel</Button>
+        <Button onclick={handleSave} disabled={providerSaving}>
+          {#if providerSaving}
+            <Loader2 class="h-4 w-4 animate-spin" />
+          {/if}
+          {editingProvider ? "Save changes" : "Create provider"}
+        </Button>
+      </Dialog.Footer>
+    </div>
   </Dialog.Content>
 </Dialog.Root>

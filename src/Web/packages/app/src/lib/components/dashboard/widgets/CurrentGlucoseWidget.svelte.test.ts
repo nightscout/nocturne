@@ -127,7 +127,8 @@ describe("CurrentGlucoseWidget", () => {
     await expect.element(page.getByTestId("glucose-tile-bloom")).toBeInTheDocument();
   });
 
-  it("shows the reading with its unit, trend, change and age", async () => {
+  it("shows the reading with its unit, trend, change and age, and no range text", async () => {
+    summary.current = { mills: store.currentEntry.mills, status: GlucoseStatus.Low };
     render(CurrentGlucoseWidget);
 
     await expect.element(tile()).toHaveTextContent(/^123\s*stable\s*mg\/dL$/);

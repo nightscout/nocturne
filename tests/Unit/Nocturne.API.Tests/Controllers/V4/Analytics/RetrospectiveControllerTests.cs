@@ -22,7 +22,7 @@ using Nocturne.Tests.Shared.Mocks;
 namespace Nocturne.API.Tests.Controllers.V4.Analytics;
 
 [Trait("Category", "Unit")]
-public class RetrospectiveControllerTests
+public partial class RetrospectiveControllerTests
 {
     private readonly Mock<IIobCalculator> _iobCalculatorMock = new();
     private readonly Mock<ICobCalculator> _cobCalculatorMock = new();

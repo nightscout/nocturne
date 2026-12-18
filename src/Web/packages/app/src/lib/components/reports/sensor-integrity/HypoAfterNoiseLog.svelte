@@ -6,7 +6,7 @@
   import * as Table from "#lib/components/ui/table/index.js";
   import Moon from "@lucide/svelte/icons/moon";
   import type { SensorIntegrityHypoEvent } from "#lib/api/index.js";
-  import { bg, bgLabel, formatDateTimeCompact } from "#lib/utils/formatting.js";
+  import { bgLabel, formatDateTimeCompact, bgText } from "#lib/utils/formatting.js";
   import ConfidenceBadge from "./ConfidenceBadge.svelte";
 
   interface Props {
@@ -52,7 +52,7 @@
             <ConfidenceBadge confidence={cluster?.confidence} />
           </Table.Cell>
           <Table.Cell class="text-right tabular-nums">
-            {e.event?.nadirMgdl != null ? `${bg(e.event.nadirMgdl)} ${bgLabel()}` : "—"}
+            {e.event?.nadirMgdl != null ? `${bgText(e.event.nadirMgdl)} ${bgLabel()}` : "\u2014"}
           </Table.Cell>
           <Table.Cell class="text-right tabular-nums">
             {e.event?.timeToNadirHours != null ? `${e.event.timeToNadirHours.toFixed(1)} h` : "—"}

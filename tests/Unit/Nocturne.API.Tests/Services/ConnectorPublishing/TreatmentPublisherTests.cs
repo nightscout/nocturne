@@ -1,4 +1,5 @@
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
@@ -11,6 +12,7 @@ using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -64,28 +66,30 @@ public class TreatmentPublisherTests
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
-        _publisher = CreatePublisher(Mock.Of<IAuditContext>());
+        _publisher = CreatePublisher(new TestAuditActor());
     }
 
     private TreatmentPublisher CreatePublisher(IAuditContext auditContext)
     {
         return new TreatmentPublisher(
             _mockTreatmentService.Object,
-            _mockBolusRepository.Object,
-            _mockCarbIntakeRepository.Object,
-            _mockBGCheckRepository.Object,
-            _mockBolusCalculationRepository.Object,
-            _mockTempBasalRepository.Object,
+            TestLegacyRepositories.Of(
+                boluses: _mockBolusRepository.Object,
+                carbIntakes: _mockCarbIntakeRepository.Object,
+                bgChecks: _mockBGCheckRepository.Object,
+                bolusCalculations: _mockBolusCalculationRepository.Object,
+                tempBasals: _mockTempBasalRepository.Object,
+                notes: _mockNoteRepository.Object,
+                deviceEvents: _mockDeviceEventRepository.Object),
             _mockBasalInjectionRepository.Object,
-            _mockNoteRepository.Object,
-            _mockDeviceEventRepository.Object,
             _mockPatientInsulinRepository.Object,
             _mockBasalRateResolver.Object,
             Mock.Of<IPatientDeviceStamper>(),
             auditContext,
             new PublishSkipTally(),
-            new SettableTenantAccessor(), NullLogger<TreatmentPublisher>.Instance
-        );
+            new SettableTenantAccessor(),
+            Mock.Of<IDocumentProcessingService>(),
+            NullLogger<TreatmentPublisher>.Instance);
     }
 
     [Fact]
@@ -103,6 +107,42 @@ public class TreatmentPublisherTests
             s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once
         );
+    }
+
+    /// <summary>
+    /// A connector's copy of another server's temp basal keeps no uploaded duration, so it serves whole
+    /// on every read path, as every duration Nocturne writes does.
+    /// </summary>
+    [Fact]
+    public async Task PublishTreatmentsAsync_StoresAFractionalDurationAsNocturnesOwn()
+    {
+        var copied = System.Text.Json.JsonSerializer.Deserialize<Treatment>(
+            """{"eventType":"Temp Basal","duration":29.999999966,"created_at":"2026-01-15T08:30:00.000Z"}""")!;
+        List<Treatment> written = [];
+        _mockTreatmentService
+            .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<Treatment>, WriteOrigin, CancellationToken>((sent, _, _) => written = [.. sent])
+            .ReturnsAsync([]);
+
+        await _publisher.PublishTreatmentsAsync([copied], "nightscout-connector", WriteOrigin.Live);
+
+        var stored = written.Should().ContainSingle().Subject;
+        StateSpanMetadataExtensions.UploadedDurationOf(stored).Should().BeNull();
+        stored.DurationOnWire.Should().Be(30);
+    }
+
+    [Fact]
+    public async Task PublishRecentTreatmentsAsync_ComparesDurationsAsNocturnesOwn()
+    {
+        var copied = System.Text.Json.JsonSerializer.Deserialize<Treatment>(
+            """{"eventType":"Temporary Target","duration":29.999999966,"created_at":"2026-01-15T08:30:00.000Z"}""")!;
+        _mockTreatmentService
+            .Setup(s => s.SelectForRepublishAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TreatmentRepublish([], []));
+
+        await _publisher.PublishRecentTreatmentsAsync([copied], "nightscout-connector", WriteOrigin.Live);
+
+        StateSpanMetadataExtensions.UploadedDurationOf(copied).Should().BeNull();
     }
 
     /// <summary>
@@ -1370,9 +1410,9 @@ public class TreatmentPublisherTests
     }
 
     [Fact]
-    public async Task PublishBolusesAsync_ACustomInsulinIsNotReusedForTheFormulationItsNameHolds()
+    public async Task PublishBolusesAsync_AnOwnInsulinIsNotReusedForTheFormulationItsNameHolds()
     {
-        var diluted = Insulin("Fiasp (diluted U10)", formulationId: "custom", dia: 2.0, peak: 40);
+        var diluted = Insulin("Fiasp (diluted U10)", own: true, dia: 2.0, peak: 40);
 
         var bolus = await PublishGlookoBolusAsync("Fiasp®", diluted);
 
@@ -1383,6 +1423,29 @@ public class TreatmentPublisherTests
                 It.Is<PatientInsulin>(i => i.FormulationId == "fiasp"),
                 It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_AnInsulinWithNoFormulationAndNoFlagIsReusedByItsName()
+    {
+        var created = Insulin("Fiasp (diluted U10)", dia: 2.0, peak: 40);
+
+        var bolus = await PublishGlookoBolusAsync("Fiasp (diluted U10)", created);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(created.Id);
+        VerifyNoInsulinCreated();
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_AContextNamingAnOwnInsulinByIdKeepsItAndCreatesNone()
+    {
+        var own = Insulin("Fiasp (diluted U10)", own: true, dia: 2.0, peak: 40);
+
+        var bolus = await PublishBolusAsync(
+            new TreatmentInsulinContext { PatientInsulinId = own.Id, InsulinName = "Fiasp", Dia = 3.5, Peak = 55 }, own);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(own.Id);
+        VerifyNoInsulinCreated();
     }
 
     private static DateTime At(int day) => new(2026, 1, day, 0, 0, 0, DateTimeKind.Utc);
@@ -1396,11 +1459,13 @@ public class TreatmentPublisherTests
         double dia = 4.5,
         int peak = 80,
         DateTime? created = null,
-        Guid? id = null) => new()
+        Guid? id = null,
+        bool own = false) => new()
         {
             Id = id ?? Guid.NewGuid(),
             Name = name,
             FormulationId = formulationId,
+            IsOwnInsulin = own,
             Role = role,
             IsCurrent = current,
             IsPrimary = primary,

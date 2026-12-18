@@ -1,5 +1,5 @@
 import type { CustomReportCatalogue } from "@nocturne/api-client";
-import { bgLabel, formatList, listSeparators } from "#lib/utils/formatting.js";
+import { bgLabel, displayGlucoseText, formatList, listSeparators } from "#lib/utils/formatting.js";
 import { daysText, hoursText, minutesText } from "#lib/utils/count-phrases.svelte.js";
 import type { StarterGroup } from "./starters.js";
 import {
@@ -1104,10 +1104,29 @@ function build(state: WorkspaceState, ctx: BuildContext): Built {
   const panel = {
     id: "chart",
     kind: "chart",
-    ...(grid !== undefined ? { grid } : {}),
+    ...(grid !== undefined && !overDays(vocab.catalogue, tracks) ? { grid } : {}),
     tracks,
   };
   return finish([panel], tracks.length, layerCount);
+}
+
+/** Whether every layer of these tracks lies along days, which have one slot each and take no grid. */
+function overDays(catalogue: CustomReportCatalogue, tracks: Record<string, unknown>[]): boolean {
+  const at = (value: unknown, key: string): unknown => Reflect.get(Object(value), key);
+  return tracks.every((track) => {
+    const layers: unknown = track.layers;
+    return (
+      Array.isArray(layers) &&
+      layers.every((layer: unknown) => {
+        const x = at(at(layer, "bindings"), "x");
+        const name = at(at(layer, "dataset"), "name");
+        return (
+          catalogue.datasets.find((d) => d.name === name)?.fields.find((f) => f.name === x)
+            ?.kind === "day"
+        );
+      })
+    );
+  });
 }
 
 export function minusText(a: string, b: string): string {
@@ -1261,7 +1280,7 @@ function momentNarrowings(
   }
   const since = sinceMealText(moment.minutesSinceMeal);
   if (since) parts.push(since);
-  const glucose = boundsText(toDisplay(moment.startGlucose, units), bgLabel(units));
+  const glucose = glucoseBoundsText(toDisplay(moment.startGlucose, units), units);
   if (glucose)
     // @wc-include
     parts.push(`glucose ${glucose} at the event`);
@@ -1336,17 +1355,26 @@ export function fromDisplay(b: Bounds, units: GlucoseUnits): Bounds {
 }
 
 /** A range as words: "70 to 180 mg/dL", "at least 2 U". */
-export function boundsText(b: Bounds | undefined, unit: string): string | null {
+export function boundsText(
+  b: Bounds | undefined,
+  unit: string,
+  text: (value: number) => string = String
+): string | null {
   if (b?.min !== undefined && b.max !== undefined)
     // @wc-include
-    return `${b.min} to ${b.max} ${unit}`;
+    return `${text(b.min)} to ${text(b.max)} ${unit}`;
   if (b?.min !== undefined)
     // @wc-include
-    return `at least ${b.min} ${unit}`;
+    return `at least ${text(b.min)} ${unit}`;
   if (b?.max !== undefined)
     // @wc-include
-    return `at most ${b.max} ${unit}`;
+    return `at most ${text(b.max)} ${unit}`;
   return null;
+}
+
+/** {@link boundsText} for glucose bounds already in `units`. */
+export function glucoseBoundsText(b: Bounds | undefined, units: GlucoseUnits): string | null {
+  return boundsText(b, bgLabel(units), (value) => displayGlucoseText(value, units));
 }
 
 function beforeText(minutes: number): string {

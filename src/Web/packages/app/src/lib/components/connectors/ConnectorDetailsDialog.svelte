@@ -6,6 +6,11 @@
 </script>
 
 <script lang="ts">
+  import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
+  import {
+    writeBackPauseReason,
+    writeBackPauseRemedy,
+  } from "#lib/connectors/write-back-pause.svelte.js";
   import { ConnectorState, ConnectorReachability } from "#lib/constants/connector-states.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -159,7 +164,7 @@
           {:else}
             <Badge variant="destructive">
               <AlertCircle class="h-3 w-3 mr-1" />
-              {selectedConnector.stateMessage ?? selectedConnector.state ?? "Error"}
+              {syncReasonText(selectedConnector.stateReason)}
             </Badge>
           {/if}
         </div>
@@ -215,6 +220,26 @@
             <p class="text-sm text-muted-foreground mt-1">
               This connector is not currently running, but data from previous syncs is still stored.
               You can delete this data below.
+            </p>
+          </div>
+        {/if}
+
+        {#if selectedConnector.writeBackPause != null}
+          <div
+            class="rounded-lg border border-warning/30 bg-warning/10 p-4"
+            data-testid="write-back-paused"
+          >
+            <div class="flex items-center gap-2 text-warning">
+              <TriangleAlert class="h-5 w-5" />
+              <span class="font-medium">Write-back is paused</span>
+            </div>
+            <p class="text-sm text-muted-foreground mt-1">
+              {writeBackPauseReason(selectedConnector.writeBackPause)}
+              {#if selectedConnector.isHealthy}
+                Reading from the source still works.
+              {/if}
+              Nocturne does not send the records it saves while write-back is paused.
+              {writeBackPauseRemedy()}
             </p>
           </div>
         {/if}

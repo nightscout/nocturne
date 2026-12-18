@@ -80,7 +80,7 @@ public sealed class DbUnitOfWork : IAsyncDisposable
         Func<CancellationToken, Task<T>> work,
         Func<T, bool> standsWithoutCheck,
         CancellationToken ct = default) =>
-        Context.ExecuteInTransactionJudgedByCommitAsync(work, standsWithoutCheck, ct);
+        Context.ExecuteInTransactionJudgedByCommitAsync(work, standsWithoutCheck, ct: ct);
 
     /// <inheritdoc cref="CommitAsync{T}"/>
     public Task CommitAsync(Func<CancellationToken, Task> work, CancellationToken ct = default) =>
@@ -94,6 +94,14 @@ public sealed class DbUnitOfWork : IAsyncDisposable
     /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
     public Task LockSubjectRowSharedAsync(Guid subjectId, CancellationToken ct) =>
         Context.LockSubjectRowSharedAsync(subjectId, ct);
+
+    /// <summary>
+    /// Holds the membership's lock to the commit (<see cref="MembershipLock"/>), for a unit that reads what the
+    /// member made before a writer on the unit takes the lock itself. Taken after every lock that order puts first.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
+    public Task LockMembershipAsync(Guid tenantId, Guid subjectId, CancellationToken ct) =>
+        Context.LockMembershipAsync(tenantId, subjectId, ct);
 
     /// <summary>
     /// Records that a writer in the unit wrote <paramref name="recordType"/>, for the owner to announce

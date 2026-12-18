@@ -94,6 +94,12 @@ public interface IAlertRuleRepository
     Task<IReadOnlySet<string>> GetInAppDestinationsAsync(CancellationToken ct);
 
     /// <summary>
+    /// The scope class of the rule an alert instance was raised for, null when the instance, its
+    /// excursion or its rule is gone or the rule was never classified.
+    /// </summary>
+    Task<RuleScopeClass?> GetScopeClassOfInstanceAsync(Guid alertInstanceId, CancellationToken ct);
+
+    /// <summary>
     /// Sets <paramref name="scopeClass"/> on each of <paramref name="rules"/> of <paramref name="tenantId"/>
     /// that still holds the condition type and params it was classified from, and returns how many rows it
     /// wrote. A rule edited since is left to the class its editor's save stored. Stamps nothing else: a
@@ -114,8 +120,13 @@ public interface IAlertRuleRepository
     Task<bool> SetRenotifyIfNoneAsync(Guid ruleId, AlertRenotify renotify, CancellationToken ct);
 
     /// <summary>
-    /// Stores each of <paramref name="rules"/> whose name the tenant has no rule with yet, and
-    /// returns every one's id by name.
+    /// Makes sure the tenant has one rule per seed's <see cref="NewAlertRule.StarterKind"/>, and
+    /// returns every one's id by kind. A rule already carrying the kind is left as it is. Else the
+    /// tenant's rule of a kind-less <see cref="StarterRuleSeed.LegacyNames"/> name is adopted: given
+    /// the kind and rewritten to the seed's rule, channels as they are. Else the rule is created.
+    /// Each is linked with the rules of the presets it supersedes or is superseded by. Every other
+    /// unmanaged kind-less rule of a legacy name, beside the rule the kind settled on, is left in
+    /// place and named in <see cref="SeededStarterRules.StrandedRuleIds"/>.
     /// </summary>
-    Task<SeededAlertRules> CreateMissingByNameAsync(IReadOnlyList<NewAlertRule> rules, CancellationToken ct);
+    Task<SeededStarterRules> SeedStarterRulesAsync(IReadOnlyList<StarterRuleSeed> seeds, CancellationToken ct);
 }

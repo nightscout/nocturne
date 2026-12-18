@@ -24,7 +24,7 @@ public class NocturneRemoteBackgroundSyncAuthTests
             new ConnectorServerResolver<NocturneRemoteConnectorConfiguration>(null, null, null),
             Mock.Of<ILogger<NocturneRemoteConnectorService>>(),
             Mock.Of<IRetryDelayStrategy>(),
-            publisher: null);
+            publisher: null, timeProvider: TimeProvider.System);
     }
 
     /// <summary>

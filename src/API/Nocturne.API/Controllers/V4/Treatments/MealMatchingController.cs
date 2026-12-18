@@ -193,7 +193,7 @@ public class MealMatchingController : ControllerBase
 
         await _notificationService.ArchiveBySourceAsync(
             userId,
-            InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(),
+            InAppNotificationType.MealMatchingSuggestedMatch,
             request.FoodEntryId.ToString(),
             NotificationArchiveReason.Completed,
             HttpContext.RequestAborted);
@@ -250,7 +250,7 @@ public class MealMatchingController : ControllerBase
 
         await _notificationService.ArchiveBySourceAsync(
             userId,
-            InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(),
+            InAppNotificationType.MealMatchingSuggestedMatch,
             request.FoodEntryId.ToString(),
             NotificationArchiveReason.Dismissed,
             HttpContext.RequestAborted);

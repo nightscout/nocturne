@@ -10,12 +10,10 @@
  */
 
 import type { V4BasalInjectionStatus } from "@nocturne/api-client";
+import type { AlertLevel as SeverityLevel } from "#lib/utils/severity-style.js";
 
-/**
- * Alert levels for visual styling of pills Maps to Nightscout's severity levels: none, info, warn,
- * urgent
- */
-export type AlertLevel = "none" | "info" | "warn" | "urgent";
+/** The levels a pill is drawn at; the one set of levels is in `severity-style.ts`. */
+export type AlertLevel = Exclude<SeverityLevel, "hazard">;
 
 /** Key-value item displayed in pill popover */
 export interface PillInfoItem {
@@ -30,8 +28,6 @@ export interface PillInfoItem {
 export interface PillDisplayProps {
   /** Formatted display value shown in the pill */
   display: string;
-  /** Label for the pill (IOB, COB, etc.) */
-  label: string;
   /** Array of info items for popover */
   info: PillInfoItem[];
   /** Alert level for styling */

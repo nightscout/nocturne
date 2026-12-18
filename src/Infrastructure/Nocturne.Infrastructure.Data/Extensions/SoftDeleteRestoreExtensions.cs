@@ -19,11 +19,16 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// The live rows made their group's primary because its primary stayed deleted. One may be a row the
 /// caller's history clamp hides, so a caller reads them back through its own context.
 /// </param>
+/// <param name="Reidentified">
+/// The live primaries that kept their place in a group the restore moved the served identity of
+/// (<see cref="GroupRepoint.Reidentified"/>), read back as <paramref name="Promoted"/> are.
+/// </param>
 public sealed record GroupRestore<TEntity>(
     IReadOnlyList<TEntity> Restored,
     IReadOnlyList<Guid> Conflicts,
     IReadOnlyList<TEntity> Copies,
-    IReadOnlyList<Guid> Promoted);
+    IReadOnlyList<Guid> Promoted,
+    IReadOnlyList<Guid> Reidentified);
 
 /// <summary>
 /// Restore and trash-listing over <see cref="ISoftDeletable.DeletedAt"/>, for every tenant-scoped
@@ -198,14 +203,14 @@ public static class SoftDeleteRestoreExtensions
                     await ctx.SupersedeByArrivedAsync(restoredIds, asGiven: false, token),
                     restoring.Concat(copies).OfType<StateSpanEntity>());
 
-            IReadOnlyList<Guid> promoted = dedup is { } restoredType && restoring.Count > 0
+            var repoint = dedup is { } restoredType && restoring.Count > 0
                 ? await DuplicateGroupPrimaries.RepointRestoredGroupsAsync(
                     ctx, restoredType, restoredIds, ctx.NowAtStoredPrecision(), token)
-                : [];
+                : GroupRepoint.None;
             if (typeof(TEntity) == typeof(SensorGlucoseEntity))
                 await GlucoseStreamFlags.AfterRowsChangedAsync(ctx, restoredIds, token);
 
-            return new GroupRestore<TEntity>(restoring, conflicts, copies, promoted);
+            return new GroupRestore<TEntity>(restoring, conflicts, copies, repoint.Promoted, repoint.Reidentified);
         }, ct: ct);
 
     /// <summary>

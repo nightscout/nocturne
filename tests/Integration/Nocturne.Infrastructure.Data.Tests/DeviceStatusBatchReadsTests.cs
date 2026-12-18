@@ -266,7 +266,12 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
     {
         await using var store = await OpenAsync();
         var grant = Guid.NewGuid();
-        var actor = new GrantActor(grant);
+        var actor = new TestAuditActor
+        {
+            TokenId = grant,
+            AuthType = nameof(Nocturne.Core.Models.Authorization.AuthType.DirectGrant),
+            Endpoint = "POST /api/v1/devicestatus",
+        };
         store.Context.AttributedTo(actor);
         var reports = new SensorStateReportRepository(store.Factory, actor, NullLogger<SensorStateReportRepository>.Instance);
 
@@ -280,15 +285,15 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
     {
         await using var store = await OpenAsync();
         var spans = Spans(store.Factory);
-        await spans.BulkUpsertAsync([Span("tt", At(0), At(1), "by-uuid")]);
+        await spans.BulkUpsertAsync([Span("tt", At(0), At(1), "by-uuid")], WriteOrigin.Live);
         var uuid = (await store.Context.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "by-uuid")).Id.ToString();
-        await spans.BulkUpsertAsync([Span("tt", At(2), At(3), uuid)]);
+        await spans.BulkUpsertAsync([Span("tt", At(2), At(3), uuid)], WriteOrigin.Live);
 
         var written = await spans.UpdateStateSpansAsync([new StateSpan
         {
             Id = uuid, Category = StateSpanCategory.TemporaryTarget, State = "Custom",
             StartTimestamp = At(2), EndTimestamp = At(9), OriginalId = uuid,
-        }]);
+        }], WriteOrigin.Live);
 
         written.Should().ContainSingle().Which!.EndTimestamp.Should().Be(At(9));
         var rows = await store.Context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
@@ -308,7 +313,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
             Span("open", At(100), null, "open-later", "pump"),
             .. Enumerable.Range(0, 20).Select(i => Span($"later-{i}", At(30 + i), At(30 + i).AddSeconds(30), $"phone-later-{i}", "phone")),
             .. Enumerable.Range(0, 5).Select(i => Span($"other-{i}", At(60 + i), At(60 + i).AddSeconds(30), $"watch-later-{i}", "watch")),
-        ]);
+        ], WriteOrigin.Live);
         store.Recorder.Clear();
 
         var around = await spans.GetStateSpansAroundAsync(
@@ -329,7 +334,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         [
             Span("a", At(30), At(31), "together-a", "phone"),
             Span("b", At(30), At(31), "together-b", "phone"),
-        ]);
+        ], WriteOrigin.Live);
         var lower = (await store.Context.StateSpans.AsNoTracking().ToListAsync())
             .MinBy(s => s.Id.ToString("D"), StringComparer.Ordinal)!.LegacyId;
 
@@ -348,7 +353,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         [
             Span("overlapping", At(5), At(15), "hidden-overlapping", "phone"),
             Span("later", At(30), At(31), "hidden-later", "phone"),
-        ]);
+        ], WriteOrigin.Live);
         await store.Context.Database.ExecuteSqlAsync($"UPDATE state_spans SET is_duplicate = true");
 
         var around = await spans.GetStateSpansAroundAsync(
@@ -371,14 +376,14 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
             Span("starts-before-the-ends", At(5), At(10), "starts-before-the-ends"),
             Span("ends-elsewhere", At(12), At(15), "ends-elsewhere"),
             Span("ends-as-asked", At(16), At(20), "ends-as-asked"),
-        ]);
+        ], WriteOrigin.Live);
         await spans.BulkUpsertAsync(
         [
             new StateSpan
             {
                 Category = StateSpanCategory.PumpMode, State = "Suspended", StartTimestamp = At(1), OriginalId = "other-category",
             },
-        ]);
+        ], WriteOrigin.Live);
         store.Recorder.Clear();
 
         var read = await spans.GetStateSpansKeyedOrEndingAsync(
@@ -400,7 +405,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         await using var store = await OpenAsync();
         var spans = Spans(store.Factory);
         await SeedAheadChainAsync(spans);
-        await spans.BulkUpsertAsync([Mode("ended-by-itself", "Suspended", At(110), At(120))]);
+        await spans.BulkUpsertAsync([Mode("ended-by-itself", "Suspended", At(110), At(120))], WriteOrigin.Live);
         store.Recorder.Clear();
 
         var read = await spans.GetStateSpansKeyedOrEndingAsync(StateSpanCategory.PumpMode, [], [At(10), At(160)], []);
@@ -475,7 +480,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         await using var store = await OpenAsync();
         var spans = Spans(store.Factory);
         for (var i = 0; i < 12; i++)
-            await spans.BulkUpsertAsync([Mode($"mode-{i}", i % 2 == 0 ? "Automatic" : "Manual", At(5 + 10 * i), At(15 + 10 * i))]);
+            await spans.BulkUpsertAsync([Mode($"mode-{i}", i % 2 == 0 ? "Automatic" : "Manual", At(5 + 10 * i), At(15 + 10 * i))], WriteOrigin.Live);
         await spans.BulkUpsertAsync(
         [
             Mode("before", "Suspended", At(-20), At(-10)),
@@ -492,7 +497,7 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
             Mode("ended", "suspended", At(150), At(160)),
             Mode("later", "Suspended", At(170), At(180)),
             Mode("open", "Suspended", At(300)),
-        ]);
+        ], WriteOrigin.Live);
         await store.Context.Database.ExecuteSqlAsync($"UPDATE state_spans SET is_duplicate = true WHERE original_id = 'hidden-copy'");
         await store.Context.Database.ExecuteSqlAsync($"UPDATE state_spans SET deleted_at = now() WHERE original_id = 'deleted'");
         store.Recorder.Clear();
@@ -641,9 +646,9 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
     /// <summary>A real Automatic span, then four spans dated ahead that the store ends each at the next one's start.</summary>
     private static async Task SeedAheadChainAsync(StateSpanRepository spans)
     {
-        await spans.BulkUpsertAsync([Mode("real", "Automatic", At(0))]);
+        await spans.BulkUpsertAsync([Mode("real", "Automatic", At(0))], WriteOrigin.Live);
         for (var i = 0; i < 4; i++)
-            await spans.BulkUpsertAsync([Mode($"ahead-{i}", i % 2 == 0 ? "Manual" : "Automatic", At(100 + 20 * i))]);
+            await spans.BulkUpsertAsync([Mode($"ahead-{i}", i % 2 == 0 ? "Manual" : "Automatic", At(100 + 20 * i))], WriteOrigin.Live);
     }
 
     private static StateSpan Mode(string originalId, string state, DateTime start, DateTime? end = null) => new()
@@ -723,21 +728,8 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var recorder = new StatementRecorder();
-        var context = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(recorder)
-            .Options) { TenantId = tenant };
+        var context = TestContexts.ContextOver(conn, tenant, recorder);
         return new Store(conn, context, recorder);
-    }
-
-    private sealed record GrantActor(Guid? TokenId) : IAuditContext
-    {
-        public Guid? SubjectId => null;
-        public string? SubjectName => null;
-        public string? AuthType => nameof(Nocturne.Core.Models.Authorization.AuthType.DirectGrant);
-        public string? IpAddress => null;
-        public string? TraceId => null;
-        public string? Endpoint => "POST /api/v1/devicestatus";
     }
 
     private sealed class Store(NpgsqlConnection connection, NocturneDbContext context, StatementRecorder recorder) : IAsyncDisposable

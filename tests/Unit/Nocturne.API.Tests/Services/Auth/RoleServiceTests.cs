@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
@@ -38,5 +39,27 @@ public class RoleServiceTests
         roles.Verify(r => r.CreateAsync(It.Is<NewRole>(n => n.Name == "admin" && n.IsSystemRole), It.IsAny<CancellationToken>()), Times.Once);
         roles.Verify(r => r.CreateAsync(It.Is<NewRole>(n => n.Name == "readable"), It.IsAny<CancellationToken>()), Times.Never);
         roles.Verify(r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_duplicate_name_is_quoted_to_one_short_line(bool onRename)
+    {
+        var name = new string('n', 30) + "\n" + new string('m', 470);
+        var existing = new Role { Id = Guid.CreateVersion7(), Name = "old" };
+        var roles = new Mock<IRoleRepository>();
+        roles.Setup(x => x.FindByNameAsync(name, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Role { Id = Guid.CreateVersion7(), Name = name });
+        roles.Setup(x => x.GetAsync(existing.Id, It.IsAny<CancellationToken>())).ReturnsAsync(existing);
+        var service = new RoleService(roles.Object, NullLogger<RoleService>.Instance);
+
+        var refused = onRename
+            ? await FluentActions.Awaiting(() => service.UpdateRoleAsync(new Role { Id = existing.Id, Name = name })).Should().ThrowAsync<InvalidOperationException>()
+            : await FluentActions.Awaiting(() => service.CreateRoleAsync(new Role { Name = name })).Should().ThrowAsync<InvalidOperationException>();
+
+        refused.Which.Message.Should().Be($"Role with name '{LogText.Quote(name)}' already exists");
+        LogText.Quote(name).Should().HaveLength(LogText.MaxQuotedLength);
+        refused.Which.Message.Should().NotContain("\n");
     }
 }

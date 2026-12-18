@@ -8,11 +8,10 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { cssColorToHex } from "#lib/utils/css-color.js";
   import ColorSwatchInput from "./ColorSwatchInput.svelte";
+  import { metricUnitLabel, metricValueText } from "./metric-text.js";
   import {
     convertToDisplayUnits,
     convertFromDisplayUnits,
-    formatGlucoseValue,
-    getUnitLabel,
     type GlucoseUnits,
   } from "#lib/utils/formatting.js";
   import {
@@ -61,12 +60,12 @@
   } = $props();
 
   const id = $props.id();
-  const unitLabel = $derived(glucose ? getUnitLabel(units) : unit);
+  const unitLabel = $derived(metricUnitLabel(glucose, units, unit));
+  const tail = $derived(unitLabel === "" ? "" : ` ${unitLabel}`);
   const step = $derived(glucose ? (units === "mmol" ? 0.1 : 1) : undefined);
   const display = (value: number) => (glucose ? convertToDisplayUnits(value, units) : value);
   const fromDisplay = (value: number) => (glucose ? convertFromDisplayUnits(value, units) : value);
-  const formatted = (value: number) =>
-    glucose ? formatGlucoseValue(value, units) : String(Math.round(value * 1000) / 1000);
+  const formatted = (value: number) => metricValueText(value, glucose, units, unit);
   const snap = (value: number) =>
     step ? fromDisplay(Math.round(display(value) / step) * step) : Number(value.toPrecision(3));
 
@@ -262,7 +261,7 @@
             class="relative h-3.5 w-full overflow-hidden rounded-sm bg-(image:--scale-gradient)"
             style:--scale-gradient={gradient}
             role="img"
-            aria-label={`${metricLabel} color scale from ${formatted(scale.axis[0])} to ${formatted(scale.axis[1])} ${unitLabel}`}
+            aria-label={`${metricLabel} color scale from ${formatted(scale.axis[0])} to ${formatted(scale.axis[1])}${tail}`}
             data-testid={glucose ? "glucose-color-track" : "color-focus-track"}
           >
             {#if dimLeft > 0}
@@ -285,7 +284,7 @@
               <Slider.Thumb
                 index={thumb.index}
                 aria-label={`${metricLabel} focus ${thumb.index === 0 ? "minimum" : "maximum"}`}
-                aria-valuetext={`${formatted(thumb.value)} ${unitLabel}`}
+                aria-valuetext={`${formatted(thumb.value)}${tail}`}
                 class="relative z-10 block h-7 w-2.5 cursor-ew-resize rounded-sm border-2 border-foreground bg-background shadow-md before:absolute before:-inset-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
               />
             {:else}
@@ -293,7 +292,7 @@
               <Slider.Thumb
                 index={thumb.index}
                 aria-label={`${metricLabel} color boundary ${thumb.index - 1}`}
-                aria-valuetext={`${formatted(thumb.value)} ${unitLabel}`}
+                aria-valuetext={`${formatted(thumb.value)}${tail}`}
                 class="relative z-20 block size-4 cursor-pointer rounded-full border-2 border-foreground bg-(--pin) shadow-sm before:absolute before:-inset-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
                 style="--pin: {rampColor(scale.ramp, boundary.position)}"
               />
@@ -309,7 +308,7 @@
             label={`${metricLabel} low end color`}
             onChange={(low) => onEndsChange({ ...scale.ends, low })}
           />
-          <span aria-hidden="true">{formatted(scale.axis[0])} {unitLabel}</span>
+          <span aria-hidden="true">{formatted(scale.axis[0])}{tail}</span>
         </span>
         {#if !glucose}
           <Button
@@ -323,7 +322,7 @@
           </Button>
         {/if}
         <span class="flex items-center gap-1.5">
-          <span aria-hidden="true">{formatted(scale.axis[1])} {unitLabel}</span>
+          <span aria-hidden="true">{formatted(scale.axis[1])}{tail}</span>
           <ColorSwatchInput
             color={highColor}
             label={`${metricLabel} high end color`}
@@ -383,12 +382,12 @@
         Enter a dim percentage between 0 and 100.
       {:else if invalid === "window"}
         Enter a focus window with its minimum below its maximum{Number.isFinite(limits[1])
-          ? `, between ${formatted(limits[0])} and ${formatted(limits[1])} ${unitLabel}`
+          ? `, between ${formatted(limits[0])} and ${formatted(limits[1])}${tail}`
           : ""}.
       {:else}
         Keep each color boundary between its neighbours{Number.isFinite(limits[1])
-          ? ` and inside ${formatted(limits[0])}–${formatted(limits[1])} ${unitLabel}`
-          : ` and above ${formatted(limits[0])} ${unitLabel}`}.
+          ? ` and inside ${formatted(limits[0])}–${formatted(limits[1])}${tail}`
+          : ` and above ${formatted(limits[0])}${tail}`}.
       {/if}
     </p>
   {/if}

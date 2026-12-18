@@ -60,7 +60,7 @@ const serverRows = (value: string | null) => {
 
 const pill = { info: [] as PillInfoItem[], level: "none" as const };
 const arrived = {
-  cob: { ...pill, cob: 12, display: "12g", label: "COB" } satisfies COBPillData,
+  cob: { ...pill, cob: 12, display: "12g" } satisfies COBPillData,
   basal: {
     ...pill,
     totalBasal: 0.9,
@@ -68,15 +68,13 @@ const arrived = {
     isTempBasal: false,
     isComboActive: false,
     display: "0.90U/h",
-    label: "Basal",
   } satisfies BasalPillData,
-  iob: { ...pill, iob: 1.25, display: "1.25U", label: "IOB" } satisfies IOBPillData,
+  iob: { ...pill, iob: 1.25, display: "1.25U" } satisfies IOBPillData,
   loop: {
     ...pill,
     status: "enacted",
     symbol: "⌁",
     display: "Enacted",
-    label: "Loop",
   } satisfies LoopPillData,
 };
 

@@ -3,6 +3,7 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Migration;
 using Nocturne.Connectors.Nightscout.Services;
@@ -153,7 +154,7 @@ public class MigrationController : ControllerBase
         var source = await NightscoutConnectorSource.ReadAsync(_connectorConfigService, connectorName, ct);
         if (source is null)
         {
-            return this.BadRequestProblem($"No saved configuration found for connector '{connectorName}'");
+            return this.BadRequestProblem($"No saved configuration found for connector '{LogText.Quote(connectorName)}'");
         }
 
         var (url, apiSecret, _) = source;

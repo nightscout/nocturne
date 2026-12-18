@@ -47,6 +47,21 @@ public static class ColumnLengths
         public const int StartDate = 50;
     }
 
+    /// <summary>The string columns of a remote-control registration that a client sets.</summary>
+    public static class RemoteControlRegistration
+    {
+        public const int DeviceToken = 512;
+        public const int BundleIdentifier = 256;
+        public const int TeamId = 64;
+        public const int ScheduledSwitchesFingerprint = 256;
+    }
+
+    /// <summary>The string columns of a profile activation that a client sets.</summary>
+    public static class ProfileActivation
+    {
+        public const int EnteredBy = 256;
+    }
+
     /// <summary>The string columns of a sleep session.</summary>
     public static class SleepSession
     {
@@ -247,6 +262,12 @@ public static class ColumnLengths
         public const int ExternalFoodId = 255;
         public const int MealName = 50;
         public const int ServingDescription = 100;
+
+        /// <summary>A nutrient's name in the jsonb nutrient list: no column, a bound so one entry cannot bloat the row.</summary>
+        public const int NutrientName = 64;
+
+        /// <summary>A nutrient's unit in the jsonb nutrient list.</summary>
+        public const int NutrientUnit = 16;
     }
 
     /// <summary>The string columns of a timezone timeline entry.</summary>
@@ -267,6 +288,7 @@ public static class ColumnLengths
         public const int PlatformMessageId = 256;
         public const int PlatformThreadId = 256;
         public const int LastError = 1000;
+        public const int FallbackReason = 32;
     }
 
     /// <summary>The string columns of a coach mark state.</summary>

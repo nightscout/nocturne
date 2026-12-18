@@ -3,7 +3,7 @@
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { GLUCOSE_WINDOW_HOURS } from "#lib/stores/initial-reads.js";
   import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
-  import { formatGlucoseValue, formatGlucoseDelta } from "#lib/utils/formatting.js";
+  import { formatGlucoseDelta, bgText } from "#lib/utils/formatting.js";
   import { deltaColorClass, trendAngle } from "@nocturne/ui/glucose";
   import {
     chartLineColor,
@@ -19,7 +19,6 @@
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
-  import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
 
   const realtimeStore = tryGetRealtimeStore();
 
@@ -61,10 +60,7 @@
   const isDisconnected = $derived(realtimeStore?.connectionUnavailable ?? false);
   const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
   const units = $derived(glucoseUnits.current);
-  const displayBG = $derived(value === null ? "—" : formatGlucoseValue(value, units));
-  const rangeLabel = $derived(
-    glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected).rangeLabel
-  );
+  const displayBG = $derived(value === null ? "\u2014" : bgText(value, units));
 
   // Trend metadata
   const bgDelta = $derived(glucose.bgDelta);
@@ -94,7 +90,6 @@
         {isLoading}
         {isStale}
         {isDisconnected}
-        {rangeLabel}
         size="lg"
         class="text-lg"
       />
@@ -156,9 +151,6 @@
     size="xs"
     class="text-lg"
   />
-  {#if rangeLabel}
-    <span class="text-2xs font-semibold leading-tight text-center">{rangeLabel}</span>
-  {/if}
   {#if hasData && !isStale && bgDelta !== null}
     <div class="flex items-center gap-0.5 {deltaColorClass(direction)}">
       <ArrowRight

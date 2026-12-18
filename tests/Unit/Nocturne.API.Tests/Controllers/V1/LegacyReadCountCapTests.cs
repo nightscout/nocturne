@@ -295,6 +295,7 @@ public class LegacyReadCountCapTests
 
         var controller = new DeviceStatusController(
             deviceStatuses.Object,
+            Mock.Of<IDocumentProcessingService>(),
             TimeProvider.System,
             Mock.Of<ILogger<DeviceStatusController>>()
         )
@@ -330,6 +331,7 @@ public class LegacyReadCountCapTests
             .ReturnsAsync([]);
         var controller = new DeviceStatusController(
             deviceStatuses.Object,
+            Mock.Of<IDocumentProcessingService>(),
             TimeProvider.System,
             Mock.Of<ILogger<DeviceStatusController>>()
         )
@@ -356,7 +358,10 @@ public class LegacyReadCountCapTests
         var controller = new ProfileController(
             projection.Object,
             Mock.Of<IProfileWriteService>(),
-            Mock.Of<ILogger<ProfileController>>()
+            Mock.Of<IDocumentProcessingService>(),
+            Mock.Of<ILogger<ProfileController>>(),
+            Mock.Of<ICollectionLastModifiedReader>(),
+            TimeProvider.System
         )
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },

@@ -4,12 +4,15 @@
   import { createTestRealtimeStore } from "#lib/test-stubs/test-realtime-store.js";
   import { transformChartData } from "@nocturne/charts/core";
   import type { MealPeriod } from "#lib/api/index.js";
+  import type { PredictionData } from "#lib/api/predictions.remote.js";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import GlucoseChartCard from "./GlucoseChartCard.svelte";
 
   interface Props {
     initiallyDeferred: boolean;
     showPredictions?: boolean;
+    /** A forecast the caller draws in place of the server's, as Day in review does. */
+    externalPredictionData?: PredictionData | null;
     /** Narrower than a phone, so the header's controls take their own line. */
     narrow?: boolean;
     glucoseUnits?: GlucoseUnits;
@@ -25,6 +28,7 @@
   let {
     initiallyDeferred,
     showPredictions = false,
+    externalPredictionData,
     narrow = false,
     glucoseUnits,
     carbMarkers = [],
@@ -45,7 +49,6 @@
     maxIob: 0,
     minIob: 0,
     maxCob: 0,
-    thresholds: { glucoseYMax: 300 },
     glucoseData,
     bolusMarkers,
     carbMarkers,
@@ -59,5 +62,11 @@
 </script>
 
 <div class="h-[600px] {narrow ? 'w-[340px]' : 'w-[800px]'}">
-  <GlucoseChartCard {initialChartData} {showPredictions} {glucoseUnits} deferDrawing={deferred} />
+  <GlucoseChartCard
+    {initialChartData}
+    {showPredictions}
+    {externalPredictionData}
+    {glucoseUnits}
+    deferDrawing={deferred}
+  />
 </div>

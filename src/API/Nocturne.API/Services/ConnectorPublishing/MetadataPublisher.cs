@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Sleep;
@@ -64,8 +65,9 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         ProfileActivationWriter profileActivationWriter,
         IAuditContext auditContext,
         PublishSkipTally skips,
+        IDocumentProcessingService processing,
         ILogger<MetadataPublisher> logger)
-        : base(auditContext, skips, tenantAccessor, logger)
+        : base(auditContext, skips, tenantAccessor, processing, logger)
     {
         _profileActivations = profileActivations ?? throw new ArgumentNullException(nameof(profileActivations));
         _profileActivationWriter = profileActivationWriter ?? throw new ArgumentNullException(nameof(profileActivationWriter));
@@ -122,7 +124,14 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         var profileList = profiles.ToList();
         try
         {
-            await _profileWriteService.CreateProfilesAsync(profileList, cancellationToken);
+            // A connector copies documents another server stored, so their remote-control fields are as old as the
+            // documents are, which a registration made here since outranks. Profiles publish as Live on every sync, a
+            // first full one included (ConnectorPublishRoutes), so the Backfill branch only guards a caller that says so.
+            // Every connector sends each document whole, so a store a document stops carrying is deleted.
+            await _profileWriteService.ReplaceProfilesAsync(
+                profileList,
+                origin == WriteOrigin.Backfill ? RemoteControlStamp.None : RemoteControlStamp.DocumentTime,
+                cancellationToken);
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -156,6 +165,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var entryList = entries.ToList();
+        Purify(entryList);
         try
         {
             var subject = await ResolveNotificationSubjectAsync(source, cancellationToken);
@@ -306,6 +316,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     {
         var spans = stateSpans.ToList();
         var profileSpans = spans.Where(s => s.Category == StateSpanCategory.Profile).ToList();
+        Purify(spans.Where(s => s.Category != StateSpanCategory.Profile));
         if (profileSpans.Count > 0
             && !await PublishProfileActivationsAsync(
                 profileSpans.Select(ConnectorProfileActivations.FromSpan), source, origin, cancellationToken))
@@ -326,7 +337,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
                 }
 
                 span.Source = source;
-                await _stateSpanService.UpsertStateSpanAsync(span, cancellationToken);
+                await _stateSpanService.UpsertStateSpanAsync(span, origin, cancellationToken);
             }
             return true;
         }
@@ -347,6 +358,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var activationList = activations.OrderBy(a => a.StartTimestamp).ToList();
+        Purify(activationList);
         try
         {
             foreach (var activation in activationList)
@@ -385,6 +397,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var systemEventList = systemEvents.ToList();
+        Purify(systemEventList);
         try
         {
             await _systemEventRepository.BulkUpsertAsync(systemEventList, cancellationToken);
@@ -480,6 +493,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         CancellationToken cancellationToken = default)
     {
         var list = records.ToList();
+        Purify(list);
         try
         {
             if (list.Count == 0) return true;

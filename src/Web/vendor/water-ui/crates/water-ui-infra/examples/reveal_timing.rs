@@ -31,9 +31,15 @@
 //!
 //! ```text
 //! --paint-spread <f> --stroke-overlap <f> --max-steps <n>
-//! --settle-fraction <f> --settle-budget <f>
+//! --settle-fraction <f> --settle-budget <f> --detail <small|medium|large|extralarge>
 //! --wet-darken <f> --wet-sheen-add <f> --sheen-depth <f> --reference <dir>
 //! ```
+//!
+//! `--settle-fraction 0` settles from the last stroke on a tail capped at
+//! `MAX_TAIL_TICKS`, which is what the catalogue ships; the default is the
+//! fixed `SETTLE_TICK_FRACTION` tail on the untrimmed timeline. An id of
+//! `lucide:<name>` builds that icon of `tests/fixtures/lucide-icons.json`
+//! through `svg_icon_scene`, as shipped (the choreography flags do not apply).
 //!
 //! Output to `<out_dir>`: `frame-00.png`..`frame-NN.png` (straight-alpha
 //! sRGB), `strip.png` (every frame composited over a light ground in a
@@ -53,8 +59,8 @@ use water_ui_core::domain::optics::RenderParams;
 use water_ui_core::domain::sim::SimParams;
 use water_ui_core::domain::{Background, Image, Operation, Palette, Rgb, Scene, Seed};
 use water_ui_infra::authoring::{
-    ArtworkCatalogue, Choreography, DEFAULT_INTENSITY, DetailLevel, SETTLE_TICK_FRACTION,
-    choreograph_scene_with,
+    ArtworkCatalogue, Choreography, DEFAULT_INTENSITY, DetailLevel, IconHints,
+    SETTLE_TICK_FRACTION, choreograph_scene_with, parse_icon_elements, svg_icon_scene,
 };
 use water_ui_infra::export::{FrameSequence, PngExporter, srgb_to_linear};
 use water_ui_infra::gpu::{GpuContext, GpuEngine};
@@ -523,7 +529,44 @@ struct Config {
     wet_darken: Option<f32>,
     wet_sheen_add: Option<f32>,
     sheen_depth: Option<f32>,
+    detail: Option<DetailLevel>,
     reference: Option<PathBuf>,
+}
+
+/// The id prefix that selects a Lucide fixture icon instead of a catalogue
+/// artwork.
+const LUCIDE_PREFIX: &str = "lucide:";
+
+/// The scene `svg_icon_scene` ships for the fixture icon `name`.
+fn lucide_scene(
+    name: &str,
+    palette: &Palette,
+    detail: DetailLevel,
+    background: Background,
+) -> Scene {
+    let json = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/lucide-icons.json"
+    ))
+    .expect("tests/fixtures/lucide-icons.json");
+    let data: std::collections::BTreeMap<String, serde_json::Value> =
+        serde_json::from_str(&json).expect("icon map");
+    let Some(icon) = data.get(name) else {
+        eprintln!("unknown Lucide icon {name:?}; known: {:?}", data.keys());
+        std::process::exit(1);
+    };
+    let elements = parse_icon_elements(&icon.to_string()).expect("icon elements");
+    svg_icon_scene(
+        name,
+        &elements,
+        SEED,
+        palette,
+        DEFAULT_INTENSITY,
+        detail,
+        background,
+        None,
+        &IconHints::default(),
+    )
 }
 
 /// Parsed command line: the sweep overrides plus the positionals.
@@ -542,12 +585,16 @@ impl Config {
     /// re-rates the settle as [`settle_rate_for_ticks`] would with a budget
     /// other than `SETTLE_TICK_BUDGET`.
     fn scene_for(&self, id: &str, palette: &Palette, background: Background) -> Scene {
+        let detail = self.detail.unwrap_or(DetailLevel::Large);
+        if let Some(name) = id.strip_prefix(LUCIDE_PREFIX) {
+            return lucide_scene(name, palette, detail, background);
+        }
         let mut scene = ArtworkCatalogue::by_id_for_unchoreographed(
             id,
             SEED,
             palette,
             DEFAULT_INTENSITY,
-            DetailLevel::Large,
+            detail,
             background,
             None,
         )
@@ -597,7 +644,7 @@ fn parse_cli() -> Cli {
         }
         let (name, value) = match arg.as_str() {
             "--paint-spread" | "--stroke-overlap" | "--settle-fraction" | "--settle-budget"
-            | "--wet-darken" | "--wet-sheen-add" | "--sheen-depth" | "--reference" => {
+            | "--detail" | "--wet-darken" | "--wet-sheen-add" | "--sheen-depth" | "--reference" => {
                 match args.next() {
                     Some(v) => (arg.clone(), v),
                     None => {
@@ -646,6 +693,13 @@ fn parse_cli() -> Cli {
                     usage();
                 }
             },
+            "--detail" => match DetailLevel::ALL.into_iter().find(|d| d.name() == value) {
+                Some(d) => config.detail = Some(d),
+                None => {
+                    eprintln!("--detail needs small, medium, large or extralarge; got {value:?}");
+                    usage();
+                }
+            },
             "--reference" => config.reference = Some(PathBuf::from(&value)),
             _ => unreachable!("handled above"),
         }
@@ -687,7 +741,7 @@ fn usage() -> ! {
         "usage: reveal_timing <out_dir> [id] [palette] [frames] [flags...]\n\
          flags: --paint-spread <f> --stroke-overlap <f> --max-steps <n>
 \
-                --settle-fraction <f> --settle-budget <f>
+                --settle-fraction <f> --settle-budget <f> --detail <tier>
 \
                 --wet-darken <f> --wet-sheen-add <f> --sheen-depth <f> --reference <dir>"
     );
@@ -718,7 +772,7 @@ fn main() {
     } else if ArtworkCatalogue::stages(&id).is_some() {
         eprintln!("{id} is staged and seeks linearly; use the render_stops example");
         std::process::exit(1);
-    } else if ArtworkCatalogue::ids().contains(&id.as_str()) {
+    } else if ArtworkCatalogue::ids().contains(&id.as_str()) || id.starts_with(LUCIDE_PREFIX) {
         vec![id.as_str()]
     } else {
         eprintln!("unknown id {id:?}; known: {:?}", ArtworkCatalogue::ids());
@@ -763,7 +817,7 @@ fn main() {
 
     for id in &ids {
         let dir = if ids.len() > 1 {
-            out_dir.join(id)
+            out_dir.join(id.replace(':', "-"))
         } else {
             out_dir.clone()
         };

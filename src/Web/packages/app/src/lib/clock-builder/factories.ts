@@ -5,6 +5,7 @@
  * clock face builder.
  */
 
+import { DashboardVisibility } from "@nocturne/api-client";
 import { randomUUID } from "#lib/utils/index.js";
 import type { ClockElement, ClockFaceConfig } from "#lib/api/index.js";
 import { DEFAULT_ELEMENT_COLOR } from "./utils";
@@ -29,15 +30,13 @@ export function createDefaultElement(type: ClockElementType): ClockElement {
       opacity: 1.0,
     },
   };
-  if (info.hasHoursOption) element.hours = 3;
-  if (info.hasMinutesAheadOption) element.minutesAhead = 30;
   if (type === "tracker") {
     element.show = ["name", "remaining"];
-    element.visibilityThreshold = "always";
+    element.visibilityThreshold = DashboardVisibility.Always;
   }
   if (type === "trackers") {
     element.show = ["icon", "name", "remaining"];
-    element.visibilityThreshold = "always";
+    element.visibilityThreshold = DashboardVisibility.Always;
     element.categories = [];
   }
   if (type === "text") {
@@ -49,21 +48,6 @@ export function createDefaultElement(type: ClockElementType): ClockElement {
   if (type === "chart") {
     element.width = 400;
     element.height = 200;
-    element.hours = 3;
-    element.chartConfig = {
-      showIob: false,
-      showCob: false,
-      showBasal: false,
-      showBolus: true,
-      showCarbs: true,
-      showDeviceEvents: false,
-      showAlarms: false,
-      showTrackers: false,
-      showPredictions: false,
-      lockToggles: true,
-      showLegend: false,
-      asBackground: false,
-    };
   }
   return element;
 }

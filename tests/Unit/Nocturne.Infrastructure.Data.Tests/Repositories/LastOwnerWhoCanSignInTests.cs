@@ -48,7 +48,7 @@ public class LastOwnerWhoCanSignInTests : IDisposable
     private TenantMembershipRepository Members(IAccountLinkRoute route) => new(Contexts(), route);
 
     private SubjectRepository Subjects(IAccountLinkRoute route) =>
-        new(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)), route);
+        new(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)), route, time: TimeProvider.System);
 
     private async Task<(Guid A, Guid AMember)> ArrangeAsync(bool aSignsIn, OtherOwner b, IAccountLinkRoute route)
     {

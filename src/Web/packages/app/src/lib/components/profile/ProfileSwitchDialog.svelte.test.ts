@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -13,7 +14,7 @@ vi.mock("#lib/api/generated/profileActivations.generated.remote.js", () => ({
     create_args.push(args);
     return create_impl();
   },
-  getActivationStatus: () => ({ current: status_current, loading: false, error: undefined }),
+  getActivationStatus: () => remoteQuery(() => status_current),
 }));
 
 import ProfileSwitchDialog from "./ProfileSwitchDialog.svelte";

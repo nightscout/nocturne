@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Services.Entries;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -31,7 +32,7 @@ public class EntryServiceUploadTests
             .ReturnsAsync(new InvalidatingDecomposition<Entry>());
         StubStoredAt();
 
-        _sut = new EntryService(_store.Object, _decomposer.Object, Mock.Of<IEntryCache>(), _logger.Object);
+        _sut = new EntryService(_store.Object, _decomposer.Object, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), _logger.Object);
     }
 
     [Fact]
@@ -123,8 +124,8 @@ public class EntryServiceUploadTests
     [Fact]
     public async Task ResendOfAReadingStoredUnderAUuidLegacyId_IsWrittenUnderThatId()
     {
-        var legacyId = Guid.NewGuid().ToString().ToUpperInvariant();
-        var stored = new Entry { Id = legacyId, Sgv = 164, Mgdl = 164, Mills = 1000, Device = "Trio", Type = "sgv" };
+        var legacyId = Guid.NewGuid().ToString();
+        var stored = new Entry { Id = legacyId.ToUpperInvariant(), Sgv = 164, Mgdl = 164, Mills = 1000, Device = "Trio", Type = "sgv" };
         StubStoredAt((1000L, stored));
 
         var upload = await _sut.UpsertUploadAsync(

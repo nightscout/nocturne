@@ -1,16 +1,19 @@
 ---
-title: Site Change Impact
+title: Site change impact
 ---
 
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
 </script>
 
-# Site Change Impact
+# Site change impact
 
-The Site Change Impact report answers the question "what does my glucose do
+The Site change impact report answers the question "what does my glucose do
 around an infusion site change?". It lays all your site changes on top of each
 other, so a pattern that repeats becomes clear.
+
+<Screenshot id="report-site-change-impact" />
 
 ## What it shows
 
@@ -20,7 +23,7 @@ Above the chart, the report shows the number of **site changes analyzed** and
 the average **days between changes**. A site change, a pod change and a cannula
 change all count.
 
-### Glucose Pattern Around Site Changes
+### Glucose pattern around site changes
 
 The vertical line in the chart is the moment of the site change. The chart
 shows your glucose from 12 hours before the change to 24 hours after it.
@@ -47,7 +50,7 @@ pattern. To include more of them:
 
 1. At the top of the report, select the date range.
 2. Select **90 Days**.
-3. Select **Apply Filters**. The report now uses all the site changes in 90
+3. Select **Apply filters**. The report now uses all the site changes in 90
    days.
 4. Look at the median line before and after the vertical line. Compare the
    shape with the shape for 30 days.
@@ -55,12 +58,12 @@ pattern. To include more of them:
 ## Good to know
 
 - The report needs at least 2 site changes in the period. With fewer, it shows
-  **Insufficient Data** and the number of site changes it found.
+  **Insufficient data** and the number of site changes it found.
 - The report also needs enough glucose readings around the site changes. If
-  there are too few, it shows **Insufficient Data**.
+  there are too few, it shows **Insufficient data**.
 - The report finds site changes from the device events in your data. If your
   pump or app does not record site changes, log them in the
-  [Treatment Log](/docs/reports/treatments).
+  [Treatment log](/docs/reports/treatments).
 
 <Callout type="info" title="A pattern to discuss">
 

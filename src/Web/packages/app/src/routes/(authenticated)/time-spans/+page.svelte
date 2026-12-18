@@ -190,7 +190,6 @@
           {versions}
           {changes}
           glucose={overview.glucose}
-          glucoseYMax={thresholds.current.glucoseYMax}
           window={mode === "timeline" && !windowIsWholeRange ? stageWindow : null}
           selectedChange={selectedChange?.mills ?? null}
           onWindowMove={moveWindow}
@@ -280,7 +279,7 @@
                   size="sm"
                   pressed={!hidden.has(group.key)}
                   onPressedChange={(pressed: boolean) => setShown(group.key, pressed)}
-                  aria-label="Show {group.label.toLowerCase()}"
+                  aria-label="Show {group.label}"
                 >
                   {group.label}
                 </Toggle>

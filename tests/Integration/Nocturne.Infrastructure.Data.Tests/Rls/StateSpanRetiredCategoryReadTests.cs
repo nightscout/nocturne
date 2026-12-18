@@ -4,10 +4,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
 
@@ -62,7 +64,7 @@ public class StateSpanRetiredCategoryReadTests : IAsyncLifetime
             StartTimestamp = Origin.AddDays(1),
             Source = "a",
             OriginalId = "shared-1",
-        }));
+        }, WriteOrigin.Live));
 
         written.Category.Should().Be(StateSpanCategory.PumpMode);
         await using var read = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant);
@@ -95,7 +97,7 @@ public class StateSpanRetiredCategoryReadTests : IAsyncLifetime
         return await read(new StateSpanRepository(
             scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<StateSpanRepository>.Instance));
     }
 }

@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -14,7 +15,7 @@ let settings: TenantAlertSettingsResponse = {
 let updateImpl: () => Promise<TenantAlertSettingsResponse>;
 
 vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", () => ({
-  get: () => ({ current: settings }),
+  get: () => remoteQuery(() => settings),
   update: () => updateImpl(),
 }));
 

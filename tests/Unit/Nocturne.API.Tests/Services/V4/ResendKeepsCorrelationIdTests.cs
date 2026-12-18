@@ -26,7 +26,7 @@ public class ResendKeepsCorrelationIdTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
     private readonly TestNocturneDbContextFactory _factory;
-    private readonly IAuditContext _audit = Mock.Of<IAuditContext>();
+    private readonly IAuditContext _audit = new TestAuditActor();
     private readonly IDuplicateLinker _dedup = Mock.Of<IDuplicateLinker>();
 
     public ResendKeepsCorrelationIdTests()

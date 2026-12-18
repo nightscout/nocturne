@@ -28,7 +28,8 @@ const live = vi.hoisted(() => ({
   fault: () => {},
 }));
 
-vi.mock("$app/navigation", () => ({
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   goto: vi.fn((url: string) => {
     pageState.url = new URL(url) as typeof pageState.url;
     return Promise.resolve();
@@ -66,7 +67,7 @@ vi.mock("water-ui", async (importOriginal) => {
       ],
     },
   });
-  const module = { catalogueScene: () => donor } as unknown as WasmModule;
+  const module = { catalogueScene: () => donor, defaultSeed: () => 1610 } as unknown as WasmModule;
   const player = {
     get state() {
       return { mode: "live", motion: live.motion } as PlayerState;

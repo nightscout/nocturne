@@ -208,7 +208,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
                 minutes = minutes.Value,
             }));
 
-            var name = Truncate($"{definition.Name}: {ThresholdLabel(definition, threshold)}", ColumnLengths.AlertRule.Name);
+            var name = ColumnText.Fit($"{definition.Name}: {ThresholdLabel(definition, threshold)}", ColumnLengths.AlertRule.Name);
             var severity = MapSeverity(threshold.Urgency);
             var scopeClass = _scopeClassifier.Classify(AlertConditionType.TrackerAge, conditionParams);
 
@@ -372,7 +372,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
 
         // Snake_case, the condition models' wire form (ReservoirCondition).
         var conditionParams = ConditionSchema.Stamp(JsonSerializer.Serialize(new { @operator = "<", value = units }));
-        var name = Truncate($"{definition.Name}: below {units} U", ColumnLengths.AlertRule.Name);
+        var name = ColumnText.Fit($"{definition.Name}: below {units} U", ColumnLengths.AlertRule.Name);
         var severity = MapSeverity(definition.LowReservoirUrgency);
         var scopeClass = _scopeClassifier.Classify(AlertConditionType.Reservoir, conditionParams);
 
@@ -489,7 +489,4 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         NotificationUrgency.Warn => AlertRuleSeverity.Warning,
         _ => AlertRuleSeverity.Info,
     };
-
-    private static string Truncate(string value, int max) =>
-        value.Length <= max ? value : value[..max];
 }

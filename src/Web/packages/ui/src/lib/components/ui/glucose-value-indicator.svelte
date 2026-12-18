@@ -34,8 +34,6 @@
      * when `glucoseTileFill` says the tile is painted.
      */
     background?: Snippet;
-    /** Range of the reading as text, shown beside the value (e.g. "In range"), so colour is not the only cue */
-    rangeLabel?: string;
     /**
      * What a screen reader speaks, politely, when it changes: the value, its direction and its range.
      * Empty while there is no current reading to speak. Without it the indicator holds no live region.
@@ -59,7 +57,6 @@
     onSyncClick,
     size = "lg",
     background,
-    rangeLabel,
     announcement,
     trailing,
     class: className = "",
@@ -175,9 +172,6 @@
         <span class="relative">{displayValue}</span>
       {:else}
         {displayValue}
-      {/if}
-      {#if rangeLabel}
-        <span class="relative text-xs font-semibold">{rangeLabel}</span>
       {/if}
       {#if trailing}
         <span class="relative inline-flex">{@render trailing()}</span>

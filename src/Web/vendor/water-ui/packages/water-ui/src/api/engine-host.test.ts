@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EngineHost, answeringAdapterRequest } from './engine-host';
+import { EngineHost, answeringAdapterRequest, requestDeviceEarly } from './engine-host';
 import type { WasmEngine, WasmModule } from './wasm-types';
 
 afterEach(() => {
@@ -196,6 +196,43 @@ describe('EngineHost.booting', () => {
   });
 });
 
+describe('EngineHost.onReady', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('tells a listener once a boot has made the engine ready, with no boot left in progress', async () => {
+    const host = new EngineHost({ loadModule: async () => fakeModule().module, capabilities: gpu });
+    const seen: [boolean, boolean][] = [];
+    host.onReady(() => seen.push([host.ready, host.booting === null]));
+
+    await host.warm();
+    await settle();
+
+    expect(seen).toEqual([[true, true]]);
+  });
+
+  it('stays quiet when the boot fails', async () => {
+    const host = new EngineHost({ loadModule: () => Promise.reject(new Error('no device')), capabilities: gpu });
+    const listener = vi.fn();
+    host.onReady(listener);
+
+    await host.warm();
+    await settle();
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('stops telling a listener that unsubscribed', async () => {
+    const host = new EngineHost({ loadModule: async () => fakeModule().module, capabilities: gpu });
+    const listener = vi.fn();
+    host.onReady(listener)();
+
+    await host.warm();
+    await settle();
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
 describe('EngineHost.stillTurn', () => {
   it('hands out one turn at a time, in the order asked', async () => {
     const host = new EngineHost();
@@ -278,5 +315,118 @@ describe('the adapter the capability probe was handed', () => {
     await host.acquire();
     expect(seen).toEqual(['probed adapter']);
     vi.unstubAllGlobals();
+  });
+});
+
+describe('EngineHost boot (stages overlapped)', () => {
+  it('fetches the module while the adapter is still being asked for, where WebGPU exists', async () => {
+    const order: string[] = [];
+    let answer!: (value: { webgpu: boolean; adapter: boolean; reducedMotion: boolean; offscreenCanvas: boolean }) => void;
+    const host = new EngineHost({
+      webgpuPresent: () => true,
+      loadModule: async () => {
+        order.push('module');
+        return fakeModule().module;
+      },
+      capabilities: () => {
+        order.push('adapter');
+        return new Promise((resolve) => (answer = resolve));
+      },
+    });
+    const warmed = host.warm();
+    await Promise.resolve();
+    expect(order).toEqual(['module', 'adapter']);
+    answer(await gpu());
+    expect(await warmed).toBe(true);
+    expect(order).toEqual(['module', 'adapter']);
+  });
+
+  it('reports no GPU when the adapter is refused, though the module was fetched', async () => {
+    const loadModule = vi.fn(async () => fakeModule().module);
+    const host = new EngineHost({
+      webgpuPresent: () => true,
+      loadModule,
+      capabilities: async () => ({ webgpu: true, adapter: false, reducedMotion: false, offscreenCanvas: false }),
+    });
+    expect(await host.warm()).toBe(false);
+    expect(loadModule).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not report a module that fails to load as unhandled when the adapter is refused first', async () => {
+    const host = new EngineHost({
+      webgpuPresent: () => true,
+      loadModule: () => Promise.reject(new Error('offline')),
+      capabilities: async () => ({ webgpu: true, adapter: false, reducedMotion: false, offscreenCanvas: false }),
+    });
+    await expect(host.acquire()).rejects.toMatchObject({ code: 'WebGpuUnavailable' });
+  });
+
+  it('asks the probed adapter for the device before the module has loaded', async () => {
+    vi.stubGlobal('navigator', { gpu: { requestAdapter: () => Promise.resolve('fresh adapter') } });
+    const order: string[] = [];
+    const requestDevice = vi.fn((descriptor?: object) => {
+      order.push('device');
+      void descriptor;
+      return Promise.resolve('device');
+    });
+    const adapter = { requestDevice, features: { has: (name: string) => name === 'timestamp-query' } };
+    const { module } = fakeModule();
+    const create = module.WatercolourEngine.create;
+    const got: unknown[] = [];
+    module.WatercolourEngine.create = async () => {
+      const own = (await (navigator as unknown as { gpu: { requestAdapter(): Promise<typeof adapter> } }).gpu.requestAdapter());
+      got.push(await own.requestDevice({ label: 'engine' }));
+      return create();
+    };
+    const host = new EngineHost({
+      capabilities: gpu,
+      probedAdapter: () => adapter,
+      loadModule: async () => {
+        order.push('module');
+        return module;
+      },
+    });
+    await host.acquire();
+    expect(order).toEqual(['device', 'module']);
+    expect(got).toEqual(['device']);
+    expect(requestDevice).toHaveBeenCalledTimes(1);
+    expect(requestDevice).toHaveBeenCalledWith({ label: 'water-ui', requiredFeatures: ['timestamp-query'] });
+    // The adapter's own method is back once the engine has its device.
+    expect(Object.prototype.hasOwnProperty.call(adapter, 'requestDevice')).toBe(true);
+    expect(adapter.requestDevice).toBe(requestDevice);
+  });
+});
+
+describe('requestDeviceEarly', () => {
+  afterEach(() => {
+    delete (globalThis as { __waterUiBoot?: unknown }).__waterUiBoot;
+  });
+
+  it('asks for no feature the adapter lacks, and nothing of no adapter', async () => {
+    const requestDevice = vi.fn(() => Promise.resolve('device'));
+    expect(await requestDeviceEarly({ requestDevice, features: { has: () => false } })).toBe('device');
+    expect(requestDevice).toHaveBeenCalledWith({ label: 'water-ui', requiredFeatures: [] });
+    expect(requestDeviceEarly(undefined)).toBeUndefined();
+    expect(requestDeviceEarly({})).toBeUndefined();
+  });
+
+  it('hands over the device the early script already asked that adapter for, once', async () => {
+    const requestDevice = vi.fn(() => Promise.resolve('late device'));
+    const adapter = { requestDevice, features: { has: () => false } };
+    (globalThis as { __waterUiBoot?: unknown }).__waterUiBoot = { adapter: Promise.resolve(adapter), device: Promise.resolve('early device') };
+    expect(await requestDeviceEarly(adapter)).toBe('early device');
+    expect(requestDevice).not.toHaveBeenCalled();
+    expect(await requestDeviceEarly(adapter)).toBe('late device');
+  });
+
+  it('asks itself when the early script`s adapter is another one, or its device failed', async () => {
+    const requestDevice = vi.fn(() => Promise.resolve('late device'));
+    const adapter = { requestDevice, features: { has: () => false } };
+    (globalThis as { __waterUiBoot?: unknown }).__waterUiBoot = { adapter: Promise.resolve({}), device: Promise.resolve('early device') };
+    expect(await requestDeviceEarly(adapter)).toBe('late device');
+    const failed = Promise.reject(new Error('refused'));
+    failed.catch(() => {});
+    (globalThis as { __waterUiBoot?: unknown }).__waterUiBoot = { adapter: Promise.resolve(adapter), device: failed };
+    expect(await requestDeviceEarly(adapter)).toBe('late device');
   });
 });

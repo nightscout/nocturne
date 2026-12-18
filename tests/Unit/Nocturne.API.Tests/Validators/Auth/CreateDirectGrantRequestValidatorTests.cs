@@ -1,5 +1,6 @@
 using FluentValidation.TestHelper;
 using Nocturne.API.Controllers.Authentication;
+using Nocturne.API.Helpers;
 using Nocturne.API.Validators.Auth;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
@@ -105,5 +106,20 @@ public class CreateDirectGrantRequestValidatorTests
         request.Scopes = [Scope.GlucoseRead, Scope.TreatmentsReadWrite, Scope.FullAccess];
         var result = _validator.TestValidate(request);
         result.ShouldNotHaveAnyValidationErrors();
+    }
+
+    [Fact]
+    public void An_invalid_scope_is_quoted_to_one_short_line()
+    {
+        var scope = new string('s', 30) + "\n" + new string('t', 470);
+        var request = ValidRequest();
+        request.Scopes = [scope];
+
+        var result = _validator.TestValidate(request);
+
+        result.ShouldHaveAnyValidationError().WithErrorMessage($"Invalid scope: {LogText.Quote(scope)}");
+        var message = result.Errors.Single().ErrorMessage;
+        LogText.Quote(scope).Should().HaveLength(LogText.MaxQuotedLength);
+        message.Should().NotContain("\n");
     }
 }

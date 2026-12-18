@@ -26,6 +26,8 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     private readonly Mock<IProfileActivationResolver> _activations = new();
     private readonly Mock<IBasalScheduleRepository> _basal = new();
     private readonly Mock<ISensitivityScheduleRepository> _sensitivity = new();
+    private readonly Mock<ITherapySettingsRepository> _therapySettings = new();
+    private readonly Mock<ITherapySettingsResolver> _settings = new();
     private readonly Mock<IApsSnapshotRepository> _aps = new();
     private readonly Mock<IStateSpanRepository> _stateSpans = new();
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
@@ -52,8 +54,8 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         Mock.Of<ICarbRatioScheduleRepository>(),
         _sensitivity.Object,
         Mock.Of<ITargetRangeScheduleRepository>(),
-        Mock.Of<ITherapySettingsRepository>(),
-        Mock.Of<ITherapySettingsResolver>(),
+        _therapySettings.Object,
+        _settings.Object,
         new ProfileVersionCache(TestTenantCache.Create(_cache)),
         _aps.Object,
         _stateSpans.Object);
@@ -194,6 +196,59 @@ public sealed class ProfileHistoryServiceTests : IDisposable
 
         version.Basal.Single().Value.Should().Be(0.5);
         version.Percentage.Should().Be(50);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    public async Task AStoredPercentageAtOrBelowZero_LeavesTheSchedulesUnscaled_AndKeepsTheTimeshift(int percentage)
+    {
+        Spans(new ProfileSpan(
+            "Default", From, To, CircadianAdjustment.Of(new ProfileActivation { Percentage = percentage, TimeshiftMs = 2 * Hour })));
+        BasalVersions("Default", Basal("Default", From - 24 * Hour, (0, 0.8), (6, 1.0)));
+
+        var version = (await Service().GetHistoryAsync(From, To)).Versions.Single();
+        var lanes = await Service().GetLanesAsync(From, To, loop: false, temporaryTargets: false);
+
+        version.Percentage.Should().Be(100);
+        version.TimeshiftHours.Should().Be(2);
+        version.Basal.Select(e => (e.TimeAsSeconds, e.Value)).Should().Equal((0, 0.8), (4 * 3600, 1.0), (22 * 3600, 0.8));
+        lanes.Basal.Select(s => (s.StartMills, s.EndMills, s.Value))
+            .Should().Equal((From, From + 4 * Hour, 0.8), (From + 4 * Hour, From + 22 * Hour, 1.0), (From + 22 * Hour, To, 0.8));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    public async Task AStoredPercentageAtOrBelowZero_WithNoTimeshift_IsNoAdjustment(int percentage)
+    {
+        Spans(new ProfileSpan("Default", From, To, CircadianAdjustment.Of(new ProfileActivation { Percentage = percentage })));
+        BasalVersions("Default", Basal("Default", From - 24 * Hour, (0, 0.8)));
+
+        var version = (await Service().GetHistoryAsync(From, To)).Versions.Single();
+
+        version.Percentage.Should().BeNull();
+        version.Basal.Single().Value.Should().Be(0.8);
+    }
+
+    [Fact]
+    public async Task ASettingsTimezoneChange_CutsAnActivationSnapshot()
+    {
+        var snapshot = new ProfileActivationSnapshot { Basal = Entries((0, 0.5)) };
+        Spans(new ProfileSpan("Default", From, To, null, snapshot));
+        _therapySettings.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new TherapySettings { ProfileName = "Default", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From + 12 * Hour).UtcDateTime },
+                new TherapySettings { ProfileName = "Default", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From - 24 * Hour).UtcDateTime },
+            ]);
+        _settings.Setup(s => s.GetTimezoneAtAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long at, string? _, CancellationToken _) => at < From + 12 * Hour ? "UTC" : "Etc/GMT-3");
+
+        var history = await Service().GetHistoryAsync(From, To);
+
+        history.Versions.Select(v => (v.StartMills, v.EndMills, v.Timezone))
+            .Should().Equal((From, From + 12 * Hour, "UTC"), (From + 12 * Hour, To, "Etc/GMT-3"));
     }
 
     [Fact]

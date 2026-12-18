@@ -2,14 +2,21 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 
 type ShellProps = {
-  engine: { nowMinute: number; displayDateRangeWithPredictions: { to: Date } };
+  engine: {
+    nowMinute: number;
+    displayDateRange: { from: Date };
+    displayDateRangeWithPredictions: { to: Date };
+    chartDataError: string | null;
+  };
+  legend: { bolus: boolean; carbs: boolean; iob: boolean };
+  predictions: { show: boolean; displayMode: string; enabled: boolean };
   tracks?: (anchor: unknown) => void;
 };
 
 const shell = vi.hoisted(() => ({
   props: undefined as undefined | ShellProps,
   glucoseTrack: undefined as undefined | { lineColorMode: string; lineColor: string },
-  predictionTrack: undefined as undefined | { displayMode: string },
+  predictionTracks: 0,
 }));
 
 vi.mock("#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte", () => ({
@@ -35,12 +42,8 @@ vi.mock("@nocturne/charts", async (original) => ({
       },
     };
   },
-  PredictionTrack: (_anchor: unknown, props: { displayMode: string }) => {
-    shell.predictionTrack = {
-      get displayMode() {
-        return props.displayMode;
-      },
-    };
+  PredictionTrack: () => {
+    shell.predictionTracks++;
   },
 }));
 
@@ -52,15 +55,40 @@ import {
   predictionMinutes,
 } from "#lib/stores/appearance-store.svelte.js";
 import ClockChart from "./ClockChart.svelte";
+import type { ClockDefaults } from "./clock-face-data.svelte";
 
 const MINUTE = 60_000;
+
+/** Values no web constant holds, so a draw that matches them read them from the served defaults. */
+const served: ClockDefaults = {
+  hours: 6,
+  minutesAhead: 45,
+  chart: {
+    showIob: true,
+    showCob: false,
+    showBasal: false,
+    showBolus: false,
+    showCarbs: false,
+    showDeviceEvents: false,
+    showAlarms: false,
+    showTrackers: false,
+    showPredictions: true,
+    lockToggles: true,
+    showLegend: false,
+    asBackground: false,
+    predictionMinutes: 120,
+    predictionDisplayMode: "lines",
+    lineColorMode: "threshold",
+    lineColor: "#abcdef",
+  },
+};
 
 describe("ClockChart", () => {
   afterEach(() => {
     vi.useRealTimers();
     shell.props = undefined;
     shell.glucoseTrack = undefined;
-    shell.predictionTrack = undefined;
+    shell.predictionTracks = 0;
     predictionMinutes.current = 30;
     predictionDisplayMode.current = "cone";
     chartLineColorMode.current = "continuous";
@@ -73,16 +101,28 @@ describe("ClockChart", () => {
         chartConfig: undefined,
         hours: undefined,
         glucoseUnits: "mg/dl",
+        defaults: served,
       },
     });
   }
 
-  function renderWith(chartConfig: ClockChartConfig | undefined, predictions: object | null = {}) {
-    const source = { data: null, chart: null, predictions };
+  function renderWith(
+    chartConfig: ClockChartConfig | undefined,
+    predictions: object | null = {},
+    read: { chart?: object | null; chartError?: string | null } = {}
+  ) {
+    const source = { data: null, chart: null, predictions, chartError: null, ...read };
     return render(ClockChart, {
-      props: { chartConfig, hours: undefined, glucoseUnits: "mg/dl" },
+      props: { chartConfig, hours: undefined, glucoseUnits: "mg/dl", defaults: served },
       context: new Map([["nocturne:app:clock-face-data", source]]),
     });
+  }
+
+  function lookbackHours(): number {
+    return (
+      (shell.props!.engine.nowMinute - shell.props!.engine.displayDateRange.from.getTime()) /
+      (60 * MINUTE)
+    );
   }
 
   function minutesAhead(): number {
@@ -109,7 +149,8 @@ describe("ClockChart", () => {
       });
 
       expect(minutesAhead()).toBe(60);
-      expect(shell.predictionTrack!.displayMode).toBe("lines");
+      expect(shell.props!.predictions).toEqual({ show: true, displayMode: "lines", enabled: true });
+      expect(shell.predictionTracks).toBe(1);
       expect(shell.glucoseTrack!.lineColorMode).toBe("single");
       expect(shell.glucoseTrack!.lineColor).toBe("#112233");
     });
@@ -118,26 +159,40 @@ describe("ClockChart", () => {
       renderWith({ showPredictions: true, predictionMinutes: 60 }, null);
 
       expect(minutesAhead()).toBeLessThan(60);
-      expect(shell.predictionTrack).toBeUndefined();
+      expect(shell.props!.predictions.show).toBe(false);
     });
 
     it.each([
       ["names no chart config", undefined],
-      ["names none of the settings", { showPredictions: true }],
-    ])("draws the app defaults for a face that %s", (_name, chartConfig) => {
+      ["names none of the settings", {}],
+    ])("draws the served defaults for a face that %s", (_name, chartConfig) => {
       predictionMinutes.current = 240;
       predictionDisplayMode.current = "uam";
       chartLineColorMode.current = "single";
       chartLineColor.current = "#ff0000";
 
-      renderWith(chartConfig === undefined ? undefined : { ...chartConfig });
+      renderWith(chartConfig);
 
-      expect(shell.glucoseTrack!.lineColorMode).toBe("continuous");
-      expect(shell.glucoseTrack!.lineColor).toBe("#22c55e");
-      if (chartConfig !== undefined) {
-        expect(minutesAhead()).toBe(30);
-        expect(shell.predictionTrack!.displayMode).toBe("cone");
-      }
+      expect(shell.glucoseTrack!.lineColorMode).toBe("threshold");
+      expect(shell.glucoseTrack!.lineColor).toBe("#abcdef");
+      expect(minutesAhead()).toBe(120);
+      expect(shell.props!.predictions.displayMode).toBe("lines");
+      expect(lookbackHours()).toBe(6);
+      expect(shell.props!.legend).toMatchObject({ bolus: false, carbs: false, iob: true });
+    });
+
+    it("draws the setting a face names over the served default", () => {
+      renderWith({ showBolus: true, predictionMinutes: 15 }, {});
+
+      expect(shell.props!.legend.bolus).toBe(true);
+      expect(minutesAhead()).toBe(15);
+    });
+
+    it("draws the served default for a setting whose saved value names no known mode", () => {
+      renderWith({ lineColorMode: "rainbow", predictionDisplayMode: "hologram" });
+
+      expect(shell.glucoseTrack!.lineColorMode).toBe("threshold");
+      expect(shell.props!.predictions.displayMode).toBe("lines");
     });
   });
 
@@ -164,5 +219,29 @@ describe("ClockChart", () => {
     await screen.unmount();
 
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  describe("the error of a failed chart read", () => {
+    it("is none, and no forecast is drawn, when the face holds no data source", () => {
+      renderChart();
+
+      expect(shell.props!.engine.chartDataError).toBeNull();
+      expect(shell.props!.predictions.show).toBe(false);
+    });
+
+    it("is the source's when there is no chart to draw", () => {
+      renderWith(undefined, null, { chartError: "The chart data could not be loaded." });
+
+      expect(shell.props!.engine.chartDataError).toBe("The chart data could not be loaded.");
+    });
+
+    it("is none over a chart that is drawn", () => {
+      renderWith(undefined, null, {
+        chart: { glucoseData: [] },
+        chartError: "The chart data could not be loaded.",
+      });
+
+      expect(shell.props!.engine.chartDataError).toBeNull();
+    });
   });
 });

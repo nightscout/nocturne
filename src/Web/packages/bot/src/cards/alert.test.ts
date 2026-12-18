@@ -8,7 +8,8 @@ import {
   cardTitle,
 } from "./card.test-utils.js";
 import { decodeActionValue, encodeTenantKey } from "../lib/action-value.js";
-import type { ActiveExcursionResponse } from "@nocturne/api-client";
+import { MissingTherapySetting, type ActiveExcursionResponse } from "@nocturne/api-client";
+import { CARD_TEXT } from "../lib/alert-card-text.js";
 import type { AlertPayload } from "../types.js";
 
 const TENANT = "018f2a1b-3c4d-7000-8000-a1b2c3d4e5f6";
@@ -108,6 +109,36 @@ describe("AlertCard for a rule that cannot run", () => {
     ]);
     expect(cardFields(card)).toHaveLength(0);
     expect(cardButtons(card)).toHaveLength(0);
+  });
+
+  it.each([
+    [MissingTherapySetting.Sensitivity, "no insulin sensitivity", "Set the insulin sensitivity in the therapy profile."],
+    [MissingTherapySetting.CarbRatio, "no carb ratio", "Set a carb ratio in the therapy profile."],
+  ])("names the setting a rule's forecast lacks: %s", (missingSetting, phrase, help) => {
+    const card = AlertCard({ payload: { ...notice, kind: "forecast_off", missingSetting } });
+
+    expect(cardTexts(card)).toEqual([
+      `This rule uses the glucose forecast. Forecast off: ${phrase} set. ${help}`,
+    ]);
+  });
+
+  it("says a rule that uses the forecast has none because a setting is not set", () => {
+    const card = AlertCard({ payload: { ...notice, kind: "forecast_off" } });
+
+    expect(cardTitle(card)).toBe("CRITICAL: Urgent low");
+    expect(cardTexts(card)).toEqual([
+      "This rule uses the glucose forecast, but there is no forecast because a therapy setting is not set. Open the rule to see which setting.",
+    ]);
+    expect(cardFields(card)).toHaveLength(0);
+    expect(cardButtons(card)).toHaveLength(0);
+  });
+
+  it("keeps the generic forecast text for a setting this build does not know", () => {
+    const card = AlertCard({
+      payload: { ...notice, kind: "forecast_off", missingSetting: "future_setting" as MissingTherapySetting },
+    });
+
+    expect(cardTexts(card)).toEqual([CARD_TEXT.forecastOff]);
   });
 
   it("says a rule whose auto-resolve or smart snooze cannot run still sends alerts", () => {

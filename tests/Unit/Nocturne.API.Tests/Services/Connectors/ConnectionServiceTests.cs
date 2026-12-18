@@ -331,6 +331,8 @@ public class ConnectionServiceTests
                 dataSource, 0, 0, null, null, 0, 0, null, null, 0, 0, null, null, [], []));
         var health = new ConnectorHealthService(
             new ConfigurationBuilder().Build(), _dataSources.Object, configurations.Object,
+            [],
+            Mock.Of<ITenantAccessor>(),
             NullLogger<ConnectorHealthService>.Instance, new FakeTimeProvider(Now));
 
         (await health.GetConnectorStatusesAsync()).Should().NotContain(s => s.Id == "oura");
@@ -646,14 +648,15 @@ public class ConnectionServiceTests
         _statuses.Add(new ConnectorStatusDto
         {
             Id = "myfitnesspal", Name = "myfitnesspal", Status = "Error", State = "Error", IsEnabled = true,
-            HasDatabaseConfig = true, StateMessage = "Sign-in was rejected",
+            HasDatabaseConfig = true,
+            StateReason = ConnectorSyncReason.SignInFailed,
         });
 
         var overview = await ListAsync();
 
         var connector = overview.Connections.Single();
         connector.Status.Should().Be(ConnectionStatus.Error);
-        connector.ErrorMessage.Should().Be("Sign-in was rejected");
+        connector.ErrorReason.Should().Be(ConnectorSyncReason.SignInFailed);
     }
 
     [Fact]
@@ -662,13 +665,14 @@ public class ConnectionServiceTests
         _statuses.Add(new ConnectorStatusDto
         {
             Id = "dexcom", Name = "dexcom", Status = "Stalled", State = "Stalled", IsEnabled = true,
-            HasDatabaseConfig = true, StateMessage = "The sync works, but Dexcom has sent no new readings",
+            HasDatabaseConfig = true,
+            StateReason = ConnectorSyncReason.Stalled,
         });
 
         var connector = (await ListAsync()).Connections.Single();
 
         connector.Status.Should().Be(ConnectionStatus.Stopped);
-        connector.ErrorMessage.Should().BeNull();
+        connector.ErrorReason.Should().BeNull();
     }
 
     private ConnectionService Service() =>

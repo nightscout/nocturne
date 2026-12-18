@@ -5,6 +5,7 @@
   import type { AlarmProfileConfiguration } from "#lib/api/index.js";
   import type { AlarmEvent } from "#lib/websocket/types.js";
   import { heldModal } from "#lib/utils/held-modal.js";
+  import type { Snippet } from "svelte";
 
   interface Props {
     event: AlarmEvent;
@@ -14,6 +15,8 @@
     onSnooze: (minutes?: number) => void;
     onDismiss: () => void;
     onEmergencyClick: () => void;
+    /** Shown in the dialog above its actions, as content outside a modal dialog is inert. */
+    children?: Snippet;
   }
 
   let {
@@ -24,6 +27,7 @@
     onSnooze,
     onDismiss,
     onEmergencyClick,
+    children,
   }: Props = $props();
 </script>
 
@@ -78,6 +82,7 @@
   <div
     class="relative flex-1 flex flex-col justify-end pb-12 container mx-auto max-w-lg px-4 gap-4"
   >
+    {@render children?.()}
     {#if profile?.snooze?.options?.length}
       <div class="grid grid-cols-2 gap-3">
         {#each profile?.snooze?.options ?? [] as minutes, i (i)}

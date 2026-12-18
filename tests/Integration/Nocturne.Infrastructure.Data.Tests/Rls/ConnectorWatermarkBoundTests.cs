@@ -7,6 +7,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
 
@@ -74,7 +75,7 @@ public class ConnectorWatermarkBoundTests : IAsyncLifetime
     }
 
     private static BolusRepository Boluses(INocturneDbContextFactory factory) => new(
-        factory, new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
+        factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
         NullLogger<BolusRepository>.Instance);
 
     private static BolusEntity Bolus(string source, DateTime at) => new()

@@ -21,6 +21,7 @@ using Nocturne.API.Services.Docs;
 using Nocturne.API.Services.Health.GoogleHealth;
 using Nocturne.API.Services.Health.Oura;
 using Nocturne.API.Services.Peers;
+using Nocturne.API.Services.Relay;
 using Nocturne.API.Services.Seeding;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Models.Authorization;
@@ -174,6 +175,8 @@ builder.Services.AddScoped<GoogleHealthService>();
 builder.Services.AddScoped<IGoogleHealthService>(provider => provider.GetRequiredService<GoogleHealthService>());
 builder.Services.AddScoped<IConnectorDataPurge>(provider => provider.GetRequiredService<GoogleHealthService>());
 builder.Services.AddGoogleHealthPlatform();
+builder.Services.AddScoped<GoogleHealthNutritionWriter>();
+builder.Services.AddScoped<Nocturne.API.Services.V4.FoodLogCarbHolds>();
 builder.Services.AddScoped<IGoogleHealthReadingWriter, GoogleHealthReadingWriter>();
 builder.Services.AddHostedService<GoogleHealthWorker>();
 builder.Services.AddScoped<OuraImportService>();
@@ -202,6 +205,7 @@ builder.Services.AddControllers(options =>
     options.Filters.Add<TenantCacheVaryFilter>();
     options.Filters.Add<RecreationBlockedFilter>();
     options.Filters.Add<RemoteAccountAccessFilter>();
+    options.Filters.Add<RelayOnlyOwnerFilter>();
     options.Filters.AddService<ReadAccessAuditFilter>();
     options.AddNocturneBindingConventions();
 })
@@ -245,6 +249,7 @@ builder.Services.AddConnectorInfrastructure(builder.Configuration);
 builder.Services.AddMigrationServices();
 builder.Services.AddCustomReports();
 builder.Services.AddPeers(builder.Configuration);
+builder.Services.AddRelay(builder.Configuration, builder.Environment);
 
 
 // Configure JWT authentication - derive signing key from instance key
@@ -321,6 +326,7 @@ builder.Services.AddCors(options =>
     });
 
     options.AddPolicy(LegacyApiCorsPolicy.Name, LegacyApiCorsPolicy.Configure);
+    options.AddPolicy(StatusProbeCorsPolicy.Name, StatusProbeCorsPolicy.Configure);
 });
 builder.Services.AddOptions<CorsOptions>().Configure<IConfiguration>((options, configuration) =>
     options.AddPolicy(DocsSiteCorsPolicy.Name, policy =>
@@ -404,24 +410,28 @@ app.UseExceptionHandler(new ExceptionHandlerOptions
         : StatusCodes.Status500InternalServerError,
 });
 app.UseStatusCodePages();
-// Documentation paths get the any-origin policy, foreign origins on the legacy API get
-// LegacyApiCorsPolicy when the instance enables cors, everything else the credentialed default.
+// Documentation paths and the status probe get their any-origin policies, foreign origins on the
+// legacy API get LegacyApiCorsPolicy when the instance enables cors, everything else the
+// credentialed default.
 // A listed documentation site is decided after tenant resolution instead; see DocsSiteCorsPolicy.
 // The branches are complementary so exactly one CORS middleware ever runs per request:
 // chaining two would emit conflicting Access-Control-Allow-Origin headers. All sit ahead of
 // UseStaticFiles so the Scalar assets under wwwroot/scalar are covered, and ahead of
 // UseRouting so preflights short-circuit.
+bool AnyOriginPath(HttpContext context) =>
+    PublicDocsMiddleware.IsPublicDocsPath(context) || StatusProbeCorsPolicy.IsProbePath(context);
 bool FromDocsSite(HttpContext context) =>
-    !PublicDocsMiddleware.IsPublicDocsPath(context)
+    !AnyOriginPath(context)
     && DocsSiteCorsPolicy.IsListedOrigin(context, docsSiteOrigins, corsBaseDomain, corsAllowLocalhost);
 bool UsesLegacyApiCors(HttpContext context) =>
     LegacyApiCorsPolicy.Applies(context, app.Configuration, corsBaseDomain, corsAllowLocalhost);
 app.UseWhen(PublicDocsMiddleware.IsPublicDocsPath, branch => branch.UseCors(PublicDocsCorsPolicy));
+app.UseWhen(StatusProbeCorsPolicy.IsProbePath, branch => branch.UseCors(StatusProbeCorsPolicy.Name));
 app.UseWhen(
-    context => !FromDocsSite(context) && !PublicDocsMiddleware.IsPublicDocsPath(context) && UsesLegacyApiCors(context),
+    context => !FromDocsSite(context) && !AnyOriginPath(context) && UsesLegacyApiCors(context),
     branch => branch.UseCors(LegacyApiCorsPolicy.Name));
 app.UseWhen(
-    context => !FromDocsSite(context) && !PublicDocsMiddleware.IsPublicDocsPath(context) && !UsesLegacyApiCors(context),
+    context => !FromDocsSite(context) && !AnyOriginPath(context) && !UsesLegacyApiCors(context),
     branch => branch.UseCors());
 app.UseNocturneForwardedHeaders(builder.Configuration);
 app.UseMiddleware<ClientAddressMiddleware>();

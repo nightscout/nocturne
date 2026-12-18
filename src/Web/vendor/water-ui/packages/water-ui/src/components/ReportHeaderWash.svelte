@@ -41,5 +41,5 @@
 </script>
 
 <div bind:this={frame} aria-hidden="true" style:position class="overflow-hidden {className}">
-  <canvas bind:this={canvas} class="block h-full w-full"></canvas>
+  <canvas bind:this={canvas} class="block h-full w-full" style:visibility="hidden"></canvas>
 </div>

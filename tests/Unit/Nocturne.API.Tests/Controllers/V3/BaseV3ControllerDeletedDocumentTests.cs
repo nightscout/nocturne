@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Controllers.V3;
+using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Legacy;
@@ -86,7 +87,7 @@ public class BaseV3ControllerDeletedDocumentTests
         profiles.Setup(s => s.GetProfileTombstonesAsync("p1", It.IsAny<CancellationToken>())).ReturnsAsync(tombstones);
         return WithContext(new ProfileController(
             profiles.Object, Mock.Of<IProfileWriteService>(), Mock.Of<IDocumentProcessingService>(),
-            NullLogger<ProfileController>.Instance));
+            NullLogger<ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>()));
     }
 
     private static TreatmentsController Treatments(IReadOnlyList<StoredTombstone> tombstones)

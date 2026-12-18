@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { UploaderApp, UploaderSetupResponse, DataSourceInfo } from "@nocturne/api-client";
-  import { getUploaderName, getUploaderDescription } from "#lib/utils/uploader-labels.js";
+  import { getUploaderDescription } from "#lib/utils/uploader-labels.svelte.js";
   import { getActiveDataSources } from "#lib/api/generated/services.generated.remote.js";
   import { create as createGrant } from "#lib/api/generated/directGrants.generated.remote.js";
   import * as Card from "#lib/components/ui/card/index.js";
@@ -47,7 +47,7 @@
     apiTokenError = null;
     try {
       const result = await createGrant({
-        label: getUploaderName(app),
+        label: app.name,
         scopes: ["health.readwrite"],
       });
       apiToken = result.token ?? null;
@@ -126,7 +126,7 @@
 
   {#if setupResponse}
     <div>
-      <h2 class="text-lg font-semibold">{app ? getUploaderName(app) : ""}</h2>
+      <h2 class="text-lg font-semibold">{app ? app.name : ""}</h2>
       {#if app && getUploaderDescription(app)}
         <p class="text-sm text-muted-foreground">
           {getUploaderDescription(app)}
@@ -140,8 +140,7 @@
           <Card.Header class="text-center pb-3">
             <Card.Title class="text-sm">Scan to connect</Card.Title>
             <Card.Description>
-              Scan this QR code with your phone's camera to open {app ? getUploaderName(app) : ""} and
-              start the connection.
+              Scan this QR code with your phone's camera to open {app ? app.name : ""} and start the connection.
             </Card.Description>
           </Card.Header>
           <Card.Content class="flex flex-col items-center gap-4">
@@ -149,7 +148,7 @@
               <div class="rounded-lg border bg-white p-2">
                 <img
                   src={qrCodeDataUrl}
-                  alt="QR code to connect {app ? getUploaderName(app) : ''}"
+                  alt="QR code to connect {app ? app.name : ''}"
                   class="h-48 w-48"
                 />
               </div>
@@ -167,8 +166,8 @@
           <Card.Header class="pb-3">
             <Card.Title class="text-sm">Enter authorization code</Card.Title>
             <Card.Description>
-              After scanning, {app ? getUploaderName(app) : ""} will show an 8-character code. Enter it
-              here to approve the connection.
+              After scanning, {app ? app.name : ""} will show an 8-character code. Enter it here to approve
+              the connection.
             </Card.Description>
           </Card.Header>
         {/if}
@@ -191,8 +190,8 @@
               <div>
                 <p class="font-medium text-success">Receiving data</p>
                 <p class="text-sm text-muted-foreground">
-                  {app ? getUploaderName(app) : ""} is sending data. {ds.entriesLast24h ?? 0} entries
-                  in the last 24 hours.
+                  {app ? app.name : ""} is sending data. {ds.entriesLast24h ?? 0} entries in the last
+                  24 hours.
                 </p>
               </div>
             </Card.Content>
@@ -222,7 +221,7 @@
         <Card.Header class="pb-3">
           <Card.Title class="text-sm">Connection details</Card.Title>
           <Card.Description>
-            Enter these values in {app ? getUploaderName(app) : "your app"}'s Nightscout settings.
+            Enter these values in {app ? app.name : "your app"}'s Nightscout settings.
           </Card.Description>
         </Card.Header>
         <Card.Content class="space-y-4">
@@ -297,8 +296,8 @@
             <div>
               <p class="font-medium text-success">Receiving data</p>
               <p class="text-sm text-muted-foreground">
-                {app ? getUploaderName(app) : ""} is sending data. {ds.entriesLast24h ?? 0} entries in
-                the last 24 hours.
+                {app ? app.name : ""} is sending data. {ds.entriesLast24h ?? 0} entries in the last 24
+                hours.
               </p>
             </div>
           </Card.Content>
@@ -314,8 +313,8 @@
             <div>
               <p class="font-medium">Waiting for data</p>
               <p class="text-sm text-muted-foreground">
-                Configure {app ? getUploaderName(app) : "your app"} with the details above, then this
-                page will update when data arrives.
+                Configure {app ? app.name : "your app"} with the details above, then this page will update
+                when data arrives.
               </p>
             </div>
           </Card.Content>
@@ -329,7 +328,7 @@
         <div>
           <p class="font-medium">Failed to load setup instructions</p>
           <p class="text-sm text-muted-foreground">
-            Could not load setup details for {app ? getUploaderName(app) : ""}. Try again.
+            Could not load setup details for {app ? app.name : ""}. Try again.
           </p>
         </div>
       </Card.Content>

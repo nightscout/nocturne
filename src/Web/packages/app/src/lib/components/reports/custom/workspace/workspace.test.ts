@@ -162,7 +162,14 @@ describe("the starters", () => {
     const mmol = new Workspace(mmolCatalogue(), starter("meals-start-high")!);
     expect(mmol.glucoseUnit).toBe("mmol/L");
     expect(glucoseOf(mmol)).toEqual([{ min: 70, max: 180 }, { min: 181 }]);
-    expect(mmol.momentViews[0].text).toBe("glucose 3.9 to 10 mmol/L at the event");
+    expect(mmol.momentViews[0].text).toBe("glucose 3.9 to 10.0 mmol/L at the event");
+    const region = regionFormat.current;
+    try {
+      regionFormat.current = "de-DE";
+      expect(mmol.momentViews[0].text).toBe("glucose 3,9 to 10,0 mmol/L at the event");
+    } finally {
+      regionFormat.current = region;
+    }
     mmol.updateMoment(1, { startGlucose: fromDisplay({ min: 13.9 }, mmol.glucoseUnits) });
     expect(glucoseOf(mmol)[1]).toEqual({ min: 250 });
   });
@@ -555,6 +562,16 @@ describe("relate", () => {
     ws.setRange(672);
     expect(spec(ws).panels[0].grid).toBe(30);
     ws.setRange(2160);
+    expect(spec(ws).panels[0].grid).toBe(120);
+  });
+
+  it("draws a long timeline of signals over days with no grid, since a day is one slot", () => {
+    const ws = new Workspace(liveCatalogue);
+    ws.toggleSignal("labHbA1c");
+    ws.setRange(2160);
+
+    expect(spec(ws).panels[0].grid).toBeUndefined();
+    ws.toggleSignal("glucose");
     expect(spec(ws).panels[0].grid).toBe(120);
   });
 

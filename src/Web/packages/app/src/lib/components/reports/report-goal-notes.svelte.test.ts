@@ -14,7 +14,12 @@ import {
 } from "@nocturne/api-client";
 import { applyPreferences } from "#lib/stores/appearance-store.svelte.js";
 import { formatMediumDateRange } from "#lib/utils/formatting.js";
-import { deferredQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
+import {
+  contextQuery,
+  deferredQuery,
+  remoteQuery,
+  remoteQueryError,
+} from "#lib/test-stubs/remote-resource.js";
 import { getGoals } from "#lib/api/generated/goals.generated.remote.js";
 import { makeGoal } from "./goal-fixtures.js";
 import { figurePin } from "./goal-note.svelte.js";
@@ -47,7 +52,7 @@ const report = vi.hoisted(() => ({
 
 vi.mock("#lib/api/reports.remote.js", () => ({
   getReadingCount: vi.fn(),
-  getReportsAnalysis: vi.fn(),
+  getReportRange: vi.fn(),
   getReportSubject: vi.fn(),
 }));
 vi.mock("#lib/api/generated/goals.generated.remote.js", () => ({ getGoals: vi.fn() }));
@@ -56,37 +61,38 @@ vi.mock("#lib/hooks/date-params.svelte.js", () => ({
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
   useResourceContext: () => {},
-  contextResource: () => ({
-    date: report.date,
-    current: {
-      readingCount: 4000,
-      averagedStats: [],
-      analysis: {
-        basicStats: { mean: 154 },
-        glycemicVariability: { coefficientOfVariation: 31.6, coefficientOfVariationTarget: 36 },
-        clinicalAssessment: { targets: report.targets },
-        timeInRange: {
-          thresholds: {
-            veryLow: 54,
-            low: 70,
-            targetBottom: 70,
-            targetTop: 180,
-            high: 180,
-            veryHigh: 250,
-          },
-          percentages: {
-            target: 68,
-            low: 3,
-            veryLow: 1,
-            belowRange: 4,
-            high: 22,
-            veryHigh: 6,
-            aboveRange: 28,
+  contextResource: () =>
+    contextQuery(
+      () => ({
+        readingCount: 4000,
+        averagedStats: [],
+        analysis: {
+          basicStats: { mean: 154 },
+          glycemicVariability: { coefficientOfVariation: 31.6, coefficientOfVariationTarget: 36 },
+          clinicalAssessment: { targets: report.targets },
+          timeInRange: {
+            thresholds: {
+              veryLow: 54,
+              low: 70,
+              targetBottom: 70,
+              targetTop: 180,
+              high: 180,
+              veryHigh: 250,
+            },
+            percentages: {
+              target: 68,
+              low: 3,
+              veryLow: 1,
+              belowRange: 4,
+              high: 22,
+              veryHigh: 6,
+              aboveRange: 28,
+            },
           },
         },
-      },
-    },
-  }),
+      }),
+      { date: report.date }
+    ),
 }));
 
 import ExecutiveSummary from "../../../routes/(authenticated)/reports/executive-summary/+page.svelte";
@@ -109,7 +115,7 @@ function pendingGoals() {
 
 /** The captions in the figure strip, the report's first definition list, as they read now. */
 const stripNotes = () =>
-  [...(document.querySelector("dl")?.querySelectorAll("p") ?? [])].map(
+  [...(document.querySelector("dl")?.querySelectorAll("[data-testid=figure-note]") ?? [])].map(
     (p) => p.textContent?.trim() ?? ""
   );
 
@@ -196,6 +202,18 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
       await expect.element(pins).toHaveAttribute("data-head", "dashed");
       await expect.element(page.getByTestId("goal-pin-mark")).toBeInTheDocument();
       await expect.element(page.getByTestId("goal-pin-fill")).toBeInTheDocument();
+    });
+
+    it("opens the goal on the Goals page from its note and pin", async () => {
+      withGoals(makeGoal({ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", value: 60, scaleMax: 100 }));
+      render(Report);
+
+      const link = page.getByTestId("figure-goal-link");
+      await expect
+        .element(link)
+        .toHaveAttribute("href", "/goals?goal=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+      await expect.element(link).toHaveTextContent("Goal: at least 60%, last 14 days");
+      await expect.element(link.getByTestId("goal-pin")).toBeInTheDocument();
     });
 
     it("pins no goal under a figure with none in force", async () => {
@@ -354,7 +372,7 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
       await cdp().send("Emulation.setEmulatedMedia", { media: "print" });
 
       await showsNote("Goal: at least 60%, last 14 days");
-      const printed = [...document.querySelectorAll("dl p")].find(
+      const printed = [...document.querySelectorAll("dl [data-testid=figure-note]")].find(
         (p) => p.textContent?.trim() === "Goal: at least 60%, last 14 days"
       );
       await expect.element(page.elementLocator(printed!)).toBeVisible();

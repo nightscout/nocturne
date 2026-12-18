@@ -212,7 +212,7 @@ public class GlookoConnectorServiceReauthTests
             NullLogger<GlookoConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             tokenProvider,
-            endpointPause: TimeSpan.Zero);
+            endpointPause: TimeSpan.Zero, timeProvider: TimeProvider.System);
 
     /// <summary>
     /// Token provider that returns a session cookie plus a <c>UserData</c> metadata blob whose
@@ -228,11 +228,11 @@ public class GlookoConnectorServiceReauthTests
         public SwitchingGlookoTokenProvider(IEnumerable<string> codes)
             : base(
                 new HttpClient(),
-                new ConnectorTokenCache(),
+                new ConnectorTokenCache(TimeProvider.System),
                 new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
                 ResolvedTenant.Accessor(),
                 NullLogger<GlookoAuthTokenProvider>.Instance,
-                Mock.Of<IRetryDelayStrategy>())
+                Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System)
         {
             _codes = new Queue<string>(codes);
         }

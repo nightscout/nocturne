@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
@@ -7,6 +6,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Contracts.V4;
@@ -53,14 +53,14 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
     /// status and the OpenAPS extras, and LINQ reaches into a jsonb column only through whole-blob
     /// functions; this reads those scalars in the database and sends none of the blobs. A scalar is sent
     /// only when it is the JSON type the snapshot path (<see cref="ApsStoredColumns.IobCobPoint"/>) reads,
-    /// so the two agree. It reads only <see cref="LiveRows"/>.
+    /// so the two agree. It reads only live rows (<see cref="LiveRows"/>).
     /// </remarks>
     public async Task<IReadOnlyList<ApsIobCobPoint>> GetIobCobPointsAsync(
         DateTime from, DateTime to, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var openApsExtrasKey = ApsStoredColumns.OpenApsExtrasKey;
-        var rows = await ctx.Database.SqlQuery<IobCobRow>(LiveRows(ctx.TenantId, $"""
+        var rows = await ctx.Database.SqlQuery<IobCobRow>(LiveRows.Apply(ctx.TenantId, $"""
             SELECT
                 s.timestamp AS "Timestamp",
                 s.iob AS "Iob",
@@ -89,10 +89,12 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
                      THEN x.iob->>'activity' END AS "OpenApsIobActivity"
             FROM aps_snapshots s
             CROSS JOIN LATERAL (SELECT s.additional_properties->{openApsExtrasKey}->'iob' AS iob) x
-            WHERE LIVE_ROWS
+            WHERE LIVE_ROWS(s)
               AND s.timestamp >= {from} AND s.timestamp <= {to}
             ORDER BY s.timestamp
-            """)).ToListAsync(ct);
+            """,
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "s")).ToListAsync(ct);
 
         return [.. rows.Select(r =>
         {
@@ -142,7 +144,7 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
     /// <remarks>
     /// <para>
     /// Raw SQL because <c>DISTINCT ON</c> over a five-minute bucket has no LINQ translation; it reads
-    /// only <see cref="LiveRows"/>.
+    /// only live rows (<see cref="LiveRows"/>).
     /// </para>
     /// <para>
     /// One pass, sorting the curves with their keys. Over 90 days of real Trio data (about 40,000
@@ -162,7 +164,7 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var timestampEnd = to.AddMilliseconds(PredictionUploadLagMs);
-        var rows = await ctx.Database.SqlQuery<PredictionRow>(LiveRows(ctx.TenantId, $"""
+        var rows = await ctx.Database.SqlQuery<PredictionRow>(LiveRows.Apply(ctx.TenantId, $"""
             SELECT DISTINCT ON (s.device, floor(extract(epoch FROM s.predicted_start_timestamp) / 300))
                 s.predicted_start_timestamp AS "PredictedStart",
                 s.device AS "Device",
@@ -176,14 +178,16 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
                 s.predicted_cob_json::text AS "CobJson",
                 s.predicted_uam_json::text AS "UamJson"
             FROM aps_snapshots s
-            WHERE LIVE_ROWS
+            WHERE LIVE_ROWS(s)
               AND s.timestamp >= {from} AND s.timestamp < {timestampEnd}
               AND s.predicted_start_timestamp >= {from} AND s.predicted_start_timestamp < {to}
               AND num_nonnulls(s.predicted_default_json, s.predicted_iob_json, s.predicted_zt_json,
                                s.predicted_cob_json, s.predicted_uam_json) > 0
             ORDER BY s.device, floor(extract(epoch FROM s.predicted_start_timestamp) / 300),
                      s.enacted DESC, s.timestamp DESC, s.id DESC
-            """)).ToListAsync(ct);
+            """,
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "s")).ToListAsync(ct);
 
         return [.. rows
             .Select(r => new ApsPredictionPoint(
@@ -196,21 +200,6 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
     }
 
     private const long PredictionUploadLagMs = 60 * 60 * 1000;
-
-    private const string LiveRowsToken = "LIVE_ROWS";
-
-    /// <summary>
-    /// <paramref name="query"/> with each <c>LIVE_ROWS</c> in its text replaced by the tenant and soft-delete
-    /// predicates on <c>aps_snapshots s</c> that the query filters add to a LINQ read, the tenant sent as a
-    /// parameter.
-    /// </summary>
-    /// <exception cref="ArgumentException"><paramref name="query"/> has no <c>LIVE_ROWS</c>, so it would read deleted rows.</exception>
-    private static FormattableString LiveRows(Guid tenantId, FormattableString query) =>
-        query.Format.Contains(LiveRowsToken, StringComparison.Ordinal)
-            ? FormattableStringFactory.Create(
-                query.Format.Replace(LiveRowsToken, $"s.tenant_id = {{{query.ArgumentCount}}} AND s.deleted_at IS NULL"),
-                [.. query.GetArguments(), tenantId])
-            : throw new ArgumentException($"The query names no {LiveRowsToken}.", nameof(query));
 
     /// <summary>An <c>aps_system</c> as stored, <see cref="AidAlgorithm.Unknown"/> for text no member names.</summary>
     private static AidAlgorithm AlgorithmOf(string? stored) =>
@@ -340,8 +329,8 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
 
     /// <inheritdoc />
     /// <remarks>
-    /// Raw SQL, naming the tenant and <c>deleted_at IS NULL</c> as <see cref="GetPredictionsAsync"/>
-    /// does so the partial tenant timestamp index serves it, and written a week of snapshots at a time
+    /// Raw SQL, reading live rows as <see cref="GetPredictionsAsync"/> does so the partial tenant
+    /// timestamp index serves it, and written a week of snapshots at a time
     /// so a version that governs months of history is not one long update. The newest row written wins
     /// between versions starting at one instant. A tenant that never stored Loop settings, deleted ones
     /// included, has nothing stamped to clear and returns before reading any snapshot.
@@ -360,14 +349,18 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         if (!everHadLoopSettings)
             return 0;
 
-        var end = to ?? await ctx.Database.SqlQuery<DateTime?>(LiveRows(tenantId, $"""
+        var end = to ?? await ctx.Database.SqlQuery<DateTime?>(LiveRows.Apply(tenantId, $"""
             SELECT least(
                 (SELECT min(t.timestamp) FROM therapy_settings t
-                 WHERE t.tenant_id = {tenantId} AND t.deleted_at IS NULL AND t.timestamp > {from}
+                 WHERE LIVE_ROWS(t) AND t.timestamp > {from}
                    AND jsonb_typeof(t.loop_settings_json -> 'dosingEnabled') = 'boolean'),
                 (SELECT max(s.timestamp) FROM aps_snapshots s
-                 WHERE LIVE_ROWS AND s.aps_system = {loop})) AS "Value"
-            """)).SingleAsync(ct);
+                 WHERE LIVE_ROWS(s) AND s.aps_system = {loop})) AS "Value"
+            """,
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "t",
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "s")).SingleAsync(ct);
         if (end is not { } last)
             return 0;
 
@@ -376,14 +369,14 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         do
         {
             var stop = last - start > StampBatch ? start + StampBatch : last;
-            changed += await ctx.Database.ExecuteSqlInterpolatedAsync($"""
+            changed += await ctx.Database.ExecuteSqlInterpolatedAsync(LiveRows.Apply(tenantId, $"""
                 WITH versions AS (
                     SELECT v.timestamp AS start, lead(v.timestamp) OVER (ORDER BY v.timestamp) AS next, v.closed
                     FROM (
                         SELECT DISTINCT ON (t.timestamp) t.timestamp,
                                (t.loop_settings_json ->> 'dosingEnabled')::boolean AS closed
                         FROM therapy_settings t
-                        WHERE t.tenant_id = {tenantId} AND t.deleted_at IS NULL
+                        WHERE LIVE_ROWS(t)
                           AND jsonb_typeof(t.loop_settings_json -> 'dosingEnabled') = 'boolean'
                         ORDER BY t.timestamp, t.id DESC) v)
                 UPDATE aps_snapshots s
@@ -393,13 +386,16 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
                     FROM aps_snapshots x
                     LEFT JOIN versions ON x.timestamp >= versions.start
                                       AND (versions.next IS NULL OR x.timestamp < versions.next)
-                    WHERE x.tenant_id = {tenantId}
-                      AND x.deleted_at IS NULL
+                    WHERE LIVE_ROWS(x)
                       AND x.aps_system = {loop}
                       AND x.timestamp >= {start} AND x.timestamp <= {stop}) stamped
                 WHERE s.id = stamped.id
                   AND s.closed_loop IS DISTINCT FROM stamped.closed
-                """, ct);
+                """,
+                // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                "t",
+                // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                "x"), ct);
             start = stop;
         } while (start < last);
 

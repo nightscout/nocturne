@@ -26,7 +26,7 @@ public class ClockFaceServiceTests
     public ClockFaceServiceTests()
     {
         _db.TenantId = Guid.NewGuid();
-        _service = new ClockFaceService(_db.AsFactory(), new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off), TimeProvider.System, NullLogger<ClockFaceService>.Instance);
+        _service = new ClockFaceService(_db.AsFactory(), new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System), TimeProvider.System, NullLogger<ClockFaceService>.Instance);
     }
 
     private Guid AddSubject(string? preferences)
@@ -93,7 +93,7 @@ public class ClockFaceServiceTests
 
     private ClockFaceService ServiceOver(
         INocturneDbContextFactory contexts, ILogger<ClockFaceService> logger, TimeProvider? time = null) =>
-        new(contexts, new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off), time ?? TimeProvider.System, logger);
+        new(contexts, new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System), time ?? TimeProvider.System, logger);
 
     private static void VerifyLoggedOnce<TException>(Mock<ILogger<ClockFaceService>> logger) where TException : Exception =>
         logger.Verify(

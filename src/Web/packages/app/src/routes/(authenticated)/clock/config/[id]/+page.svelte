@@ -18,6 +18,7 @@
     getRealtimeStore,
     setClockGlucoseSource,
   } from "#lib/stores/realtime-store.svelte.js";
+  import { currentGlucoseStatus } from "#lib/stores/current-glucose-status.svelte.js";
   import { getDefinitions } from "#lib/api/generated/trackers.generated.remote.js";
   import { getByIdForEdit as getClockFaceById } from "#lib/api/clockfaces.remote.js";
   import {
@@ -33,6 +34,7 @@
   import { getChartOptions } from "#lib/api/generated/metadatas.generated.remote.js";
   import { toPredictionData } from "#lib/api/prediction-data.js";
   import { transformChartData } from "@nocturne/charts/core";
+  import { chartReadError } from "#lib/components/dashboard/glucose-chart/engine/chart-read-error.svelte.js";
   import {
     canAdd,
     chartShapeOf,
@@ -44,7 +46,7 @@
   import ClockFaceRenderer from "#lib/components/clock/ClockFaceRenderer.svelte";
   import ClockScreenSetupDialog from "#lib/components/clock/ClockScreenSetupDialog.svelte";
   import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
-  import type { ClockElement, TrackerDefinitionDto } from "#lib/api/index.js";
+  import type { ClockElement, ClockSettings, TrackerDefinitionDto } from "#lib/api/index.js";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
 
   // Clock builder imports
@@ -58,6 +60,7 @@
     createInternalElement,
     createInternalRow,
     isTrackerHiddenNow,
+    isChartFeatureKey,
   } from "#lib/clock-builder/index.js";
 
   import {
@@ -81,6 +84,9 @@
   let manualLink = $state<string | null>(null);
   /** The name and layout as last loaded or saved, to tell the edits not yet saved. */
   let savedState = $state<string | null>(null);
+  const savedSettings = $derived<ClockSettings | undefined>(
+    savedState === null ? undefined : JSON.parse(savedState).config.settings
+  );
   let previewOpen = $state(false);
   let setupOpen = $state(false);
   const modifierKey = useModifierKey();
@@ -106,7 +112,8 @@
   );
 
   // The editor draws the face with the reading it would show now, from the realtime store.
-  const glucose = clockGlucoseSourceOf(getRealtimeStore());
+  const realtimeStore = getRealtimeStore();
+  const glucose = clockGlucoseSourceOf(realtimeStore, currentGlucoseStatus);
   setClockGlucoseSource(glucose);
 
   // Tracker definitions
@@ -148,6 +155,7 @@
     60_000,
     () => chartQuery !== null
   );
+  const chartError = $derived(chartQuery?.error ? chartReadError(chartQuery.error) : null);
   setClockFaceDataSource({
     get data() {
       return previewData;
@@ -157,6 +165,9 @@
     },
     get predictions() {
       return previewPredictions;
+    },
+    get chartError() {
+      return chartError;
     },
   });
 
@@ -208,10 +219,16 @@
   // Element operations
   function addElement(type: ClockElementType, position: "top" | "bottom") {
     const internalElement = createInternalElement(type);
-    if (internalElement.chartConfig) {
+    if (type === "chart") {
       // A new chart starts with only the tracks its editor may add.
-      for (const feature of ["showBolus", "showCarbs"] as const) {
-        if (!canAdd(parts, "chart", feature)) internalElement.chartConfig[feature] = false;
+      const refused = Object.entries(options?.chartDefaults ?? {}).filter(
+        ([feature, on]) =>
+          on === true && isChartFeatureKey(feature) && !canAdd(parts, "chart", feature)
+      );
+      if (refused.length > 0) {
+        internalElement.chartConfig = Object.fromEntries(
+          refused.map(([feature]) => [feature, false])
+        );
       }
     }
     if (config.rows.length === 0) {
@@ -472,7 +489,7 @@
 
 {#snippet editElement(rowIndex: number, elementIndex: number, content: Snippet)}
   {@const element = config.rows[rowIndex].elements[elementIndex]}
-  {@const hiddenNow = isTrackerHiddenNow(element, previewData)}
+  {@const hiddenNow = isTrackerHiddenNow(element, previewData, realtimeStore.now)}
   <div class="relative">
     <!-- eslint-disable-next-line no-restricted-syntax -- draggable element on the clock canvas -->
     <button
@@ -551,6 +568,8 @@
       open={addMenuOpen === "top"}
       onOpenChange={(open) => (addMenuOpen = open ? "top" : null)}
       {parts}
+      chartOptionsReady={options !== undefined}
+      chartOptionsFailed={optionsQuery.error != null}
       onAddElement={addElement}
     />
   {/if}
@@ -574,6 +593,8 @@
       open={addMenuOpen === "bottom"}
       onOpenChange={(open) => (addMenuOpen = open ? "bottom" : null)}
       {parts}
+      chartOptionsReady={options !== undefined}
+      chartOptionsFailed={optionsQuery.error != null}
       onAddElement={addElement}
     />
   {/if}
@@ -631,6 +652,7 @@
         onSettingsChange={(settings) => (config.settings = settings)}
         onReset={resetToDefault}
         {parts}
+        {savedSettings}
       />
     </ClockBuilderHeader>
 

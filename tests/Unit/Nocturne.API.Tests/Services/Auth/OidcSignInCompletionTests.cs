@@ -21,6 +21,8 @@ using Nocturne.Infrastructure.Data.Services;
 using Xunit;
 using Subject = Nocturne.Core.Models.Authorization.Subject;
 using Nocturne.API.Tests.TestDoubles;
+using Npgsql;
+using Nocturne.API.Services.Relay;
 
 namespace Nocturne.API.Tests.Services.Auth;
 
@@ -99,6 +101,8 @@ public class OidcSignInCompletionTests
             Mock.Of<ITenantCreationInviteService>(),
             Mock.Of<ITenantRepository>(),
             new SignInCompletion(_totp.Object, _members.Object, _sessions.Object, _subjects.Object, _audit.Object),
+            Mock.Of<IRelaySignIn>(),
+            PendingIdentityLinks.OfferingNothing(),
             new EphemeralDataProtectionProvider(),
             Options.Create(_options),
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example.com" }),
@@ -111,7 +115,7 @@ public class OidcSignInCompletionTests
             _audit.Object,
             _members.Object,
             new RecoverySession(Mock.Of<INocturneDbContextFactory>(), Mock.Of<ILoginCodeService>(), Mock.Of<ITenantMemberService>(),
-                Options.Create(new OidcOptions()), NullLogger<RecoverySession>.Instance),
+                Options.Create(new OidcOptions()), Mock.Of<IPendingIdentityLinkRepository>(), NullLogger<RecoverySession>.Instance),
             Options.Create(_options),
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example.com" }),
             NullLogger<OidcController>.Instance);
@@ -126,7 +130,9 @@ public class OidcSignInCompletionTests
         _controller.ControllerContext = new ControllerContext { HttpContext = http };
     }
 
-    private Task<OidcCallbackResult> CompleteLoginAsync() =>
+    private Task<OidcCallbackResult> CompleteLoginAsync() => CompleteLoginAsync(emailVerified: null);
+
+    private Task<OidcCallbackResult> CompleteLoginAsync(bool? emailVerified) =>
         _service.CompleteLoginAsync(
             new OidcAuthService.OidcStateData
             {
@@ -134,7 +140,10 @@ public class OidcSignInCompletionTests
                 CreatedAt = DateTimeOffset.UtcNow, ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5),
             },
             _provider,
-            new OidcAuthService.OidcIdTokenClaims { Sub = "google-123", Email = "user@example.com", Sid = "sid" },
+            new OidcAuthService.OidcIdTokenClaims
+            {
+                Sub = "google-123", Email = "user@example.com", EmailVerified = emailVerified, Sid = "sid",
+            },
             _tenantId,
             Ip,
             Agent);
@@ -251,7 +260,7 @@ public class OidcSignInCompletionTests
     {
         _subjects.Setup(s => s.UpdateLastLoginAsync(_subject.Id)).ThrowsAsync(new DbUpdateException("down"));
 
-        var act = CompleteLoginAsync;
+        var act = () => CompleteLoginAsync();
 
         await act.Should().ThrowAsync<DbUpdateException>();
         _steps.Should().Equal("session");
@@ -266,7 +275,7 @@ public class OidcSignInCompletionTests
         _totp.Setup(t => t.CreateStepUpTokenAsync(_subject.Id, _tenantId, false))
             .ThrowsAsync(new DbUpdateException("down"));
 
-        var act = CompleteLoginAsync;
+        var act = () => CompleteLoginAsync();
 
         await act.Should().ThrowAsync<DbUpdateException>();
         _rows.Should().ContainSingle().Which.Details.Should().Be("""{"method":"oidc","secondFactorPending":true}""");
@@ -287,14 +296,54 @@ public class OidcSignInCompletionTests
     public async Task A_failure_ending_the_handed_off_session_leaves_the_login_row_and_last_login_behind_the_error()
     {
         PresentAHandedOffSession();
-        _refreshTokens.Setup(r => r.FindOwnerAsync("presented")).ThrowsAsync(new InvalidOperationException("down"));
+        _refreshTokens.Setup(r => r.FindOwnerAsync("presented")).ThrowsAsync(new NpgsqlException("down"));
 
         var act = CallbackAsync;
 
-        await act.Should().ThrowAsync<InvalidOperationException>();
+        await act.Should().ThrowAsync<NpgsqlException>();
         _steps.Should().Equal("session", "last-login", "audit:login");
         _rows.Should().ContainSingle().Which.Success.Should().BeTrue();
         _refreshTokens.Verify(
             r => r.RevokeSessionForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    private void RecordAdoptions() =>
+        _subjects.Setup(x => x.AdoptSignInEmailAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<bool>()))
+            .Callback(() => _steps.Add("adopt-email"))
+            .Returns(Task.CompletedTask);
+
+    [Fact]
+    public async Task A_completed_sign_in_offers_the_providers_address_once_it_is_signed_in()
+    {
+        RecordAdoptions();
+
+        await CompleteLoginAsync(emailVerified: true);
+
+        _steps.Should().Equal("session", "last-login", "audit:login", "adopt-email");
+        _subjects.Verify(x => x.AdoptSignInEmailAsync(_subject.Id, "user@example.com", true), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_sign_in_that_still_owes_a_code_offers_no_address()
+    {
+        RecordAdoptions();
+        _totp.Setup(t => t.GetSecondFactorRequirementAsync(_subject.Id, It.IsAny<string?>()))
+            .ReturnsAsync(SecondFactorRequirement.CodeRequired);
+        _totp.Setup(t => t.CreateStepUpTokenAsync(_subject.Id, _tenantId, false)).ReturnsAsync("step-up-token");
+
+        await CompleteLoginAsync(emailVerified: true);
+
+        _subjects.Verify(x => x.AdoptSignInEmailAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_refused_sign_in_offers_no_address()
+    {
+        RecordAdoptions();
+        _members.Setup(m => m.IsMemberAsync(_subject.Id, _tenantId, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        await CompleteLoginAsync(emailVerified: true);
+
+        _subjects.Verify(x => x.AdoptSignInEmailAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);
     }
 }

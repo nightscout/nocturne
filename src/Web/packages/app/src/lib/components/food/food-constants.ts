@@ -4,19 +4,8 @@ import type { Food } from "#lib/api/index.js";
 export const FOOD_UNITS = ["g", "ml", "pcs", "oz", "serving"] as const;
 export type FoodUnit = (typeof FOOD_UNITS)[number];
 
-/** Glycemic index options */
-export const GI_OPTIONS = [
-  { value: 1, label: "Low" },
-  { value: 2, label: "Medium" },
-  { value: 3, label: "High" },
-] as const;
-
-export type GiValue = (typeof GI_OPTIONS)[number]["value"];
-
-/** Get GI label from numeric value */
-export function getGiLabel(value: number | undefined): string {
-  return GI_OPTIONS.find((opt) => opt.value === value)?.label ?? "Unknown";
-}
+/** Glycemic index: 1 low, 2 medium, 3 high. */
+export type GiValue = 1 | 2 | 3;
 
 /** Category name to its subcategory names, as the category combobox reads it. */
 export type FoodCategoryMap = Record<string, Record<string, boolean>>;

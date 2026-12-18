@@ -93,7 +93,7 @@ export function useAvailability(
     if (result.error) {
       return {
         validating: false,
-        error: `Could not validate ${label.toLowerCase()}`,
+        error: `${label} could not be checked`,
         valid: false,
         submittable: true,
       };
@@ -105,7 +105,7 @@ export function useAvailability(
 
     return {
       validating: false,
-      error: result.current.message ?? `Invalid ${label.toLowerCase()}`,
+      error: result.current.message ?? `${label} is not valid`,
       valid: false,
       submittable: false,
     };

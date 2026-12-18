@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Moq;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -54,6 +55,7 @@ public class AlertChannelStatesTests
 
         return await AlertChannelStates.LoadAsync(
             [InApp(member), DirectMessage()], Tenant, Now, members.Object, new TestNocturneDbContextFactory(db),
+            TestRelayGate.Off,
             CancellationToken.None);
     }
 
@@ -105,7 +107,7 @@ public class AlertChannelStatesTests
     [Fact]
     public void A_typed_whatsapp_number_is_judged_from_its_row_when_the_members_cannot_be_read()
     {
-        var states = AlertChannelStates.Unread(Now);
+        var states = AlertChannelStates.Unread(Now, AlertChannelStates.RelayChannels.None);
 
         states.Of(WhatsApp("+61499999999")).IsActive.Should().BeTrue();
         states.Of(WhatsApp(WaId, recipient: Guid.CreateVersion7())).State.Should().Be(AlertChannelState.NoRecipient);

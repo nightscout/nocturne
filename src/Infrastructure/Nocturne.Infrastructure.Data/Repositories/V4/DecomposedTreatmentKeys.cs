@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
 
@@ -76,8 +78,9 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         foreach (var table in DecomposedTreatmentTables.All)
             held.AddRange(await table.HeldClientIdsAsync(db, ids, ct));
 
+        var forms = LegacyIdCase.LookupForms(ids);
         held.AddRange((await db.StateSpans.IncludingDeleted().AsNoTracking()
-                .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
+                .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId))
                 .WhereBlocksSpanRecreation()
                 .Select(s => new { Key = s.LegacyId!, Live = s.DeletedAt == null, s.MetadataJson })
                 .ToListAsync(ct))
@@ -97,9 +100,10 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         foreach (var table in DecomposedTreatmentTables.All)
             deleted.UnionWith(await table.DeletedAsync(db, ids, ct));
 
+        var forms = LegacyIdCase.LookupForms(ids);
         deleted.UnionWith(await db.StateSpans.IncludingDeleted().AsNoTracking()
             .WhereCategoryIsCurrent()
-            .Where(s => s.DeletedAt != null && s.LegacyId != null && ids.Contains(s.LegacyId))
+            .Where(s => s.DeletedAt != null && s.LegacyId != null && forms.Contains(s.LegacyId))
             .Select(s => s.LegacyId!)
             .ToListAsync(ct));
         deleted.UnionWith(await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, ids, ct));
@@ -111,18 +115,24 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     public async Task<IReadOnlyList<string>> GetLiveInvalidLegacyIdsAsync(CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
-        return await db.Database.SqlQuery<string>($"""
-            SELECT legacy_id AS "Value" FROM temp_basals
-            WHERE deleted_at IS NULL AND legacy_id IS NOT NULL AND (additional_properties -> 'isValid') = 'false'::jsonb
+        return await db.Database.SqlQuery<string>(LiveRows.Apply(db.TenantId, $"""
+            SELECT legacy_id AS "Value" FROM temp_basals t
+            WHERE LIVE_ROWS(t) AND legacy_id IS NOT NULL AND (additional_properties -> 'isValid') = 'false'::jsonb
             UNION
-            SELECT legacy_id FROM profile_activations
-            WHERE deleted_at IS NULL AND legacy_id IS NOT NULL AND (additional_properties -> 'isValid') = 'false'::jsonb
+            SELECT legacy_id FROM profile_activations p
+            WHERE LIVE_ROWS(p) AND legacy_id IS NOT NULL AND (additional_properties -> 'isValid') = 'false'::jsonb
             UNION
-            SELECT original_id FROM state_spans
-            WHERE deleted_at IS NULL AND original_id IS NOT NULL
+            SELECT original_id FROM state_spans s
+            WHERE LIVE_ROWS(s) AND original_id IS NOT NULL
               AND category = ANY({TreatmentSpanCategories.ToArray()})
               AND (metadata -> 'isValid') = 'false'::jsonb
-            """).OrderBy(id => id).ToListAsync(ct);
+            """,
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "t",
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "p",
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "s")).OrderBy(id => id).ToListAsync(ct);
     }
 
     /// <inheritdoc />
@@ -161,8 +171,9 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         var groups = new Dictionary<string, List<ClientIdEquivalent>>(StringComparer.Ordinal);
         foreach (var equivalent in equivalents)
         {
-            if (!groups.TryGetValue(equivalent.ClientId, out var group))
-                groups[equivalent.ClientId] = group = [];
+            var clientId = LegacyIdCase.Stored(equivalent.ClientId)!;
+            if (!groups.TryGetValue(clientId, out var group))
+                groups[clientId] = group = [];
             group.Add(equivalent);
         }
 
@@ -214,7 +225,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                     moved += await table.RekeyAsync(db, source, from, to, ct);
 
                 moved += await StateSpansFromSource(db, source, [from])
-                    .ExecuteUpdateAsync(u => u.SetProperty(s => s.LegacyId, to), ct);
+                    .ExecuteUpdateAsync(u => u.SetProperty(s => s.LegacyId, LegacyIdCase.Stored(to)), ct);
             }
 
             foreach (var (from, to) in copies)
@@ -399,6 +410,13 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         return sent;
     }
 
+    /// <inheritdoc />
+    public async Task<string?> GetPulledCopyLegacyIdAsync(Guid recordId, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await DuplicateGroupServing.CopyLegacyIdAsync(db, recordId, DataSources.NightscoutConnector, ct);
+    }
+
     /// <summary>Stages a user tombstone like each of <paramref name="tombstones"/> under each of <paramref name="keys"/>.</summary>
     internal static void AddTombstoneCopies<T>(
         NocturneDbContext context, IEnumerable<T> tombstones, string[] keys, Action<T, string> setKey)
@@ -427,7 +445,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         rows.AddRange(spans.Held.Select(id => (id, !spans.DeletedByUser.Contains(id))));
 
         var blocks = RecreationBlocks<string>.From(rows);
-        return new HeldLegacyIds(blocks.Held, blocks.DeletedByUser);
+        return blocks.ToHeldLegacyIds();
     }
 
     /// <summary>
@@ -442,8 +460,5 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
     private static IQueryable<StateSpanEntity> StateSpansFromSource(
         NocturneDbContext db, string source, string[] legacyIds) =>
-        db.StateSpans.IncludingDeleted()
-            .Where(s => s.Source == source
-                     && s.LegacyId != null && legacyIds.Contains(s.LegacyId))
-            .WhereBlocksSpanRecreation();
+        db.StateSpans.IncludingDeleted().FromSource(SourcedLegacyRows.Spans, source, legacyIds).WhereBlocksSpanRecreation();
 }

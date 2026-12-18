@@ -41,6 +41,7 @@ wire_enum! {
         ActiveTrackers = "active_trackers",
         LastCarbAt = "last_carb_at",
         LastBolusAt = "last_bolus_at",
+        LastFluidAt = "last_fluid_at",
         ActiveAlerts = "active_alerts",
         ActivePumpSuspension = "active_pump_suspension",
         ActiveOverride = "active_override",
@@ -71,6 +72,7 @@ impl ClockAnchor {
             ClockAnchor::ActiveTrackers => Some(F::Trackers),
             ClockAnchor::LastCarbAt => Some(F::Carbs),
             ClockAnchor::LastBolusAt => Some(F::Insulin),
+            ClockAnchor::LastFluidAt => Some(F::Fluid),
             ClockAnchor::ActiveAlerts => Some(F::ActiveAlerts),
             ClockAnchor::ActivePumpSuspension
             | ClockAnchor::ActiveOverride

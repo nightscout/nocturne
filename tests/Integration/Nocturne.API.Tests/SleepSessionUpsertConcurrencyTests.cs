@@ -49,7 +49,7 @@ public class SleepSessionUpsertConcurrencyTests : ApiIntegrationTestBase
 
         first!.Id.Should().Be(id.ToString());
         second.Id.Should().Be(id.ToString());
-        (await StoredAsync()).Should().ContainSingle().Which.Should().Be((id, (string?)null, (short?)90));
+        (await StoredAsync()).Should().ContainSingle().Which.Should().Be((id, (string?)"sleep-race-by-id", (short?)90));
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public class SleepSessionUpsertConcurrencyTests : ApiIntegrationTestBase
             .ToList();
     }
 
-    private static SleepSessionRepository Repository(INocturneDbContextFactory contexts) => new(contexts);
+    private static SleepSessionRepository Repository(INocturneDbContextFactory contexts) => new(contexts, time: TimeProvider.System);
 
     private static SleepSession Session(Guid? id, string? originalId, short score) => new()
     {

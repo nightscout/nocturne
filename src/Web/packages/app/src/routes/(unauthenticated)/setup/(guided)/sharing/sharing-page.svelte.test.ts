@@ -45,8 +45,8 @@ vi.mock("$app/navigation", async (importOriginal) => ({
 vi.mock("$app/state", () => ({ page: { data: { effectivePermissions: ["*"] } } }));
 vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
   getSetupHub: () =>
-    Object.assign(
-      remoteQuery(() =>
+    remoteQuery(
+      () =>
         state.hubState === undefined
           ? undefined
           : {
@@ -57,8 +57,7 @@ vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
               revision: "r",
               showStrip: false,
               handover: state.handover,
-            }
-      ),
+            },
       { refresh: commands.refreshHub }
     ),
   setSetupHubItemState: commands.setState,
@@ -240,7 +239,7 @@ describe("sharing guided page", () => {
 
     await expect.element(publicFlow.getByText(words("Anyone with the link can see"))).toBeVisible();
     await expect.element(publicFlow.getByText("the last 24 hours", { exact: true })).toBeVisible();
-    await expect.element(publicFlow.getByText(words("They cannot see treatments"))).toBeVisible();
+    await expect.element(publicFlow.getByText(words("They cannot see: Treatments"))).toBeVisible();
     await vi.waitFor(() => expect(refreshHub).toHaveBeenCalled());
   });
 

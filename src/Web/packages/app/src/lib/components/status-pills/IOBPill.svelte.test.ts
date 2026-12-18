@@ -26,7 +26,6 @@ const withNulls = (extra: Partial<DeviceReported>): IOBPillData =>
   asPillData({
     iob: 1.25,
     display: "1.25U",
-    label: "IOB",
     info: [],
     level: "none",
     ...extra,

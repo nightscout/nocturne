@@ -21,7 +21,7 @@ per day, which is more than enough for most alert configurations.
 ## 2. Add and verify a sending domain
 
 1. In the Resend dashboard, go to **Domains**
-2. Select **Add Domain** and enter the domain you want to send from (for example, `alerts.your-instance.com`)
+2. Select **Add Domain** and enter the domain you want to send from (for example, `alerts.nocturne.example.com`)
 3. Add the DNS records Resend provides (typically a few TXT and MX records)
 4. Wait for verification. This usually takes a few minutes but can take up to 48 hours
 
@@ -53,11 +53,11 @@ per day, which is more than enough for most alert configurations.
 
 1. Sign in to your Nocturne instance as an admin
 2. Go to **Platform > Administration > Integrations**
-3. Find the **Resend (Email)** card and fill in:
+3. Find the **Resend (email)** card and fill in:
 
 | Field | Value |
 |-------|-------|
-| **From Address** | The email address to send from (for example, `alerts@your-instance.com`) |
+| **From Address** | The email address to send from (for example, `alerts@nocturne.example.com`) |
 | **From Name** | Display name in the From header (for example, `Nocturne Alerts`) |
 | **API Key** | The API key from step 3 |
 | **Webhook Secret** | _(optional)_ Webhook signing secret for inbound email replies |
@@ -71,7 +71,7 @@ Set these in your `.env` or container environment:
 | Variable | Value |
 |----------|-------|
 | `RESEND_API_KEY` | Your Resend API key |
-| `RESEND_FROM_ADDRESS` | Sender address (for example, `alerts@your-instance.com`) |
+| `RESEND_FROM_ADDRESS` | Sender address (for example, `alerts@nocturne.example.com`) |
 | `RESEND_FROM_NAME` | _(optional)_ Display name (for example, `Nocturne Alerts`) |
 | `RESEND_WEBHOOK_SECRET` | _(optional)_ Webhook signing secret |
 
@@ -109,6 +109,6 @@ If you want users to reply to alert emails (for example, to acknowledge an alert
 set up a Resend inbound webhook:
 
 1. In the Resend dashboard, go to **Webhooks**
-2. Add a webhook pointing to `https://your-instance.com/api/v4/webhooks/resend`
+2. Add a webhook pointing to `https://nocturne.example.com/api/v4/webhooks/resend`
 3. Copy the **signing secret** and add it as `RESEND_WEBHOOK_SECRET` in your config
 4. Enable the webhook

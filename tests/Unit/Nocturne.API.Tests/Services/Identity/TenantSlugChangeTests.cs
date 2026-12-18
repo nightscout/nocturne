@@ -1,19 +1,11 @@
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
-using Nocturne.API.Configuration;
 using Nocturne.API.Services.Identity;
-using Nocturne.Core.Contracts.Auth;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
-using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -32,18 +24,11 @@ public class TenantSlugChangeTests : IDisposable
         _context.Tenants.Add(new TenantEntity { Id = _tenantId, Slug = "sam", DisplayName = "Sam", IsActive = true });
         _context.SaveChanges();
 
-        _service = new TenantService(
+        _service = TestTenantService.Build(
             _context.AsFactory(),
-            new TenantRepository(_context.AsFactory()),
-            Mock.Of<ITenantMembershipRepository>(),
-            Mock.Of<ISubjectRepository>(),
-            new MemoryCache(new MemoryCacheOptions()),
-            Options.Create(new OperatorConfiguration()),
-            Mock.Of<IHttpClientFactory>(),
-            Mock.Of<ITenantRoleService>(),
-            grantRevocation: null!,
-            _time,
-            NullLogger<TenantService>.Instance, AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+            members: Mock.Of<ITenantMembershipRepository>(),
+            subjects: Mock.Of<ISubjectRepository>(),
+            time: _time);
     }
 
     public void Dispose() => _db.Dispose();

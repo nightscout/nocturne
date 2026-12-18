@@ -57,8 +57,8 @@ public class NightscoutConnectorStateTests
             registration.Object,
             new NightscoutLookups(),
             SettableTenantAccessor.Resolved(),
-            publisher,
-            new FakeTimeProvider(Now));
+            new FakeTimeProvider(Now),
+            publisher);
     }
 
     [Fact]

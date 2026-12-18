@@ -69,12 +69,12 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         _dbContext.SaveChanges();
 
         _service = new ConnectorConfigurationService(
-            new ConnectorConfigurationRepository(_dbContext.AsFactory()),
-            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new ConnectorConfigurationRepository(_dbContext.AsFactory(), time: TimeProvider.System),
+            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new OAuthGrantRepository(_dbContext.AsFactory()),
             _encryption,
             Mock.Of<ISignalRBroadcastService>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             [_invalidator.Object],
@@ -381,6 +381,38 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
 
         result.Result.Should().BeOfType<OkObjectResult>();
     }
+
+    [Theory]
+    [MemberData(nameof(Destinations))]
+    public async Task A_save_tells_a_caretaker_the_locked_keys_a_read_gives_and_a_settings_holder_none(
+        string connector, string key, string stored, string proposed, string secret)
+    {
+        _ = proposed;
+        await SeedAsync(connector, stored, new() { [secret] = "s" });
+
+        var caretaker = await SavedLockedKeysAsync(RoleSeeds.Caretaker, connector, stored);
+
+        caretaker.Should().Contain(key).And.Equal(await LockedKeysAsync(RoleSeeds.Caretaker, connector));
+        (await SavedLockedKeysAsync(RoleSeeds.Admin, connector, stored)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_save_judges_the_locked_keys_on_the_row_it_wrote()
+    {
+        await SeedAsync(Nightscout, """{"url":"https://mine.example","writeBackEnabled":true}""", []);
+        (await LockedKeysAsync(RoleSeeds.Caretaker, Nightscout)).Should().Contain("url");
+
+        var saved = await SavedLockedKeysAsync(
+            RoleSeeds.Caretaker, Nightscout, """{"url":"https://mine.example","writeBackEnabled":false}""");
+
+        saved.Should().Equal(await LockedKeysAsync(RoleSeeds.Caretaker, Nightscout))
+            .And.Contain("writeBackEnabled").And.NotContain("url");
+    }
+
+    private async Task<IReadOnlyList<string>> SavedLockedKeysAsync(string role, string connector, string configuration) =>
+        (await Controller(AuthType.SessionCookie, role).SaveConfiguration(connector, JsonDocument.Parse(configuration), default))
+        .Result.Should().BeOfType<OkObjectResult>().Subject
+        .Value.Should().BeOfType<ConnectorConfigurationResponse>().Subject.LockedKeys;
 
     private async Task<IReadOnlyList<string>> LockedKeysAsync(string role, string connector) =>
         (await Controller(AuthType.SessionCookie, role).GetConfiguration(connector, default))

@@ -9,7 +9,6 @@ using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
@@ -27,7 +26,7 @@ public class ConnectorConfigurationLegacyGrantTests : IDisposable
     private readonly NocturneDbContext _dbContext;
     private readonly Guid _tenantId = Guid.CreateVersion7();
     private readonly Guid _subjectId = Guid.CreateVersion7();
-    private readonly Mock<IAuditContext> _auditContext;
+    private readonly TestAuditActor _auditContext;
     private readonly Mock<ISecretEncryptionService> _encryptionService;
     private readonly ConnectorConfigurationService _service;
 
@@ -59,8 +58,7 @@ public class ConnectorConfigurationLegacyGrantTests : IDisposable
             .Setup(e => e.EncryptSecrets(It.IsAny<Dictionary<string, string>>()))
             .Returns<Dictionary<string, string>>(d => d);
 
-        _auditContext = new Mock<IAuditContext>();
-        _auditContext.Setup(a => a.SubjectId).Returns(_subjectId);
+        _auditContext = new TestAuditActor { SubjectId = _subjectId };
 
         var broadcastService = Mock.Of<ISignalRBroadcastService>();
         var configuration = new ConfigurationBuilder().Build();
@@ -68,12 +66,12 @@ public class ConnectorConfigurationLegacyGrantTests : IDisposable
         var logger = NullLogger<ConnectorConfigurationService>.Instance;
 
         _service = new ConnectorConfigurationService(
-            new ConnectorConfigurationRepository(_dbContext.AsFactory()),
-            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new ConnectorConfigurationRepository(_dbContext.AsFactory(), time: TimeProvider.System),
+            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new OAuthGrantRepository(_dbContext.AsFactory()),
             _encryptionService.Object,
             broadcastService,
-            _auditContext.Object,
+            _auditContext,
             configuration,
             environment,
             Enumerable.Empty<IConnectorCacheInvalidator>(),

@@ -76,6 +76,18 @@ describe("buildProxyHeaders", () => {
     expect(cookie).toContain(`${AUTH_COOKIE_NAMES.recoverySession}=recovery-value`);
   });
 
+  it.each(Object.keys(JAR))("sends the value of %s as one cookie, whatever it holds", (name) => {
+    const headers = buildProxyHeaders({
+      requestHeaders: new Headers(),
+      effectiveHost: "acme.nocturne.run",
+      proto: "https",
+      isShareHost: false,
+      cookies: { get: (asked) => (asked === name ? "a; other=b" : undefined) },
+    });
+
+    expect(headers.get("Cookie")).toBe(`${name}=a%3B%20other=b`);
+  });
+
   it("leaves the incoming Cookie header alone when the jar holds no auth cookies", () => {
     const headers = buildProxyHeaders({
       requestHeaders: new Headers({ Cookie: "nocturne-language=fr" }),

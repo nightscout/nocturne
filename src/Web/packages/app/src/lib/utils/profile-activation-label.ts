@@ -1,5 +1,5 @@
 import type { ProfileActivationDto } from "@nocturne/api-client";
-import { getDataSourceDisplayName } from "#lib/utils/data-source-display.js";
+import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
 
 /** The app or connector that wrote an activation, by name; undefined when it carries neither. */
 export function profileActivationSource(

@@ -148,8 +148,10 @@ public class TenantlessDemoSubjectCoverageTests
             ["SetupController.OwnerOidc"] = FirstRunOnly,
             ["SetupController.OidcCallback"] = FirstRunOnly,
 
+            ["OidcController.Logout"] = "revokes the refresh token the caller presented and clears the caller's own cookies; it reads the subject only to attribute the audit row, so a demo visitor signing themselves out reaches nothing another visitor holds",
             ["PageViewController.RecordPageView"] = "adds one to an instance-wide count of a known route id; reads no session and stores nothing about the caller or the tenant",
             ["StatusController.GetStatus"] = "reports the deployment's version, settings and setup state to any caller, signed in or not; reads no session",
+            ["StatusController.GetProbe"] = "reports the product name and version to any caller, from any origin; reads no session",
             ["SupportController.AcceptRelayedIssue"] = "files the posted form as a GitHub issue on the operator's PAT, for another instance's server; reads no session and names no tenant, and is 404 unless the instance opted in to relaying",
             ["SupportController.GetSupportConfig"] = "returns the operator's own support and billing links from deployment configuration; reads no session and names no tenant",
             ["TlsAuthorizationController.Authorize"] = "answers the edge's on-demand-TLS ask for a hostname; it takes no credential and reads no session",
@@ -165,7 +167,6 @@ public class TenantlessDemoSubjectCoverageTests
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["MyPermissionsController.GetMyPermissions"] = "returns the caller's own resolved grant back to the caller; off a tenant that is their global subject-role scopes, which a demo subject has none of",
-            ["OidcController.Logout"] = "revokes the refresh token the caller presented and clears the caller's own cookies; it reads the subject only to attribute the audit row, so a demo visitor signing themselves out reaches nothing another visitor holds",
         };
 
     [Fact]

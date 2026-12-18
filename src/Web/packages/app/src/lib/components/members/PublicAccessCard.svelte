@@ -27,6 +27,7 @@
     setShareLinkScopes,
   } from "#lib/api/generated/shareLinks.generated.remote.js";
   import { categoriesIn } from "./data-categories";
+  import { dataCategoryDescription, dataCategoryName } from "./data-category-labels.svelte";
   import { accessEndDate } from "./access-end";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -98,10 +99,10 @@
   const shareable = $derived(categoriesIn(share?.shareableScopes));
 
   const sharedLabels = $derived(
-    shareable.filter((c) => scopes.includes(c.scope)).map((c) => c.name.toLowerCase())
+    shareable.filter((c) => scopes.includes(c.scope)).map((c) => dataCategoryName(c))
   );
   const hiddenLabels = $derived(
-    shareable.filter((c) => !scopes.includes(c.scope)).map((c) => c.name.toLowerCase())
+    shareable.filter((c) => !scopes.includes(c.scope)).map((c) => dataCategoryName(c))
   );
   // @wc-include
   const windowPhrase = $derived(fullHistory ? "your entire history" : "the last 24 hours");
@@ -419,14 +420,16 @@
                   <ScopeIcon class="h-4 w-4" />
                 </div>
                 <div class="min-w-0 flex-1">
-                  <div class="text-sm font-medium">{cat.name}</div>
-                  <div class="truncate text-xs text-muted-foreground">{cat.description}</div>
+                  <div class="text-sm font-medium">{dataCategoryName(cat)}</div>
+                  <div class="truncate text-xs text-muted-foreground">
+                    {dataCategoryDescription(cat)}
+                  </div>
                 </div>
                 <Switch
                   checked={on}
                   disabled={locked}
                   onCheckedChange={() => toggleScope(cat.scope)}
-                  aria-label={cat.name}
+                  aria-label={dataCategoryName(cat)}
                   aria-describedby={lockedDescribedBy}
                 />
               </label>
@@ -472,11 +475,11 @@
               <span class="text-muted-foreground"> Enable a category above to start sharing. </span>
             {:else}
               <strong class="font-semibold">Anyone with the link can see</strong>
-              your {formatList(sharedLabels)} from
-              <strong class="font-semibold">{windowPhrase}</strong>.
+              data from
+              <strong class="font-semibold">{windowPhrase}</strong>: {formatList(sharedLabels)}.
               {#if hiddenLabels.length > 0}
                 <span class="text-muted-foreground">
-                  They cannot see {formatList(hiddenLabels)}.
+                  They cannot see: {formatList(hiddenLabels)}.
                 </span>
               {/if}
             {/if}

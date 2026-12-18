@@ -53,12 +53,15 @@ public class AccessRequestService(
         if (!roleGrant.Ok)
             return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.RoleGrantRefused, roleGrant);
 
-        await using (var unit = await DbUnitOfWork.OpenForTenantAsync(contexts, tenant, ct))
+        return await AccessRequestUsername.RetryAsync(async () =>
         {
-            if (await new SubjectRepository(unit, linkRoute).UpdateAsync(subjectId, SubjectEdit.AccessApproved, ct) is SubjectChange.NotFound)
+            await using var unit = await DbUnitOfWork.OpenForTenantAsync(contexts, tenant, ct);
+            var tenantMembers = new TenantMembershipRepository(unit, linkRoute);
+            var username = await AccessRequestUsername.ChooseAsync(tenantMembers, tenant, subject, ct);
+            if (await new SubjectRepository(unit, linkRoute, time).UpdateAsync(
+                    subjectId, SubjectEdit.AccessApproved with { Username = username }, ct) is SubjectChange.NotFound)
                 return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.NotFound);
 
-            var tenantMembers = new TenantMembershipRepository(unit, linkRoute);
             IReadOnlyList<OAuthGrantRecord> lost = [];
             try
             {
@@ -67,8 +70,8 @@ public class AccessRequestService(
                     await TenantMembershipRepository.LockOwnerChangeAsync(unit, tenant, subjectId, token);
                     if (!await tenantMembers.AddDirectMemberAsync(
                             new NewTenantMember(
-                                tenant, subjectId, roleIds, directPermissions, LimitTo24Hours: limitTo24Hours)
-                                { How = MembershipJoinHow.Request, By = decidedBySubjectId },
+                                tenant, subjectId, roleIds, directPermissions, Username: username, LimitTo24Hours: limitTo24Hours)
+                            { How = MembershipJoinHow.Request, By = decidedBySubjectId },
                             time.GetUtcNow().UtcDateTime,
                             token))
                         return false;
@@ -95,15 +98,14 @@ public class AccessRequestService(
             {
                 return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.NotFound);
             }
-            catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+            catch (DbUpdateException ex) when (ex.IsUniqueViolation() && !ex.IsMemberUsernameViolation())
             {
                 return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.AlreadyMember);
             }
-        }
 
-        LogApproved(subjectId, subject.Name, roleIds.Count);
-
-        return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.Approved);
+            LogApproved(subjectId, subject.Name, roleIds.Count);
+            return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.Approved);
+        });
     }
 
     private void LogApproved(Guid subjectId, string name, int roleCount) =>

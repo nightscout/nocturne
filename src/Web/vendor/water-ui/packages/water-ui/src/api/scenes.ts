@@ -128,7 +128,7 @@ function sceneArgs(ref: ArtworkRef | IconRef, override: SceneResolutionOverride)
       args: [
         JSON.stringify(ref.icon),
         ref.name,
-        ref.seed ?? 0,
+        ref.seed,
         sourcePalette(iconAssetId(ref.name), ref.palette),
         ref.intensity ?? DEFAULT_INTENSITY,
         override.detail ?? ref.detail ?? 'large',
@@ -142,7 +142,7 @@ function sceneArgs(ref: ArtworkRef | IconRef, override: SceneResolutionOverride)
     icon: false,
     args: [
       ref.id,
-      ref.seed ?? 0,
+      ref.seed,
       sourcePalette(ref.id, ref.palette),
       ref.intensity ?? DEFAULT_INTENSITY,
       override.detail ?? ref.detail ?? 'large',

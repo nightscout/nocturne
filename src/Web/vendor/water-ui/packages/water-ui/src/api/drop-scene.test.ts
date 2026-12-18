@@ -29,6 +29,7 @@ const module = {
     calls.push(args);
     return donor(String(args[5]));
   },
+  defaultSeed: () => 4242,
 };
 
 const CARD = { cw: 364, ch: 101, obstacles: [{ x: 16, y: 30, w: 40, h: 40 }, { x: 68, y: 28, w: 232, h: 44 }] };
@@ -37,6 +38,7 @@ const drops = fitMark(300, 200, [{ x: 20, y: 80, w: 200, h: 40 }], { seed: 1, ki
 const wash = fitMark(160, 40, [], { seed: 2, kind: 'wash' })!;
 
 type Doc = {
+  seed: number;
   size_hint: [number, number];
   sim_resolution: number;
   background: string;
@@ -91,6 +93,13 @@ describe('penSpan', () => {
 });
 
 describe('dropScene', () => {
+  it('borrows the donor on the engine default seed when the drop sets none', () => {
+    calls.length = 0;
+    const doc = parse(dropScene(module, stroke, CARD.cw, CARD.ch).sceneJson);
+    expect(calls[0]![1]).toBe(4242);
+    expect(doc.seed).toBe(4242);
+  });
+
   it('borrows the donor and keeps every coordinate on the canvas', () => {
     calls.length = 0;
     const { sceneJson, frame } = dropScene(module, stroke, CARD.cw, CARD.ch, { palette: 'ember', surface: 'dark', seed: 9, dpr: 2 });

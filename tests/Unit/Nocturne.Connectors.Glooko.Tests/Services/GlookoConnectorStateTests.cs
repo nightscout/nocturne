@@ -46,8 +46,8 @@ public class GlookoConnectorStateTests
             NullLogger<GlookoConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             new StaticGlookoTokenProvider(refuses: signInRefused),
+            new FakeTimeProvider(Instant),
             publisher,
-            timeProvider: new FakeTimeProvider(Instant),
             endpointPause: TimeSpan.Zero);
 
     /// <summary>
@@ -84,7 +84,7 @@ public class GlookoConnectorStateTests
         state.Resume[GlookoConstants.FullWalkStamp].Should().Be(Instant.UtcDateTime);
         FullWalkSchedule.IsDue(state.Resume[GlookoConstants.FullWalkStamp], GlookoConstants.FullWalkInterval, Instant)
             .Should().BeFalse();
-        state.Vendor.Keys.Should().Equal(Ssv2Resource);
+        state.Vendor.Keys.Should().BeEquivalentTo([Ssv2Resource, BareKeyOwner.StateKey]);
     }
 
     private static StoringConnectorPublisher StoreWithTheSchedule()

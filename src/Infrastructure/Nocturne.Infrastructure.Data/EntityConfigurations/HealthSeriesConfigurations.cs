@@ -23,6 +23,18 @@ internal sealed class StepCountEntityConfiguration : IEntityTypeConfiguration<St
     }
 }
 
+internal sealed class FluidIntakeEntityConfiguration : IEntityTypeConfiguration<FluidIntakeEntity>
+{
+    public void Configure(EntityTypeBuilder<FluidIntakeEntity> entity)
+    {
+        entity
+            .HasIndex(f => f.SysCreatedAt)
+            .HasDatabaseName("ix_fluid_intakes_sys_created_at");
+
+        NocturneDbContext.ScopeKeyToTenant(entity);
+    }
+}
+
 internal sealed class HeartRateEntityConfiguration : IEntityTypeConfiguration<HeartRateEntity>
 {
     public void Configure(EntityTypeBuilder<HeartRateEntity> entity)

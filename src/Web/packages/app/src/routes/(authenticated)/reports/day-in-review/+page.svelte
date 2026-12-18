@@ -27,7 +27,7 @@
   import { getDayInReviewData } from "./data.remote";
   import { formatGmi } from "#lib/utils/a1c-formatting.js";
   import { formatLongDate, time } from "#lib/utils/formatting.js";
-  import { glucoseFigure, glucoseSpan, percentFigure } from "./day-figures.js";
+  import { glucoseFigure, glucoseSpan, percentText } from "./day-figures.js";
   import {
     getRowTypeStyle,
     mergeTreatmentRows,
@@ -353,7 +353,7 @@
             <div>
               <div class="text-muted-foreground">CV</div>
               <div class="font-medium tabular-nums">
-                {percentFigure(analysis?.glycemicVariability?.coefficientOfVariation)}
+                {percentText(analysis?.glycemicVariability?.coefficientOfVariation)}
               </div>
             </div>
 

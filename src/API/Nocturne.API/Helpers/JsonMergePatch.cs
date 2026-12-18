@@ -89,7 +89,7 @@ internal static class JsonMergePatch
                     {
                         var at = Join(path, prop.Name);
                         var known = info.Properties.FirstOrDefault(p => p.Name == prop.Name)
-                            ?? throw new ArgumentException($"{at} is not a property of {type.Name}", nameof(patch));
+                            ?? throw new ArgumentException($"{LogText.Quote(at)} is not a property of {type.Name}", nameof(patch));
                         EnsureNamesOf(known.PropertyType, prop.Value, options, at);
                     }
                 }
@@ -152,6 +152,10 @@ internal static class JsonMergePatch
         JsonSerializerOptions? options = null)
         where T : class =>
         Apply(target, patch, adjust, unset, options, fromClient: false);
+
+    /// <summary>The wire names of the fields <paramref name="patch"/> sets or removes; none when it is not an object.</summary>
+    public static string[] NamesOf(JsonElement patch) =>
+        patch.ValueKind == JsonValueKind.Object ? [.. patch.EnumerateObject().Select(field => field.Name)] : [];
 
     /// <summary>
     /// <see cref="ApplyInPlace{T}"/> for a patch a client sent.

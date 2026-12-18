@@ -12,8 +12,9 @@ namespace Nocturne.API.Services.Identity;
 /// <summary>
 /// Stops, on one tenant unit, what a subject made there: every live guest link they made, whoever the
 /// link's data owner is, every live public year-in-review link they made and every live member invite
-/// they made, each audited, every live alert invite they made, which is deleted without an audit row,
-/// and, when asked, the device credentials and alert channels they made
+/// they made, each audited, every live alert invite they made, which is deleted without an audit row
+/// (<see cref="AlertInviteRepository.DeleteLiveMadeByAsync"/>), and, when asked, the device credentials
+/// and alert channels they made
 /// (<see cref="MemberCreations"/>). It also stops the typed channels others made that point at the
 /// subject's chat links (<see cref="MemberCreations.StopTypedDestinationsLinkedToAsync"/>).
 /// <see cref="MembershipRemoval"/> and <see cref="SubjectDeletion"/> both stop them through it.
@@ -21,8 +22,9 @@ namespace Nocturne.API.Services.Identity;
 /// <remarks>
 /// A guest link's grant belongs to its data owner, so it is found by the subject who made it. The
 /// audited revocations are staged first (<see cref="StageAsync"/>) so a removal that is then refused
-/// can take them back (<see cref="Unstage"/>), and the guest links are revoked before the cap
-/// (<see cref="FinishAsync"/>), which respects a revocation already staged on the unit. The public links
+/// can take them back (<see cref="Unstage"/>). The alert invites carry no audit row, so they are deleted
+/// only once the stop goes ahead, in <see cref="FinishAsync"/>, where the guest links are revoked before
+/// the cap, which respects a revocation already staged on the unit. The public links
 /// are revoked there too, by the link service's own revoke (<see cref="WrappedLinkService.StageRevokeAsync"/>),
 /// which deletes their routes and images at once and so cannot be taken back; their routes are evicted
 /// with the sessions (<see cref="GrantRevocationService.StageRouteEviction"/>).
@@ -37,7 +39,6 @@ internal sealed class MadeByStop
     private readonly IReadOnlyList<AuthAuditLogEntity> _auditRows;
     private readonly IReadOnlyList<Guid> _revokedInvites;
     private readonly IReadOnlyList<Guid> _wrappedLinks;
-    private readonly IReadOnlyList<AlertInviteEntity> _alertInvites;
 
     private MadeByStop(
         DbUnitOfWork unit,
@@ -47,8 +48,7 @@ internal sealed class MadeByStop
         IReadOnlyList<OAuthGrantRecord> guestLinks,
         IReadOnlyList<AuthAuditLogEntity> auditRows,
         IReadOnlyList<Guid> revokedInvites,
-        IReadOnlyList<Guid> wrappedLinks,
-        IReadOnlyList<AlertInviteEntity> alertInvites)
+        IReadOnlyList<Guid> wrappedLinks)
     {
         _unit = unit;
         _invites = invites;
@@ -58,7 +58,6 @@ internal sealed class MadeByStop
         _auditRows = auditRows;
         _revokedInvites = revokedInvites;
         _wrappedLinks = wrappedLinks;
-        _alertInvites = alertInvites;
     }
 
     /// <summary>
@@ -85,7 +84,7 @@ internal sealed class MadeByStop
     /// <summary>
     /// Finds the guest links and public year-in-review links <paramref name="subjectId"/> made that are
     /// live at <paramref name="now"/> and stages their audit rows, and stages the audited revocation of the
-    /// invites they made on <paramref name="tenantId"/> and the deletion of their live alert invites. Saves nothing.
+    /// invites they made on <paramref name="tenantId"/>. Saves nothing.
     /// </summary>
     public static async Task<MadeByStop> StageAsync(
         DbUnitOfWork unit, Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct)
@@ -98,9 +97,8 @@ internal sealed class MadeByStop
         var wrappedLinks = await WrappedLinksMadeBy.StageMemberRemovalAuditAsync(unit, tenantId, subjectId, now, ct);
         var invites = new MemberInviteRepository(unit);
         var revokedInvites = await invites.StageRevokeLiveMadeByAsync(tenantId, subjectId, now, ct);
-        var alertInvites = await MemberCreations.StageRevokeAlertInvitesAsync(context, subjectId, now, ct);
         var auditRows = AddedAuditRows(context).Except(before).ToList();
-        return new MadeByStop(unit, invites, subjectId, now, guestLinks, auditRows, revokedInvites, wrappedLinks, alertInvites);
+        return new MadeByStop(unit, invites, subjectId, now, guestLinks, auditRows, revokedInvites, wrappedLinks);
     }
 
     /// <summary>Takes back everything <see cref="StageAsync"/> staged.</summary>
@@ -109,16 +107,15 @@ internal sealed class MadeByStop
         foreach (var row in _auditRows)
             _unit.Context.Entry(row).State = EntityState.Detached;
         _invites.UnstageRevokeLiveMadeBy(_revokedInvites.ToHashSet());
-        MemberCreations.UnstageRevokeAlertInvites(_unit.Context, _alertInvites);
     }
 
     /// <summary>
     /// Stages the revocation of <paramref name="alsoRevoke"/> and the guest links with every
-    /// consequence, revokes the public links, then, when <paramref name="capAt"/> is set, stages the cap
-    /// of what else the subject made at that instant. Whatever <paramref name="capAt"/> is, it stops at once
+    /// consequence, revokes the public links, deletes the live alert invites, then, when
+    /// <paramref name="capAt"/> is set, stages the cap of what else the subject made at that instant. Whatever <paramref name="capAt"/> is, it stops at once
     /// the channels typed to <paramref name="chatLinks"/>, the subject's chat accounts linked to the tenant
     /// (<see cref="MemberCreations.StopTypedDestinationsLinkedToAsync"/>), since every caller takes them away.
-    /// Saves nothing but the public links' routes and images, which go at once.
+    /// Saves nothing but the public links' routes and images and the alert invites, which go at once.
     /// </summary>
     /// <returns>
     /// The grants it revoked and the grants the cap lowered, for
@@ -135,6 +132,7 @@ internal sealed class MadeByStop
         await grantRevocation.StageAsync(_unit, revoked, _now, ct);
         await RevokeWrappedLinksAsync(grantRevocation, ct);
         await MemberCreations.StopTypedDestinationsLinkedToAsync(_unit.Context, chatLinks, _now, ct);
+        await new AlertInviteRepository(_unit).DeleteLiveMadeByAsync(_subjectId, _now, ct);
         var capped = capAt is { } end
             ? await MemberCreations.CapAsync(_unit, _subjectId, end, _now, ct)
             : MemberCreationsCap.None;

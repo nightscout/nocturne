@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createMessageState } from "#lib/hooks/message-state.svelte.js";
   import type { Snippet } from "svelte";
   import type { AvailableConnector } from "@nocturne/api-client";
   import {
@@ -28,7 +29,7 @@
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
-  import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
+  import MessageBanner from "#lib/forms/MessageBanner.svelte";
   import {
     Card,
     CardContent,
@@ -221,9 +222,7 @@
 
   // --- UI state ---
   let isSaving = $state(false);
-  let saveMessage = $state<{ type: "success" | "error"; text: string; wash?: boolean } | null>(
-    null
-  );
+  const message = createMessageState({ clearAfterMs: 5000 });
 
   // --- Loading / error derived from queries ---
   const isLoading = $derived.by(() => {
@@ -315,10 +314,19 @@
   let fieldErrors = $state<Record<string, string[]>>({});
 
   // --- Configuration save ---
-  async function handleSave(config: Record<string, unknown>, newSecrets: Record<string, string>) {
-    if (!connectorInfo?.id) return;
+  async function handleSave(
+    config: Record<string, unknown>,
+    newSecrets: Record<string, string>
+  ): Promise<boolean> {
+    if (!connectorInfo?.id) {
+      fieldErrors = {};
+      message.error(
+        "Nocturne did not save the connector. It has not loaded this connector yet. Your changes are still in this form."
+      );
+      return false;
+    }
 
-    saveMessage = null;
+    message.clear();
     fieldErrors = {};
 
     try {
@@ -348,20 +356,17 @@
 
       // Secrets are write-only — drop the entered values once they're stored.
       secrets = {};
-      saveMessage = { type: "success", text: "Configuration saved" };
+      message.success("Configuration saved", { wash: true });
 
       if (primaryAction === "save-and-finish") onComplete?.();
     } catch (e) {
       confirmIdentity.askAfterRefusal(e);
       fieldErrors = errorFields(e) ?? {};
-      saveMessage = {
-        type: "error",
-        text: describeSubmitError(e, "Failed to save configuration"),
-      };
+      message.error(describeSubmitError(e, "Failed to save configuration"));
       throw e;
     }
 
-    clearMessageAfterDelay();
+    return true;
   }
 
   // --- Toggle ---
@@ -369,35 +374,21 @@
     if (!connectorInfo?.id) return;
 
     isSaving = true;
-    saveMessage = null;
+    message.clear();
     try {
       await setConnectorActive({
         connectorName: connectorInfo.id,
         request: { isActive: active },
       });
-      saveMessage = {
-        type: "success",
-        text: active ? "Connector enabled" : "Connector disabled",
-        wash: active,
-      };
+      message.success(active ? "Connector enabled" : "Connector disabled", { wash: active });
     } catch (e) {
-      saveMessage = {
-        type: "error",
-        text: describeSubmitError(e, "Failed to update connector state"),
-      };
+      message.error(describeSubmitError(e, "Failed to update connector state"));
     }
 
     isSaving = false;
-    clearMessageAfterDelay();
   }
 
   // --- Utility ---
-  function clearMessageAfterDelay() {
-    setTimeout(() => {
-      saveMessage = null;
-    }, 5000);
-  }
-
   function resetToSelection() {
     step = "selection";
     manuallySelectedId = undefined;
@@ -405,7 +396,7 @@
     seededConnectorId = undefined;
     configuration = {};
     secrets = {};
-    saveMessage = null;
+    message.clear();
   }
 </script>
 
@@ -456,17 +447,7 @@
         {/if}
       </div>
 
-      <!-- Save Message -->
-      {#if saveMessage?.type === "error"}
-        <Card variant="destructive">
-          <CardContent class="flex items-center gap-3 py-3">
-            <AlertCircle class="h-5 w-5 text-destructive" />
-            <p class="text-sm">{saveMessage.text}</p>
-          </CardContent>
-        </Card>
-      {:else if saveMessage}
-        <SuccessBanner wash={saveMessage.wash}>{saveMessage.text}</SuccessBanner>
-      {/if}
+      <MessageBanner message={message.current} />
 
       <!-- Enable/Disable Toggle -->
       {#if showToggle && canSetUp}
@@ -546,6 +527,7 @@
             bind:secrets
             {effectiveConfig}
             {hasSecrets}
+            storedSecrets={connectorStatus?.storedSecrets ?? []}
             {showEnvVarHints}
             {saveLabel}
             lockedKeys={existingConfig?.lockedKeys ?? []}

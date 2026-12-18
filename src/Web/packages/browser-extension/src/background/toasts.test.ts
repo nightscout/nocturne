@@ -26,7 +26,7 @@ function notification(overrides: Partial<InAppNotificationDto>): InAppNotificati
     title: "Low glucose",
     subtitle: "3.4 mmol/L and falling",
     createdAt: "2026-12-10T10:00:00Z",
-    actions: [{ actionId: NotificationActionId.Ack, label: "Acknowledge" }],
+    actions: [{ actionId: NotificationActionId.Ack, label: NotificationLabel.Acknowledge }],
     shownInBell: true,
     raisedOnDevice: true,
     ...overrides,
@@ -34,7 +34,7 @@ function notification(overrides: Partial<InAppNotificationDto>): InAppNotificati
 }
 
 describe("toastFor", () => {
-  it("raises an alert that stays on screen, with its actions as buttons", () => {
+  it("raises an alert that stays on screen, with the actions the server serves as buttons", () => {
     const toast = toastFor(notification({}), DEFAULT_SETTINGS, ICON, CHROME);
 
     expect(toast?.options).toMatchObject({
@@ -123,6 +123,42 @@ describe("toastFor", () => {
 
     expect(toast?.options.title).toBe(NotificationLabel.Review);
     expect(toast?.options.contextMessage).toBe("From Clinic");
+    expect(toast?.actions).toEqual([]);
+    expect(toast?.options).not.toHaveProperty("buttons");
+  });
+
+  it("labels each button as the server serves it, so an ack that only mutes says so", () => {
+    const toast = toastFor(
+      notification({
+        actions: [
+          { actionId: NotificationActionId.Ack, label: NotificationLabel.MuteForMe },
+          { actionId: NotificationActionId.Dismiss, label: NotificationLabel.Dismiss },
+        ],
+      }),
+      DEFAULT_SETTINGS,
+      ICON,
+      CHROME,
+    );
+
+    expect(toast?.options.buttons).toEqual([{ title: "Mute for me" }, { title: "Dismiss" }]);
+    expect(toast?.actions).toEqual([NotificationActionId.Ack, NotificationActionId.Dismiss]);
+  });
+
+  it("gives an external notice only the dismiss the server serves", () => {
+    const toast = toastFor(
+      notification({
+        type: InAppNotificationType.ExternalApp,
+        urgency: NotificationUrgency.Info,
+        raisedOnDevice: false,
+        title: "From the clinic",
+        actions: [{ actionId: NotificationActionId.Dismiss, label: NotificationLabel.Dismiss }],
+      }),
+      DEFAULT_SETTINGS,
+      ICON,
+      CHROME,
+    );
+
+    expect(toast?.options.buttons).toEqual([{ title: "Dismiss" }]);
     expect(toast?.actions).toEqual([NotificationActionId.Dismiss]);
   });
 

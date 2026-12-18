@@ -4,9 +4,8 @@ import type {
   TrackerDefinitionDto,
   TrackerInstanceDto,
 } from "#lib/api/index.js";
-import { DashboardVisibility, NotificationUrgency } from "#lib/api/index.js";
-import { shownAtVisibility } from "#lib/utils/dashboard-visibility.js";
-import { reachedUrgency } from "#lib/components/trackers/schedule.js";
+import { NotificationUrgency } from "#lib/api/index.js";
+import { hasShown, reachedUrgency } from "#lib/components/trackers/schedule.js";
 import { urgencyRank } from "#lib/utils/notification-urgency.js";
 
 export function trackerDefinition(
@@ -30,14 +29,9 @@ export function visibleTrackerInstances(
   definitions: readonly TrackerDefinitionDto[],
   now: number
 ): TrackerInstanceDto[] {
-  return instances.filter((instance) => {
-    const def = trackerDefinition(instance, definitions);
-    if (!def) return false;
-    return shownAtVisibility(
-      reachedUrgency(instance, now),
-      def.dashboardVisibility ?? DashboardVisibility.Always
-    );
-  });
+  return instances.filter(
+    (instance) => trackerDefinition(instance, definitions) && hasShown(instance.shownFrom, now)
+  );
 }
 
 /** Whether a tracker or legacy age among these has reached a warning or a more urgent step at `now`. */

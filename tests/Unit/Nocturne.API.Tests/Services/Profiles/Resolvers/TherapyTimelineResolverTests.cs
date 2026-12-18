@@ -20,6 +20,7 @@ public sealed class TherapyTimelineResolverTests : IDisposable
     private readonly Mock<IActiveProfileResolver> _activeProfile = ActiveProfileResolverMock.WithDefault();
     private readonly Mock<ISensitivityScheduleRepository> _sensitivity = new();
     private readonly Mock<ICarbRatioScheduleRepository> _carbRatio = new();
+    private readonly Mock<ITherapySettingsRepository> _settingsRepo = new();
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
     private readonly TherapyTimelineResolver _sut;
 
@@ -28,7 +29,7 @@ public sealed class TherapyTimelineResolverTests : IDisposable
         _sut = new TherapyTimelineResolver(
             _therapySettings.Object,
             _activeProfile.Object,
-            Mock.Of<ITherapySettingsRepository>(),
+            _settingsRepo.Object,
             _sensitivity.Object,
             _carbRatio.Object,
             new ProfileVersionCache(TestTenantCache.Create(_cache)),
@@ -95,6 +96,23 @@ public sealed class TherapyTimelineResolverTests : IDisposable
         active.CcpTimeshiftMs.Should().Be(7_200_000);
     }
 
+    [Fact]
+    public async Task BuildAsync_SplitsWhereANewCarbRatioVersionTakesEffect()
+    {
+        SetupSpans(new ProfileSpan("Rhys", From, To, null));
+        _carbRatio.Setup(r => r.GetByProfileNameAsync("Rhys", It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            CarbRatio(Middle, 14),
+            CarbRatio(From - 86_400_000, 11),
+        ]);
+
+        var timeline = await _sut.BuildAsync(From, To);
+
+        timeline.Segments.Select(s => (s.StartMills, s.EndMills)).Should().Equal((From, Middle), (Middle, To));
+        timeline.SnapshotAt(From).CarbRatioAt(From).Should().Be(11);
+        timeline.SnapshotAt(Middle).CarbRatioAt(Middle).Should().Be(14);
+    }
+
     private static SensitivitySchedule Sensitivity(long fromMills, double value) => new()
     {
         ProfileName = "Rhys",
@@ -119,6 +137,43 @@ public sealed class TherapyTimelineResolverTests : IDisposable
         var snapshot = timeline.SnapshotAt(From);
         snapshot.CcpPercentage.Should().BeNull();
         snapshot.FindSensitivityAt(From).Should().Be(55);
+    }
+
+    [Fact]
+    public async Task BuildAsync_CutsAnActivationsOwnSchedulesWhereASettingsVersionTakesEffect()
+    {
+        SetupSpans(new ProfileSpan("Rhys", From, To, null, new ProfileActivationSnapshot
+        {
+            Sensitivity = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 55 }],
+        }));
+        _settingsRepo.Setup(r => r.GetByProfileNameAsync("Rhys", It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new TherapySettings { ProfileName = "Rhys", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Middle).UtcDateTime },
+            new TherapySettings { ProfileName = "Rhys", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From - 86_400_000).UtcDateTime },
+        ]);
+        _therapySettings.Setup(t => t.GetTimezoneAtAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long at, string? _, CancellationToken _) => at < Middle ? "UTC" : "Etc/GMT-3");
+
+        var timeline = await _sut.BuildAsync(From, To);
+
+        timeline.Segments.Select(s => (s.StartMills, s.EndMills, s.Snapshot.Timezone?.BaseUtcOffset))
+            .Should().Equal((From, Middle, TimeSpan.Zero), (Middle, To, TimeSpan.FromHours(3)));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    public async Task BuildAsync_ReadsAStoredPercentageAtOrBelowZeroAsNoAdjustment(int percentage)
+    {
+        SetupSpans(new ProfileSpan(
+            "Rhys", From, To, CircadianAdjustment.Of(new ProfileActivation { Percentage = percentage })));
+        _sensitivity.Setup(r => r.GetByProfileNameAsync("Rhys", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Sensitivity(From - 86_400_000, 40)]);
+
+        var snapshot = (await _sut.BuildAsync(From, To)).SnapshotAt(From);
+
+        snapshot.CcpPercentage.Should().Be(100);
+        snapshot.FindSensitivityAt(From).Should().Be(40);
     }
 
     [Fact]

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { formatCarbDisplay, formatLocale } from "#lib/utils/formatting.js";
   import StatusPill from "./StatusPill.svelte";
-  import { missingTherapySettingCopy } from "#lib/utils/missing-therapy-setting.js";
+  import { missingTherapySettingCopy } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { MissingTherapySetting } from "@nocturne/charts";
   import type { COBPillData, PillInfoItem, AlertLevel } from "#lib/types/status-pills.js";
 

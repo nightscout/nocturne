@@ -5,12 +5,15 @@ use std::f32::consts::{PI, TAU};
 use water_ui_core::domain::{Palette, Paper, PigmentRole, Scene};
 
 use super::geometry::Frame;
-use super::{Painting, SQUARE, Shape, Style, brush, lift, role, stencil_body, tapered};
+use super::{
+    Painting, SQUARE, Shape, Style, brush, circle_outline, lift, role, stencil_body, tapered,
+    wash_stroke,
+};
 
 /// A small disc on a wider adhesive patch, with the dimple at its centre. The
 /// patch is what stops it reading as a button or a coin. The disc is laid
 /// first, in its own stencil, because the round rim is the recognition: a
-/// disc hatched into a patch that is still wet runs ragged. The patch then
+/// disc washed into a patch that is still wet runs ragged. The patch then
 /// goes on pale through a ring-shaped stencil that leaves the disc alone.
 pub(super) fn cgm_sensor(style: &Style, palette: &Palette) -> Scene {
     let frame = Frame::new(SQUARE);
@@ -43,16 +46,17 @@ pub(super) fn cgm_sensor(style: &Style, palette: &Palette) -> Scene {
         .map(|i| ring(patch, i))
         .chain((0..=n).rev().map(|i| ring(disc + 0.012, i)))
         .collect();
-    let (top, bottom) = (cy - patch, cy + patch);
     let rows = if style.fine() { 15 } else { 9 };
     // Heavier and drier on a dark ground, where a thin tint clouds grey.
     let (conc, wet) = style.glow(0.1, 0.5);
     p.mask(0.42, annulus, 0.012);
     p.at(
         0.42,
-        brush(
-            frame.hatch(0.05, 0.95, top, bottom, rows),
-            frame.hatch_radius(top, bottom, rows),
+        wash_stroke(
+            &frame,
+            style,
+            &circle_outline(cx, cy, patch),
+            rows,
             base,
             conc,
             wet,
@@ -107,17 +111,15 @@ pub(super) fn insulin_pump(style: &Style, palette: &Palette) -> Scene {
     let body = Shape::rounded_rect(0.08, 0.26, 0.64, 0.68, 0.08);
     stencil_body(&mut p, &frame, style, &body, 0.012, base, 0.4, 0.0);
     p.glaze(0.36, 0.09).clear_mask(0.36);
-    let (top, bottom) = (0.35f32, 0.59);
-    p.mask(
-        0.38,
-        Shape::rounded_rect(0.16, 0.34, 0.45, 0.6, 0.03).polygon(&frame),
-        0.006,
-    );
+    let screen = Shape::rounded_rect(0.16, 0.34, 0.45, 0.6, 0.03);
+    p.mask(0.38, screen.polygon(&frame), 0.006);
     p.at(
         0.38,
-        brush(
-            frame.hatch(0.1, 0.55, top, bottom, 5),
-            frame.hatch_radius(top, bottom, 5),
+        wash_stroke(
+            &frame,
+            style,
+            &screen.0,
+            5,
             shadow,
             style.conc(1.4),
             style.water(0.18),

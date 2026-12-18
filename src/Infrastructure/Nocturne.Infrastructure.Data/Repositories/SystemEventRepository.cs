@@ -190,7 +190,7 @@ public class SystemEventRepository : ISystemEventRepository
             var hasOriginalId = !string.IsNullOrEmpty(systemEvent.OriginalId);
             if (hasOriginalId && existingByOriginalId.TryGetValue(systemEvent.OriginalId!, out var entity))
             {
-                SystemEventMapper.UpdateEntity(entity, systemEvent);
+                entity.UpsertKeepingSyncKey(() => SystemEventMapper.UpdateEntity(entity, systemEvent));
             }
             else if (!insertMissing)
             {

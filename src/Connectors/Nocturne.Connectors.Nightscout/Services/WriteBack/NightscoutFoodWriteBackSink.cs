@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
-using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
@@ -14,11 +14,11 @@ public class NightscoutFoodWriteBackSink(
     HttpClient httpClient,
     IConnectorConfigurationLoader<NightscoutConnectorConfiguration> configLoader,
     NightscoutCircuitBreaker circuitBreaker,
+    ITenantAccessor tenant,
     ILogger<NightscoutFoodWriteBackSink> logger)
-    : NightscoutWriteBackSink<Food>(httpClient, configLoader, circuitBreaker, logger)
+    : NightscoutWriteBackSink<Food>(httpClient, configLoader, circuitBreaker, tenant, logger)
 {
     protected override string Endpoint => "/api/v1/food";
 
-    protected override bool ShouldSkip(Food item)
-        => item.DataSource == DataSources.NightscoutConnector;
+    protected override string? DataSourceOf(Food item) => item.DataSource;
 }

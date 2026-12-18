@@ -1,7 +1,8 @@
 <script lang="ts">
     import CodeBlock from "./CodeBlock.svelte";
     import SiteLink from "./install/SiteLink.svelte";
-    import { getInstallGuide } from "./install/guide.svelte.js";
+    import ApiCheck from "./site/ApiCheck.svelte";
+    import { docsSite } from "./site/site.svelte.js";
 
     interface Props {
         /** `docker compose` with the `-f` arguments of the reader's setup. */
@@ -12,15 +13,13 @@
 
     let { compose = "docker compose", ownProxy = false }: Props = $props();
 
-    const guide = getInstallGuide();
-
     // Commands, not user-facing text.
     // @wc-ignore
     const psCommand = $derived(`${compose} ps`);
     // @wc-ignore
     const logsCommand = $derived(`${compose} logs -f`);
     // @wc-ignore
-    const curlCommand = $derived(`curl https://${guide?.host ?? "your-domain"}/api/v1/status.json`);
+    const curlCommand = $derived(`curl https://${docsSite.host ?? "your-domain"}/api/v1/status.json`);
 </script>
 
 <div class="space-y-4 mb-8">
@@ -40,11 +39,13 @@
 
     <div>
         <p class="text-muted-foreground mb-2">
-            <strong class="text-foreground">Test the API is responding:</strong>
+            <strong class="text-foreground">Test that the API is responding:</strong>
         </p>
+        <ApiCheck />
+        <p class="text-muted-foreground mt-3 mb-2">Or test it from a terminal:</p>
         <CodeBlock code={curlCommand} />
         <p class="text-xs text-muted-foreground mt-1">
-            {#if !guide?.host}
+            {#if !docsSite.host}
                 Replace <code class="bg-muted/50 px-1 py-0.5 rounded">your-domain</code> with your
                 <code class="bg-muted/50 px-1 py-0.5 rounded">BASE_DOMAIN</code>.
             {/if}

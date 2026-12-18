@@ -200,13 +200,14 @@ export function useResourceContext(config: {
  * ```svelte
  * <script>
  *   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
- *   import { getReportsAnalysis } from "#lib/api/reports.remote.js";
+ *   import { getWeekdayAverages } from "#lib/api/generated/statistics.generated.remote.js";
+ *   import { readOverReportRange } from "#lib/hooks/report-range-read.js";
  *   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
  *
  *   const reportsParams = requireDateParamsContext(14);
  *
  *   const reportsQuery = contextResource(
- *     () => getReportsAnalysis(reportsParams.dateRangeInput),
+ *     () => readOverReportRange(reportsParams.dateRangeInput, getWeekdayAverages),
  *     { errorTitle: "Error Loading AGP Report", dateParams: reportsParams }
  *   );
  *

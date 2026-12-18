@@ -135,7 +135,7 @@ public class PeopleGoalsIntegrationTests(ApiIntegrationTestFixture fixture, ITes
         var slug = $"{name}-{Guid.NewGuid().ToString("N")[..6]}";
         Guid site;
         using (var scope = Fixture.Services.CreateScope())
-            site = (await scope.ServiceProvider.GetRequiredService<ITenantService>().CreateWithOwnerAsync(slug, slug, owner, null, default)).Id;
+            site = (await scope.ServiceProvider.GetRequiredService<ITenantService>().CreateWithOwnerAsync(slug, slug, owner, default)).Id;
 
         await using var conn = await OpenPostgresAsync();
         await conn.PinTenantAsync(site);

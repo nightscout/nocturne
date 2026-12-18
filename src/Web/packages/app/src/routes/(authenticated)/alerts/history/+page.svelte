@@ -15,6 +15,7 @@
   import { formatDateTimeCompact } from "#lib/utils/formatting.js";
   import { severity } from "#lib/components/alerts/severity.js";
   import { severityLabel } from "#lib/components/alerts/severityLabel.svelte.js";
+  import AlertFallbacks from "#lib/components/alerts/AlertFallbacks.svelte";
   import AlertTimeline from "#lib/components/alerts/AlertTimeline.svelte";
 
   let page = $state(1);
@@ -147,6 +148,12 @@
       </div>
       <AlertTimeline
         timeline={h.timeline}
+        startedAt={h.startedAt}
+        endedAt={h.endedAt}
+        class="mt-1"
+      />
+      <AlertFallbacks
+        fallbacks={h.fallbacks}
         startedAt={h.startedAt}
         endedAt={h.endedAt}
         class="mt-1"

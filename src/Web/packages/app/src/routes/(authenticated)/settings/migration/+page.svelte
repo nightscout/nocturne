@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatMediumDateTime, formatNumber } from "#lib/utils/formatting.js";
+  import { formatMediumDateTime, formatNumber, wholePercent } from "#lib/utils/formatting.js";
   import {
     Card,
     CardContent,
@@ -677,7 +677,7 @@
                       {/if}
                     </span>
                     <span class="font-medium">
-                      {Math.round(activeMigration.progressPercentage ?? 0)}%
+                      {wholePercent(activeMigration.progressPercentage ?? 0)}
                     </span>
                   </div>
                   <Progress value={activeMigration.progressPercentage ?? 0} />

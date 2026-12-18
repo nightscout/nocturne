@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -58,11 +59,11 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
     [Fact]
     public async Task UserDelete_ThenResyncOfTheSameUpstreamDocument_DoesNotResurrectTheProfile()
     {
-        var decomposer = Decomposer(new UserAuditContext());
+        var decomposer = Decomposer(User());
         await decomposer.DecomposeBatchAsync([UpstreamProfile()], WriteOrigin.Live);
         (await LiveProfileNames()).Should().BeEquivalentTo(["Default", "Weekend"]);
 
-        var result = await Deletion(new UserAuditContext()).DeleteByProfileNameAsync("Default");
+        var result = await Deletion(User()).DeleteByProfileNameAsync("Default");
 
         result.Deleted.Should().BeTrue();
         result.DeletedRecords.Should().Be(5, "one row per name in each of the five profile tables");
@@ -101,10 +102,10 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
     [Fact]
     public async Task UserDelete_ThenIngestOfANewUpstreamDocument_RecreatesTheProfileUnderTheSameName()
     {
-        var decomposer = Decomposer(new UserAuditContext());
+        var decomposer = Decomposer(User());
         await decomposer.DecomposeBatchAsync([UpstreamProfile()], WriteOrigin.Live);
 
-        await Deletion(new UserAuditContext()).DeleteByProfileNameAsync("Default");
+        await Deletion(User()).DeleteByProfileNameAsync("Default");
 
         await decomposer.DecomposeBatchAsync(
             [UpstreamProfile(documentId: "6a3c2d0f9b8e5c0087654321")], WriteOrigin.Live);
@@ -116,9 +117,9 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
     [Fact]
     public async Task Delete_RemovesEveryProfileScopedTableForTheName_AndLeavesTheOthersAlone()
     {
-        await Decomposer(new UserAuditContext()).DecomposeBatchAsync([UpstreamProfile()], WriteOrigin.Live);
+        await Decomposer(User()).DecomposeBatchAsync([UpstreamProfile()], WriteOrigin.Live);
 
-        await Deletion(new UserAuditContext()).DeleteByProfileNameAsync("Default");
+        await Deletion(User()).DeleteByProfileNameAsync("Default");
 
         await using var verify = _db.CreateContext();
         verify.TherapySettings.Count(e => e.ProfileName == "Default").Should().Be(0);
@@ -138,13 +139,13 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
     [Fact]
     public async Task Delete_MatchesTheProfileNameCaseSensitively()
     {
-        var decomposer = Decomposer(new UserAuditContext());
+        var decomposer = Decomposer(User());
         await decomposer.DecomposeBatchAsync(
             [UpstreamProfile(stores: ["Default", "Weekend"]),
              UpstreamProfile(documentId: "6a3c2d0f9b8e5c0087654321", stores: ["default"])],
             WriteOrigin.Live);
 
-        var result = await Deletion(new UserAuditContext()).DeleteByProfileNameAsync("Default");
+        var result = await Deletion(User()).DeleteByProfileNameAsync("Default");
 
         result.Deleted.Should().BeTrue();
         (await LiveProfileNames()).Should().BeEquivalentTo(["Weekend", "default"]);
@@ -153,9 +154,9 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
     [Fact]
     public async Task Delete_RestampsTheLoopSnapshotsTheDeletedVersionsGoverned()
     {
-        await Decomposer(new UserAuditContext()).DecomposeBatchAsync([UpstreamProfile()], WriteOrigin.Live);
+        await Decomposer(User()).DecomposeBatchAsync([UpstreamProfile()], WriteOrigin.Live);
 
-        await Deletion(new UserAuditContext()).DeleteByProfileNameAsync("Default");
+        await Deletion(User()).DeleteByProfileNameAsync("Default");
 
         _closedLoop.Verify(s => s.AfterLoopSettingsWrittenAsync(
             Moq.It.Is<IReadOnlyCollection<DateTime>>(starts =>
@@ -166,10 +167,10 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
     [Fact]
     public async Task Delete_RefusesTheActiveProfile()
     {
-        await Decomposer(new UserAuditContext()).DecomposeBatchAsync(
+        await Decomposer(User()).DecomposeBatchAsync(
             [UpstreamProfile(defaultProfile: "Default")], WriteOrigin.Live);
 
-        var result = await Deletion(new UserAuditContext()).DeleteByProfileNameAsync("Default");
+        var result = await Deletion(User()).DeleteByProfileNameAsync("Default");
 
         result.Refusal.Should().Be(ProfileDeletionRefusal.ActiveProfile,
             "the upstream document names Default as its defaultProfile");
@@ -180,10 +181,10 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
     [Fact]
     public async Task Delete_RefusesTheOnlyProfile()
     {
-        await Decomposer(new UserAuditContext()).DecomposeBatchAsync(
+        await Decomposer(User()).DecomposeBatchAsync(
             [UpstreamProfile(stores: ["Solo"], defaultProfile: "none")], WriteOrigin.Live);
 
-        var result = await Deletion(new UserAuditContext()).DeleteByProfileNameAsync("Solo");
+        var result = await Deletion(User()).DeleteByProfileNameAsync("Solo");
 
         result.Refusal.Should().Be(ProfileDeletionRefusal.OnlyProfile);
         (await LiveProfileNames()).Should().BeEquivalentTo(["Solo"]);
@@ -192,11 +193,11 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
     [Fact]
     public async Task Delete_ReportsAnUnknownNameAsNotFound()
     {
-        await Decomposer(new UserAuditContext()).DecomposeBatchAsync([UpstreamProfile()], WriteOrigin.Live);
+        await Decomposer(User()).DecomposeBatchAsync([UpstreamProfile()], WriteOrigin.Live);
 
         var changes = new RecordingRecordChanges();
 
-        var result = await Deletion(new UserAuditContext(), changes).DeleteByProfileNameAsync("Nonexistent");
+        var result = await Deletion(User(), changes).DeleteByProfileNameAsync("Nonexistent");
 
         result.Refusal.Should().Be(ProfileDeletionRefusal.NotFound);
         changes.Batches.Should().BeEmpty();
@@ -205,10 +206,10 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
     [Fact]
     public async Task Delete_AnnouncesEveryProfileModelOnceCommitted()
     {
-        await Decomposer(new UserAuditContext()).DecomposeBatchAsync([UpstreamProfile()], WriteOrigin.Live);
+        await Decomposer(User()).DecomposeBatchAsync([UpstreamProfile()], WriteOrigin.Live);
         var changes = new ReadAtPublishRecordChanges<List<string>>(LiveProfileNames);
 
-        (await Deletion(new UserAuditContext(), changes).DeleteByProfileNameAsync("Default")).Deleted.Should().BeTrue();
+        (await Deletion(User(), changes).DeleteByProfileNameAsync("Default")).Deleted.Should().BeTrue();
 
         var published = changes.Published.Should().ContainSingle().Subject;
         published.Types.Should().BeEquivalentTo([
@@ -220,7 +221,7 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
     [Fact]
     public async Task Delete_ClearsTheCachedVersionsOfTheDeletedProfile()
     {
-        var audit = new UserAuditContext();
+        var audit = User();
         await Decomposer(audit).DecomposeBatchAsync([UpstreamProfile()], WriteOrigin.Live);
         using var memory = new MemoryCache(new MemoryCacheOptions());
         var tenantCache = TestTenantCache.Create(memory);
@@ -250,9 +251,12 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
         new TargetRangeScheduleRepository(_factory, audit, NullLogger<TargetRangeScheduleRepository>.Instance),
         TempBasalTestDeps.NoReresolution(),
         Moq.Mock.Of<ILoopClosedLoopStamper>(),
+        MoveStamperTestDeps.Inert().Object,
         Moq.Mock.Of<IProfileProjectionService>(),
         audit,
-        NullLogger<ProfileDecomposer>.Instance);
+        NullLogger<ProfileDecomposer>.Instance,
+        Moq.Mock.Of<IRemoteControlRegistrationRepository>(),
+        TimeProvider.System);
 
     private ProfileDeletionService Deletion(IAuditContext audit, IRecordChangePublisher? changes = null) => new(
         _factory,
@@ -297,15 +301,5 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
             }),
     };
 
-    private sealed class UserAuditContext : IAuditContext
-    {
-        public Guid? SubjectId => Guid.Empty;
-        public string? SubjectName => "tester";
-        public string? AuthType => "SessionCookie";
-        public string? IpAddress => "127.0.0.1";
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => "DELETE /api/v4/profile/by-name/Default";
-        public bool IsSystem => false;
-    }
+    private static TestAuditActor User() => new() { SubjectName = "tester" };
 }

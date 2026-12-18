@@ -127,26 +127,21 @@ public class SensorGlucoseDataExclusionPlanTests(RlsCompletenessFixture fx)
         }
     }
 
-    private static NocturneDbContext Context(Npgsql.NpgsqlConnection conn, Guid tenant, QueryPlans.LastReaderCapture? capture = null)
-    {
-        var options = new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql(conn);
-        if (capture is not null)
-            options.AddInterceptors(capture);
-        return new NocturneDbContext(options.Options) { TenantId = tenant };
-    }
+    private static NocturneDbContext Context(Npgsql.NpgsqlConnection conn, Guid tenant, QueryPlans.LastReaderCapture? capture = null) =>
+        TestContexts.ContextOver(conn, tenant, capture is null ? [] : [capture]);
 
     private static SensorGlucoseRepository Repository(NocturneDbContext ctx) =>
         new(
             new TestNocturneDbContextFactory(ctx),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<SensorGlucoseRepository>.Instance);
 
     private static StateSpanRepository SpanRepository(NocturneDbContext ctx) =>
         new(
             new TestNocturneDbContextFactory(ctx),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<StateSpanRepository>.Instance);
 
     private static DateTime Minute(DateTime at) =>

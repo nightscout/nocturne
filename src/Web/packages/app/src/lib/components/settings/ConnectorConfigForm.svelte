@@ -35,11 +35,11 @@
     type JsonSchema,
     type JsonSchemaProperty,
   } from "#lib/utils/connector-json-schema.js";
+  import type { PropertyCategory } from "#lib/config/connectorPropertyMeta.js";
   import {
     getPropertyMeta,
-    type PropertyCategory,
     type PropertyMeta,
-  } from "#lib/config/connectorPropertyMeta.js";
+  } from "#lib/config/connector-property-labels.svelte.js";
   import { plural } from "#lib/utils/plural.js";
   import type { ConnectorConfigurationResponse } from "@nocturne/api-client";
 
@@ -55,6 +55,8 @@
     effectiveConfig?: Record<string, unknown> | null;
     /** Whether secrets are configured (from API) */
     hasSecrets?: boolean;
+    /** The names of the secrets that hold a stored value (from API) */
+    storedSecrets?: readonly string[];
     /** Whether to show the .env variable name hints. False for non-platform-admin users. */
     showEnvVarHints?: boolean;
     /**
@@ -82,7 +84,8 @@
      * required field) as one flat list, for a form that sits inside a setup or migration step.
      */
     variant?: "settings" | "setup";
-    onSave: (config: Record<string, unknown>, secrets: Record<string, string>) => Promise<void>;
+    /** Resolves true when the configuration was saved. False keeps what was typed. */
+    onSave: (config: Record<string, unknown>, secrets: Record<string, string>) => Promise<boolean>;
   }
 
   let {
@@ -91,6 +94,7 @@
     secrets = $bindable({}),
     effectiveConfig = null,
     hasSecrets = false,
+    storedSecrets = [],
     showEnvVarHints = true,
     saveLabel,
     lockedKeys = [],
@@ -359,6 +363,18 @@
     return propSchema.enum?.find((option) => String(option) === selected) ?? selected;
   }
 
+  /** Whether a property that is on needs a secret that is neither stored nor typed. */
+  function lacksNeededSecret(propName: string, propSchema: JsonSchemaProperty): boolean {
+    const needed = propSchema["x-needsSecret"];
+    return (
+      needed !== undefined &&
+      needed in schema.properties &&
+      Boolean(getPropertyValue(propName)) &&
+      !getSecretValue(needed) &&
+      !storedSecrets.some((stored) => stored.toLowerCase() === needed.toLowerCase())
+    );
+  }
+
   function getSecretValue(propName: string): string {
     return secrets[propName] ?? "";
   }
@@ -382,10 +398,11 @@
       for (const [key, value] of Object.entries(secrets)) {
         if (value && value.trim()) nonEmptySecrets[key] = value;
       }
-      await onSave(sentConfiguration(), nonEmptySecrets);
-      initialConfiguration = { ...configuration };
-      secrets = {};
-      changingAddresses.clear();
+      if (await onSave(sentConfiguration(), nonEmptySecrets)) {
+        initialConfiguration = { ...configuration };
+        secrets = {};
+        changingAddresses.clear();
+      }
     } catch {
       // The parent has shown the failure; the form stays dirty for a retry.
     } finally {
@@ -580,6 +597,13 @@
             </p>
           {/if}
           {@render envVarHint(propSchema["x-envVar"])}
+          {#if lacksNeededSecret(propName, propSchema)}
+            <p class="text-sm text-warning" data-testid="needs-secret-{propName}">
+              Write-back needs an API secret. Enter one in the {getPropertyMeta(
+                propSchema["x-needsSecret"] ?? ""
+              ).label} field.
+            </p>
+          {/if}
         </div>
         <Switch
           class="shrink-0"

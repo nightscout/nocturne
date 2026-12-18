@@ -31,6 +31,13 @@ public class ShareDataCategoriesGuardTests
         "tracker_definitions", "tracker_notification_thresholds", "tracker_presets", "translation_drafts",
         "user_food_favorites", "ui_settings", "myfitnesspal_matching_settings",
 
+        // The uploader's push token and remote-command settings: a description of the device, which the profile
+        // document serves whole, no readings.
+        "remote_control_registrations",
+
+        // When those registrations last changed: a timestamp, no readings.
+        "remote_control_changes",
+
         // Where the sample-data simulation stands, which the live feed reads to continue it.
         "sample_data_timelines",
 

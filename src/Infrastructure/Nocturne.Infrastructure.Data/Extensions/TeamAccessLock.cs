@@ -2,7 +2,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 
 /// <summary>
 /// A site's team access lock (<see cref="AdvisoryLockExtensions"/>): what giving a team access,
-/// stopping it, and editing or deleting a role hold from their check to their commit.
+/// stopping it, editing or deleting a role, and deleting the site hold from their check to their commit.
 /// </summary>
 /// <remarks>
 /// An approval reads the chosen roles' permissions and a role edit reads whether a team's access gives

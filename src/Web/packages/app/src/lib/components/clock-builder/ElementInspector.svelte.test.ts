@@ -6,13 +6,10 @@ import {
   type ClockChartConfig,
   type ClockPartAccessDto,
 } from "@nocturne/api-client";
+import { servedChartOptions } from "#lib/test-fixtures/served-chart-options.js";
 import ElementInspector from "./ElementInspector.svelte";
 
-const served: ChartOptionsDto = {
-  hours: [1, 3, 6, 12, 24],
-  minutesAhead: [15, 30, 45, 60],
-  predictionMinutes: [15, 30, 60, 120, 180, 240],
-};
+const served: ChartOptionsDto = servedChartOptions;
 
 function show(
   chartConfig: ClockChartConfig,
@@ -163,11 +160,46 @@ describe("ElementInspector: chart settings", () => {
     await vi.waitFor(() => expect(page.getByRole("option").elements()).toHaveLength(0));
   });
 
-  it("offers nothing to pick until the server answers", async () => {
+  it("offers nothing to pick, and names no default, until the server answers", async () => {
     show({ showPredictions: true }, null);
 
-    await page.getByText("30 minutes").click();
-    expect(page.getByRole("option").elements()).toHaveLength(0);
+    expect(page.getByText("30 minutes").elements()).toHaveLength(0);
+    expect(page.getByText("Prediction range").elements()).toHaveLength(0);
+    expect(page.getByText("3h", { exact: true }).elements()).toHaveLength(1);
+  });
+
+  it("shows the defaults the server serves for what the chart does not name", async () => {
+    const element = {
+      _id: "chart-1",
+      type: "chart",
+      chartConfig: { showPredictions: true },
+    };
+    render(ElementInspector, {
+      element,
+      trackerDefinitions: [],
+      parts: [{ type: "chart", feature: "showBolus" }],
+      options: {
+        ...served,
+        defaultHours: 6,
+        chartDefaults: {
+          ...served.chartDefaults,
+          showBolus: false,
+          predictionMinutes: 120,
+          lineColorMode: "threshold",
+        },
+      },
+      onClose: () => {},
+      onRemove: () => {},
+      onUpdateElement: () => {},
+      onUpdateStyle: () => {},
+      onUpdateCustomStyle: () => {},
+      onRemoveCustomStyle: () => {},
+    });
+
+    await expect.element(page.getByText("6h", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("2 hours", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Threshold bands", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("checkbox").first()).not.toBeChecked();
   });
 
   it("offers the chart features the server lists that the web knows, in its order, and the web-only alarms", async () => {
@@ -183,5 +215,58 @@ describe("ElementInspector: chart settings", () => {
       .elements()
       .map((element) => element.textContent?.trim());
     expect(labels).toEqual(["Tracker markers", "Bolus markers", "Alarms"]);
+  });
+});
+
+function showTracker(visibilityThreshold: string | undefined) {
+  render(ElementInspector, {
+    element: { _id: "tracker-1", type: "tracker", visibilityThreshold },
+    trackerDefinitions: [],
+    parts: [],
+    options: served,
+    onClose: () => {},
+    onRemove: () => {},
+    onUpdateElement: () => {},
+    onUpdateStyle: () => {},
+    onUpdateCustomStyle: () => {},
+    onRemoveCustomStyle: () => {},
+  });
+}
+
+describe("ElementInspector: visibility threshold", () => {
+  it("offers every level the server defines, Off included", async () => {
+    showTracker("Always");
+
+    await page.getByText("Always show").click();
+    const options = page
+      .getByRole("option")
+      .elements()
+      .map((e) => e.textContent?.trim());
+    expect(options).toEqual([
+      "Never show",
+      "Always show",
+      "Info or higher",
+      "Warning or higher",
+      "Hazard or higher",
+      "Urgent only",
+    ]);
+  });
+
+  it("shows a stored lower-case level as that level", async () => {
+    showTracker("warn");
+
+    await expect.element(page.getByText("Warning or higher")).toBeVisible();
+  });
+
+  it("shows a stored level in any letter case as that level", async () => {
+    showTracker("HAZARD");
+
+    await expect.element(page.getByText("Hazard or higher")).toBeVisible();
+  });
+
+  it.each(["", "sometimes"])("shows %j as Always", async (stored) => {
+    showTracker(stored);
+
+    await expect.element(page.getByText("Always show")).toBeVisible();
   });
 });

@@ -26,7 +26,7 @@ public sealed class DecomposedEntryKeys(INocturneDbContextFactory contexts) : ID
             .. (await db.GetBlockingLegacyIdsAsync<MeterGlucoseEntity>(ids, ct)).Rows(),
             .. (await db.GetBlockingLegacyIdsAsync<CalibrationEntity>(ids, ct)).Rows(),
         ]);
-        return new HeldLegacyIds(blocks.Held, blocks.DeletedByUser);
+        return blocks.ToHeldLegacyIds();
     }
 
     /// <inheritdoc />

@@ -14,32 +14,46 @@
   import { EmptyState } from "#lib/components/shared/index.js";
   import PackingSuitcase from "#lib/components/tools/packing/packing-suitcase.svelte";
   import type { PlayerState } from "water-ui";
-  import { decodeBase64Utf8, encodeBase64Utf8 } from "#lib/utils/index.js";
+  import {
+    SUPPLY_CATEGORY_IDS,
+    SUPPLY_ITEM_IDS,
+  } from "#lib/components/tools/packing/packing-config.js";
+  import {
+    supplyCategoryLabel,
+    supplyItemLabel,
+  } from "#lib/components/tools/packing/packing-labels.svelte.js";
+  import {
+    CUSTOM_CATEGORY,
+    decodePackingEntries,
+    encodePackingEntries,
+    packingCategoryText,
+    packingItemText,
+    readablePackingEntries,
+    type PackingEntry,
+    type PackingNames,
+  } from "../packing-link.js";
 
-  interface PackingItem {
-    c: string; // category
-    l: string; // label
-    q: number; // quantity
-    p?: 1; // packed; carried in the URL so a reload keeps it
-  }
+  const names: PackingNames = {
+    category: (id) => {
+      if (id === CUSTOM_CATEGORY) return "Custom";
+      const known = SUPPLY_CATEGORY_IDS.find((categoryId) => categoryId === id);
+      return known && supplyCategoryLabel(known);
+    },
+    item: (id) => {
+      const known = SUPPLY_ITEM_IDS.find((itemId) => itemId === id);
+      return known && supplyItemLabel(known);
+    },
+  };
 
-  // Decode items from URL
-  function decodeItems(): PackingItem[] {
-    try {
-      const encoded = page.url.searchParams.get("d");
-      if (!encoded) return [];
-      const decoded: PackingItem[] = JSON.parse(decodeBase64Utf8(decodeURIComponent(encoded)));
-      return decoded.map((item) => ({ ...item, p: item.p ? 1 : undefined }));
-    } catch {
-      return [];
-    }
-  }
+  let items = $state<PackingEntry[]>(
+    readablePackingEntries(decodePackingEntries(page.url.searchParams.get("d")), names)
+  );
 
-  let items = $state<PackingItem[]>(decodeItems());
+  const itemText = (item: PackingEntry) => packingItemText(item, names) ?? "";
 
   // Group items by category
   const grouped = $derived.by(() => {
-    const groups: Record<string, Array<{ item: PackingItem; index: number }>> = {};
+    const groups: Record<string, Array<{ item: PackingEntry; index: number }>> = {};
     items.forEach((item, index) => {
       if (!groups[item.c]) groups[item.c] = [];
       groups[item.c].push({ item, index });
@@ -68,10 +82,6 @@
     else suitcase?.unpack();
   }
 
-  function customCategory() {
-    return "Custom";
-  }
-
   // Add custom item
   let addingToCategory = $state<string | null>(null);
   let newLabel = $state("");
@@ -96,7 +106,7 @@
   }
 
   function updateUrl() {
-    const encoded = encodeBase64Utf8(JSON.stringify(items));
+    const encoded = encodePackingEntries(items);
     const url = new URL(page.url.href);
     url.searchParams.set("d", encodeURIComponent(encoded));
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL with one param changed, already resolved
@@ -177,7 +187,7 @@
             <CardHeader class="py-3">
               <div class="flex items-center justify-between">
                 <CardTitle variant="muted" class="text-sm font-semibold uppercase tracking-wider">
-                  {category}
+                  {packingCategoryText(categoryItems[0].item, names)}
                 </CardTitle>
                 <Button variant="ghost" size="xs" onclick={() => startAdding(category)}>
                   <Plus class="h-3 w-3 mr-1" />
@@ -199,7 +209,7 @@
                   <Checkbox
                     checked={item.p === 1}
                     onCheckedChange={(v: boolean) => setPacked(index, v === true)}
-                    aria-label="Packed: {item.l}"
+                    aria-label="Packed: {itemText(item)}"
                   />
                   <span
                     class="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-sm font-semibold tabular-nums text-primary shrink-0 {item.p
@@ -211,14 +221,16 @@
                   <!-- eslint-disable-next-line no-restricted-syntax -- inline-editable item text -->
                   <input
                     type="text"
-                    value={item.l}
+                    value={itemText(item)}
                     class="text-sm flex-1 bg-transparent border-none outline-none rounded px-1 -mx-1 focus:ring-1 focus:ring-ring {item.p
                       ? 'line-through text-muted-foreground'
                       : ''}"
                     onblur={(e) => {
                       const val = e.currentTarget.value.trim();
-                      if (val && val !== item.l) {
-                        items = items.map((it, idx) => (idx === index ? { ...it, l: val } : it));
+                      if (val && val !== itemText(item)) {
+                        items = items.map((it, idx) =>
+                          idx === index ? { ...it, i: undefined, l: val } : it
+                        );
                         updateUrl();
                       }
                     }}
@@ -231,7 +243,7 @@
                     size="icon-2xs"
                     reveal
                     onclick={() => removeItem(index)}
-                    aria-label="Remove {item.l}"
+                    aria-label="Remove {itemText(item)}"
                   >
                     <X />
                   </Button>
@@ -268,7 +280,7 @@
         {/each}
 
         <!-- Add to new "Custom" category -->
-        {#if addingToCategory === customCategory()}
+        {#if addingToCategory === CUSTOM_CATEGORY}
           <Card>
             <CardHeader class="py-3">
               <CardTitle variant="muted" class="text-sm font-semibold uppercase tracking-wider">
@@ -293,7 +305,7 @@
             </CardContent>
           </Card>
         {:else if addingToCategory === null}
-          <Button variant="outline" class="w-full" onclick={() => startAdding(customCategory())}>
+          <Button variant="outline" class="w-full" onclick={() => startAdding(CUSTOM_CATEGORY)}>
             <Plus class="h-4 w-4" />
             Add custom item
           </Button>

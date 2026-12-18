@@ -25,7 +25,9 @@
   } from "#lib/stores/appearance-store.svelte.js";
   import {
     GlucoseChartView,
+    PredictionDisplayMode as ForecastMode,
     createLegendState,
+    drawnForecast,
     plotPadding,
     type TransformedChartData,
   } from "@nocturne/charts";
@@ -34,7 +36,8 @@
   import ZoomIndicator from "./ZoomIndicator.svelte";
   import { createChartDataEngine } from "./engine/chart-data-engine.svelte";
   import { createPointInspection, syncInspectionDialogs } from "./engine/point-inspection.svelte";
-  import type { PredictionData } from "#lib/api/predictions.remote.js";
+  import { getPredictionStatus, type PredictionData } from "#lib/api/predictions.remote.js";
+  import ForecastOffNote from "#lib/components/shared/ForecastOffNote.svelte";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { openDayInReview } from "./day-in-review";
   import { glucoseChartLabels } from "./chart-labels.svelte";
@@ -232,6 +235,16 @@
     showPredictions && engine.predictionAvailability !== "unavailable"
   );
 
+  // The engine reads the same status on mount, so this shares its request. A forecast the caller
+  // draws (the APS one) is not the server forecast the status speaks for.
+  const forecastOff = $derived(
+    effectiveShowPredictions &&
+      externalPredictionData === undefined &&
+      engine.predictionAvailability === "available"
+      ? (getPredictionStatus({}).current?.missingSetting ?? null)
+      : null
+  );
+
   let predictionModeValue = $state(predictionDisplayMode.current);
 
   function handlePredictionModeChange(value: PredictionDisplayMode) {
@@ -261,16 +274,12 @@
   }
 
   // ===== MINI OVERVIEW DATA =====
-  const miniPredictionData = $derived.by(() => {
-    if (!effectiveShowPredictions || !engine.predictionData?.curves?.main) {
-      return null;
-    }
-    return engine.predictionData.curves.main.map((p) => ({
-      time: new Date(p.timestamp),
-      value: p.value,
-    }));
-  });
-
+  const miniForecast = $derived(
+    effectiveShowPredictions && predictionEnabled.current && engine.predictionData
+      ? drawnForecast(engine.predictionData.curves, ForecastMode.Main)
+      : []
+  );
+  const miniAxisMax = $derived(engine.glucoseAxisMaxOver(engine.fullXDomain, miniForecast));
   const miniSelectedDomain = $derived<[Date, Date]>(
     brushDomain ?? [
       engine.displayDateRangeWithPredictions.from,
@@ -315,11 +324,15 @@
             ? 'min-h-8 basis-full @lg:basis-auto'
             : ''}"
         >
-          <PredictionSettings
-            showPredictions={effectiveShowPredictions}
-            predictionMode={predictionModeValue}
-            onPredictionModeChange={handlePredictionModeChange}
-          />
+          {#if forecastOff}
+            <ForecastOffNote setting={forecastOff} class="text-xs text-muted-foreground" />
+          {:else}
+            <PredictionSettings
+              showPredictions={effectiveShowPredictions}
+              predictionMode={predictionModeValue}
+              onPredictionModeChange={handlePredictionModeChange}
+            />
+          {/if}
         </div>
       </div>
     </CardHeader>
@@ -373,17 +386,16 @@
         {/if}
       {/snippet}
       {#snippet belowPlot()}
-        {#if engine.glucoseData.length > 0 && engine.thresholds.glucoseYMax !== null}
+        {#if engine.glucoseData.length > 0}
           <MiniOverviewChart
             variant={nightscout ? "nightscout" : "default"}
             data={engine.glucoseData}
             fullXDomain={[engine.fullXDomain.from, engine.fullXDomain.to]}
             selectedXDomain={miniSelectedDomain}
-            yDomain={[0, engine.thresholds.glucoseYMax]}
+            yDomain={[0, miniAxisMax]}
             expanded={true}
             onSelectionChange={(domain) => handleMiniChartBrush(domain)}
-            predictionData={miniPredictionData}
-            showPredictions={effectiveShowPredictions && predictionEnabled.current}
+            forecast={miniForecast}
             {isZoomed}
             thresholds={engine.thresholds}
             lineColorMode={chartLineColorMode.current}

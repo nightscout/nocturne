@@ -55,7 +55,7 @@ public class MembershipDirectAccessPostgresTests(MembershipDirectAccessPostgresT
     }
 
     private static Task<Guid> NewSubjectAsync(Site site, string name) =>
-        new SubjectRepository(site.Factory, AccountLinkRoutes.Off).CreateAsync(new NewSubject(name), Ct);
+        new SubjectRepository(site.Factory, AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject(name), Ct);
 
     private Task AddTeamReasonAsync(Site site, Guid member)
     {

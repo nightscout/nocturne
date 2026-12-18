@@ -10,7 +10,6 @@ using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Constants;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -65,13 +64,12 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         var targets = new Mock<ITargetRangeScheduleRepository>();
         targets.Setup(r => r.GetActiveAtAsync("Rhys", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TargetRangeSchedule { ProfileName = "Rhys", Entries = RhysTargets });
-        var audit = new Mock<IAuditContext>();
-        audit.SetupGet(a => a.SubjectName).Returns(Person);
+        var audit = new TestAuditActor { SubjectName = Person };
 
         _resolver = new ProfileActivationResolver(_repository, new ProfileStoreTimelineSource(therapy.Object), cache, new ScheduleConvention());
         _native = new NativeProfileSwitches(
             _repository, new ProfileActivationWriter(_repository, TempBasalTestDeps.NoReresolution()), _resolver, therapy.Object, basal.Object,
-            carbRatio.Object, sensitivity.Object, targets.Object, audit.Object, _time);
+            carbRatio.Object, sensitivity.Object, targets.Object, audit, _time);
     }
 
     public void Dispose()

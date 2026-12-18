@@ -119,8 +119,8 @@ public class DiscrepancyMaintenanceService : BackgroundService
         // Check for critical compatibility issues
         if (metrics.TotalRequests > 10) // Only alert if we have meaningful data
         {
-            // Alert if compatibility score drops below 85%
-            if (metrics.CompatibilityScore < 85.0)
+            var band = CompatibilityBands.From(metrics.CompatibilityScore, metrics.TotalRequests);
+            if (CompatibilityBands.IsBelow(band, CompatibilityBand.Good))
             {
                 _logger.LogWarning(
                     "Compatibility score is low: {Score}% ({CriticalDifferences} critical, {MajorDifferences} major issues in last 24h)",

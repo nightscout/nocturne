@@ -3,8 +3,10 @@
  * later to a configurable backend setting.
  */
 
+export type MealId = "breakfast" | "lunch" | "snack" | "dinner" | "lateNight";
+
 export interface MealTimeRange {
-  name: string;
+  id: MealId;
   /** Start hour (0-23) */
   startHour: number;
   /** End hour (0-23, exclusive) */
@@ -13,56 +15,21 @@ export interface MealTimeRange {
 
 /** Default meal time ranges based on typical eating schedules. Times are in 24-hour format. */
 export const MEAL_TIME_RANGES: MealTimeRange[] = [
-  { name: "Breakfast", startHour: 5, endHour: 11 },
-  { name: "Lunch", startHour: 11, endHour: 15 },
-  { name: "Snack", startHour: 15, endHour: 17 },
-  { name: "Dinner", startHour: 17, endHour: 21 },
-  { name: "Late Night", startHour: 21, endHour: 5 },
+  { id: "breakfast", startHour: 5, endHour: 11 },
+  { id: "lunch", startHour: 11, endHour: 15 },
+  { id: "snack", startHour: 15, endHour: 17 },
+  { id: "dinner", startHour: 17, endHour: 21 },
+  { id: "lateNight", startHour: 21, endHour: 5 },
 ];
 
-/**
- * Get the meal name for a given date based on time of day.
- *
- * @param date The date/time to check
- * @returns The meal name (e.g., "Breakfast", "Lunch", "Dinner")
- */
-export function getMealNameForTime(date: Date): string {
+/** The meal a time of day falls in, or undefined when no range holds it. */
+export function getMealIdForTime(date: Date): MealId | undefined {
   const hour = date.getHours();
 
-  for (const range of MEAL_TIME_RANGES) {
-    // Handle overnight ranges (e.g., Late Night 21-5)
-    if (range.startHour > range.endHour) {
-      if (hour >= range.startHour || hour < range.endHour) {
-        return range.name;
-      }
-    } else {
-      if (hour >= range.startHour && hour < range.endHour) {
-        return range.name;
-      }
-    }
-  }
-
-  // Default fallback
-  return "Meal";
-}
-
-/**
- * Check if a time falls within a specific meal period.
- *
- * @param date The date/time to check
- * @param mealName The meal name to check for
- * @returns True if the time is within that meal period
- */
-export function isTimeInMealPeriod(date: Date, mealName: string): boolean {
-  const hour = date.getHours();
-  const range = MEAL_TIME_RANGES.find((r) => r.name === mealName);
-
-  if (!range) return false;
-
-  // Handle overnight ranges
-  if (range.startHour > range.endHour) {
-    return hour >= range.startHour || hour < range.endHour;
-  }
-
-  return hour >= range.startHour && hour < range.endHour;
+  return MEAL_TIME_RANGES.find((range) =>
+    // An overnight range (late night, 21 to 5) wraps past midnight.
+    range.startHour > range.endHour
+      ? hour >= range.startHour || hour < range.endHour
+      : hour >= range.startHour && hour < range.endHour
+  )?.id;
 }

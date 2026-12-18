@@ -27,12 +27,12 @@
   import { getUiSettings } from "#lib/api/ui-settings.remote.js";
   import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import {
-    formatGlucoseValue,
     formatGlucoseDelta,
     bgLabel,
     formatLocale,
     relativeAge,
     prefersHour12,
+    bgText,
   } from "#lib/utils/formatting.js";
   import Clock from "@lucide/svelte/icons/clock";
   import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
@@ -81,7 +81,7 @@
 
   // Format values based on user's unit preference
   const units = $derived(glucoseUnits.current);
-  const displayCurrentBG = $derived(value === null ? "—" : formatGlucoseValue(value, units));
+  const displayCurrentBG = $derived(value === null ? "\u2014" : bgText(value, units));
   const displayBgDelta = $derived(value === null ? "" : formatGlucoseDelta(rawBgDelta, units));
   const displayDemoMode = $derived(realtimeStore.demoMode);
 
@@ -196,9 +196,6 @@
         <span role="status" aria-live="polite" aria-atomic="true" class="sr-only"
           >{announcement}</span
         >
-        {#if readingText.rangeLabel}
-          <div class="text-xl font-semibold">{readingText.rangeLabel}</div>
-        {/if}
         <div class="ns-major-pills">
           <span data-pill-flip class="contents">
             <StatusPill value={displayBgDelta} label={bgLabel(units)} showPopover={false} />
@@ -305,7 +302,6 @@
             {isDisconnected}
             {statusText}
             {statusTooltip}
-            rangeLabel={readingText.rangeLabel}
             {announcement}
             size="lg"
             background={tileWash.component ? rangeWash : undefined}

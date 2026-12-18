@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
 
@@ -88,8 +89,16 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     [ConnectorProperty(ConnectorPropertyKey.SyncActivity, DefaultValue = "true")]
     public bool SyncActivity { get; set; } = true;
 
-    [ConnectorProperty(ConnectorPropertyKey.SyncFood, DefaultValue = "true")]
+    /// <remarks>
+    /// No attribute default: binding a configuration section would apply it over a connector's own,
+    /// and a connector that starts with meals off must keep them off until a person selects them.
+    /// </remarks>
+    [ConnectorProperty(ConnectorPropertyKey.SyncFood)]
     public bool SyncFood { get; set; } = true;
+
+    /// <remarks>No attribute default, as <see cref="SyncFood"/>.</remarks>
+    [ConnectorProperty(ConnectorPropertyKey.SyncHydration)]
+    public bool SyncHydration { get; set; } = true;
 
     /// <summary>
     ///     Override for active threshold (minutes). 0 = use connector default.
@@ -103,36 +112,28 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     [ConnectorProperty(ConnectorPropertyKey.StaleThresholdMinutes)]
     public int StaleThresholdMinutes { get; set; } = 0;
 
-    /// <summary>Why a connector with <see cref="UnreadableAddresses"/> does not sync.</summary>
-    public const string UnreadableAddressMessage =
-        "Not syncing: Nocturne cannot read the stored address. Enter it again or clear it.";
-
-    /// <summary>Why a connector the person turned off does not sync.</summary>
-    public const string TurnedOffMessage = "Not syncing: the connector is turned off. Turn it on to sync.";
-
-    /// <summary>Why a connector with no stored configuration does not sync.</summary>
-    public const string NotConfiguredMessage = "Not syncing: the connector is not set up. Enter its settings.";
-
-    /// <summary>Why a connector whose stored configuration failed to load does not sync.</summary>
-    public const string UnreadableConfigurationMessage =
-        "Not syncing: Nocturne cannot read the stored settings. Enter them again.";
-
-    private string? _notSyncingReason;
+    private ConnectorSyncReason? _notSyncingReason;
+    private string? _notSyncingDetail;
     private IReadOnlyList<string> _unreadableAddresses = [];
 
     /// <summary>
     ///     Why the loader set <see cref="Enabled"/> to false, or null when the person turned the connector
-    ///     off (<see cref="TurnedOffMessage"/>). Set when the tenant's configuration is loaded, never
-    ///     bound or stored.
+    ///     off (<see cref="ConnectorSyncReason.TurnedOff"/>). Set when the tenant's configuration is
+    ///     loaded, never bound or stored.
     /// </summary>
     [JsonIgnore]
-    public string? NotSyncingReason => _notSyncingReason;
+    public ConnectorSyncReason? NotSyncingReason => _notSyncingReason;
+
+    /// <summary>What <see cref="StopSyncing"/> was told beside the reason, for the log and the stored health.</summary>
+    [JsonIgnore]
+    public string? NotSyncingDetail => _notSyncingDetail;
 
     /// <summary>Stops the connector syncing, for <paramref name="reason"/> (<see cref="NotSyncingReason"/>).</summary>
-    public void StopSyncing(string reason)
+    public void StopSyncing(ConnectorSyncReason reason, string? detail = null)
     {
         Enabled = false;
         _notSyncingReason = reason;
+        _notSyncingDetail = detail;
     }
 
     /// <summary>
@@ -196,6 +197,13 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     /// </summary>
     public virtual ConnectorHistoryReach HistoryReach() =>
         ConnectorRegistrationAttribute.Find(GetType())?.HistoryReach ?? ConnectorHistoryReach.Whole;
+
+    /// <summary>
+    ///     Where a re-correction of already-imported data starts when this configuration has the
+    ///     connector read local clock time through the tenant's time zone history, or null when it does
+    ///     not. A connector that reads the history overrides it.
+    /// </summary>
+    public virtual DateTime? TimelineReadFrom(DateTime now) => null;
 
     /// <summary>
     ///     The display names of the required properties that have no value, so a caller can say which

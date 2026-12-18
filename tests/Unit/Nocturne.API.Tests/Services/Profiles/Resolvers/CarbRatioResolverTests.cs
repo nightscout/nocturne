@@ -73,6 +73,21 @@ public class CarbRatioResolverTests : IDisposable
         result.Should().Be(8.0); // 12 * 100 / 150
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    public async Task AStoredPercentageAtOrBelowZero_LeavesTheCarbRatioUnadjusted(int percentage)
+    {
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
+            .ReturnsAsync(new[] { MakeSchedule((0, 12.0)) });
+        _activeProfileResolver.Setup(r => r.GetCircadianAdjustmentAsync(NoonMills, default))
+            .ReturnsAsync(CircadianAdjustment.Of(new ProfileActivation { Percentage = percentage }));
+
+        var result = await _sut.GetCarbRatioAsync(NoonMills);
+
+        result.Should().Be(12.0);
+    }
+
     [Fact]
     public async Task NoSchedule_TheCarbRatioIsUnknown()
     {

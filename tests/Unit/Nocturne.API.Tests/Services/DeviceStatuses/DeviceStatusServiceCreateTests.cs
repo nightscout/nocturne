@@ -4,6 +4,7 @@ using Moq;
 using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -54,6 +55,7 @@ public class DeviceStatusServiceCreateTests
             _decomposer.Object,
             _changes,
             _events.Object,
+            Mock.Of<IDocumentProcessingService>(),
             NullLogger<DeviceStatusService>.Instance);
     }
 

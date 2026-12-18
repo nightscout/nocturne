@@ -193,8 +193,9 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
 
         var newLinks = new List<LinkedRecordEntity>();
 
-        // A device event takes its group only from a primary of lower precedence; among records of one
-        // rank the group keeps its first primary, and so the tracker run that primary started.
+        // A record takes its group only from a primary it outranks (RankOf): a device event from one of
+        // lower precedence, a device's own record from a relay's copy. Among records of one rank the
+        // group keeps its first primary, and so the tracker run that primary started.
         bool OutranksPrimary(Guid canonical, DeduplicationInput record)
         {
             var primary = allPotentialMatches.FirstOrDefault(m => m.CanonicalId == canonical && m.IsPrimary)
@@ -357,7 +358,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 groupsCreated++;
                 isNewCanonical = true;
             }
-            else if (recordType == RecordType.StateSpan || (deviceEvents && OutranksPrimary(canonicalId.Value, record)))
+            else if (recordType == RecordType.StateSpan || OutranksPrimary(canonicalId.Value, record))
             {
                 repickCanonicals.Add(canonicalId.Value);
             }
@@ -425,8 +426,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         //    by MergeDuplicateGroupsAsync. Re-derive the primary here, or the event time the group
         //    displays would depend on which connector synced first. A state span joined on the tight
         //    path is re-derived too, since a copy can supersede the primary (see PickSurvivor), and so
-        //    is a device event that outranks the primary. Other tight joins keep their sticky
-        //    primary, which is long-standing behaviour.
+        //    is a record that outranks the primary. Other tight joins keep their first primary.
         if (repickCanonicals.Count > 0)
             await DuplicateGroupPrimaries.RepickAsync(db, recordType, repickCanonicals.ToArray(), ct);
 

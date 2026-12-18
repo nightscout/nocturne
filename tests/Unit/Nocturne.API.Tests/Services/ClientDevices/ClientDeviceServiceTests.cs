@@ -133,7 +133,20 @@ public class ClientDeviceServiceTests
 
         var act = () => svc.RegisterAsync(Guid.NewGuid(), Req("i", "smartfridge"), FullDeviceScopes, null);
 
-        await act.Should().ThrowAsync<ArgumentException>();
+        await act.Should().ThrowAsync<ArgumentException>().WithMessage("Unknown device kind 'smartfridge'.*");
+    }
+
+    [Fact]
+    public async Task RegisterAsync_quotes_a_long_unknown_kind_cut_to_the_bound()
+    {
+        using var ctx = CreateContext();
+        var svc = CreateService(ctx);
+        var kind = new string('k', 500);
+
+        var act = () => svc.RegisterAsync(Guid.NewGuid(), Req("i", kind), FullDeviceScopes, null);
+
+        await act.Should().ThrowAsync<ArgumentException>()
+            .WithMessage($"Unknown device kind '{new string('k', 61)}...'.*");
     }
 
     [Fact]

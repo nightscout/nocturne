@@ -1,4 +1,3 @@
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -33,7 +32,7 @@ public class SleepSessionSourceAppOperationsTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private SleepSessionRepository Repository(Guid tenant) => new(_db.CreateContext(tenant).AsFactory());
+    private SleepSessionRepository Repository(Guid tenant) => new(_db.CreateContext(tenant).AsFactory(), time: TimeProvider.System);
 
     private Guid AddSession(Guid tenant, string originalId, DateTime end, string source = "Google", string app = App,
         DateTime? deletedAt = null, bool deletedByUser = false)
@@ -175,16 +174,15 @@ public class SleepSessionSourceAppOperationsTests : IDisposable
         AddNeighbours();
         AddSession(_tenant, "live", From);
         AddSession(_otherTenant, "other-tenant-tombstone", From, deletedAt: From, deletedByUser: true);
-        var owner = new Mock<IAuditContext>();
-        owner.SetupGet(a => a.SubjectId).Returns(Guid.CreateVersion7());
+        var owner = new TestAuditActor { SubjectId = Guid.CreateVersion7() };
         var scope = "data_source=google-health-connector";
 
-        var deleted = await Repository(_tenant).DeleteSourceAppAsync(SleepSource.Google, App, owner.Object, scope);
+        var deleted = await Repository(_tenant).DeleteSourceAppAsync(SleepSource.Google, App, owner, scope);
 
         deleted.Should().Be(1);
         Sessions(_tenant).Should().ContainSingle(s => s.Deleted).Which.Should().Be(("live", true, true));
 
-        var released = await Repository(_tenant).AllowSourceAppReimportAsync(SleepSource.Google, App, owner.Object, scope);
+        var released = await Repository(_tenant).AllowSourceAppReimportAsync(SleepSource.Google, App, owner, scope);
 
         released.Should().Be(1);
         Sessions(_tenant).Should().ContainSingle(s => s.Deleted).Which.Should().Be(("live", true, false));

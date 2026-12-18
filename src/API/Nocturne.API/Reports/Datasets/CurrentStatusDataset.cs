@@ -1,7 +1,9 @@
 using System.Text.Json.Serialization;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Analytics;
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
@@ -23,7 +25,9 @@ internal sealed record CurrentStatusParameters : ReportDatasetParameters
 /// each running tracker's expected end as the overview condenses it (<see cref="TrackerStatusCondenser.TrackerStatusNow.HoursLeft"/>).
 /// With treatments.read it also gives the insulin and carbs on board, as the overview reads them
 /// (<see cref="OnBoardFigures"/>); one that is not known is no data. The latest reading's rate of change is the
-/// alert engine's own (<see cref="ReadingTrend"/>). The range is not read.
+/// alert engine's own (<see cref="ReadingTrend"/>). With food.read it gives the hours since the latest fluid record
+/// and the fluid recorded since local midnight (<see cref="FluidNow"/>), which this dataset reads itself, so a flag rule
+/// judges them on a kept read rather than on the overview's reads. The range is not read.
 /// </summary>
 internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParameters>, ILiveFactDataset
 {
@@ -33,9 +37,15 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
     internal const string InsulinOnBoard = "insulinOnBoard";
     internal const string CarbsOnBoard = "carbsOnBoard";
     internal const string GlucoseRate = "glucoseRate";
+    internal const string HoursSinceFluid = "hoursSinceFluid";
+    internal const string FluidToday = "fluidToday";
+
+    /// <summary>The fields read from the fluid records, left out without <see cref="Scope.FoodRead"/>.</summary>
+    internal static readonly IReadOnlyList<string> FluidFields = [HoursSinceFluid, FluidToday];
 
     private const string InsulinFormat = "0.##";
     private const string CarbsFormat = "0";
+    private const string FluidFormat = "0";
     private const string RateFormat = "0.##";
     private const int RateDigits = 2;
 
@@ -45,7 +55,7 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
     public override string Label => "Current status";
 
     public override string Description =>
-        "The hours since the last glucose reading, the hours left on the sensor and the site, and the insulin and carbs on board, now.";
+        "The hours since the last glucose reading, the hours left on the sensor and the site, the insulin and carbs on board, and the hours since the last fluid record and the fluid recorded today, now.";
 
     public override string RequiredScope => Scope.GlucoseRead;
 
@@ -67,6 +77,12 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
         new(CarbsOnBoard, "Carbs on board", ReportFieldKind.Number, "g",
             "Grams of carbs still to be absorbed, now. Blank when it is not known.",
             Scope.TreatmentsRead) { FlagFact = ReportFlagFact.Live },
+        new(HoursSinceFluid, "Hours since the last fluid record", ReportFieldKind.Number, "h",
+            "Hours from the latest fluid record to now. Blank when there is no fluid record.",
+            Scope.FoodRead) { FlagFact = ReportFlagFact.Live },
+        new(FluidToday, "Fluid today", ReportFieldKind.Number, "mL",
+            "The fluid recorded from local midnight to now; 0 when there is no fluid record today.",
+            Scope.FoodRead) { FlagFact = ReportFlagFact.Live },
     ];
 
     public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles, ReportPanelKind.Table];
@@ -94,6 +110,14 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
             ? default
             : await ReadingTrend.ForAsync(latest, services.GetRequiredService<ICanonicalGlucoseService>(), cancellationToken);
         var row = RowOf(latest, trend.Rate, active, onBoard, now, request.ReadLog);
+        if (request.HasScope(Scope.FoodRead))
+        {
+            var fluid = await FluidNow.ReadAsync(
+                services.GetRequiredService<IFluidIntakeService>(), await HealthDays.ZoneAsync(request, cancellationToken), now, cancellationToken);
+            fluid.Record(request.ReadLog);
+            row[HoursSinceFluid] = fluid.HoursSinceLatest;
+            row[FluidToday] = fluid.Today;
+        }
 
         var omitted = ReportOmittedField.Of(Fields, request);
         var lines = Lines(row, latest, request.Clock, request.UseMmol).ToList();
@@ -156,7 +180,7 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
         return row;
     }
 
-    public bool JudgedOnLiveReads(ReportField fact) => true;
+    public bool JudgedOnLiveReads(ReportField fact) => !FluidFields.Contains(fact.Name);
 
     /// <summary>
     /// <see cref="RowOf"/> on the overview's reads, with the trackers and the on board figures only where a fact asked
@@ -189,6 +213,12 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
             yield return row[InsulinOnBoard] is double insulin ? $"Insulin on board: {ReportFacts.Number(insulin, InsulinFormat)} U." : "Insulin on board: not known.";
         if (row.ContainsKey(CarbsOnBoard))
             yield return row[CarbsOnBoard] is double carbs ? $"Carbs on board: {ReportFacts.Number(carbs, CarbsFormat)} g." : "Carbs on board: not known.";
+        if (row.ContainsKey(HoursSinceFluid))
+            yield return row[HoursSinceFluid] is double sinceFluid
+                ? $"Last fluid record: {ReportFacts.Number(sinceFluid)} hours ago."
+                : "Last fluid record: none.";
+        if (row.GetValueOrDefault(FluidToday) is double today)
+            yield return $"Fluid today: {ReportFacts.Number(today, FluidFormat)} mL.";
     }
 
     private static IReadOnlyList<ReportFact> FactsOf(IReadOnlyDictionary<string, object?> row, bool useMmol)
@@ -207,6 +237,42 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
             facts.Add(new ReportFact("Insulin on board", ReportFacts.Number(insulin, InsulinFormat), "U", null, [InsulinOnBoard]));
         if (row.GetValueOrDefault(CarbsOnBoard) is double carbs)
             facts.Add(new ReportFact("Carbs on board", ReportFacts.Number(carbs, CarbsFormat), "g", null, [CarbsOnBoard]));
+        if (row.GetValueOrDefault(HoursSinceFluid) is double sinceFluid)
+            facts.Add(new ReportFact("Last fluid", ReportFacts.Number(sinceFluid), "h", "ago", [HoursSinceFluid]));
+        if (row.GetValueOrDefault(FluidToday) is double today)
+            facts.Add(new ReportFact("Fluid today", ReportFacts.Number(today, FluidFormat), "mL", null, [FluidToday]));
         return facts;
+    }
+}
+
+/// <summary>
+/// The fluid records as they stand at the instant read: the hours since the latest one with a volume, and the fluid
+/// recorded from midnight in the person's zone (UTC when the profile names none) to now.
+/// </summary>
+internal sealed record FluidNow(double? HoursSinceLatest, double Today, int Read)
+{
+    /// <summary>How many records are looked at to find the latest with a volume: a record of 0 mL is not a drink.</summary>
+    internal const int LatestScan = 10;
+
+    public static async Task<FluidNow> ReadAsync(
+        IFluidIntakeService fluid, TimeZoneInfo? zone, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var tz = zone ?? TimeZoneInfo.Utc;
+        var midnight = LocalSlotBinning.DayStartMills(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, tz).DateTime), tz)
+            .ToUtcDateTime();
+        var today = (await fluid.GetFluidIntakesByDateRangeAsync(midnight, now.UtcDateTime, cancellationToken: cancellationToken))
+            .Where(r => r.VolumeMl > 0).ToList();
+        var recent = (await fluid.GetFluidIntakesAsync(LatestScan, 0, to: now.UtcDateTime, cancellationToken: cancellationToken)).ToList();
+        var latest = recent.FirstOrDefault(r => r.VolumeMl > 0);
+        return new FluidNow(
+            latest is null ? null : ScaledRounding.Round(Math.Max(0, (now.UtcDateTime - latest.Timestamp).TotalHours), 1),
+            ScaledRounding.Round(today.Sum(r => (double)r.VolumeMl), 0),
+            today.Count + (latest is null ? 0 : 1));
+    }
+
+    public void Record(ReportReadLog readLog)
+    {
+        if (Read > 0)
+            readLog.Record(ReportReadCategory.FluidIntake, Read);
     }
 }

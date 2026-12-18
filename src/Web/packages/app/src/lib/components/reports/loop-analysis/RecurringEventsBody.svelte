@@ -15,7 +15,12 @@
   } from "#lib/api/index.js";
   import { plural } from "#lib/utils/plural.js";
   import { startOfDay } from "#lib/utils/date-range.js";
-  import { formatMediumDate, formatWeekdayDate, time } from "#lib/utils/formatting.js";
+  import {
+    formatMediumDate,
+    formatWeekdayDate,
+    time,
+    wholePercent,
+  } from "#lib/utils/formatting.js";
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
   import Clock from "@lucide/svelte/icons/clock";
   import EyeOff from "@lucide/svelte/icons/eye-off";
@@ -177,7 +182,7 @@
           {#if primary.glucoseCoverage == null}
             There is no analyzed time in this range.
           {:else}
-            CGM readings cover {Math.round(primary.glucoseCoverage * 100)}% of the analyzed time.
+            CGM readings cover {wholePercent(primary.glucoseCoverage * 100)} of the analyzed time.
           {/if}
         </li>
         <li>{mealAnnouncementText(primary.mealAnnouncement)}</li>

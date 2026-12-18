@@ -400,6 +400,28 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
     }
 
     [Fact]
+    public async Task ADefaultNamingNoStore_IsServedAsStored_WhileTheResolversReadTheStoreInForce()
+    {
+        const string id = "5f8d0c1e8a7b4c3d9e5f1890";
+        var client = await SeedAsync(
+            Document(id, "Missing", Now.AddDays(-1), new() { ["Day"] = Day, ["Night"] = Night }));
+
+        (await ResolveAtAsync(Now.ToUnixTimeMilliseconds())).Sens.Should().Be(Day.Sens);
+
+        var v1 = JsonNode.Parse(await client.GetStringAsync("/api/v1/profile?count=10"))!.AsArray();
+        v1.Select(d => (d!["_id"]!.GetValue<string>(), d["defaultProfile"]!.GetValue<string>()))
+            .Should().BeEquivalentTo([(id, "Missing")]);
+
+        await SettleHistoryAsync();
+        foreach (var path in new[] { "/api/v3/profile?limit=10", "/api/v3/profile/history/0?limit=10" })
+        {
+            var v3 = JsonNode.Parse(await client.GetStringAsync(path))!["result"]!.AsArray();
+            v3.Select(d => (d!["identifier"]!.GetValue<string>(), d["defaultProfile"]!.GetValue<string>()))
+                .Should().BeEquivalentTo([(id, "Missing")], path);
+        }
+    }
+
+    [Fact]
     public async Task OlderDocumentsWithoutARecordedDefault_AreServedTheDefaultTheResolversRead()
     {
         var client = await SeedAsync(

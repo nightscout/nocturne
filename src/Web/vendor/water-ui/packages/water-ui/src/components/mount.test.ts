@@ -1,17 +1,34 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-type CreatedOptions = { width: number; height: number; startFinished?: boolean; liveStill?: boolean; stillUntilReady?: boolean };
+type CreatedOptions = {
+  width: number;
+  height: number;
+  startFinished?: boolean;
+  liveStill?: boolean;
+  stillUntilReady?: boolean;
+  paintedStill?: { kind: string; release(): void };
+};
 
-const created: Array<{ source: { surface?: string }; options: CreatedOptions; disposed: boolean }> = [];
+const created: Array<{ source: { surface?: string }; options: CreatedOptions; disposed: boolean; emit: (event: string) => void }> = [];
 let released = false;
 let finished = false;
 
 vi.mock('../api/playback', () => ({
   createArtworkPlayer: (_canvas: unknown, source: { surface?: string }, options: CreatedOptions) => {
-    const entry = { source, options, disposed: false };
+    const listeners = new Map<string, Set<() => void>>();
+    const entry = {
+      source,
+      options,
+      disposed: false,
+      emit: (event: string) => listeners.get(event)?.forEach((listener) => listener()),
+    };
     created.push(entry);
     return {
-      on: () => () => {},
+      on: (event: string, listener: () => void) => {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event)!.add(listener);
+        return () => listeners.get(event)!.delete(listener);
+      },
       dispose: () => (entry.disposed = true),
       resize: () => {},
       get state() {
@@ -22,7 +39,7 @@ vi.mock('../api/playback', () => ({
 }));
 
 import { setPresentation } from '../api/presentation';
-import { measuredSize, mountPlayer, needsRepaint } from './helpers';
+import { measuredSize, mountPlayer, needsRepaint, paintsStillFirst, pinHostSurface } from './helpers';
 import type { AuthoredScene } from '../api/scenes';
 import type { WasmModule } from '../api/engine-host';
 
@@ -90,6 +107,42 @@ describe('mountPlayer', () => {
     mount(fakeFrame(160, 60), canvas, { scene: () => '{}', liveStill: true });
     mount(fakeFrame(160, 60), canvas, { artwork: 'tab-underline' });
     expect(created.map((entry) => entry.options.liveStill)).toEqual([false, true, undefined]);
+  });
+
+  it('runs the last ready cleanup before ready fires again for the live player a still became', () => {
+    const steps: string[] = [];
+    let readies = 0;
+    mount(fakeFrame(36, 36), canvas, {
+      artwork: 'plug',
+      onReady: () => {
+        const n = ++readies;
+        steps.push(`ready ${n}`);
+        return () => steps.push(`cleanup ${n}`);
+      },
+    });
+
+    created[0].emit('ready');
+    created[0].emit('ready');
+    unmounts.pop()!();
+
+    expect(steps).toEqual(['ready 1', 'cleanup 1', 'ready 2', 'cleanup 2']);
+  });
+
+  it('hands the painted still to each player until one releases it', () => {
+    const release = vi.fn();
+    mount(fakeFrame(36, 36), canvas, { artwork: 'plug', paintedStill: { kind: 'still', release } });
+    expect(created[0].options.paintedStill?.kind).toBe('still');
+
+    // The player is rebuilt under the new presentation, over the same still.
+    setPresentation('still');
+    expect(created[1].options.paintedStill?.kind).toBe('still');
+    expect(release).not.toHaveBeenCalled();
+
+    created[1].options.paintedStill!.release();
+    expect(release).toHaveBeenCalledOnce();
+
+    setPresentation('animated');
+    expect(created[2].options.paintedStill).toBeUndefined();
   });
 
   it('passes stillUntilReady to the player', () => {
@@ -194,5 +247,68 @@ describe('a released still that is resized', () => {
     expect(needsRepaint({ width: 64, height: 64 }, { ...box, width: 96 }, 1)).toBe(true);
     expect(needsRepaint({ width: 64, height: 64 }, box, 2)).toBe(true);
     expect(needsRepaint({ width: 128, height: 128 }, box, 1)).toBe(true);
+  });
+});
+
+describe('paintsStillFirst', () => {
+  it('holds for the default artwork, which draws its still while the engine is cold', () => {
+    expect(paintsStillFirst({ releaseAfterFinish: true }, 'animated')).toBe(true);
+    expect(paintsStillFirst({ mode: 'auto', releaseAfterFinish: false }, 'animated')).toBe(true);
+    expect(paintsStillFirst({ mode: 'static', seed: 3, releaseAfterFinish: false }, 'animated')).toBe(true);
+  });
+
+  it('fails where the first thing shown is a blank sheet', () => {
+    expect(paintsStillFirst({ mode: 'live', releaseAfterFinish: true }, 'animated')).toBe(false);
+    expect(paintsStillFirst({ mode: 'baked', releaseAfterFinish: true }, 'animated')).toBe(false);
+    expect(paintsStillFirst({ stillUntilReady: false, releaseAfterFinish: true }, 'animated')).toBe(false);
+  });
+
+  it('fails for a driven player on a seed or intensity of its own, which the still does not show', () => {
+    expect(paintsStillFirst({ seed: 3, releaseAfterFinish: false }, 'animated')).toBe(false);
+    expect(paintsStillFirst({ intensity: 0.4, releaseAfterFinish: false }, 'animated')).toBe(false);
+    expect(paintsStillFirst({ seed: 3, releaseAfterFinish: true }, 'animated')).toBe(true);
+  });
+
+  it('holds for everything under still and nothing under off', () => {
+    expect(paintsStillFirst({ mode: 'live', seed: 3, stillUntilReady: false }, 'still')).toBe(true);
+    expect(paintsStillFirst({ mode: 'static' }, 'off')).toBe(false);
+  });
+});
+
+describe('pinHostSurface', () => {
+  it('writes the host surface to <html> while held and follows the theme', () => {
+    const classes = new Set<string>();
+    const dataset: Record<string, string> = {};
+    let changed: (() => void) | undefined;
+    vi.stubGlobal('document', {
+      documentElement: { classList: { contains: (name: string) => classes.has(name) }, dataset },
+    });
+    vi.stubGlobal(
+      'MutationObserver',
+      class {
+        constructor(callback: () => void) {
+          changed = callback;
+        }
+        observe() {}
+        disconnect() {
+          changed = undefined;
+        }
+      },
+    );
+
+    const first = pinHostSurface();
+    const second = pinHostSurface();
+    expect(dataset.nwcSurface).toBe('light');
+
+    classes.add('dark');
+    changed!();
+    expect(dataset.nwcSurface).toBe('dark');
+
+    first();
+    first();
+    expect(dataset.nwcSurface).toBe('dark');
+    second();
+    expect(dataset.nwcSurface).toBeUndefined();
+    expect(changed).toBeUndefined();
   });
 });

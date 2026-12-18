@@ -176,7 +176,11 @@ internal sealed class AlertAcknowledgementService(
 
         if (!await AcknowledgesForEveryoneAsync(db.TenantId, caller, ct))
         {
-            await MuteAsync(db, excursion, caller.SubjectId!.Value, now, ct);
+            if (caller.SubjectId is not { } subjectId)
+                throw new InvalidOperationException(
+                    "An acknowledgement without alerts.readwrite needs a subject to mute for.");
+
+            await MuteAsync(db, excursion, subjectId, now, ct);
             return AlertAcknowledgementOutcome.Muted;
         }
 
@@ -226,7 +230,8 @@ internal sealed class AlertAcknowledgementService(
     /// <inheritdoc/>
     /// <remarks>
     /// True when <paramref name="caller"/> holds <see cref="Scope.AlertsReadWrite"/>, on the
-    /// credential or, failing that, on the membership behind it. The membership is resolved as an
+    /// credential or, failing that, on the membership behind it, so false for a caller with neither
+    /// the scope nor a subject, such as a share. The membership is resolved as an
     /// interactive login would be, because a device grant is deliberately narrower than its
     /// member and must not demote an owner's acknowledgement to a mute.
     /// </remarks>
@@ -237,14 +242,13 @@ internal sealed class AlertAcknowledgementService(
             return true;
 
         if (caller.SubjectId is not { } subjectId)
-            throw new InvalidOperationException(
-                "An acknowledgement without alerts.readwrite needs a subject to mute for.");
+            return false;
 
         var membership = await memberService.GetMemberAccessAsync(subjectId, tenantId, ct);
         if (membership is null)
             return false;
 
-        return Scope.Satisfies(MemberScopeResolver.ResolveForMember(membership.EffectivePermissions), Scope.AlertsReadWrite);
+        return MemberScopeResolver.AcknowledgesForEveryone(membership.EffectivePermissions);
     }
 
     private async Task MuteAsync(

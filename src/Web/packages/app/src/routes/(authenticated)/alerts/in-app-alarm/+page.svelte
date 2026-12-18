@@ -4,15 +4,12 @@
   import { page } from "$app/state";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import {
-    getAlarmConfiguration,
-    getEffectiveAlarm,
     saveAlarmConfiguration,
     addOrUpdateAlarmProfile,
   } from "#lib/api/generated/uiSettings.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import {
-    AlarmUrgency,
     type AlarmProfileConfiguration,
     type EmergencyContactConfig,
     type UserAlarmConfiguration,
@@ -31,6 +28,7 @@
   } from "#lib/components/ui/card/index.js";
   import InAppAlarmContacts from "#lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte";
   import InAppAlarmProfiles from "#lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte";
+  import { useAlarmProfiles } from "#lib/components/alerts/in-app-alarm/alarm-profiles.svelte.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import BellRing from "@lucide/svelte/icons/bell-ring";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
@@ -39,22 +37,9 @@
     satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite")
   );
 
-  const configQuery = getAlarmConfiguration();
-  const urgentQuery = getEffectiveAlarm({ urgency: AlarmUrgency.Urgent });
-  const warningQuery = getEffectiveAlarm({ urgency: AlarmUrgency.Warning });
-
-  const config = $derived(configQuery.current);
-  const stored = $derived(config?.profiles ?? []);
-  const defaults = $derived(
-    [urgentQuery.current, warningQuery.current]
-      .filter((alarm) => alarm && !alarm.hasStoredProfile)
-      .map((alarm) => alarm?.profile)
-      .filter(
-        (profile): profile is AlarmProfileConfiguration =>
-          !!profile && !stored.some((s) => s.id === profile.id)
-      )
-  );
-  const defaultsError = $derived(urgentQuery.error ?? warningQuery.error);
+  const alarmProfiles = useAlarmProfiles();
+  const configQuery = alarmProfiles.configQuery;
+  const config = $derived(alarmProfiles.config);
 
   const volumeSchema = UserAlarmConfigurationSchema.shape.globalVolume.unwrap();
   const volumeMin = volumeSchema.minValue ?? 0;
@@ -239,11 +224,13 @@
     />
 
     <InAppAlarmProfiles
-      profiles={stored}
-      {defaults}
+      profiles={alarmProfiles.stored}
+      defaults={alarmProfiles.defaults}
       {canWrite}
       {saving}
-      loadError={defaultsError ? remoteErrorMessage(defaultsError, "Unknown error") : null}
+      loadError={alarmProfiles.defaultsError
+        ? remoteErrorMessage(alarmProfiles.defaultsError, "Unknown error")
+        : null}
       onSave={saveProfile}
     />
   {/if}

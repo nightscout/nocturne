@@ -35,6 +35,7 @@ public static class NSwagDocumentConfiguration
         settings.OperationProcessors.Add(new ControllerNameTagOperationProcessor());
         settings.OperationProcessors.Add(new SummaryToDescriptionOperationProcessor());
         settings.DocumentProcessors.Add(new SecuritySchemeDocumentProcessor());
+        settings.DocumentProcessors.Add(new KnownOAuthClientsDocumentProcessor());
         settings.OperationProcessors.Add(new SecurityRequirementOperationProcessor());
     }
 }

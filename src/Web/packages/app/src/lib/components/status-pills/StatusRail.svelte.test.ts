@@ -56,6 +56,7 @@ const SENSOR_INSTANCE = {
   definitionName: "Sensor",
   category: "Sensor",
   startedAt: new Date(now - 48 * 3600_000).toISOString(),
+  shownFrom: new Date(now - 48 * 3600_000).toISOString(),
   ageHours: 48,
   isActive: true,
 };

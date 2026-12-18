@@ -49,13 +49,17 @@ public interface IGlucosePublisher
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
+    /// <param name="source">The connector data source the records were written under.</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     Task<DateTime?> GetLatestEntryTimestampAsync(
         string source,
         DateTime notAfter,
         CancellationToken cancellationToken = default);
 
+    /// <param name="source">The connector data source the records were written under.</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     Task<DateTime?> GetLatestSensorGlucoseTimestampAsync(
         string source,
         DateTime notAfter,

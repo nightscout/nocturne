@@ -8,6 +8,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Identity;
@@ -245,7 +246,7 @@ public class TenantSettingsController : ControllerBase
             return Forbid();
 
         if (TimeZoneHelper.ToIanaIdOrNull(request.Timezone) is not { } timezone)
-            return this.BadRequestProblem($"'{request.Timezone}' is not a known timezone.");
+            return this.BadRequestProblem($"'{LogText.Quote(request.Timezone)}' is not a known timezone.");
 
         return Ok(await _unitsAndTimezone.SetAsync(
             _tenantAccessor.TenantId, subjectId, request.GlucoseUnits, timezone, ct));

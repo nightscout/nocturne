@@ -1,21 +1,20 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
-using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
-using Nocturne.API.Controllers.V4.Base;
-using Nocturne.API.RateLimiting;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
-using Nocturne.API.Models;
+using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Connectors;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
+using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.Platform;
 
@@ -43,8 +42,6 @@ public class ServicesController : ControllerBase
     private readonly IConnectorHealthService _connectorHealthService;
     private readonly IConnectorSyncService _connectorSyncService;
     private readonly ILogger<ServicesController> _logger;
-    private readonly ITenantAccessor _tenantAccessor;
-    private readonly BaseDomainOptions _baseDomain;
 
     /// <summary>
     /// Initializes a new instance of <see cref="ServicesController"/>.
@@ -54,16 +51,12 @@ public class ServicesController : ControllerBase
     /// <param name="connectorHealthService">Service for connector health state queries.</param>
     /// <param name="connectorSyncService">Service for triggering on-demand connector syncs.</param>
     /// <param name="logger">Logger instance.</param>
-    /// <param name="tenantAccessor">Resolved tenant context, used to build the tenant's subdomain base URL.</param>
-    /// <param name="baseDomain">Platform base-domain options used to construct the tenant subdomain.</param>
     public ServicesController(
         IDataSourceService dataSourceService,
         IConnectionService connectionService,
         IConnectorHealthService connectorHealthService,
         IConnectorSyncService connectorSyncService,
-        ILogger<ServicesController> logger,
-        ITenantAccessor tenantAccessor,
-        IOptions<BaseDomainOptions> baseDomain
+        ILogger<ServicesController> logger
     )
     {
         _dataSourceService = dataSourceService;
@@ -71,8 +64,6 @@ public class ServicesController : ControllerBase
         _connectorHealthService = connectorHealthService;
         _connectorSyncService = connectorSyncService;
         _logger = logger;
-        _tenantAccessor = tenantAccessor;
-        _baseDomain = baseDomain.Value;
     }
 
     /// <summary>
@@ -92,8 +83,7 @@ public class ServicesController : ControllerBase
     {
         _logger.LogDebug("Getting services overview");
 
-        // Get base URL for API endpoint info
-        var baseUrl = GetBaseUrl();
+        var baseUrl = HttpContext.PublicSiteOrigin();
         var isAuthenticated = User.Identity?.IsAuthenticated ?? false;
 
         var overview = await _dataSourceService.GetServicesOverviewAsync(
@@ -167,7 +157,7 @@ public class ServicesController : ControllerBase
         var dataSource = await _dataSourceService.GetDataSourceInfoAsync(id, cancellationToken);
         if (dataSource == null)
         {
-            return Problem(detail: $"Data source not found: {id}", statusCode: 404, title: "Not Found");
+            return Problem(detail: $"Data source not found: {LogText.Quote(id)}", statusCode: 404, title: "Not Found");
         }
         return Ok(dataSource);
     }
@@ -209,7 +199,7 @@ public class ServicesController : ControllerBase
             id, Scope.Satisfies(HttpContext.GetGrantedScopes(), Scope.ConnectorsRead), cancellationToken);
         if (capabilities == null)
         {
-            return Problem(detail: $"Connector not found: {id}", statusCode: 404, title: "Not Found");
+            return Problem(detail: $"Connector not found: {LogText.Quote(id)}", statusCode: 404, title: "Not Found");
         }
 
         capabilities.AdoptsSecret = ConnectorConfigurationService.AdoptsSecret(id);
@@ -251,7 +241,7 @@ public class ServicesController : ControllerBase
     {
         _logger.LogDebug("Getting API endpoint info");
 
-        var baseUrl = GetBaseUrl();
+        var baseUrl = HttpContext.PublicSiteOrigin();
         var isAuthenticated = User.Identity?.IsAuthenticated ?? false;
 
         var info = new ApiEndpointInfo
@@ -287,10 +277,10 @@ public class ServicesController : ControllerBase
 
         if (app == null)
         {
-            return Problem(detail: $"Uploader app not found: {appId}", statusCode: 404, title: "Not Found");
+            return Problem(detail: $"Uploader app not found: {LogText.Quote(appId)}", statusCode: 404, title: "Not Found");
         }
 
-        var baseUrl = GetBaseUrl();
+        var baseUrl = HttpContext.PublicSiteOrigin();
 
         var response = new UploaderSetupResponse
         {
@@ -374,7 +364,7 @@ public class ServicesController : ControllerBase
         {
             if (result.ErrorCode == DataSourceDeleteError.NotFound)
             {
-                return Problem(detail: $"Data source not found: {id}", statusCode: 404, title: "Not Found");
+                return Problem(detail: $"Data source not found: {LogText.Quote(id)}", statusCode: 404, title: "Not Found");
             }
             return StatusCode(500, result);
         }
@@ -476,7 +466,7 @@ public class ServicesController : ControllerBase
         {
             if (result.ErrorCode == DataSourceDeleteError.NotFound)
             {
-                return Problem(detail: $"Connector not found: {id}", statusCode: 404, title: "Not Found");
+                return Problem(detail: $"Connector not found: {LogText.Quote(id)}", statusCode: 404, title: "Not Found");
             }
             if (result.ErrorCode == DataSourceDeleteError.SyncRunning)
             {
@@ -633,7 +623,7 @@ public class ServicesController : ControllerBase
 
         if (ConnectorMetadataService.GetRegistrationByConnectorId(id)?.DataSourceId is not { Length: > 0 } dataSource)
         {
-            return Problem(detail: $"Unknown connector '{id}'", statusCode: 404, title: "Not Found");
+            return Problem(detail: $"Unknown connector '{LogText.Quote(id)}'", statusCode: 404, title: "Not Found");
         }
 
         // Get latest timestamps from V4 glucose tables
@@ -673,7 +663,7 @@ public class ServicesController : ControllerBase
                 HasEntries = entryTimestamp.HasValue,
                 HasTreatments = treatmentTimestamp.HasValue,
                 State = connectorStatus?.State ?? "Unknown",
-                StateMessage = connectorStatus?.StateMessage,
+                StateReason = connectorStatus?.StateReason,
                 IsHealthy = connectorStatus?.IsHealthy ?? false,
                 QueriedAt = DateTime.UtcNow,
             }
@@ -685,29 +675,6 @@ public class ServicesController : ControllerBase
         result.AlreadyRunning
             ? Problem(detail: result.Message, statusCode: 409, title: "Conflict")
             : Ok(result);
-
-    private string GetBaseUrl()
-    {
-        // Prefer the tenant's own subdomain ({slug}.{base-domain}). This is the URL
-        // external uploaders (xDrip+, Loop, AAPS) must target, and it differs per
-        // tenant — unlike the apex origin or the internal request host
-        // seen when the web app calls this endpoint server-side.
-        var slug = _tenantAccessor.Context?.Slug;
-        var baseDomain = _baseDomain.BaseDomain;
-        if (!string.IsNullOrEmpty(slug) && !string.IsNullOrEmpty(baseDomain))
-        {
-            return $"https://{slug}.{baseDomain.TrimEnd('/')}";
-        }
-
-        // Self-host / single-instance fallback: apex origin, then request host.
-        if (!string.IsNullOrEmpty(_baseDomain.PublicOrigin))
-        {
-            return _baseDomain.PublicOrigin;
-        }
-
-        var request = HttpContext.Request;
-        return $"{request.PublicScheme()}://{request.Host}";
-    }
 
 }
 
@@ -813,9 +780,9 @@ public class ConnectorSyncStatus
     public string State { get; set; } = "Unknown";
 
     /// <summary>
-    /// Optional message describing the current state
+    /// Why the connector's last sync failed, when it did
     /// </summary>
-    public string? StateMessage { get; set; }
+    public ConnectorSyncReason? StateReason { get; set; }
 
     /// <summary>
     /// Whether the connector is healthy
