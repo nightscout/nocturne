@@ -52,6 +52,86 @@ public class AidSystemMetricsReaderTests
         metrics.AidActivePercent.Should().BeNull();
     }
 
+    [Fact]
+    public async Task ReadRecordsAsync_ReadsTheTargetRangeAtTheWindowsEnd()
+    {
+        var schedule = new TargetRangeSchedule
+        {
+            Entries = [new TargetRangeEntry { Low = 90, High = 130 }, new TargetRangeEntry { Low = 70, High = 150 }],
+        };
+        var targets = new Mock<ITargetRangeResolver>();
+        targets.Setup(r => r.FindPermanentScheduleAsync(WindowEnd.ToMills(), It.IsAny<CancellationToken>())).ReturnsAsync(schedule);
+
+        var (records, _) = await Reader(targets.Object).ReadRecordsAsync(WindowStart, WindowEnd, aidUseOnly: false, CancellationToken.None);
+
+        records.TargetLow.Should().Be(70);
+        records.TargetHigh.Should().Be(150);
+    }
+
+    [Fact]
+    public async Task ReadRecordsAsync_WhenTheStoreFails_LeavesTheTargetRangeOut()
+    {
+        var targets = new Mock<ITargetRangeResolver>();
+        targets
+            .Setup(r => r.FindPermanentScheduleAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Npgsql.NpgsqlException("connection refused"));
+
+        var (records, _) = await Reader(targets.Object).ReadRecordsAsync(WindowStart, WindowEnd, aidUseOnly: false, CancellationToken.None);
+
+        records.TargetLow.Should().BeNull();
+        records.TargetHigh.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(OperationCanceledException))]
+    public async Task ReadRecordsAsync_WhenTheReadFailsAnotherWay_Throws(Type failure)
+    {
+        var targets = new Mock<ITargetRangeResolver>();
+        targets
+            .Setup(r => r.FindPermanentScheduleAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync((Exception)Activator.CreateInstance(failure)!);
+
+        var read = () => Reader(targets.Object).ReadRecordsAsync(WindowStart, WindowEnd, aidUseOnly: false, CancellationToken.None);
+
+        (await read.Should().ThrowAsync<Exception>()).Which.Should().BeOfType(failure);
+    }
+
+    private static AidSystemMetricsReader Reader(ITargetRangeResolver targets)
+    {
+        var patientDevices = new Mock<IPatientDeviceRepository>();
+        patientDevices
+            .Setup(r => r.GetByDateRangeAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var snapshots = new Mock<IApsSnapshotRepository>();
+        snapshots
+            .Setup(r => r.GetLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var tempBasals = new Mock<ITempBasalRepository>();
+        tempBasals
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var events = new Mock<IDeviceEventRepository>();
+        events
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var glucose = new Mock<ISensorGlucoseRepository>();
+        glucose
+            .Setup(r => r.GetForAnalyticsAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
+                It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync([]);
+
+        return new AidSystemMetricsReader(
+            patientDevices.Object, snapshots.Object, tempBasals.Object, events.Object, glucose.Object, targets,
+            Mock.Of<IStatisticsService>(), new AidMetricsService([new TbrBasedStrategy()]), DeviceDateClockDoubles.Utc());
+    }
+
     private static async Task<AidSystemMetrics> ReadAsync(IReadOnlyList<TempBasal> stored)
     {
         var patientDevices = new Mock<IPatientDeviceRepository>();
@@ -98,11 +178,9 @@ public class AidSystemMetricsReaderTests
             tempBasals.Object,
             events.Object,
             glucose.Object,
-            Mock.Of<ITargetRangeScheduleRepository>(),
-            Mock.Of<IActiveProfileResolver>(),
+            Mock.Of<ITargetRangeResolver>(),
             Mock.Of<IStatisticsService>(),
             new AidMetricsService([new TbrBasedStrategy()]),
-            DeviceDateClockDoubles.Utc(),
-            TimeProvider.System).ReadAsync(WindowStart, WindowEnd, CancellationToken.None);
+            DeviceDateClockDoubles.Utc()).ReadAsync(WindowStart, WindowEnd, CancellationToken.None);
     }
 }

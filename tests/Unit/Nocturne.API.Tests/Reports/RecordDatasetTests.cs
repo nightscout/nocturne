@@ -7,6 +7,7 @@ using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Reports.Goals;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Analytics;
@@ -66,7 +67,7 @@ public class RecordDatasetTests
         public readonly Mock<ILoopAnalysisService> Loop = new();
         public readonly Mock<IStateSpanRepository> StateSpans = new();
         public readonly Mock<IExerciseAdjustmentRepository> Marks = new();
-        public readonly Mock<IActiveProfileResolver> Profiles = new();
+        public readonly Mock<IActiveProfileResolver> Profiles = ActiveProfileResolverMock.WithDefault();
         public readonly Mock<ITargetRangeScheduleRepository> TargetRanges = new();
         public readonly Mock<ITrackerRepository> Trackers = new();
         public readonly Mock<IGoalRepository> Goals = new();
@@ -168,12 +169,12 @@ public class RecordDatasetTests
         public void WithTargetRange(params (string Time, double Low, double High)[] entries)
         {
             Profiles.Setup(p => p.GetProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync("Default");
-            TargetRanges.Setup(t => t.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new TargetRangeSchedule
+            TargetRanges.Setup(t => t.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+                .ReturnsAsync([new TargetRangeSchedule
                 {
                     ProfileName = "Default",
                     Entries = [.. entries.Select(e => new TargetRangeEntry { Time = e.Time, Low = e.Low, High = e.High })],
-                });
+                }]);
         }
 
         /// <summary>Range analytics over the same repositories, as <c>GET /api/v4/statistics/range-analytics</c> reads them.</summary>
@@ -186,10 +187,10 @@ public class RecordDatasetTests
             return new RangeAnalyticsReader(
                 Glucose.Object, Boluses.Object, Carbs.Object, Mock.Of<IPatientDeviceRepository>(), statistics,
                 new TenantClockResolver(Therapy.Object, new CategoryReadContext(), new ShareClockDouble(Therapy.Object), NullLogger<TenantClockResolver>.Instance),
-                Profiles.Object, TargetRanges.Object,
+                TargetRangeResolvers.Over(Profiles.Object, TargetRanges.Object),
                 new InsulinDeliveryReader(Boluses.Object, Carbs.Object, Temps.Object, Injections.Object, MockStateSpans.Empty().Object,
                     MockBasalSegments.None().Object, statistics, time),
-                time, NullLogger<RangeAnalyticsReader>.Instance);
+                NullLogger<RangeAnalyticsReader>.Instance);
         }
 
         /// <summary>How many times the active profile or a target range schedule was read.</summary>
@@ -904,6 +905,26 @@ public class RecordDatasetTests
     }
 
     [Fact]
+    public async Task The_own_range_is_read_at_the_end_of_the_range_not_now()
+    {
+        var harness = new Harness();
+        harness.WithTargetRange(("00:00", 80, 160));
+        var (runner, context, _) = harness.Arrange(Scope.GlucoseRead, Scope.TherapyRead);
+        var end = Now.AddDays(-3);
+        var spec = Validator.Validate(JsonDocument.Parse($$"""
+            { "version": 1, "range": { "from": "{{Now.AddDays(-5):O}}", "to": "{{end:O}}" }, "panels": [ { "dataset": { "name": "glucose_statistics" }, "kind": "stat_tiles",
+              "bindings": { "columns": ["timeInOwnRange"] } } ] }
+            """).RootElement).Spec!;
+
+        await runner.RunAsync(spec, context, CancellationToken.None);
+
+        harness.Profiles.Invocations
+            .Where(i => i.Method.Name == nameof(IActiveProfileResolver.GetPermanentActiveAtAsync))
+            .Select(i => (long)i.Arguments[0])
+            .Should().Equal(end.ToUnixTimeMilliseconds());
+    }
+
+    [Fact]
     public async Task Own_range_fields_need_therapy_read_and_without_it_are_omitted_and_no_schedule_is_read()
     {
         var harness = new Harness();
@@ -925,7 +946,7 @@ public class RecordDatasetTests
     {
         var harness = new Harness();
         harness.Profiles.Setup(p => p.GetProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync("Default");
-        harness.TargetRanges.Setup(t => t.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        harness.TargetRanges.Setup(t => t.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NpgsqlException("connection refused"));
         var (runner, context, readLog) = harness.Arrange(Scope.GlucoseRead, Scope.TherapyRead);
 
@@ -961,7 +982,7 @@ public class RecordDatasetTests
     {
         var harness = new Harness();
         harness.Profiles.Setup(p => p.GetProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync("Default");
-        harness.TargetRanges.Setup(t => t.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        harness.TargetRanges.Setup(t => t.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("defect"));
         var (runner, context, _) = harness.Arrange(Scope.GlucoseRead, Scope.TherapyRead);
 

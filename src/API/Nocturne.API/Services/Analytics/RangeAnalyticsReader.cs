@@ -13,7 +13,7 @@ namespace Nocturne.API.Services.Analytics;
 /// <summary>A window's <see cref="ReportAnalysisResult"/> and its insulin delivery figures.</summary>
 public sealed record RangeReads(ReportAnalysisResult Analytics, InsulinDeliveryStatistics InsulinDelivery);
 
-/// <summary>The target range schedule in force (<see cref="ActiveTargetRange"/>) and the time a window's readings spent against it.</summary>
+/// <summary>The target range schedule in force (<see cref="ITargetRangeResolver.FindPermanentScheduleAsync"/>) and the time a window's readings spent against it.</summary>
 /// <param name="Time">Null where <see cref="IStatisticsService.CalculatePersonalRangeTime"/> has no answer.</param>
 public sealed record PersonalRangeRead(TargetRangeSchedule Schedule, PersonalRangeTimeInRange? Time);
 
@@ -34,10 +34,8 @@ public sealed class RangeAnalyticsReader(
     IPatientDeviceRepository patientDeviceRepository,
     IStatisticsService statisticsService,
     TenantClockResolver tenantClock,
-    IActiveProfileResolver activeProfileResolver,
-    ITargetRangeScheduleRepository targetRangeScheduleRepository,
+    ITargetRangeResolver targetRanges,
     InsulinDeliveryReader insulinDelivery,
-    TimeProvider timeProvider,
     ILogger<RangeAnalyticsReader> logger)
 {
     public Task<ReportAnalysisResult> ReadAsync(
@@ -46,15 +44,14 @@ public sealed class RangeAnalyticsReader(
         DiabetesPopulation population,
         Guid? patientDeviceId,
         CancellationToken ct) =>
-        ReadCoreAsync(startDate, endDate, population, patientDeviceId, treatments: null, scheduleAt: endDate.AsUtc(), ct);
+        ReadCoreAsync(startDate, endDate, population, patientDeviceId, treatments: null, ct);
 
     /// <summary>
     /// The window's analytics and insulin delivery, which both need its manual boluses and carbs:
-    /// those are read once and shared. <paramref name="scheduleAt"/> is the instant the target range
-    /// schedule is read at (now when null), so two windows compared read the same one.
+    /// those are read once and shared.
     /// </summary>
     public async Task<RangeReads> ReadWithInsulinDeliveryAsync(
-        DateTime startDate, DateTime endDate, DiabetesPopulation population, DateTimeOffset? scheduleAt, CancellationToken ct)
+        DateTime startDate, DateTime endDate, DiabetesPopulation population, CancellationToken ct)
     {
         var treatments = TreatmentRangeReads.Start(
             bolusRepository,
@@ -63,7 +60,7 @@ public sealed class RangeAnalyticsReader(
             endDate.AsUtc(),
             ct);
 
-        var analytics = ReadCoreAsync(startDate, endDate, population, patientDeviceId: null, treatments, scheduleAt, ct);
+        var analytics = ReadCoreAsync(startDate, endDate, population, patientDeviceId: null, treatments, ct);
         var delivery = insulinDelivery.ReadAsync(startDate, endDate, ct, treatments);
 
         await Task.WhenAll(analytics, delivery);
@@ -77,7 +74,6 @@ public sealed class RangeAnalyticsReader(
         DiabetesPopulation population,
         Guid? patientDeviceId,
         TreatmentRangeReads? treatments,
-        DateTimeOffset? scheduleAt,
         CancellationToken ct)
     {
         var startDt = startDate.AsUtc();
@@ -99,7 +95,8 @@ public sealed class RangeAnalyticsReader(
 
         var clock = await tenantClock.ResolveAsync(ct);
         var analysis = Analyse(entries, startDt, endDt, population, clock, boluses, carbs);
-        var personalRange = await ReadPersonalRangeAsync(entries, clock.Zone, scheduleAt, ct);
+        // The schedule is local clock time, so it is placed in the tenant clock's zone.
+        var personalRange = await ReadPersonalRangeAsync(entries, clock.Zone, endDt, ct);
 
         return new ReportAnalysisResult
         {
@@ -154,23 +151,23 @@ public sealed class RangeAnalyticsReader(
             StatisticsService.WindowDays(startUtc, endUtc, clock.Zone));
 
     /// <summary>
-    /// The tenant's target range schedule in force at <paramref name="at"/> and the time
+    /// The tenant's target range schedule in force at the window's end, <paramref name="at"/>, and the time
     /// <paramref name="entries"/> spent against it (<see cref="ReadScheduleAsync"/>, <see cref="PersonalRange"/>).
     /// </summary>
     public async Task<PersonalRangeRead?> ReadPersonalRangeAsync(
-        IEnumerable<SensorGlucose> entries, TimeZoneInfo? tenantTimeZone, DateTimeOffset? at, CancellationToken ct) =>
+        IEnumerable<SensorGlucose> entries, TimeZoneInfo? tenantTimeZone, DateTime at, CancellationToken ct) =>
         PersonalRange(await ReadScheduleAsync(at, ct), entries, tenantTimeZone);
 
     /// <summary>
-    /// The target range schedule in force at <paramref name="at"/> (now when null), or null when none is set or
-    /// the store could not be read: the personal range is an extra of the report, so a failed read leaves it
+    /// The target range schedule in force at <paramref name="at"/> (<see cref="ITargetRangeResolver.FindPermanentScheduleAsync"/>),
+    /// or null when none is set or the store could not be read: the personal range is an extra of the report, so a failed read leaves it
     /// out rather than failing the analysis.
     /// </summary>
-    public async Task<TargetRangeSchedule?> ReadScheduleAsync(DateTimeOffset? at, CancellationToken ct)
+    public async Task<TargetRangeSchedule?> ReadScheduleAsync(DateTime at, CancellationToken ct)
     {
         try
         {
-            return await ActiveTargetRange.ScheduleAsync(activeProfileResolver, targetRangeScheduleRepository, timeProvider, at, ct);
+            return await targetRanges.FindPermanentScheduleAsync(at.ToMills(), ct);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {

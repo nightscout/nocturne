@@ -116,4 +116,39 @@ internal static class ActiveSchedule
         snapshot is not null
             ? snapshotEntries(snapshot)
             : await versions.GetActiveAtAsync(repo, profileName, timestamp, ct) is { } stored ? storedEntries(stored) : null;
+
+    /// <summary>
+    /// <paramref name="entries"/> as a schedule in local time: the entries a lookup reads at the time of day plus
+    /// the <paramref name="adjustment"/>'s timeshift, as <c>ResolveAsync</c> looks them up, starting at midnight and
+    /// wherever the shifted schedule changes.
+    /// </summary>
+    public static List<TargetRangeEntry> Shifted(List<TargetRangeEntry> entries, CircadianAdjustment? adjustment)
+    {
+        var shiftSeconds = (int)(((adjustment?.TimeshiftMs ?? 0) / 1000 % SecondsPerDay + SecondsPerDay) % SecondsPerDay);
+        if (shiftSeconds == 0)
+            return entries;
+
+        int StartOf(TargetRangeEntry e) => ScheduleEntryTime.SecondsOf(e.TimeAsSeconds, e.Time);
+        var starts = entries.Select(e => (StartOf(e) - shiftSeconds + SecondsPerDay) % SecondsPerDay).ToHashSet();
+        starts.Add(0);
+        return [.. starts
+            .Order()
+            .Select(start =>
+            {
+                ScheduleEntryTime.TryEntryAt(entries, (start + shiftSeconds) % SecondsPerDay, StartOf, out var inForce);
+                return new TargetRangeEntry
+                {
+                    Time = TimeSpan.FromSeconds(start).ToString(),
+                    TimeAsSeconds = start,
+                    Low = inForce.Low,
+                    High = inForce.High,
+                    VeryLow = inForce.VeryLow,
+                    TightLow = inForce.TightLow,
+                    TightHigh = inForce.TightHigh,
+                    VeryHigh = inForce.VeryHigh,
+                };
+            })];
+    }
+
+    private const int SecondsPerDay = 86_400;
 }

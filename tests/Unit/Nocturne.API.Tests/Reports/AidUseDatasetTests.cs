@@ -69,12 +69,10 @@ public class AidUseDatasetTests
             TempBasals.Object,
             Events.Object,
             Glucose.Object,
-            Mock.Of<ITargetRangeScheduleRepository>(),
-            Mock.Of<IActiveProfileResolver>(),
+            Mock.Of<ITargetRangeResolver>(),
             Mock.Of<IStatisticsService>(),
             new AidMetricsService([new TbrBasedStrategy(), new ApsSnapshotStrategy()]),
-            DeviceDateClockDoubles.Utc(),
-            TimeProvider.System);
+            DeviceDateClockDoubles.Utc());
     }
 
     private static ReportDatasetRequest Request(Store store, ReportReadLog log, params string[] granted) =>

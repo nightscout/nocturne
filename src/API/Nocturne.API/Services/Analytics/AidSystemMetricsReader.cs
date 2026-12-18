@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Analytics;
 
@@ -42,17 +43,15 @@ public sealed class AidSystemMetricsReader(
     ITempBasalRepository tempBasalRepository,
     IDeviceEventRepository deviceEventRepository,
     ISensorGlucoseRepository sensorGlucoseRepository,
-    ITargetRangeScheduleRepository targetRangeScheduleRepository,
-    IActiveProfileResolver activeProfileResolver,
+    ITargetRangeResolver targetRanges,
     IStatisticsService statisticsService,
     IAidMetricsService aidMetricsService,
-    DeviceDateClockResolver deviceDates,
-    TimeProvider timeProvider)
+    DeviceDateClockResolver deviceDates)
 {
     /// <summary>
     /// Every collection is read uncapped, for the reason given on
-    /// <see cref="InsulinDeliveryReader.ReadRecordsAsync"/>. The target range is the active
-    /// profile's now (<see cref="ActiveTargetRange"/>) and is left out if it cannot be read.
+    /// <see cref="InsulinDeliveryReader.ReadRecordsAsync"/>. The target range is the one in force at the
+    /// window's end (<see cref="ITargetRangeResolver.FindPermanentScheduleAsync"/>) and is left out if it cannot be read.
     /// </summary>
     public async Task<AidSystemMetrics> ReadAsync(DateTime start, DateTime end, CancellationToken ct)
     {
@@ -90,14 +89,14 @@ public sealed class AidSystemMetricsReader(
         double? targetHigh = null;
         try
         {
-            var activeSchedule = await ActiveTargetRange.ScheduleAsync(activeProfileResolver, targetRangeScheduleRepository, timeProvider, null, ct);
+            var activeSchedule = await targetRanges.FindPermanentScheduleAsync(end.AsUtc().ToMills(), ct);
             if (activeSchedule?.Entries.Count > 0)
             {
                 targetLow = activeSchedule.Entries.Min(e => e.Low);
                 targetHigh = activeSchedule.Entries.Max(e => e.High);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
         }
 

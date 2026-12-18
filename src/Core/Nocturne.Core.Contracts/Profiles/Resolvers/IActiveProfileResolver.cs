@@ -56,6 +56,13 @@ public interface IActiveProfileResolver
     Task<IReadOnlyList<ActiveProfileAt>> GetActiveAtAsync(IReadOnlyList<long> timesMills, CancellationToken ct = default);
 
     /// <summary>
+    /// The store profile and activation in force at <paramref name="timeMills"/> with temporary activations
+    /// left out: the permanent one a temporary one runs over; see
+    /// <see cref="IProfileActivationResolver.GetPermanentAtAsync"/>.
+    /// </summary>
+    Task<ActiveProfileAt> GetPermanentActiveAtAsync(long timeMills, CancellationToken ct = default);
+
+    /// <summary>
     /// The insulin pharmacokinetic configuration the activation in force at each of
     /// <paramref name="timesMills"/> was uploaded with, in order, or null where it carried none (e.g. a
     /// non-AAPS source), from one read of the activations spanning them.
