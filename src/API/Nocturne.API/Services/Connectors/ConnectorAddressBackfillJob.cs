@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
 
@@ -12,8 +13,9 @@ namespace Nocturne.API.Services.Connectors;
 /// full until this runs.
 /// </summary>
 /// <remarks>
-/// A row whose addresses cannot be sealed (encryption not configured and an address holds more than
-/// its origin, or an address already stored does not decrypt) is left as it is and logged. A row
+/// An empty tenant may add an origin-only connector before it has an encryption key. Its ledger row
+/// must remain resumable until a key is configured; <see cref="MissingKeyRetryAfter"/> bounds the wait after restart.
+/// A row whose stored address does not decrypt is left as it is and logged. A row
 /// whose configuration changed between this run's read and its write (a save, or the connector
 /// turned on or off) is not written
 /// (<see cref="IConnectorConfigurationRepository.SealAddressesAsync"/>) and counts as left too. While
@@ -22,7 +24,9 @@ namespace Nocturne.API.Services.Connectors;
 /// </remarks>
 internal sealed class ConnectorAddressBackfillJob(ILogger<ConnectorAddressBackfillJob> logger) : IScheduledJob
 {
-    internal const string JobName = "connector-address-encryption-backfill";
+    internal const string JobName = "connector-address-encryption-backfill-v2";
+
+    internal static readonly TimeSpan MissingKeyRetryAfter = TimeSpan.FromMinutes(1);
 
     internal static readonly TimeSpan RetryAfter = TimeSpan.FromDays(1);
 
@@ -33,8 +37,11 @@ internal sealed class ConnectorAddressBackfillJob(ILogger<ConnectorAddressBackfi
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
         var tenantId = run.Tenant!.TenantId;
-        var configurations = run.Services.GetRequiredService<IConnectorConfigurationRepository>();
         var encryption = run.Services.GetRequiredService<ISecretEncryptionService>();
+        if (!encryption.IsConfigured)
+            return JobOutcome.Resume(null, run.StartedAt + MissingKeyRetryAfter);
+
+        var configurations = run.Services.GetRequiredService<IConnectorConfigurationRepository>();
 
         var sealedCount = 0;
         var left = 0;
@@ -85,7 +92,11 @@ internal sealed class ConnectorAddressBackfillJob(ILogger<ConnectorAddressBackfi
 
             if (await configurations.SealAddressesAsync(
                     record.ConnectorName, record.ConfigurationJson, configurationJson, encryptedAddressesJson, ct))
+            {
                 sealedCount++;
+                foreach (var invalidator in run.Services.GetServices<IConnectorCacheInvalidator>())
+                    invalidator.Invalidate(record.ConnectorName, tenantId);
+            }
             else
                 left++;
         }

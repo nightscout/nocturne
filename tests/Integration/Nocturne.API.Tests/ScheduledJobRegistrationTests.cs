@@ -27,7 +27,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("aps-snapshot-curves-v2", JobEnrolment.PerTenant),
         ("audit-retention", JobEnrolment.PerTenant),
         ("compression-low-detection", JobEnrolment.PerTenant),
-        ("connector-address-encryption-backfill", JobEnrolment.PerTenant),
+        ("connector-address-encryption-backfill-v2", JobEnrolment.PerTenant),
         ("dedup-full-run", JobEnrolment.OnRequest),
         ("dedup-reconciliation", JobEnrolment.PerTenant),
         ("demo-sample-seed", JobEnrolment.OnRequest),
