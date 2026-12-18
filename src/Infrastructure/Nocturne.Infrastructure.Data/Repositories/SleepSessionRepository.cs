@@ -9,6 +9,7 @@ using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
@@ -195,6 +196,7 @@ public class SleepSessionRepository : ISleepSessionRepository
             }
 
             await LockIdAsync(ctx, entity.Id, token);
+            await WriteBackSentStamp.LockAsync(ctx, token);
             var existing = await WithSoftDeleted(ctx).FirstOrDefaultAsync(s => s.Id == entity.Id, token);
             if (existing is null && ctx.HistoryClamped)
             {
@@ -271,7 +273,11 @@ public class SleepSessionRepository : ISleepSessionRepository
          && (await ctx.HeldKeysFromAsync<SleepSessionEntity>(RecreationBlockKind.OriginalId, [entity.OriginalId], entity.Source, ct)).Count > 0)
         || (await ctx.HeldKeysFromAsync<SleepSessionEntity>(RecreationBlockKind.Id, [entity.Id.ToString()], entity.Source, ct)).Count > 0;
 
-    /// <summary>The primary-key half of the sleep-session key lock, taken last.</summary>
+    /// <summary>
+    /// The primary-key half of the sleep-session key lock, taken after the source-record half. A writer that
+    /// re-inserts a session then takes <see cref="WriteBackSentStamp.LockAsync"/>, so the value write-back
+    /// stored it carries over is not one a stamp is about to replace.
+    /// </summary>
     private static Task LockIdAsync(NocturneDbContext ctx, Guid id, CancellationToken ct) =>
         ctx.LockForTransactionAsync(IdLockClass, $"{ctx.TenantId}|{id}", ct);
 
@@ -295,6 +301,7 @@ public class SleepSessionRepository : ISleepSessionRepository
             if (!string.IsNullOrEmpty(entity.OriginalId))
                 await LockSourceRecordAsync(ctx, entity, token);
             await LockIdAsync(ctx, id, token);
+            await WriteBackSentStamp.LockAsync(ctx, token);
             var existing = await ctx.SleepSessions.FirstOrDefaultAsync(s => s.Id == id, token);
 
             if (existing is null)

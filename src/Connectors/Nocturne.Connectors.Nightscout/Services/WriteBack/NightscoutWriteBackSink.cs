@@ -227,10 +227,11 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     /// Deletes the document <paramref name="copy"/> was read from, by its own <c>_id</c> in the form it is
     /// stored in, which names no other document up to 15.0.6. From 15.0.7 either form names both.
     /// </summary>
-    protected Task RemoveAsync(NightscoutConnectorConfiguration config, UpstreamCopy copy, CancellationToken ct) =>
-        ExchangeAsync(
+    /// <returns>Whether upstream answered the delete.</returns>
+    protected async Task<bool> RemoveAsync(NightscoutConnectorConfiguration config, UpstreamCopy copy, CancellationToken ct) =>
+        await ExchangeAsync(
             config, HttpMethod.Delete,
-            copy.IsStringId ? $"{Endpoint}/?{In("_id", [copy.Id]).TrimEnd('&')}" : $"{Endpoint}/{copy.Id}", ct);
+            copy.IsStringId ? $"{Endpoint}/?{In("_id", [copy.Id]).TrimEnd('&')}" : $"{Endpoint}/{copy.Id}", ct) is not null;
 
     /// <returns>The response body, or null when the request failed (counted against the breaker) or write-back is paused.</returns>
     protected async Task<string?> ExchangeAsync(

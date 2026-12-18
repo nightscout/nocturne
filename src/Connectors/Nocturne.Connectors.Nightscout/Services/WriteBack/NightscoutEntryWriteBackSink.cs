@@ -75,10 +75,9 @@ public class NightscoutEntryWriteBackSink(
         if (await FindHeldAsync(config, id, copy => InPlace(copy, item), ct) is not { } held)
             return false;
 
+        if (held.Count > 0)
+            await ReplacesAsync(item, held.Select(Fingerprint), ct);
         var named = held.FirstOrDefault();
-        if (named is not null)
-            await ReplacesAsync(item, WriteBackFingerprint.Of(named.Read<Entry>()), ct);
-
         var target = held.FirstOrDefault(copy => InPlace(copy, item));
         var payload = UpstreamIdentityJson.Payload(item, id: null, target is null ? id : target.Identifier);
         if (target is null && named is not null)
@@ -91,9 +90,15 @@ public class NightscoutEntryWriteBackSink(
 
         // A copy under the same _id in its other form is left: from 15.0.7 no delete tells the two apart.
         foreach (var old in held.Where(copy => copy.Id != target?.Id))
-            await RemoveAsync(config, old, ct);
+        {
+            if (!await RemoveAsync(config, old, ct))
+                StillHeld(item, Fingerprint(old));
+        }
+
         return true;
     }
+
+    private static string Fingerprint(UpstreamCopy copy) => WriteBackFingerprint.Of(copy.Read<Entry>());
 
     /// <summary>
     /// Gives an edit moved off <paramref name="copy"/> the fields only its uploader set, which Nocturne does not

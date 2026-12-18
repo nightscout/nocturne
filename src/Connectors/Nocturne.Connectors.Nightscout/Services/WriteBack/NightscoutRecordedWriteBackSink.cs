@@ -18,7 +18,10 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// accepted and the next is not, would otherwise apply Nocturne's own document as an upstream edit. Once
 /// an edit has found the upstream documents it replaces, and before it is sent, they are kept as well
 /// (<see cref="WriteBackFingerprint.Sending"/>), on a row that keeps nothing yet too: a pull that read one
-/// before the edit and stores it during the send would undo the edit here while upstream holds it.
+/// before the edit and stores it during the send would undo the edit here while upstream holds it. Once
+/// upstream accepts the edit they become earlier sends, which expire, except any upstream still holds
+/// because the edit could not delete it: that one stays among the sends upstream may hold until the next
+/// edit replaces it, so no pull of it, however late, undoes the edit.
 /// </remarks>
 public abstract class NightscoutRecordedWriteBackSink<T>(
     HttpClient httpClient,
@@ -31,6 +34,7 @@ public abstract class NightscoutRecordedWriteBackSink<T>(
     where T : ProcessableDocumentBase
 {
     private readonly Dictionary<T, List<string>> _replaced = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<T, List<string>> _stillHeld = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>The stored records <paramref name="item"/> goes upstream as, each with its documents.</summary>
     protected abstract IEnumerable<WriteBackSentRecord> SentRecords(T item);
@@ -40,16 +44,31 @@ public abstract class NightscoutRecordedWriteBackSink<T>(
     protected abstract Task<bool> SendEditAsync(NightscoutConnectorConfiguration config, T item, CancellationToken ct);
 
     /// <summary>
-    /// Notes that <paramref name="item"/> takes the place of an upstream document of <paramref name="fingerprint"/>,
-    /// and keeps it on the item's rows with the send about to go (<see cref="IWriteBackSends.RecordSendingAsync"/>).
+    /// Notes that <paramref name="item"/> takes the place of the upstream documents of <paramref name="fingerprints"/>,
+    /// and keeps them on the item's rows with the send about to go (<see cref="IWriteBackSends.RecordSendingAsync"/>).
     /// </summary>
-    protected async Task ReplacesAsync(T item, string fingerprint, CancellationToken ct)
+    protected async Task ReplacesAsync(T item, IEnumerable<string> fingerprints, CancellationToken ct)
     {
         if (!_replaced.TryGetValue(item, out var replaced))
             _replaced[item] = replaced = [];
-        if (!replaced.Contains(fingerprint))
-            replaced.Add(fingerprint);
+        foreach (var fingerprint in fingerprints)
+        {
+            if (!replaced.Contains(fingerprint))
+                replaced.Add(fingerprint);
+        }
+
         await sends.RecordSendingAsync([.. SentRecords(item, replaced)], ct);
+    }
+
+    /// <summary>
+    /// Notes that upstream still holds the document of <paramref name="fingerprint"/> that <paramref name="item"/>
+    /// replaced, as a delete of it failed, so it stays a send upstream may hold once the item is accepted.
+    /// </summary>
+    protected void StillHeld(T item, string fingerprint)
+    {
+        if (!_stillHeld.TryGetValue(item, out var held))
+            _stillHeld[item] = held = [];
+        held.Add(fingerprint);
     }
 
     private IEnumerable<WriteBackSentRecord> SentRecords(T item, List<string>? replaced) =>
@@ -77,12 +96,17 @@ public abstract class NightscoutRecordedWriteBackSink<T>(
         NightscoutConnectorConfiguration config, IReadOnlyList<T> items, CancellationToken ct)
     {
         var sent = new List<WriteBackSentRecord>(items.Count);
+        var stillHeld = new List<WriteBackSentRecord[]>();
         foreach (var item in items)
         {
             _replaced.Remove(item, out var replaced);
             sent.AddRange(SentRecords(item, replaced));
+            if (_stillHeld.Remove(item, out var held))
+                stillHeld.AddRange(held.Select(document => SentRecords(item).Select(r => r with { Documents = [document] }).ToArray()));
         }
 
         await sends.RecordSentAsync(sent, ct);
+        foreach (var records in stillHeld)
+            await sends.RecordSendingAsync(records, ct);
     }
 }

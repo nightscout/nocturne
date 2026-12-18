@@ -18,7 +18,9 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
@@ -345,6 +347,52 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
             .Which.Should().Be(new StoredRow(5, Uploader, true, FingerprintOf(held)));
         var again = await PullAsync(upstream, [held]);
         again.Updated.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A temp basal a V4 client wrote with its own sync identifier serves it through the Nightscout API, so an
+    /// edit sent back as it was read keeps it, and write-back sends it upstream with the edit.
+    /// </summary>
+    [Fact]
+    public async Task ATempBasalAV4ClientWroteWithASyncIdentifier_ServesIt_AndItsEditTakesItUpstream()
+    {
+        var slot = UniqueSlot();
+        var legacyId = MongoObjectId.NewObjectId();
+        await using (var scope = OpenTenantScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ITempBasalRepository>().CreateAsync(new TempBasal
+            {
+                StartTimestamp = slot.UtcDateTime,
+                EndTimestamp = slot.UtcDateTime.AddMinutes(30),
+                Rate = 1.25,
+                Origin = TempBasalOrigin.Algorithm,
+                LegacyId = legacyId,
+                DataSource = "v4-client",
+                SyncIdentifier = "v4-sync-1",
+            }, WriteOrigin.Live);
+        }
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        upstream.Seed(new JsonObject
+        {
+            ["_id"] = legacyId,
+            ["eventType"] = "Temp Basal",
+            ["absolute"] = 1.25,
+            ["duration"] = 30,
+            ["created_at"] = At(slot),
+        }, asObjectId: true);
+
+        Treatment served;
+        await using (var scope = OpenTenantScope())
+            served = (await scope.ServiceProvider.GetRequiredService<ITreatmentService>().GetTreatmentByIdAsync(legacyId))!;
+        served.SyncIdentifier.Should().Be("v4-sync-1");
+
+        served.Absolute = 1.5;
+        served.Rate = 1.5;
+        await UpdateAsync(upstream, legacyId, served);
+
+        var held = upstream.Documents.Should().ContainSingle().Which.Document;
+        ((double)held["absolute"]!).Should().Be(1.5);
+        ((string?)held["syncIdentifier"]).Should().Be("v4-sync-1");
     }
 
     /// <summary>

@@ -157,6 +157,19 @@ public static class WriteBackFingerprint
     /// </summary>
     public static readonly TimeSpan EarlierSendLife = TimeSpan.FromHours(1);
 
+    /// <summary>
+    /// Leads what a row stores while upstream has accepted no send of its record: its confirmed send is then
+    /// only the upstream documents an edit began to replace (<see cref="Sending"/>), which Nocturne did not write.
+    /// </summary>
+    public const string NoSendAccepted = "~";
+
+    /// <summary>
+    /// Whether what a row stores says upstream accepted a send of its record, so the copy upstream holds
+    /// under its id may be one Nocturne wrote. Every pulled document a row stores reads as an echo either way.
+    /// </summary>
+    public static bool SendAccepted(string? stored) =>
+        stored is not null && !stored.StartsWith(NoSendAccepted, StringComparison.Ordinal);
+
     private const char SendSeparator = ';';
     private const char DocumentSeparator = ' ';
     private const char PartSeparator = '|';
@@ -172,7 +185,7 @@ public static class WriteBackFingerprint
     /// edit the pull last applied), then those begun after it, oldest first (<see cref="Sends"/>);
     /// then the earlier sends, each with the time another took its place, newest first; then, once an
     /// earlier send was let go before its time, the time until which every pulled document reads as an
-    /// echo. Every fingerprint in it is of a document Nocturne sent or began sending, or of the
+    /// echo. It leads with <see cref="NoSendAccepted"/> until upstream accepts a send. Every fingerprint in it is of a document Nocturne sent or began sending, or of the
     /// upstream edit the pull already applied, so a pulled document that matches one is always an
     /// echo: applying it could only revert or remove what Nocturne holds on the strength of what
     /// Nocturne itself sent.
@@ -195,10 +208,9 @@ public static class WriteBackFingerprint
             return send;
 
         var at = history.Current.LastIndexOf(send);
-        // Stryker disable once Equality : at 0 Take(1) adds only the send kept, which Supersede leaves out
-        var superseded = at < 0 ? history.Current.Take(1) : history.Current.Take(at);
+        var superseded = history.Current.Take(Math.Max(at, 1));
         var after = at < 0 ? history.Current.Skip(1) : history.Current.Skip(at + 1);
-        return (history with { Current = [send, .. after] }).Supersede(superseded, send, now).Format();
+        return (history with { Current = [send, .. after], Accepted = true }).Supersede(superseded, send, now).Format();
     }
 
     /// <summary>
@@ -211,11 +223,14 @@ public static class WriteBackFingerprint
     /// The upstream documents the send takes the place of (<paramref name="replaced"/>, as <see cref="Stored"/>
     /// lists them) read as echoes too: a pull may have read one before the send and store it after, which
     /// would undo the edit here while upstream holds it. A row that stores nothing takes them as its
-    /// confirmed send, and stays so with none. Any of them a row does not hold becomes an earlier send.
+    /// confirmed send, and stays so with none, marked as accepted by no send (<see cref="SendAccepted"/>):
+    /// upstream may still refuse the edit. Any of them a row does not hold becomes an earlier send.
     /// </remarks>
     public static string? Sending(string? stored, IReadOnlyList<string> documents, DateTimeOffset now, string? replaced = null)
     {
-        var history = SendHistory.Parse(stored ?? replaced, now);
+        var history = stored is null
+            ? SendHistory.Parse(replaced, now) with { Accepted = false }
+            : SendHistory.Parse(stored, now);
         if (history.Current.Count == 0)
             return stored;
 
@@ -263,7 +278,8 @@ public static class WriteBackFingerprint
     /// <param name="Current">The confirmed send, then those begun after it.</param>
     /// <param name="Earlier">Sends another took the place of, newest first, with the Unix second it did.</param>
     /// <param name="LostUntil">The Unix second until which an earlier send let go could still come back.</param>
-    private sealed record SendHistory(List<string> Current, List<(long At, string Send)> Earlier, long? LostUntil)
+    /// <param name="Accepted">Whether upstream accepted any send (<see cref="SendAccepted"/>).</param>
+    private sealed record SendHistory(List<string> Current, List<(long At, string Send)> Earlier, long? LostUntil, bool Accepted)
     {
         private static readonly long Life = (long)EarlierSendLife.TotalSeconds;
 
@@ -275,7 +291,8 @@ public static class WriteBackFingerprint
         /// <param name="now">Leaves out what has run its life by then; null keeps everything.</param>
         public static SendHistory Parse(string? stored, DateTimeOffset? now)
         {
-            var parts = (stored ?? "").Split(PartSeparator);
+            var accepted = !(stored ?? "").StartsWith(NoSendAccepted, StringComparison.Ordinal);
+            var parts = (accepted ? stored ?? "" : stored![NoSendAccepted.Length..]).Split(PartSeparator);
             List<string> current = [.. parts[0].Split(SendSeparator, StringSplitOptions.RemoveEmptyEntries)];
             var time = now?.ToUnixTimeSeconds();
 
@@ -311,7 +328,7 @@ public static class WriteBackFingerprint
             if (unreadable)
                 lostUntil = Math.Max(lostUntil ?? 0, (time ?? 0) + Life);
 
-            return new SendHistory(current, earlier, lostUntil);
+            return new SendHistory(current, earlier, lostUntil, accepted);
         }
 
         /// <summary>Whether a send it keeps, current or earlier, went as the document of <paramref name="fingerprint"/>.</summary>
@@ -340,12 +357,12 @@ public static class WriteBackFingerprint
             foreach (var (time, _) in earlier.Skip(MaxEarlierSends))
                 lostUntil = Math.Max(lostUntil ?? 0, time + Life);
 
-            return new SendHistory(Current, [.. earlier.Take(MaxEarlierSends)], lostUntil);
+            return this with { Earlier = [.. earlier.Take(MaxEarlierSends)], LostUntil = lostUntil };
         }
 
         public string Format()
         {
-            var value = string.Join(SendSeparator, Current);
+            var value = (Accepted ? "" : NoSendAccepted) + string.Join(SendSeparator, Current);
             if (Earlier.Count == 0 && LostUntil is null)
                 return value;
 

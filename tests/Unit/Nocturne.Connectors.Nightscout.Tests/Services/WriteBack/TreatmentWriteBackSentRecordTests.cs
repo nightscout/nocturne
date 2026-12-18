@@ -16,9 +16,9 @@ using Xunit;
 namespace Nocturne.Connectors.Nightscout.Tests.Services.WriteBack;
 
 /// <summary>
-/// What treatment write-back keeps of each treatment upstream accepted: the fingerprint of each
-/// document it went as, which the pull of that document will compare. Nothing is kept for a send upstream refused,
-/// so the record still matches what upstream holds.
+/// What treatment write-back keeps of each treatment it sends: the fingerprint of each document it went as, which
+/// the pull of that document will compare, and for an edit the upstream copy it replaces, kept before the request
+/// and not marked accepted until upstream accepts it.
 /// </summary>
 [Trait("Category", "Unit")]
 public class TreatmentWriteBackSentRecordTests

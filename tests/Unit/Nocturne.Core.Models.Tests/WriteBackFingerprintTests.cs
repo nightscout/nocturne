@@ -164,12 +164,37 @@ public class WriteBackFingerprintTests
         WriteBackFingerprint.MayBeSent(sending!, "o", Now).Should().BeTrue();
         WriteBackFingerprint.MayBeSent(sending!, "e", Now).Should().BeTrue();
         WriteBackFingerprint.MayBeSent(sending!, "changed upstream", Now).Should().BeFalse();
-        WriteBackFingerprint.Sending(null, ["o"], Now, "o").Should().Be("o");
+        WriteBackFingerprint.Sending(null, ["o"], Now, "o").Should().Be(WriteBackFingerprint.NoSendAccepted + "o");
 
         var accepted = WriteBackFingerprint.Accepted(sending, ["e"], Now);
         SendsOf(accepted).Should().BeEquivalentTo(new[] { new[] { "e" } });
         WriteBackFingerprint.MayBeSent(accepted, "o", Now).Should().BeTrue();
         WriteBackFingerprint.Accepted(null, ["e"], Now, "o").Should().Be(accepted);
+    }
+
+    /// <summary>
+    /// The copy an edit was to replace is the uploader's document, not one Nocturne wrote: a row that keeps
+    /// only it has had no send accepted until upstream accepts one, though a pull of it is an echo throughout.
+    /// </summary>
+    [Fact]
+    public void ARowThatKeepsOnlyTheCopiesAnEditReplaces_HasNoSendAccepted_UntilUpstreamAcceptsOne()
+    {
+        WriteBackFingerprint.SendAccepted(null).Should().BeFalse();
+        WriteBackFingerprint.SendAccepted("w").Should().BeTrue();
+
+        var sending = WriteBackFingerprint.Sending(null, ["e"], Now, "o");
+        WriteBackFingerprint.SendAccepted(sending).Should().BeFalse();
+        var again = WriteBackFingerprint.Sending(sending, ["f"], Now, "o x");
+        WriteBackFingerprint.SendAccepted(again).Should().BeFalse();
+        SendsOf(again).Should().BeEquivalentTo(new[] { new[] { "o" }, ["e"], ["f"] }, o => o.WithStrictOrdering());
+        foreach (var held in (string[])["o", "x", "e", "f"])
+            WriteBackFingerprint.MayBeSent(again!, held, Now).Should().BeTrue(held);
+
+        var accepted = WriteBackFingerprint.Accepted(again, ["f"], Now);
+        WriteBackFingerprint.SendAccepted(accepted).Should().BeTrue();
+        WriteBackFingerprint.MayBeSent(accepted, "o", Now).Should().BeTrue();
+        WriteBackFingerprint.SendAccepted(WriteBackFingerprint.Sending(accepted, ["g"], Now, "f")).Should().BeTrue();
+        WriteBackFingerprint.SendAccepted(WriteBackFingerprint.Accepted(null, ["e"], Now, "o")).Should().BeTrue();
     }
 
     [Fact]
@@ -220,6 +245,24 @@ public class WriteBackFingerprintTests
             .Should().BeEquivalentTo(new[] { new[] { "edited" }, ["x"], ["b", "c"], ["y"] }, o => o.WithStrictOrdering());
         WriteBackFingerprint.Accepted(null, ["b", "c"], Now).Should().Be(WriteBackFingerprint.Stored(["b", "c"]));
         SendsOf(WriteBackFingerprint.Accepted(stored, ["y"], Now)).Should().BeEquivalentTo(new[] { new[] { "y" } });
+    }
+
+    [Fact]
+    public void AcceptingTheLastOfThreeSends_MakesTheFirstTwoEarlierSends()
+    {
+        var stored = WriteBackFingerprint.Sending(WriteBackFingerprint.Sending("w", ["a"], Now), ["b"], Now);
+
+        var accepted = WriteBackFingerprint.Accepted(stored, ["b"], Now);
+
+        SendsOf(accepted).Should().BeEquivalentTo(new[] { new[] { "b" } });
+        foreach (var earlier in (string[])["w", "a"])
+        {
+            WriteBackFingerprint.MayBeSent(accepted, earlier, Now).Should().BeTrue(earlier);
+            WriteBackFingerprint.MayBeSent(accepted, earlier, Now + WriteBackFingerprint.EarlierSendLife).Should().BeFalse(earlier);
+        }
+
+        var unbegun = WriteBackFingerprint.Accepted(stored, ["c"], Now);
+        WriteBackFingerprint.MayBeSent(unbegun, "w", Now).Should().BeTrue("the confirmed send a send never begun replaces stays an echo");
     }
 
     [Fact]

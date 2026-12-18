@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -220,13 +221,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         var slot = UniqueSlot();
         var legacyId = MongoObjectId.NewObjectId();
         var upstream = Upstream(slot);
-        var original = new JsonObject
-        {
-            ["_id"] = legacyId, ["eventType"] = "Correction Bolus", ["insulin"] = 0.7, ["created_at"] = At(slot),
-        };
-        if (heldUnderIdentifier)
-            original["identifier"] = legacyId;
-        upstream.Seed(original, asObjectId: true);
+        HoldUploadersDocument(upstream, legacyId, slot, heldUnderIdentifier);
         await WithWriteBackAsync(upstream, async s =>
         {
             (await s.ImportTreatmentsAsync([Bolus(legacyId, slot)])).CreatedRecords.Should().NotBeEmpty();
@@ -240,6 +235,62 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         (await DeleteAsync(upstream, legacyId)).Should().BeTrue();
 
         Identifiers(upstream).Should().BeEquivalentTo(heldUnderIdentifier ? [AnotherClient] : [null, AnotherClient]);
+    }
+
+    /// <summary>
+    /// The same record, whose edit upstream refused. The edit found the uploader's document and keeps it as
+    /// the copy it was to replace, so a pull of it is an echo, but upstream accepted no send of the record:
+    /// the document is still the uploader's, and the delete leaves it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnImportedTreatmentWhoseEditUpstreamRefused_DeletedByItsId_SendsNothingUpstream(bool heldUnderIdentifier)
+    {
+        var slot = UniqueSlot();
+        var legacyId = MongoObjectId.NewObjectId();
+        var upstream = Upstream(slot);
+        HoldUploadersDocument(upstream, legacyId, slot, heldUnderIdentifier);
+        await WithWriteBackAsync(upstream, async s =>
+        {
+            (await s.ImportTreatmentsAsync([Bolus(legacyId, slot)])).CreatedRecords.Should().NotBeEmpty();
+            return true;
+        });
+        await WithWriteBackAsync(new RefusingWrites(upstream), async s =>
+        {
+            var edit = Bolus(legacyId, slot);
+            edit.Insulin = 1.2;
+            (await s.UpdateTreatmentAsync(legacyId, edit)).Should().NotBeNull();
+            return true;
+        });
+        (await KeptAsync(legacyId)).Should().NotBeNull("the edit keeps the document it was to replace");
+
+        (await DeleteAsync(upstream, legacyId)).Should().BeTrue();
+
+        Deletes(upstream).Should().Be(0);
+        Identifiers(upstream).Should().BeEquivalentTo(heldUnderIdentifier ? [legacyId, AnotherClient] : [null, AnotherClient]);
+    }
+
+    /// <summary>Stores the document an uploader posted under <paramref name="legacyId"/>, with or without an <c>identifier</c>.</summary>
+    private static void HoldUploadersDocument(FakeNightscoutTreatments upstream, string legacyId, DateTimeOffset slot, bool heldUnderIdentifier)
+    {
+        var original = new JsonObject
+        {
+            ["_id"] = legacyId,
+            ["eventType"] = "Correction Bolus",
+            ["insulin"] = 0.7,
+            ["created_at"] = At(slot),
+        };
+        if (heldUnderIdentifier)
+            original["identifier"] = legacyId;
+        upstream.Seed(original, asObjectId: true);
+    }
+
+    /// <summary>What the bolus row of <paramref name="legacyId"/> keeps of write-back's sends.</summary>
+    private async Task<string?> KeptAsync(string legacyId)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return await db.Boluses.Where(b => b.LegacyId == legacyId).Select(b => b.WriteBackSentFingerprint).SingleAsync();
     }
 
     [Fact]
@@ -382,6 +433,15 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
 
         Deletes(upstream).Should().Be(0);
         Identifiers(upstream).Should().BeEquivalentTo([legacyId, AnotherClient]);
+    }
+
+    /// <summary>Answers every find from <paramref name="upstream"/> and refuses every write.</summary>
+    private sealed class RefusingWrites(HttpMessageHandler upstream) : DelegatingHandler(upstream)
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            request.Method == HttpMethod.Get
+                ? base.SendAsync(request, cancellationToken)
+                : Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError) { Content = new StringContent("refused") });
     }
 
     private sealed class Refusing : HttpMessageHandler

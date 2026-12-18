@@ -162,10 +162,10 @@ public abstract class DecomposedTreatmentTable(Type model)
         IReadOnlyDictionary<Guid, WriteBackSentRecord> byCorrelation,
         CancellationToken ct);
 
-    /// <summary>The ids of <paramref name="legacyIds"/> a row of this table holds a sent fingerprint under.</summary>
+    /// <summary>The ids of <paramref name="legacyIds"/> a row of this table holds a send upstream accepted under.</summary>
     internal abstract Task<List<string>> SentUpstreamAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
 
-    /// <summary>The ids of this table's live rows among <paramref name="rowIds"/> that hold a sent fingerprint.</summary>
+    /// <summary>The ids of this table's live rows among <paramref name="rowIds"/> that hold a send upstream accepted.</summary>
     internal abstract Task<List<Guid>> SentLiveRowsAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct);
 
     /// <summary>This source's live rows and user tombstones under <paramref name="legacyIds"/>.</summary>
@@ -303,16 +303,16 @@ internal sealed class DecomposedTreatmentTable<T>(
     internal override Task<List<string>> SentUpstreamAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
     {
         var forms = LegacyIdCase.LookupForms(legacyIds);
-        return rowsOf(db).IncludingDeleted().AsNoTracking()
-            .Where(e => e.LegacyId != null && forms.Contains(e.LegacyId) && e.WriteBackSentFingerprint != null)
+        return rowsOf(db).IncludingDeleted().AsNoTracking().WhereSendAccepted()
+            .Where(e => e.LegacyId != null && forms.Contains(e.LegacyId))
             .Select(e => e.LegacyId!)
             .Distinct()
             .ToListAsync(ct);
     }
 
     internal override Task<List<Guid>> SentLiveRowsAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct)
-        => rowsOf(db).AsNoTracking()
-            .Where(e => rowIds.Contains(e.Id) && e.DeletedAt == null && e.WriteBackSentFingerprint != null)
+        => rowsOf(db).AsNoTracking().WhereSendAccepted()
+            .Where(e => rowIds.Contains(e.Id) && e.DeletedAt == null)
             .Select(e => e.Id)
             .ToListAsync(ct);
 

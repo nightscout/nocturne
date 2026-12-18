@@ -684,6 +684,36 @@ public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightsco
     }
 
     /// <summary>
+    /// A move whose delete of the old copy failed leaves both copies at Nightscout. The old copy stays a send
+    /// Nightscout may hold, so a pull of it, however late, is an echo and leaves the move.
+    /// </summary>
+    [Fact]
+    public async Task AMoveWhoseOldCopyCouldNotBeDeleted_StaysWhenThatCopyIsPulledLate()
+    {
+        var kind = Kinds["sgv"];
+        await WriteUpstreamAsync(kind, kind.Document(_at, 100));
+        await SyncAsync();
+        var original = await UpstreamAsync(kind);
+        var edit = (await StoredAsync(kind)).Single();
+        var to = _at.AddMinutes(7);
+        edit["date"] = to.ToUnixTimeMilliseconds();
+        edit["mills"] = to.ToUnixTimeMilliseconds();
+        edit["dateString"] = Iso(to);
+        _upstream.Refuses = write => write.Method == "DELETE";
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, $"/api/v1/entries/{(string)edit["_id"]!}", edit);
+
+        _upstream.Refuses = null;
+        (await UpstreamAsync(kind)).Should().HaveCount(2);
+        await AgeKeptAsync();
+        await PullAsync(kind, original);
+        await SyncAsync();
+        var stored = (await StoredAsync(kind)).Should().ContainSingle().Subject;
+        ((long)stored["date"]!).Should().Be(to.ToUnixTimeMilliseconds());
+        _upstream.Writes.Should().ContainSingle("the pull sends nothing");
+    }
+
+    /// <summary>
     /// A send Nightscout refused leaves the edit in Nocturne, and the copy it was to replace is kept as what
     /// Nightscout holds. A pull of that copy, by any sync, is an echo and changes nothing. A change made at
     /// Nightscout is applied over the edit, and the next edit is sent.

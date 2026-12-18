@@ -133,6 +133,52 @@ public class NightscoutEntryWriteBackSinkTests
         ((string?)Posted(upstream)["identifier"]).Should().Be(Id);
     }
 
+    /// <summary>Each copy the edit writes onto or deletes may come back in a pull that read it before the edit.</summary>
+    [Fact]
+    public async Task An_edit_keeps_every_copy_it_replaces_with_what_it_sends()
+    {
+        var upstream = new HeldUpstream
+        {
+            ById = Held(date: At - 60_000, sysTime: "2026-12-01T07:59:00.250Z"),
+            ByIdentifier = Held(OtherId, identifier: Id),
+        };
+
+        await Sink(upstream).OnUpdatedAsync(Edited());
+
+        var replaced = WriteBackFingerprint.Stored([Fingerprint(upstream.ById), Fingerprint(upstream.ByIdentifier)]);
+        upstream.Sending.Select(s => s.Record.Replaced).Should().Equal(null, replaced);
+        upstream.Sent.Should().ContainSingle().Which.Replaced.Should().Be(replaced);
+    }
+
+    /// <summary>
+    /// A copy left upstream by a delete that failed stays a send upstream may hold once the edit is accepted, so
+    /// no pull of it, however late, undoes the edit. One the delete removed is let go as any replaced copy is.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_copy_whose_delete_fails_stays_among_the_sends_upstream_may_hold(bool deleteFails)
+    {
+        var upstream = new HeldUpstream
+        {
+            ById = Held(date: At - 60_000, sysTime: "2026-12-01T07:59:00.250Z"),
+            Refuses = uri => deleteFails && uri.AbsolutePath == $"/api/v1/entries/{Id}",
+        };
+
+        await Sink(upstream).OnUpdatedAsync(Edited());
+
+        upstream.Writes.Should().Equal("POST /api/v1/entries", $"DELETE /api/v1/entries/{Id}");
+        upstream.Sent.Should().ContainSingle();
+        var stillHeld = upstream.Sending.Skip(2).ToList();
+        if (deleteFails)
+            stillHeld.Should().BeEquivalentTo([(new WriteBackSentRecord(Id, null, [Fingerprint(upstream.ById)]), upstream.Requests.Count)]);
+        else
+            stillHeld.Should().BeEmpty();
+    }
+
+    private static string Fingerprint(string held) =>
+        WriteBackFingerprint.Of(JsonSerializer.Deserialize<Entry[]>(held, UpstreamIdentityJson.ReadOptions)![0]);
+
     /// <summary>Up to 15.0.6 a delete by path casts the id, and would miss the copy held under the string of it.</summary>
     [Theory]
     [InlineData("identifier")]
@@ -169,6 +215,8 @@ public class NightscoutEntryWriteBackSinkTests
             "GET /api/v1/entries.json?find[_id][$in][0]=dexcom-1&count=1",
             "POST /api/v1/entries");
         ((string?)Posted(upstream)["identifier"]).Should().Be("dexcom-1");
+        upstream.Sending.Select(s => s.Record.Replaced).Should().Equal([null]);
+        upstream.Sent.Should().ContainSingle().Which.Replaced.Should().BeNull();
     }
 
     [Theory]

@@ -34,7 +34,7 @@ public static class TempBasalUploadedFields
     {
         treatment.Reason = KeptField.String(tempBasal.AdditionalProperties, ReasonKey);
         UploadedPumpFields.Restore(treatment, tempBasal.AdditionalProperties, tempBasal.PumpRecordId);
-        UploadedSyncIdentifier.Restore(treatment, tempBasal.AdditionalProperties);
+        UploadedSyncIdentifier.Restore(treatment, tempBasal.AdditionalProperties, tempBasal.SyncIdentifier);
         UploadedAppFields.RestoreAll(
             treatment, tempBasal.AdditionalProperties, tempBasal.App, V4ClientApp(tempBasal), tempBasal.Device);
     }

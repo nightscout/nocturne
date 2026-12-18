@@ -25,7 +25,10 @@ public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackS
         string source, DateTime from, DateTime to, CancellationToken ct = default);
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync" />
-    /// <remarks>A heart rate, step count or sleep session row is among them only once write-back has sent it.</remarks>
+    /// <remarks>
+    /// A heart rate, step count or sleep session row is among them only once it keeps something of write-back:
+    /// a send, or the upstream copy an edit began to replace.
+    /// </remarks>
     Task<IEnumerable<WriteBackSendable>> GetLegacyIdsWriteBackMaySendAsync(
         IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct = default);
 

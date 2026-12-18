@@ -104,6 +104,24 @@ public class UploadedPumpFieldsTests
         served.SyncIdentifier.Should().Be("loop-sync-1");
     }
 
+    [Theory]
+    [InlineData(null, "v4-sync-1", "v4-sync-1")]
+    [InlineData("loop-sync-1", "v4-sync-1", "loop-sync-1")]
+    [InlineData(null, null, null)]
+    public void A_temp_basal_serves_its_own_sync_identifier_when_it_kept_none(string? kept, string? column, string? expected)
+    {
+        var tempBasal = new Nocturne.Core.Models.V4.TempBasal
+        {
+            AdditionalProperties = TempBasalUploadedFields.Keep(null, new Treatment { SyncIdentifier = kept }),
+            SyncIdentifier = column,
+        };
+
+        var served = new Treatment();
+        TempBasalUploadedFields.Restore(served, tempBasal);
+
+        served.SyncIdentifier.Should().Be(expected);
+    }
+
     [Fact]
     public void A_span_keeps_no_type()
     {

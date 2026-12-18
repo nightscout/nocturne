@@ -326,4 +326,66 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
 
         (await KeptAsync("span", span)).Should().Be(Sent);
     }
+
+    /// <summary>
+    /// A row that keeps only the copy an edit was to replace holds no send upstream accepted, so a delete of its
+    /// record removes nothing upstream. A pull of that copy is still an echo.
+    /// </summary>
+    [Fact]
+    public async Task A_treatment_row_is_sent_upstream_only_once_upstream_accepted_a_send()
+    {
+        var accepted = Row("bolus", "accepted");
+        var replacedOnly = Row("bolus", "replaced-only");
+        var none = Row("bolus", "none");
+        var notAsked = Row("bolus", "not-asked");
+        await StoreAsync(accepted, replacedOnly, none, notAsked);
+        var keys = new DecomposedTreatmentKeys(Contexts(), _time);
+        await keys.RecordSentAsync([new WriteBackSentRecord("accepted", null, [Sent]), new WriteBackSentRecord("not-asked", null, [Sent])]);
+        await keys.RecordSendingAsync([new WriteBackSentRecord("replaced-only", null, [Sent], Replaced)]);
+
+        WriteBackFingerprint.MayBeSent((await KeptAsync("bolus", replacedOnly))!, Replaced, Now).Should().BeTrue();
+        (await keys.GetSentRowsAsync([accepted.Id, replacedOnly.Id, none.Id])).Should().BeEquivalentTo([accepted.Id]);
+        (await keys.GetSentUpstreamAsync(["accepted", "replaced-only", "none"])).Should().BeEquivalentTo(["accepted"]);
+    }
+
+    /// <summary>
+    /// A sleep session is replaced by a delete and an insert that carries over what it keeps. A stamp under way
+    /// when it is replaced commits first, so what the stamp writes is what is carried over.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_sleep_session_replaced_while_a_stamp_is_under_way_carries_over_what_the_stamp_writes(bool byUpdate)
+    {
+        var row = (SleepSessionEntity)Row("sleep", "night");
+        row.WriteBackSentFingerprint = Earlier;
+        await StoreAsync(row);
+
+        Task<SleepSession?> replace;
+        await using (var stamp = Context())
+        {
+            await using var transaction = await stamp.Database.BeginTransactionAsync();
+            await WriteBackSentStamp.LockAsync(stamp, CancellationToken.None);
+            await stamp.SleepSessions.Where(s => s.Id == row.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.WriteBackSentFingerprint, Sent));
+            var repository = new SleepSessionRepository(Contexts(), _time);
+            var session = new SleepSession
+            {
+                Id = row.Id.ToString(),
+                StartTime = row.StartTime,
+                EndTime = row.EndTime.AddMinutes(30),
+                Source = Nocturne.Core.Models.V4.ActivityRouting.SleepSessionSource,
+                OriginalId = "night",
+            };
+            replace = byUpdate ? repository.UpdateSessionAsync(row.Id, session) : Upsert(repository, session);
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
+            await transaction.CommitAsync();
+        }
+
+        (await replace).Should().NotBeNull();
+        (await KeptAsync("sleep", row)).Should().Be(Sent);
+
+        static async Task<SleepSession?> Upsert(SleepSessionRepository repository, SleepSession session) =>
+            await repository.UpsertSessionAsync(session);
+    }
 }
