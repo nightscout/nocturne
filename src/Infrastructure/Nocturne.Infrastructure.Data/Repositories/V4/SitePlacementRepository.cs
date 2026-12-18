@@ -10,7 +10,6 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 
 public class SitePlacementRepository(
     INocturneDbContextFactory contextFactory,
-    TimeProvider time,
     IRecordChangePublisher? changes = null) : ISitePlacementRepository
 {
     /// <inheritdoc />
@@ -35,7 +34,7 @@ public class SitePlacementRepository(
             return;
 
         await using var ctx = await contextFactory.CreateAsync(ct);
-        var now = time.GetUtcNow().UtcDateTime;
+        var now = ctx.NowAtStoredPrecision();
         var storedIds = placed.Where(p => p.Id != Guid.Empty).Concat(removed).Select(p => p.Id).ToList();
         var stored = await ctx.SitePlacements.Where(p => storedIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
 

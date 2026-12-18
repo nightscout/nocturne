@@ -109,10 +109,12 @@ public class Treatment : ProcessableDocumentBase
 
     /// <summary>Where a "Site Change" or "Sensor Change" was placed; see <see cref="V4.SiteWire"/>.</summary>
     [JsonPropertyName("location")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Location { get; set; }
 
     /// <summary>Which way a "Site Change" or "Sensor Change" points; see <see cref="V4.SiteWire"/>.</summary>
     [JsonPropertyName("arrow")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Arrow { get; set; }
 
     [JsonPropertyName("glucose")]

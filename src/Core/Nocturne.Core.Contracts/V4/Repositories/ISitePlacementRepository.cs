@@ -11,9 +11,10 @@ public interface ISitePlacementRepository
 
     /// <summary>
     /// Writes <paramref name="placed"/>, inserting each with an empty id and updating the stored row of
-    /// each other, soft-deletes <paramref name="removed"/>, and touches the device event of each, in one
-    /// save. The touch moves the event's <c>sys_updated_at</c>, so v3 history and the treatments'
-    /// last-modified serve the event again with its new <c>location</c> and <c>arrow</c>.
+    /// each other, soft-deletes <paramref name="removed"/>, and touches each device event this reader
+    /// can see that one of them belongs to, in one save. The touch moves the event's
+    /// <c>sys_updated_at</c>, so v3 history and the treatments' last-modified serve the event again with
+    /// its new <c>location</c> and <c>arrow</c>.
     /// </summary>
     Task WriteForDeviceEventsAsync(
         IReadOnlyCollection<SitePlacement> placed, IReadOnlyCollection<SitePlacement> removed, CancellationToken ct = default);

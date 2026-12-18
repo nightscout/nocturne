@@ -25,7 +25,13 @@ public class SitePlacementRepositoryTests(SitePlacementRepositoryTests.Database 
     private NocturneDbContext Context(Guid tenant) => TestContexts.Context(database.AppConnectionString, tenant, []);
 
     private SitePlacementRepository Repository(Guid tenant) =>
-        new(new SuppliedContextFactory(() => Context(tenant)), new FakeTimeProvider(new DateTimeOffset(Now)), _changes);
+        new(new SuppliedContextFactory(() => Clocked(Context(tenant))), _changes);
+
+    private static NocturneDbContext Clocked(NocturneDbContext db)
+    {
+        db.Clock = new FakeTimeProvider(new DateTimeOffset(Now));
+        return db;
+    }
 
     private async Task<Guid> TenantAsync()
     {

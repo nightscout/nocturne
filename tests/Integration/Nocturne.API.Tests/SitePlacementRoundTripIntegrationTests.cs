@@ -13,6 +13,8 @@ using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -278,6 +280,63 @@ public class SitePlacementRoundTripIntegrationTests : ApiIntegrationTestBase
             CancellationToken.None));
 
         (await PlacementsAsync()).Select(p => p.Id).Should().Equal(real);
+    }
+
+    [Fact]
+    public async Task A_non_string_location_or_arrow_is_read_leniently_and_the_rest_of_the_body_is_stored()
+    {
+        var client = CreateAuthenticatedClient();
+        var note = SiteChange(eventType: "Note");
+        note["location"] = new JsonObject { ["lat"] = 1, ["lon"] = 2 };
+        note["arrow"] = 3;
+        note["notes"] = "kept";
+
+        await PostV1Async(client, note);
+
+        var served = (await GetAsync(client, "/api/v1/treatments")).AsArray().Should().ContainSingle().Subject!;
+        ((string?)served["eventType"], (string?)served["notes"], (string?)served["enteredBy"])
+            .Should().Be(("Note", "kept", "openaps://AAPS"));
+        (await PlacementsAsync()).Should().BeEmpty();
+    }
+
+    /// <remarks>
+    /// The table lock lets both uploads read the event with no placement and holds each at its write
+    /// until both wait there. One then inserts; the unique live placement refuses the other's insert,
+    /// which reads again and applies its edit to that row, so the edit written last is the one kept.
+    /// </remarks>
+    [Fact]
+    public async Task Two_concurrent_first_placements_of_one_event_both_store_one_whole_placement()
+    {
+        var client = CreateAuthenticatedClient();
+        await PostV1Async(client, SiteChange(location: null, arrow: null));
+        await using var holder = await OpenPostgresAsync();
+        var hold = await holder.BeginTransactionAsync();
+        await using (var take = new NpgsqlCommand("LOCK TABLE site_placements IN SHARE ROW EXCLUSIVE MODE", holder, hold))
+            await take.ExecuteNonQueryAsync();
+
+        var first = client.PostAsJsonAsync("/api/v1/treatments", new[] { SiteChange("Front Left Lower Abdomen", "Up") });
+        var second = client.PostAsJsonAsync("/api/v1/treatments", new[] { SiteChange("Side Right Upper Thigh", "Down") });
+        await Eventually.UntilAsync("both uploads to wait at their placement write", async () =>
+        {
+            await using var waiting = new NpgsqlCommand(
+                """
+                SELECT count(DISTINCT l.pid) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+                WHERE NOT l.granted AND a.datname = current_database()
+                """, holder, hold);
+            return (long)(await waiting.ExecuteScalarAsync())! == 2;
+        });
+        await hold.CommitAsync();
+
+        foreach (var answer in await Task.WhenAll(first, second))
+            answer.StatusCode.Should().Be(HttpStatusCode.OK, await answer.Content.ReadAsStringAsync());
+        var live = (await PlacementsAsync()).Should().ContainSingle().Subject;
+        live.DeletedAt.Should().BeNull();
+        (live.BodySite, live.Orientation).Should().BeOneOf(
+            (nameof(BodySite.FrontLeftLowerAbdomen), nameof(Orientation.Up)),
+            (nameof(BodySite.SideRightUpperThigh), nameof(Orientation.Down)));
+        var location = live.BodySite == nameof(BodySite.FrontLeftLowerAbdomen) ? "Front Left Lower Abdomen" : "Side Right Upper Thigh";
+        foreach (var served in await ReadAsync(client))
+            ((string?)served["location"]).Should().Be(location);
     }
 
     private async Task<Guid> SeedPlacementAsync(string source)
