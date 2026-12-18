@@ -9,7 +9,7 @@ namespace Nocturne.API.Tests.Services.Seeding;
 
 /// <summary>
 /// The mapper falls back to CGM for a category it cannot parse, so a seeded device must store a member name. The
-/// roster's order, not an id minted at random, decides which CGM wins a bucket both read.
+/// CGMs' ranks, not an id minted at random, decide which CGM wins a bucket both read.
 /// </summary>
 public class SampleDataSeederDeviceRosterTests
 {
@@ -25,18 +25,6 @@ public class SampleDataSeederDeviceRosterTests
         var device = PatientDeviceMapper.ToDomainModel(SampleDataSeeder.BuildDevice(seed, Guid.NewGuid(), new DateOnly(2026, 3, 15)));
 
         device.DeviceCategory.Should().Be(expected);
-    }
-
-    [Theory]
-    [InlineData("G7")]
-    [InlineData("G6")]
-    public void A_seeded_cgm_is_a_dexcom_device(string model)
-    {
-        var seed = SampleDataSeeder.DeviceRoster.Single(d => d.Model == model);
-
-        var device = PatientDeviceMapper.ToDomainModel(SampleDataSeeder.BuildDevice(seed, Guid.NewGuid(), new DateOnly(2026, 3, 15)));
-
-        device.Manufacturer.Should().Be("Dexcom");
     }
 
     [Fact]

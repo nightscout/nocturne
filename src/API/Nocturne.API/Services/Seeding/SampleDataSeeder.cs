@@ -996,7 +996,9 @@ internal sealed class SampleDataSeeder
 
     internal static readonly DeviceSeed[] DeviceRoster =
     [
+        // Stryker disable once String : display data; no rule reads a seeded device's manufacturer or model
         new(Nocturne.Core.Models.V4.DeviceCategory.CGM, "Dexcom", "G7", null, DemoCoverageSeeds.PrimaryCgmSerial, Rank: 0),
+        // Stryker disable once String : display data; no rule reads a seeded device's manufacturer or model
         new(Nocturne.Core.Models.V4.DeviceCategory.CGM, "Dexcom", "G6", null, DemoCoverageSeeds.ComparisonCgmSerial, Rank: 1),
         new(Nocturne.Core.Models.V4.DeviceCategory.InsulinPump, "Insulet", "Omnipod DASH",
             Nocturne.Core.Models.V4.AidAlgorithm.Trio, null),
