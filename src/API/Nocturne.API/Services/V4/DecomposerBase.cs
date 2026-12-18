@@ -3,6 +3,7 @@ using Nocturne.API.Services.Audit;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -151,6 +152,9 @@ public abstract class DecomposerBase
     }
 
     /// <summary>One table a legacy record decomposes into, for <see cref="PointAtStoredRecordsAsync"/>.</summary>
+    /// <param name="AdoptOwnIds">
+    /// <see cref="ILegacyKeyedRepository{TRecord}.AdoptOwnIdsAsync"/>, as the ids taken and the group of each.
+    /// </param>
     /// <param name="PulledOnly">
     /// Whether only the documents the Nightscout connector pulled are looked up in the table: those of
     /// a table whose records no other uploader names but by their legacy id, which the upserts match unaided.
@@ -159,7 +163,7 @@ public abstract class DecomposerBase
         Func<IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlySet<string>>> Held,
         IReadOnlyList<WireIdResolver> Resolvers,
         Func<IReadOnlyCollection<string>, string, CancellationToken, Task<IEnumerable<UnkeyedOwnId>>> FindOwnIds,
-        Func<IReadOnlyCollection<string>, CancellationToken, Task<IEnumerable<IV4Record>>> AdoptOwnIds,
+        Func<IReadOnlyCollection<string>, CancellationToken, Task<IEnumerable<(string LegacyId, Guid? CorrelationId)>>> AdoptOwnIds,
         Func<IReadOnlyDictionary<Guid, string>, CancellationToken, Task<int>> AdoptByCorrelation,
         Func<IReadOnlyCollection<string>, string, CancellationToken, Task<IEnumerable<WriteBackSendable>>> WriteBackMaySend,
         bool PulledOnly = false);
@@ -196,7 +200,7 @@ public abstract class DecomposerBase
                 repository.ResolvePreBolusCarbsLegacyIdsAsync,
                 repository.ResolveKeyedOwnIdsAsync),
             async (ids, source, ct) => await repository.FindUnkeyedOwnIdsAsync(ids, source, ct),
-            async (ids, ct) => await repository.AdoptOwnIdsAsync(ids, ct),
+            async (ids, ct) => (await repository.AdoptOwnIdsAsync(ids, ct)).Select(r => (r.LegacyId!, r.CorrelationId)),
             repository.AdoptLegacyIdsByCorrelationAsync,
             repository.GetLegacyIdsWriteBackMaySendAsync);
 
@@ -215,7 +219,7 @@ public abstract class DecomposerBase
                 preBolusCarbs: null,
                 spans.ResolveKeyedOwnIdsAsync),
             (_, _, _) => Task.FromResult(Enumerable.Empty<UnkeyedOwnId>()),
-            (_, _) => Task.FromResult(Enumerable.Empty<IV4Record>()),
+            (_, _) => Task.FromResult(Enumerable.Empty<(string, Guid?)>()),
             (_, _) => Task.FromResult(0),
             spans.GetLegacyIdsWriteBackMaySendAsync,
             PulledOnly: true);
@@ -268,6 +272,9 @@ public abstract class DecomposerBase
         /// <see cref="Echo"/>.
         /// </summary>
         public bool ChangedSplitHalf { get; init; }
+
+        /// <summary>What the document is to the record it names.</summary>
+        public PulledCopy Copy => Echo ? PulledCopy.Echo : UpstreamEdit ? PulledCopy.UpstreamEdit : PulledCopy.Unsent;
     }
 
     /// <summary>
@@ -317,13 +324,12 @@ public abstract class DecomposerBase
     protected static async Task<IReadOnlySet<TDocument>> PointAtStoredRecordsAsync<TDocument>(
         IEnumerable<TDocument> documents,
         IReadOnlyList<KeyedTable> tables,
-        Func<TDocument, bool> pulledFromNightscout,
         CancellationToken ct,
         Func<string, bool>? uploadedNameCanNameRecord = null)
         where TDocument : ProcessableDocumentBase
     {
         var applied = await ApplyStoredIdentitiesAsync(
-            await PlanStoredIdentitiesAsync(documents, tables, pulledFromNightscout, ct, uploadedNameCanNameRecord),
+            await PlanStoredIdentitiesAsync(documents, tables, ct, uploadedNameCanNameRecord),
             tables, ct);
         return new HashSet<TDocument>(applied.Where(p => p.Value.Echo).Select(p => p.Key), ReferenceEqualityComparer.Instance);
     }
@@ -350,15 +356,13 @@ public abstract class DecomposerBase
     /// (it was sent before one was kept, or its table keeps none), or when
     /// <paramref name="sentCopy"/> says what it keeps names the document. The caller writes nothing
     /// for an echo: the document is the record as it was when it was sent, so writing it would undo an
-    /// edit made in Nocturne since, and would claim a record that names no uploader for the connector, whose
-    /// records write-back skips. A pulled document with any other fingerprint is an edit made
+    /// edit made in Nocturne since. A pulled document with any other fingerprint is an edit made
     /// upstream (<see cref="PlannedIdentity.UpstreamEdit"/>), which the caller applies under the
     /// record's own data source. Any other record a pulled document names, such as one only a
     /// Nightscout migration imported, is the upstream's own, and the pull updates it, claiming it when no
     /// uploader is named as its source (<c>StoredDataSourceExtensions</c>).
     /// </para>
     /// </remarks>
-    /// <param name="pulledFromNightscout">Whether a document came from the Nightscout connector.</param>
     /// <param name="uploadedNameCanNameRecord">
     /// Which ids of a document another uploader sent may name a stored record; by default its own
     /// uuid or that uuid's prefix (<see cref="MongoObjectId.TryGetOwnIdRange"/>).
@@ -375,7 +379,6 @@ public abstract class DecomposerBase
     protected static async Task<Dictionary<TDocument, PlannedIdentity>> PlanStoredIdentitiesAsync<TDocument>(
         IEnumerable<TDocument> documents,
         IReadOnlyList<KeyedTable> tables,
-        Func<TDocument, bool> pulledFromNightscout,
         CancellationToken ct,
         Func<string, bool>? uploadedNameCanNameRecord = null,
         Func<TDocument, string, bool>? sentCopy = null,
@@ -383,17 +386,18 @@ public abstract class DecomposerBase
         where TDocument : ProcessableDocumentBase
     {
         var all = documents.Distinct<TDocument>(ReferenceEqualityComparer.Instance).ToList();
-        var pulled = new HashSet<TDocument>(all.Where(pulledFromNightscout), ReferenceEqualityComparer.Instance);
+        var isPull = NightscoutPull.IsUnderWay;
+        var pulled = isPull ? all : [];
+        if (!isPull)
+            tables = [.. tables.Where(t => !t.PulledOnly)];
         var plans = new Dictionary<TDocument, PlannedIdentity>(ReferenceEqualityComparer.Instance);
 
         // Another uploader names a stored record only by the ids a v1 or v3 read serves: its legacy
         // id, which the upserts match unaided, or its own uuid or that uuid's prefix. A pulled copy
         // may carry any id write-back sends.
-        var pulledNames = pulled.SelectMany(NamesOf).ToHashSet(StringComparer.Ordinal);
-        var names = all.Where(d => !pulled.Contains(d)).SelectMany(NamesOf)
-            .Where(uploadedNameCanNameRecord ?? (n => MongoObjectId.TryGetOwnIdRange(n, out _, out _)))
+        var names = all.SelectMany(NamesOf)
+            .Where(isPull ? _ => true : uploadedNameCanNameRecord ?? (n => MongoObjectId.TryGetOwnIdRange(n, out _, out _)))
             .ToHashSet(StringComparer.Ordinal);
-        names.UnionWith(pulledNames);
         if (names.Count == 0)
         {
             foreach (var document in all)
@@ -403,11 +407,7 @@ public abstract class DecomposerBase
 
         var held = new HashSet<string>(StringComparer.Ordinal);
         foreach (var table in tables)
-        {
-            var lookedUp = table.PulledOnly ? pulledNames : names;
-            if (lookedUp.Count > 0)
-                held.UnionWith(await table.Held(lookedUp, ct));
-        }
+            held.UnionWith(await table.Held(names, ct));
 
         var resolved = new Dictionary<string, string>(StringComparer.Ordinal);
         // A document whose identifier is held needs nothing looked up under its _id.
@@ -432,9 +432,7 @@ public abstract class DecomposerBase
                 if (pulledOnly && window is null)
                     continue;
                 var candidates = wireIds
-                    .Where(n => !resolved.ContainsKey(n)
-                                && (!(pulledOnly || table.PulledOnly) || pulledNames.Contains(n))
-                                && (takesUuids || MongoObjectId.IsObjectId(n)))
+                    .Where(n => !resolved.ContainsKey(n) && (takesUuids || MongoObjectId.IsObjectId(n)))
                     .ToHashSet(StringComparer.Ordinal);
                 if (candidates.Count == 0)
                     continue;
@@ -483,9 +481,8 @@ public abstract class DecomposerBase
 
         foreach (var document in all)
         {
-            var isPulled = pulled.Contains(document);
-            var byId = Target(document.Id, document, isPulled) ?? new PlannedIdentity(document.Id, Adopt: false, Echo: false);
-            var byIdentifier = IdentifierOf(document) is { } identifier ? Target(identifier, document, isPulled) : null;
+            var byId = Target(document.Id, document) ?? new PlannedIdentity(document.Id, Adopt: false, Echo: false);
+            var byIdentifier = IdentifierOf(document) is { } identifier ? Target(identifier, document) : null;
             plans[document] = byIdentifier is { Adopt: true }
                 ? byIdentifier with { Fallback = byId }
                 : byIdentifier ?? byId;
@@ -493,22 +490,22 @@ public abstract class DecomposerBase
 
         return plans;
 
-        PlannedIdentity? Target(string? name, TDocument document, bool isPulled)
+        PlannedIdentity? Target(string? name, TDocument document)
         {
             if (string.IsNullOrEmpty(name))
                 return null;
             if (held.Contains(name))
-                return Sent(new PlannedIdentity(name, Adopt: false, Echo: false), name, name, document, isPulled);
+                return Sent(new PlannedIdentity(name, Adopt: false, Echo: false), name, name, document);
             if (resolved.TryGetValue(name, out var legacyId))
-                return Sent(new PlannedIdentity(legacyId, Adopt: false, Echo: false), name, legacyId, document, isPulled);
+                return Sent(new PlannedIdentity(legacyId, Adopt: false, Echo: false), name, legacyId, document);
             if (own.ContainsKey(name))
-                return Sent(new PlannedIdentity(name, Adopt: true, Echo: false), name, name, document, isPulled);
+                return Sent(new PlannedIdentity(name, Adopt: true, Echo: false), name, name, document);
             return null;
         }
 
-        PlannedIdentity Sent(PlannedIdentity planned, string name, string key, TDocument document, bool isPulled)
+        PlannedIdentity Sent(PlannedIdentity planned, string name, string key, TDocument document)
         {
-            if (!isPulled || !maySend.TryGetValue(key, out var state))
+            if (!isPull || !maySend.TryGetValue(key, out var state))
                 return planned;
             if (sentCopy is null || !state.Kept || state.Matches(stored => sentCopy(document, stored)))
                 return planned with { Echo = true };
@@ -580,11 +577,11 @@ public abstract class DecomposerBase
         var legacyIdByCorrelation = new Dictionary<Guid, string>();
         foreach (var table in tables)
         {
-            foreach (var anchor in await table.AdoptOwnIds(ids, ct))
+            foreach (var (legacyId, correlation) in await table.AdoptOwnIds(ids, ct))
             {
-                adopted.Add(anchor.LegacyId!);
-                if (anchor.CorrelationId is { } correlationId && correlationId != Guid.Empty)
-                    legacyIdByCorrelation.TryAdd(correlationId, anchor.LegacyId!);
+                adopted.Add(legacyId);
+                if (correlation is { } correlationId && correlationId != Guid.Empty)
+                    legacyIdByCorrelation.TryAdd(correlationId, legacyId);
             }
         }
 

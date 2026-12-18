@@ -1,7 +1,9 @@
 using Nocturne.API.Services.Health;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -24,17 +26,20 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     private readonly IActivityRecordRepository _records;
     private readonly IStateSpanRepository _stateSpanRepository;
     private readonly ISleepService _sleepService;
+    private readonly IDecomposedActivityKeys _keys;
     private readonly TimeProvider _time;
 
     /// <param name="records">Writes heart rates and step counts and reads the activity tombstones.</param>
     /// <param name="stateSpanRepository">Repository for bulk-creating regular activities as StateSpans.</param>
     /// <param name="sleepService">Upserts each sleep activity as a sleep session.</param>
+    /// <param name="keys">The ids activities are stored under, and what write-back sent of them.</param>
     /// <param name="timeProvider">Dates an activity that carries no time of its own by its receipt.</param>
     /// <param name="logger">Logger instance for this decomposer.</param>
     public ActivityDecomposer(
         IActivityRecordRepository records,
         IStateSpanRepository stateSpanRepository,
         ISleepService sleepService,
+        IDecomposedActivityKeys keys,
         TimeProvider timeProvider,
         ILogger<ActivityDecomposer> logger)
         : base(logger)
@@ -42,8 +47,56 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
         _records = records ?? throw new ArgumentNullException(nameof(records));
         _stateSpanRepository = stateSpanRepository;
         _sleepService = sleepService;
+        _keys = keys;
         _time = timeProvider;
     }
+
+    /// <summary>
+    /// The activity tables as one. Write-back sends an activity under its own id, a span's uuid when its
+    /// uploader gave it none, as its <c>identifier</c>, so no other form of it comes back.
+    /// </summary>
+    private KeyedTable ActivityTable => new(
+        async (ids, ct) => (await _keys.GetHeldLegacyIdsAsync(ids, ct)).Held,
+        [],
+        _keys.FindUnkeyedOwnIdsAsync,
+        async (ids, ct) => (await _keys.AdoptOwnIdsAsync(ids, ct)).Select(id => (id, (Guid?)null)),
+        (_, _) => Task.FromResult(0),
+        _keys.GetLegacyIdsWriteBackMaySendAsync);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<Activity, PulledCopy>> ReadPulledCopiesAsync(
+        IReadOnlyList<Activity> activities, CancellationToken ct = default)
+        => Copies(await PlanAsync(activities, ct));
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<Activity, PulledCopy>> PointAtStoredAsync(
+        IReadOnlyList<Activity> activities, CancellationToken ct = default)
+    {
+        var pointed = await ApplyStoredIdentitiesAsync(await PlanAsync(activities, ct), [ActivityTable], ct);
+        foreach (var (activity, planned) in pointed.Where(p => p.Value.UpstreamEdit))
+            activity.DataSource = planned.Owner;
+        return Copies(pointed);
+    }
+
+    /// <inheritdoc />
+    public Task RecordAppliedAsync(IReadOnlyList<Activity> upstreamEdits, CancellationToken ct = default)
+        => _keys.RecordSentAsync(
+            [.. upstreamEdits.Select(a => new WriteBackSentRecord(a.Id, null, [WriteBackFingerprint.Of(a)]))], ct);
+
+    private async Task<Dictionary<Activity, PlannedIdentity>> PlanAsync(IReadOnlyList<Activity> activities, CancellationToken ct)
+    {
+        if (!NightscoutPull.IsUnderWay)
+            return new Dictionary<Activity, PlannedIdentity>(ReferenceEqualityComparer.Instance);
+
+        var now = _time.GetUtcNow();
+        return await PlanStoredIdentitiesAsync(
+            activities, [ActivityTable], ct,
+            sentCopy: (activity, stored) =>
+                WriteBackFingerprint.MayBeSent(stored, WriteBackFingerprint.Of(activity), now));
+    }
+
+    private static Dictionary<Activity, PulledCopy> Copies(IReadOnlyDictionary<Activity, PlannedIdentity> plans) =>
+        new(plans.Select(p => KeyValuePair.Create(p.Key, p.Value.Copy)), ReferenceEqualityComparer.Instance);
 
     /// <inheritdoc />
     public ActivityDestination Classify(Activity activity) => ActivityRouting.Classify(activity);
@@ -70,10 +123,9 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
         if (ApplyClientTimestamp(activity))
             return;
 
-        if (DateTimeOffset.TryParse(activity.CreatedAt, System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.AssumeUniversal, out var createdAt))
+        if (ActivityTime.CreatedAt(activity) is { } createdAt)
         {
-            activity.Mills = createdAt.ToUnixTimeMilliseconds();
+            activity.Mills = createdAt;
             return;
         }
 
@@ -91,8 +143,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
         if (activity.Mills > 0)
             return true;
 
-        var mills = activity.Timestamp is > 0 ? activity.Timestamp.Value
-            : activity.AdditionalProperties is { } props ? GetLongValue(props, "timeStamp") : 0;
+        var mills = ActivityTime.Client(activity);
         if (mills <= 0)
             return false;
 
@@ -200,6 +251,8 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     /// <summary>
     /// Upserts each sleep activity as a <see cref="SleepSession"/>. A session the user deleted is
     /// reported through <see cref="ActivityDecomposition.DeletedByUser"/> and does not fail the batch.
+    /// A pulled copy that names a session by its uuid, as write-back sends one no source record names, is
+    /// written onto that session.
     /// </summary>
     private async Task WriteSleepAsync(
         List<(int Index, Activity Activity)> sleep, IReadOnlyList<Guid> groups, ActivityDecomposition result,
@@ -209,8 +262,11 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
         {
             try
             {
-                var session = await _sleepService.UpsertSessionAsync(ActivityStateSpanMapper.ToSleepSession(activity), ct);
-                var created = ActivityStateSpanMapper.SleepSessionToActivity(session);
+                var session = ActivityStateSpanMapper.ToSleepSession(activity);
+                var named = activity.UpstreamIdentifier ?? activity.Id;
+                if (NightscoutPull.IsUnderWay && Guid.TryParse(named, out _))
+                    session.Id = named;
+                var created = ActivityStateSpanMapper.SleepSessionToActivity(await _sleepService.UpsertSessionAsync(session, ct));
                 result.RecordOwners[created] = groups[index];
                 result.CreatedRecords.Add(created);
             }
@@ -390,26 +446,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     }
 
     private static int GetIntValue(Dictionary<string, object> props, string key) =>
-        GetLongValue(props, key) is var l and >= int.MinValue and <= int.MaxValue ? (int)l : 0;
-
-    private static long GetLongValue(Dictionary<string, object> props, string key)
-    {
-        if (!props.TryGetValue(key, out var value))
-            return 0;
-
-        return value switch
-        {
-            long l => l,
-            int i => i,
-            double d => (long)d,
-            System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.Number } je
-                => je.TryGetInt64(out var n) ? n : (long)je.GetDouble(),
-            System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.String } je
-                when long.TryParse(je.GetString(), out var parsed) => parsed,
-            string s when long.TryParse(s, out var parsed) => parsed,
-            _ => 0,
-        };
-    }
+        KeptField.LenientLong(props.GetValueOrDefault(key)) is var l and >= int.MinValue and <= int.MaxValue ? (int)l : 0;
 
     private static string? GetStringValue(Dictionary<string, object> props, string key) =>
         props.TryGetValue(key, out var value) ? KeptField.LenientString(value) : null;

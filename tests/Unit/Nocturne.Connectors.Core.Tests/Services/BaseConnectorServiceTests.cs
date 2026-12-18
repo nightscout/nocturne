@@ -539,6 +539,26 @@ public class BaseConnectorServiceTests
         probe.Points[ResumeFamily.Activity].Should().BeNull();
     }
 
+    [Fact]
+    public async Task ScheduledSync_WithARecordStored_StartsFiveMinutesBelowIt()
+    {
+        var newest = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+        var device = new Mock<IDevicePublisher>();
+        device.Setup(d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(newest);
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.SetupGet(p => p.IsAvailable).Returns(true);
+        publisher.SetupGet(p => p.Glucose).Returns(Mock.Of<IGlucosePublisher>());
+        publisher.SetupGet(p => p.Treatments).Returns(Mock.Of<ITreatmentPublisher>());
+        publisher.SetupGet(p => p.Device).Returns(device.Object);
+        publisher.SetupGet(p => p.Metadata).Returns(Mock.Of<IMetadataPublisher>());
+        var probe = new FirstSyncProbe(FirstSyncFloorDate, FirstSyncHistoryStart, publisher.Object);
+
+        await probe.SyncDataAsync(new SyncRequest(), new TestConfig(), CancellationToken.None);
+
+        probe.Points[ResumeFamily.DeviceStatus].Should().Be(newest.AddMinutes(-5));
+    }
+
     /// <summary>A connector whose run is <paramref name="run"/>, so a test can script what the run does.</summary>
     private sealed class ScriptedConnectorService(
         IConnectorPublisher publisher, Func<SyncResult> run)

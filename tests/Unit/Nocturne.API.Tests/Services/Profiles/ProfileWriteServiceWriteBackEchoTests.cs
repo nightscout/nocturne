@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
@@ -18,8 +19,8 @@ using Nocturne.Tests.Shared.Mocks;
 namespace Nocturne.API.Tests.Services.Profiles;
 
 /// <summary>
-/// A profile the Nightscout connector pulled is announced to the write-back sink as it was published,
-/// so the sink can tell it from one made in Nocturne and does not post it back to its own Nightscout.
+/// A profile the Nightscout connector pulled is announced inside the pull, so the write-back sink does not
+/// post it back to its own Nightscout.
 /// </summary>
 [Trait("Category", "Unit")]
 public class ProfileWriteServiceWriteBackEchoTests
@@ -75,8 +76,11 @@ public class ProfileWriteServiceWriteBackEchoTests
         var service = Service();
         var pulled = Document("Pulled", DataSources.NightscoutConnector);
 
-        await service.CreateProfilesAsync([pulled]);
-        await service.CreateProfilesAsync([pulled]);
+        using (NightscoutPull.Begin())
+        {
+            await service.CreateProfilesAsync([pulled]);
+            await service.CreateProfilesAsync([pulled]);
+        }
 
         _upstream.Requests.Should().BeEmpty();
     }

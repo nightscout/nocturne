@@ -145,6 +145,45 @@ public class TreatmentWriteBackSentRecordTests
         edited.LegacyId.Should().Be(Key, "the announced treatment is not changed");
     }
 
+    private static string FingerprintOfServed(PreBolusSplittingNightscout upstream) =>
+        FingerprintOf(JsonNode.Parse(upstream.Served())!.AsArray().Single()!.AsObject());
+
+    [Fact]
+    public async Task AFirstEditOfATreatmentSentBefore_KeepsTheDocumentItReplaced()
+    {
+        var upstream = new PreBolusSplittingNightscout();
+        var sink = Sink(upstream);
+        await sink.OnCreatedAsync([Meal(preBolus: null)]);
+        var held = FingerprintOfServed(upstream);
+        _recorded.Clear();
+        var edited = Meal(preBolus: null);
+        edited.Notes = "dinner";
+
+        await sink.OnUpdatedAsync(edited);
+
+        _recorded.Should().ContainSingle().Which.Replaced.Should().Be(held);
+    }
+
+    [Fact]
+    public async Task AFirstEditOfATreatmentUpstreamHoldsUnderItsId_KeepsTheDocumentItReplaced()
+    {
+        var upstream = new PreBolusSplittingNightscout();
+        upstream.Post(new JsonArray(new JsonObject
+        {
+            ["_id"] = Key,
+            ["eventType"] = "Meal Bolus",
+            ["created_at"] = At,
+            ["insulin"] = 2.0,
+            ["carbs"] = 30.0,
+            ["notes"] = "from the phone",
+        }));
+        var held = FingerprintOfServed(upstream);
+
+        await Sink(upstream).OnUpdatedAsync(Meal(preBolus: null));
+
+        _recorded.Should().ContainSingle().Which.Replaced.Should().Be(held);
+    }
+
     [Fact]
     public async Task AnEditWithWriteBackOff_LooksUpNothing()
     {

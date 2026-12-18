@@ -524,9 +524,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     private const WireForms TreatmentWireForms = WireForms.UuidPrefix | WireForms.Hashed | WireForms.KeyedOwnId;
 
-    private static bool PulledFromNightscout(Treatment treatment)
-        => Nocturne.Core.Constants.DataSources.IsNightscoutConnector(treatment.DataSource);
-
     /// <summary>
     /// <see cref="DecomposerBase.PlanStoredIdentitiesAsync"/> across the treatment tables, telling a
     /// write-back echo from an upstream edit by <see cref="WriteBackFingerprint"/>.
@@ -535,7 +532,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         var now = _time.GetUtcNow();
         var plans = await PlanStoredIdentitiesAsync(
-            treatments, TreatmentTables, PulledFromNightscout, ct,
+            treatments, TreatmentTables, ct,
             sentCopy: (treatment, stored) => WriteBackFingerprint.MayBeSent(stored, WriteBackFingerprint.Of(treatment), now),
             namesSplitHalf: PreBolusSplit.NamesWriteBackCarbs);
         foreach (var (treatment, planned) in plans.Where(p => p.Value.ChangedSplitHalf))
@@ -3136,8 +3133,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// All of this is keyed by the id each treatment is stored under, which for a copy Nightscout
     /// re-keyed is not the <c>_id</c> it came back with, so each is first planned onto the record it
     /// names (<see cref="PlanForRepublishAsync"/>). A write-back echo is never selected, and an
-    /// upstream edit of a record write-back sent always is: that record is not this source's, so it
-    /// carries none of its fingerprints.
+    /// upstream edit of a record write-back sent always is, whichever source's fingerprints it carries.
     /// </para>
     /// </remarks>
     public async Task<TreatmentRepublish> SelectForRepublishAsync(

@@ -235,9 +235,9 @@ public interface ILegacyKeyedRepository<TRecord>
 
     /// <summary>
     /// The ids among <paramref name="legacyIds"/> held, as <see cref="GetHeldLegacyIdsAsync"/> holds
-    /// them, by a record Nightscout write-back may have sent upstream: one written by a live write at
-    /// least once, and whose <see cref="IV4Record.DataSource"/> is not <paramref name="skippedSource"/>,
-    /// the source write-back skips. A record only ever written by an import (a Nightscout migration,
+    /// them, by a record Nightscout write-back may have sent upstream: one that keeps what was sent, or,
+    /// from before that was kept, one written live whose <see cref="IV4Record.DataSource"/> is not
+    /// <paramref name="skippedSource"/>. A record only ever written by an import (a Nightscout migration,
     /// a connector's initial backfill) was never offered to write-back. A live record governs over
     /// the user's deletion of the same id, and the latest of several deletions governs over the rest.
     /// </summary>
@@ -250,7 +250,7 @@ public interface ILegacyKeyedRepository<TRecord>
     /// <see cref="AdoptOwnIdsAsync"/>, which may then give each record that id. An id a live record
     /// already carries as its legacy id is left out, as <see cref="AdoptOwnIdsAsync"/> leaves it.
     /// </summary>
-    /// <param name="skippedSource">The source write-back skips, as in <see cref="GetLegacyIdsWriteBackMaySendAsync"/>.</param>
+    /// <param name="skippedSource">The source whose rows that keep nothing were never sent, as in <see cref="GetLegacyIdsWriteBackMaySendAsync"/>.</param>
     Task<IEnumerable<UnkeyedOwnId>> FindUnkeyedOwnIdsAsync(
         IReadOnlyCollection<string> ids, string skippedSource, CancellationToken ct = default);
 

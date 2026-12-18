@@ -1737,14 +1737,22 @@ public class StateSpanRepository : IStateSpanRepository
     /// <param name="stateSpans">The collection of activity state spans to create.</param>
     /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>A collection of created activity state spans.</returns>
-    public async Task<IEnumerable<StateSpan>> CreateActivitiesAsStateSpansAsync(
+    /// <returns>The activity state spans created or updated.</returns>
+    public async Task<BulkWrite<StateSpan>> CreateActivitiesAsStateSpansAsync(
         IEnumerable<StateSpan> stateSpans,
         WriteOrigin origin,
         CancellationToken cancellationToken = default
-    ) => [.. (await UpsertBatchAsync(stateSpans.ToList(), origin, cancellationToken))
-        .Where(w => w.Outcome is not null)
-        .Select(w => w.Span)];
+    )
+    {
+        var upserted = await UpsertBatchAsync(stateSpans.ToList(), origin, cancellationToken);
+        List<StateSpan> Of(Func<UpsertOutcome, bool> outcome) =>
+            [.. upserted.Where(w => w.Outcome is { } o && outcome(o)).Select(w => w.Span)];
+        return new BulkWrite<StateSpan>(Of(_ => true), upserted.Count(w => w.Outcome is null))
+        {
+            Updated = Of(o => o == UpsertOutcome.Updated),
+            Unchanged = Of(o => o == UpsertOutcome.Unchanged),
+        };
+    }
 
     /// <summary>
     /// Update an existing Activity state span

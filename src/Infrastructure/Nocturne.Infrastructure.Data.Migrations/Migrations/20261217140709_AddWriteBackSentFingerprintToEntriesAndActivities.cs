@@ -1,0 +1,59 @@
+﻿using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+
+namespace Nocturne.Infrastructure.Data.Migrations
+{
+    /// <inheritdoc />
+    [OverlapSafe]
+    public partial class AddWriteBackSentFingerprintToEntriesAndActivities : Migration
+    {
+        /// <inheritdoc />
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.AddColumn<string>(
+                name: "write_back_sent_fingerprint",
+                table: "state_spans",
+                type: "text",
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
+                name: "write_back_sent_fingerprint",
+                table: "sensor_glucose",
+                type: "text",
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
+                name: "write_back_sent_fingerprint",
+                table: "meter_glucose",
+                type: "text",
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
+                name: "write_back_sent_fingerprint",
+                table: "calibrations",
+                type: "text",
+                nullable: true);
+        }
+
+        /// <inheritdoc />
+        protected override void Down(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.DropColumn(
+                name: "write_back_sent_fingerprint",
+                table: "state_spans");
+
+            migrationBuilder.DropColumn(
+                name: "write_back_sent_fingerprint",
+                table: "sensor_glucose");
+
+            migrationBuilder.DropColumn(
+                name: "write_back_sent_fingerprint",
+                table: "meter_glucose");
+
+            migrationBuilder.DropColumn(
+                name: "write_back_sent_fingerprint",
+                table: "calibrations");
+        }
+    }
+}

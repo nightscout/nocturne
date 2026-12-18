@@ -291,9 +291,11 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
 
                 var outcome = await CrawlAndPublishAsync(
                     "DeviceStatus", deviceStatusFrom, request.To,
-                    (from, to) => FetchCreatedAtPagesAsync<DeviceStatus>(
-                        Floored(from), to, "devicestatus", d => d.CreatedAt, "FetchDeviceStatus", cancellationToken,
-                        observe: page => recent?.Collect(page)),
+                    (from, to) => CrawledAsync(
+                        FetchCreatedAtPagesAsync<DeviceStatus>(
+                            Floored(from), to, "devicestatus", d => d.CreatedAt, "FetchDeviceStatus", cancellationToken,
+                            observe: page => recent?.Collect(page)),
+                        recent, deviceStatusFrom),
                     timeOf: d => ParseCreatedAt(d.CreatedAt)?.UtcDateTime,
                     publishAsync: p => PublishByRouteAsync(p, config, cancellationToken),
                     config.MaxCount,
@@ -477,10 +479,23 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             keep: page =>
             {
                 foreach (var entry in page)
+                {
                     entry.DataSource = ConnectorSource;
+                    TakeEditedReading(entry);
+                }
                 recent?.Collect(page);
                 return readFrom == from ? page : page.Where(e => EntryTime(e) is not { } at || at >= from).ToArray();
             });
+    }
+
+    /// <summary>
+    ///     Reads an entry's value from the field Nightscout shows and edits. Write-back sends that value as
+    ///     <c>mgdl</c> too, which Nightscout keeps as sent when the <c>sgv</c> or <c>mbg</c> is changed there.
+    /// </summary>
+    private static void TakeEditedReading(Entry entry)
+    {
+        if ((entry.Type == "mbg" ? entry.Mbg : entry.Sgv) is > 0 and var shown && entry.Mgdl != 0)
+            entry.Mgdl = shown;
     }
 
     /// <summary>The treatments' pages, as <see cref="FetchReconciledPagesAsync{T}"/> reads them.</summary>
@@ -624,9 +639,26 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
         }
 
+        /// <summary>
+        ///     Whether a record the crawl reads lies in the overlap a catch-up starts with, so is most likely
+        ///     stored. The recent publish takes it rather than the crawl: the crawl writes what it reads over
+        ///     the stored record, and would undo an edit made in Nocturne that did not reach the source.
+        /// </summary>
+        public bool TakesFromCrawl(T record, DateTime crawledFrom)
+        {
+            // Stryker disable once Equality : the read starts a reconcile window below the crawl, so the two are never equal
+            var readReachesCrawl = crawledFrom >= ReadFrom;
+            return record.Id is { Length: > 0 } && readReachesCrawl
+                && TimeOf(record) is { } at && at >= crawledFrom && at <= crawledFrom + CatchUpOverlap;
+        }
+
         /// <summary>The identified records the crawl from <paramref name="crawledFrom"/> did not publish.</summary>
-        public List<T> Uncrawled(DateTime crawledFrom) =>
-            Records.Where(r => r.Id is { Length: > 0 } && TimeOf(r) is { } at && at < crawledFrom).ToList();
+        public List<T> Uncrawled(DateTime crawledFrom) => Records.Where(r =>
+        {
+            // Stryker disable once Equality : TakesFromCrawl takes an identified record at crawledFrom itself
+            var below = TimeOf(r) < crawledFrom;
+            return (r.Id is { Length: > 0 } && below) || TakesFromCrawl(r, crawledFrom);
+        }).ToList();
     }
 
     /// <summary>
@@ -637,6 +669,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// </summary>
     /// <param name="crawledFrom">The crawl's own lower bound; it already published what lies above.</param>
     /// <returns>How many records were written, not how many were compared.</returns>
+    /// <seealso cref="CrawledAsync{T}"/>
     private async Task<PagedCrawlOutcome> PublishUncrawledAsync<T>(
         RecentRecords<T> recent,
         DateTime crawledFrom,
@@ -655,6 +688,19 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         return await PublishRecentByRouteAsync(uncrawled, config, cancellationToken) is { } written
             ? new PagedCrawlOutcome(written, true)
             : new PagedCrawlOutcome(0, false);
+    }
+
+    /// <summary>The pages of a crawl less the records <see cref="RecentRecords{T}.TakesFromCrawl"/> names.</summary>
+    private static async IAsyncEnumerable<T[]> CrawledAsync<T>(
+        IAsyncEnumerable<T[]> pages, RecentRecords<T>? recent, DateTime? crawledFrom)
+        where T : ProcessableDocumentBase
+    {
+        await foreach (var page in pages)
+        {
+            var crawled = recent is null ? page : page.Where(r => !recent.TakesFromCrawl(r, crawledFrom!.Value)).ToArray();
+            if (crawled.Length > 0)
+                yield return crawled;
+        }
     }
 
     /// <summary>
@@ -700,7 +746,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// <summary>Activity reconciles over the window entries do (<see cref="EntriesFullReconcileWindow"/>).</summary>
     private ReconciledFamily<Activity> Activities => new(
         "Activity", ActivityFullReconcileKey, EntriesFullReconcileWindow,
-        a => ParseCreatedAt(a.CreatedAt)?.UtcDateTime, a => [a.Id], ActivityGoneUpstream);
+        a => ParseCreatedAt(a.CreatedAt)?.UtcDateTime, a => [a.Id, a.UpstreamIdentifier], ActivityGoneUpstream);
 
     /// <summary>
     ///     Crawls one family from <paramref name="crawlFrom"/> and, on an open-ended run, reconciles the
@@ -728,7 +774,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
 
         var outcome = await CrawlAndPublishAsync(
             family.Name, crawlFrom, to,
-            (pageFrom, pageTo) => fetchPages(pageFrom, pageTo, recent),
+            (pageFrom, pageTo) => CrawledAsync(fetchPages(pageFrom, pageTo, recent), recent, crawlFrom),
             family.TimeOf,
             publishAsync,
             config.MaxCount,
@@ -743,8 +789,11 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         return (outcome.Plus(reconciled), recent);
     }
 
-    /// <summary>The key a stored reading is matched to its served entry by: its <c>_id</c>.</summary>
-    private static IEnumerable<string?> EntryKeys(Entry entry) => [entry.Id];
+    /// <summary>
+    ///     The keys a stored reading is matched to its served entry by: its <c>_id</c>, and the
+    ///     <c>identifier</c> that names the reading once write-back moved it, which gives it a new <c>_id</c>.
+    /// </summary>
+    private static IEnumerable<string?> EntryKeys(Entry entry) => [entry.Id, entry.UpstreamIdentifier];
 
     private static DateTime? TreatmentTime(Treatment treatment) => ParseCreatedAt(treatment.CreatedAt)?.UtcDateTime;
 
@@ -836,16 +885,18 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         ActivityFoundAroundAsync);
 
     /// <summary>
-    ///     Looks an activity up by its <c>_id</c> alone. A stored activity's time can come from its
-    ///     <c>timestamp</c> rather than its <c>created_at</c>, so no created_at range around it is
-    ///     sure to hold it; a find by <c>_id</c> is indexed and skips Nightscout's default date window.
+    ///     Looks an activity up by its <c>_id</c>, then by the <c>identifier</c> write-back gave it. A
+    ///     stored activity's time can come from its <c>timestamp</c> rather than its <c>created_at</c>, so
+    ///     no created_at range around it is sure to hold it; a find by <c>_id</c> is indexed and skips
+    ///     Nightscout's default date window.
     /// </summary>
     private async Task<bool> ActivityExistsUpstreamAsync(string id, DateTime at, CancellationToken cancellationToken)
     {
         const string operation = "LookUpActivity";
-        var url = $"/api/v1/activity.json?count=1&find[_id]={Uri.EscapeDataString(id)}";
-
-        return (await FetchDataAsync<Activity[]>(url, operation, cancellationToken) ?? throw FetchFailed(operation)).Length > 0;
+        var value = Uri.EscapeDataString(id);
+        return await AnyAsync<Activity>($"/api/v1/activity.json?count=1&find[_id]={value}", operation, cancellationToken)
+               || await AnyAsync<Activity>(
+                   BuildCreatedAtUrl("activity", DateTime.UnixEpoch, null, 1) + $"&find[identifier]={value}", operation, cancellationToken);
     }
 
     /// <summary>
@@ -991,17 +1042,21 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     }
 
     /// <summary>
-    ///     Looks an entry up by its <c>_id</c>, bounded to its stored time give or take
-    ///     <see cref="ReconcileReadMargin"/>: an entry's <c>date</c> is the time it is stored at.
+    ///     Looks an entry up by its <c>_id</c>, then by its <c>identifier</c> (<see cref="EntryKeys"/>),
+    ///     bounded to its stored time give or take <see cref="ReconcileReadMargin"/>: an entry's <c>date</c>
+    ///     is the time it is stored at.
     /// </summary>
     private async Task<bool> EntryExistsUpstreamAsync(string id, DateTime at, CancellationToken cancellationToken)
     {
         const string operation = "LookUpEntry";
-        var url = BuildEntriesUrl(at - ReconcileReadMargin, at + ReconcileReadMargin, 1)
-                  + $"&find[_id]={Uri.EscapeDataString(id)}";
-
-        return (await FetchDataAsync<Entry[]>(url, operation, cancellationToken) ?? throw FetchFailed(operation)).Length > 0;
+        var url = BuildEntriesUrl(at - ReconcileReadMargin, at + ReconcileReadMargin, 1);
+        var value = Uri.EscapeDataString(id);
+        return await AnyAsync<Entry>($"{url}&find[_id]={value}", operation, cancellationToken)
+               || await AnyAsync<Entry>($"{url}&find[identifier]={value}", operation, cancellationToken);
     }
+
+    private async Task<bool> AnyAsync<T>(string url, string operation, CancellationToken cancellationToken) =>
+        (await FetchDataAsync<T[]>(url, operation, cancellationToken) ?? throw FetchFailed(operation)).Length > 0;
 
     /// <summary>
     ///     Whether the entries dated within <see cref="ReconcileReadMargin"/> of <paramref name="at"/>

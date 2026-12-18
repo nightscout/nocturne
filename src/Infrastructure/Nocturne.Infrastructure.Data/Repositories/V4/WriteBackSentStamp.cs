@@ -1,0 +1,126 @@
+using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Services;
+
+namespace Nocturne.Infrastructure.Data.Repositories.V4;
+
+/// <summary>A live row of a record write-back sends, that send, and what the row stores of earlier ones.</summary>
+internal sealed record SentRow(Guid Id, WriteBackSentRecord Sent, string? Stored);
+
+/// <summary>
+/// One stamp of what write-back sent onto the rows of its records (<see cref="IWriteBackSends"/>), over
+/// whichever tables hold them.
+/// </summary>
+internal sealed class WriteBackSentStamp
+{
+    /// <summary>Serialises the stamps of a tenant, each of which reads what its rows store and writes it on.</summary>
+    private const int LockClass = 0x4E57_4253;
+
+    private readonly Func<string?, IReadOnlyList<string>, DateTimeOffset, string?> _next;
+    private readonly DateTimeOffset _now;
+
+    private WriteBackSentStamp(
+        IReadOnlyList<WriteBackSentRecord> records,
+        Func<string?, IReadOnlyList<string>, DateTimeOffset, string?> next,
+        DateTimeOffset now)
+    {
+        _next = next;
+        _now = now;
+        foreach (var record in records)
+        {
+            if (record.LegacyId is { Length: > 0 } legacyId)
+                ByLegacyId[LegacyIdCase.Stored(legacyId)!] = record;
+            else if (record.RecordId is { } recordId)
+                ByRow[recordId] = record;
+        }
+    }
+
+    public Dictionary<string, WriteBackSentRecord> ByLegacyId { get; } = new(StringComparer.Ordinal);
+
+    public Dictionary<Guid, WriteBackSentRecord> ByRow { get; } = [];
+
+    /// <summary>
+    /// The record that names a row by <paramref name="legacyId"/>. A row's legacy id is read under
+    /// <see cref="LegacyIdCase.Stored"/>, as the records are keyed.
+    /// </summary>
+    public WriteBackSentRecord? NamedBy(string? legacyId) => legacyId is not null ? ByLegacyId.GetValueOrDefault(legacyId) : null;
+
+    /// <summary>
+    /// Runs <paramref name="stamp"/> in one transaction, under a lock on the tenant, so two sends of one
+    /// record cannot each write over what the other added. <paramref name="next"/> gives what a row stores
+    /// from what it stored and its record's documents.
+    /// </summary>
+    /// <remarks>
+    /// Runs with the member history clamp lifted: the record was sent because its writer may write it, and a
+    /// clamped member's edit of a record dated before the window would otherwise stamp nothing, leaving it
+    /// reading as never sent.
+    /// </remarks>
+    public static async Task RunAsync(
+        INocturneDbContextFactory contexts,
+        TimeProvider time,
+        IReadOnlyList<WriteBackSentRecord> records,
+        Func<string?, IReadOnlyList<string>, DateTimeOffset, string?> next,
+        Func<NocturneDbContext, WriteBackSentStamp, CancellationToken, Task> stamp,
+        CancellationToken ct)
+    {
+        if (records.Count == 0)
+            return;
+
+        await using var db = await contexts.CreateAsync(ct);
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await db.WriteWithHistoryClampLiftedAsync(
+                async token =>
+                {
+                    await db.LockForTransactionAsync(LockClass, db.TenantId, token);
+                    await stamp(db, new WriteBackSentStamp(records, next, time.GetUtcNow()), token);
+                    // Stryker disable once Boolean : the lift hands back what the write returns, and nothing reads it
+                    return true;
+                },
+                ct);
+            await transaction.CommitAsync(ct);
+        });
+    }
+
+    /// <summary>Stamps the live rows among <paramref name="rows"/> a record names by its legacy id or its own.</summary>
+    public async Task WriteAsync<T>(IQueryable<T> rows, CancellationToken ct)
+        where T : class, IIdentified, IWriteBackSent
+    {
+        var ids = LegacyIdCase.LookupForms(ByLegacyId.Keys);
+        Guid[] rowIds = [.. ByRow.Keys];
+        var found = await rows.AsNoTracking()
+            .Where(e => (e.LegacyId != null && ids.Contains(e.LegacyId)) || rowIds.Contains(e.Id))
+            .Select(e => new { e.Id, e.LegacyId, e.WriteBackSentFingerprint })
+            .ToListAsync(ct);
+        await WriteAsync(
+            rows,
+            found.Select(r => new SentRow(r.Id, ByRow.GetValueOrDefault(r.Id) ?? NamedBy(r.LegacyId)!, r.WriteBackSentFingerprint)),
+            ct);
+    }
+
+    /// <summary>Stamps each of <paramref name="sent"/> among <paramref name="rows"/> whose value changes, in one statement.</summary>
+    public async Task WriteAsync<T>(IQueryable<T> rows, IEnumerable<SentRow> sent, CancellationToken ct)
+        where T : class, IIdentified, IWriteBackSent
+    {
+        var stamped = new Dictionary<Guid, string>();
+        foreach (var row in sent)
+        {
+            if (_next(row.Stored ?? row.Sent.Replaced, row.Sent.Documents, _now) is { } value && value != row.Stored)
+                stamped[row.Id] = value;
+        }
+
+        if (stamped.Count == 0)
+            return;
+
+        Guid[] rowIds = [.. stamped.Keys];
+        string[] values = [.. stamped.Values];
+        await rows
+            .Where(e => rowIds.Contains(e.Id))
+            .ExecuteUpdateAsync(u => u.SetProperty(
+                e => e.WriteBackSentFingerprint, e => values[Array.IndexOf(rowIds, e.Id)]), ct);
+    }
+}

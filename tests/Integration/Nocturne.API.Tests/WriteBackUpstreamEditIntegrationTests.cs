@@ -128,7 +128,8 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         await using var scope = OpenTenantScope();
         var raised = new Raised(WriteBack(upstream, scope.ServiceProvider));
         var service = ActivatorUtilities.CreateInstance<TreatmentService>(scope.ServiceProvider, (IDataEventSink<Treatment>)raised);
-        var publisher = ActivatorUtilities.CreateInstance<TreatmentPublisher>(scope.ServiceProvider, (ITreatmentService)service);
+        var publisher = ConnectorStoreFailures<ITreatmentPublisher>.Over(
+            ActivatorUtilities.CreateInstance<TreatmentPublisher>(scope.ServiceProvider, (ITreatmentService)service));
         (await publisher.PublishTreatmentsAsync(pulled, DataSources.NightscoutConnector, WriteOrigin.Live)).Should().BeTrue();
         return raised;
     }

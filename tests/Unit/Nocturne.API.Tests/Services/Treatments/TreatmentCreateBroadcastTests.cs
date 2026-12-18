@@ -304,7 +304,6 @@ public class TreatmentCreateBroadcastTests
 
         var announced = _creates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>().Subject;
         announced.DataSource.Should().Be(stored);
-        announced.PulledFromNightscout.Should().BeTrue();
     }
 
     [Fact]
@@ -340,15 +339,14 @@ public class TreatmentCreateBroadcastTests
     }
 
     /// <summary>
-    /// A pull of a record another uploader stored leaves the record its source, so the event says what
-    /// reads say, and carries the mark write-back skips it by.
+    /// An upload of a record another uploader stored leaves the record its source, so the event says what
+    /// reads say.
     /// </summary>
     [Theory]
-    [InlineData("glooko-connector", Connector, true)]
-    [InlineData(null, Connector, true)]
-    [InlineData("glooko-connector", "xdrip", false)]
-    public async Task AnAnnouncedTreatmentHasItsRecordsSource_AndIsMarkedWhenTheUploadIsAPull(
-        string? stored, string uploaded, bool pulled)
+    [InlineData("glooko-connector", Connector)]
+    [InlineData(null, Connector)]
+    [InlineData("glooko-connector", "xdrip")]
+    public async Task AnAnnouncedTreatmentHasItsRecordsSource(string? stored, string uploaded)
     {
         var activation = new ProfileActivation
         {
@@ -372,8 +370,6 @@ public class TreatmentCreateBroadcastTests
 
         var announced = _creates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>().Subject;
         announced.DataSource.Should().Be(stored);
-        announced.PulledFromNightscout.Should().Be(pulled);
-        Wire(announced).TryGetProperty("pulledFromNightscout", out _).Should().BeFalse();
     }
 
     /// <summary>
@@ -411,7 +407,7 @@ public class TreatmentCreateBroadcastTests
     }
 
     [Fact]
-    public async Task APulledTreatmentStoredBeforeItsBatchFailedIsAnnouncedWithItsRecordsSource()
+    public async Task ATreatmentStoredBeforeItsBatchFailedIsAnnouncedWithItsRecordsSource()
     {
         var stored = new DecompositionResult();
         stored.UpdatedRecords.Add(new Note
@@ -433,8 +429,8 @@ public class TreatmentCreateBroadcastTests
         ]);
 
         await act.Should().ThrowAsync<TreatmentBatchFailedException>();
-        var announced = _creates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>().Subject;
-        (announced.DataSource, announced.PulledFromNightscout).Should().Be(("glooko-connector", true));
+        _creates.Should().ContainSingle().Which.Doc.Should().BeOfType<Treatment>()
+            .Which.DataSource.Should().Be("glooko-connector");
     }
 
     [Fact]

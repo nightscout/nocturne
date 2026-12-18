@@ -26,7 +26,7 @@ public class DecomposedActivityKeysTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private DecomposedActivityKeys Keys(Guid tenant) => new(new TestNocturneDbContextFactory(_db.CreateContext(tenant)));
+    private DecomposedActivityKeys Keys(Guid tenant) => new(new TestNocturneDbContextFactory(_db.CreateContext(tenant)), TimeProvider.System);
 
     private static StateSpanEntity Span(string id) => new()
     {
@@ -265,7 +265,7 @@ public class DecomposedActivityKeysTests : IDisposable
         await StoreAsync(_otherTenant, From(Heart("gone"), Connector));
         var changes = new RecordingRecordChanges();
 
-        var deleted = await new DecomposedActivityKeys(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), changes)
+        var deleted = await new DecomposedActivityKeys(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), TimeProvider.System, changes)
             .DeleteFromSourceAsync(Connector, new HashSet<string> { "gone", "gone-treatment", "their-gone" });
 
         deleted.Should().BeEquivalentTo(["gone"]);
@@ -328,7 +328,7 @@ public class DecomposedActivityKeysTests : IDisposable
     {
         await StoreAsync(_tenant, From(Heart("gone"), Connector), From(Span("kept"), Connector));
         var changes = new RecordingRecordChanges();
-        var keys = new DecomposedActivityKeys(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), changes);
+        var keys = new DecomposedActivityKeys(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), TimeProvider.System, changes);
 
         await keys.DeleteFromSourceAsync(Connector, new HashSet<string> { "gone" });
         await keys.DeleteFromSourceAsync(Connector, new HashSet<string> { "absent" });
@@ -359,7 +359,7 @@ public class DecomposedActivityKeysTests : IDisposable
             await seed.SaveChangesAsync();
         }
 
-        var delete = () => new DecomposedActivityKeys(new TestNocturneDbContextFactory(failing.CreateContext(_tenant)))
+        var delete = () => new DecomposedActivityKeys(new TestNocturneDbContextFactory(failing.CreateContext(_tenant)), TimeProvider.System)
             .DeleteFromSourceAsync(Connector, new HashSet<string> { "gone" });
 
         await delete.Should().ThrowAsync<InvalidOperationException>();
@@ -375,7 +375,7 @@ public class DecomposedActivityKeysTests : IDisposable
         await StoreAsync(_tenant, From(Span("gone"), Connector), From(Heart("gone"), Connector));
         var actor = new TestAuditActor { SubjectId = Guid.CreateVersion7(), SubjectName = "owner", AuthType = "SessionCookie" };
 
-        await new DecomposedActivityKeys(new TestNocturneDbContextFactory(_db.CreateContext(_tenant).ActingAs(actor)))
+        await new DecomposedActivityKeys(new TestNocturneDbContextFactory(_db.CreateContext(_tenant).ActingAs(actor)), TimeProvider.System)
             .DeleteFromSourceAsync(Connector, new HashSet<string> { "gone" });
 
         await using var db = _db.CreateContext(_tenant);

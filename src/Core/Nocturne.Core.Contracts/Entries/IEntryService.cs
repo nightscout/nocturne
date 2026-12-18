@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -176,6 +177,13 @@ public interface IEntryService
         string? find = null,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// What each of <paramref name="entries"/>, which a <see cref="NightscoutPull"/> read, is to the stored
+    /// reading it names. It writes nothing. Empty for any other write.
+    /// </summary>
+    Task<IReadOnlyDictionary<Entry, PulledCopy>> ReadPulledCopiesAsync(
+        IReadOnlyList<Entry> entries, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Get the most recent entry (current entry)

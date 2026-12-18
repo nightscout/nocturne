@@ -7,6 +7,8 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -26,6 +28,7 @@ public class EntryDecomposerBatchTests : IDisposable
     private readonly Mock<ICalibrationRepository> _calRepoMock;
     private readonly IGlucoseProcessingResolver _glucoseResolver;
     private readonly Mock<IPatientDeviceStamper> _stamperMock = new();
+    private readonly Mock<IDecomposedEntryKeys> _keysMock = new();
     private readonly EntryDecomposer _decomposer;
 
     public EntryDecomposerBatchTests()
@@ -75,7 +78,8 @@ public class EntryDecomposerBatchTests : IDisposable
             _calRepoMock.Object,
             _glucoseResolver,
             _stamperMock.Object,
-            auditContext);
+            auditContext,
+            _keysMock.Object);
 
     public void Dispose()
     {
@@ -322,6 +326,7 @@ public class EntryDecomposerBatchTests : IDisposable
     [Fact]
     public async Task DecomposeBatchAsync_UpsertsThePullBackOfAWrittenBackRecordThatHasNoLegacyIdOntoIt()
     {
+        using var pull = NightscoutPull.Begin();
         var unkeyedWireId = MongoObjectId.FromGuid(Guid.Parse("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f"));
         List<SensorGlucose>? written = null;
         _sgRepoMock
@@ -370,5 +375,171 @@ public class EntryDecomposerBatchTests : IDisposable
         _sgRepoMock.Verify(
             x => x.ResolveUuidLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    private const long At = 1_780_000_000_000;
+
+    private void Hold(params string[] legacyIds)
+    {
+        var held = new HashSet<string>(legacyIds, StringComparer.Ordinal);
+        _sgRepoMock
+            .Setup(x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
+                new HeldLegacyIds(ids.Where(held.Contains).ToHashSet(StringComparer.Ordinal), new HashSet<string>()));
+        _sgRepoMock
+            .Setup(x => x.GetDeletedLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string>());
+    }
+
+    /// <summary>The rows of <paramref name="source"/> under the held ids keep <paramref name="sent"/>.</summary>
+    private void Sent(string source, string? sent) =>
+        _sgRepoMock
+            .Setup(x => x.GetLegacyIdsWriteBackMaySendAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, string _, CancellationToken _) =>
+                [.. ids.Select(id => new WriteBackSendable(id, source, sent))]);
+
+    private List<SensorGlucose> CaptureWritten()
+    {
+        var written = new List<SensorGlucose>();
+        _sgRepoMock
+            .Setup(x => x.BulkUpsertAsync(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<SensorGlucose> records, WriteOrigin _, CancellationToken _) => written.AddRange(records))
+            .ReturnsAsync((IEnumerable<SensorGlucose> records, WriteOrigin _, CancellationToken _) => [.. records]);
+        return written;
+    }
+
+    private void VerifyNothingDeleted()
+    {
+        _sgRepoMock.Verify(
+            x => x.InvalidateAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _sgRepoMock.Verify(
+            x => x.StoreDeletedAsync(It.IsAny<IReadOnlyCollection<SensorGlucose>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>An uploader's <c>isValid: false</c> of a reading it read back deletes it, echo or not.</summary>
+    [Fact]
+    public async Task AnUploadersInvalidEchoOfAReading_DeletesIt()
+    {
+        var unkeyed = new SensorGlucose { Id = Guid.Parse("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f"), LegacyId = null, DataSource = "dexcom-connector" };
+        _sgRepoMock
+            .Setup(x => x.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([unkeyed]);
+        Hold();
+
+        await _decomposer.DecomposeBatchAsync(
+            [new Entry { Id = MongoObjectId.FromGuid(unkeyed.Id), Type = "sgv", Mills = At, Sgv = 120.0, IsValid = false }],
+            WriteOrigin.Live);
+
+        _sgRepoMock.Verify(
+            x => x.InvalidateAsync(
+                It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 0),
+                It.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(new[] { unkeyed.Id })),
+                WriteOrigin.Live, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    /// <summary>A pull's <c>isValid: false</c> of a document Nocturne holds nothing of is stored deleted, as any upload's is.</summary>
+    [Fact]
+    public async Task APulledInvalidDocument_IsStoredDeleted()
+    {
+        Hold();
+        var written = CaptureWritten();
+
+        using (NightscoutPull.Begin())
+            await _decomposer.DecomposeBatchAsync(
+                [new Entry { Id = "entry-new", Type = "sgv", Mills = At, Sgv = 120.0, IsValid = false }], WriteOrigin.Live);
+
+        _sgRepoMock.Verify(
+            x => x.StoreDeletedAsync(
+                It.Is<IReadOnlyCollection<SensorGlucose>>(rows => rows.Single().LegacyId == "entry-new"), It.IsAny<CancellationToken>()),
+            Times.Once);
+        written.Should().BeEmpty();
+    }
+
+    /// <summary>The echo of a send writes nothing, whatever it says of its validity.</summary>
+    [Fact]
+    public async Task APulledInvalidEcho_DeletesNothing()
+    {
+        Hold("entry-1");
+        Sent("xdrip", sent: null);
+        var written = CaptureWritten();
+
+        using (NightscoutPull.Begin())
+            await _decomposer.DecomposeBatchAsync(
+                [new Entry { Id = "entry-1", Type = "sgv", Mills = At, Sgv = 120.0, IsValid = false }], WriteOrigin.Live);
+
+        VerifyNothingDeleted();
+        written.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A pulled copy of a reading write-back sent, which is none of the documents it sent, is an edit made
+    /// upstream: it is written under the reading's own source, and kept as what the reading matches upstream.
+    /// </summary>
+    [Fact]
+    public async Task AnUpstreamEditOfASentReading_IsWrittenUnderItsSource_AndKeptAsWhatUpstreamHolds()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var sentDocument = new Entry { Id = "entry-1", Type = "sgv", Mills = At, Sgv = 120.0 };
+        Hold("entry-1");
+        Sent("xdrip", WriteBackFingerprint.Accepted(null, [WriteBackFingerprint.Of(sentDocument)], now));
+        var written = CaptureWritten();
+        var edited = new Entry { Id = "entry-1", Type = "sgv", Mills = At, Sgv = 150.0, DataSource = DataSources.NightscoutConnector };
+
+        using (NightscoutPull.Begin())
+            await _decomposer.DecomposeBatchAsync([edited], WriteOrigin.Live);
+
+        written.Should().ContainSingle().Which.Should().Match<SensorGlucose>(r => r.LegacyId == "entry-1" && r.DataSource == "xdrip");
+        _keysMock.Verify(
+            x => x.RecordSentAsync(
+                It.Is<IReadOnlyList<WriteBackSentRecord>>(records => records.Single().LegacyId == "entry-1"
+                    && records.Single().Documents.SequenceEqual(new[] { WriteBackFingerprint.Of(edited) })),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task APulledCopyIsReadAsTheEchoOfASendOrTheUpstreamsOwn_AndAnUploadAsNeither()
+    {
+        Hold("entry-1");
+        Sent("xdrip", sent: null);
+        var echo = new Entry { Id = "entry-1", Type = "sgv", Mills = At, Sgv = 120.0 };
+        var unsent = new Entry { Id = "entry-2", Type = "sgv", Mills = At, Sgv = 130.0 };
+
+        (await _decomposer.ReadPulledCopiesAsync([echo, unsent])).Should().BeEmpty();
+        _sgRepoMock.Verify(
+            x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        IReadOnlyDictionary<Entry, PulledCopy> copies;
+        using (NightscoutPull.Begin())
+            copies = await _decomposer.ReadPulledCopiesAsync([echo, unsent]);
+
+        copies.Should().HaveCount(2);
+        copies[echo].Should().Be(PulledCopy.Echo);
+        copies[unsent].Should().Be(PulledCopy.Unsent);
+        _sgRepoMock.Verify(
+            x => x.BulkUpsertAsync(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    /// <summary>A reading's echo is looked for only among the readings of its own type.</summary>
+    [Fact]
+    public async Task AnUploadsServedIdIsLookedUpOnlyInItsOwnTypesTable()
+    {
+        _mgRepoMock
+            .Setup(x => x.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        await _decomposer.DecomposeBatchAsync(
+            [new Entry { Id = MongoObjectId.FromGuid(Guid.CreateVersion7()), Type = "mbg", Mills = At, Mbg = 120.0 }],
+            WriteOrigin.Live);
+
+        _mgRepoMock.Verify(
+            x => x.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Once);
+        _sgRepoMock.Verify(
+            x => x.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

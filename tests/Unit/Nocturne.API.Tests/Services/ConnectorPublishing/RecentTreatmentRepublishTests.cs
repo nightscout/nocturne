@@ -5,6 +5,7 @@ using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Tests.Services.Treatments;
 using Nocturne.API.Tests.Services.V4;
 using Nocturne.API.Services.V4;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
@@ -40,7 +41,7 @@ public class RecentTreatmentRepublishTests : IDisposable
     private readonly NocturneDbContext _context;
     private readonly PublishSkipTally _tally = new();
     private readonly Mock<IDataEventSink<Treatment>> _events = new();
-    private readonly TreatmentPublisher _publisher;
+    private readonly ITreatmentPublisher _publisher;
     private CarbIntakeRepository _carbIntakes = null!;
     private StateSpanRepository _stateSpans = null!;
     private Nocturne.Core.Contracts.Treatments.ITreatmentService _treatments = null!;
@@ -49,7 +50,7 @@ public class RecentTreatmentRepublishTests : IDisposable
     {
         _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
         _context = _db.CreateContext();
-        _publisher = NewPublisher();
+        _publisher = ConnectorStoreFailures<ITreatmentPublisher>.Over(NewPublisher());
     }
 
     public void Dispose()
@@ -182,9 +183,9 @@ public class RecentTreatmentRepublishTests : IDisposable
     public async Task A_live_pull_of_another_uploaders_record_is_announced_as_a_pull_and_so_is_the_next()
     {
         await _treatments.CreateTreatmentsAsync([UploadedBy("aaps-uploader", 35)], WriteOrigin.Backfill);
-        var announced = new List<Treatment>();
+        var announced = new List<(string? Source, bool Pulled)>();
         _events.Setup(e => e.OnUpdatedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
-            .Callback<Treatment, CancellationToken>((t, _) => announced.Add(t))
+            .Callback<Treatment, CancellationToken>((t, _) => announced.Add((t.DataSource, NightscoutPull.IsUnderWay)))
             .Returns(Task.CompletedTask);
 
         await CrawlAsync(50);
@@ -195,11 +196,7 @@ public class RecentTreatmentRepublishTests : IDisposable
         await CrawlAsync(60);
 
         (await StoredCarbsAsync()).Should().Be(60, "the row was never sent to Nightscout, so its copy is no echo");
-        announced.Should().HaveCount(2).And.AllSatisfy(t =>
-        {
-            t.PulledFromNightscout.Should().BeTrue();
-            t.DataSource.Should().Be("aaps-uploader");
-        });
+        announced.Should().Equal(("aaps-uploader", true), ("aaps-uploader", true));
         _events.Verify(e => e.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -311,11 +308,17 @@ public class RecentTreatmentRepublishTests : IDisposable
         await _publisher.PublishTreatmentsAsync([Override(60)], Source, WriteOrigin.Backfill);
         (await StoredSpanAsync()).WrittenLive.Should().BeFalse();
 
+        var pulled = false;
+        _events.Setup(e => e.OnUpdatedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .Callback(() => pulled = NightscoutPull.IsUnderWay)
+            .Returns(Task.CompletedTask);
+
         (await _publisher.PublishRecentTreatmentsAsync([Override(30)], Source, WriteOrigin.Live)).Should().Be(1);
 
+        pulled.Should().BeTrue();
         (await StoredSpanAsync()).WrittenLive.Should().BeFalse("write-back sends no pulled treatment");
         _events.Verify(e => e.OnUpdatedAsync(
-            It.Is<Treatment>(t => t.LegacyId == "ov-1" && t.Duration == 30 && t.PulledFromNightscout && t.DataSource == Source), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<Treatment>(t => t.LegacyId == "ov-1" && t.Duration == 30 && t.DataSource == Source), It.IsAny<CancellationToken>()), Times.Once);
         _events.Verify(e => e.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 

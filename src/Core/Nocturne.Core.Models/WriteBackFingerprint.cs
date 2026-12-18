@@ -2,14 +2,15 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Nocturne.Core.Models;
 
 /// <summary>
-/// A stable hash of what a treatment document says upstream, the same whether it is taken from the
-/// document Nightscout write-back sent or from the copy the Nightscout connector pulls back. A pulled
-/// copy whose fingerprint is one of a send a row keeps (<see cref="Stored"/>, <see cref="MayBeSent"/>)
-/// is that send's echo; any other is an edit made upstream.
+/// A stable hash of what a treatment, entry or activity document says upstream, the same whether it is
+/// taken from the document Nightscout write-back sent or from the copy the Nightscout connector pulls
+/// back. A pulled copy whose fingerprint is one of a send a row keeps (<see cref="Stored"/>,
+/// <see cref="MayBeSent"/>) is that send's echo; any other is an edit made upstream.
 /// </summary>
 /// <remarks>
 /// Only the fields write-back sends and an upstream edit can change are read, each through the
@@ -25,8 +26,8 @@ public static class WriteBackFingerprint
 {
     public static string Of(Treatment treatment)
     {
-        var canonical = JsonSerializer.Serialize(new[]
-        {
+        return Hash(
+        [
             Text(treatment.EventType?.Trim()),
             treatment.Mills.ToString(CultureInfo.InvariantCulture),
             Number(treatment.Insulin),
@@ -54,10 +55,88 @@ public static class WriteBackFingerprint
             Number(treatment.InsulinDelivered),
             Number(treatment.InsulinProgrammed),
             treatment.IsValid == false ? "invalid" : null,
-        });
-
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
+        ]);
     }
+
+    /// <summary>
+    /// The fingerprint of an entry. Nightscout rewrites its <c>dateString</c>, <c>sysTime</c> and
+    /// <c>utcOffset</c> as it stores it, so none of them is read: <c>date</c> is kept as sent.
+    /// </summary>
+    public static string Of(Entry entry)
+    {
+        return Hash(
+        [
+            Text(entry.Type?.ToLowerInvariant()),
+            entry.Mills.ToString(CultureInfo.InvariantCulture),
+            Number(entry.Sgv),
+            Number(entry.Mgdl),
+            Number(entry.Mbg),
+            Text(entry.Direction),
+            Number(entry.Trend),
+            Number(entry.TrendRate),
+            Number(entry.Delta),
+            Number(entry.Noise),
+            Number(entry.Filtered),
+            Number(entry.Unfiltered),
+            Number(entry.Rssi),
+            Number(entry.Slope),
+            Number(entry.Intercept),
+            Number(entry.Scale),
+            Text(entry.Device),
+            Text(entry.Notes),
+            Text(entry.Quality),
+            Text(entry.SensorStatus),
+            entry.IsValid == false ? "invalid" : null,
+        ]);
+    }
+
+    /// <summary>
+    /// The fingerprint of an activity. <c>created_at</c> is read only where the activity carries no other time
+    /// (<see cref="ActivityTime"/>), since an update up to 15.0.6 sets it to the time it is stored.
+    /// </summary>
+    public static string Of(Activity activity)
+    {
+        return Hash(
+        [
+            Text(activity.Type),
+            ActivityTime.MillsOf(activity).ToString(CultureInfo.InvariantCulture),
+            Number(activity.Duration),
+            Text(activity.Description),
+            Text(activity.Intensity),
+            Text(activity.Notes),
+            Text(activity.EnteredBy),
+            Number(activity.Distance),
+            Text(activity.DistanceUnits),
+            Number(activity.Energy),
+            Text(activity.EnergyUnits),
+            Text(activity.Name),
+            .. (activity.AdditionalProperties ?? [])
+                .Where(p => !StampedByNightscout.Contains(p.Key))
+                .OrderBy(p => p.Key, StringComparer.Ordinal)
+                .Select(p => (p.Key, Value: Canonical(JsonSerializer.SerializeToNode(p.Value))))
+                .Where(p => p.Value is not null)
+                .SelectMany(p => new[] { p.Key, p.Value }),
+        ]);
+    }
+
+    private static readonly HashSet<string> StampedByNightscout =
+        new(StringComparer.Ordinal) { "identifier", "srvModified", "srvCreated", "sysTime", "isValid" };
+
+    /// <summary>A JSON value with its numbers in one spelling and its objects in key order; null for a null.</summary>
+    private static string? Canonical(JsonNode? node) => node switch
+    {
+        null => null,
+        JsonObject properties => "{" + string.Join(',', properties
+            .OrderBy(p => p.Key, StringComparer.Ordinal)
+            .Select(p => JsonSerializer.Serialize(p.Key) + ":" + (Canonical(p.Value) ?? "null"))) + "}",
+        JsonArray items => "[" + string.Join(',', items.Select(item => Canonical(item) ?? "null")) + "]",
+        _ when node.GetValueKind() == JsonValueKind.Number =>
+            JsonSerializer.Deserialize<double>(node).ToString(CultureInfo.InvariantCulture),
+        _ => node.ToJsonString(),
+    };
+
+    private static string Hash(string?[] fields) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(fields))));
 
     /// <summary>
     /// Sends a row keeps begun after its confirmed one (<see cref="Sending"/>). Past them the oldest

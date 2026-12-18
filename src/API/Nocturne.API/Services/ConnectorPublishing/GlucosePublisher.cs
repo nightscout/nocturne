@@ -130,7 +130,8 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
         var writtenBackAs = uuids.ToLookup(u => u.WireId, u => u.LegacyId, StringComparer.Ordinal);
 
         return await SelectByFingerprintAsync(
-            _entryKeys, source, entries, uuids.Select(u => u.LegacyId), UpstreamFingerprint,
+            _entryKeys, source, entries, await _entryService.ReadPulledCopiesAsync(entries, cancellationToken),
+            uuids.Select(u => u.LegacyId), UpstreamFingerprint,
             (entry, held) =>
             {
                 var echo = writtenBackAs[entry.Id!].Any(held.Contains)

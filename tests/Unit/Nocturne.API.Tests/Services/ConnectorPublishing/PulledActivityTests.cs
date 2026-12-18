@@ -47,17 +47,21 @@ public class PulledActivityTests : IDisposable
 
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
-    private readonly FakeHttpHandler _upstream = new(_ => new HttpResponseMessage(HttpStatusCode.OK));
+    private readonly FakeHttpHandler _upstream;
+    private string _heldUpstream = "[]";
     private readonly ActivityService _activities;
-    private readonly MetadataPublisher _publisher;
+    private readonly IMetadataPublisher _publisher;
 
     public PulledActivityTests()
     {
+        _upstream = new FakeHttpHandler(request => FakeHttpHandler.Json(request.Method == HttpMethod.Get ? _heldUpstream : "[]"));
         _db = TestDbContextFactory.CreateSqliteWithTenant(Guid.Parse("00000000-0000-0000-0000-000000000001"));
         _context = _db.CreateContext();
         var contexts = new TestNocturneDbContextFactory(_context);
         var audit = new TestAuditActor();
         var spans = new StateSpanRepository(contexts, Mock.Of<IDuplicateLinker>(), audit, NullLogger<StateSpanRepository>.Instance);
+
+        var keys = new DecomposedActivityKeys(contexts, TimeProvider.System);
 
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
         loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>()))
@@ -68,6 +72,7 @@ public class PulledActivityTests : IDisposable
                 WriteBackEnabled = true,
                 WriteBackBatchSize = 50,
             });
+        var decomposer = ActivityDecomposerDoubles.Build(stateSpans: spans, keys: keys);
         _activities = new ActivityService(
             new StateSpanService(spans, NullLogger<StateSpanService>.Instance),
             Mock.Of<ISleepService>(),
@@ -75,18 +80,17 @@ public class PulledActivityTests : IDisposable
             Mock.Of<ISignalRBroadcastService>(),
             new NightscoutActivityWriteBackSink(
                 new HttpClient(_upstream), loader.Object, new NightscoutCircuitBreaker(new FakeTimeProvider()),
-                Mock.Of<ITenantAccessor>(), NullLogger<NightscoutActivityWriteBackSink>.Instance),
-            new ActivityDecomposer(
-                Mock.Of<IActivityRecordRepository>(), spans, Mock.Of<ISleepService>(), TimeProvider.System,
-                NullLogger<ActivityDecomposer>.Instance),
+                Mock.Of<ITenantAccessor>(), keys, NullLogger<NightscoutActivityWriteBackSink>.Instance),
+            decomposer,
             Mock.Of<IHeartRateService>(),
             Mock.Of<IStepCountService>(),
             NullLogger<ActivityService>.Instance);
-        _publisher = new MetadataPublisher(
+        _publisher = ConnectorStoreFailures<IMetadataPublisher>.Over(new MetadataPublisher(
             Mock.Of<IProfileWriteService>(),
             Mock.Of<IFoodService>(),
             Mock.Of<IConnectorFoodEntryService>(),
             _activities,
+            decomposer,
             Mock.Of<IStateSpanService>(),
             Mock.Of<ISystemEventRepository>(),
             Mock.Of<INoteRepository>(),
@@ -96,13 +100,13 @@ public class PulledActivityTests : IDisposable
             Mock.Of<ISleepService>(),
             Mock.Of<ITenantOwnerResolver>(),
             new SettableTenantAccessor(),
-            new DecomposedActivityKeys(contexts),
+            keys,
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
             audit,
             new PublishSkipTally(),
             Mock.Of<IDocumentProcessingService>(),
-            NullLogger<MetadataPublisher>.Instance);
+            NullLogger<MetadataPublisher>.Instance));
     }
 
     public void Dispose()
@@ -112,7 +116,7 @@ public class PulledActivityTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>An unchanged activity is announced too, and each sync pulls the newest one again.</summary>
+    /// <summary>Each sync pulls the newest activity again, changed or not.</summary>
     [Theory]
     [InlineData(30)]
     [InlineData(45)]
@@ -128,38 +132,30 @@ public class PulledActivityTests : IDisposable
         (Minutes(stored), stored.Source, stored.WrittenLive).Should().Be((pulledMinutes, "xdrip", false));
     }
 
-    [Fact]
-    public async Task AnUploadBesideAPulledActivity_IsTheOnlyOneWrittenBack()
-    {
-        await UploadAsync(30, WriteOrigin.Backfill);
-        var pulled = Activity("act-1", 30, Source);
-        var uploaded = Activity("act-2", 30, "xdrip");
-
-        var announced = await _activities.CreateActivitiesAsync([pulled, uploaded], WriteOrigin.Live);
-
-        announced.Select(a => (a.Id, a.DataSource, a.PulledFromNightscout)).Should().Equal(
-            ("act-1", "xdrip", true), ("act-2", "xdrip", false));
-        _upstream.Requests.Should().ContainSingle().Which.Body.Should().Contain("act-2").And.NotContain("act-1");
-    }
-
     /// <summary>
-    /// The uploader's restatement reaches the source too, so the copy the source serves next is the activity
-    /// as it stands rather than an edit of it.
+    /// The uploader's restatement reaches the source too, so a copy the source serves next is an edit of it
+    /// only when it is neither what was sent nor what the source held before.
     /// </summary>
     [Fact]
-    public async Task AnActivityAnotherUploaderRestates_IsTheBaselineItsSourceIsComparedWithNext()
+    public async Task APulledActivityAnotherUploaderRestates_IsSentOnce_AndItsSourceIsComparedWithThatSend()
     {
         await PullAsync(30);
+        _heldUpstream = """[{"_id":"65f0a1b2c3d4e5f601234567","type":"exercise","created_at":"2026-03-01T09:00:00.000Z","duration":30,"identifier":"act-1"}]""";
         await UploadAsync(45, WriteOrigin.Live);
         var restated = await StoredAsync();
-        (Minutes(restated), restated.Source, restated.UpstreamFingerprint).Should().Be((45, Source, null));
+        (Minutes(restated), restated.Source).Should().Be((45, Source));
+        Writes().Should().ContainSingle().Which.Body.Should().Contain("\"duration\":45").And.Contain("65f0a1b2c3d4e5f601234567");
 
-        (await PullRecentAsync(46)).Should().Be(0, "the source's copy is taken as the baseline");
+        (await PullRecentAsync(45)).Should().Be(0, "the source serves what was sent");
+        (await PullRecentAsync(30)).Should().Be(0, "a pull may have read the source before the edit reached it");
         Minutes(await StoredAsync()).Should().Be(45);
 
         (await PullRecentAsync(60)).Should().Be(1, "the source changed the activity after that");
         Minutes(await StoredAsync()).Should().Be(60);
+        Writes().Should().ContainSingle();
     }
+
+    private List<RecordedRequest> Writes() => [.. _upstream.Requests.Where(r => r.Method != HttpMethod.Get)];
 
     private static Activity Activity(string id, double minutes, string source) => new()
     {

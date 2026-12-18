@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -224,6 +225,11 @@ internal class EntryService : IEntryService
 
     /// <summary>Share of an upload that must already be stored to report a re-upload loop.</summary>
     private const double ReuploadLoopDuplicateRatio = 0.95;
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<Entry, PulledCopy>> ReadPulledCopiesAsync(
+        IReadOnlyList<Entry> entries, CancellationToken cancellationToken = default) =>
+        _decomposer.ReadPulledCopiesAsync(entries, cancellationToken);
 
     /// <inheritdoc />
     public async Task<Entry?> GetCurrentEntryAsync(CancellationToken cancellationToken = default)

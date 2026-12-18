@@ -1,0 +1,169 @@
+using System.Reflection;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Nightscout.Configurations;
+using Nocturne.Connectors.Nightscout.Services;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Treatments;
+
+namespace Nocturne.API.Tests.Infrastructure;
+
+/// <summary>
+/// Everything the Nightscout connector writes runs as a <see cref="NightscoutPull"/>, so write-back never
+/// sends a pull to the Nightscout it came from, and nothing else runs as one.
+/// </summary>
+/// <remarks>
+/// Every method of every publisher is called through the store a connector holds, so a method added to one is
+/// checked unasked. The connector's constructors are read for what else it could write through.
+/// <para>
+/// It cannot see a store that puts its work on a queue: the mark follows the awaited call, and work another
+/// scope runs later announces without it. It cannot see a service the connector takes from an
+/// <see cref="IServiceProvider"/> built elsewhere, and it does not judge what a permitted type does.
+/// </para>
+/// </remarks>
+[Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
+public class NightscoutPullGuardTests
+{
+    private static readonly Type[] Publishers = [.. typeof(IConnectorPublisher).GetProperties()
+        .Select(p => p.PropertyType)
+        .Where(t => t.IsInterface && t != typeof(IConnectorStateStore))];
+
+    /// <summary>What the connector and its sinks may be given. None but the publisher stores a record.</summary>
+    private static readonly Type[] GivenToTheConnector =
+    [
+        typeof(IConnectorPublisher),
+        typeof(IRetryDelayStrategy),
+        typeof(IConnectorServerResolver<>),
+        typeof(IConnectorRegistration<>),
+        typeof(IConnectorConfigurationLoader<>),
+        typeof(ITenantAccessor),
+        // These record what was sent, and announce nothing.
+        typeof(IWriteBackSends),
+        typeof(IWriteBackSentRecords),
+        typeof(IDecomposedEntryKeys),
+        typeof(IDecomposedActivityKeys),
+    ];
+
+    /// <summary>Who may say that a write is a pull. A caller of the API must never be among them.</summary>
+    private static readonly string[] Markers =
+    [
+        "src/API/Nocturne.API/Services/ConnectorPublishing/ConnectorStoreFailures.cs: Translated",
+        // A change of a duplicate group announces a connector row whose own content nothing changed.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: RaiseEntriesProjectionAsync",
+    ];
+
+    /// <summary>A store whose every method notes whether it runs as a pull.</summary>
+    public class Noting<TStore> : DispatchProxy
+        where TStore : class
+    {
+        public bool? RanAsPull { get; private set; }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            RanAsPull = NightscoutPull.IsUnderWay;
+            var result = targetMethod!.ReturnType.GetGenericArguments().Single();
+            return typeof(Task).GetMethod(nameof(Task.FromResult))!.MakeGenericMethod(result)
+                .Invoke(null, [result.IsValueType ? Activator.CreateInstance(result) : null]);
+        }
+    }
+
+    private static async Task<bool?> RunsAsPullAsync<TStore>(MethodInfo method, string source)
+        where TStore : class
+    {
+        var inner = DispatchProxy.Create<TStore, Noting<TStore>>();
+        var arguments = method.GetParameters()
+            .Select(p => p.Name == "source" ? source
+                : p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null)
+            .ToArray();
+        await (Task)method.Invoke(ConnectorStoreFailures<TStore>.Over(inner), arguments)!;
+        return ((Noting<TStore>)(object)inner).RanAsPull;
+    }
+
+    private static Task<bool?> RunsAsPullAsync(Type store, MethodInfo method, string source) =>
+        (Task<bool?>)typeof(NightscoutPullGuardTests)
+            .GetMethods(BindingFlags.NonPublic | BindingFlags.Static)
+            .Single(m => m.Name == nameof(RunsAsPullAsync) && m.IsGenericMethod)
+            .MakeGenericMethod(store)
+            .Invoke(null, [method, source])!;
+
+    private static IEnumerable<(Type Store, MethodInfo Method)> Writes =>
+        from store in Publishers
+        from method in store.GetMethods()
+        where !method.Name.StartsWith("Get", StringComparison.Ordinal)
+        select (store, method);
+
+    [Fact]
+    public async Task EveryWriteTheNightscoutConnectorMakes_RunsAsAPull_AndNoOtherConnectorsDoes()
+    {
+        foreach (var (store, method) in Writes)
+        {
+            var name = $"{store.Name}.{method.Name}";
+            method.GetParameters().Should().Contain(
+                p => p.Name == "source" && p.ParameterType == typeof(string),
+                "{0} is told from a user's write only by the connector it names", name);
+            (await RunsAsPullAsync(store, method, DataSources.NightscoutConnector)).Should().BeTrue("{0} is a pull", name);
+            (await RunsAsPullAsync(store, method, DataSources.DexcomConnector)).Should().BeFalse("{0} pulled from elsewhere", name);
+        }
+
+        NightscoutPull.IsUnderWay.Should().BeFalse("the mark ends with the write");
+    }
+
+    [Fact]
+    public void TheScanFindsThePublishersAndTheirWrites()
+    {
+        Publishers.Should().BeEquivalentTo(
+            [typeof(IGlucosePublisher), typeof(ITreatmentPublisher), typeof(IDevicePublisher), typeof(IMetadataPublisher)]);
+        Writes.Select(w => w.Method.Name).Should().Contain(
+        [
+            nameof(IGlucosePublisher.PublishEntriesAsync), nameof(IGlucosePublisher.PublishRecentEntriesAsync),
+            nameof(ITreatmentPublisher.PublishTreatmentsAsync), nameof(ITreatmentPublisher.PublishRecentTreatmentsAsync),
+            nameof(IDevicePublisher.PublishDeviceStatusAsync), nameof(IDevicePublisher.PublishRecentDeviceStatusAsync),
+            nameof(IMetadataPublisher.PublishActivityAsync), nameof(IMetadataPublisher.PublishRecentActivityAsync),
+            nameof(IMetadataPublisher.PublishFoodAsync), nameof(IMetadataPublisher.PublishProfilesAsync),
+        ]);
+    }
+
+    private static IEnumerable<(string Owner, Type Given)> GivenInTheConnector =>
+        from type in typeof(NightscoutConnectorService).Assembly.GetTypes()
+        from constructor in type.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+        from parameter in constructor.GetParameters()
+        let given = parameter.ParameterType
+        where given.IsInterface && (given == typeof(IServiceProvider) || given.Namespace?.StartsWith("Nocturne", StringComparison.Ordinal) == true
+            || given.Name == "IServiceScopeFactory")
+        select (type.Name, given.IsGenericType ? given.GetGenericTypeDefinition() : given);
+
+    [Fact]
+    public void TheNightscoutConnectorWritesThroughNothingButThePublisher()
+    {
+        GivenInTheConnector.Where(g => !GivenToTheConnector.Contains(g.Given))
+            .Select(g => $"{g.Owner} takes {g.Given.Name}").Distinct()
+            .Should().BeEmpty(
+                "a store the connector reaches past IConnectorPublisher writes without the mark, so write-back "
+                + "would send what it pulled straight back; publish through IConnectorPublisher, or list the type "
+                + "here when it stores no record");
+
+        GivenToTheConnector.Except(GivenInTheConnector.Select(g => g.Given))
+            .Should().BeEmpty("a listed type the connector no longer takes would cover a later one unseen");
+    }
+
+    [Fact]
+    public void NothingElseSaysThatAWriteIsAPull()
+    {
+        RepoSources.Src
+            .Where(file => file.Text.Contains(nameof(NightscoutPull), StringComparison.Ordinal))
+            .SelectMany(file => file.Tree.GetRoot().DescendantNodes().OfType<MemberAccessExpressionSyntax>()
+                .Where(a => a.Name.Identifier.ValueText == nameof(NightscoutPull.Begin)
+                    && a.Expression.ToString().EndsWith(nameof(NightscoutPull), StringComparison.Ordinal))
+                .Select(a => $"{file.Path}: {a.Ancestors().OfType<MethodDeclarationSyntax>().Last().Identifier.ValueText}"))
+            .Distinct()
+            .Should().BeEquivalentTo(
+                Markers,
+                "a write marked as a pull is never sent back, so a mark a client can reach loses that client's changes");
+    }
+}
