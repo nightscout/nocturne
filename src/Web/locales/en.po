@@ -989,7 +989,6 @@ msgstr "Connection successful{0}. <0/>"
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/routes/(authenticated)/settings/migration/+page.svelte
-#: src/routes/(authenticated)/settings/migration/+page.svelte
 msgid "Connection test failed"
 msgstr "Connection test failed"
 
@@ -30824,7 +30823,7 @@ msgstr "We could not save your answer."
 msgid "We could not save your units and timezone."
 msgstr "We could not save your units and timezone."
 
-#: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+#: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Your Nightscout connection is not saved yet."
 msgstr "Your Nightscout connection is not saved yet."
 
@@ -39358,9 +39357,8 @@ msgstr "The import was canceled."
 msgid "The import stopped because the server restarted. Start it again from Settings."
 msgstr "The import stopped because the server restarted. Start it again from Settings."
 
-#: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
-msgid "The import stopped because of an error."
-msgstr "The import stopped because of an error."
+#~ msgid "The import stopped because of an error."
+#~ msgstr "The import stopped because of an error."
 
 #: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
 msgid "Nocturne is copying entries, treatments, and profiles from Nightscout. The import continues on the server if you close this page."
@@ -64205,3 +64203,149 @@ msgstr "An owner must add a passkey before they link Nocturne Relay sign-in."
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "Nocturne Relay refused the sign-in."
 msgstr "Nocturne Relay refused the sign-in."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "The connection test failed. Check the details and try again."
+msgstr "The connection test failed. Check the details and try again."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Enter the Nightscout URL."
+msgstr "Enter the Nightscout URL."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The Nightscout URL must start with http:// or https://."
+msgstr "The Nightscout URL must start with http:// or https://."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Enter the MongoDB connection string."
+msgstr "Enter the MongoDB connection string."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Enter the MongoDB database name."
+msgstr "Enter the MongoDB database name."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout did not accept the API secret. Check the secret and try again."
+msgstr "Nightscout did not accept the API secret. Check the secret and try again."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Enter the API secret."
+msgstr "Enter the API secret."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout refused the request. A firewall, a proxy or the API secret can cause this."
+msgstr "Nightscout refused the request. A firewall, a proxy or the API secret can cause this."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne could not reach Nightscout. Check the URL and that the site is online."
+msgstr "Nocturne could not reach Nightscout. Check the URL and that the site is online."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne did not send the request because the address is not allowed. Check the URL."
+msgstr "Nocturne did not send the request because the address is not allowed. Check the URL."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout answered with an error. Check that the URL is a Nightscout site."
+msgstr "Nightscout answered with an error. Check that the URL is a Nightscout site."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout refused access to this data. Check the API secret and start the import again."
+msgstr "Nightscout refused access to this data. Check the API secret and start the import again."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne could not reach Nightscout. Start the import again later."
+msgstr "Nocturne could not reach Nightscout. Start the import again later."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout answered with an error for this data. Start the import again later."
+msgstr "Nightscout answered with an error for this data. Start the import again later."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne could not save this data. Start the import again."
+msgstr "Nocturne could not save this data. Start the import again."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout did not allow this API secret to read this data."
+msgstr "Nightscout did not allow this API secret to read this data."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "This data was not imported. Start the import again."
+msgstr "This data was not imported. Start the import again."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "This data was skipped."
+msgstr "This data was skipped."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Skipped. To import access tokens, use an admin API secret."
+msgstr "Skipped. To import access tokens, use an admin API secret."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Skipped. This Nightscout has no profile to import."
+msgstr "Skipped. This Nightscout has no profile to import."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Skipped. This data cannot be imported from MongoDB."
+msgstr "Skipped. This data cannot be imported from MongoDB."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Your Nightscout connection has no URL. Enter it in the connection settings."
+msgstr "Your Nightscout connection has no URL. Enter it in the connection settings."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "An import is already running. Wait for it to finish."
+msgstr "An import is already running. Wait for it to finish."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "The import failed. Check the source details, then start it again."
+msgstr "The import failed. Check the source details, then start it again."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "The import stopped because the server restarted. Start it again."
+msgstr "The import stopped because the server restarted. Start it again."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Some collections were not imported. Start the import again to retry them."
+msgstr "Some collections were not imported. Start the import again to retry them."
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Some collections were skipped."
+msgstr "Some collections were skipped."
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The request to Nightscout failed. Check the Nightscout URL and try again."
+msgstr "The request to Nightscout failed. Check the Nightscout URL and try again."
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "No Nightscout URL is set. Enter the URL."
+msgstr "No Nightscout URL is set. Enter the URL."
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "This path holds a Nocturne credential. Nocturne never sends it to another host."
+msgstr "This path holds a Nocturne credential. Nocturne never sends it to another host."
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The path must stay under the Nightscout URL."
+msgstr "The path must stay under the Nightscout URL."
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "Nightscout did not answer in time. Try again later."
+msgstr "Nightscout did not answer in time. Try again later."
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "Enter the path to test."
+msgstr "Enter the path to test."
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The request to Nocturne failed. Try again."
+msgstr "The request to Nocturne failed. Try again."
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The comparison failed."
+msgstr "The comparison failed."
+
+#: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
+msgid "The import failed. Check the source details, then start it again from Settings."
+msgstr "The import failed. Check the source details, then start it again from Settings."
