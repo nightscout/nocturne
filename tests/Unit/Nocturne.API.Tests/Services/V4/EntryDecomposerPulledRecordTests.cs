@@ -14,8 +14,8 @@ namespace Nocturne.API.Tests.Services.V4;
 
 /// <summary>
 /// A live pull by the Nightscout connector over a reading another uploader stored, through the real
-/// decomposer and stores: the reading keeps its source, the entry event is marked as a pull so that
-/// write-back skips it, and the next pull is still applied.
+/// decomposer and stores: the reading keeps its source, it is announced inside the pull so that write-back
+/// skips it, and the next pull is still applied.
 /// </summary>
 [Trait("Category", "Unit")]
 public class EntryDecomposerPulledRecordTests : IDisposable
@@ -24,7 +24,7 @@ public class EntryDecomposerPulledRecordTests : IDisposable
 
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
-    private readonly List<Entry> _updated = [];
+    private readonly List<(string? Source, bool Pulled)> _updated = [];
     private readonly EntryDecomposer _decomposer;
 
     public EntryDecomposerPulledRecordTests()
@@ -35,7 +35,7 @@ public class EntryDecomposerPulledRecordTests : IDisposable
         var audit = new TestAuditActor();
         var sink = new Mock<IDataEventSink<Entry>>();
         sink.Setup(s => s.OnUpdatedAsync(It.IsAny<Entry>(), It.IsAny<CancellationToken>()))
-            .Callback<Entry, CancellationToken>((entry, _) => _updated.Add(entry))
+            .Callback<Entry, CancellationToken>((entry, _) => _updated.Add((entry.DataSource, NightscoutPull.IsUnderWay)))
             .Returns(Task.CompletedTask);
         _decomposer = EntryDecomposerDoubles.Build(
             sensorGlucose: new SensorGlucoseRepository(
@@ -61,6 +61,7 @@ public class EntryDecomposerPulledRecordTests : IDisposable
     {
         await WriteAsync(Reading(type, 100, "xdrip"), WriteOrigin.Backfill, batch);
 
+        using var pull = NightscoutPull.Begin();
         await WriteAsync(Reading(type, 120, DataSources.NightscoutConnector), WriteOrigin.Live, batch);
 
         (await StoredAsync(type)).Should().Be((120, "xdrip", false));
@@ -68,18 +69,20 @@ public class EntryDecomposerPulledRecordTests : IDisposable
         await WriteAsync(Reading(type, 140, DataSources.NightscoutConnector), WriteOrigin.Live, batch);
 
         (await StoredAsync(type)).Should().Be((140, "xdrip", false));
-        _updated.Select(e => (e.DataSource, e.PulledFromNightscout)).Should().Equal(("xdrip", true), ("xdrip", true));
+        _updated.Should().Equal(("xdrip", true), ("xdrip", true));
     }
 
-    [Fact]
-    public async Task AnotherUploadersResendIsNotAnnouncedAsAPull()
+    [Theory]
+    [InlineData("loop")]
+    [InlineData(DataSources.NightscoutConnector)]
+    public async Task AnotherUploadersResendIsNoPull_WhateverSourceItsBodyClaims(string claimed)
     {
         await WriteAsync(Reading("sgv", 100, "xdrip"), WriteOrigin.Backfill, batch: true);
 
-        await WriteAsync(Reading("sgv", 120, "loop"), WriteOrigin.Live, batch: true);
+        await WriteAsync(Reading("sgv", 120, claimed), WriteOrigin.Live, batch: true);
 
         (await StoredAsync("sgv")).Should().Be((120, "xdrip", true));
-        _updated.Should().ContainSingle().Which.PulledFromNightscout.Should().BeFalse();
+        _updated.Should().Equal(("xdrip", false));
     }
 
     private static Entry Reading(string type, double value, string source) => new()

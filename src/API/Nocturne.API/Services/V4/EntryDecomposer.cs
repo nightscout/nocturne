@@ -2,9 +2,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Entries;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -31,6 +33,8 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     private readonly IGlucoseProcessingResolver _glucoseResolver;
     private readonly IPatientDeviceStamper _patientDeviceStamper;
     private readonly IAuditContext _auditContext;
+    private readonly IDecomposedEntryKeys _keys;
+    private readonly TimeProvider _time;
 
     public EntryDecomposer(
         ISensorGlucoseRepository sensorGlucoseRepository,
@@ -39,6 +43,8 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         IGlucoseProcessingResolver glucoseResolver,
         IPatientDeviceStamper patientDeviceStamper,
         IAuditContext auditContext,
+        IDecomposedEntryKeys keys,
+        TimeProvider time,
         ILogger<EntryDecomposer> logger)
         : base(logger)
     {
@@ -48,6 +54,8 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         _glucoseResolver = glucoseResolver;
         _patientDeviceStamper = patientDeviceStamper;
         _auditContext = auditContext;
+        _keys = keys;
+        _time = time;
     }
 
     /// <summary>The tables an entry decomposes into, all keyed by its legacy id.</summary>
@@ -122,7 +130,8 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     /// legacy id or another one. Otherwise an upload's id that only names a reading with no legacy id
     /// is that reading's echo and is skipped (<see cref="EntryTable{TRecord}.Echoes"/>), and each
     /// other entry is pointed at the reading it names (<see cref="PointEntriesAtStoredRecordsAsync"/>),
-    /// where a write-back echo is skipped too.
+    /// where a write-back echo is skipped too. An edit made upstream to a reading write-back sent is written
+    /// under the reading's own source, and becomes what the next pull is compared with.
     /// </remarks>
     private async Task<InvalidatingDecomposition<Entry>> DecomposeBatchAsync(
         IReadOnlyList<Entry> entries, WriteOrigin origin, bool edit, CancellationToken ct)
@@ -139,23 +148,32 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         await meter.ReadServedAsync(ServedIds("mbg"), ct);
         await calibration.ReadServedAsync(ServedIds("cal"), ct);
         var echoes = new HashSet<Entry>(ReferenceEqualityComparer.Instance);
+        var upstreamEdits = new List<(Entry Entry, PlannedIdentity Edit)>();
         if (!edit)
         {
-            echoes.UnionWith(entries.Where(e => !PulledFromNightscout(e) && (e.Type.ToLowerInvariant() switch
+            echoes.UnionWith(entries.Where(e => !NightscoutPull.IsUnderWay && e.Type.ToLowerInvariant() switch
             {
                 "sgv" => sensor.Echoes(e.Id),
                 "mbg" => meter.Echoes(e.Id),
                 "cal" => calibration.Echoes(e.Id),
                 _ => false,
-            })));
-            echoes.UnionWith(await PointEntriesAtStoredRecordsAsync(entries.Where(e => !echoes.Contains(e)), ct));
+            }));
+            foreach (var (entry, planned) in await PointEntriesAtStoredRecordsAsync(entries.Where(e => !echoes.Contains(e)), ct))
+            {
+                if (planned.Echo)
+                    echoes.Add(entry);
+                if (!planned.UpstreamEdit)
+                    continue;
+                entry.DataSource = planned.Owner;
+                upstreamEdits.Add((entry, planned));
+            }
         }
 
         var correlationIds = await GetStoredCorrelationIdsAsync(entries.Select(e => e.Id), EntryTables, ct);
 
         var batch = entries.Select((entry, index) => new BatchEntry(index, entry)).ToList();
         var uploads = batch
-            .Where(b => !echoes.Contains(b.Entry) || (b.Entry.IsValid == false && !PulledFromNightscout(b.Entry)))
+            .Where(b => !echoes.Contains(b.Entry) || (b.Entry.IsValid == false && !NightscoutPull.IsUnderWay))
             .ToList();
         var invalid = new HashSet<Entry>(ReferenceEqualityComparer.Instance);
         invalid.UnionWith(await sensor.SortInvalidAsync(OfType(uploads, "sgv"), OfType(batch, "sgv"), edit, correlationIds, ct));
@@ -215,50 +233,85 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             await calibration.WriteAsync(result, origin, ct);
         }
 
+        await _keys.RecordAppliedAsync(
+            [.. upstreamEdits.Select(e => new WriteBackSentRecord(e.Entry.Id, null, [WriteBackFingerprint.Of(e.Entry)], RecordAccepted: e.Edit.RecordAccepted))],
+            ct);
+
         return result;
 
         static List<BatchEntry> OfType(IEnumerable<BatchEntry> entries, string type) =>
             [.. entries.Where(b => string.Equals(b.Entry.Type, type, StringComparison.OrdinalIgnoreCase))];
 
         IEnumerable<string> ServedIds(string type) => entries
-            .Where(e => string.Equals(e.Type, type, StringComparison.OrdinalIgnoreCase) && (edit || !PulledFromNightscout(e)))
+            .Where(e => string.Equals(e.Type, type, StringComparison.OrdinalIgnoreCase) && (edit || !NightscoutPull.IsUnderWay))
             .Select(e => edit ? MongoObjectId.Coerce(e.Id) : e.Id)
             .Where(id => edit ? MongoObjectId.IsObjectId(id) : MongoObjectId.IsGuidPrefixShaped(id))
             .OfType<string>();
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<Entry, PulledCopy>> ReadPulledCopiesAsync(
+        IReadOnlyList<Entry> entries, CancellationToken ct = default)
+    {
+        var copies = new Dictionary<Entry, PulledCopy>(ReferenceEqualityComparer.Instance);
+        if (!NightscoutPull.IsUnderWay)
+            return copies;
+
+        foreach (var (byType, table) in ByTable(entries))
+        {
+            foreach (var (entry, planned) in await PlanAsync(byType, table, ct))
+                copies[entry] = planned.Copy;
+        }
+
+        return copies;
+    }
+
     /// <summary>
-    /// <see cref="DecomposerBase.PointAtStoredRecordsAsync"/> for each entry type, against the one
-    /// table that type is stored in.
+    /// Points each entry at the reading it names (<see cref="DecomposerBase.ApplyStoredIdentitiesAsync"/>),
+    /// each type against the one table it is stored in.
     /// </summary>
+    private async Task<IReadOnlyDictionary<Entry, PlannedIdentity>> PointEntriesAtStoredRecordsAsync(
+        IEnumerable<Entry> entries, CancellationToken ct)
+    {
+        var pointed = new Dictionary<Entry, PlannedIdentity>(ReferenceEqualityComparer.Instance);
+        foreach (var (byType, table) in ByTable(entries))
+        {
+            foreach (var (entry, applied) in await ApplyStoredIdentitiesAsync(await PlanAsync(byType, table, ct), [table], ct))
+                pointed[entry] = applied;
+        }
+
+        return pointed;
+    }
+
+    private IEnumerable<(List<Entry> Entries, KeyedTable Table)> ByTable(IEnumerable<Entry> entries)
+    {
+        foreach (var byType in entries.GroupBy(e => e.Type.ToLowerInvariant()))
+        {
+            KeyedTable? table = byType.Key switch
+            {
+                "sgv" => Table(_sensorGlucoseRepository, WireForms.UuidPrefix),
+                "mbg" => Table(_meterGlucoseRepository, WireForms.UuidPrefix),
+                "cal" => Table(_calibrationRepository, WireForms.UuidPrefix),
+                _ => null,
+            };
+            if (table is { } keyed)
+                yield return ([.. byType], keyed);
+        }
+    }
+
     /// <remarks>
     /// An entry another uploader sent names a stored record only by the 24-hex prefix the v1 reads
     /// serve. A uuid it sends is a legacy id of its own, stored beside the record that uuid names,
     /// which <see cref="EntryReadService.GetByIdAsync"/> resolves ahead of it. A pulled copy may still
     /// carry the raw uuid older write-backs sent.
     /// </remarks>
-    /// <returns>The write-back echoes, which store nothing.</returns>
-    private async Task<HashSet<Entry>> PointEntriesAtStoredRecordsAsync(IEnumerable<Entry> entries, CancellationToken ct)
+    private Task<Dictionary<Entry, PlannedIdentity>> PlanAsync(IReadOnlyList<Entry> entries, KeyedTable table, CancellationToken ct)
     {
-        var echoes = new HashSet<Entry>(ReferenceEqualityComparer.Instance);
-        foreach (var byType in entries.GroupBy(e => e.Type.ToLowerInvariant()))
-        {
-            var table = byType.Key switch
-            {
-                "sgv" => Table(_sensorGlucoseRepository, WireForms.UuidPrefix),
-                "mbg" => Table(_meterGlucoseRepository, WireForms.UuidPrefix),
-                "cal" => Table(_calibrationRepository, WireForms.UuidPrefix),
-                _ => (KeyedTable?)null,
-            };
-            if (table is { } keyed)
-                echoes.UnionWith(await PointAtStoredRecordsAsync(
-                    byType, [keyed], PulledFromNightscout, ct, MongoObjectId.IsGuidPrefixShaped));
-        }
-
-        return echoes;
+        var now = _time.GetUtcNow();
+        return PlanStoredIdentitiesAsync(
+            entries, [table], ct, MongoObjectId.IsGuidPrefixShaped,
+            (entry, stored) => WriteBackFingerprint.MayBeSent(stored, WriteBackFingerprint.Of(entry), now));
     }
-
-    private static bool PulledFromNightscout(Entry entry) => DataSources.IsNightscoutConnector(entry.DataSource);
 
     private async Task AttributeAsync<TRecord>(
         List<TRecord> records, IReadOnlyList<DeviceCategory> categories, CancellationToken ct)

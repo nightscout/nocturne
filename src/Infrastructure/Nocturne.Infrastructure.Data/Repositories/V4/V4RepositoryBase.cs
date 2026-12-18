@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
@@ -136,6 +137,9 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// (<see cref="AsSent"/>), so it reaches only internal sinks and never a client.
     /// <c>promoted</c> holds the copies a delete promoted in place of <c>deleted</c>
     /// (<see cref="RaiseLiveDeleteAsync"/>).
+    /// <c>reannounced</c> says <c>created</c> and <c>updated</c> are rows reads show again or under another
+    /// identity, whose values no one changed: the upstream a <see cref="NightscoutPull"/> took one from still
+    /// holds it, so its entry is announced as that pull.
     /// </summary>
     protected async Task RaiseBroadcastAsync(
         IReadOnlyList<TModel> created,
@@ -144,11 +148,12 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         WriteOrigin origin,
         CancellationToken ct,
         IReadOnlyList<TModel>? vacated = null,
-        IReadOnlyList<TModel>? promoted = null)
+        IReadOnlyList<TModel>? promoted = null,
+        bool reannounced = false)
     {
         await PublishAsync(created, updated, deleted, origin, ct);
         await RaiseEntriesWrittenAsync(created, updated, deleted, vacated ?? [], ct);
-        await RaiseEntriesProjectionAsync(created, updated, deleted, origin, ct);
+        await RaiseEntriesProjectionAsync(created, updated, deleted, origin, reannounced, ct);
         await RaiseLiveCreatedAsync(created, origin, ct);
         await RaiseLiveDeleteAsync(deleted, promoted ?? [], origin, ct);
     }
@@ -273,6 +278,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IReadOnlyList<TModel> updated,
         IReadOnlyList<TModel> deleted,
         WriteOrigin origin,
+        bool reannounced,
         CancellationToken ct)
     {
         if (origin != WriteOrigin.Live)
@@ -285,21 +291,28 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         if (_entrySink is null)
             return;
 
-        var createdEntries = visibleCreated.Select(ProjectToLegacyEntry).OfType<Entry>().ToList();
-        if (createdEntries.Count > 0)
-            await _entrySink.OnCreatedAsync(createdEntries, ct);
+        foreach (var sameSource in visibleCreated.GroupBy(UpstreamStillHolds))
+        {
+            var createdEntries = sameSource.Select(ProjectToLegacyEntry).OfType<Entry>().ToList();
+            using var held = sameSource.Key ? NightscoutPull.Begin() : null;
+            // Stryker disable once Equality : a group is never empty, and every repository given an entry sink projects each row it holds
+            if (createdEntries.Count > 0)
+                await _entrySink.OnCreatedAsync(createdEntries, ct);
+        }
 
         var visibleUpdated = updated.Count > 0 ? await FilterLegacyProjectionAsync(updated, ct) : updated;
         foreach (var m in visibleUpdated)
             if (ProjectToLegacyEntry(m) is { } e)
             {
-                e.PulledFromNightscout = LiveWriteScope.IsPull(m.Id);
+                using var held = UpstreamStillHolds(m) ? NightscoutPull.Begin() : null;
                 await _entrySink.OnUpdatedAsync(e, ct);
             }
 
         foreach (var m in deleted)
             if (ProjectToLegacyEntry(m) is { } e)
                 await _entrySink.OnDeletedAsync(e, ct);
+
+        bool UpstreamStillHolds(TModel m) => reannounced && DataSources.IsNightscoutConnector(m.DataSource);
     }
 
     /// <summary>
@@ -730,24 +743,19 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var ids = LegacyIdCase.LookupForms(legacyIds);
-        var rows = await ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
+        var held = ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
             .Where(e => e.LegacyId != null && ids.Contains(e.LegacyId))
-            .WhereBlocksRecreation()
-            .Select(e => new LegacyWireIdLookups.WriteBackCandidate(
-                e.LegacyId!, e.Id, e.DataSource, e.DeletedAt, EF.Property<bool>(e, nameof(IWriteBackTracked.WrittenLive))))
+            .WhereBlocksRecreation();
+        var rows = await (IsWriteBackSent
+                ? held.Select(e => new LegacyWireIdLookups.WriteBackCandidate(
+                    e.LegacyId!, e.Id, e.DataSource, e.DeletedAt, EF.Property<bool>(e, nameof(IWriteBackTracked.WrittenLive)),
+                    EF.Property<string?>(e, nameof(IWriteBackSent.WriteBackSentFingerprint))))
+                : held.Select(e => new LegacyWireIdLookups.WriteBackCandidate(
+                    e.LegacyId!, e.Id, e.DataSource, e.DeletedAt, EF.Property<bool>(e, nameof(IWriteBackTracked.WrittenLive)), null)))
             .ToListAsync(ct);
 
-        var sendable = LegacyWireIdLookups.WriteBackMaySend(rows, skippedSource);
-        if (sendable.Count == 0 || !IsWriteBackSent)
-            return sendable.Select(r => new WriteBackSendable(r.LegacyId, r.Source, null, r.DeletedAt == null)).ToList();
-
-        var rowIds = sendable.Select(r => r.Id).ToList();
-        var fingerprints = await ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
-            .Where(e => rowIds.Contains(e.Id))
-            .Select(e => new { e.Id, Fingerprint = EF.Property<string?>(e, nameof(IWriteBackSent.WriteBackSentFingerprint)) })
-            .ToDictionaryAsync(e => e.Id, e => e.Fingerprint, ct);
-        return sendable
-            .Select(r => new WriteBackSendable(r.LegacyId, r.Source, fingerprints.GetValueOrDefault(r.Id), r.DeletedAt == null))
+        return LegacyWireIdLookups.WriteBackMaySend(rows, skippedSource)
+            .Select(r => new WriteBackSendable(r.LegacyId, r.Source, r.SentFingerprint, r.DeletedAt == null))
             .ToList();
     }
 
@@ -785,7 +793,9 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             .Where(c => c.Value.DeletedAt is not null || !heldLive.Contains(c.Key))
             .Select(c => new UnkeyedOwnId(
                 c.Key,
-                c.Value is IWriteBackTracked { WrittenLive: true } && c.Value.DataSource != skippedSource,
+                LegacyWireIdLookups.MaySend(
+                    (c.Value as IWriteBackSent)?.WriteBackSentFingerprint,
+                    c.Value is IWriteBackTracked { WrittenLive: true }, c.Value.DataSource, skippedSource),
                 c.Value.DataSource,
                 (c.Value as IWriteBackSent)?.WriteBackSentFingerprint,
                 c.Value.DeletedAt is null))
@@ -1237,7 +1247,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var createdIds = created.Select(e => e.Id).ToHashSet();
         var updated = await LoadAsync(
             ctx, changed.Where(id => visible.Contains(id) && !createdIds.Contains(id)).ToList(), ct);
-        await RaiseBroadcastAsync(created.Select(ToDomain).ToList(), updated, [], origin, ct);
+        await RaiseBroadcastAsync(created.Select(ToDomain).ToList(), updated, [], origin, ct, reannounced: true);
     }
 
     /// <inheritdoc cref="Core.Contracts.V4.Repositories.IV4Repository{T}.GetDeletedAsync" />
@@ -1344,7 +1354,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         {
             var promoted = await LoadAsync(ctx, result.Promoted, ct);
             IReadOnlyList<TModel> updated = [.. promoted, .. await LoadAsync(ctx, result.Reidentified, ct)];
-            await RaiseBroadcastAsync([], updated, result.Entities.Select(ToDomain).ToList(), origin, ct, promoted: promoted);
+            await RaiseBroadcastAsync([], updated, result.Entities.Select(ToDomain).ToList(), origin, ct, promoted: promoted, reannounced: true);
         }
 
         return result.Count;

@@ -12,4 +12,7 @@ internal sealed class DeviceStatusDecomposition : GroupedDecomposition
     internal IReadOnlySet<DeviceStatus> Invalidated => _invalidated;
 
     internal void AddInvalidated(DeviceStatus status) => _invalidated.Add(status);
+
+    /// <summary>The statuses whose id held a stored status before the batch wrote.</summary>
+    internal IReadOnlySet<DeviceStatus> Stored { get; set; } = new HashSet<DeviceStatus>();
 }

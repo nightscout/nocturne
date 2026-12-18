@@ -2,7 +2,6 @@ using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Helpers;
-using Nocturne.Core.Constants;
 using Nocturne.API.Services.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Core.Clinical.Treatments;
@@ -284,11 +283,8 @@ internal class TreatmentService : ITreatmentService
         _processing.PurifyDocuments(treatments);
         var written = await _decomposer.RepublishSpansAsync(source, treatments, origin, cancellationToken);
         if (origin == WriteOrigin.Live)
-        {
-            var pulled = DataSources.IsNightscoutConnector(source);
             await AnnounceCreatedAsync([.. written.Select(t =>
-                new StoredTreatment.Unnamed(t) { Updated = true, Pulled = pulled, Source = source })]);
-        }
+                new StoredTreatment.Unnamed(t) { Updated = true, Source = source })]);
 
         return written.Count;
     }
@@ -353,7 +349,6 @@ internal class TreatmentService : ITreatmentService
 
             var read = readBack?[i];
             var announced = read ?? created;
-            announced.PulledFromNightscout = stored[i].Pulled;
             // A state span reads back with no data source, and a treatment not read back has the upload's.
             announced.DataSource = read?.DataSource ?? stored[i].Source;
             served.Add(announced);

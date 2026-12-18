@@ -1,6 +1,5 @@
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Platform;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
@@ -251,7 +250,7 @@ internal class TreatmentReadService : ITreatmentStore
             RecordInvalidated();
             List<Treatment> unread = [treatments[failedAt]];
             if (Wrote(decomposition.Of(failedAt)))
-                stored?.Add(Marked(new StoredTreatment.Unnamed(treatments[failedAt]), treatments[failedAt], decomposition.Of(failedAt)));
+                stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[failedAt]), decomposition.Of(failedAt)));
             var storedLater = decomposition.Stored();
             for (var j = failedAt + 1; j < treatments.Count; j++)
             {
@@ -259,7 +258,7 @@ internal class TreatmentReadService : ITreatmentStore
                 if (storedLater.Contains(j))
                     unread.Add(treatments[j]);
                 if (Wrote(later))
-                    stored?.Add(Marked(new StoredTreatment.Unnamed(treatments[j]), treatments[j], later));
+                    stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[j]), later));
             }
             throw new TreatmentBatchFailedException(
                 new BulkWrite<Treatment>([.. results, .. unread], decomposition.SkippedDeleted) { Rejected = rejected },
@@ -280,7 +279,7 @@ internal class TreatmentReadService : ITreatmentStore
                 var index = accepted[k];
                 var records = decomposition.Of(index);
                 if (Wrote(records))
-                    stored?.Add(Marked(created[k], treatments[index], records) with { Updated = updated.Contains(index) });
+                    stored?.Add(Sourced(created[k], records) with { Updated = updated.Contains(index) });
             }
         }
 
@@ -309,7 +308,7 @@ internal class TreatmentReadService : ITreatmentStore
                     var of = committed.Of(i);
                     written.Add(treatments[i]);
                     if (Wrote(of))
-                        stored?.Add(Marked(new StoredTreatment.Unnamed(treatments[i]), treatments[i], of));
+                        stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[i]), of));
                 }
                 else if (failedIndex is null && !committed.StoresNothing(i))
                 {
@@ -340,14 +339,14 @@ internal class TreatmentReadService : ITreatmentStore
         {
             var created = await _store.ToCreatedAsync(wrote, CancellationToken.None);
             for (var k = 0; k < created.Count; k++)
-                stored.Add(Marked(created[k], treatments[indices[k]], decomposition.Of(indices[k])));
+                stored.Add(Sourced(created[k], decomposition.Of(indices[k])));
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             _logger.LogWarning(
                 ex, "Stored treatments {Ids} could not be read back", wrote.Select(w => w.Item1.Id));
             foreach (var i in indices)
-                stored.Add(Marked(new StoredTreatment.Unnamed(treatments[i]), treatments[i], decomposition.Of(i)));
+                stored.Add(Sourced(new StoredTreatment.Unnamed(treatments[i]), decomposition.Of(i)));
         }
     }
 
@@ -371,12 +370,8 @@ internal class TreatmentReadService : ITreatmentStore
         return served;
     }
 
-    private static StoredTreatment Marked(StoredTreatment stored, Treatment sent, DecompositionResult records) =>
-        stored with
-        {
-            Pulled = DataSources.IsNightscoutConnector(sent.DataSource),
-            Source = LegacyTreatmentStore.SourceOf(records),
-        };
+    private static StoredTreatment Sourced(StoredTreatment stored, DecompositionResult records) =>
+        stored with { Source = LegacyTreatmentStore.SourceOf(records) };
 
     /// <summary>
     /// A failure that ends the batch, rather than one treatment's refusal: a failure of the store, or the

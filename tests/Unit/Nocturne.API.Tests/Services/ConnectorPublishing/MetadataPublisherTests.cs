@@ -1,4 +1,5 @@
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.API.Services.ProfileActivations;
@@ -75,6 +76,7 @@ public class MetadataPublisherTests
             _mockFoodService.Object,
             _mockConnectorFoodEntryService.Object,
             _mockActivityService.Object,
+            ActivityDecomposerDoubles.Build(),
             _mockStateSpanService.Object,
             _mockSystemEventRepository.Object,
             _mockNoteRepository.Object,
@@ -84,7 +86,7 @@ public class MetadataPublisherTests
             _mockSleepService.Object,
             _mockTenantOwnerResolver.Object,
             _tenantAccessor,
-            new DecomposedActivityKeys(contexts),
+            new DecomposedActivityKeys(contexts, TimeProvider.System),
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
             new TestAuditActor(),
