@@ -12,6 +12,8 @@ using Microsoft.IdentityModel.Tokens;
 using Moq;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Relay;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -99,6 +101,8 @@ public class OidcAuthServiceAppleTests
             new SignInCompletion(_totp.Object, new Mock<ITenantMemberService>().Object,
                 _sessions.Object, _subjects.Object, _audit.Object),
             _grants.Object,
+            Mock.Of<IRelaySignIn>(),
+            PendingIdentityLinks.OfferingNothing(),
             new EphemeralDataProtectionProvider(),
             Options.Create(new OidcOptions()),
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example.com" }),

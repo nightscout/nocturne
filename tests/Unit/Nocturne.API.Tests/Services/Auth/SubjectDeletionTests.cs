@@ -320,7 +320,7 @@ public class SubjectDeletionTests : IDisposable
         await using var dbContext = _db.CreateContext();
         var deletion = new SubjectDeletion(
             dbContext.AsFactory(),
-            new SubjectRepository(dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
             grants.Object,

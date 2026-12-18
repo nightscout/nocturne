@@ -56,7 +56,7 @@ public class AppleNotificationServiceTests : IDisposable
         _configurations.Setup(c => c.GetAsync(Issuer, It.IsAny<CancellationToken>())).ReturnsAsync(configuration);
 
         _service = new AppleNotificationService(
-            _providers.Object, _configurations.Object, new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off), _sessions.Object,
+            _providers.Object, _configurations.Object, new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System), _sessions.Object,
             Mock.Of<IAuthAuditService>(), NullLogger<AppleNotificationService>.Instance);
 
         _db.Subjects.Add(new SubjectEntity { Id = _subjectId, Name = "ada", IsActive = true });

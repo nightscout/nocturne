@@ -51,7 +51,7 @@ public class OidcProviderGrantServiceTests : IDisposable
         http.Setup(f => f.CreateClient("OidcProvider")).Returns(() => new HttpClient(_endpoint));
 
         _service = new OidcProviderGrantService(
-            new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off), _providers.Object, http.Object, new EphemeralDataProtectionProvider(),
+            new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System), _providers.Object, http.Object, new EphemeralDataProtectionProvider(),
             TimeProvider.System, NullLogger<OidcProviderGrantService>.Instance);
     }
 
