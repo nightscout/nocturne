@@ -12,6 +12,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.API.Services.BackgroundServices;
 
@@ -423,6 +424,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         DateTime? lastSyncAttempt = null,
         DateTime? lastSuccessfulSync = null,
         string? lastErrorMessage = null,
+        ConnectorSyncReason? lastErrorReason = null,
         DateTime? lastErrorAt = null,
         bool? isHealthy = null,
         CancellationToken cancellationToken = default
@@ -437,6 +439,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                 lastSyncAttempt,
                 lastSuccessfulSync,
                 lastErrorMessage,
+                lastErrorReason,
                 lastErrorAt,
                 isHealthy,
                 cancellationToken
@@ -570,6 +573,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                     run.Services,
                     isHealthy: false,
                     lastErrorMessage: timedOut ? TimeoutMessage : $"{ex.GetType().Name}: {ex.Message}",
+                    lastErrorReason: timedOut ? ConnectorSyncReason.TimedOut : ConnectorSyncReason.Failed,
                     lastErrorAt: UtcNow,
                     cancellationToken: shutdownToken);
             }
@@ -612,6 +616,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                     lastSuccessfulSync: syncedAt,
                     isHealthy: false,
                     lastErrorMessage: stall,
+                    lastErrorReason: ConnectorSyncReason.Stalled,
                     lastErrorAt: syncedAt,
                     cancellationToken: stoppingToken);
             }
@@ -648,6 +653,9 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             run.Services,
             isHealthy: false,
             lastErrorMessage: errorMessage,
+            lastErrorReason: signInFailure is not null
+                ? ConnectorSyncReason.SignInFailed
+                : result.Reason ?? ConnectorSyncReason.Failed,
             lastErrorAt: UtcNow,
             cancellationToken: stoppingToken);
 

@@ -212,21 +212,27 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
             var reported = Meaningful(span.Adjustment ?? span.AppliedAdjustment);
             var pending = Meaningful(span.Adjustment);
 
+            // Sequential: see INocturneDbContextFactory.
+            var settings = await StoredAsync(_therapySettings, span.ProfileName, toMs, ct);
             if (span.Schedules is { } snapshot)
             {
-                pieces.Add(new Piece(
-                    span.StartMills, end, span.ProfileName, pending, reported,
-                    await _settings.GetTimezoneAtAsync(span.StartMills, ct: ct),
-                    Values(snapshot.Basal), Values(snapshot.Sensitivity), Values(snapshot.CarbRatio), Ranges(snapshot.Targets)));
+                var from = span.StartMills;
+                foreach (var cut in Cuts(settings, span.StartMills, end).Append(end))
+                {
+                    pieces.Add(new Piece(
+                        from, cut, span.ProfileName, pending, reported,
+                        await _settings.GetTimezoneAtAsync(from, ct: ct),
+                        Values(snapshot.Basal), Values(snapshot.Sensitivity), Values(snapshot.CarbRatio), Ranges(snapshot.Targets)));
+                    from = cut;
+                }
+
                 continue;
             }
 
-            // Sequential: see INocturneDbContextFactory.
             var basal = await StoredAsync(_basal, span.ProfileName, toMs, ct);
             var sensitivity = await StoredAsync(_sensitivity, span.ProfileName, toMs, ct);
             var carbRatio = await StoredAsync(_carbRatio, span.ProfileName, toMs, ct);
             var targets = await StoredAsync(_targetRange, span.ProfileName, toMs, ct);
-            var settings = await StoredAsync(_therapySettings, span.ProfileName, toMs, ct);
 
             var cuts = Cuts(basal, span.StartMills, end)
                 .Concat(Cuts(sensitivity, span.StartMills, end))
@@ -255,7 +261,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     }
 
     private static CircadianAdjustment? Meaningful(CircadianAdjustment? adjustment) =>
-        adjustment is null or { Percentage: 100, TimeshiftMs: 0 } || adjustment.Percentage <= 0 ? null : adjustment;
+        adjustment is null or { Percentage: 100, TimeshiftMs: 0 } ? null : adjustment;
 
     /// <summary>The stored versions a window ending at <paramref name="toMs"/> may read, newest first.</summary>
     private async Task<TRecord[]> StoredAsync<TRecord>(

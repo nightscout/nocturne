@@ -4,19 +4,22 @@ using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Tests.Shared.Infrastructure;
 
-/// <summary>An <see cref="IAuditContext"/> for a test that checks who a write is attributed to.</summary>
+/// <summary>
+/// An <see cref="IAuditContext"/> for a test that checks who a write is attributed to. A test that
+/// changes the actor mid-run sets its properties.
+/// </summary>
 public sealed class TestAuditActor : IAuditContext
 {
-    public Guid? SubjectId { get; init; }
-    public string? SubjectName { get; init; }
-    public string? AuthType { get; init; }
-    public string? IpAddress { get; init; }
-    public Guid? TokenId { get; init; }
-    public string? CredentialFingerprint { get; init; }
-    public string? UserAgent { get; init; }
-    public string? TraceId { get; init; }
-    public string? Endpoint { get; init; }
-    public bool IsSystem { get; init; }
+    public Guid? SubjectId { get; set; }
+    public string? SubjectName { get; set; }
+    public string? AuthType { get; set; }
+    public string? IpAddress { get; set; }
+    public Guid? TokenId { get; set; }
+    public string? CredentialFingerprint { get; set; }
+    public string? UserAgent { get; set; }
+    public string? TraceId { get; set; }
+    public string? Endpoint { get; set; }
+    public bool IsSystem { get; set; }
 }
 
 public static class TestAuditActorExtensions

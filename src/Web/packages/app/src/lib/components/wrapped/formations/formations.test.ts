@@ -5,10 +5,8 @@ import {
   bolusTiming,
   calendar,
   dayClock,
-  daysInYear,
   dotItems,
   litStars,
-  monthStarts,
   monthSwarm,
   paintOf,
   perDot,
@@ -20,6 +18,7 @@ import {
   waffles,
   weekdayOfIso,
   weekdaySwarm,
+  windowMonths,
   yearRing,
 } from "./formations.js";
 import {
@@ -68,10 +67,14 @@ function makeDots(days: number): FieldDot[] {
   }));
 }
 
-/** One window day per date from 1 January 2026, a Thursday. */
-function makeDays(count: number, tir: (i: number) => number | undefined = () => 80): WrappedDay[] {
+/** One window day per date from `from` (1 January 2026, a Thursday, unless given). */
+function makeDays(
+  count: number,
+  tir: (i: number) => number | undefined = () => 80,
+  from = Date.UTC(2026, 0, 1)
+): WrappedDay[] {
   return Array.from({ length: count }, (_, i) => {
-    const date = new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10);
+    const date = new Date(from + i * 86_400_000).toISOString().slice(0, 10);
     const tirPercent = tir(i);
     return { day: i, date, tirPercent, full: tirPercent === 100, coverage: 1 };
   });
@@ -113,12 +116,16 @@ describe("helpers", () => {
     expect(perDot(98_416, 1300)).toBe(100);
   });
 
-  it("reads weekdays and the year's shape from ISO dates", () => {
+  it("reads weekdays from ISO dates", () => {
     expect(weekdayOfIso("2026-01-01")).toBe(3);
     expect(weekdayOfIso("2026-01-05")).toBe(0);
-    expect(daysInYear(2026)).toBe(365);
-    expect(daysInYear(2028)).toBe(366);
-    expect(monthStarts(2026).slice(0, 3)).toEqual([0, 31, 59]);
+  });
+
+  it("reads the window's months in its own order, from 1 December to 30 November", () => {
+    const months = windowMonths(makeDays(365, undefined, Date.UTC(2025, 11, 1)));
+    expect(months.map((m) => m.month)).toEqual([12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(months.slice(0, 4).map((m) => m.at)).toEqual([0, 31, 62, 90]);
+    expect(months.at(-1)?.at).toBe(335);
   });
 });
 
@@ -342,6 +349,15 @@ describe("charts drawn per day", () => {
     expect(dotItems(6, 6, (i) => i % 2 === 0)).toEqual([0, 2, 4, undefined, undefined, undefined]);
   });
 
+  it("puts December first in a window that starts on 1 December", () => {
+    const days = makeDays(365, undefined, Date.UTC(2025, 11, 1));
+    const december = monthSwarm(days, 12)(ctx(makeDots(365), days.length));
+    const november = monthSwarm(days, 11)(ctx(makeDots(365), days.length));
+    const lastColumn = (300 / 12) * 11;
+    expect(Math.max(...lit(december).map((t) => t.x))).toBeLessThan(300 / 12);
+    expect(Math.min(...lit(november).map((t) => t.x))).toBeGreaterThan(lastColumn);
+  });
+
   it("draws the best month when the data starts late in the year", () => {
     const days = makeDays(337, (i) => (late(i) ? 80 : undefined));
     const targets = monthSwarm(days, 11)(ctx(makeDots(64), days.length));
@@ -412,6 +428,22 @@ describe("waffles", () => {
     expect(Math.ceil(1100 / per / 16)).toBeLessThanOrEqual(22);
     expect(wafflePer([120, 80], 16, 1464)).toBe(1);
     expect(wafflePer([4380, 3104], 16, 1300)).toBe(20);
+  });
+
+  it("gives both the doses and the meals their dots", () => {
+    const dots = makeDots(365);
+    const per = wafflePer([2529, 2818], 16, dots.length);
+    expect(per).toBe(10);
+    const targets = waffles(
+      [
+        { n: Math.ceil(2529 / per), c: "insulin" },
+        { n: Math.ceil(2818 / per), c: "carbs" },
+      ],
+      16
+    )(ctx(dots));
+    expect(placed(targets).filter((t) => t.c === "insulin")).toHaveLength(253);
+    expect(placed(targets).filter((t) => t.c === "carbs")).toHaveLength(282);
+    expectInside(targets);
   });
 });
 

@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Alerts.Conditions;
@@ -235,8 +236,9 @@ public record SensorContext
 
     /// <summary>
     /// Coarse glucose bucket derived from the active TargetRangeEntry boundaries and
-    /// <see cref="LatestValue"/>. Null when no glucose reading is available or no target
-    /// schedule could be resolved (the GlucoseBucket evaluator returns false in either case).
+    /// <see cref="LatestValue"/>, or from clinical defaults when the profile has no target range.
+    /// Null when no glucose reading is available or the target range could not be read, where a
+    /// <c>glucose_bucket</c> condition is unknown.
     /// </summary>
     public GlucoseBucket? GlucoseBucket { get; init; }
 
@@ -259,10 +261,14 @@ public record SensorContext
     [ReplayFact("time_since_last_bolus_minutes", Scope.TreatmentsRead, decimals: 0, conversion: ReplayFactConversion.MinutesSinceNow)]
     public DateTime? LastBolusAt { get; init; }
 
+    /// <summary>Timestamp of the latest fluid intake with a volume, or null when none observed.</summary>
+    [ReplayFact("time_since_last_fluid_minutes", Scope.FoodRead, decimals: 0, conversion: ReplayFactConversion.MinutesSinceNow)]
+    public DateTime? LastFluidAt { get; init; }
+
     /// <summary>
-    /// IANA timezone id for the tenant (e.g. <c>"Pacific/Auckland"</c>), resolved from the
-    /// active TherapySettings record. Null when the profile has no timezone configured —
-    /// the day-of-week evaluator falls back to UTC in that case.
+    /// IANA timezone id for the tenant (e.g. <c>"Pacific/Auckland"</c>): the patient record's, else
+    /// the active profile's. Null when neither names one, where the day-of-week evaluator falls
+    /// back to UTC.
     /// </summary>
     public string? TenantTimeZoneId { get; init; }
 
@@ -372,14 +378,14 @@ public sealed record GlucoseSeriesPoint(DateTime At, decimal Mgdl);
 public enum TrendBucket
 {
     /// <summary>Trend cannot be determined (e.g. insufficient data).</summary>
-    [JsonStringEnumMemberName("unknown")] Unknown,
+    [EnumMember(Value = "unknown"), JsonStringEnumMemberName("unknown")] Unknown,
     /// <summary>Glucose rising rapidly.</summary>
-    [JsonStringEnumMemberName("rising_fast")] RisingFast,
-    [JsonStringEnumMemberName("rising")] Rising,
-    [JsonStringEnumMemberName("flat")] Flat,
-    [JsonStringEnumMemberName("falling")] Falling,
+    [EnumMember(Value = "rising_fast"), JsonStringEnumMemberName("rising_fast")] RisingFast,
+    [EnumMember(Value = "rising"), JsonStringEnumMemberName("rising")] Rising,
+    [EnumMember(Value = "flat"), JsonStringEnumMemberName("flat")] Flat,
+    [EnumMember(Value = "falling"), JsonStringEnumMemberName("falling")] Falling,
     /// <summary>Glucose falling rapidly.</summary>
-    [JsonStringEnumMemberName("falling_fast")] FallingFast,
+    [EnumMember(Value = "falling_fast"), JsonStringEnumMemberName("falling_fast")] FallingFast,
 }
 
 /// <summary>
@@ -692,14 +698,14 @@ public record DoNotDisturbCondition(
 public enum AlertComparisonOperator
 {
     /// <summary>Strictly greater than.</summary>
-    [JsonStringEnumMemberName(">")] Gt,
+    [EnumMember(Value = ">"), JsonStringEnumMemberName(">")] Gt,
     /// <summary>Greater than or equal.</summary>
-    [JsonStringEnumMemberName(">=")] Gte,
+    [EnumMember(Value = ">="), JsonStringEnumMemberName(">=")] Gte,
     /// <summary>Strictly less than.</summary>
-    [JsonStringEnumMemberName("<")] Lt,
+    [EnumMember(Value = "<"), JsonStringEnumMemberName("<")] Lt,
     /// <summary>Less than or equal.</summary>
-    [JsonStringEnumMemberName("<=")] Lte,
-    [JsonStringEnumMemberName("==")] Eq,
+    [EnumMember(Value = "<="), JsonStringEnumMemberName("<=")] Lte,
+    [EnumMember(Value = "=="), JsonStringEnumMemberName("==")] Eq,
 }
 
 /// <summary>Time-since-last-carb comparison, in minutes. A tenant with no carb record observed
@@ -711,6 +717,10 @@ public record TimeSinceLastCarbCondition(AlertComparisonOperator Operator, int M
 /// <see cref="TimeSinceLastCarbCondition"/>.</summary>
 public record TimeSinceLastBolusCondition(AlertComparisonOperator Operator, int Minutes);
 
+/// <summary>Time-since-last-fluid-intake comparison, in minutes. Same cold-start semantics as
+/// <see cref="TimeSinceLastCarbCondition"/>.</summary>
+public record TimeSinceLastFluidCondition(AlertComparisonOperator Operator, int Minutes);
+
 /// <summary>Day-of-week condition. True when the current local day (in the tenant's timezone)
 /// falls into <see cref="Days"/>.</summary>
 public record DayOfWeekCondition(List<AlertWeekday> Days);
@@ -719,13 +729,13 @@ public record DayOfWeekCondition(List<AlertWeekday> Days);
 [JsonConverter(typeof(JsonStringEnumConverter<AlertWeekday>))]
 public enum AlertWeekday
 {
-    [JsonStringEnumMemberName("sunday")] Sunday,
-    [JsonStringEnumMemberName("monday")] Monday,
-    [JsonStringEnumMemberName("tuesday")] Tuesday,
-    [JsonStringEnumMemberName("wednesday")] Wednesday,
-    [JsonStringEnumMemberName("thursday")] Thursday,
-    [JsonStringEnumMemberName("friday")] Friday,
-    [JsonStringEnumMemberName("saturday")] Saturday,
+    [EnumMember(Value = "sunday"), JsonStringEnumMemberName("sunday")] Sunday,
+    [EnumMember(Value = "monday"), JsonStringEnumMemberName("monday")] Monday,
+    [EnumMember(Value = "tuesday"), JsonStringEnumMemberName("tuesday")] Tuesday,
+    [EnumMember(Value = "wednesday"), JsonStringEnumMemberName("wednesday")] Wednesday,
+    [EnumMember(Value = "thursday"), JsonStringEnumMemberName("thursday")] Thursday,
+    [EnumMember(Value = "friday"), JsonStringEnumMemberName("friday")] Friday,
+    [EnumMember(Value = "saturday"), JsonStringEnumMemberName("saturday")] Saturday,
 }
 
 /// <summary>Pump-mode state condition. <see cref="PumpStateCondition.IsActive"/> selects which
@@ -768,20 +778,20 @@ public record TrackerAgeCondition(
 public enum TempBasalMetric
 {
     /// <summary>Compare absolute rate in U/hr.</summary>
-    [JsonStringEnumMemberName("rate")] Rate,
+    [EnumMember(Value = "rate"), JsonStringEnumMemberName("rate")] Rate,
     /// <summary>Compare percent of scheduled basal (100 = at schedule).</summary>
-    [JsonStringEnumMemberName("percent_of_scheduled")] PercentOfScheduled,
+    [EnumMember(Value = "percent_of_scheduled"), JsonStringEnumMemberName("percent_of_scheduled")] PercentOfScheduled,
 }
 
 /// <summary>Selects which <see cref="V4.TransmitterStatus"/> reading a TransmitterBatteryCondition compares.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<TransmitterBatteryMetric>))]
 public enum TransmitterBatteryMetric
 {
-    [JsonStringEnumMemberName("voltage_a")] VoltageA,
-    [JsonStringEnumMemberName("voltage_b")] VoltageB,
-    [JsonStringEnumMemberName("resistance")] Resistance,
+    [EnumMember(Value = "voltage_a"), JsonStringEnumMemberName("voltage_a")] VoltageA,
+    [EnumMember(Value = "voltage_b"), JsonStringEnumMemberName("voltage_b")] VoltageB,
+    [EnumMember(Value = "resistance"), JsonStringEnumMemberName("resistance")] Resistance,
     /// <summary>Days since the transmitter was activated.</summary>
-    [JsonStringEnumMemberName("days")] Days,
+    [EnumMember(Value = "days"), JsonStringEnumMemberName("days")] Days,
 }
 
 /// <summary>
@@ -831,7 +841,8 @@ public record ConditionNode(
     [property: JsonPropertyName("carbs_required")] CarbsRequiredCondition? CarbsRequired = null,
     [property: JsonPropertyName("glucose_change")] GlucoseChangeCondition? GlucoseChange = null,
     [property: JsonPropertyName("glucose_count")] GlucoseCountCondition? GlucoseCount = null,
-    [property: JsonPropertyName("glucose_extreme")] GlucoseExtremeCondition? GlucoseExtreme = null
+    [property: JsonPropertyName("glucose_extreme")] GlucoseExtremeCondition? GlucoseExtreme = null,
+    [property: JsonPropertyName("time_since_last_fluid")] TimeSinceLastFluidCondition? TimeSinceLastFluid = null
 );
 
 /// <summary>
@@ -1031,6 +1042,13 @@ public record AlertPayload
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<Alerts.HeldFact>? HeldFacts { get; init; }
+
+    /// <summary>
+    /// On a <see cref="Alerts.AlertPayloadKind.ForecastOff"/> notice, the setting whose absence turns
+    /// the forecast off; absent on every other kind.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MissingTherapySetting? MissingSetting { get; init; }
 
     /// <summary>
     /// On an excursion its evaluation opened, what each true <c>predicted</c>,

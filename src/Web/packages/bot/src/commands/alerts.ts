@@ -65,8 +65,10 @@ export function registerAlertCommands(bot: Chat) {
     await requireLinkForAction(event, async (link) => {
       const { excursionId, unreadableExcursion } = decodeActionValue(event.value);
       if (unreadableExcursion) {
-        await event.thread?.post(
+        await event.thread?.postEphemeral(
+          event.user,
           "Couldn't tell which alert this button is for. Nothing was acknowledged.",
+          { fallbackToDM: true },
         );
         return;
       }
@@ -84,7 +86,7 @@ export function registerAlertCommands(bot: Chat) {
         });
       } catch (err) {
         logger.error("Error acknowledging alert:", err);
-        await event.thread?.post(failed("acknowledge"));
+        await event.thread?.postEphemeral(event.user, failed("acknowledge"), { fallbackToDM: true });
         return;
       }
 

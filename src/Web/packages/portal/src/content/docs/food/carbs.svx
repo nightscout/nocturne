@@ -94,7 +94,7 @@ A read-only credential or a share link cannot use them.
 A restore fails with a conflict (409) when a live entry has the same data source
 and sync identifier. The entry stays deleted.
 
-They are gated by the `treatments.read` and `treatments.readwrite` scopes, the
+Carb entries are gated by the `treatments.read` and `treatments.readwrite` scopes, the
 same as boluses. A share link or connected app that can see treatments can see
 carbs. The food catalog is a separate category with its own scopes. See
 [the food catalog](/docs/food/catalog).

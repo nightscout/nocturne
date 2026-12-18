@@ -1,3 +1,5 @@
+import { enumValue } from "#lib/components/ui/enum-value.js";
+import { isStringEnumMember } from "#lib/utils/type-guards.js";
 import {
   AlertRuleSeverity,
   ChannelType,
@@ -63,6 +65,7 @@ import type {
   GlucoseBucketCondition,
   TimeSinceLastCarbCondition,
   TimeSinceLastBolusCondition,
+  TimeSinceLastFluidCondition,
   DayOfWeekCondition,
   PumpStateCondition,
   StateSpanActiveCondition,
@@ -121,6 +124,7 @@ export type {
   GlucoseBucketCondition,
   TimeSinceLastCarbCondition,
   TimeSinceLastBolusCondition,
+  TimeSinceLastFluidCondition,
   DayOfWeekCondition,
   PumpStateCondition,
   StateSpanActiveCondition,
@@ -349,17 +353,9 @@ export function marginPayload(node: ConditionNode): MarginedPayload | undefined 
   }
 }
 
-/** Narrows an arbitrary value to a member of a string-valued enum. */
-export function isStringEnumMember<E extends Record<string, string>>(
-  enumObject: E,
-  value: unknown
-): value is E[keyof E] {
-  return typeof value === "string" && Object.values(enumObject).some((member) => member === value);
-}
-
 /** The generated enum member for a condition kind; the two are the same strings. */
 export function toAlertConditionType(kind: ConditionKind): AlertConditionType | undefined {
-  return Object.values(AlertConditionType).find((member) => member === kind);
+  return enumValue(AlertConditionType, kind);
 }
 
 /**
@@ -449,6 +445,7 @@ export interface ConditionNode {
   glucose_bucket?: GlucoseBucketCondition;
   time_since_last_carb?: TimeSinceLastCarbCondition;
   time_since_last_bolus?: TimeSinceLastBolusCondition;
+  time_since_last_fluid?: TimeSinceLastFluidCondition;
   day_of_week?: DayOfWeekCondition;
   pump_state?: PumpStateCondition;
   state_span_active?: StateSpanActiveCondition;
@@ -668,6 +665,14 @@ function makeDefault(kind: ConditionKind): ConditionNode {
           minutes: 60,
         },
       };
+    case "time_since_last_fluid":
+      return {
+        type: "time_since_last_fluid",
+        time_since_last_fluid: {
+          operator: AlertComparisonOperator.Gte,
+          minutes: 180,
+        },
+      };
     case "day_of_week":
       return {
         type: "day_of_week",
@@ -793,6 +798,7 @@ const SHOWN_DEFAULTS: Partial<Record<ConditionKind, Record<string, unknown>>> = 
   alert_state: { state: "firing" },
   time_since_last_carb: { operator: AlertComparisonOperator.Gte, minutes: 0 },
   time_since_last_bolus: { operator: AlertComparisonOperator.Gte, minutes: 0 },
+  time_since_last_fluid: { operator: AlertComparisonOperator.Gte, minutes: 0 },
   pump_suspended: inactiveShown,
   override_active: inactiveShown,
   do_not_disturb: inactiveShown,
@@ -1020,6 +1026,16 @@ export function nodeToApi(
   return { conditionType: node.type, conditionParams: params ?? {} };
 }
 
+/** The condition fields of a rule's wire-format body, as {@link buildBody} sends them. */
+export function conditionBody(condition: ConditionNode) {
+  const api = nodeToApi(stripEditorFields(serialisableRoot(condition)));
+  const params = api?.conditionParams;
+  return {
+    conditionType: api ? toAlertConditionType(api.conditionType) : undefined,
+    conditionParams: isRecord(params) ? withSchemaVersion(params) : params,
+  };
+}
+
 /**
  * Serialise the editor's {@link RuleEditorState} into the wire-format body shared by
  * {@link CreateAlertRuleRequest} and {@link UpdateAlertRuleRequest}.
@@ -1030,13 +1046,10 @@ export function nodeToApi(
  * saved body).
  */
 export function buildBody(state: RuleEditorState) {
-  const api = nodeToApi(stripEditorFields(serialisableRoot(state.condition!)));
-  const params = api?.conditionParams;
   return {
     name: state.name,
     description: state.description || undefined,
-    conditionType: api ? toAlertConditionType(api.conditionType) : undefined,
-    conditionParams: isRecord(params) ? withSchemaVersion(params) : params,
+    ...conditionBody(state.condition!),
     isEnabled: state.isEnabled,
     sortOrder: state.sortOrder,
     severity: state.severity,

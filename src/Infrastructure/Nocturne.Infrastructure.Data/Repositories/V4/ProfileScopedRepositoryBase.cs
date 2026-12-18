@@ -90,6 +90,18 @@ public abstract class ProfileScopedRepositoryBase<TModel, TEntity> : V4Repositor
         return entities.Select(ToDomain).ToList();
     }
 
+    /// <inheritdoc cref="IProfileScopedRepository{TRecord}.GetProfileNamesAsync" />
+    public async Task<IReadOnlyList<string>> GetProfileNamesAsync(CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.Set<TEntity>()
+            .AsNoTracking()
+            .Select(e => e.ProfileName)
+            .Distinct()
+            .OrderBy(n => n)
+            .ToListAsync(ct);
+    }
+
     /// <inheritdoc cref="IProfileScopedRepository{TRecord}.GetByProfileNamesAsync" />
     public async Task<IEnumerable<TModel>> GetByProfileNamesAsync(
         IEnumerable<string> profileNames, CancellationToken ct = default)

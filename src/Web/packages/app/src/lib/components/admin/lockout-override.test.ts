@@ -4,7 +4,11 @@ import { withLockoutOverride } from "./lockout-override";
 
 function refusedUnlessForced() {
   return vi.fn(async (force: boolean) => {
-    if (!force) error(409, "Disabling this provider would leave accounts with no way to sign in");
+    if (!force)
+      error(409, {
+        message: "Disabling this provider would leave accounts with no way to sign in",
+        code: "would_lock_out_users",
+      });
   });
 }
 
@@ -29,6 +33,23 @@ describe("withLockoutOverride", () => {
     expect(confirmOverride.mock.calls[0][0]).toContain('"Google"');
   });
 
+  it("asks about Nocturne Relay when the change would leave members signing in only through it", async () => {
+    const run = vi.fn(async (force: boolean) => {
+      if (!force)
+        error(409, {
+          message:
+            "Disabling this provider would leave 1 user(s) able to sign in only through Nocturne Relay.",
+          code: "would_leave_relay_only",
+        });
+    });
+    const confirmOverride = vi.fn((_message: string) => true);
+
+    await expect(withLockoutOverride("Google", run, confirmOverride)).resolves.toBe(true);
+
+    expect(run.mock.calls).toEqual([[false], [true]]);
+    expect(confirmOverride.mock.calls[0][0]).toContain("only through Nocturne Relay");
+  });
+
   it("changes nothing when the override is declined", async () => {
     const run = refusedUnlessForced();
 
@@ -45,6 +66,23 @@ describe("withLockoutOverride", () => {
       status: 500,
     });
 
+    expect(confirmOverride).not.toHaveBeenCalled();
+  });
+
+  it("lets a 409 that is not a lockout refusal through without asking", async () => {
+    const run = vi.fn(async (_force: boolean) =>
+      error(409, {
+        message: "Identity providers come from configuration, so they are changed there.",
+        code: "oidc_provider_config_managed",
+      })
+    );
+    const confirmOverride = vi.fn(() => true);
+
+    await expect(withLockoutOverride("Google", run, confirmOverride)).rejects.toMatchObject({
+      status: 409,
+    });
+
+    expect(run.mock.calls).toEqual([[false]]);
     expect(confirmOverride).not.toHaveBeenCalled();
   });
 });

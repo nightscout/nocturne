@@ -35,7 +35,7 @@ public class TempBasalRepositoryTests : IDisposable
         _repository = new TempBasalRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<TempBasalRepository>.Instance);
     }
 
@@ -217,7 +217,7 @@ public class TempBasalRepositoryTests : IDisposable
     public void AbsentFromSource_OnPostgres_BindsTheKeptLegacyIdsAsOneArray()
     {
         using var context = OfflineDbContext.Create();
-        IReadOnlySet<string> keep = new HashSet<string> { "a", "b", "c" };
+        string[] keep = ["a", "b", "c"];
 
         var sql = TempBasalRepository.AbsentFromSource(
             context, "tandem-connector", DateTime.UtcNow.AddDays(-1), DateTime.UtcNow, keep).ToQueryString();
@@ -225,6 +225,29 @@ public class TempBasalRepositoryTests : IDisposable
         sql.Should().MatchRegex(@"t\.legacy_id = ANY \(@\w+\)",
             "one text[] parameter keeps one statement for every kept-id count");
         sql.Should().NotContain("IN (");
+    }
+
+    [Fact]
+    public async Task GetAbsentLegacyIdsAsync_NamesTheRowsTheReconcileWouldDelete()
+    {
+        var from = new DateTime(2026, 9, 20, 12, 0, 0, DateTimeKind.Utc);
+        var ids = await SeedAsync(TenantA, [.. Enumerable.Range(-1, 9).Select(hour => (from.AddHours(hour), (DateTime?)null, 1.0))]);
+        string?[] legacyIds = ["before", "first", "kept", null, "other-source", "deleted", "last", "after", null];
+        var rows = _context.TempBasals.Where(t => ids.Contains(t.Id)).OrderBy(t => t.Timestamp).ToList();
+        for (var i = 0; i < rows.Count; i++)
+        {
+            rows[i].LegacyId = legacyIds[i];
+            rows[i].DataSource = legacyIds[i] == "other-source" ? "other" : "pump";
+            rows[i].DeletedAt = legacyIds[i] == "deleted" ? from : null;
+        }
+        await _context.SaveChangesAsync();
+        IReadOnlySet<string> keep = new HashSet<string> { "kept" };
+
+        var absent = await _repository.GetAbsentLegacyIdsAsync("pump", from, from.AddHours(5), keep);
+
+        absent.Should().BeEquivalentTo("first", "last");
+        (await _repository.SoftDeleteAbsentBySourceAndDateRangeAsync("pump", from, from.AddHours(5), keep))
+            .Should().Be(3, "the row without a legacy id goes too");
     }
 
     [Fact]

@@ -33,7 +33,7 @@ public class DeviceEventRepositoryDecomposedTimelineTests : IDisposable
         _repo = new DeviceEventRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<DeviceEventRepository>.Instance);
     }
 

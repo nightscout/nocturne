@@ -262,6 +262,12 @@ public static class ColumnLengths
         public const int ExternalFoodId = 255;
         public const int MealName = 50;
         public const int ServingDescription = 100;
+
+        /// <summary>A nutrient's name in the jsonb nutrient list: no column, a bound so one entry cannot bloat the row.</summary>
+        public const int NutrientName = 64;
+
+        /// <summary>A nutrient's unit in the jsonb nutrient list.</summary>
+        public const int NutrientUnit = 16;
     }
 
     /// <summary>The string columns of a timezone timeline entry.</summary>
@@ -282,6 +288,7 @@ public static class ColumnLengths
         public const int PlatformMessageId = 256;
         public const int PlatformThreadId = 256;
         public const int LastError = 1000;
+        public const int FallbackReason = 32;
     }
 
     /// <summary>The string columns of a coach mark state.</summary>

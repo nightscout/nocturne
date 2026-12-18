@@ -199,7 +199,11 @@ public class GlookoSensorGlucoseMapper
     /// Parses and timezone-corrects a Glooko V2 timestamp string.
     /// Returns null if the timestamp is missing or unparseable.
     /// </summary>
-    private DateTime? ParseV2Timestamp(string? timestamp)
+    private DateTime? ParseV2Timestamp(string? timestamp) =>
+        ParseRawV2Timestamp(timestamp) is { } raw ? _timeMapper.GetCorrectedGlookoTime(raw) : null;
+
+    /// <summary>As <see cref="ParseV2Timestamp"/>, as Glooko sent it: no time zone history edit moves it.</summary>
+    private DateTime? ParseRawV2Timestamp(string? timestamp)
     {
         if (string.IsNullOrWhiteSpace(timestamp))
             return null;
@@ -213,7 +217,7 @@ public class GlookoSensorGlucoseMapper
             return null;
         }
 
-        return _timeMapper.GetCorrectedGlookoTime(parsedDate);
+        return parsedDate;
     }
 
     private SensorGlucose? ParseSensorGlucose(GlookoCgmReading reading)
@@ -228,21 +232,17 @@ public class GlookoSensorGlucoseMapper
             // Glooko V2 CGM values are mg/dL × 100 (integer encoding for 2-decimal precision)
             var mgdl = reading.Value / 100.0;
 
-            var legacyId = !string.IsNullOrEmpty(reading.Guid)
-                ? LegacyIds.Of("cgm", reading.Guid)
-                : LegacyIds.Of(date.Value.Ticks);
-
             // Stable across timezone re-correction: prefer Glooko's guid, else the RAW fake-UTC string
             // (not the corrected ticks, which move when the timeline changes) — so re-imports upsert.
-            var syncId = !string.IsNullOrEmpty(reading.Guid)
+            var key = !string.IsNullOrEmpty(reading.Guid)
                 ? LegacyIds.Of("cgm", reading.Guid)
                 : LegacyIds.Of("cgm_raw", reading.Timestamp);
 
             return new SensorGlucose
             {
                 Timestamp = date.Value,
-                LegacyId = legacyId,
-                SyncIdentifier = syncId,
+                LegacyId = key,
+                SyncIdentifier = key,
                 Device = _connectorSource,
                 Mgdl = mgdl,
                 Direction = ParseTrendToDirection(reading.Trend),
@@ -261,19 +261,20 @@ public class GlookoSensorGlucoseMapper
         {
             if (reading.Value <= 0 || reading.SoftDeleted == true) return null;
 
-            var date = ParseV2Timestamp(reading.Timestamp);
-            if (date == null) return null;
+            if (ParseRawV2Timestamp(reading.Timestamp) is not { } rawTimestamp) return null;
 
             // Glooko meter values are mg/dL × 100 (integer encoding for 2-decimal precision)
             var mgdl = reading.Value / 100.0;
 
+            // Raw ticks have a kind of their own: they can equal the corrected ticks in an id stored as "meter",
+            // and a reading whose id is already stored is skipped.
             var legacyId = !string.IsNullOrEmpty(reading.Guid)
                 ? LegacyIds.Of("meter", reading.Guid)
-                : LegacyIds.Of("meter", date.Value.Ticks);
+                : LegacyIds.Of("meter_raw", rawTimestamp.Ticks);
 
             return new BGCheck
             {
-                Timestamp = date.Value,
+                Timestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp),
                 LegacyId = legacyId,
                 Device = _connectorSource,
                 Glucose = mgdl,

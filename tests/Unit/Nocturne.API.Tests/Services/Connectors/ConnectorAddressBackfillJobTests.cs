@@ -4,7 +4,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Connectors;
-using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Contracts.Connectors;
@@ -220,7 +219,7 @@ public class ConnectorAddressBackfillJobTests : IDisposable
     private Task<ConnectorConfigurationEntity> RowAsync(string connectorName) =>
         _dbContext.ConnectorConfigurations.AsNoTracking().SingleAsync(c => c.ConnectorName == connectorName);
 
-    private sealed class CountingRepository(INocturneDbContextFactory contexts) : ConnectorConfigurationRepository(contexts)
+    private sealed class CountingRepository(INocturneDbContextFactory contexts) : ConnectorConfigurationRepository(contexts, time: TimeProvider.System)
     {
         public int Seals { get; private set; }
 

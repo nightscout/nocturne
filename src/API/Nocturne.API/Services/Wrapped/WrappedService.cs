@@ -59,7 +59,7 @@ public sealed class WrappedService(
         var zone = (await tenantClock.ResolveAsync(ct)).Zone;
         var opening = Opening(zone);
         WrappedAvailability Result(WrappedUnavailableReason? reason) =>
-            new(reason is null, opening.Year, opening.Final, opening.OpensOn, opening.ClosesOn, reason);
+            new(reason is null, opening.Year, opening.Final, opening.From, opening.To, opening.OpensOn, opening.ClosesOn, reason);
 
         if (Refusal(caller) is { } refused)
             return Result(refused);
@@ -68,7 +68,7 @@ public sealed class WrappedService(
         if (zone is null)
             return Result(WrappedUnavailableReason.NoTimeZone);
 
-        var key = string.Join(':', WrappedLimits.CacheFamily, "data", ZoneIdOf(zone), DateKey(calendar.Today(zone)));
+        var key = string.Join(':', WrappedLimits.CacheFamily, "data", ZoneIdOf(zone), PeriodKey(opening), DateKey(calendar.Today(zone)));
         var check = await cache.GetOrSetAsync(
             key,
             async () =>
@@ -87,9 +87,10 @@ public sealed class WrappedService(
     /// subject seeds the picks and is left out of the crew, and the access bits decide which sources are read.
     /// </summary>
     public static string StoryKey(
-        int year, WrappedUnit unit, bool? hour12, string zoneId, DateOnly today, Guid subject, WrappedAccess access, string? region) =>
+        WrappedOpening opening, WrappedUnit unit, bool? hour12, string zoneId, DateOnly today, Guid subject, WrappedAccess access,
+        string? region) =>
         string.Join(':',
-            WrappedLimits.CacheFamily, "story", year.ToString(CultureInfo.InvariantCulture), unit,
+            WrappedLimits.CacheFamily, "story", opening.Year.ToString(CultureInfo.InvariantCulture), PeriodKey(opening), unit,
             hour12 is { } twelve ? (twelve ? "12" : "24") : "-", zoneId, DateKey(today), subject.ToString("N"), access.Key,
             region ?? "-");
 
@@ -101,6 +102,9 @@ public sealed class WrappedService(
         zone is null ? WrappedCalendar.On(DateOnly.FromDateTime(calendar.UtcNow)) : calendar.Now(zone);
 
     private static string DateKey(DateOnly date) => date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+
+    /// <summary>The dates the story covers, so a key kept from before the period changed is never read.</summary>
+    private static string PeriodKey(WrappedOpening opening) => $"{DateKey(opening.From)}-{DateKey(opening.To)}";
 
     private static string ZoneIdOf(TimeZoneInfo zone) => TimeZoneHelper.ToIanaIdOrNull(zone.Id) ?? zone.Id;
 
@@ -119,7 +123,7 @@ public sealed class WrappedService(
         var (hour12, region) = await PresentationAsync(caller, ct);
         var access = WrappedAccess.Of(caller.Scopes, caller.HasAccount);
         var subject = caller.SubjectId ?? Guid.Empty;
-        var key = StoryKey(year, unit, hour12, ZoneIdOf(zone), calendar.Today(zone), subject, access, region);
+        var key = StoryKey(opening, unit, hour12, ZoneIdOf(zone), calendar.Today(zone), subject, access, region);
 
         return await cache.GetOrSetAsync(
             key,

@@ -22,8 +22,9 @@ public class OwnIdAdoptionGoldenTests(V4GoldenFixture fx)
     private static SensorGlucose Reading(string? legacyId, int minute = 0) =>
         new() { Timestamp = T0.AddMinutes(minute), Mgdl = 120, DataSource = "dexcom-connector", LegacyId = legacyId };
 
+    /// <summary>The connector's copy of <see cref="Reading"/>, with another value, so that writing it changes the row.</summary>
     private static SensorGlucose Echo(string legacyId, int minute = 0) =>
-        new() { Timestamp = T0.AddMinutes(minute), Mgdl = 120, DataSource = "nightscout-connector", LegacyId = legacyId };
+        new() { Timestamp = T0.AddMinutes(minute), Mgdl = 125, DataSource = "nightscout-connector", LegacyId = legacyId };
 
     private Task<List<(Guid Id, string? LegacyId, bool Deleted)>> ReadingsAsync(Guid tenant) =>
         fx.QueryAsync(tenant, ctx => ctx.SensorGlucose.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey])
@@ -31,6 +32,10 @@ public class OwnIdAdoptionGoldenTests(V4GoldenFixture fx)
             .OrderBy(e => e.Id)
             .Select(e => new ValueTuple<Guid, string?, bool>(e.Id, e.LegacyId, e.DeletedAt != null))
             .ToListAsync());
+
+    private Task<(double Mgdl, string? DataSource)> ValueAndSourceAsync(Guid tenant, Guid id) =>
+        fx.QueryAsync(tenant, ctx => ctx.SensorGlucose.AsNoTracking()
+            .Where(e => e.Id == id).Select(e => new ValueTuple<double, string?>(e.Mgdl, e.DataSource)).SingleAsync());
 
     private Task DeleteByUserAsync(Guid tenant, Guid id) =>
         fx.QueryAsync(tenant, ctx => ctx.Database.ExecuteSqlInterpolatedAsync(
@@ -55,6 +60,7 @@ public class OwnIdAdoptionGoldenTests(V4GoldenFixture fx)
 
         adopted.Should().ContainSingle().Which.Should().Match<SensorGlucose>(r => r.Id == stored.Id && r.LegacyId == wireId);
         written.Updated.Should().ContainSingle().Which.Id.Should().Be(stored.Id);
+        (await ValueAndSourceAsync(tenant, stored.Id)).Should().Be((125, "dexcom-connector"));
         (await ReadingsAsync(tenant)).Should().Equal((stored.Id, wireId, false));
     }
 
@@ -108,6 +114,7 @@ public class OwnIdAdoptionGoldenTests(V4GoldenFixture fx)
 
         adopted.Should().BeEmpty();
         written.Updated.Should().ContainSingle().Which.Id.Should().Be(stored.Id);
+        (await ValueAndSourceAsync(tenant, stored.Id)).Should().Be((125, "dexcom-connector"));
         (await ReadingsAsync(tenant)).Should().Equal((stored.Id, uuidLegacyId, false));
     }
 
@@ -195,6 +202,7 @@ public class OwnIdAdoptionGoldenTests(V4GoldenFixture fx)
 
         resolved.Should().Equal(new WireLegacyId(prefix, LegacyIdCase.Stored(legacyId)!));
         written.Updated.Should().ContainSingle().Which.Id.Should().Be(stored.Id);
+        (await ValueAndSourceAsync(tenant, stored.Id)).Should().Be((125, "dexcom-connector"));
     }
 
     [Fact]

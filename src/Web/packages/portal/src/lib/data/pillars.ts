@@ -19,8 +19,8 @@ export const PILLARS: readonly Pillar[] = [
     n: 1,
     title: "The reports your clinic asks for.",
     body:
-      "Executive Summary. Glucose Profile (AGP). Glucose Distribution. Day in Review. Week to Week. " +
-      "Insulin Delivery. Site Change Impact. Sleep. " +
+      "Executive summary. Glucose profile (AGP). Glucose distribution. Day in review. Week to week. " +
+      "Insulin delivery. Site change impact. Sleep. " +
       `${AVAILABLE_REPORT_COUNT} reports, on the dashboard the day you install.`,
     bullets: [
       `${AVAILABLE_REPORT_COUNT} built-in reports, from AGP to pump battery`,

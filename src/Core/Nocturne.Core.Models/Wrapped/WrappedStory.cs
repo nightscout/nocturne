@@ -8,7 +8,9 @@ namespace Nocturne.Core.Models.Wrapped;
 
 /// <summary>Whether the caller has a year in review now, and when the window opens and closes.</summary>
 /// <param name="Year">The year the story covers when available; else the year of the next window.</param>
-/// <param name="Final">The whole year rather than the year to date.</param>
+/// <param name="Final">The period is over, so the story no longer changes. True whenever it is available.</param>
+/// <param name="From">The first local date the story of <paramref name="Year"/> covers: 1 December of the year before.</param>
+/// <param name="To">The last local date it covers, inclusive: 30 November of <paramref name="Year"/>.</param>
 /// <param name="OpensOn">1 December of <paramref name="Year"/>.</param>
 /// <param name="ClosesOn">31 January of the year after <paramref name="Year"/>.</param>
 /// <param name="Reason">Why it is not available; null when it is.</param>
@@ -16,6 +18,8 @@ public sealed record WrappedAvailability(
     bool Available,
     int Year,
     bool Final,
+    DateOnly From,
+    DateOnly To,
     DateOnly OpensOn,
     DateOnly ClosesOn,
     WrappedUnavailableReason? Reason);
@@ -25,13 +29,13 @@ public sealed class WrappedStory
 {
     public int Year { get; init; }
 
-    /// <summary>The whole year rather than the year to date.</summary>
+    /// <summary>The period is over, so the story no longer changes.</summary>
     public bool Final { get; init; }
 
-    /// <summary>1 January; day 0.</summary>
+    /// <summary>1 December of the year before <see cref="Year"/>; day 0.</summary>
     public DateOnly From { get; init; }
 
-    /// <summary>31 December for a final story, else today; inclusive.</summary>
+    /// <summary>30 November of <see cref="Year"/>; inclusive.</summary>
     public DateOnly To { get; init; }
 
     /// <summary>IANA id of the zone local days and times are read in.</summary>

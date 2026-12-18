@@ -88,6 +88,8 @@ public class TenantResolutionMiddleware
         // Answers for the tenant: tenantless only so a fresh apex reports setup_required instead
         // of a 404, and served as the sole tenant so a configured install is not sent to /setup.
         new TenantlessPath("/api/v4/status", SoleTenantAtApex: true),
+        // Names no tenant, so it answers on every host. See StatusProbeCorsPolicy.
+        new TenantlessPath(StatusProbeCorsPolicy.Path, HttpMethods.Get),
         "/api/v4/me/tenants/validate-slug",
         // Cross-tenant caregiver overview: aggregates across the subject's tenants,
         // so it must be reachable from the apex in multi-tenant deployments. The
@@ -150,6 +152,10 @@ public class TenantResolutionMiddleware
         // The web server's bot reports which chat platforms are online from the apex it was
         // configured with. The instance key authenticates it; the channel read stays per tenant.
         new TenantlessPath("/api/v4/system/heartbeat", HttpMethods.Post),
+        // The bot's sends to Discord through Nocturne Relay, from the same apex. The instance key
+        // authenticates them, and the relay registration belongs to the instance, not a tenant.
+        new TenantlessPath("/api/v4/relay/chat/discord", HttpMethods.Get),
+        new TenantlessPath("/api/v4/relay/chat/discord/send", HttpMethods.Post),
         // The page-view beacon. Counts are summed over every tenant and the request's tenant is
         // never read, so the apex's login and dashboard pages are counted like any other.
         new TenantlessPath("/api/v4/telemetry/page-view", HttpMethods.Post),
@@ -245,6 +251,7 @@ public class TenantResolutionMiddleware
         new TenantlessPath("/api/v4/admin/peers", Prefix: true),
         new TenantlessPath("/api/v4/admin/platform-policy", Prefix: true),
         new TenantlessPath("/api/v4/admin/platform-settings", Prefix: true),
+        new TenantlessPath("/api/v4/admin/relay", Prefix: true),
         new TenantlessPath("/api/v4/admin/tenant-invites", Prefix: true),
         new TenantlessPath("/api/v4/admin/tenants", Prefix: true),
         new TenantlessPath("/api/v4/admin/telemetry/page-counts", HttpMethods.Get),

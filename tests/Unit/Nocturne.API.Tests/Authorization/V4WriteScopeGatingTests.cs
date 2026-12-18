@@ -182,6 +182,7 @@ public class V4WriteScopeGatingTests
             ["TenantCreationInviteAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PlatformPolicyController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PeerAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["RelayAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantNotificationsController"] = V4ScopeGuardExemptions.PlatformAdminRole,
 
             ["DeduplicationController"] = NotDataCategory.SuperuserAttribute,
@@ -365,6 +366,10 @@ public class V4WriteScopeGatingTests
 
             // Links the chat account the pending token names to the caller's own subject.
             ["ChatIdentityController.ClaimLink"] = NotDataCategory.OwnSignIn,
+            // Starts, then finishes, a relayed Discord sign-in that links the caller's own account,
+            // or adds the bot to a server (a platform admin only, checked in the action).
+            ["RelayDiscordController.AuthorizeRelayDiscord"] = NotDataCategory.OwnSignIn,
+            ["RelayDiscordController.ReadRelayDiscordClaim"] = NotDataCategory.OwnSignIn,
             // [InviteTokenAuthorized]: the invite token admits an identity with no scopes at all.
             ["MemberInviteController.AcceptInvite"] = NotDataCategory.CapabilityToken,
 
@@ -536,6 +541,7 @@ public class V4WriteScopeGatingTests
             // categories are their own dedicated tables.
             ["SleepController"] = Scope.SleepReadWrite,
             ["HeartRateController"] = Scope.HeartRateReadWrite,
+            ["FluidIntakeController"] = Scope.FoodReadWrite,
             ["StepCountController"] = Scope.StepCountReadWrite,
             ["TempBasalController"] = Scope.TreatmentsReadWrite,
 

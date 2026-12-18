@@ -10,7 +10,7 @@ export { default as DropGroup } from './components/DropGroup.svelte';
 export { createDropGroup, getDropGroup, setDropGroup } from './components/drop-group';
 export type { DropGroupContext } from './components/drop-group';
 export type { MountOptions, PlayerReadyCallback, PlayerStateCallback } from './components/helpers';
-export { hostSurface, watchSurface, mountPlayer } from './components/helpers';
+export { hostSurface, watchSurface, pinHostSurface, mountPlayer, paintsStillFirst } from './components/helpers';
 
 export type {
   ArtworkId,
@@ -35,11 +35,12 @@ export type {
 export { ARTWORK_IDS, PALETTE_IDS, DEFAULT_INTENSITY, DEFAULT_DURATION_MS, DEFAULT_TAIL, DEFAULT_REVEAL_MS, REVEAL_SETTLE_RATIO, ACCENT_DURATION_MS, ARTWORK_ASPECT, artworkAspect, seedFromName, detailForEdge } from './types';
 
 export { createArtworkPlayer } from './api/playback';
-export type { ArtworkPlayer, PlayerOptions, PlayerProgressCallback, PlayerState, PlayerEvent, FallbackDetail } from './api/playback';
+export type { ArtworkPlayer, PaintedStill, PlayerOptions, PlayerProgressCallback, PlayerState, PlayerEvent, FallbackDetail } from './api/playback';
 
 export { catalogueIds } from './api/catalogue';
 
-export { detectCapabilities, probeCapabilities, resetCapabilitiesCache, prefersReducedMotion } from './api/capabilities';
+export { detectCapabilities, probeCapabilities, resetCapabilitiesCache, prefersReducedMotion, EARLY_BOOT_SCRIPT } from './api/capabilities';
+export { prewarmEngine, engineWasmUrl } from './prewarm';
 export type { Capabilities, CapabilityEnvironment } from './api/capabilities';
 
 export { EngineHost, getEngineHost, configureEngineHost, DEFAULT_MAX_LIVE_INSTANCES, WARM_IDLE_TIMEOUT_MS } from './api/engine-host';
@@ -78,6 +79,8 @@ export { ICON_HINTS } from './api/icon-hints';
 
 export { assetUrl, assetAvailable, hasBundledAsset, loadManifest, bundledArtworkIds, defaultPaletteFor, imageFormat, AVIF_VARIANTS, DEFAULT_PALETTE } from './api/assets';
 export type { AssetVariant, AssetOptions, AssetKey, ImageFormat } from './api/assets';
+export { stillSource, stillPreload, stillDimensions, SMALL_STILL_CSS_EDGE } from './api/still-assets';
+export type { StillSource, StillRequest, StillPreloadLink } from './api/still-assets';
 
 export { fitMark, fitStroke, fitDrops, fitSplotch, borderMark, washStroke, glazeStroke, mergeReserves, clearanceField, strokeStep, bleedFor, MAX_THICKNESS, MAX_RADIUS, MAX_DROP_RADIUS } from './api/drop-stroke';
 export type { DropMark, DropKind, MarkOptions, DropStroke, StrokeOptions, StrokeSide, ClearanceField, Dab, Pt } from './api/drop-stroke';

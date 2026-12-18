@@ -140,6 +140,7 @@ public interface IMetadataPublisher
     /// </summary>
     /// <param name="source">The connector data source (e.g. <c>nightscout-connector</c>).</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     Task<DateTime?> GetLatestActivityTimestampAsync(
         string source,
         DateTime notAfter,
@@ -153,6 +154,7 @@ public interface IMetadataPublisher
     /// </summary>
     /// <param name="source">The connector data source (e.g. <c>nocturne-remote-connector</c>).</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     Task<DateTime?> GetLatestStateSpanTimestampAsync(
         string source,
         DateTime notAfter,

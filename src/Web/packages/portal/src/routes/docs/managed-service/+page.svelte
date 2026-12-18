@@ -1,7 +1,5 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import { ArtworkHero } from "water-ui";
-  import { DOCS_HERO } from "#lib/data/docs-artwork.js";
   import { Button } from "@nocturne/ui/ui/button";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import ExternalLink from "@lucide/svelte/icons/external-link";
@@ -32,19 +30,9 @@
         "The official managed Nocturne instance, run by the creator of the project. Automatic updates, daily backups, and zero maintenance. Just connect your CGM and go.",
     },
   ]);
-
-  const hero = DOCS_HERO["managed-service"];
 </script>
 
 <div class="max-w-3xl">
-  <ArtworkHero
-    artwork={hero.artwork}
-    palette={hero.palette}
-    motion="auto"
-    autoplay="once"
-    size={400}
-    wrap={hero.wrap ?? true}
-  />
   <h1 class="text-4xl font-bold tracking-tight mb-4">Managed service</h1>
   <p class="text-lg text-muted-foreground mb-8">
     With a managed service, a provider runs Nocturne for you. You do not need a server,
@@ -110,7 +98,7 @@
         <li>AGPL code repository link (if not commercially licensed)</li>
         <li>Link to homepage</li>
         <li>Blurb (50 words max)</li>
-        <li>Email address for core maintainer</li>
+        <li>Email address of a core maintainer</li>
       </ul>
       <p class="mt-3">
         Submit your request by opening an issue on the <a

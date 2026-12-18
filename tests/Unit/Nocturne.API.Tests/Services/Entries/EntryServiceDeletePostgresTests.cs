@@ -59,7 +59,7 @@ public class EntryServiceDeletePostgresTests(EntryServiceDeletePostgresTests.Dat
                 interceptors: [new MutationAuditInterceptor()])
             .AttributedTo(_audit);
 
-    private readonly IAuditContext _audit = Mock.Of<IAuditContext>();
+    private readonly IAuditContext _audit = new TestAuditActor();
 
     private async Task<Setup> CreateAsync()
     {
@@ -92,7 +92,7 @@ public class EntryServiceDeletePostgresTests(EntryServiceDeletePostgresTests.Dat
         var store = new EntryReadService(
             sensorGlucose, meterGlucose, calibration, new DemoReadScope(Mock.Of<IDemoModeService>(), new SettableTenantAccessor()), NullLogger<EntryReadService>.Instance);
         var service = new EntryService(
-            store, decomposer, Mock.Of<IEntryCache>(), NullLogger<EntryService>.Instance);
+            store, decomposer, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), NullLogger<EntryService>.Instance);
 
         var documents = new Mock<IDocumentProcessingService>();
         documents.Setup(d => d.ProcessDocuments(It.IsAny<IEnumerable<Entry>>()))

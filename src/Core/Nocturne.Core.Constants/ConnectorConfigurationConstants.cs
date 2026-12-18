@@ -58,7 +58,6 @@ public static class ConnectorEnvironmentVariables
     /// <summary>
     /// Glucose display unit: "mg/dl" or "mmol".
     /// </summary>
-    /// <seealso cref="ConnectorDefaults.DisplayUnits"/>
     public const string DisplayUnits = "DISPLAY_UNITS";
 
     /// <summary>
@@ -392,11 +391,6 @@ public static class ConnectorDefaults
     /// Default bind address (all interfaces).
     /// </summary>
     public const string Hostname = "0.0.0.0";
-
-    /// <summary>
-    /// Default glucose display unit.
-    /// </summary>
-    public const string DisplayUnits = "mmol";
 
     /// <summary>
     /// Default time format (24-hour clock).

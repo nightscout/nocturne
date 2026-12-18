@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page as browser } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -9,9 +10,8 @@ let resetImpl: () => Promise<SyncResult>;
 let supportedDataTypes: string[] | undefined;
 
 vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
-  getConnectorCapabilities: () => ({
-    current: { supportedDataTypes, supportsHistoricalSync: true },
-  }),
+  getConnectorCapabilities: () =>
+    remoteQuery(() => ({ supportedDataTypes, supportsHistoricalSync: true })),
   resetConnectorCursor: (payload: unknown) => {
     sentPayload = payload;
     return resetImpl();

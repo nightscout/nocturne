@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
@@ -13,6 +14,7 @@ using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Health;
 using Nocturne.Infrastructure.Outbound;
 
@@ -30,10 +32,10 @@ public sealed class GoogleHealthConnectorService(
     IConnectorConfigurationLoader<GoogleHealthConnectorConfiguration> configurationLoader,
     ILogger<GoogleHealthConnectorService> logger,
     IRetryDelayStrategy retryDelayStrategy,
-    IConnectorPublisher? publisher = null,
-    TimeProvider? timeProvider = null)
+    TimeProvider timeProvider,
+    IConnectorPublisher? publisher = null)
     : BaseConnectorService<GoogleHealthConnectorConfiguration>(
-        httpClient, serverResolver, logger, retryDelayStrategy, publisher, timeProvider)
+        httpClient, serverResolver, logger, retryDelayStrategy, timeProvider, publisher)
 {
     public const string ConnectorName = "GoogleHealth";
 
@@ -143,6 +145,19 @@ public sealed class GoogleHealthConnectorService(
         return new DateTimeOffset(from.Ticks - from.Ticks % TimeSpan.TicksPerMinute, TimeSpan.Zero);
     }
 
+    /// <summary>
+    /// Where a live sync reads food and fluid logs from. A person types a log, and can backdate, change or
+    /// delete it after the sync that read it; each live sync reads the logs again from UTC midnight two days
+    /// back, which holds the current and the previous local day in every offset.
+    /// </summary>
+    internal static DateTimeOffset LogsFrom(DateTimeOffset liveFrom, DateTimeOffset now)
+    {
+        var trailing = new DateTimeOffset(now.UtcDateTime.Date.AddDays(-2), TimeSpan.Zero);
+        return trailing < liveFrom ? trailing : liveFrom;
+    }
+
+    private static bool IsLog(string type) => type is "nutrition-log" or "hydration-log";
+
     private static DateTimeOffset ComputeBackfillFloor(GoogleHealthConnectorConfiguration config, DateTimeOffset today) =>
         string.IsNullOrWhiteSpace(config.ImportFrom)
             ? today.AddDays(-config.HistoryDays)
@@ -230,8 +245,12 @@ public sealed class GoogleHealthConnectorService(
             if (active.Length == 0)
                 throw new GoogleHealthException("permission_denied", stage: "scope_validation");
             var missingConsent = selected.Except(active, StringComparer.Ordinal).ToArray();
+            // A type the grant lacks access to does not hold progress back: the sign-in that adds the
+            // access starts the history and live position again (GoogleHealthService).
             var coversConfiguredTypes = ResolveActiveTypes(new SyncRequest(), config)
-                .All(type => GoogleHealthClient.TryGetDataType(type, out var name) && active.Contains(name, StringComparer.Ordinal));
+                .All(type => GoogleHealthClient.TryGetDataType(type, out var name) &&
+                             (active.Contains(name, StringComparer.Ordinal) ||
+                              !session.Scopes.Contains(GoogleHealthClient.ScopeFor(name), StringComparer.Ordinal)));
 
             var now = Clock.GetUtcNow();
             var window = await ResolveWindowAsync(request, config, now, cancellationToken);
@@ -246,9 +265,7 @@ public sealed class GoogleHealthConnectorService(
                     config, session.AccessToken!, active, window.From, window.To, tenantId, result, WriteOrigin.Backfill, cancellationToken);
                 if (coversConfiguredTypes)
                     await PersistWatermarkAsync(window.To, cancellationToken);
-                return Complete(result, missingConsent.Length == 0
-                    ? string.Empty
-                    : GoogleHealthErrorCode.Encode("partial_consent", missingConsent));
+                return Complete(result, missingConsent);
             }
 
             var liveFrom = await LiveFromAsync(now, cancellationToken);
@@ -256,7 +273,8 @@ public sealed class GoogleHealthConnectorService(
                 "Starting live Google Health sync for tenant {TenantId} from {From} to {To}. Active data types: {ActiveDataTypes}",
                 tenantId, liveFrom, now, string.Join(',', active));
             var accessToken = await ReadWithRefreshAsync(
-                config, session.AccessToken!, active, liveFrom, now, tenantId, result, WriteOrigin.Live, cancellationToken);
+                config, session.AccessToken!, active, liveFrom, now, tenantId, result, WriteOrigin.Live, cancellationToken,
+                LogsFrom(liveFrom, now));
             if (coversConfiguredTypes)
                 await PersistWatermarkAsync(now, cancellationToken);
 
@@ -299,9 +317,7 @@ public sealed class GoogleHealthConnectorService(
                 if (justCompletedBackfill && !string.IsNullOrWhiteSpace(config.ImportFrom))
                     await ConsumeImportFromAsync(cancellationToken);
             }
-            return Complete(result, missingConsent.Length == 0
-                ? string.Empty
-                : GoogleHealthErrorCode.Encode("partial_consent", missingConsent));
+            return Complete(result, missingConsent);
         }
         catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, cancellationToken))
         {
@@ -318,9 +334,7 @@ public sealed class GoogleHealthConnectorService(
             if (error.RequiresReconnect)
                 await sessions.ClearAsync(removeAccount: false, subject: null,
                     revoke: error.Message == "client_changed", cancellationToken);
-            return Fail(result, GoogleHealthErrorCode.Encode(
-                error.Message,
-                error.DataType is null ? null : [error.DataType]));
+            return Fail(result, error.Message, error.DataType is null ? null : [error.DataType]);
         }
         catch (Exception ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
@@ -345,14 +359,15 @@ public sealed class GoogleHealthConnectorService(
             Guid tenantId,
             SyncResult result,
             WriteOrigin origin,
-            CancellationToken ct)
+            CancellationToken ct,
+            DateTimeOffset? logsFrom = null)
     {
         var previousCounts = result.ItemsSynced.ToDictionary();
         try
         {
             return await sessions.WithAccessTokenAsync(config, accessToken, async token =>
             {
-                await ReadOnceAsync(config, token, active, from, to, tenantId, result, origin, ct);
+                await ReadOnceAsync(config, token, active, from, to, tenantId, result, origin, ct, logsFrom);
                 return token;
             }, ct, async () =>
             {
@@ -370,7 +385,7 @@ public sealed class GoogleHealthConnectorService(
             var middle = new DateTimeOffset((from + (to - from) / 2).UtcDateTime.Date, TimeSpan.Zero);
             if (middle <= from) middle = new DateTimeOffset(from.UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
             RestoreCounts();
-            var token = await ReadWithRefreshAsync(config, accessToken, active, from, middle, tenantId, result, origin, ct);
+            var token = await ReadWithRefreshAsync(config, accessToken, active, from, middle, tenantId, result, origin, ct, logsFrom);
             return await ReadWithRefreshAsync(config, token, active, middle, to, tenantId, result, origin, ct);
         }
 
@@ -390,7 +405,8 @@ public sealed class GoogleHealthConnectorService(
             Guid tenantId,
             SyncResult result,
             WriteOrigin origin,
-            CancellationToken ct)
+            CancellationToken ct,
+            DateTimeOffset? logsFrom = null)
     {
         foreach (var type in active)
             result.ItemsSynced.TryAdd(GoogleHealthClient.TryGetSyncDataType(type, out var dataType)
@@ -399,15 +415,17 @@ public sealed class GoogleHealthConnectorService(
         for (var index = 0; index < active.Length; index++)
         {
             var type = active[index];
+            var typeFrom = logsFrom is { } earlier && earlier < from && IsLog(type) ? earlier : from;
             var reconciliationRun = Guid.Empty;
             var stage = "native_reconciliation_begin";
             try
             {
-                reconciliationRun = await writer.BeginReconciliationAsync([type], from, to, ct);
+                reconciliationRun = await writer.BeginReconciliationAsync([type], typeFrom, to, ct);
                 stage = "google_read";
                 await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.Reading, type, index, active.Length, 0);
                 var progressAt = Clock.GetTimestamp();
                 var pagesRead = 0;
+                var unreadable = new UnreadableLogs();
                 async Task PageRead(int pages)
                 {
                     pagesRead = pages;
@@ -431,6 +449,21 @@ public sealed class GoogleHealthConnectorService(
                         result.ItemsSynced[SyncDataType.Sleep] =
                             result.ItemsSynced.GetValueOrDefault(SyncDataType.Sleep) + unique.Length;
                     }
+                else if (type == "nutrition-log")
+                    await foreach (var page in google.ReadNutritionPagesAsync(accessToken, typeFrom, to, ct, PageRead, unreadable))
+                    {
+                        var unique = page.DistinctBy(GoogleHealthClient.NutritionKey, StringComparer.Ordinal).ToArray();
+                        stage = "native_reconciliation_stage";
+                        await writer.StageReconciliationIdsAsync(
+                            reconciliationRun, type,
+                            unique.Select(GoogleHealthClient.NutritionKey).ToArray(), ct);
+                        stage = "native_write";
+                        // The form is read again for each page: a save in another process may have changed it
+                        // since the sync began, and the pass after the read removes what an earlier page wrote.
+                        var form = await configurationLoader.LoadForTenantAsync(ct);
+                        await writer.WriteNutritionAsync(unique, form.NutritionAsCarbs, form.NutritionToLoops, origin, ct);
+                        AddCount(result, type, unique.Length);
+                    }
                 else if (type == "heart-rate")
                 {
                     // Per-page staging enforces the reconciliation cap before the minute
@@ -452,7 +485,7 @@ public sealed class GoogleHealthConnectorService(
                     AddCount(result, type, unique.Count);
                 }
                 else
-                    await foreach (var page in google.ReadPagesAsync(accessToken, type, from, to, ct, PageRead))
+                    await foreach (var page in google.ReadPagesAsync(accessToken, type, typeFrom, to, ct, PageRead, unreadable))
                     {
                         var unique = page.DistinctBy(GoogleHealthClient.Key, StringComparer.Ordinal).ToArray();
                         stage = "native_reconciliation_stage";
@@ -463,9 +496,21 @@ public sealed class GoogleHealthConnectorService(
                         await writer.WriteAsync(unique, [], config.BatchSize, origin, ct);
                         AddCount(result, type, unique.Length);
                     }
+                if (unreadable.Keys.Count > 0)
+                {
+                    stage = "native_reconciliation_stage";
+                    await writer.StageReconciliationIdsAsync(reconciliationRun, type, [.. unreadable.Keys], ct);
+                }
+                result.ItemsUnreadable += unreadable.Count;
                 await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.Integrating, type, index, active.Length, pagesRead);
                 stage = "native_reconciliation_complete";
                 await writer.CompleteReconciliationAsync(reconciliationRun, ct);
+                if (type == "nutrition-log")
+                {
+                    stage = "native_write";
+                    var form = await configurationLoader.LoadForTenantAsync(ct);
+                    await writer.EnforceNutritionFormAsync(form.NutritionAsCarbs, form.NutritionToLoops, ct);
+                }
                 await coordinator.ReportAsync(tenantId, GoogleHealthSyncPhase.Reading, type, index + 1, active.Length);
             }
             catch (Exception ex)
@@ -584,18 +629,24 @@ public sealed class GoogleHealthConnectorService(
             : throw new GoogleHealthException("unsupported_type")] =
             result.ItemsSynced.GetValueOrDefault(dataType) + count;
 
-    private static SyncResult Complete(SyncResult result, string message = "")
+    private static SyncResult Complete(SyncResult result, IReadOnlyCollection<string>? missingConsent = null)
     {
         result.Success = true;
-        result.Message = message;
+        if (missingConsent is { Count: > 0 })
+        {
+            result.Message = GoogleHealthErrorCode.Detail("partial_consent", missingConsent);
+            result.Reason = ConnectorSyncReason.GoogleHealthPartialConsent;
+        }
         return result;
     }
 
-    private static SyncResult Fail(SyncResult result, string code)
+    private static SyncResult Fail(SyncResult result, string code, IEnumerable<string>? dataTypes = null)
     {
+        var detail = GoogleHealthErrorCode.Detail(code, dataTypes);
         result.Success = false;
-        result.Message = code;
-        result.Errors.Add(code);
+        result.Message = detail;
+        result.Reason = GoogleHealthErrorCode.ReasonOf(code) ?? ConnectorSyncReason.Failed;
+        result.Errors.Add(detail);
         return result;
     }
 
@@ -614,9 +665,37 @@ public static class GoogleHealthServiceKeys
     public const string Writer = "GoogleHealthConnectorWriter";
 }
 
+/// <summary>
+/// The Google Health import codes (<c>GoogleHealthException.Message</c>) as
+/// <see cref="ConnectorSyncReason"/> members, and the data types a failure names.
+/// </summary>
 public static class GoogleHealthErrorCode
 {
-    public static string Encode(string code, IEnumerable<string>? dataTypes = null)
+    private const string Prefix = "GoogleHealth";
+
+    /// <returns>The member named for <paramref name="code"/>, or null when the enum has none.</returns>
+    public static ConnectorSyncReason? ReasonOf(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+            return null;
+
+        var name = Prefix + string.Concat(code.Split('_', StringSplitOptions.RemoveEmptyEntries).Select(word => char.ToUpperInvariant(word[0]) + word[1..]));
+        return Enum.GetNames<ConnectorSyncReason>().Contains(name)
+            ? Enum.Parse<ConnectorSyncReason>(name)
+            : null;
+    }
+
+    /// <returns>The snake case code of <paramref name="reason"/>: the member's name, less the Google Health prefix.</returns>
+    public static string CodeOf(ConnectorSyncReason reason)
+    {
+        var name = reason.ToString();
+        if (name.StartsWith(Prefix, StringComparison.Ordinal))
+            name = name[Prefix.Length..];
+        return Regex.Replace(name, "(?<!^)([A-Z])", "_$1").ToLowerInvariant();
+    }
+
+    /// <summary>The detail a failure stores beside its reason: the code, then the data types it names.</summary>
+    public static string Detail(string code, IEnumerable<string>? dataTypes = null)
     {
         var types = dataTypes?
             .Where(type => GoogleHealthClient.SupportedTypes.Contains(type, StringComparer.Ordinal))
@@ -625,19 +704,20 @@ public static class GoogleHealthErrorCode
         return types.Length == 0 ? code : $"{code}:{string.Join(',', types)}";
     }
 
-    public static (string? Code, string[] DataTypes) Decode(string? value)
+    /// <returns>The supported data types <see cref="Detail"/> named.</returns>
+    public static string[] DataTypes(string? detail)
     {
-        if (string.IsNullOrWhiteSpace(value)) return (null, []);
-        // ConnectorSyncService uses the same tenant-wide slot for scheduled and admin-triggered
-        // work. This is an expected overlap, not a user-visible Google failure.
-        if (value.Contains("already running", StringComparison.OrdinalIgnoreCase))
-            return (null, []);
-        var separator = value.IndexOf(':');
-        if (separator < 0) return (value, []);
-        return (value[..separator], value[(separator + 1)..]
+        if (detail is null)
+            return [];
+
+        var separator = detail.IndexOf(':');
+        if (separator < 0)
+            return [];
+
+        return detail[(separator + 1)..]
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(type => GoogleHealthClient.SupportedTypes.Contains(type, StringComparer.Ordinal))
             .Distinct(StringComparer.Ordinal)
-            .ToArray());
+            .ToArray();
     }
 }

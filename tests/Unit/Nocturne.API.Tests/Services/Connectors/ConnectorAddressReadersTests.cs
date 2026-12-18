@@ -53,12 +53,12 @@ public class ConnectorAddressReadersTests : IDisposable
         _dbContext.SaveChanges();
 
         _service = new ConnectorConfigurationService(
-            new ConnectorConfigurationRepository(_dbContext.AsFactory()),
-            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new ConnectorConfigurationRepository(_dbContext.AsFactory(), time: TimeProvider.System),
+            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new OAuthGrantRepository(_dbContext.AsFactory()),
             new MarkingSecrets(),
             Mock.Of<ISignalRBroadcastService>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             [],
@@ -111,7 +111,7 @@ public class ConnectorAddressReadersTests : IDisposable
         var sink = new NightscoutEntryWriteBackSink(
             new HttpClient(handler) { BaseAddress = new Uri("https://mine.example/") },
             Loader(),
-            new NightscoutCircuitBreaker(),
+            new NightscoutCircuitBreaker(TimeProvider.System),
             Mock.Of<ITenantAccessor>(),
             NullLogger<NightscoutEntryWriteBackSink>.Instance);
 

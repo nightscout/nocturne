@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enumValue } from "#lib/components/ui/enum-value.js";
   import {
     Card,
     CardAction,
@@ -24,7 +25,7 @@
   import { useActogramReport } from "#lib/hooks/actogram-report.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { resolve } from "$app/paths";
-  import { bgDelta, bgLabel } from "#lib/utils/formatting.js";
+  import { bgDelta, bgLabel, wholePercent, percentFigure } from "#lib/utils/formatting.js";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import FigureStrip, { type Figure } from "#lib/components/reports/FigureStrip.svelte";
   import SleepCompositionChart from "#lib/components/reports/sleep/SleepCompositionChart.svelte";
@@ -163,8 +164,10 @@
   const tirNightsCount = $derived(sleepSummary?.tirNightCount ?? 0);
   const tirCaption = $derived(plural(tirNightsCount, ["# night with CGM", "# nights with CGM"]));
 
-  const nightsTrackedCaption = $derived(`${Math.round(sleepSummary?.coveragePct ?? 0)}% of nights`);
-  const lowsCaption = $derived(`${Math.round(sleepSummary?.nightsWithHypoPct ?? 0)}% of nights`);
+  const nightsTrackedCaption = $derived(
+    `${wholePercent(sleepSummary?.coveragePct ?? 0)} of nights`
+  );
+  const lowsCaption = $derived(`${wholePercent(sleepSummary?.nightsWithHypoPct ?? 0)} of nights`);
 
   const sleepFigures = $derived.by((): Figure[] => {
     const s = sleepSummary;
@@ -210,8 +213,7 @@
     if (s?.meanTirPct != null) {
       figures.push({
         label: "Overnight TIR",
-        value: Math.round(s.meanTirPct).toString(),
-        unit: "%",
+        value: percentFigure(s.meanTirPct, 0),
         note: withDelta(tirCaption, tirDelta),
       });
     }
@@ -297,8 +299,7 @@
             <Select.Root
               type="single"
               value={sourceFilter}
-              onValueChange={(v) =>
-                (viewParams.source = Object.values(SleepSource).find((s) => s === v) ?? null)}
+              onValueChange={(v) => (viewParams.source = enumValue(SleepSource, v) ?? null)}
             >
               <Select.Trigger class="w-36 @sm/card-header:w-44">
                 {sourceLabel}
@@ -337,6 +338,7 @@
           bgData={bgPoints}
           days={report.days}
           thresholds={actogramResource.current?.thresholds}
+          glucoseMax={actogramResource.current?.glucoseMax}
           rowHeight={48}
           visibleCount={VISIBLE_DAYS}
           printCount={report.rangeDayCount}

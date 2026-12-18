@@ -27,6 +27,12 @@ public static class GoogleHealthState
     /// <summary>Vendor: the days a historical window is cut to after one failed, while that month is retried.</summary>
     public const string BackfillChunkDays = "backfillChunkDays";
 
+    /// <summary>
+    /// Vendor: the scopes the last sign-in asked Google for (<c>string[]</c>). A supported scope the grant
+    /// lacks and the sign-in asked for was declined, so the person is not asked for it again.
+    /// </summary>
+    public const string AskedScopes = "askedScopes";
+
     /// <summary>Vendor: the data scan of the current session (<c>GoogleHealthInventoryItem[]</c>).</summary>
     public const string Inventory = "inventory";
 

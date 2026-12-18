@@ -1,9 +1,11 @@
 using System.Data.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -34,10 +36,16 @@ public class TreatmentPublisherRedateTests
         _tempBasals.Setup(r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<TempBasal>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid _, TempBasal row, WriteOrigin _, CancellationToken _) => row);
         _publisher = new TreatmentPublisher(
-            Mock.Of<ITreatmentService>(), Mock.Of<IBolusRepository>(), Mock.Of<ICarbIntakeRepository>(), Mock.Of<IBGCheckRepository>(),
-            _calculations.Object, _tempBasals.Object, Mock.Of<IBasalInjectionRepository>(), Mock.Of<INoteRepository>(),
-            Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientInsulinRepository>(), _basalRates.Object,
-            Mock.Of<IPatientDeviceStamper>(), Mock.Of<IAuditContext>(), new PublishSkipTally(), new SettableTenantAccessor(),
+            Mock.Of<ITreatmentService>(),
+            TestLegacyRepositories.Of(bolusCalculations: _calculations.Object, tempBasals: _tempBasals.Object),
+            Mock.Of<IBasalInjectionRepository>(),
+            Mock.Of<IPatientInsulinRepository>(),
+            _basalRates.Object,
+            Mock.Of<IPatientDeviceStamper>(),
+            new TestAuditActor(),
+            new PublishSkipTally(),
+            new SettableTenantAccessor(),
+            Mock.Of<IDocumentProcessingService>(),
             NullLogger<TreatmentPublisher>.Instance);
     }
 
@@ -126,6 +134,27 @@ public class TreatmentPublisherRedateTests
         _tempBasals.Verify(r => r.UpdateAsync(stored.Id, It.Is<TempBasal>(b =>
                 b.StartTimestamp == Noon.AddHours(-1) && b.EndTimestamp == Noon.AddMinutes(30)
                 && b.OriginEvidence == TempBasalOriginEvidence.Reported),
+            WriteOrigin.Backfill, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task The_span_the_fetch_could_not_close_keeps_its_length_and_the_others_take_their_ends()
+    {
+        var open = Span("open", Noon, Noon.AddHours(5));
+        var closed = Span("closed", Noon, Noon.AddHours(5));
+        _tempBasals.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([open, closed]);
+
+        var redated = await _publisher.RedateTempBasalsAsync(
+            [Span("open", Noon.AddHours(-5), Noon.AddHours(-4)), Span("closed", Noon.AddHours(-6), Noon.AddHours(-5))],
+            Source, keepLengthAt: Noon.AddHours(-5));
+
+        redated.Should().BeTrue();
+        _tempBasals.Verify(r => r.UpdateAsync(open.Id, It.Is<TempBasal>(b =>
+                b.StartTimestamp == Noon.AddHours(-5) && b.EndTimestamp == Noon),
+            WriteOrigin.Backfill, It.IsAny<CancellationToken>()), Times.Once);
+        _tempBasals.Verify(r => r.UpdateAsync(closed.Id, It.Is<TempBasal>(b =>
+                b.StartTimestamp == Noon.AddHours(-6) && b.EndTimestamp == Noon.AddHours(-5)),
             WriteOrigin.Backfill, It.IsAny<CancellationToken>()), Times.Once);
     }
 

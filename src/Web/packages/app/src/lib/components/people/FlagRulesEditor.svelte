@@ -18,10 +18,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import {
-    VALUE_TONE,
-    alertLevel,
-  } from "#lib/components/status-pills/tracker-pill-style.svelte.js";
+  import { alertLevel, SEVERITY_STYLES } from "#lib/utils/severity-style.js";
   import Info from "@lucide/svelte/icons/info";
   import OctagonAlert from "@lucide/svelte/icons/octagon-alert";
   import Pencil from "@lucide/svelte/icons/pencil";
@@ -187,7 +184,8 @@
           {:else}
             <div class="flex items-start gap-3">
               <LevelIcon
-                class="mt-0.5 size-4 shrink-0 {VALUE_TONE[alertLevel(rule.level ?? null)]}"
+                class="mt-0.5 size-4 shrink-0 {SEVERITY_STYLES[alertLevel(rule.level ?? null)]
+                  .text}"
                 aria-hidden="true"
               />
               <div class="min-w-0 flex-1 space-y-0.5">

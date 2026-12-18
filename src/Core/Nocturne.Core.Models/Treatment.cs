@@ -101,11 +101,9 @@ public class Treatment : ProcessableDocumentBase
     /// Event type (e.g., "Meal Bolus", "Correction Bolus", "BG Check")
     /// </summary>
     [JsonPropertyName("eventType")]
-    [Sanitizable]
     public string? EventType { get; set; }
 
     [JsonPropertyName("reason")]
-    [Sanitizable]
     public string? Reason { get; set; }
 
     [JsonPropertyName("glucose")]
@@ -160,7 +158,6 @@ public class Treatment : ProcessableDocumentBase
     public double? Fat { get; set; }
 
     [JsonPropertyName("foodType")]
-    [Sanitizable]
     public string? FoodType { get; set; }
 
     /// <summary>
@@ -265,7 +262,12 @@ public class Treatment : ProcessableDocumentBase
             // Nightscout returns 0 for duration when not set
             return 0;
         }
-        set => _duration = value;
+        set
+        {
+            if (value != _duration)
+                DisownDuration();
+            _duration = value;
+        }
     }
 
     /// <summary>True when a caller set <see cref="Duration"/> rather than it deriving from insulin and rate.</summary>
@@ -276,7 +278,8 @@ public class Treatment : ProcessableDocumentBase
     /// True when <see cref="Duration"/> was read back as the stored uploaded value, which is then served exactly as
     /// Nightscout serves it, fraction included, whoever reads it. Any other duration is computed here
     /// and serves whole: AAPS parses <c>duration</c> as a Long and throws on a fraction, so Nocturne
-    /// adds none of its own.
+    /// adds none of its own. Code that sets <see cref="Duration"/> to another value clears it
+    /// (<see cref="DisownDuration"/>).
     /// </summary>
     [JsonIgnore]
     public bool DurationIsUploaded { get; set; }
@@ -304,8 +307,18 @@ public class Treatment : ProcessableDocumentBase
         {
             Duration = value;
             DurationIsSent = value is not null;
-            DurationIsUploaded &= value is not null;
         }
+    }
+
+    /// <summary>
+    /// Takes <see cref="Duration"/> as one no uploader sent, so it is stored and served as Nocturne's own:
+    /// a value code computed, or a connector's copy of another server's record, which is not the
+    /// uploader's write.
+    /// </summary>
+    public void DisownDuration()
+    {
+        DurationIsSent = false;
+        DurationIsUploaded = false;
     }
 
     /// <summary>
@@ -341,7 +354,6 @@ public class Treatment : ProcessableDocumentBase
     public double? DeliveredRate { get; set; }
 
     [JsonPropertyName("notes")]
-    [Sanitizable]
     public string? Notes { get; set; }
 
     /// <summary>
@@ -349,7 +361,6 @@ public class Treatment : ProcessableDocumentBase
     /// Note: Nightscout V1 always includes this field even when null.
     /// </summary>
     [JsonPropertyName("enteredBy")]
-    [Sanitizable]
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? EnteredBy { get; set; }
 
@@ -522,7 +533,6 @@ public class Treatment : ProcessableDocumentBase
     /// Duration type (e.g., "indefinite")
     /// </summary>
     [JsonPropertyName("durationType")]
-    [Sanitizable]
     public string? DurationType { get; set; }
 
     [JsonPropertyName("isAnnouncement")]
@@ -533,11 +543,9 @@ public class Treatment : ProcessableDocumentBase
     /// JSON string of profile data for profile switches
     /// </summary>
     [JsonPropertyName("profileJson")]
-    [Sanitizable]
     public string? ProfileJson { get; set; }
 
     [JsonPropertyName("endprofile")]
-    [Sanitizable]
     public string? EndProfile { get; set; }
 
     /// <summary>
@@ -575,7 +583,6 @@ public class Treatment : ProcessableDocumentBase
     public double? SplitExt { get; set; }
 
     [JsonPropertyName("status")]
-    [Sanitizable]
     public string? Status { get; set; }
 
     private double? _relative;
@@ -638,7 +645,6 @@ public class Treatment : ProcessableDocumentBase
     /// Transmitter ID (used by CGM devices)
     /// </summary>
     [JsonPropertyName("transmitterId")]
-    [Sanitizable]
     public string? TransmitterId { get; set; }
 
     /// <summary>
@@ -660,14 +666,12 @@ public class Treatment : ProcessableDocumentBase
     public double? RemoteBolus { get; set; }
 
     [JsonPropertyName("reasonDisplay")]
-    [Sanitizable]
     public string? ReasonDisplay { get; set; }
 
     /// <summary>
     /// One-time password for secure remote operations
     /// </summary>
     [JsonPropertyName("otp")]
-    [Sanitizable]
     public string? Otp { get; set; }
 
     /// <summary>
@@ -682,7 +686,6 @@ public class Treatment : ProcessableDocumentBase
     /// Used by Loop and other AID systems.
     /// </summary>
     [JsonPropertyName("insulinType")]
-    [Sanitizable]
     public string? InsulinType { get; set; }
 
     /// <summary>
@@ -747,7 +750,7 @@ public class Treatment : ProcessableDocumentBase
     /// Use constants from <see cref="Core.Constants.DataSources"/> for consistent values.
     /// </summary>
     /// <example>
-    /// Common values: "demo-service", "dexcom-connector", "manual", "mongodb-import"
+    /// Common values: "demo-service", "dexcom-connector", "manual", "mongodb-import", "nightscout-api-import"
     /// </example>
     [JsonPropertyName("data_source")]
     [NocturneOnly]
@@ -855,22 +858,6 @@ public class Treatment : ProcessableDocumentBase
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, object>? AdditionalProperties { get; set; }
-
-    /// <remarks>Also the client ids <see cref="TreatmentClientId.TextIds"/> reads, which are stored and served.</remarks>
-    public override Dictionary<string, string?> GetSanitizableFields()
-    {
-        var fields = base.GetSanitizableFields();
-        foreach (var (field, text) in TreatmentClientId.TextIds(this))
-            fields[field] = text;
-        return fields;
-    }
-
-    /// <inheritdoc />
-    public override void SetSanitizedField(string fieldName, string? sanitizedValue)
-    {
-        if (!TreatmentClientId.SetTextId(this, fieldName, sanitizedValue))
-            base.SetSanitizedField(fieldName, sanitizedValue);
-    }
 
     /// <summary>
     /// Snapshot of insulin pharmacokinetic properties at treatment delivery time.

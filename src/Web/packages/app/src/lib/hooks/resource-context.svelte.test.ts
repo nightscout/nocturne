@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { flushSync } from "svelte";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import Harness from "./ContextResourceHarness.test.svelte";
 import type { ReportsParamsReturn } from "./date-params.svelte";
 
@@ -19,18 +20,11 @@ describe("contextResource with dateParams", () => {
     let loading = $state(true);
     let dayCount = $state(7);
 
-    const query = {
-      get loading() {
-        return loading;
-      },
-      get error() {
-        return null;
-      },
-      get current() {
-        return current;
-      },
-      refresh() {},
-    };
+    const query = remoteQuery(() => current, {
+      loading: () => loading,
+      error: () => null,
+      refresh: () => {},
+    });
 
     const dateParams = {
       get startDate() {

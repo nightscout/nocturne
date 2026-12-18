@@ -60,7 +60,6 @@
     high: 180,
     veryLow: 55,
     veryHigh: 250,
-    glucoseYMax: 400,
     targetLow: null,
     targetHigh: null,
   };
@@ -78,10 +77,12 @@
     thresholds,
   });
 
+  const glucoseYMax = 400;
+
   const layout = $derived(
     computeTrackLayout(
       height,
-      thresholds.glucoseYMax,
+      glucoseYMax,
       1,
       1,
       { basal: false, iob: false, cob: false },
@@ -118,7 +119,7 @@
     y="sgv"
     xScale={scaleTime()}
     {xDomain}
-    yDomain={[0, thresholds.glucoseYMax]}
+    yDomain={[0, glucoseYMax]}
     padding={{ left: 0, right: 0, top: 0, bottom: 0 }}
   >
     <Svg>

@@ -164,6 +164,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
+    [BufferRequestBody]
     public async Task<ActionResult> CreateTreatment(
         [FromBody] Treatment treatment,
         CancellationToken cancellationToken = default
@@ -189,6 +190,12 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             // deletes it (InvalidUploads in Services/V4).
             if (existingTreatment != null && treatment.IsValid != false)
             {
+                if (UnwrittenUpdateAnswer(
+                        V3Collection.Treatments, await SentBodyAsync(cancellationToken),
+                        ToV3Document(existingTreatment, existingTreatment.Id), existingTreatment.Id,
+                        replace: true, deduplication: true) is { } refused)
+                    return refused;
+
                 return V3Deduplicated(existingTreatment.Id, existingTreatment.SrvModified);
             }
         }
@@ -286,12 +293,13 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
     /// <response code="200">Treatment replaced.</response>
-    /// <response code="400">The treatment is invalid, or holds a value the store can never keep; the refusal is kept in the rejected uploads.</response>
+    /// <response code="400">The treatment changes a field the client may not modify, is invalid, or holds a value the store can never keep; the refusal is kept in the rejected uploads.</response>
     /// <response code="404">Treatment not found.</response>
     /// <response code="410">The treatment was deleted.</response>
     /// <response code="500">Internal server error.</response>
     [HttpPut("{id}")]
     [Authorize]
+    [BufferRequestBody]
     [RequireScope(Scope.TreatmentsReadWrite)]
     [NightscoutEndpoint("/api/v3/treatments/:id")]
     [ProducesResponseType(200)]
@@ -315,8 +323,15 @@ public class TreatmentsController : BaseV3Controller<Treatment>
                 return CreateV3ErrorResponse(400, "Treatment data is required");
             }
 
-            if (treatment.IsValid == false)
-                return IsValidImmutable();
+            var stored = await _treatmentService.GetTreatmentByIdAsync(id, cancellationToken);
+            if (stored is null && treatment.IsValid == false)
+                return ImmutableFieldRefusal("isValid");
+
+            if (stored is not null
+                && UnwrittenUpdateAnswer(
+                    V3Collection.Treatments, await SentBodyAsync(cancellationToken),
+                    ToV3Document(stored, stored.Id), id, replace: true) is { } answer)
+                return answer;
 
             // Ensure the ID matches
             treatment.Id = id;
@@ -422,7 +437,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// semantics. This is critical for AAPS which uses PATCH to update Temp Basal end times and durations.
     /// </remarks>
     /// <response code="200">Treatment patched successfully.</response>
-    /// <response code="400">The patch sets <c>isValid: false</c>; or it cannot be read, as when it names a <c>created_at</c> that gives no time; or it leaves a value the store can never keep, which is kept in the rejected uploads.</response>
+    /// <response code="400">The patch changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>; or it cannot be read, as when it names a <c>created_at</c> that gives no time; or it leaves a value the store can never keep, which is kept in the rejected uploads.</response>
     /// <response code="404">Treatment not found.</response>
     /// <response code="410">The treatment was deleted.</response>
     /// <response code="500">Internal server error.</response>
@@ -444,8 +459,12 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     {
         _logger.LogDebug("V3 treatment PATCH requested for {Id}", id);
 
-        if (PatchSetsInvalid(patchData))
-            return IsValidImmutable();
+        if (await _treatmentService.GetTreatmentByIdAsync(id, cancellationToken) is not { } stored)
+            return await TreatmentMissingAsync(id, cancellationToken);
+
+        if (UnwrittenUpdateAnswer(
+                V3Collection.Treatments, patchData, ToV3Document(stored, stored.Id), id, replace: false) is { } answer)
+            return answer;
 
         Treatment? result;
         try

@@ -22,8 +22,8 @@ public class LibreConnectorService(
     ILogger<LibreConnectorService> logger,
     IRetryDelayStrategy retryDelayStrategy,
     LibreLinkAuthTokenProvider tokenProvider,
-    IConnectorPublisher? publisher = null,
-    TimeProvider? timeProvider = null
+    TimeProvider timeProvider,
+    IConnectorPublisher? publisher = null
 )
     : TokenConnectorService<LibreLinkUpConnectorConfiguration, LibreLinkAuthTokenProvider>(
         httpClient,
@@ -31,8 +31,8 @@ public class LibreConnectorService(
         logger,
         retryDelayStrategy,
         tokenProvider,
-        publisher,
-        timeProvider
+        timeProvider,
+        publisher
     )
 {
     private readonly LibreSensorGlucoseMapper _sensorGlucoseMapper = new(logger);

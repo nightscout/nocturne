@@ -75,6 +75,42 @@ public class BasalRateResolverTests : IDisposable
         result.Should().Be(1.5);
     }
 
+    private static CircadianAdjustment Stored(int percentage) =>
+        CircadianAdjustment.Of(new ProfileActivation { Percentage = percentage });
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    public async Task AStoredPercentageAtOrBelowZero_LeavesTheRateUnadjusted(int percentage)
+    {
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
+            .ReturnsAsync(new[] { MakeSchedule((0, 1.0)) });
+        _activeProfileResolver.Setup(r => r.GetCircadianAdjustmentAsync(NoonMills, default))
+            .ReturnsAsync(Stored(percentage));
+
+        var result = await _sut.GetBasalRateAsync(NoonMills);
+
+        result.Should().Be(1.0);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    public async Task AStoredPercentageAtOrBelowZero_LeavesTheRatesFoundUnadjusted(int percentage)
+    {
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { MakeSchedule((0, 1.0)) });
+        var activation = new ProfileActivation { BaseProfileName = "Default", Percentage = percentage };
+        _activeProfileResolver
+            .Setup(r => r.GetActiveAtAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ActiveProfileAt("Default", new ResolvedProfileActivation(
+                activation, "Default", ProfileScheduleSource.ProfileStore, null, CircadianAdjustment.Of(activation)))]);
+
+        var rates = await _sut.FindBasalRatesAsync([NoonMills]);
+
+        rates.Should().Equal(1.0);
+    }
+
     [Fact]
     public async Task ReturnsNoRateWhenNoScheduleExists()
     {
@@ -204,6 +240,20 @@ public class BasalRateResolverTests : IDisposable
             var rateAt = await _sut.BuildResolverAsync(MidnightMills, EndOfDayMills);
 
             rateAt(MidnightMills).Should().Be(1.5);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-10)]
+        public async Task AStoredPercentageAtOrBelowZero_LeavesTheBatchRateUnadjusted(int percentage)
+        {
+            _repo.Setup(r => r.GetByProfileNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new[] { MakeSchedule((0, 1.0)) });
+            SetupSpans(new ProfileSpan("Default", MidnightMills - 3_600_000, null, Stored(percentage)));
+
+            var rateAt = await _sut.BuildResolverAsync(MidnightMills, EndOfDayMills);
+
+            rateAt(MidnightMills).Should().Be(1.0);
         }
 
         [Fact]

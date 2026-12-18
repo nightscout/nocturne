@@ -8,15 +8,37 @@ namespace Nocturne.Core.Contracts.Legacy;
 public interface IDocumentProcessingService
 {
     /// <summary>
-    /// Process a collection of documents by sanitizing HTML content and converting timestamps
+    /// Process a collection of documents by converting timestamps and sanitizing every string
     /// </summary>
     /// <typeparam name="T">Document type that implements IProcessableDocument</typeparam>
     /// <returns>Processed documents with sanitized content and converted timestamps</returns>
     IEnumerable<T> ProcessDocuments<T>(IEnumerable<T> documents)
         where T : IProcessableDocument;
 
+    /// <summary>
+    /// Sanitizes text as Nightscout 15.0.9's purifier does: text with no possible markup token is returned
+    /// as sent, and sanitized text that decodes to the same as the input is too, so <c>BG &lt; 70 &amp; falling</c>
+    /// is kept and a <c>script</c> element is dropped.
+    /// </summary>
     /// <returns>Sanitized HTML content safe for display</returns>
     string SanitizeHtml(string? htmlContent);
+
+    /// <summary>
+    /// Sanitizes every string of <paramref name="document"/>, nested objects, dictionaries, lists and JSON
+    /// values included, as Nightscout purifies each document it stores.
+    /// </summary>
+    void PurifyDocument(object document);
+
+    /// <summary>Calls <see cref="PurifyDocument"/> on each of <paramref name="documents"/>.</summary>
+    void PurifyDocuments(IEnumerable<object> documents);
+
+    /// <summary>
+    /// Sanitizes the strings of the members of <paramref name="document"/> that <paramref name="named"/>
+    /// names by wire name: a change sanitizes only the fields it sets, as Nightscout purifies only the
+    /// body of an update. A create controller also sanitizes the members it reads before the record
+    /// service purifies the whole document, so it decides on the values that are stored.
+    /// </summary>
+    void SanitizeNamed(object document, IReadOnlyCollection<string> named);
 
     /// <summary>
     /// Convert timezone-aware timestamps to UTC and set utcOffset. An entry's own time wins over

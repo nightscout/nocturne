@@ -58,7 +58,7 @@ public class ClockFaceAuditTests : IDisposable
     public async Task A_face_saved_without_a_key_is_refused_rather_than_recording_its_id()
     {
         using var db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", new MutationAuditInterceptor());
-        await using var context = db.CreateContext().AttributedTo(new MemberAuditContext());
+        await using var context = db.CreateContext().AttributedTo(Member());
         context.ClockFaces.Add(new ClockFaceEntity { Id = Guid.CreateVersion7(), TenantId = TenantId, Name = "Bedside" });
 
         var save = () => context.SaveChangesAsync();
@@ -70,7 +70,7 @@ public class ClockFaceAuditTests : IDisposable
     public async Task The_bulk_delete_helpers_refuse_a_face_rather_than_record_its_id()
     {
         var faceId = await CreateAsync("{}");
-        await using var context = _db.CreateContext().AttributedTo(new MemberAuditContext());
+        await using var context = _db.CreateContext().AttributedTo(Member());
 
         var delete = () => context.AuditedExecuteDeleteAsync(context.ClockFaces, context.AuditContext);
 
@@ -260,7 +260,7 @@ public class ClockFaceAuditTests : IDisposable
 
     private async Task<Guid> CreateAsync(string config)
     {
-        await using var context = _db.CreateContext().AttributedTo(new MemberAuditContext());
+        await using var context = _db.CreateContext().AttributedTo(Member());
         var face = new ClockFaceEntity { Id = Guid.CreateVersion7(), TenantId = TenantId, Name = "Bedside", ConfigJson = config };
         context.ClockFaces.Add(face);
         await context.SaveChangesAsync();
@@ -271,7 +271,7 @@ public class ClockFaceAuditTests : IDisposable
     private async Task<Dictionary<string, JsonElement>?> UpdateAsync(Guid faceId, string config)
     {
         var before = (await RowsAsync()).Select(r => r.Id).ToHashSet();
-        await using (var context = _db.CreateContext().AttributedTo(new MemberAuditContext()))
+        await using (var context = _db.CreateContext().AttributedTo(Member()))
         {
             var face = await context.ClockFaces.SingleAsync(f => f.Id == faceId);
             face.ConfigJson = config;
@@ -285,7 +285,7 @@ public class ClockFaceAuditTests : IDisposable
 
     private async Task DeleteAsync(Guid faceId)
     {
-        await using var context = _db.CreateContext().AttributedTo(new MemberAuditContext());
+        await using var context = _db.CreateContext().AttributedTo(Member());
         context.ClockFaces.Remove(await context.ClockFaces.SingleAsync(f => f.Id == faceId));
         await context.SaveChangesAsync();
     }
@@ -305,15 +305,11 @@ public class ClockFaceAuditTests : IDisposable
     private static string? New(Dictionary<string, JsonElement> changes, string path) =>
         changes[path].GetProperty("new").GetString();
 
-    private sealed class MemberAuditContext : IAuditContext
+    private static TestAuditActor Member() => new()
     {
-        public Guid? SubjectId { get; } = Guid.CreateVersion7();
-        public string? SubjectName => "Member";
-        public string? AuthType => "SessionCookie";
-        public string? IpAddress => null;
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => "PUT /api/v4/clockfaces/{id}";
-        public bool IsSystem => false;
-    }
+        SubjectId = Guid.CreateVersion7(),
+        SubjectName = "Member",
+        AuthType = "SessionCookie",
+        Endpoint = "PUT /api/v4/clockfaces/{id}",
+    };
 }

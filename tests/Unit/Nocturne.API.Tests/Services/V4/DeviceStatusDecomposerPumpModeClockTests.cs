@@ -1008,7 +1008,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             _clock.AdjustTime(new DateTimeOffset(T.AddHours(6)));
             var late = await _context.PumpSnapshots.AsNoTracking()
                 .Where(p => p.Timestamp == T.AddMinutes(-30)).Select(p => p.Id).ToListAsync();
-            await _decomposer.ReplayPumpModesAsync(late);
+            await _decomposer.ReplayPumpModesAsync(late, WriteOrigin.Live);
         }
         else
         {
@@ -1067,7 +1067,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         {
             var second = await _context.PumpSnapshots.AsNoTracking()
                 .Where(p => p.Timestamp == T.AddHours(1)).Select(p => p.Id).ToListAsync();
-            await _decomposer.ReplayPumpModesAsync(second);
+            await _decomposer.ReplayPumpModesAsync(second, WriteOrigin.Live);
         }
         else
         {
@@ -1872,7 +1872,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             EndTimestamp = T.AddMinutes(30),
             Source = "other",
             OriginalId = "automatic",
-        });
+        }, WriteOrigin.Live);
 
         await FoldAsync(T.AddMinutes(10), Suspension("resume", T.AddMinutes(10), suspended: false));
 
@@ -2035,7 +2035,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         var span = (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode))
             .Single(s => s.State == PumpModeState.Suspended.ToString() && s.StartTimestamp == start);
         span.EndTimestamp = end;
-        (await _spans.UpdateStateSpanAsync(span.Id!, span)).Should().NotBeNull();
+        (await _spans.UpdateStateSpanAsync(span.Id!, span, WriteOrigin.Live)).Should().NotBeNull();
     }
 
     /// <summary>
@@ -2055,7 +2055,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             EndTimestamp = end,
             Source = source,
             OriginalId = id,
-        }]);
+        }], WriteOrigin.Live);
     }
 
     /// <summary>
@@ -2300,7 +2300,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             StartTimestamp = start,
             Source = source,
             OriginalId = id,
-        });
+        }, WriteOrigin.Live);
     }
 
     private async Task<List<(DateTime Start, DateTime? End)>> SpansAsync(PumpModeState state) =>

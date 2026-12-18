@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unnamedLabel } from "./alert-labels.svelte";
   import { toggled } from "#lib/utils/collections.js";
   import { onMount, untrack } from "svelte";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
@@ -28,6 +29,7 @@
   import Moon from "@lucide/svelte/icons/moon";
   import Ban from "@lucide/svelte/icons/ban";
   import Timer from "@lucide/svelte/icons/timer";
+  import GlassWater from "@lucide/svelte/icons/glass-water";
   import type { AlertRuleResponse } from "@nocturne/api-client";
   import type { ConditionNode } from "./types";
   import { composeRuleTruth, type LeafTransitionLog } from "./leafEval";
@@ -137,6 +139,7 @@
     "calendar-days": CalendarDays,
     moon: Moon,
     timer: Timer,
+    "glass-water": GlassWater,
   };
 
   // Pin the rule under edit to the top so it's always visible. Other rules
@@ -286,7 +289,7 @@
               aria-hidden="true"
             ></span>
             <span class="flex-1 min-w-0 {isEditing ? 'font-semibold' : 'truncate'}">
-              {rule.name ?? "(unnamed)"}
+              {rule.name ?? unnamedLabel()}
             </span>
             {#if isEditing}
               <Badge>This alert</Badge>

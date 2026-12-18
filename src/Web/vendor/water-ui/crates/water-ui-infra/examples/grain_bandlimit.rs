@@ -116,6 +116,8 @@ fn measure(
         Default::default(),
         RenderParams {
             granulation_gain: 0.0,
+            paper_tooth: 0.0,
+            paper_relief: 0.0,
             ..RenderParams::default()
         },
     );

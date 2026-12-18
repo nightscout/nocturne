@@ -82,7 +82,10 @@ public readonly record struct StoredFingerprint(string? Fingerprint, bool OnSpan
 
 /// <param name="Held">Every id a re-upload would find stored.</param>
 /// <param name="DeletedByUser">The ids in <paramref name="Held"/> held only by a record the user deleted.</param>
-public sealed record HeldLegacyIds(IReadOnlySet<string> Held, IReadOnlySet<string> DeletedByUser);
+public sealed record HeldLegacyIds(IReadOnlySet<string> Held, IReadOnlySet<string> DeletedByUser)
+{
+    public static HeldLegacyIds None { get; } = new(new HashSet<string>(), new HashSet<string>());
+}
 
 /// <summary>
 /// A row holding <paramref name="LegacyId"/>, whether it is <paramref name="Live"/> or a tombstone, and its

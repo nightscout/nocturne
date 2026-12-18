@@ -86,6 +86,7 @@ using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Outbound;
 using Nocturne.Infrastructure.Shared.Services;
@@ -710,7 +711,10 @@ public static class ServiceRegistrationExtensions
                         "JWT signing key could not be derived: instance key is not configured.");
             }
         });
-        services.Configure<OidcOptions>(configuration.GetSection(OidcOptions.SectionName));
+        services.AddOptions<OidcOptions>()
+            .Bind(configuration.GetSection(OidcOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<OidcOptions>, ConfiguredOidcIssuersValidator>();
         services.Configure<PlatformOptions>(configuration.GetSection(PlatformOptions.SectionName));
         // Auth services
         services.AddScoped<IAuthAuditService, AuthAuditService>();
@@ -736,7 +740,10 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ISubjectDeletion, SubjectDeletion>();
         services.AddScoped<ISessionService, SessionService>();
         services.AddScoped<SignInCompletion>();
+        services.AddScoped<PendingIdentityLinkService>();
+        services.AddSingleton<SignInMethodAddedNotifier>();
         services.AddScoped<IRoleService, RoleService>();
+        services.AddSingleton<ConfiguredOidcProviderIds>();
         services.AddScoped<IOidcProviderService, OidcProviderService>();
         services.AddScoped<IOidcAuthService, OidcAuthService>();
         services.AddScoped<PlatformAdminBootstrapService>();
@@ -757,6 +764,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<OAuthCodeCleanupJob>();
         services.AddScheduledJob<OAuthStepUpTokenCleanupJob>();
         services.AddScheduledJob<SpentPasskeyChallengeCleanupJob>();
+        services.AddScheduledJob<PendingIdentityLinkCleanupJob>();
         services.AddScheduledJob<TrustedDeviceCleanupJob>();
         services.AddScheduledJob<MembershipLapseJob>();
 
@@ -792,7 +800,7 @@ public static class ServiceRegistrationExtensions
             ? "localhost:1612"
             : configuredBaseDomain;
         var rpId = baseDomain.Split(':')[0]; // hostname without port
-        var origin = $"https://{baseDomain}";
+        var origin = new BaseDomainOptions { BaseDomain = baseDomain }.PublicOrigin!;
         // Options only: PasskeyService builds each ceremony's relying party from them through
         // IOptionsFactory, so no Fido2Configuration instance is shared between ceremonies.
         services.Configure<Fido2Configuration>(options =>
@@ -863,15 +871,15 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<LastUsedClaims>();
 
         // Auth handlers (executed in priority order, lowest first)
-        services.AddSingleton<IAuthHandler, PlatformAccessCookieHandler>(); // Priority 40
-        services.AddSingleton<IAuthHandler, SessionCookieHandler>(); // Priority 50
-        services.AddSingleton<IAuthHandler, GuestSessionHandler>(); // Priority 52
+        services.AddSingleton<IAuthHandler, PlatformAccessCookieHandler>();
+        services.AddSingleton<IAuthHandler, SessionCookieHandler>();
+        services.AddSingleton<IAuthHandler, GuestSessionHandler>();
         services.AddSingleton<GuestSessionHandler>(); // For direct cookie-setting use
-        services.AddSingleton<IAuthHandler, InstanceKeyHandler>(); // Priority 55
-        services.AddSingleton<IAuthHandler, OAuthAccessTokenHandler>(); // Priority 150
-        services.AddSingleton<IAuthHandler, DirectGrantTokenHandler>(); // Priority 150
-        services.AddSingleton<IAuthHandler, SessionBearerHandler>(); // Priority 200
-        services.AddSingleton<IAuthHandler, ApiKeyHandler>(); // Priority 400
+        services.AddSingleton<IAuthHandler, InstanceKeyHandler>();
+        services.AddSingleton<IAuthHandler, OAuthAccessTokenHandler>();
+        services.AddSingleton<IAuthHandler, DirectGrantTokenHandler>();
+        services.AddSingleton<IAuthHandler, SessionBearerHandler>();
+        services.AddSingleton<IAuthHandler, ApiKeyHandler>();
 
         // OIDC provider discovery HTTP client. The issuer URL is tenant configuration, and the
         // unsaved-provider test button hands the caller the status of whatever it reached. Redirects
@@ -926,7 +934,11 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ILegacyReadCacheInvalidation, LegacyReadCacheInvalidation>();
         services.AddScoped<IRecordChangeSubscriber, LegacyReadCacheSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, GlucoseFirstArrivalsInvalidation>();
+        services.AddScoped<IRecordChangeSubscriber, DataExclusionRecordChangeSubscriber>();
+        services.AddScoped<IRecordChangeSubscriber, PatientTimezoneChangeSubscriber>();
 
+        // Stryker disable once Statement : only ServiceProviderValidationTests resolves the registrations, an integration test Stryker.NET does not run
+        services.AddScoped<LegacyTreatmentRepositories>();
         services.AddScoped<IV4ToLegacyProjectionService, V4ToLegacyProjectionService>();
 
         // Core domain services
@@ -991,6 +1003,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IActiveProfileResolver, ActiveProfileResolver>();
         services.AddScoped<ProfileVersionCache>();
         services.AddScoped<ProfileStoreTimelineSource>();
+        services.AddScoped<IProfileMoveStamper, ProfileMoveStamper>();
         services.AddScoped<IBasalRateResolver, BasalRateResolver>();
         services.AddScoped<IBasalSegmentService, BasalSegmentService>();
         services.AddScoped<IActiveProfileSchedulesService, ActiveProfileSchedulesService>();
@@ -1037,6 +1050,7 @@ public static class ServiceRegistrationExtensions
         });
         services.AddScoped<IHeartRateService, HeartRateService>();
         services.AddScoped<IBodyWeightService, BodyWeightService>();
+        services.AddScoped<IFluidIntakeService, FluidIntakeService>();
         services.AddScoped<IStepCountService, StepCountService>();
 
         services.AddScoped<ILegacyFallbackService, LegacyFallbackService>();
@@ -1220,6 +1234,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ISyncProgressReporter, SignalRSyncProgressReporter>();
 
         services.AddScoped<IRecordChangeSubscriber, SignalRRecordChangeSubscriber>();
+        services.AddScoped<IRecordChangeSubscriber, StateSpanRecordChangeSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, LegacyStorageRecordChangeSubscriber>();
         services.AddScoped<IGlucoseReadingBroadcaster, HomeAssistantGlucoseBroadcaster>();
 
@@ -1246,6 +1261,7 @@ public static class ServiceRegistrationExtensions
         // In-app notifications
         services.AddScoped<IInAppNotificationService, InAppNotificationService>();
         services.AddScoped<INotificationBell, NotificationBell>();
+        services.AddScoped<NotificationActionHandlerTable>();
         services.AddScoped<NotificationActionAccess>();
         services.AddScheduledJob<NotificationResolutionJob>();
         services.AddScheduledJob<NotificationCleanupJob>();
@@ -1324,6 +1340,8 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IAlertChannelNotice, AlertChannelNotice>();
         services.AddSingleton<AlertChannelNoticeLog>();
         services.AddScoped<IAlertDeliveryService, AlertDeliveryService>();
+        services.AddScoped<IRelayFallbackChannels, RelayFallbackChannels>();
+        services.AddSingleton<RelayDeliveryWatch>();
         services.AddScoped<IAlertAcknowledgementService, AlertAcknowledgementService>();
         services.AddScoped<AlertReceiptService>();
         services.AddScoped<IClockAlertActions, ClockAlertActions>();

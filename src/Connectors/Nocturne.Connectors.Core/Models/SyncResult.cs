@@ -1,9 +1,16 @@
+using Nocturne.Core.Models.Connectors;
+
 namespace Nocturne.Connectors.Core.Models;
 
 public class SyncResult
 {
     public bool Success { get; set; }
+
+    /// <summary>What the run did, for the log. A reader of the result shows <see cref="Reason"/> instead.</summary>
     public string Message { get; set; } = string.Empty;
+
+    /// <summary>Why the run did not run or failed, which the web app words; null for a run that succeeded.</summary>
+    public ConnectorSyncReason? Reason { get; set; }
 
     /// <summary>
     /// Set when the run was refused because another run of the same connector and tenant was
@@ -31,6 +38,12 @@ public class SyncResult
     /// Each is kept in the tenant's rejected uploads.
     /// </summary>
     public int ItemsRefused { get; set; }
+
+    /// <summary>
+    /// Records the source holds in a form the connector could not read, left out of the run. A copy read
+    /// before is kept.
+    /// </summary>
+    public int ItemsUnreadable { get; set; }
     public List<string> Errors { get; init; } = [];
 
     /// <summary>

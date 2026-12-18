@@ -8,6 +8,7 @@ using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Wrapped;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Sleep;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -76,7 +77,7 @@ public class StatisticsDataExclusionIntegrationTests(ApiIntegrationTestFixture f
             StartTimestamp = from.UtcDateTime,
             EndTimestamp = to.UtcDateTime,
             Source = "test",
-        }));
+        }, WriteOrigin.Live));
 
     /// <summary>Noon on the 15th of the latest month whose 15th is before <paramref name="at"/>, so a month holds the whole fixture.</summary>
     private static DateTimeOffset MidMonthBefore(DateTimeOffset at)

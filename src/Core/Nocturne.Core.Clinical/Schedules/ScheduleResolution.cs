@@ -17,6 +17,17 @@ public static class ScheduleResolution
     }
 
     /// <summary>
+    /// Finds the active target range entry at a given time of day from a schedule of range entries.
+    /// </summary>
+    /// <returns>The active entry, or null if the list is empty.</returns>
+    public static TargetRangeEntry? FindRangeEntryAtTime(List<TargetRangeEntry> entries, int secondsFromMidnight)
+    {
+        return ScheduleEntryTime.TryEntryAt(entries, secondsFromMidnight, SecondsOf, out var entry)
+            ? entry
+            : null;
+    }
+
+    /// <summary>
     /// Finds the active target range at a given time of day from a schedule of range entries.
     /// </summary>
     /// <returns>The active (Low, High) range, or null if the list is empty.</returns>
@@ -25,7 +36,7 @@ public static class ScheduleResolution
         int secondsFromMidnight
     )
     {
-        return ScheduleEntryTime.TryEntryAt(entries, secondsFromMidnight, SecondsOf, out var entry)
+        return FindRangeEntryAtTime(entries, secondsFromMidnight) is { } entry
             ? (entry.Low, entry.High)
             : null;
     }

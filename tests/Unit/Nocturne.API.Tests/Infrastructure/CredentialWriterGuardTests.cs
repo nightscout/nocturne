@@ -51,6 +51,8 @@ public class CredentialWriterGuardTests
         "IOAuthGrantService.CreateOrUpdateGrantAsync",
         "IOAuthGrantRepository.CreateAsync",
         "IOAuthGrantRepository.AdoptLegacyCredentialAsync",
+        "IOAuthGrantRepository.AdoptMadeCredentialAsync",
+        "IOAuthGrantRepository.CreateMadeAsync",
         "IOAuthDeviceCodeService.CreateDeviceCodeAsync",
         "IOAuthDeviceCodeService.ApproveDeviceCodeAsync",
         "IOAuthTokenService.GenerateAuthorizationCodeAsync",

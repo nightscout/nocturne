@@ -492,12 +492,12 @@ public class TidepoolConnectorServiceTests
 
             TokenProvider = new TidepoolAuthTokenProvider(
                 new HttpClient(handler),
-                new ConnectorTokenCache(clock),
+                new ConnectorTokenCache(clock ?? TimeProvider.System),
                 serverResolver,
                 tenantAccessor,
                 NullLogger<TidepoolAuthTokenProvider>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
-                clock);
+                clock ?? TimeProvider.System);
 
             IConnectorPublisher? publisher = null;
             if (withPublisher)
@@ -532,8 +532,8 @@ public class TidepoolConnectorServiceTests
                 NullLogger<TidepoolConnectorService>.Instance,
                 retryDelayStrategy ?? Mock.Of<IRetryDelayStrategy>(),
                 TokenProvider,
-                publisher,
-                clock);
+                clock ?? TimeProvider.System,
+                publisher);
         }
     }
 

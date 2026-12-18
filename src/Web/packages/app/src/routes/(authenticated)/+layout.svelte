@@ -21,9 +21,12 @@
   import MobileHeader from "#lib/components/layout/MobileHeader.svelte";
   import type { LayoutData } from "./$types";
   import { getTitleFaviconService } from "#lib/services/title-favicon-service.svelte.js";
-  import { getDefaultSettings } from "#lib/components/settings/constants.js";
+  import {
+    TITLE_FAVICON_STORAGE_KEY,
+    loadTitleFaviconSettings,
+    type TitleFaviconSettings,
+  } from "#lib/components/settings/title-favicon-settings.js";
   import type { AlarmVisualSettings } from "#lib/api/index.js";
-  import type { TitleFaviconSettings } from "#lib/stores/serverSettings.js";
   import { browser, dev } from "$app/env";
   import { invalidate } from "$app/navigation";
   import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
@@ -38,6 +41,8 @@
   import InitialReadsPrefetch from "#lib/components/layout/InitialReadsPrefetch.svelte";
   import GuestBanner from "#lib/components/layout/GuestBanner.svelte";
   import BackupSignInPrompt from "#lib/components/layout/BackupSignInPrompt.svelte";
+  import RelayDownBanner from "#lib/components/layout/RelayDownBanner.svelte";
+  import RelayEndingBanner from "#lib/components/layout/RelayEndingBanner.svelte";
   import WrappedAnnouncement from "#lib/components/wrapped/entry/WrappedAnnouncement.svelte";
   import RecoveryEmailPrompt from "#lib/components/layout/RecoveryEmailPrompt.svelte";
   import ImportInBackgroundBanner from "#lib/components/migration/ImportInBackgroundBanner.svelte";
@@ -62,9 +67,6 @@
   import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import ChartPrintPatterns from "#lib/components/charts/print/ChartPrintPatterns.svelte";
 
-  // LocalStorage key for title/favicon settings
-  const SETTINGS_STORAGE_KEY = "nocturne-title-favicon-settings";
-
   interface Props {
     data: LayoutData;
     children: Snippet;
@@ -76,7 +78,7 @@
   // svelte-ignore state_referenced_locally
   const config = {
     url: typeof window !== "undefined" ? window.location.origin : "",
-    disabled: data.isShareHost === true,
+    shareHost: data.isShareHost === true,
     ...BROWSER_SOCKET_TIMING,
   };
 
@@ -167,21 +169,6 @@
 
   // Title/Favicon service for dynamic updates
   const titleFaviconService = getTitleFaviconService();
-  const defaultSettings = getDefaultSettings();
-
-  // Load settings from localStorage with defaults
-  function loadTitleFaviconSettings(): TitleFaviconSettings {
-    if (!browser) return defaultSettings.titleFavicon;
-    try {
-      const stored = localStorage.getItem(SETTINGS_STORAGE_KEY);
-      if (stored) {
-        return { ...defaultSettings.titleFavicon, ...JSON.parse(stored) };
-      }
-    } catch (e) {
-      console.error("Failed to load title/favicon settings:", e);
-    }
-    return defaultSettings.titleFavicon;
-  }
 
   // Reactive settings state - reloads when localStorage changes
   let titleFaviconSettings = $state<TitleFaviconSettings>(loadTitleFaviconSettings());
@@ -195,7 +182,7 @@
 
   // Listen for storage changes to update settings in real-time
   function handleStorageChange(e: StorageEvent) {
-    if (e.key === SETTINGS_STORAGE_KEY) {
+    if (e.key === TITLE_FAVICON_STORAGE_KEY) {
       titleFaviconSettings = loadTitleFaviconSettings();
     }
   }
@@ -293,7 +280,7 @@
   });
 </script>
 
-<InitialReadsPrefetch enabled={data.canViewRealtimeData} />
+<InitialReadsPrefetch enabled={data.canViewRealtimeData} shareHost={data.isShareHost === true} />
 
 <CoachMarkProvider
   adapter={coachMarkAdapter}
@@ -355,6 +342,8 @@
           </div>
         {/if}
         {#if !tenantless && data.user && !data.isGuestSession && !data.isDemo}
+          <RelayDownBanner status={data.relayAlertStatus} />
+          <RelayEndingBanner notice={data.relayNotice} />
           <BackupSignInPrompt show={data.showBackupSignInPrompt} />
           <RecoveryEmailPrompt
             show={data.showRecoveryEmailPrompt}

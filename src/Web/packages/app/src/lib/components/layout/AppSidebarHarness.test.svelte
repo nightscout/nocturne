@@ -21,7 +21,12 @@
 
   // The glucose widget reads the store from context.
   const store = createTestRealtimeStore();
-  store.chartThresholds = { glucoseYMax: 400 };
+  store.entries = [30, 20, 10].map((minutesAgo, i) => ({
+    _id: `reading-${i}`,
+    type: "sgv",
+    mills: Date.now() - minutesAgo * 60_000,
+    sgv: 110 + i * 10,
+  }));
 </script>
 
 <Sidebar.Provider>

@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.V4Goldens;
 
@@ -115,7 +116,7 @@ public class DeviceEventWithdrawTests
             Timestamp = T0.AddSeconds(20), EventType = DeviceEventType.SiteChange, DataSource = DataSources.XDrip, LegacyId = "site",
         }, WriteOrigin.Live, CancellationToken.None);
 
-        scope.ServiceProvider.GetRequiredService<TestAuditContext>().AttributeToUser(Guid.NewGuid());
+        scope.ServiceProvider.GetRequiredService<TestAuditActor>().AttributeToUser(Guid.NewGuid());
         await repo.DeleteAsync(inferred.Id, WriteOrigin.Live, CancellationToken.None);
         await repo.DeleteAsync(site.Id, WriteOrigin.Live, CancellationToken.None);
 

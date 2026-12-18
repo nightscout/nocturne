@@ -43,7 +43,7 @@ public class OidcControllerLoginCallbackTests
             new Mock<ISubjectService>().Object,
             _auditService.Object,
             new Mock<ITenantMemberService>().Object,
-            new RecoverySession(new Mock<INocturneDbContextFactory>().Object, new Mock<ILoginCodeService>().Object, new Mock<ITenantMemberService>().Object, Options.Create(new OidcOptions()), NullLogger<RecoverySession>.Instance),
+            new RecoverySession(new Mock<INocturneDbContextFactory>().Object, new Mock<ILoginCodeService>().Object, new Mock<ITenantMemberService>().Object, Options.Create(new OidcOptions()), Mock.Of<IPendingIdentityLinkRepository>(), NullLogger<RecoverySession>.Instance),
             Options.Create(_options),
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example.com" }),
             NullLogger<OidcController>.Instance);
@@ -81,6 +81,31 @@ public class OidcControllerLoginCallbackTests
         setCookie.Should().NotContain(_options.Cookie.AccessTokenName);
         setCookie.Should().NotContain(_options.Cookie.RefreshTokenName);
         setCookie.Should().NotContain(SessionCookieExtensions.IsAuthenticatedCookieName);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Callback_WhenTheIdentityIsOfferedToAnExistingAccount_HandsTheOfferToTheLoginPageWithoutASession()
+    {
+        var subjectId = Guid.NewGuid();
+        var providerId = Guid.NewGuid();
+        SetupCallbackResult(OidcCallbackResult.AccountMatch(
+            subjectId, providerId, "digest", "/reports?days=7", "offer-token", DateTime.UtcNow.AddMinutes(15)));
+
+        var result = await _controller.Callback("code", "state", null, null);
+
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be(
+            "/auth/login?returnUrl=%2Freports%3Fdays%3D7", "the page reads the offer from the cookie, never from its address");
+        var setCookie = SetCookieHeader();
+        setCookie.Should().MatchRegex(
+            "__Host-Nocturne\\.PendingIdentityLink=offer-token; expires=[^;]+; path=/; secure;[^,]*httponly");
+        setCookie.Should().NotContain("domain=", "the offer is bound to the host it was made on");
+        setCookie.Should().NotContain(_options.Cookie.AccessTokenName);
+        _auditService.Verify(a => a.LogAsync(
+            AuthAuditEventType.FailedAuth, subjectId, false, It.IsAny<string?>(), It.IsAny<string?>(),
+            OidcCallbackResult.AccountMatchError,
+            It.Is<string?>(d => d!.Contains("digest") && !d.Contains("offer-token")),
+            It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()), Times.Once);
     }
 
     [Fact]
@@ -234,5 +259,57 @@ public class OidcControllerLoginCallbackTests
         using var json = System.Text.Json.JsonDocument.Parse(details);
         json.RootElement.GetProperty("providerId").GetGuid().Should().Be(providerId);
         json.RootElement.TryGetProperty("externalIdentityDigest", out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("access_denied", "consent_declined", "relay_consent_declined")]
+    [InlineData("access_denied", "not_linked", "relay_not_linked")]
+    [InlineData("access_denied", "plan_ended", "relay_plan_ended")]
+    [InlineData("access_denied", "upstream_denied", "relay_denied")]
+    [InlineData("temporarily_unavailable", "idp_unavailable", "relay_unavailable")]
+    [InlineData("temporarily_unavailable", "rate_limited", "relay_unavailable")]
+    [InlineData("temporarily_unavailable", null, "relay_unavailable")]
+    [InlineData("access_denied", "<b>relay text</b>", "relay_denied")]
+    [InlineData("invalid_request", "bad_pkce", "relay_error")]
+    [InlineData("login_required", "prompt_none", "relay_error")]
+    public async Task Callback_NamesAnErrorFromNocturneRelayByItsReasonInOurOwnWords(
+        string relayError, string? reason, string shown)
+    {
+        const string relayIssuer = "https://relay.nocturne.run/api/v1/signin";
+        _authService.Setup(s => s.IsRelayIssuer(relayIssuer)).Returns(true);
+
+        var result = await _controller.Callback(null, "state", relayError, reason, relayIssuer);
+
+        var url = result.Should().BeOfType<RedirectResult>().Which.Url;
+        url.Should().StartWith($"/auth/error?error={shown}&description=");
+        url.Should().NotContain("relay%20text");
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Callback_PassesAnotherProvidersErrorThrough()
+    {
+        var result = await _controller.Callback(null, "state", "consent_declined", "Declined", "https://accounts.google.com");
+
+        result.Should().BeOfType<RedirectResult>()
+            .Which.Url.Should().Be("/auth/error?error=consent_declined&description=Declined");
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Callback_HandsTheIssuerTheCallbackCarriedToTheSignIn()
+    {
+        _authService
+            .Setup(s => s.HandleCallbackAsync(
+                "code", "state", "state", It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
+                It.IsAny<string?>(), It.IsAny<string?>()))
+            .ReturnsAsync(OidcCallbackResult.Failed("callback_failed"));
+
+        await _controller.Callback("code", "state", null, null, "https://relay.nocturne.run/api/v1/signin");
+
+        _authService.Verify(s => s.HandleCallbackAsync(
+            "code", "state", "state", It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
+            It.IsAny<string?>(), "https://relay.nocturne.run/api/v1/signin"));
     }
 }

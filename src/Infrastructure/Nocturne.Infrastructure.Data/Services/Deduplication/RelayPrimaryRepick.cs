@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Models;
@@ -92,13 +91,14 @@ internal static class RelayPrimaryRepick
 
     /// <summary>
     /// The next <see cref="BatchSize"/> groups of <paramref name="recordType"/> after <paramref name="after"/>
-    /// whose primary is a relay's copy and that hold a link from another source.
+    /// whose primary is a relay's copy (<see cref="DuplicateMatching.RelaysOf"/>) and that hold a link from
+    /// another source.
     /// </summary>
     internal static Task<Guid[]> NextBatchAsync(
         NocturneDbContext db, RecordType recordType, Guid? after, CancellationToken ct)
     {
         var key = RecordTypeKeys.Key(recordType);
-        string[] relays = [.. DataSources.RelayConnectors.Select(r => r.ToLowerInvariant())];
+        string[] relays = [.. DuplicateMatching.RelaysOf(recordType).Select(r => r.ToLowerInvariant())];
         var primaries = db.LinkedRecords.AsNoTracking()
             .Where(lr => lr.RecordType == key && lr.IsPrimary && relays.Contains(lr.DataSource.ToLower()));
         if (after is { } last)

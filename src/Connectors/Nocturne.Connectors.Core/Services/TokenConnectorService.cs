@@ -19,10 +19,10 @@ public abstract class TokenConnectorService<TConfig, TTokenProvider> : BaseConne
         ILogger logger,
         IRetryDelayStrategy retryDelayStrategy,
         TTokenProvider tokenProvider,
-        IConnectorPublisher? publisher = null,
-        TimeProvider? timeProvider = null
+        TimeProvider timeProvider,
+        IConnectorPublisher? publisher = null
     )
-        : base(httpClient, serverResolver, logger, retryDelayStrategy, publisher, timeProvider)
+        : base(httpClient, serverResolver, logger, retryDelayStrategy, timeProvider, publisher)
     {
         TokenProvider = tokenProvider ?? throw new ArgumentNullException(nameof(tokenProvider));
     }

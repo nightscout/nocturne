@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -182,7 +183,7 @@ public class PasskeyServiceTests
 
         var act = () => service.RemoveCredentialAsync(Guid.CreateVersion7(), _subjectId, _tenantId);
 
-        await act.Should().ThrowAsync<InvalidOperationException>()
+        await act.Should().ThrowExactlyAsync<InvalidOperationException>()
             .WithMessage("Credential not found.");
     }
 
@@ -219,7 +220,7 @@ public class PasskeyServiceTests
 
         var act = () => service.RemoveCredentialAsync(cred.Id, _subjectId, _tenantId);
 
-        await act.Should().ThrowAsync<InvalidOperationException>()
+        await act.Should().ThrowExactlyAsync<InvalidOperationException>()
             .WithMessage("Credential not found.");
     }
 
@@ -345,7 +346,7 @@ public class PasskeyServiceTests
         var act = () => service.CompleteRegistrationAsync(
             "{}", options.ChallengeToken, flow, _tenantId, expectedSubjectId: _subjectId);
 
-        await act.Should().ThrowAsync<InvalidOperationException>()
+        await act.Should().ThrowAsync<PasskeyRefusedException>()
             .WithMessage("*not issued for the enrolling subject*");
 
         (await _dbContext.PasskeyCredentials.AnyAsync(c => c.SubjectId == otherSubjectId))
@@ -365,7 +366,7 @@ public class PasskeyServiceTests
         var act = () => service.CompleteRegistrationAsync(
             "{}", assertion.ChallengeToken, PasskeyRegistrationFlow.OwnAccount, _tenantId, expectedSubjectId: _subjectId);
 
-        await act.Should().ThrowAsync<InvalidOperationException>()
+        await act.Should().ThrowAsync<PasskeyRefusedException>()
             .WithMessage("*different ceremony*");
     }
 
@@ -427,7 +428,7 @@ public class PasskeyServiceTests
         var act = () => service.CompleteRegistrationAsync(
             "{}", registration.ChallengeToken, redeemed, _tenantId, expectedSubjectId: _subjectId);
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*different flow*");
+        await act.Should().ThrowAsync<PasskeyRefusedException>().WithMessage("*different flow*");
         (await _dbContext.PasskeyCredentials.AnyAsync(c => c.SubjectId == _subjectId)).Should().BeFalse();
     }
 
@@ -452,7 +453,7 @@ public class PasskeyServiceTests
 
         service.FindRegistrationChallengeSubject(token, flow).Should().BeNull();
         var act = () => service.CompleteRegistrationAsync("{}", token, flow, _tenantId, expectedSubjectId: _subjectId);
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*different flow*");
+        await act.Should().ThrowAsync<PasskeyRefusedException>().WithMessage("*different flow*");
     }
 
     public static TheoryData<PasskeyRegistrationFlow> EveryFlow() => new(Enum.GetValues<PasskeyRegistrationFlow>());
@@ -508,7 +509,7 @@ public class PasskeyServiceTests
 
         var act = () => service.CompleteAssertionAsync("{}", registration.ChallengeToken, _tenantId);
 
-        await act.Should().ThrowAsync<InvalidOperationException>()
+        await act.Should().ThrowAsync<PasskeyRefusedException>()
             .WithMessage("*different ceremony*");
     }
 
@@ -532,7 +533,7 @@ public class PasskeyServiceTests
         var act = () => service.CompleteAssertionAsync(
             AssertionNaming(credential.CredentialId), options.ChallengeToken, _tenantId);
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*not active*");
+        await act.Should().ThrowAsync<PasskeyRefusedException>().WithMessage("*not active*");
         (await _dbContext.PasskeyCredentials.AsNoTracking().SingleAsync(c => c.Id == credential.Id))
             .LastUsedAt.Should().BeNull();
     }
@@ -557,7 +558,7 @@ public class PasskeyServiceTests
 
     #endregion
 
-    #region Assertion refusals are of the three types login answers as a refusal
+    #region Assertion refusals are of the types login answers as a refusal
 
     public static TheoryData<string, Type> RefusedAssertions() => new()
     {
@@ -568,8 +569,8 @@ public class PasskeyServiceTests
         { "empty", typeof(System.Text.Json.JsonException) },
         { "not-json", typeof(System.Text.Json.JsonException) },
         { "raw-id-not-base64url", typeof(System.Text.Json.JsonException) },
-        { "unknown-credential", typeof(InvalidOperationException) },
-        { "no-tenant", typeof(InvalidOperationException) },
+        { "unknown-credential", typeof(PasskeyRefusedException) },
+        { "no-tenant", typeof(PasskeyRefusedException) },
     };
 
     [Theory]
@@ -999,7 +1000,7 @@ public class PasskeyServiceTests
             provider,
             new PasskeyCredentialRepository(contexts),
             _spent,
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System),
             dataProtection ?? new EphemeralDataProtectionProvider(),
             Mock.Of<IHostEnvironment>(e => e.EnvironmentName == environmentName),
@@ -1051,7 +1052,7 @@ public class PasskeyServiceTests
     /// </summary>
     public static readonly Type[] RegistrationRefusals =
     [
-        typeof(InvalidOperationException), typeof(System.Text.Json.JsonException), typeof(PasskeyRegistrationRefusedException),
+        typeof(PasskeyRefusedException), typeof(System.Text.Json.JsonException), typeof(PasskeyRegistrationRefusedException),
     ];
 
     /// <summary>Each malformed attestation and the type the verifier throws for it.</summary>
@@ -1602,7 +1603,7 @@ public class PasskeyServiceTests
         await service.CompleteAssertionAsync(assertion, options.ChallengeToken, _tenantId);
         var again = () => service.CompleteAssertionAsync(assertion, options.ChallengeToken, _tenantId);
 
-        await again.Should().ThrowAsync<InvalidOperationException>().WithMessage(SpentChallengeMessage);
+        await again.Should().ThrowAsync<PasskeyRefusedException>().WithMessage(SpentChallengeMessage);
     }
 
     [Fact]
@@ -1622,7 +1623,7 @@ public class PasskeyServiceTests
             SignedAssertion(credential, options.OptionsJson,
                 signed => key.SignData(signed, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)),
             options.ChallengeToken, _tenantId);
-        await valid.Should().ThrowAsync<InvalidOperationException>().WithMessage(SpentChallengeMessage);
+        await valid.Should().ThrowAsync<PasskeyRefusedException>().WithMessage(SpentChallengeMessage);
         (await _dbContext.PasskeyCredentials.AsNoTracking().SingleAsync(c => c.Id == credential.Id))
             .LastUsedAt.Should().BeNull();
     }
@@ -1670,7 +1671,7 @@ public class PasskeyServiceTests
         (await service.CompleteAssertionAsync(assertion, token, _tenantId)).SubjectId.Should().Be(_subjectId);
         var again = () => service.CompleteAssertionAsync(assertion, token, _tenantId);
 
-        await again.Should().ThrowAsync<InvalidOperationException>().WithMessage(SpentChallengeMessage);
+        await again.Should().ThrowAsync<PasskeyRefusedException>().WithMessage(SpentChallengeMessage);
     }
 
     [Fact]
@@ -1683,7 +1684,7 @@ public class PasskeyServiceTests
 
         var act = () => service.CompleteAssertionAsync("{}", token, _tenantId);
 
-        (await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*carries no challenge*"))
+        (await act.Should().ThrowAsync<PasskeyRefusedException>().WithMessage("*carries no challenge*"))
             .Which.Message.Should().NotContain("already been presented");
         _spent.Spent.Should().BeEmpty();
     }
@@ -1706,7 +1707,7 @@ public class PasskeyServiceTests
         var again = () => service.CompleteRegistrationAsync(
             Attestation(second, options.OptionsJson, "https://localhost"), options.ChallengeToken, flow, _tenantId, _subjectId);
 
-        await again.Should().ThrowAsync<InvalidOperationException>().WithMessage(SpentChallengeMessage);
+        await again.Should().ThrowAsync<PasskeyRefusedException>().WithMessage(SpentChallengeMessage);
         (await _dbContext.PasskeyCredentials.CountAsync(c => c.SubjectId == _subjectId)).Should().Be(1);
     }
 
@@ -1727,7 +1728,7 @@ public class PasskeyServiceTests
         var valid = () => service.CompleteRegistrationAsync(
             Attestation(key, options.OptionsJson, "https://localhost"), options.ChallengeToken,
             PasskeyRegistrationFlow.OwnAccount, _tenantId, _subjectId);
-        await valid.Should().ThrowAsync<InvalidOperationException>().WithMessage(SpentChallengeMessage);
+        await valid.Should().ThrowAsync<PasskeyRefusedException>().WithMessage(SpentChallengeMessage);
         (await _dbContext.PasskeyCredentials.CountAsync(c => c.SubjectId == _subjectId)).Should().Be(0);
     }
 
@@ -1749,7 +1750,7 @@ public class PasskeyServiceTests
         var again = () => service.CompleteRegistrationAsync(
             Attestation(second, optionsJson, "https://localhost"), token, PasskeyRegistrationFlow.MemberInvite, _tenantId, _subjectId);
 
-        await again.Should().ThrowAsync<InvalidOperationException>().WithMessage(SpentChallengeMessage);
+        await again.Should().ThrowAsync<PasskeyRefusedException>().WithMessage(SpentChallengeMessage);
     }
 
     [Fact]
@@ -1763,7 +1764,7 @@ public class PasskeyServiceTests
         var act = () => service.CompleteRegistrationAsync(
             "{}", options.ChallengeToken, PasskeyRegistrationFlow.OwnAccount, _tenantId, expectedSubjectId: _subjectId);
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*not issued for the enrolling subject*");
+        await act.Should().ThrowAsync<PasskeyRefusedException>().WithMessage("*not issued for the enrolling subject*");
         _spent.Spent.Should().BeEmpty();
     }
 
@@ -1814,7 +1815,7 @@ public class PasskeyServiceTests
                 signed => key.SignData(signed, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)),
             options.ChallengeToken, _tenantId);
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage(SpentChallengeMessage);
+        await act.Should().ThrowAsync<PasskeyRefusedException>().WithMessage(SpentChallengeMessage);
     }
 
     [Fact]
@@ -1831,7 +1832,7 @@ public class PasskeyServiceTests
             Attestation(key, options.OptionsJson, "https://localhost"), options.ChallengeToken,
             PasskeyRegistrationFlow.OwnAccount, _tenantId, _subjectId);
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage(SpentChallengeMessage);
+        await act.Should().ThrowAsync<PasskeyRefusedException>().WithMessage(SpentChallengeMessage);
     }
 
     [Fact]
@@ -1850,7 +1851,7 @@ public class PasskeyServiceTests
             options.ChallengeToken, _tenantId));
 
         thrown.Should().BeOfType<SpendStoreUnavailableException>(
-            "login answers InvalidOperationException, Fido2VerificationException and JsonException as a refusal");
+            "login answers PasskeyRefusedException, Fido2VerificationException and JsonException as a refusal");
     }
 
     [Fact]
@@ -1919,6 +1920,19 @@ public class PasskeyServiceTests
 
     [Fact]
     [Trait("Category", "Unit")]
+    public void DescribeRpIdMismatch_QuotesALongHostToOneShortLine()
+    {
+        var host = new string('h', 30) + "\n" + new string('x', 470) + ".example.com";
+
+        var detail = CreateService("Production", "cgm.example.com").DescribeRpIdMismatch(host);
+
+        detail.Should().Contain($"page is served from '{LogText.Quote(host)}'.")
+            .And.NotContain("\n")
+            .And.NotContain(new string('x', 100));
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public void DescribeRpIdMismatch_InDevelopment_AllowsAnyHost()
     {
         // What the exemption buys is reaching the API or the web app directly on localhost,
@@ -1926,6 +1940,19 @@ public class PasskeyServiceTests
         var service = CreateService("Development", "nocturne.localhost");
 
         service.DescribeRpIdMismatch("localhost").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_unknown_username_is_quoted_to_one_short_line_in_the_refusal()
+    {
+        var username = new string('u', 30) + "\n" + new string('v', 470);
+
+        var act = () => CreateService().GenerateAssertionOptionsAsync(username, Guid.CreateVersion7());
+
+        var refusal = await act.Should().ThrowAsync<PasskeyRefusedException>();
+        refusal.Which.Message.Should().Be(
+            $"No active subject found with username '{LogText.Quote(username)}' in this tenant.");
+        LogText.Quote(username).Should().HaveLength(LogText.MaxQuotedLength);
     }
 
     #endregion
@@ -1942,7 +1969,7 @@ public class PasskeyServiceTests
         var environment = Mock.Of<IHostEnvironment>(e => e.EnvironmentName == environmentName);
         var contexts = _dbContext.AsFactory();
         return new PasskeyService(
-            new PasskeyCredentialRepository(contexts), _spent, new SubjectRepository(contexts, AccountLinkRoutes.Off), new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System),
+            new PasskeyCredentialRepository(contexts), _spent, new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System), new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System),
             dataProtectionProvider, RelyingParty(rpId), logger, environment, TimeProvider.System);
     }
 

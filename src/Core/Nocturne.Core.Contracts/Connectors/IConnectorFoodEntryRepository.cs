@@ -84,4 +84,50 @@ public interface IConnectorFoodEntryRepository
         IReadOnlySet<string> presentExternalEntryIds,
         DateTimeOffset resolvedAt,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// The entries of <paramref name="connectorSource"/> consumed in <c>[from, to)</c> that are not
+    /// withdrawn, whatever else their status.
+    /// </summary>
+    Task<IReadOnlyList<ConnectorFoodEntry>> GetBySourceConsumedInAsync(
+        string connectorSource, DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default);
+
+    /// <summary>
+    /// The entries of <paramref name="connectorSource"/> stored under <paramref name="externalEntryIds"/>,
+    /// whatever their status.
+    /// </summary>
+    Task<IReadOnlyList<ConnectorFoodEntry>> GetBySourceExternalIdsAsync(
+        string connectorSource, IReadOnlyCollection<string> externalEntryIds, CancellationToken ct = default);
+
+    /// <summary>The matched entries that are food lines of the carb intakes in <paramref name="carbIntakeIds"/>, oldest first.</summary>
+    Task<IReadOnlyList<ConnectorFoodEntry>> GetMatchedToAsync(
+        IReadOnlyCollection<Guid> carbIntakeIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// Sets the status of the entries in <paramref name="ids"/>, with <paramref name="matchedCarbIntakeId"/>
+    /// as their carb intake when <paramref name="status"/> is Matched. For a connector that attributes its
+    /// own entries; a person's accept goes through <see cref="AcceptMatchAsync"/>.
+    /// </summary>
+    Task SetResolutionAsync(
+        IReadOnlyCollection<Guid> ids,
+        ConnectorFoodEntryStatus status,
+        Guid? matchedCarbIntakeId,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Counts the entries of <paramref name="connectorSource"/> that are not withdrawn, consumed from
+    /// <paramref name="since"/> on or all of them when it is null. Null when there are none.
+    /// </summary>
+    Task<ConnectorFoodEntryStats?> DescribeSourceAsync(
+        string connectorSource, DateTime? since, DateTime last24Hours, CancellationToken ct = default);
+
+    /// <summary>
+    /// Erases every entry of <paramref name="connectorSource"/>. With <paramref name="keepOut"/> each
+    /// leaves a block that stops a resync re-creating it; without, the source's blocks are released too.
+    /// Returns the number erased.
+    /// </summary>
+    Task<int> PurgeSourceAsync(string connectorSource, bool keepOut, CancellationToken ct = default);
 }
+
+/// <summary>How many entries a source holds, and the span of their consumed times.</summary>
+public sealed record ConnectorFoodEntryStats(long Count, int CountLast24Hours, DateTime Latest, DateTime Oldest);

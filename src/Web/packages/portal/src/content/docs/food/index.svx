@@ -52,6 +52,8 @@ is still a meal event. It just has no insulin in it.
 
 ## The pages
 
+This section has these pages:
+
 - **[Carb entries](/docs/food/carbs)**: what a carb entry holds, the ways one
   gets created, and the fields loops and pumps add to it.
 - **[The food catalog](/docs/food/catalog)**: building your list of foods,

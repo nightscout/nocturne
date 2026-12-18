@@ -11,6 +11,17 @@ public class LegacyAlarmSnoozeStoreTests
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 10, 24, 3, 0, 0, TimeSpan.Zero));
 
     [Fact]
+    public void A_group_cut_to_the_limit_never_ends_on_half_a_surrogate_pair()
+    {
+        var store = new LegacyAlarmSnoozeStore(_time);
+        var kept = new string('a', LegacyAlarmSnoozeStore.MaxGroupLength - 1);
+
+        store.TrySnooze(Tenant, 2, kept + "\U0001F600", 60_000).Should().BeTrue();
+
+        store.TrySnooze(Tenant, 2, kept, 60_000).Should().BeFalse();
+    }
+
+    [Fact]
     public void A_snooze_refuses_another_until_it_ends()
     {
         var store = new LegacyAlarmSnoozeStore(_time);

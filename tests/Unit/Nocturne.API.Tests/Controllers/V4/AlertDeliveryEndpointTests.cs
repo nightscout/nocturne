@@ -3,13 +3,16 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Authorization;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Controllers.V4.Platform;
 using Nocturne.API.Services.Platform;
+using Nocturne.API.Services.Relay;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
@@ -27,6 +30,7 @@ public class AlertDeliveryEndpointTests
     private readonly Mock<IAlertDeliveryService> _deliveryServiceMock = new();
     private readonly SettableTenantAccessor _tenantAccessor = new();
     private readonly Mock<ILogger<AlertsController>> _loggerMock = new();
+    private readonly Mock<IRelayDiscordNotice> _relayDiscord = new();
 
     private AlertsController CreateController()
     {
@@ -36,7 +40,7 @@ public class AlertDeliveryEndpointTests
             _deliveryServiceMock.Object,
             Mock.Of<IAlertSnoozeService>(),
             _tenantAccessor,
-            _loggerMock.Object);
+            _loggerMock.Object, time: TimeProvider.System);
 
         controller.ControllerContext = new ControllerContext
         {
@@ -59,13 +63,14 @@ public class AlertDeliveryEndpointTests
         var controller = CreateController();
 
         // Act
-        var result = await controller.MarkDelivered(deliveryId, request, CancellationToken.None);
+        var result = await controller.MarkDelivered(deliveryId, request, _relayDiscord.Object, CancellationToken.None);
 
         // Assert
         result.Should().BeOfType<NoContentResult>();
         _deliveryServiceMock.Verify(
             s => s.MarkDeliveredAsync(deliveryId, "msg-123", "thread-456", It.IsAny<CancellationToken>()),
             Times.Once);
+        _relayDiscord.Verify(n => n.ClearAsync(deliveryId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -77,13 +82,27 @@ public class AlertDeliveryEndpointTests
         var controller = CreateController();
 
         // Act
-        var result = await controller.MarkFailed(deliveryId, request, CancellationToken.None);
+        var result = await controller.MarkFailed(deliveryId, request, _relayDiscord.Object, CancellationToken.None);
 
         // Assert
         result.Should().BeOfType<NoContentResult>();
         _deliveryServiceMock.Verify(
             s => s.MarkFailedAsync(deliveryId, "timeout", It.IsAny<CancellationToken>()),
             Times.Once);
+        _relayDiscord.Verify(n => n.RaiseAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task MarkFailed_for_an_account_the_relay_holds_no_link_for_tells_its_member()
+    {
+        var deliveryId = Guid.NewGuid();
+        var request = new MarkFailedRequest { Error = "not linked", RelayError = RelayProtocol.ChatErrors.NotLinked };
+
+        var result = await CreateController().MarkFailed(deliveryId, request, _relayDiscord.Object, CancellationToken.None);
+
+        result.Should().BeOfType<NoContentResult>();
+        _deliveryServiceMock.Verify(s => s.MarkFailedAsync(deliveryId, "not linked", It.IsAny<CancellationToken>()), Times.Once);
+        _relayDiscord.Verify(n => n.RaiseAsync(deliveryId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -93,7 +112,7 @@ public class AlertDeliveryEndpointTests
         var request = new MarkFailedRequest { Error = "window closed", PlatformMessageId = "wamid.1" };
         var controller = CreateController();
 
-        var result = await controller.MarkFailed(deliveryId, request, CancellationToken.None);
+        var result = await controller.MarkFailed(deliveryId, request, _relayDiscord.Object, CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
         _deliveryServiceMock.Verify(
@@ -162,14 +181,14 @@ public class AlertDeliveryEndpointTests
             _deliveryServiceMock.Object,
             Mock.Of<IAlertSnoozeService>(),
             _tenantAccessor,
-            _loggerMock.Object).GetDeliveryPayload(delivery.Id, CancellationToken.None);
+            _loggerMock.Object, time: TimeProvider.System).GetDeliveryPayload(delivery.Id, CancellationToken.None);
         var missing = await new AlertsController(
             new TestNocturneDbContextFactory(ctx),
             _acknowledgementServiceMock.Object,
             _deliveryServiceMock.Object,
             Mock.Of<IAlertSnoozeService>(),
             _tenantAccessor,
-            _loggerMock.Object).GetDeliveryPayload(Guid.CreateVersion7(), CancellationToken.None);
+            _loggerMock.Object, time: TimeProvider.System).GetDeliveryPayload(Guid.CreateVersion7(), CancellationToken.None);
 
         found.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeEquivalentTo(payload);
         missing.Result.Should().BeOfType<NotFoundResult>();
@@ -227,10 +246,13 @@ public class AlertDeliveryEndpointTests
             new AuthContext { IsAuthenticated = true });
 
     [Fact]
-    public void Heartbeat_Returns200()
+    public async Task Heartbeat_Returns200()
     {
         // Arrange
-        var controller = new SystemController(new BotHealthService(TimeProvider.System));
+        await using var rig = new RelayRig();
+        var health = new RelayHealthService(rig.Store, rig.Entitlements, rig.Time, NullLogger<RelayHealthService>.Instance);
+        var controller = new SystemController(
+            new BotHealthService(TimeProvider.System), TestRelayGate.Off, rig.Store, health, NullLogger<SystemController>.Instance);
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext()
@@ -243,7 +265,7 @@ public class AlertDeliveryEndpointTests
         };
 
         // Act
-        var result = controller.Heartbeat(request);
+        var result = await controller.Heartbeat(request, CancellationToken.None);
 
         // Assert
         result.Should().BeOfType<OkResult>();

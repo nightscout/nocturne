@@ -26,6 +26,8 @@ export function factLabel(kind: LeafKind): string {
       return "Time since last carb";
     case "time_since_last_bolus":
       return "Time since last bolus";
+    case "time_since_last_fluid":
+      return "Time since last fluid";
     case "reservoir":
       return "Reservoir";
     case "site_age":
@@ -109,6 +111,8 @@ export function factDescription(kind: LeafKind): string {
       return "The minutes since the last carb entry";
     case "time_since_last_bolus":
       return "The minutes since the last bolus";
+    case "time_since_last_fluid":
+      return "The minutes since the last fluid entry with a volume";
     case "reservoir":
       return "The units of insulin left in the pump";
     case "site_age":
@@ -174,6 +178,8 @@ export function factGroupLabel(group: FactGroup): string {
       return "Insulin";
     case "carbs":
       return "Carbs";
+    case "fluid":
+      return "Fluid";
     case "device":
       return "Device";
     case "behaviour":

@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Entities;
@@ -26,7 +27,7 @@ public class MutationAuditLogEntityTests
     [Fact]
     public void Create_CopiesEveryActorFieldFromTheAuditContext()
     {
-        var context = new StubAuditContext
+        var context = new TestAuditActor
         {
             SubjectId = Guid.NewGuid(),
             SubjectName = "Alex",
@@ -63,7 +64,7 @@ public class MutationAuditLogEntityTests
     public void Create_RecordsTheCallerInActorSubjectIdAndActorName()
     {
         var caller = Guid.NewGuid();
-        var context = new StubAuditContext { SubjectId = caller, SubjectName = "Alex" };
+        var context = new TestAuditActor { SubjectId = caller, SubjectName = "Alex" };
 
         var row = MutationAuditLogEntity.Create(
             Guid.NewGuid(), context, "Entry", Guid.NewGuid(), "update", "{}", DateTime.UtcNow);
@@ -85,16 +86,5 @@ public class MutationAuditLogEntityTests
         row.TokenId.Should().BeNull();
         row.TraceId.Should().BeNull();
         row.Endpoint.Should().BeNull();
-    }
-
-    private sealed class StubAuditContext : IAuditContext
-    {
-        public Guid? SubjectId { get; init; }
-        public string? SubjectName { get; init; }
-        public string? AuthType { get; init; }
-        public string? IpAddress { get; init; }
-        public Guid? TokenId { get; init; }
-        public string? TraceId { get; init; }
-        public string? Endpoint { get; init; }
     }
 }

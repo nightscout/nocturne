@@ -2,6 +2,8 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Models.Connectors;
+using Nocturne.Infrastructure.Outbound;
 using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests.Services;
@@ -16,7 +18,7 @@ public class AuthenticationFailureReasonTests
             : base(new HttpClient(),
                 new ConnectorServerResolver<TestConfig>(null, null, null),
                 NullLogger<TestConnectorService>.Instance,
-                new RecordingRetryDelayStrategy())
+                new RecordingRetryDelayStrategy(), timeProvider: TimeProvider.System)
         {
         }
 
@@ -32,6 +34,7 @@ public class AuthenticationFailureReasonTests
         public void FailAuthentication(string reason) => TrackFailedAuthentication(reason);
         public void Succeed() => TrackSuccessfulRequest();
         public SyncResult Refused() => AuthenticationFailedResult();
+        public void Refuse(string reason) => TrackRefusedRequest(new OutboundRefusedException(reason, isFinal: true), "A request");
     }
 
     [Fact]
@@ -42,6 +45,30 @@ public class AuthenticationFailureReasonTests
         service.FailAuthentication("Could not reach the site");
 
         service.Refused().Message.Should().Be("Could not reach the site");
+        service.Refused().Reason.Should().Be(ConnectorSyncReason.SignInFailed);
+    }
+
+    [Fact]
+    public void ARefusalWithNoRecordedSignInFailure_IsARefusedRequestNotASignInFailure()
+    {
+        var service = new TestConnectorService();
+
+        service.Refuse("not sent");
+
+        var result = service.Refused();
+        result.Reason.Should().Be(ConnectorSyncReason.RequestRefused);
+        result.Message.Should().Be("not sent");
+    }
+
+    [Fact]
+    public void ARecordedSignInFailure_WinsOverARefusedRequest()
+    {
+        var service = new TestConnectorService();
+
+        service.FailAuthentication("Could not reach the site");
+        service.Refuse("not sent");
+
+        service.Refused().Reason.Should().Be(ConnectorSyncReason.SignInFailed);
     }
 
     [Fact]

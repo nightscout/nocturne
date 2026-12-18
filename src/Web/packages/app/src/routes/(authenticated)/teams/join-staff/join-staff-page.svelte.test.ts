@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { page as pageState } from "$app/state";
-import { remoteCommand } from "#lib/test-stubs/remote-resource.js";
+import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { TeamStaffInviteDetails } from "@nocturne/api-client";
 
 const mocks = vi.hoisted(() => ({
@@ -19,16 +19,9 @@ const live = $state({
 vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
   getStaffInviteInfo: (token: string) => {
     mocks.getStaffInviteInfo(token);
-    return {
-      get current() {
-        return live.error === undefined ? live.info : undefined;
-      },
-      get error() {
-        return live.error;
-      },
-      loading: false,
-      ready: true,
-    };
+    return remoteQuery(() => (live.error === undefined ? live.info : undefined), {
+      error: () => live.error,
+    });
   },
   acceptStaffInvite: (arg: unknown) => remoteCommand(mocks.acceptStaffInvite)(arg),
 }));

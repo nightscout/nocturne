@@ -23,7 +23,7 @@
   import { resolve } from "$app/paths";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
-  import { getUploaderDescription, getUploaderName } from "#lib/utils/uploader-labels.svelte.js";
+  import { getUploaderDescription } from "#lib/utils/uploader-labels.svelte.js";
 
   let {
     open = $bindable(false),
@@ -92,7 +92,7 @@
 
   const term = $derived(search.trim().toLowerCase());
   const visibleApps = $derived(
-    (uploaderApps ?? []).filter((app) => !term || getUploaderName(app).toLowerCase().includes(term))
+    (uploaderApps ?? []).filter((app) => !term || app.name.toLowerCase().includes(term))
   );
   const visibleConnectors = $derived(
     (connectors ?? []).filter(
@@ -267,7 +267,7 @@
                   </span>
                   <span class="min-w-0 flex-1">
                     <span class="block font-medium">
-                      {getUploaderName(uploader)}
+                      {uploader.name}
                     </span>
                     <span class="block truncate text-sm text-muted-foreground">
                       {getUploaderDescription(uploader)}

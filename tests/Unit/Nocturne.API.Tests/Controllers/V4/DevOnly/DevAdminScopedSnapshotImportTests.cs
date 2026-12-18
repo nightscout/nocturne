@@ -246,12 +246,13 @@ public class DevAdminScopedSnapshotImportTests : IDisposable
         new(
             context.AsFactory(),
             new TenantMembershipRepository(context.AsFactory(), AccountLinkRoutes.Off),
-            new SubjectRepository(context.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(context.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new PasskeyCredentialRepository(context.AsFactory()),
             Mock.Of<ISecretEncryptionService>(),
             Mock.Of<ITenantService>(),
             new MemoryCache(new MemoryCacheOptions()),
-            TimeProvider.System, invalidators ?? [], NullLogger<DevAdminController>.Instance);
+            TimeProvider.System,
+            invalidators ?? [], NullLogger<DevAdminController>.Instance);
 
     private sealed record MemberRoleLink(Guid Id, Guid MemberId, Guid RoleId);
 

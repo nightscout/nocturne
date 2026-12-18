@@ -24,14 +24,27 @@ public interface IAlertDeliveryService
     /// after its start count. A channel is owed when it has no such row, or its row is still
     /// <c>pending</c> (written, and the process died before its provider answered). A row
     /// <c>delivered</c>, <c>failed</c> (the provider answered and refused, which is not retried) or
-    /// <c>expired</c> is done. Each call picks the level again, so a <c>pending</c> row of a channel
-    /// above the level the call sends at is no longer owed: the call settles it <c>failed</c>, with
-    /// the reason that the level became reachable again, without a provider call, unless a report
-    /// of its send settled it first. With nothing owed it sends nothing, not even the broadcast;
-    /// otherwise the broadcast and the alarm go out again with the sends. A chat-bot row stays
-    /// <c>pending</c> until the bot reports it, so such a call can send a chat message twice: the
-    /// safe way to fail. For the same reason a chat-bot row settled as no longer owed may have been
-    /// sent, so its reason does not say it was not.
+    /// <c>expired</c> is done. Each call picks the level again, so a <c>pending</c> row the call does
+    /// not send is no longer owed: the call settles it <c>failed</c>, without a provider call, unless a
+    /// report of its send settled it first. The reason is that the channel was muted for the excursion
+    /// when any channel of the row is. Failing that, it is that the channel was removed from the rule
+    /// when a channel of the row is owed and another row answers it, which is an extra row of a
+    /// duplicate channel that a rule save dropped. Otherwise it is that the level became reachable
+    /// again, which covers a row of a channel above the level the call sends at and a row whose place
+    /// another row of the same type and destination already answered. A <c>pending</c> row of a channel
+    /// no longer among the rule's channels is settled <c>failed</c> too, with the reason that the
+    /// channel was removed from the rule. A rule save replaces every channel with a new id, so a
+    /// channel is known across saves by its type and destination
+    /// (<see cref="ChannelDestinations.Key"/>): a row of a replaced channel is a row of every channel
+    /// of the rule now holding its type and destination. It counts for each of them: a <c>delivered</c>
+    /// or <c>failed</c> one means none is owed, and a <c>pending</c> one is reused by the first of
+    /// them in sort order while the others are not owed, since channels of one type and destination
+    /// reach the same place. A row matching no channel of the rule is settled as removed. A muted
+    /// channel's row is not revived by an unmute; a later re-notification writes a fresh row when the
+    /// channel is owed. With nothing owed it sends nothing, not even the broadcast; otherwise the broadcast and
+    /// the alarm go out again with the sends. A chat-bot row stays <c>pending</c> until the bot
+    /// reports it, so such a call can send a chat message twice: the safe way to fail. For the same
+    /// reason a chat-bot row a call settles may have been sent, so no reason says it was not.
     /// An instance already resolved, by a close that ran while its opening was still owed, is not
     /// dispatched.
     /// </remarks>
@@ -108,4 +121,28 @@ public interface IAlertDeliveryService
     /// that names no message, such as a dispatch timeout, does not: the send report replaces it.
     /// </summary>
     Task MarkSentMessageFailedAsync(Guid deliveryId, string platformMessageId, string error, CancellationToken ct);
+
+    /// <summary>
+    /// Records a failed delivery that Nocturne Relay says it could not send through its own fault (a
+    /// transport or relay error, or a send that timed out at the relay), which counts against the
+    /// relay as <see cref="MarkFailedAsync"/> does not.
+    /// </summary>
+    Task MarkRelayFailedAsync(Guid deliveryId, string error, CancellationToken ct);
+
+    /// <summary>
+    /// Sends the alert of a delivery through Nocturne Relay to the tenant's fallback channels, with
+    /// <paramref name="reason"/> (a wire name of the API's <c>RelayFallbackReason</c>), once per send
+    /// of the alert: not when another of its deliveries fell back since the send began, nor once the
+    /// alert is resolved, acknowledged, snoozed or silenced. A delivery not through the relay, a test,
+    /// or, with <paramref name="onlyWhilePending"/>, one that has a status does nothing.
+    /// </summary>
+    /// <returns>Whether it fell back.</returns>
+    Task<bool> FallBackAsync(Guid deliveryId, string reason, bool onlyWhilePending, CancellationToken ct);
+
+    /// <summary>
+    /// Sends a fallback delivery that is still <c>pending</c> and was never handed to its channel: one
+    /// whose process stopped after it was written and before it was sent. Sends it once, however many
+    /// callers ask.
+    /// </summary>
+    Task DispatchFallbackAsync(Guid deliveryId, CancellationToken ct);
 }

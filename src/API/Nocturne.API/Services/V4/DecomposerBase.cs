@@ -32,24 +32,15 @@ public abstract class DecomposerBase
             System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(fields))));
 
     /// <summary>
-    /// Clears the upstream fingerprint of the rows <paramref name="records"/> name when they are
-    /// decomposed with no connector publish under way, per <see cref="UpstreamFingerprintScope"/>.
+    /// Clears the upstream fingerprint of the rows stored under <paramref name="legacyIds"/>, whatever their
+    /// source, when their records are decomposed with no connector publish under way, per
+    /// <see cref="UpstreamFingerprintScope"/>.
     /// </summary>
-    /// <param name="records">Each record's data source and legacy id.</param>
-    protected static IDisposable? OpenRestatedScope(IEnumerable<(string? Source, string? LegacyId)> records)
-    {
-        if (UpstreamFingerprintScope.IsOpen)
-            return null;
-
-        var cleared = new Dictionary<(string? Source, string LegacyId), string?>();
-        foreach (var (source, legacyId) in records)
-        {
-            if (legacyId is { Length: > 0 } id)
-                cleared[(source, id)] = null;
-        }
-
-        return UpstreamFingerprintScope.Open(cleared);
-    }
+    internal static IDisposable? OpenRestatedScope(IEnumerable<string?> legacyIds) =>
+        UpstreamFingerprintScope.IsOpen
+            ? null
+            : UpstreamFingerprintScope.OpenRestated(
+                legacyIds.OfType<string>().ToHashSet(StringComparer.Ordinal));
 
     /// <summary>
     /// Writes <paramref name="model"/> onto <paramref name="stored"/>, a row its caller resolved by its
@@ -197,7 +188,7 @@ public abstract class DecomposerBase
     protected static KeyedTable Table<TRecord>(ILegacyKeyedRepository<TRecord> repository, WireForms forms)
         where TRecord : class, IV4Record
         => new(
-            repository.GetHeldLegacyIdsAsync,
+            async (ids, ct) => (await repository.GetHeldLegacyIdsAsync(ids, ct)).Held,
             Resolvers(
                 forms,
                 repository.ResolveUuidLegacyIdsAsync,
@@ -358,12 +349,13 @@ public abstract class DecomposerBase
     /// that record's write-back echo when the record keeps no fingerprint of the document it matches
     /// (it was sent before one was kept, or its table keeps none), or when
     /// <paramref name="sentCopy"/> says what it keeps names the document. The caller writes nothing
-    /// for an echo: updating the record would re-attribute it to the connector, whose records
-    /// write-back skips, so a later edit in Nocturne would stay local and the next pull would restore
-    /// the upstream copy over it. A pulled document with any other fingerprint is an edit made
+    /// for an echo: the document is the record as it was when it was sent, so writing it would undo an
+    /// edit made in Nocturne since, and would claim a record that names no uploader for the connector, whose
+    /// records write-back skips. A pulled document with any other fingerprint is an edit made
     /// upstream (<see cref="PlannedIdentity.UpstreamEdit"/>), which the caller applies under the
     /// record's own data source. Any other record a pulled document names, such as one only a
-    /// Nightscout migration imported, is the upstream's own, and the pull updates it.
+    /// Nightscout migration imported, is the upstream's own, and the pull updates it, claiming it when no
+    /// uploader is named as its source (<c>StoredDataSourceExtensions</c>).
     /// </para>
     /// </remarks>
     /// <param name="pulledFromNightscout">Whether a document came from the Nightscout connector.</param>

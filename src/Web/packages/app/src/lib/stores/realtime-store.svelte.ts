@@ -51,7 +51,8 @@ export interface DeviceStatus extends PillsDeviceStatus {
   _id?: string;
   uploader?: Record<string, unknown>;
 }
-import { AlarmUrgency, NotificationUrgency, TrackerRealtimeAction } from "#lib/api/index.js";
+import { AlarmUrgency, TrackerRealtimeAction } from "#lib/api/index.js";
+import { loudLevel } from "#lib/utils/severity-style.js";
 import { reachedStep } from "#lib/components/trackers/schedule.js";
 import { mergeEntryRecords, type EntryRecord } from "#lib/constants/entry-categories.js";
 import { toast } from "svelte-sonner";
@@ -83,16 +84,8 @@ import { isRecord } from "#lib/utils/type-guards.js";
 import { SyncPhase, type GlucoseStatus, type V4BasalInjectionStatus } from "@nocturne/api-client";
 import { NightscoutEventType } from "#lib/constants/nightscout-event-types.js";
 import { toIsoString } from "#lib/utils/api-date.js";
+import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
 import { resolveChartThresholds, type ChartThresholds } from "@nocturne/charts/core";
-
-/** The tracker levels loud enough for the notifications list; Info stays on the pill. */
-const TRACKER_NOTIFICATION_LEVELS: Partial<
-  Record<NotificationUrgency, "warn" | "hazard" | "urgent">
-> = {
-  [NotificationUrgency.Warn]: "warn",
-  [NotificationUrgency.Hazard]: "hazard",
-  [NotificationUrgency.Urgent]: "urgent",
-};
 
 /**
  * Normalize a V4 SensorGlucose DTO (REST shape: `id` + `mgdl`, no `_id`/`sgv`) into the Entry shape
@@ -446,8 +439,8 @@ export class RealtimeStore {
     return this.trackerInstances
       .map((instance) => {
         const step = reachedStep(instance, this.now);
-        const level = step?.urgency ? TRACKER_NOTIFICATION_LEVELS[step.urgency] : undefined;
-        if (!step || !level) return null;
+        const level = loudLevel(step?.urgency);
+        if (!step || level === "none" || level === "info") return null;
 
         const age = instance.startedAt
           ? (this.now - (toDate(instance.startedAt)?.getTime() ?? this.now)) / (1000 * 60 * 60)
@@ -573,12 +566,14 @@ export class RealtimeStore {
             console.error("Failed to load apsSnapshots:", e);
             return [];
           }),
-        currentTherapyStateClient()
-          .getCurrentTherapyState()
-          .catch((e) => {
-            console.error("Failed to load currentTherapyState:", e);
-            return null;
-          }),
+        this.config.shareHost
+          ? Promise.resolve(null)
+          : currentTherapyStateClient()
+              .getCurrentTherapyState()
+              .catch((e) => {
+                console.error("Failed to load currentTherapyState:", e);
+                return null;
+              }),
       ]);
       void this.readLegacyFallbacks();
       const rest = Promise.all([
@@ -1171,8 +1166,15 @@ export class RealtimeStore {
     void this.refreshNotificationActions();
   }
 
-  /** Takes each listed notification's actions from the list the server serves this session. */
-  private async refreshNotificationActions(): Promise<void> {
+  /**
+   * Takes each listed notification's actions from the list the server serves this session. Pushes
+   * that arrive while a read is in flight share one more read.
+   */
+  private readonly refreshNotificationActions = singleFlightWithRerun(() =>
+    this.mergeServedActions()
+  );
+
+  private async mergeServedActions(): Promise<void> {
     let served: InAppNotificationDto[];
     try {
       served = await notificationsClient().getNotifications();
@@ -1453,6 +1455,7 @@ export class RealtimeStore {
 
   /** Re-read the pump reservoir and chart thresholds from the current therapy state. */
   private async refreshCurrentTherapyState(): Promise<void> {
+    if (this.config.shareHost) return;
     try {
       const therapyState = await currentTherapyStateClient().getCurrentTherapyState();
       this.currentReservoir = therapyState?.reservoir ?? null;

@@ -7,6 +7,7 @@ using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.API.Middleware.Handlers;
+using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
@@ -67,7 +68,7 @@ public class GuestLinkController : ControllerBase
             return this.CallerAccessFromTeamProblem();
 
         var effectiveSubjectId = auth.EffectiveSubjectId!.Value;
-        var baseUrl = $"{Request.PublicScheme()}://{Request.Host}";
+        var baseUrl = HttpContext.PublicSiteOrigin();
 
         try
         {

@@ -320,4 +320,40 @@ public class ClockFaceConfigTests
             .Select(_ => new ClockRow { Elements = Enumerable.Range(0, elementsPerRow).Select(_ => new ClockElement { Type = "sg" }).ToList() })
             .ToList(),
     };
+
+    private static ClockFaceConfig WithThreshold(string type, string? threshold) => new()
+    {
+        Rows = [new ClockRow { Elements = [new ClockElement { Type = type, VisibilityThreshold = threshold }] }],
+    };
+
+    [Theory]
+    [InlineData("off")]
+    [InlineData("Warn")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void ARecognisedThreshold_ValidatesForSave(string? threshold)
+    {
+        WithThreshold("trackers", threshold).ValidateForSave().Should().BeNull();
+    }
+
+    [Fact]
+    public void AnUnknownThreshold_IsRefusedForSave_WhereAStoredOneStillReadsAndValidates()
+    {
+        const string stored = """{ "rows": [{ "elements": [{ "type": "trackers", "visibilityThreshold": "critical" }] }] }""";
+
+        var config = JsonSerializer.Deserialize<ClockFaceConfig>(stored, StorageOptions)!;
+
+        config.Validate().Should().BeNull();
+        config.ValidateForSave().Should().Be("visibilityThreshold: must be one of Off, Always, Info, Warn, Hazard, Urgent");
+        DashboardVisibilities.Read(config.Rows[0].Elements[0].VisibilityThreshold).Should().Be(DashboardVisibility.Always);
+    }
+
+    [Fact]
+    public void ForSave_AnInvalidSettingIsReportedBeforeAnUnknownThreshold()
+    {
+        var config = WithThreshold("chart", "critical");
+        config.Rows[0].Elements[0].ChartConfig = new ClockChartConfig { PredictionMinutes = 7 };
+
+        config.ValidateForSave().Should().StartWith("predictionMinutes");
+    }
 }

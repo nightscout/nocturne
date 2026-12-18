@@ -155,7 +155,7 @@ public class OrphanedSubjectFilterTests : IDisposable
         var ids = Enum.GetValues<Email>().ToDictionary(e => SeedMember(e.ToString(), email: e), e => e.ToString());
 
         var sentTo = new List<string>();
-        var lookup = new SubjectRepository(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), AccountLinkRoutes.Off);
+        var lookup = new SubjectRepository(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), AccountLinkRoutes.Off, time: TimeProvider.System);
         foreach (var subject in _context.Subjects.AsNoTracking().Where(s => s.Email != null).ToList())
         {
             var recipients = await lookup.FindMembersByConfirmedEmailAsync(_tenant, subject.Email!.ToUpperInvariant(), DateTime.UtcNow, CancellationToken.None);

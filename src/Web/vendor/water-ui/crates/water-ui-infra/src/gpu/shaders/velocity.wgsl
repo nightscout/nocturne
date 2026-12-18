@@ -68,3 +68,94 @@ fn velocity_divergence(
     scratch[so_div() + i] = d;
     scratch[so_q() + i] = 0.0;
 }
+
+// velocity, divergence and the first two Jacobi iterations in one dispatch,
+// for an iteration count `solve_tail` can finish
+// (`gpu::solve_tail_iterations`). A
+// workgroup covers a 32x32 tile: `velocity_at` over the tile and two cells
+// around it, the divergence over the tile and one cell around it, both into
+// workgroup memory, then the tile's velocity, divergence and correction into
+// scratch. The correction starts at zero everywhere, so the first iteration
+// (`jacobi_step` on zeros) is `0.25 * (0.0 - div)` for a wet cell and for a
+// dry one, whose divergence is zero; the second is `jacobi_step`'s own sum
+// over those.
+const SOLVE_TILE: u32 = 32u;
+const HEAD_VEL: u32 = 36u;
+const HEAD_DIV: u32 = 34u;
+var<workgroup> head_u: array<f32, 1296>;
+var<workgroup> head_v: array<f32, 1296>;
+var<workgroup> head_div: array<f32, 1156>;
+
+// The first Jacobi iteration at index `c` of `head_div`.
+fn head_first(c: u32) -> f32 {
+    return 0.25 * (0.0 - head_div[c]);
+}
+
+@compute @workgroup_size(16, 16)
+fn velocity_solve(
+    @builtin(workgroup_id) wg: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let w = i32(P.width);
+    let h = i32(P.height);
+    let tx = i32(wg.x * SOLVE_TILE);
+    let ty = i32(wg.y * SOLVE_TILE);
+    // Each invocation takes the cells of a region 16 apart from its own.
+    for (var by = 0u; by < 3u; by++) {
+        for (var bx = 0u; bx < 3u; bx++) {
+            let cx = lid.x + 16u * bx;
+            let cy = lid.y + 16u * by;
+            let x = tx - 2 + i32(cx);
+            let y = ty - 2 + i32(cy);
+            if cx < HEAD_VEL && cy < HEAD_VEL && x >= 0 && y >= 0 && x < w && y < h {
+                let b = velocity_at(u32(y * w + x));
+                head_u[cy * HEAD_VEL + cx] = b.x;
+                head_v[cy * HEAD_VEL + cx] = b.y;
+            }
+        }
+    }
+    workgroupBarrier();
+    for (var by = 0u; by < 3u; by++) {
+        for (var bx = 0u; bx < 3u; bx++) {
+            let cx = lid.x + 16u * bx;
+            let cy = lid.y + 16u * by;
+            let x = tx - 1 + i32(cx);
+            let y = ty - 1 + i32(cy);
+            if cx < HEAD_DIV && cy < HEAD_DIV && x >= 0 && y >= 0 && x < w && y < h {
+                // Neighbours clamp at the border to the cell itself, as
+                // `neighbours` does.
+                let c = (cy + 1u) * HEAD_VEL + cx + 1u;
+                var d = 0.0;
+                if wet(u32(y * w + x)) > 0.0 {
+                    d = 0.5 * (head_u[select(c, c + 1u, x + 1 < w)] - head_u[select(c, c - 1u, x > 0)]
+                        + head_v[select(c, c + HEAD_VEL, y + 1 < h)] - head_v[select(c, c - HEAD_VEL, y > 0)]);
+                }
+                head_div[cy * HEAD_DIV + cx] = d;
+            }
+        }
+    }
+    workgroupBarrier();
+    for (var by = 0u; by < 2u; by++) {
+        for (var bx = 0u; bx < 2u; bx++) {
+            let cx = lid.x + 16u * bx;
+            let cy = lid.y + 16u * by;
+            let x = tx + i32(cx);
+            let y = ty + i32(cy);
+            if x < w && y < h {
+                let i = u32(y * w + x);
+                let own = (cy + 2u) * HEAD_VEL + cx + 2u;
+                scratch[so_u() + i] = head_u[own];
+                scratch[so_v() + i] = head_v[own];
+                let c = (cy + 1u) * HEAD_DIV + cx + 1u;
+                let d = head_div[c];
+                scratch[so_div() + i] = d;
+                var q = 0.0;
+                if wet(i) != 0.0 {
+                    q = 0.25 * (head_first(select(c, c - 1u, x > 0)) + head_first(select(c, c + 1u, x + 1 < w))
+                        + head_first(select(c, c - HEAD_DIV, y > 0)) + head_first(select(c, c + HEAD_DIV, y + 1 < h)) - d);
+                }
+                scratch[so_q() + i] = q;
+            }
+        }
+    }
+}

@@ -78,10 +78,10 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     private Task SaveAsync(NocturneDbContext db, CancellationToken ct) =>
         _unit is null ? db.SaveChangesAsync(ct) : Task.CompletedTask;
 
-    private IQueryable<TenantMemberEntity> Members(NocturneDbContext db) =>
+    private static IQueryable<TenantMemberEntity> Members(NocturneDbContext db) =>
         db.TenantMembers.AsNoTracking();
 
-    private IQueryable<TenantMemberEntity> MembersWithDetails(NocturneDbContext db) =>
+    private static IQueryable<TenantMemberEntity> MembersWithDetails(NocturneDbContext db) =>
         WithReasons(Members(db)
             .Include(m => m.Subject).ThenInclude(s => s!.RemoteAccount).ThenInclude(a => a!.Peer)
             .Include(m => m.MemberRoles).ThenInclude(mr => mr.TenantRole));
@@ -342,6 +342,20 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<bool> MemberHoldsUsernameAsync(
+        Guid tenantId, string username, CancellationToken ct, Guid? exceptSubjectId = null)
+    {
+        await using var lease = await OpenForTenantAsync(tenantId, ct);
+        var db = lease.Context;
+        return await db.TenantMembers.AsNoTracking()
+            .Where(m => m.TenantId == tenantId && m.SubjectId != exceptSubjectId)
+            .AnyAsync(
+                m => m.Username == username
+                    || db.Subjects.Any(s => s.Id == m.SubjectId && s.Username == username),
+                ct);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<TenantMemberRecord?> FindPublicMemberAsync(Guid tenantId, CancellationToken ct)
     {
         await using var lease = await OpenForTenantAsync(tenantId, ct);
@@ -389,8 +403,21 @@ public class TenantMembershipRepository : ITenantMembershipRepository
 
     /// <inheritdoc/>
     public virtual async Task<bool> IsDirectMemberAsync(Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct) =>
-        await FindMemberAsync(tenantId, subjectId, ct) is { DirectReason: { } direct }
-        && !MembershipLiveness.HasEnded(direct.AccessEndsAt, now);
+        await FindMemberAsync(tenantId, subjectId, ct) is { } member && DirectInForce(member, now) is not null;
+
+    /// <summary>
+    /// The direct reason <paramref name="subjectId"/> holds on <paramref name="tenantId"/>, read on
+    /// <paramref name="db"/>; null when they hold none or it has ended at <paramref name="now"/>.
+    /// </summary>
+    internal static async Task<TenantMemberReasonRecord?> DirectReasonInForceAsync(
+        NocturneDbContext db, Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct) =>
+        ToMember(await MembersWithDetails(db)
+            .FirstOrDefaultAsync(m => m.TenantId == tenantId && m.SubjectId == subjectId, ct)) is { } member
+            ? DirectInForce(member, now)
+            : null;
+
+    private static TenantMemberReasonRecord? DirectInForce(TenantMemberRecord member, DateTime now) =>
+        member.DirectReason is { } direct && !MembershipLiveness.HasEnded(direct.AccessEndsAt, now) ? direct : null;
 
     /// <inheritdoc/>
     public virtual Task<bool> IsMemberAsync(Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct) =>
@@ -540,13 +567,13 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     /// <see cref="OwnerGuardedChange.LastOwner"/> when <see cref="TenantOwnerFilter.IsLastOwnerAsync"/>
     /// says it is the last owner, and with <see cref="OwnerGuardedChange.FromTeam"/> when it holds no
     /// direct reason. A membership whose only reason it is goes with it; one that also holds a team's
-    /// reason stays, projected at <paramref name="now"/> from what is left, and says the end it keeps.
+    /// reason stays, projected at <paramref name="now"/> from what is left, and says the end the removal lowered it to.
     /// Its removed row records <paramref name="how"/>.
     /// </summary>
     /// <remarks>
     /// Call it inside the unit's commit, which holds the locks <see cref="UnderOwnersLockAsync"/> takes
     /// until it commits. The caller saves, caps what the member made at
-    /// <see cref="DirectReasonRemoval.KeptAccessEndsAt"/> (<c>MemberCreations.CapAsync</c>) and syncs the
+    /// <see cref="DirectReasonRemoval.AccessEndLoweredTo"/> (<c>MemberCreations.CapAsync</c>) and syncs the
     /// subject's team reasons on the tenant, all in that commit.
     /// </remarks>
     /// <exception cref="InvalidOperationException">The repository is not over a unit.</exception>
@@ -554,10 +581,10 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         Guid tenantId, Guid memberId, MembershipEndHow how, DateTime now, CancellationToken ct)
     {
         var kept = false;
-        DateTime? keptEnd = null;
+        DateTime? loweredTo = null;
         var outcome = await UnderOwnersLockAsync(tenantId, async (db, token) =>
         {
-            (kept, keptEnd) = (false, null);
+            (kept, loweredTo) = (false, null);
             if (await db.IsLastOwnerAsync(tenantId, memberId, _linkRoute, token))
                 return OwnerGuardedChange.LastOwner;
 
@@ -568,11 +595,10 @@ public class TenantMembershipRepository : ITenantMembershipRepository
                 return OwnerGuardedChange.FromTeam;
 
             await StageGrantRemovedRowsAsync(db, tenantId, member.SubjectId, direct, source: null, token);
-            kept = await MembershipReasons.RemoveDirectReasonAsync(db, member, how, now, token);
-            keptEnd = kept ? member.AccessEndsAt : null;
+            (kept, loweredTo) = await MembershipReasons.RemoveDirectReasonAsync(db, member, how, now, token);
             return OwnerGuardedChange.Changed;
         }, ct);
-        return new DirectReasonRemoval(outcome, kept, keptEnd);
+        return new DirectReasonRemoval(outcome, kept, loweredTo);
     }
 
     /// <summary>
@@ -727,7 +753,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             return OwnerGuardedChange.Changed;
         }, ct);
 
-    private static Task<bool> GivesOwnerAsync(NocturneDbContext db, Guid tenantId, IReadOnlyCollection<Guid> roleIds, CancellationToken ct) =>
+    internal static Task<bool> GivesOwnerAsync(NocturneDbContext db, Guid tenantId, IReadOnlyCollection<Guid> roleIds, CancellationToken ct) =>
         db.TenantRoles.AsNoTracking().AnyAsync(r => r.TenantId == tenantId && r.Slug == RoleSeeds.Owner && roleIds.Contains(r.Id), ct);
 
     /// <summary>Stages the replacement of the roles <paramref name="direct"/>, the member's direct reason, gives.</summary>

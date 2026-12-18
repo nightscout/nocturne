@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models.Alerts;
@@ -13,20 +14,20 @@ namespace Nocturne.Core.Models.Alerts;
 public enum GlucoseBucket
 {
     /// <summary>Glucose below the VeryLow threshold (default <c>&lt;54</c> mg/dL).</summary>
-    [JsonStringEnumMemberName("very_low")] VeryLow,
+    [EnumMember(Value = "very_low"), JsonStringEnumMemberName("very_low")] VeryLow,
 
     /// <summary>Glucose in the Low band (default <c>[54, 70)</c> mg/dL).</summary>
-    [JsonStringEnumMemberName("low")] Low,
+    [EnumMember(Value = "low"), JsonStringEnumMemberName("low")] Low,
 
     /// <summary>Glucose inside the tight clinical range (default <c>[70, 140]</c> mg/dL).</summary>
-    [JsonStringEnumMemberName("tight_range")] TightRange,
+    [EnumMember(Value = "tight_range"), JsonStringEnumMemberName("tight_range")] TightRange,
 
     /// <summary>Glucose inside the standard target range (default <c>(140, 180]</c> mg/dL).</summary>
-    [JsonStringEnumMemberName("in_range")] InRange,
+    [EnumMember(Value = "in_range"), JsonStringEnumMemberName("in_range")] InRange,
 
     /// <summary>Glucose in the High band (default <c>(180, 250]</c> mg/dL).</summary>
-    [JsonStringEnumMemberName("high")] High,
+    [EnumMember(Value = "high"), JsonStringEnumMemberName("high")] High,
 
     /// <summary>Glucose above the VeryHigh threshold (default <c>&gt;250</c> mg/dL).</summary>
-    [JsonStringEnumMemberName("very_high")] VeryHigh,
+    [EnumMember(Value = "very_high"), JsonStringEnumMemberName("very_high")] VeryHigh,
 }

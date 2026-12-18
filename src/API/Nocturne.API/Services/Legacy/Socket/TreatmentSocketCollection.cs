@@ -15,7 +15,8 @@ namespace Nocturne.API.Services.Legacy.Socket;
 /// time. Upstream finds an <c>NSCLIENT_ID</c> anywhere in the collection; a re-send carries the
 /// document it sent, so its time is the stored one's.
 /// </remarks>
-public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDocumentProcessingService processing)
+public sealed class TreatmentSocketCollection(
+    ITreatmentService treatments, IDocumentProcessingService processing, ILogger<TreatmentSocketCollection> logger)
     : LegacySocketCollection<Treatment>
 {
     /// <summary>How far apart upstream's similar match lets two treatments' times be.</summary>
@@ -31,7 +32,7 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
         treatment => treatment.Carbs,
         treatment => treatment.Percent,
         treatment => treatment.Absolute,
-        treatment => treatment.HasSetDuration ? treatment.DurationOnWire : null,
+        treatment => treatment.HasSetDuration ? treatment.Duration : null,
     ];
 
     public override string Name => LegacySocketConditions.Treatments;
@@ -46,7 +47,7 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
         Treatment record, IReadOnlyCollection<string> named, IReadOnlyCollection<string> unset, Action merge)
     {
         LegacyRetime.Change(record, [.. named, .. unset], merge, processing);
-        SanitizeNamed(record, named, processing);
+        processing.SanitizeNamed(record, named);
     }
 
     protected override async Task<IReadOnlyList<Treatment>> GetAsync(string id, CancellationToken cancellationToken) =>
@@ -63,8 +64,9 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
         {
             return [];
         }
-        catch (TreatmentBatchFailedException)
+        catch (TreatmentBatchFailedException ex)
         {
+            logger.LogError(ex, "Failed to store a batch of treatments");
             return [];
         }
     }

@@ -9,6 +9,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
@@ -28,7 +29,7 @@ public class BaseConnectorServiceTests
             IRetryDelayStrategy? retryDelayStrategy = null)
             : base(httpClient,
                 new ConnectorServerResolver<TestConfig>(null, null, null),
-                logger, retryDelayStrategy ?? new RecordingRetryDelayStrategy(), publisher, timeProvider)
+                logger, retryDelayStrategy ?? new RecordingRetryDelayStrategy(), timeProvider ?? TimeProvider.System, publisher)
         {
         }
 
@@ -89,7 +90,7 @@ public class BaseConnectorServiceTests
             new HttpClient(),
             new ConnectorServerResolver<TestConfig>(null, null, null),
             NullLogger<WindowProbe>.Instance,
-            new RecordingRetryDelayStrategy())
+            new RecordingRetryDelayStrategy(), timeProvider: TimeProvider.System)
     {
         public SyncRequest? Handed { get; private set; }
 
@@ -110,7 +111,7 @@ public class BaseConnectorServiceTests
             new HttpClient(),
             new ConnectorServerResolver<TestConfig>(null, null, null),
             new RecordedLogger<RefusedRun>(logger),
-            new RecordingRetryDelayStrategy())
+            new RecordingRetryDelayStrategy(), timeProvider: TimeProvider.System)
     {
         protected override string ConnectorSource => "test";
         public override string ServiceName => "Test";
@@ -154,7 +155,7 @@ public class BaseConnectorServiceTests
             new HttpClient(),
             new ConnectorServerResolver<TestConfig>(null, null, null),
             new RecordedLogger<ErrorProbe>(logger),
-            new RecordingRetryDelayStrategy())
+            new RecordingRetryDelayStrategy(), timeProvider: TimeProvider.System)
     {
         protected override string ConnectorSource => "test";
         public override string ServiceName => "Test";
@@ -183,6 +184,8 @@ public class BaseConnectorServiceTests
         probe.Track(new OutboundRefusedException("not sent", isFinal: true)).Should().BeTrue();
 
         probe.Refused()!.Errors.Should().ContainSingle().Which.Should().Be("not sent");
+        probe.Refused()!.Success.Should().BeFalse();
+        probe.Refused()!.Reason.Should().Be(ConnectorSyncReason.RequestRefused);
         Messages(logger).Should().ContainSingle().Which.Should().Contain("A lookup was not sent");
     }
 
@@ -327,7 +330,7 @@ public class BaseConnectorServiceTests
 
     [ConnectorRegistration(
         "Declared", "declared", "DECLARED", "Declared", "declared-source",
-        HistoryReachUnit = HistoryReachUnit.Days, HistoryReachAmount = 3)]
+        HistoryReachUnit = HistoryReachUnit.Days, HistoryReachAmount = 3, Manufacturer = null, Relay = false)]
     public class DeclaredReachConfig : BaseConnectorConfiguration;
 
     private sealed class DeclaredReachProbe(TimeProvider clock)
@@ -365,7 +368,7 @@ public class BaseConnectorServiceTests
     /// <summary>A configuration whose setting reads the source's whole history in place of the declared reach.</summary>
     [ConnectorRegistration(
         "Setting", "setting", "SETTING", "Setting", "setting-source",
-        HistoryReachUnit = HistoryReachUnit.Days, HistoryReachAmount = 3)]
+        HistoryReachUnit = HistoryReachUnit.Days, HistoryReachAmount = 3, Manufacturer = null, Relay = false)]
     public class SettingReachConfig : BaseConnectorConfiguration
     {
         public bool ReadsWholeHistory { get; set; }
@@ -421,8 +424,8 @@ public class BaseConnectorServiceTests
             new ConnectorServerResolver<TestConfig>(null, null, null),
             NullLogger<FirstSyncProbe>.Instance,
             new RecordingRetryDelayStrategy(),
-            publisher,
-            clock)
+            clock ?? TimeProvider.System,
+            publisher)
     {
         public Dictionary<ResumeFamily, DateTime?> Points { get; } = [];
 
@@ -544,6 +547,7 @@ public class BaseConnectorServiceTests
             new ConnectorServerResolver<TestConfig>(null, null, null),
             NullLogger<ScriptedConnectorService>.Instance,
             new RecordingRetryDelayStrategy(),
+            TimeProvider.System,
             publisher)
     {
         protected override string ConnectorSource => "test";

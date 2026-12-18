@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { unnamedLabel } from "#lib/components/alerts/alert-labels.svelte.js";
   import BellRing from "@lucide/svelte/icons/bell-ring";
   import { isoNow } from "#lib/utils/now.js";
   import { startQueries } from "#lib/utils/start-queries.js";
@@ -43,6 +44,8 @@
   import { resolve } from "$app/paths";
 
   import AlertRuleRow from "#lib/components/alerts/AlertRuleRow.svelte";
+  import RelayFallbackCard from "#lib/components/alerts/RelayFallbackCard.svelte";
+  import { getChannelStatuses } from "#lib/api/generated/systems.generated.remote.js";
   import ChannelsNotSent from "#lib/components/alerts/ChannelsNotSent.svelte";
   import { channelNotSentMessage } from "#lib/components/alerts/channelState.svelte.js";
   import DndNoticeStrip from "#lib/components/alerts/DndNoticeStrip.svelte";
@@ -67,6 +70,10 @@
   const activeAlertsQuery = getActiveAlerts();
   const historyQuery = getAlertHistory({ page: 1, pageSize: 50 });
   const dndQuery = getTenantAlertSettings();
+  const channelStatusQuery = getChannelStatuses();
+  const anyRelayed = $derived(
+    (channelStatusQuery.current?.channels ?? []).some((c) => c.viaRelay === true)
+  );
   startQueries(rulesQuery, activeAlertsQuery, historyQuery, dndQuery);
   refreshOnReturn(() => void dndQuery.refresh());
 
@@ -228,7 +235,7 @@
     {@const dnd = (await dndQuery) ?? null}
     {@const enabledCount = rules.filter((r) => r.isEnabled).length}
     {@const totalCount = rules.length}
-    {@const ruleNamesById = new Map(rules.map((r) => [r.id ?? "", r.name ?? "(unnamed)"]))}
+    {@const ruleNamesById = new Map(rules.map((r) => [r.id ?? "", r.name ?? unnamedLabel()]))}
     {@const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000}
     {@const fetchedHistory = history?.items ?? []}
     {@const firedThisWeek = fetchedHistory.filter((h) => {
@@ -424,6 +431,10 @@
         {/if}
       </CardContent>
     </Card>
+
+    {#if anyRelayed}
+      <RelayFallbackCard canEdit={canManageAlerts} />
+    {/if}
 
     <!-- Lives here because it answers this page's "where you're notified". -->
     <Card>

@@ -17,9 +17,9 @@
     areaModeLabel,
     colorModeLabel,
   } from "#lib/utils/chart-option-labels.svelte.js";
-  import { isStringEnumMember } from "#lib/components/alerts/types.js";
+  import { isStringEnumMember } from "#lib/utils/type-guards.js";
   import { a1cLabel } from "#lib/utils/a1c-formatting.js";
-  import { time } from "#lib/utils/formatting.js";
+  import { time, wholePercent } from "#lib/utils/formatting.js";
   import {
     getColorTheme,
     setColorTheme,
@@ -71,7 +71,7 @@
   import { getUiSettings } from "#lib/api/ui-settings.remote.js";
   import { patchFeatureSettings } from "#lib/api/generated/uiSettings.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
-  import { SETTINGS_LOAD_FAILED } from "#lib/api/ui-settings-messages.js";
+  import { settingsLoadFailed } from "#lib/api/ui-settings-messages.svelte.js";
   import { toast } from "svelte-sonner";
   import {
     Card,
@@ -244,7 +244,7 @@
     <Card variant="destructive">
       <CardContent class="flex items-center gap-3 py-6">
         <AlertCircle class="h-5 w-5 text-destructive" />
-        <p class="font-medium">{remoteErrorMessage(uiSettingsQuery.error, SETTINGS_LOAD_FAILED)}</p>
+        <p class="font-medium">{remoteErrorMessage(uiSettingsQuery.error, settingsLoadFailed())}</p>
       </CardContent>
     </Card>
   {:else}
@@ -941,7 +941,7 @@
         <!-- Area Opacity (visible only when area fill is not off) -->
         {#if chartAreaMode.current !== ChartAreaMode.Off}
           <div class="mt-4 space-y-2">
-            <FormLabel>Area opacity: {Math.round(chartAreaOpacity.current * 100)}%</FormLabel>
+            <FormLabel>Area opacity: {wholePercent(chartAreaOpacity.current * 100)}</FormLabel>
             <Slider
               type="single"
               min={0}

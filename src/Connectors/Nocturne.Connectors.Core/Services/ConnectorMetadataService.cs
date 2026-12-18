@@ -1,8 +1,10 @@
 using System.Reflection;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Services;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -14,6 +16,7 @@ public static class ConnectorMetadataService
     private static readonly Dictionary<string, ConnectorDisplayInfo> ConnectorsByDataSourceId = new();
     private static readonly Dictionary<string, ConnectorRegistrationAttribute> RegistrationsByConnectorId = new();
     private static readonly Dictionary<string, Type> ConfigurationTypesByConnectorId = new();
+    private static readonly Dictionary<string, string> ManufacturersByDataSourceId = new(StringComparer.OrdinalIgnoreCase);
     private static bool _initialized;
     private static readonly Lock Lock = new();
 
@@ -98,6 +101,37 @@ public static class ConnectorMetadataService
     }
 
     /// <summary>
+    ///     How every data source id is named: each registered connector's display name under its
+    ///     <see cref="ConnectorRegistrationAttribute.DataSourceId"/> and every
+    ///     <see cref="ConnectorRegistrationAttribute.LegacyDataSourceIds"/>, the app brands of
+    ///     <see cref="DataSourceNames.Brands"/>, and the kinds of <see cref="DataSourceNames.Kinds"/>.
+    ///     Ids are lower case. A connector whose display name is blank is left out, so no id is served with an empty brand.
+    /// </summary>
+    public static IReadOnlyList<DataSourceLabel> GetDataSourceLabels()
+    {
+        EnsureInitialized();
+
+        var labels = new Dictionary<string, DataSourceLabel>(StringComparer.OrdinalIgnoreCase);
+        foreach (var info in ConnectorsByDataSourceId.Values)
+        {
+            if (string.IsNullOrWhiteSpace(info.DisplayName))
+                continue;
+
+            var legacyIds = RegistrationsByConnectorId[info.ConnectorId].LegacyDataSourceIds;
+            foreach (string id in (string[])[info.DataSourceId, .. legacyIds])
+                labels[id] = new DataSourceLabel { Id = id.ToLowerInvariant(), BrandName = info.DisplayName };
+        }
+
+        foreach (var (id, brand) in DataSourceNames.Brands)
+            labels[id] = new DataSourceLabel { Id = id.ToLowerInvariant(), BrandName = brand };
+
+        foreach (var (id, kind) in DataSourceNames.Kinds)
+            labels[id] = new DataSourceLabel { Id = id.ToLowerInvariant(), Kind = kind };
+
+        return labels.Values.OrderBy(l => l.Id, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>
     ///     Checks if a dataSourceId is from a connector (vs uploader, manual entry, etc.)
     /// </summary>
     public static bool IsConnectorDataSource(string? dataSourceId)
@@ -107,6 +141,21 @@ public static class ConnectorMetadataService
 
         EnsureInitialized();
         return ConnectorsByDataSourceId.ContainsKey(dataSourceId);
+    }
+
+    /// <summary>
+    ///     The manufacturer a connector declares for the records it writes under
+    ///     <paramref name="dataSourceId"/>, current or legacy
+    ///     (<see cref="ConnectorRegistrationAttribute.LegacyDataSourceIds"/>), compared without case.
+    ///     Null when the source is not a connector, or its connector carries any manufacturer's data.
+    /// </summary>
+    public static string? ManufacturerOfDataSource(string? dataSourceId)
+    {
+        if (string.IsNullOrEmpty(dataSourceId))
+            return null;
+
+        EnsureInitialized();
+        return ManufacturersByDataSourceId.GetValueOrDefault(dataSourceId);
     }
 
     private static void EnsureInitialized()
@@ -142,6 +191,10 @@ public static class ConnectorMetadataService
                     };
 
                     ConnectorsByDataSourceId[attr.DataSourceId] = info;
+
+                    if (attr.Manufacturer is not null)
+                        foreach (var id in attr.LegacyDataSourceIds.Prepend(attr.DataSourceId))
+                            ManufacturersByDataSourceId[id] = attr.Manufacturer;
 
                     RegistrationsByConnectorId[attr.ConnectorId] = attr;
                     ConfigurationTypesByConnectorId[attr.ConnectorId] = type;

@@ -22,7 +22,8 @@ public sealed class HealthRecordTransactions(
             new HeartRateRepository(unit, time),
             new StepCountRepository(unit, time),
             new BodyWeightRepository(unit, time),
-            new SleepSessionRepository(unit, time));
+            new SleepSessionRepository(unit, time),
+            new FluidIntakeRepository(unit, time));
         await unit.CommitAsync(token => work(repositories, token), ct);
         await unit.AnnounceAsync(changes);
     }

@@ -308,7 +308,7 @@
       <TrendArrow {direction} {size} />
     </div>
   {:else if element.type === "tracker" || element.type === "trackers"}
-    {@const trackers = visibleTrackers(element, faceData.data)}
+    {@const trackers = visibleTrackers(element, faceData.data, clock.current)}
     {@const customCss = buildCustomCssString(element)}
     {#if editor && trackers.length === 0}
       {@render placeholder(element)}

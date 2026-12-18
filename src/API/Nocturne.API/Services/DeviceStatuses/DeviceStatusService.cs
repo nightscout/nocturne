@@ -1,6 +1,7 @@
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -18,6 +19,7 @@ internal sealed class DeviceStatusService(
     IDeviceStatusDecomposer decomposer,
     IRecordChangePublisher changes,
     IDataEventSink<DeviceStatus> events,
+    IDocumentProcessingService processing,
     ILogger<DeviceStatusService> logger) : IDeviceStatusService
 {
     private const int BulkDeleteLimit = 10_000;
@@ -52,6 +54,8 @@ internal sealed class DeviceStatusService(
         IReadOnlyList<DeviceStatus> statuses, string? source = null, WriteOrigin origin = WriteOrigin.Live,
         CancellationToken cancellationToken = default)
     {
+        processing.PurifyDocuments(statuses);
+
         var announce = origin == WriteOrigin.Live;
         var result = new DeviceStatusDecomposition();
         var named = announce ? await ReadInvalidatedAsync(statuses, cancellationToken) : null;
@@ -76,12 +80,20 @@ internal sealed class DeviceStatusService(
     }
 
     public async Task<DecompositionResult> ImportDeviceStatusesAsync(
-        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default) =>
-        await decomposer.DecomposeBatchAsync(statuses, source, WriteOrigin.Backfill, cancellationToken);
+        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default)
+    {
+        processing.PurifyDocuments(statuses);
+
+        return await decomposer.DecomposeBatchAsync(statuses, source, WriteOrigin.Backfill, cancellationToken);
+    }
 
     public Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededDeviceStatusesAsync(
-        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default) =>
-        decomposer.ImportSeededAsync(statuses, source, cancellationToken);
+        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default)
+    {
+        processing.PurifyDocuments(statuses);
+
+        return decomposer.ImportSeededAsync(statuses, source, cancellationToken);
+    }
 
     public Task<DateTime> PumpSuspensionWindowStartAsync(
         DateTime from, DateTime through, CancellationToken cancellationToken = default) =>
@@ -92,8 +104,9 @@ internal sealed class DeviceStatusService(
         decomposer.GetPumpSuspensionInputsAsync(from, storedAfter, count, cancellationToken);
 
     public Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
-        IReadOnlyCollection<Guid> snapshotIds, CancellationToken cancellationToken = default) =>
-        decomposer.ReplayPumpModesAsync(snapshotIds, cancellationToken);
+        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin,
+        CancellationToken cancellationToken = default) =>
+        decomposer.ReplayPumpModesAsync(snapshotIds, origin, cancellationToken);
 
     public Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(
         DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken cancellationToken = default) =>

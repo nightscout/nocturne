@@ -34,7 +34,7 @@ public class SyncUpsertRepositoryBaseBlockTests : IDisposable
         _context = _db.CreateContext();
         _boluses = new BolusRepository(
             new TestNocturneDbContextFactory(_context), new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object, NullLogger<BolusRepository>.Instance);
+            new TestAuditActor(), NullLogger<BolusRepository>.Instance);
     }
 
     public void Dispose()

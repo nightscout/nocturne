@@ -12,6 +12,8 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// static clock and never reaches for <c>TimeProvider.System</c>.
 /// The API project is too large for a project-wide ban, so each migrated subsystem's folder is listed
 /// in <see cref="Folders"/>.
+/// A read is any identifier the model binds to <c>DateTime</c> or <c>DateTimeOffset</c>'s <c>UtcNow</c>, <c>Now</c> or
+/// <c>Today</c>, or to <c>TimeProvider.System</c>, however the type is spelt; the scan fails on one it cannot bind.
 /// </summary>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
@@ -67,15 +69,17 @@ public class ClockReadGuardTests
         ["src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyCheck.cs"] = 3,
     };
 
-    private static readonly HashSet<string> ClockTypes = [nameof(DateTime), nameof(DateTimeOffset)];
+    private static readonly HashSet<string> StaticClockMembers = ["UtcNow", "Now", "Today"];
 
-    private static readonly HashSet<string> StaticClockMembers =
-        [nameof(DateTime.UtcNow), nameof(DateTime.Now), nameof(DateTime.Today)];
+    private sealed record Scan(IReadOnlyList<string> Reads, IReadOnlyList<string> Unbound);
+
+    private sealed record Read(string Text, bool InLambda, bool IsSystemProvider);
 
     [Fact]
     public void A_migrated_folder_reads_no_static_clock()
     {
         var reads = new List<string>();
+        var unbound = new List<string>();
 
         foreach (var folder in Folders)
         {
@@ -84,15 +88,18 @@ public class ClockReadGuardTests
             foreach (var file in RepoSources.Under(folder))
             {
                 var relative = file.Path;
-                var source = file.Text;
                 var inQueryOnly = DatabaseClockFiles.TryGetValue(relative, out var permitted);
-                var violations = Violations(source, inQueryOnly);
-                reads.AddRange(violations.Select(v => $"{relative}:{v}"));
-                if (inQueryOnly && Violations(source).Count - violations.Count != permitted)
-                    reads.Add($"{relative}: holds {Violations(source).Count - violations.Count} query-lambda clock reads, not {permitted}");
+                var found = ReadsIn(RepoCompilation.Api, file.Tree);
+                var violations = Violations(found, inQueryOnly);
+                unbound.AddRange(found.Unbound);
+                reads.AddRange(violations.Reads.Select(v => $"{relative}:{v}"));
+                var allViolations = Violations(found, false).Reads.Count;
+                if (inQueryOnly && allViolations - violations.Reads.Count != permitted)
+                    reads.Add($"{relative}: holds {allViolations - violations.Reads.Count} query-lambda clock reads, not {permitted}");
             }
         }
 
+        unbound.Should().BeEmpty("a clock name the scan cannot bind proves nothing about what it reads");
         reads.Should().BeEmpty("these read a static clock or the system clock; inject TimeProvider instead");
     }
 
@@ -100,14 +107,18 @@ public class ClockReadGuardTests
     public void A_migrated_file_reads_no_static_clock()
     {
         var reads = new List<string>();
+        var unbound = new List<string>();
 
         foreach (var file in Files)
         {
             var source = RepoSources.Src.SingleOrDefault(s => s.Path == file);
             source.Should().NotBeNull($"{file} is listed in {nameof(Files)}");
-            reads.AddRange(Violations(source!.Text).Select(v => $"{file}:{v}"));
+            var found = ReadsIn(RepoCompilation.Api, source!.Tree);
+            unbound.AddRange(found.Unbound);
+            reads.AddRange(Violations(found, false).Reads.Select(v => $"{file}:{v}"));
         }
 
+        unbound.Should().BeEmpty("a clock name the scan cannot bind proves nothing about what it reads");
         reads.Should().BeEmpty("these read a static clock or the system clock; inject TimeProvider instead");
     }
 
@@ -124,15 +135,24 @@ public class ClockReadGuardTests
     [InlineData("using Clock = System.DateTimeOffset;\nclass C { void M() { var t = Clock.UtcNow; } }", 1)]
     [InlineData("class C { void M() { var t = TimeProvider.System.GetUtcNow(); } }", 1)]
     [InlineData("class C { void M() { var t = System.TimeProvider.System; } }", 1)]
+    [InlineData("using Provider = System.TimeProvider;\nclass C { void M() { var t = Provider.System; } }", 1)]
+    [InlineData("class C { void M(DateTime when) { var t = when == DateTime.Now; } }", 1)]
     [InlineData("class C { void M(TimeProvider time) { var t = time.GetUtcNow(); } }", 0)]
     [InlineData("class C { void M() { var t = DateTime.MinValue; } }", 0)]
-    [InlineData("class C { void M() { var t = other.UtcNow; } }", 0)]
+    [InlineData("class C { void M(Other other) { var t = other.UtcNow; } }\nclass Other { public int UtcNow; }", 0)]
     [InlineData("using Clock = System.TimeSpan;\nclass C { void M() { var t = Clock.Zero; } }", 0)]
     [InlineData("class C { void M() { var t = 1; // DateTime.UtcNow\n } }", 0)]
     public void The_guard_recognises_a_static_clock_read(string source, int expected)
     {
-        Violations(source).Should().HaveCount(expected);
+        var scan = Violations(ReadsIn(source), false);
+
+        scan.Unbound.Should().BeEmpty();
+        scan.Reads.Should().HaveCount(expected);
     }
+
+    [Fact]
+    public void The_guard_reports_a_clock_name_it_cannot_bind() =>
+        ReadsIn("class C { void M() { var t = Missing.UtcNow; } }").Unbound.Should().NotBeEmpty();
 
     [Theory]
     [InlineData("class C { void M() { q.Where(c => c.At > DateTime.UtcNow); } }", true, 0)]
@@ -143,52 +163,43 @@ public class ClockReadGuardTests
     public void A_database_clock_file_may_read_the_clock_only_inside_a_query_lambda(
         string source, bool databaseClockFile, int expected)
     {
-        Violations(source, databaseClockFile).Should().HaveCount(expected);
+        Violations(ReadsIn(source), databaseClockFile).Reads.Should().HaveCount(expected);
     }
 
-    private static List<string> Violations(string source, bool allowInsideLambda = false)
+    private static Scan Violations((IReadOnlyList<Read> Reads, IReadOnlyList<string> Unbound) found, bool allowInsideLambda) =>
+        new(
+            [.. found.Reads.Where(read => !(allowInsideLambda && read.InLambda && !read.IsSystemProvider)).Select(read => read.Text)],
+            found.Unbound);
+
+    private static (IReadOnlyList<Read> Reads, IReadOnlyList<string> Unbound) ReadsIn(string source)
     {
-        var tree = CSharpSyntaxTree.ParseText(source);
-        var root = tree.GetRoot();
-        var violations = new List<string>();
+        var compilation = RepoCompilation.OfSnippet(source);
+        return ReadsIn(compilation, RepoCompilation.SnippetTree(compilation));
+    }
 
-        void Report(SyntaxNode node) =>
-            violations.Add($"{tree.GetLineSpan(node.Span).StartLinePosition.Line + 1}: {node}");
+    private static (IReadOnlyList<Read> Reads, IReadOnlyList<string> Unbound) ReadsIn(CSharpCompilation compilation, SyntaxTree tree)
+    {
+        var model = compilation.GetSemanticModel(tree);
+        var reads = new List<Read>();
+        var unbound = new List<string>();
 
-        var clockTypes = new HashSet<string>(ClockTypes);
-        foreach (var directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
+        foreach (var name in tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>()
+            .Where(name => name.Identifier.ValueText == "System" || StaticClockMembers.Contains(name.Identifier.ValueText)))
         {
-            var target = LastName(directive.NamespaceOrType);
-            if (!ClockTypes.Contains(target))
+            var where = $"{tree.GetLineSpan(name.Span).StartLinePosition.Line + 1}: {name.Parent}";
+            if (model.Bound(name) is not { } symbol)
+            {
+                unbound.Add(where);
                 continue;
+            }
 
-            if (directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword))
-                Report(directive);
-            else if (directive.Alias is { } alias)
-                clockTypes.Add(alias.Name.Identifier.ValueText);
+            var isClock = symbol is IPropertySymbol && StaticClockMembers.Contains(symbol.Name)
+                && (symbol.IsMember("System.DateTime", symbol.Name) || symbol.IsMember("System.DateTimeOffset", symbol.Name));
+            var isSystemProvider = symbol is IPropertySymbol && symbol.IsMember("System.TimeProvider", "System");
+            if (isClock || isSystemProvider)
+                reads.Add(new Read(where, name.Ancestors().OfType<LambdaExpressionSyntax>().Any(), isSystemProvider));
         }
 
-        foreach (var access in root.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
-        {
-            var type = LastName(access.Expression);
-            var member = access.Name.Identifier.ValueText;
-            var isStaticClockRead = clockTypes.Contains(type) && StaticClockMembers.Contains(member);
-            var isSystemProvider = type == nameof(TimeProvider) && member == nameof(TimeProvider.System);
-            var translatedToSql = isStaticClockRead && allowInsideLambda
-                && access.Ancestors().OfType<LambdaExpressionSyntax>().Any();
-            if ((isStaticClockRead || isSystemProvider) && !translatedToSql)
-                Report(access);
-        }
-
-        return violations;
+        return (reads, unbound);
     }
-
-    private static string LastName(SyntaxNode node) => node switch
-    {
-        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
-        QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
-        AliasQualifiedNameSyntax aliased => aliased.Name.Identifier.ValueText,
-        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
-        _ => string.Empty,
-    };
 }

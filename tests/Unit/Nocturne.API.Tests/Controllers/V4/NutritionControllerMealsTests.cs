@@ -55,7 +55,7 @@ public class NutritionControllerMealsTests : IDisposable
         _dbContext.SaveChanges();
 
         var dedupMock = new Mock<IDuplicateLinker>();
-        var auditMock = new Mock<IAuditContext>().Object;
+        var auditMock = new TestAuditActor();
         var ctxFactory = new TestNocturneDbContextFactory(_dbContext);
         _bolusRepo = new BolusRepository(
             ctxFactory,
@@ -365,7 +365,7 @@ public class NutritionControllerMealsTests : IDisposable
         new(
             new TestNocturneDbContextFactory(_dbContext),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<BolusRepository>.Instance,
             broadcaster);
 
@@ -373,7 +373,7 @@ public class NutritionControllerMealsTests : IDisposable
         new(
             new TestNocturneDbContextFactory(_dbContext),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<CarbIntakeRepository>.Instance,
             broadcaster);
 

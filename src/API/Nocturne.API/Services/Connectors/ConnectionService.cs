@@ -338,7 +338,7 @@ public class ConnectionService(
             },
         };
         if (connection.Status == ConnectionStatus.Error)
-            connection.ErrorMessage = status.StateMessage;
+            connection.ErrorReason = status.StateReason;
 
         ApplyRecords(connection, buckets, androidApsDevices);
         foreach (var stream in connection.Streams)
@@ -414,6 +414,7 @@ public class ConnectionService(
                     DataSource = group.Key.DataSource,
                     Device = group.Key.Device,
                     Name = described.Name,
+                    Kind = described.Kind,
                     SourceType = described.SourceType,
                     Icon = described.Icon,
                     TotalRecords = group.Sum(b => b.Count),

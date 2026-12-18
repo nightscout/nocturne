@@ -2,6 +2,7 @@ import { form, getRequestEvent } from "$app/server";
 import { error, isHttpError } from "@sveltejs/kit";
 import { WrappedLinkProblem, WrappedSlideKind, type WrappedLinkDto } from "@nocturne/api-client";
 import { getLinks } from "#lib/api/generated/wrappedLinks.generated.remote.js";
+import { isStringEnumMember } from "#lib/utils/type-guards.js";
 import { errorStatus } from "#lib/forms/submit-error.js";
 import { parseCode, parseErrorBody } from "./error-body";
 
@@ -18,12 +19,6 @@ type WrappedLinkFormInput = {
   /** The link preview, 1200 x 630. */
   preview: File;
 };
-
-const SLIDE_KINDS: ReadonlySet<string> = new Set<string>(Object.values(WrappedSlideKind));
-
-function isSlideKind(value: string): value is WrappedSlideKind {
-  return SLIDE_KINDS.has(value);
-}
 
 /** Files arrive as SvelteKit's lazy proxies; undici's multipart encoder needs real ones. */
 async function materialise(file: File | undefined): Promise<File> {
@@ -84,7 +79,11 @@ export const createWrappedLink = form(
     try {
       if (data.kind === "story") {
         link = await apiClient.wrappedLinks.createStoryLink(year, card, preview);
-      } else if (data.kind === "card" && data.slideKind && isSlideKind(data.slideKind)) {
+      } else if (
+        data.kind === "card" &&
+        data.slideKind &&
+        isStringEnumMember(WrappedSlideKind, data.slideKind)
+      ) {
         link = await apiClient.wrappedLinks.createCardLink(year, data.slideKind, card, preview);
       } else {
         throw error(400, "The link kind is not valid.");

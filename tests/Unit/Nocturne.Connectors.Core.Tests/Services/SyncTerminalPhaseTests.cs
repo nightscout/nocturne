@@ -19,7 +19,7 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 /// </summary>
 public class SyncTerminalPhaseTests
 {
-    [ConnectorRegistration("Probe", "probe", "PROBE", "Probe")]
+    [ConnectorRegistration("Probe", "probe", "PROBE", "Probe", Manufacturer = null, Relay = false)]
     private sealed class TestConfig : BaseConnectorConfiguration;
 
     private sealed class UnregisteredConfig : BaseConnectorConfiguration;
@@ -30,7 +30,7 @@ public class SyncTerminalPhaseTests
             : base(new HttpClient(),
                 new ConnectorServerResolver<UnregisteredConfig>(null, null, null),
                 NullLogger<UnregisteredConnectorService>.Instance,
-                new RecordingRetryDelayStrategy())
+                new RecordingRetryDelayStrategy(), timeProvider: TimeProvider.System)
         {
         }
 
@@ -56,7 +56,7 @@ public class SyncTerminalPhaseTests
                 new ConnectorServerResolver<TestConfig>(null, null, null),
                 NullLogger<TestConnectorService>.Instance,
                 new RecordingRetryDelayStrategy(),
-                timeProvider: timeProvider)
+                timeProvider: timeProvider ?? TimeProvider.System)
         {
             _syncBody = syncBody;
         }

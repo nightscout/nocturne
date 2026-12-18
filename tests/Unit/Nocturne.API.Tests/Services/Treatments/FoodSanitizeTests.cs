@@ -88,15 +88,15 @@ public class FoodSanitizeTests
 
     [Fact]
     [Trait("Category", "Unit")]
-    public async Task Legacy_MarkupOnlyFields_AreStoredAsSent()
+    public async Task Legacy_MarkupOnlyFields_AreSanitizedToNothing()
     {
         var stored = await CreateAsync(
             new Food { Type = "food", Name = "<script>alert(3)</script>", Unit = "<script>alert(4)</script>" },
             FoodWriteMode.Legacy
         );
 
-        stored.Name.Should().Be("<script>alert(3)</script>");
-        stored.Unit.Should().Be("<script>alert(4)</script>");
+        stored.Name.Should().BeEmpty();
+        stored.Unit.Should().BeEmpty();
     }
 
     private async Task<Food> UpdateAsync(Food food, FoodWriteMode mode)
@@ -130,19 +130,6 @@ public class FoodSanitizeTests
         stored.Category.Should().Be("Fruit");
         stored.Name.Should().Be("Apple pie");
         stored.Unit.Should().Be("g");
-    }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task Legacy_Update_StoresTextAsSent()
-    {
-        var stored = await UpdateAsync(
-            new Food { Type = "food", Name = "<script>alert(3)</script>", Unit = "<script>alert(4)</script>" },
-            FoodWriteMode.Legacy
-        );
-
-        stored.Name.Should().Be("<script>alert(3)</script>");
-        stored.Unit.Should().Be("<script>alert(4)</script>");
     }
 
     [Fact]
