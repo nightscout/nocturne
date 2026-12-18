@@ -170,6 +170,90 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     /// <summary>What <paramref name="upstream"/> holds now, as a pull reads it: later writes upstream leave it as it is.</summary>
     private static List<JsonObject> Copied(FakeNightscoutTreatments upstream) => [.. Held(upstream).Select(d => d.DeepClone().AsObject())];
 
+    private static Treatment SiteChange(string legacyId, DateTimeOffset slot) => new()
+    {
+        Id = legacyId,
+        EventType = "Site Change",
+        CreatedAt = At(slot),
+        DataSource = Uploader,
+        Location = "Front Left Lower Abdomen",
+        Arrow = "Up Left",
+    };
+
+    /// <summary>The data source of the device event <paramref name="legacyId"/> names, and its live placement.</summary>
+    private async Task<(string? Source, string? BodySite, string? Orientation)> SiteAsync(string legacyId)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var deviceEvent = await db.DeviceEvents.AsNoTracking().SingleAsync(e => e.LegacyId == legacyId);
+        var placement = await db.SitePlacements.AsNoTracking().SingleAsync(p => p.DeviceEventId == deviceEvent.Id);
+        return (deviceEvent.DataSource, placement.BodySite, placement.Orientation);
+    }
+
+    /// <summary>
+    /// A site change write-back sent, moved at Nightscout to another location and nothing else: the pull
+    /// moves its placement under the record's own source, sends nothing, and the next pull is an echo.
+    /// </summary>
+    [Fact]
+    public async Task AnUpstreamEditOfOnlyASitesLocation_MovesItsPlacement_IsNotSentBack_AndTheNextPullIsAnEcho()
+    {
+        var legacyId = MongoObjectId.NewObjectId();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        await CreateAsync(upstream, SiteChange(legacyId, UniqueSlot()));
+        var copy = Held(upstream).Should().ContainSingle().Subject.DeepClone().AsObject();
+        ((string?)copy["location"]).Should().Be("Front Left Lower Abdomen");
+        copy["location"] = "Side Right Upper Thigh";
+        var writes = upstream.Writes.Count;
+
+        var raised = await PullAsync(upstream, [copy]);
+
+        (await SiteAsync(legacyId)).Should().Be((Uploader, nameof(BodySite.SideRightUpperThigh), nameof(Orientation.UpLeft)));
+        raised.Updated.Should().ContainSingle().Which.Location.Should().Be("Side Right Upper Thigh");
+        upstream.Writes.Count.Should().Be(writes);
+
+        var again = await PullAsync(upstream, [copy]);
+
+        again.Created.Should().BeEmpty();
+        again.Updated.Should().BeEmpty();
+        upstream.Writes.Count.Should().Be(writes);
+    }
+
+    /// <summary>
+    /// A site change only the connector pulled, whose location changes at Nightscout: the pull moves its
+    /// placement and sends nothing, and pulling the same document again changes and raises nothing.
+    /// </summary>
+    [Fact]
+    public async Task APulledSiteMovedAtNightscout_MovesItsPlacement_AndSendsNothing()
+    {
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var legacyId = MongoObjectId.NewObjectId();
+        var document = new JsonObject
+        {
+            ["_id"] = legacyId,
+            ["eventType"] = "Site Change",
+            ["created_at"] = At(UniqueSlot()),
+            ["enteredBy"] = "other-app",
+            ["location"] = "Front Left Lower Abdomen",
+            ["arrow"] = "Up Left",
+        };
+        await PullAsync(upstream, [document]);
+        (await SiteAsync(legacyId)).Should().Be(
+            (DataSources.NightscoutConnector, nameof(BodySite.FrontLeftLowerAbdomen), nameof(Orientation.UpLeft)));
+
+        var moved = document.DeepClone().AsObject();
+        moved["location"] = "Side Right Upper Thigh";
+        var raised = await PullAsync(upstream, [moved]);
+
+        (await SiteAsync(legacyId)).Should().Be(
+            (DataSources.NightscoutConnector, nameof(BodySite.SideRightUpperThigh), nameof(Orientation.UpLeft)));
+        raised.Updated.Should().ContainSingle().Which.Location.Should().Be("Side Right Upper Thigh");
+
+        var again = await PullAsync(upstream, [moved]);
+
+        again.Created.Should().BeEmpty();
+        again.Updated.Should().BeEmpty();
+        upstream.Writes.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("15.0.8")]
     [InlineData("15.0.6")]
