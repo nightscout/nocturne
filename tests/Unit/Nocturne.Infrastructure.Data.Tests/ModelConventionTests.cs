@@ -249,7 +249,7 @@ public class ModelConventionTests
                 typeof(BolusCalculationEntity), typeof(DeviceEventEntity), typeof(BGCheckEntity),
                 typeof(NoteEntity), typeof(TempBasalEntity), typeof(ProfileActivationEntity),
                 typeof(HeartRateEntity), typeof(StepCountEntity), typeof(TherapySettingsEntity),
-                typeof(DeviceStatusExtrasEntity), typeof(FluidIntakeEntity),
+                typeof(DeviceStatusExtrasEntity), typeof(FluidIntakeEntity), typeof(SitePlacementEntity),
             },
             "a timestamped record table that takes no list index gets the unfiltered index by the registry, not by where its author declared it");
 

@@ -130,6 +130,13 @@ public class ShareDataCategoriesTests
     }
 
     [Fact]
+    public void SitePlacements_AreHiddenFromSharesAndClampedUntilRemoved()
+    {
+        ShareDataCategories.GoverningScopeFor("site_placements").Should().BeNull();
+        ShareDataCategories.SpanEndColumnFor("site_placements").Should().Be("removed_at");
+    }
+
+    [Fact]
     public void Notes_AreHiddenFromSharesButClampedForMembers()
     {
         ShareDataCategories.GoverningScopeFor("notes").Should().BeNull();

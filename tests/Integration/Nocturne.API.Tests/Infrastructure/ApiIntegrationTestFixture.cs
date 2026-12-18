@@ -449,6 +449,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "carb_intakes",
         "temp_basals",
         "basal_injections",
+        "site_placements",
         "notes",
         "rejected_uploads",
         "report_specs",

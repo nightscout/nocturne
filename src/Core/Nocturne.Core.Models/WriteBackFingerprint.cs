@@ -19,14 +19,15 @@ namespace Nocturne.Core.Models;
 /// <c>srvCreated</c>, and the <c>units</c> later releases add to a temporary target) is not read.
 /// Nightscout's v1 writes drop a zero or empty field, so a zero, an empty string and a missing value
 /// all read alike. <c>isValid</c> counts only when false and <c>automatic</c> only when true, the
-/// values that differ from a document that leaves them out.
+/// values that differ from a document that leaves them out. <c>location</c> and <c>arrow</c> are read
+/// only when one is sent, so the fingerprints rows keep of treatments without them still match.
 /// </remarks>
 public static class WriteBackFingerprint
 {
     public static string Of(Treatment treatment)
     {
-        var canonical = JsonSerializer.Serialize(new[]
-        {
+        string?[] fields =
+        [
             Text(treatment.EventType?.Trim()),
             treatment.Mills.ToString(CultureInfo.InvariantCulture),
             Number(treatment.Insulin),
@@ -54,8 +55,11 @@ public static class WriteBackFingerprint
             Number(treatment.InsulinDelivered),
             Number(treatment.InsulinProgrammed),
             treatment.IsValid == false ? "invalid" : null,
-        });
+        ];
+        if (Text(treatment.Location) is not null || Text(treatment.Arrow) is not null)
+            fields = [.. fields, Text(treatment.Location), Text(treatment.Arrow)];
 
+        var canonical = JsonSerializer.Serialize(fields);
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
     }
 
