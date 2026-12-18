@@ -1716,6 +1716,17 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken = default
     ) => GetLatestStartAsync(source, NonActivityCategories, activities: false, notAfter, cancellationToken);
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, DateTime>> GetOpenFromSourceAsync(
+        string source, StateSpanCategory category, CancellationToken cancellationToken = default)
+    {
+        var name = category.ToString();
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await db.StateSpans.AsNoTracking()
+            .Where(s => s.Source == source && s.Category == name && s.EndTimestamp == null && s.LegacyId != null)
+            .ToDictionaryAsync(s => s.LegacyId!, s => s.StartTimestamp, StringComparer.Ordinal, cancellationToken);
+    }
+
     /// <summary>
     /// One <c>max</c> probe per category, because an <c>IN</c> list cannot use the min/max index
     /// transform on <c>(tenant_id, source, category, start_timestamp DESC)</c> and would walk every

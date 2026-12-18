@@ -49,4 +49,13 @@ public sealed record TandemPumpKey(string AssignmentId, string? Qualifier)
             ? new SourcePosition(key[..number], at)
             : null;
     }
+
+    /// <summary>Whether <paramref name="key"/> is a key <see cref="KeyOf"/> gives for this pump.</summary>
+    public bool Names(string key) =>
+        Qualifier is null
+            ? IsBare(key)
+            : key.StartsWith($"{Qualifier}.", StringComparison.Ordinal) && IsBare(key[(Qualifier.Length + 1)..]);
+
+    private static bool IsBare(string key) =>
+        key.Split('-') is { Length: 1 or 2 } parts && parts.All(part => part.Length > 0 && part.All(char.IsAsciiDigit));
 }
