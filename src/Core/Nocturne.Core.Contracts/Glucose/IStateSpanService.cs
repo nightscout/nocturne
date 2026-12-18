@@ -201,6 +201,12 @@ public interface IStateSpanService
         DateTime notAfter,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="Repositories.IStateSpanRepository.GetOpenFromSourceAsync"/>
+    Task<IReadOnlyDictionary<string, DateTime>> GetOpenFromSourceAsync(
+        string source,
+        StateSpanCategory category,
+        CancellationToken cancellationToken = default);
+
     /// <returns>Activity if found, null otherwise</returns>
     Task<Activity?> GetActivityByIdAsync(
         string id,

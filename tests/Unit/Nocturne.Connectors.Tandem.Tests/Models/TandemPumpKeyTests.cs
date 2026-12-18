@@ -39,4 +39,28 @@ public class TandemPumpKeyTests
         first.KeyOf(0, 23).Should().NotBe(second.KeyOf(0, 3));
         first.KeyOf(0, 5).Should().NotBe(bare.KeyOf(0, 5));
     }
+
+    [Theory]
+    [InlineData(null, "5", true)]
+    [InlineData(null, "3-5", true)]
+    [InlineData(null, "", false)]
+    [InlineData(null, "-5", false)]
+    [InlineData(null, "3-", false)]
+    [InlineData(null, "3-4-5", false)]
+    [InlineData(null, "5a", false)]
+    [InlineData(null, "1111111.5", false)]
+    [InlineData("1111111", "1111111.5", true)]
+    [InlineData("1111111", "1111111.3-5", true)]
+    [InlineData("1111111", "1111111.", false)]
+    [InlineData("1111111", "1111111", false)]
+    [InlineData("1111111", "11111112.5", false)]
+    [InlineData("1111111", "2222222.5", false)]
+    [InlineData("1111111", "1111111.5_1111111.6", false)]
+    [InlineData("1111111", "5", false)]
+    public void A_pump_names_only_the_keys_it_writes(string? serial, string key, bool named)
+    {
+        var pump = serial is null ? TandemPumpKey.Bare("a") : new TandemPumpKey("b", serial);
+
+        pump.Names(key).Should().Be(named);
+    }
 }
