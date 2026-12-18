@@ -133,7 +133,7 @@ public class ConfigurationControllerSaveSecretsTests
     }
 
     [Fact]
-    public async Task SecretEncryptionNotConfigured_IsTheCoded400ThatCarriesNoExceptionText()
+    public async Task SecretEncryptionNotConfigured_IsLeftToTheRefusalFilter()
     {
         _configService
             .Setup(s => s.SaveSecretsAsync(
@@ -141,13 +141,10 @@ public class ConfigurationControllerSaveSecretsTests
                 It.IsAny<ConnectorSecretSaver?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new SecretEncryptionNotConfiguredException());
 
-        var result = await Controller(AuthType.SessionCookie).SaveSecrets(
+        var save = () => Controller(AuthType.SessionCookie).SaveSecrets(
             "dexcom", new Dictionary<string, string> { ["password"] = "s" }, CancellationToken.None);
 
-        result.ShouldBeProblem(
-            StatusCodes.Status400BadRequest,
-            V4Problems.SecretEncryptionNotConfiguredCode,
-            "Secrets cannot be saved until secret encryption is configured.");
+        await save.Should().ThrowAsync<SecretEncryptionNotConfiguredException>();
     }
 
     [Fact]

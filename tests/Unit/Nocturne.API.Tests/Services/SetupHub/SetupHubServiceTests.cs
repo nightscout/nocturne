@@ -5,6 +5,7 @@ using Nocturne.Core.Constants;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Services.SetupHub.Items;
 using Nocturne.Core.Contracts.SetupHub;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.SetupHub;
@@ -532,7 +533,7 @@ public class SetupHubServiceTests
         await Service.Invoking(s => s.SetStateAsync(null, SetupHubItemKey.Alerts, SetupHubItemState.Done, CancellationToken.None))
             .Should().ThrowAsync<ArgumentException>();
         await Service.Invoking(s => s.SetStateAsync(null, SetupHubItemKey.Devices, SetupHubItemState.NotForMe, CancellationToken.None))
-            .Should().ThrowAsync<SetupConflictException>().WithMessage("A done item stays done.");
+            .Should().ThrowAsync<ConflictRefusedException>().WithMessage("A done item stays done.");
         await Service.Invoking(s => s.SetStateAsync(null, SetupHubItemKey.ConnectData, SetupHubItemState.NotForMe, CancellationToken.None))
             .Should().ThrowAsync<KeyNotFoundException>();
     }

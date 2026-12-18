@@ -67,35 +67,20 @@ public class V4ErrorBodyGuardTests
     /// </summary>
     private static readonly (string Path, string Call, string Reason)[] InlineBadRequestProblems =
     [
-        ($"{Folder}/Base/V4ReadLimits.cs", "Problem(detail: detail, statusCode: 400", "the builder itself"),
+        ($"{Folder}/Base/V4ReadLimits.cs", "Problem( detail: detail, statusCode: StatusCodes.Status400BadRequest", "the builder itself"),
         ($"{Folder}/Base/V4ReadLimits.cs", "new ValidationProblemDetails(errors.ToDictionary()) {", "the validation builder itself"),
         ($"{Folder}/Analytics/CustomReportsController.cs", "new ValidationProblemDetails(ErrorsByPath(errors)) { Status = StatusCodes.Status409Conflict", "a 409, not a 400"),
-        ($"{Folder}/PlatformAdmin/TenantController.cs", "Problem( detail: result.ErrorDescription, statusCode: 400", "its title is the detail"),
-        ($"{Folder}/PlatformAdmin/TenantController.cs", "Problem( detail: \"This provider account is already linked", "carries an extension"),
-        ($"{Folder}/SetupController.cs", "Problem(detail: \"Passkey registration failed during setup\"", "its title is Registration Failed"),
     ];
 
     private const string NotConverted = "not yet converted";
 
-    private const string Auth = "auth: separate PR";
-
     /// <summary>
-    /// The v4 sites that put an exception's message into a response or a log line, by the file, the start of
+    /// The sites that put an exception's message into a response or a log line, by the file, the start of
     /// the line with its whitespace collapsed and how many lines of that file start so. The statistics,
-    /// prediction and setup controllers are not here, and none may be added.
+    /// prediction, setup, sign-in, access, device and secret controllers are not here, and none may be added.
     /// </summary>
     private static readonly (string Path, string Line, int Count, string Reason)[] ExceptionTextSites =
     [
-        ($"{Folder}/ClientDevices/ClientDevicesController.cs", "return this.BadRequestProblem(ex.Message);", 1, Auth),
-        ($"{Folder}/ClientDevices/ClientDevicesController.cs", "return Problem(detail: ex.Message, statusCode: 409", 1, Auth),
-        ($"{Folder}/Identity/ChatIdentityController.cs", "return this.BadRequestProblem(ex.Message);", 1, Auth),
-        ($"{Folder}/Identity/ChatIdentityController.cs", "return Problem(detail: ex.Message, statusCode: StatusCodes.Status409Conflict", 1, Auth),
-        ($"{Folder}/Identity/GuestLinkController.cs", "return this.BadRequestProblem(ex.Message);", 2, Auth),
-        ($"{Folder}/Identity/MemberInviteController.cs", "return this.BadRequestProblem(ex.Message);", 1, Auth),
-        ($"{Folder}/Identity/RoleController.cs", "return this.BadRequestProblem(ex.Message);", 1, Auth),
-        ($"{Folder}/PlatformAdmin/TenantController.cs", "return Problem(detail: ex.Message, statusCode: 409", 1, Auth),
-        // Temporary: #5840 turns the provisioning refusal into a typed refusal and removes this entry.
-        ($"{Folder}/PlatformAdmin/TenantController.cs", "return this.BadRequestProblem(ex.Message);", 1, Auth),
         ($"{Folder}/Connectors/ConfigurationController.cs", "return this.BadRequestProblem(ex.Message);", 1, NotConverted),
         ($"{Folder}/Health/GoogleHealth/GoogleHealthController.cs", "if (ex.Message == \"rate_limited\"", 1, NotConverted),
         ($"{Folder}/Health/GoogleHealth/GoogleHealthController.cs", "statusCode: ex.Message switch", 1, NotConverted),
@@ -111,9 +96,11 @@ public class V4ErrorBodyGuardTests
         ($"{Folder}/Platform/TranslationsController.cs", "return this.BadRequestProblem(ex.Message);", 3, NotConverted),
         ($"{Folder}/Profiles/UISettingsController.cs", "return this.BadRequestProblem($\"Invalid {section} patch: {ex.Message}\");", 1, NotConverted),
         ($"{Folder}/TenantAdmin/DeduplicationController.cs", "return Problem(detail: ex.Message, statusCode: 403", 1, NotConverted),
-        ($"{Folder}/TenantAdmin/OidcProviderAdminController.cs", "result.Error = $\"Failed to connect: {ex.Message}\";", 1, NotConverted),
         ($"{Folder}/Treatments/FoodsController.cs", "this.BadRequestProblem(ex.Message);", 1, NotConverted),
         ($"{Folder}/DevOnly/DevAdminController.cs", "message = ex.Message,", 1, "dev-only, not served in production"),
+        ("src/API/Nocturne.API/Services/Auth/OidcAuthService.cs", ": CallbackParseResult.Fail(\"token_exchange_failed\", ex.Message);", 1, "the failed sign-in audit row; the redirect carries only the code"),
+        ("src/API/Nocturne.API/Services/Auth/OidcAuthService.cs", "return CallbackParseResult.Fail(\"invalid_id_token\", ex.Message);", 1, "the failed sign-in audit row; the redirect carries only the code"),
+        ("src/API/Nocturne.API/Controllers/Authentication/PasskeyController.cs", "return await RefuseLoginAsync(ex.Message, ip, ua);", 3, "the failed sign-in audit row, which answers the caller a fixed detail"),
     ];
 
     [Fact]
@@ -175,39 +162,68 @@ public class V4ErrorBodyGuardTests
         ExceptionTextIn(SnippetOf("catch (Missing ex) { return this.BadRequestProblem(ex.Message); }")).Unbound.Should().NotBeEmpty();
 
     [Fact]
-    public void NoSetupServiceWrapsAnExceptionsTextInARefusal()
+    public void NoRefusalWrapsAnExceptionsText()
     {
-        var scan = SetupRefusalsReadingAnException();
+        var scan = RefusalsReadingAnException();
 
         scan.Unbound.Should().BeEmpty("a refusal the scan cannot bind proves nothing about what it reads");
         scan.Sites.Should().BeEmpty(
-            "the setup filter answers a refusal's text as it is, so it has to be written for people and not read from a deeper exception");
+            "the refusal filter answers a refusal's text as it is, so it has to be written for people and not read from a deeper exception");
     }
 
     [Theory]
-    [InlineData("catch (ArgumentException ex) { throw new SetupInputException(ex.Message); }")]
-    [InlineData("catch (InvalidOperationException e) { throw new SetupConflictException(e.InnerException?.Message ?? \"x\"); }")]
-    [InlineData("catch (Exception ex) { throw new SetupInputException($\"Failed: {ex}\"); }")]
-    [InlineData("catch (Exception ex) { throw new SetupInputException(\n    Describe(ex.Message)); }")]
-    [InlineData("catch (Exception ex) { SetupInputException refusal = new(ex.Message); throw refusal; }")]
-    [InlineData("catch (Exception ex) { throw new SetupConflictException(ex?.InnerException?.Message ?? \"x\"); }")]
+    [InlineData("catch (ArgumentException ex) { throw new InputRefusedException(ex.Message); }")]
+    [InlineData("catch (InvalidOperationException e) { throw new ConflictRefusedException(e.InnerException?.Message ?? \"x\"); }")]
+    [InlineData("catch (Exception ex) { throw new InputRefusedException($\"Failed: {ex}\"); }")]
+    [InlineData("catch (Exception ex) { throw new InputRefusedException(\n    Describe(ex.Message)); }")]
+    [InlineData("catch (Exception ex) { InputRefusedException refusal = new(ex.Message); throw refusal; }")]
+    [InlineData("catch (Exception ex) { throw new ConflictRefusedException(ex?.InnerException?.Message ?? \"x\"); }")]
     public void TheGuardSeesARefusalThatReadsAnException(string source) =>
         ExpectRefusals(source, refusals: 1);
 
     [Theory]
-    [InlineData("catch (ArgumentException ex) { _logger.LogWarning(ex, \"no\"); throw new SetupInputException(\"Fixed.\"); }")]
-    [InlineData("throw new SetupConflictException($\"{key} is done.\");")]
-    [InlineData("catch (ArgumentException ex) { throw new SetupInputException(badChannel); }")]
+    [InlineData("catch (ArgumentException ex) { _logger.LogWarning(ex, \"no\"); throw new InputRefusedException(\"Fixed.\"); }")]
+    [InlineData("throw new ConflictRefusedException($\"{key} is done.\");")]
+    [InlineData("catch (ArgumentException ex) { throw new InputRefusedException(badChannel); }")]
     public void TheGuardPassesARefusalThatReadsNoException(string source) =>
         ExpectRefusals(source, refusals: 0);
 
-    private const string SetupServices = "src/API/Nocturne.API/Services/SetupHub";
+    /// <summary>
+    /// The folders whose refusals the scan reads: every <c>new</c> of a <see cref="RefusalTypes"/> type or a type
+    /// derived from one. A refusal thrown from outside them is not seen.
+    /// </summary>
+    private static readonly string[] RefusalServices =
+    [
+        "src/API/Nocturne.API/Services/SetupHub",
+        "src/API/Nocturne.API/Services/Identity",
+        "src/API/Nocturne.API/Services/ClientDevices",
+        "src/API/Nocturne.API/Services/Auth",
+        "src/API/Nocturne.API/Services/Chat",
+    ];
 
-    private static readonly HashSet<string> SetupRefusals =
-        ["Nocturne.Core.Contracts.SetupHub.SetupInputException", "Nocturne.Core.Contracts.SetupHub.SetupConflictException"];
+    private const string CoreRefusals = "src/Core/Nocturne.Core.Models/Authorization";
+
+    private static readonly string[] RefusalTypes =
+        ["Nocturne.Core.Models.InputRefusedException", "Nocturne.Core.Models.ConflictRefusedException"];
+
+    /// <summary>
+    /// The directories and files outside <c>Controllers/V4</c> whose responses answer for sign-in, access
+    /// and secrets, scanned for exception text as the v4 controllers are.
+    /// </summary>
+    private static readonly string[] AuthFolders =
+    [
+        "src/API/Nocturne.API/Controllers/Authentication",
+        "src/API/Nocturne.API/Controllers/V2",
+    ];
+
+    private static readonly string[] AuthFiles =
+    [
+        "src/API/Nocturne.API/Services/Auth/OidcAuthService.cs",
+        "src/API/Nocturne.API/Services/Identity/MembershipRequestService.cs",
+    ];
 
     private const string Support = """
-        global using Nocturne.Core.Contracts.SetupHub;
+        global using Nocturne.Core.Models;
         class Failure { public string Message = ""; }
         class StepLimitException : Exception { }
         class DbUpdateException : Exception { }
@@ -224,12 +240,30 @@ public class V4ErrorBodyGuardTests
     private sealed record Scan(IReadOnlyList<(string Path, string Call)> Sites, IReadOnlyList<string> Unbound);
 
     private static Scan ExceptionTextUses() =>
-        Merge(V4Trees().Select(tree => ExceptionTextIn(RepoCompilation.Api, tree)));
+        Merge(V4Trees().Concat(AuthTrees()).Select(tree => ExceptionTextIn(RepoCompilation.Api, tree)));
 
-    private static Scan SetupRefusalsReadingAnException() =>
-        Merge(RepoCompilation.Api.SyntaxTrees
-            .Where(tree => tree.FilePath.StartsWith(SetupServices + "/", StringComparison.Ordinal))
-            .Select(tree => SetupRefusalsReading(RepoCompilation.Api, tree)));
+    private static List<SyntaxTree> AuthTrees()
+    {
+        var trees = RepoCompilation.Api.SyntaxTrees
+            .Where(tree => AuthFiles.Contains(tree.FilePath) || Under(tree, AuthFolders))
+            .ToList();
+        trees.Select(tree => tree.FilePath).Should().Contain(AuthFiles, "a listed file that is gone or renamed scans nothing");
+        return trees;
+    }
+
+    private static Scan RefusalsReadingAnException()
+    {
+        var core = RepoCompilation.Under("src/Core");
+        return Merge(RepoCompilation.Api.SyntaxTrees
+            .Where(tree => Under(tree, RefusalServices))
+            .Select(tree => RefusalsReading(RepoCompilation.Api, tree))
+            .Concat(core.SyntaxTrees
+                .Where(tree => Under(tree, [CoreRefusals]))
+                .Select(tree => RefusalsReading(core, tree))));
+    }
+
+    private static bool Under(SyntaxTree tree, IEnumerable<string> folders) =>
+        folders.Any(folder => tree.FilePath.StartsWith(folder + "/", StringComparison.Ordinal));
 
     private static Scan Merge(IEnumerable<Scan> scans)
     {
@@ -262,7 +296,7 @@ public class V4ErrorBodyGuardTests
     private static void ExpectRefusals(string source, int refusals)
     {
         var (compilation, tree) = SnippetOf(source);
-        var scan = SetupRefusalsReading(compilation, tree);
+        var scan = RefusalsReading(compilation, tree);
 
         scan.Unbound.Should().BeEmpty();
         scan.Sites.Should().HaveCount(refusals);
@@ -279,7 +313,7 @@ public class V4ErrorBodyGuardTests
         return new Scan(lines, unbound);
     }
 
-    private static Scan SetupRefusalsReading(CSharpCompilation compilation, SyntaxTree tree)
+    private static Scan RefusalsReading(CSharpCompilation compilation, SyntaxTree tree)
     {
         var model = compilation.GetSemanticModel(tree);
         var (reads, unbound) = ExceptionTextReads(compilation, tree);
@@ -289,7 +323,7 @@ public class V4ErrorBodyGuardTests
             .Select(creation => Collapse(creation.ToString())));
 
         var refusals = creations
-            .Where(creation => model.GetTypeInfo(creation).Type is { } type && SetupRefusals.Contains(type.ToDisplayString()))
+            .Where(creation => model.GetTypeInfo(creation).Type is { } type && RefusalTypes.Any(name => type.IsOrDerivesFrom(name)))
             .Where(creation => creation.ArgumentList is { } arguments && reads.Any(read => arguments.Span.Contains(read.Span)))
             .Select(creation => (tree.FilePath, Collapse(creation.ToString())))
             .ToList();

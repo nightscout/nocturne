@@ -621,16 +621,8 @@ public class ConfigurationController : ControllerBase
         _logger.LogInformation("Saving secrets for connector {ConnectorName} by {ModifiedBy}",
             connectorName, modifiedBy);
 
-        try
-        {
-            var saver = adopts ? await SecretSaverAsync(ct) : null;
-            return Ok(await _configService.SaveSecretsAsync(connectorName, secrets, modifiedBy, saver, ct));
-        }
-        catch (SecretEncryptionNotConfiguredException ex)
-        {
-            _logger.LogWarning(ex, "Failed to save secrets - encryption not configured");
-            return this.SecretEncryptionNotConfiguredProblem();
-        }
+        var saver = adopts ? await SecretSaverAsync(ct) : null;
+        return Ok(await _configService.SaveSecretsAsync(connectorName, secrets, modifiedBy, saver, ct));
     }
 
     /// <summary>

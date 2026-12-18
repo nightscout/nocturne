@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -114,7 +115,7 @@ public class GuestLinkServiceTests : IDisposable
             _dataOwnerId, Creator(null), "Bad Scopes", "https://example.com",
             Unbounded(), [Scope.GlucoseReadWrite]);
 
-        await act.Should().ThrowAsync<ArgumentException>()
+        await act.Should().ThrowAsync<InputRefusedException>()
             .WithMessage("*not allowed*");
     }
 
@@ -135,7 +136,7 @@ public class GuestLinkServiceTests : IDisposable
         // An administration atom is absent from ValidRequestScopes, so the recognised-scope guard
         // rejects it before the guest cap is consulted. Either guard is a correct rejection, so the
         // assertion accepts both rather than pinning one wording.
-        await act.Should().ThrowAsync<ArgumentException>()
+        await act.Should().ThrowAsync<InputRefusedException>()
             .Where(e => e.Message.Contains("not a recognised scope")
                         || e.Message.Contains("not allowed for guest links"));
     }
@@ -150,7 +151,7 @@ public class GuestLinkServiceTests : IDisposable
 
         var act = () => _service.CreateGuestLinkAsync(_dataOwnerId, Creator(null), "Link 6", "https://example.com", Unbounded());
 
-        await act.Should().ThrowAsync<InvalidOperationException>()
+        await act.Should().ThrowAsync<InputRefusedException>()
             .WithMessage("*Maximum*5*");
     }
 
