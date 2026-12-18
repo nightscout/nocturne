@@ -103,7 +103,7 @@ public class GlookoAuthTokenProvider(
         var token = config.AccessToken?.Trim();
         if (string.IsNullOrEmpty(token))
         {
-            RecordSignInFailure("Glooko XT is not connected yet. Open the connector settings and sign in with the code Glooko XT emails you.");
+            RecordSignInRefused(ConnectorSyncReason.SignInReconnectRequired);
             _logger.LogInformation("Glooko XT has no stored access token for this tenant");
             return (null, DateTime.MinValue, null);
         }
@@ -112,7 +112,7 @@ public class GlookoAuthTokenProvider(
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         if (expiry is not null && expiry <= now.AddMinutes(GlookoXtConstants.TokenLifetimeBufferMinutes))
         {
-            RecordSignInFailure("The Glooko XT sign-in has expired. Open the connector settings and sign in again with a new emailed code.");
+            RecordSignInRefused(ConnectorSyncReason.SignInReconnectRequired);
             _logger.LogInformation("Glooko XT access token expired at {ExpiresAt:O}", expiry);
             return (null, DateTime.MinValue, null);
         }

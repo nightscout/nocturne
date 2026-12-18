@@ -7,6 +7,7 @@ using Nocturne.Connectors.Glooko.Xt;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Glooko.Services;
 
@@ -42,15 +43,13 @@ public class GlookoCredentialVerifier(
     {
         var token = config.AccessToken?.Trim();
         if (string.IsNullOrEmpty(token))
-            return ConnectorCredentialVerificationResult.Failed(
-                "Glooko XT is not connected yet. Use \"Connect Glooko XT\" to sign in with the emailed code.");
+            return ConnectorCredentialVerificationResult.Failed(ConnectorSyncReason.SignInReconnectRequired);
 
         if (GlookoXtJwt.TryGetExpiry(token) is { } expiry && expiry <= Now)
-            return ConnectorCredentialVerificationResult.Failed(
-                "The Glooko XT sign-in has expired. Sign in again with a new emailed code.");
+            return ConnectorCredentialVerificationResult.Failed(ConnectorSyncReason.SignInReconnectRequired);
 
         if (xtDataClient is null)
-            return ConnectorCredentialVerificationResult.Failed("Glooko XT support is not installed on this server.");
+            return ConnectorCredentialVerificationResult.Failed(ConnectorSyncReason.SignInUnavailable);
 
         try
         {
@@ -59,13 +58,13 @@ public class GlookoCredentialVerifier(
             await session.GetCollectedDataAsync(now.AddMinutes(-5), now, ct);
             return ConnectorCredentialVerificationResult.Verified();
         }
-        catch (GlookoXtAuthenticationException ex)
+        catch (GlookoXtAuthenticationException)
         {
-            return ConnectorCredentialVerificationResult.Failed(ex.Message);
+            return ConnectorCredentialVerificationResult.Failed(ConnectorSyncReason.SignInReconnectRequired);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
-            return ConnectorCredentialVerificationResult.Failed($"Glooko XT could not be reached: {ex.Message}");
+            return ConnectorCredentialVerificationResult.Failed(ConnectorSyncReason.SignInUnavailable);
         }
     }
 }
