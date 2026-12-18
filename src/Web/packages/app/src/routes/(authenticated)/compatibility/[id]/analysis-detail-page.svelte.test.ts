@@ -2,16 +2,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { page as pageState } from "$app/state";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const read = vi.hoisted(() => ({ analysis: {} as Record<string, unknown> }));
 
-vi.mock("$app/navigation", () => ({ goto: vi.fn(), afterNavigate: vi.fn() }));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  goto: vi.fn(),
+  afterNavigate: vi.fn(),
+}));
 vi.mock("../data.remote", () => ({
-  getAnalysisDetail: () => ({
-    get current() {
-      return { analysis: read.analysis };
-    },
-  }),
+  getAnalysisDetail: () => remoteQuery(() => ({ analysis: read.analysis })),
 }));
 
 import AnalysisDetailPage from "./+page.svelte";
