@@ -3,6 +3,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 
 namespace Nocturne.Infrastructure.Data.Services;
 
@@ -124,14 +125,8 @@ public static class AlertExcursionEventLog
         var grantIds = IdsOf(events, AlertActorKind.Guest, AlertActorKind.App);
         var grantNames = grantIds.Count == 0
             ? new Dictionary<Guid, string?>()
-            : await db.OAuthGrants.AsNoTracking()
-                .Where(g => grantIds.Contains(g.Id))
-                .Select(g => new
-                {
-                    g.Id,
-                    Name = g.Label ?? (g.Client != null ? g.Client.DisplayName ?? g.Client.ClientName : null),
-                })
-                .ToDictionaryAsync(g => g.Id, g => g.Name, ct);
+            : (await db.ReadGrantClientsAsync(grantIds, ct)).ToDictionary(
+                g => g.Key, g => g.Value.Label ?? g.Value.Client?.DisplayName ?? g.Value.Client?.ClientName);
 
         // A job's label and the system's are for the store alone: the reader names Nocturne itself.
         string? NameOf(AlertExcursionEventEntity e) => (e.ActorKind, e.ActorId) switch

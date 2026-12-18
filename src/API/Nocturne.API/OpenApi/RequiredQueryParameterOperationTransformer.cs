@@ -4,9 +4,9 @@ using Microsoft.OpenApi;
 namespace Nocturne.API.OpenApi;
 
 /// <summary>
-/// Microsoft OpenAPI transformer that applies the rule of
-/// <see cref="RequiredQueryParameterOperationProcessor"/> to the runtime Scalar documents, which
-/// leave a non-nullable string query parameter optional.
+/// Applies the rule of <see cref="RequiredQueryParameterOperationProcessor"/> to the runtime Scalar
+/// documents. They leave a non-nullable string query parameter optional, and mark a
+/// <c>[Required]</c> collection required, though MVC accepts one that is not sent.
 /// </summary>
 public sealed class RequiredQueryParameterOperationTransformer : IOpenApiOperationTransformer
 {
@@ -15,12 +15,13 @@ public sealed class RequiredQueryParameterOperationTransformer : IOpenApiOperati
         OpenApiOperationTransformerContext context,
         CancellationToken cancellationToken)
     {
-        var required = RequiredQueryParameterOperationProcessor.RequiredNames(context.Description);
+        var requirements = RequiredQueryParameterOperationProcessor.QueryRequirements(context.Description);
 
         foreach (var parameter in operation.Parameters?.OfType<OpenApiParameter>() ?? [])
         {
-            if (parameter.In == ParameterLocation.Query && parameter.Name is { } name && required.Contains(name))
-                parameter.Required = true;
+            if (parameter.In == ParameterLocation.Query && parameter.Name is { } name
+                && requirements.TryGetValue(name, out var required))
+                parameter.Required = required;
         }
 
         return Task.CompletedTask;

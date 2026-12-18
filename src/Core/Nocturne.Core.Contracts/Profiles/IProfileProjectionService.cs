@@ -21,11 +21,33 @@ public interface IProfileProjectionService
     Task<Profile?> GetCurrentProfileAsync(CancellationToken ct = default);
 
     /// <summary>
-    /// The whole profile document <paramref name="id"/> resolves to through <see cref="ResolveDocumentIdAsync"/>.
+    /// The profile document a tenant with schedules and no stored document is served: assembled from the
+    /// schedules, under one id derived from the tenant, with nothing a schedule does not hold. Nothing is stored.
+    /// </summary>
+    /// <returns>The document, or <c>null</c> when any document is stored or there is no schedule.</returns>
+    Task<Profile?> GetProjectedProfileAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// The whole stored profile document <paramref name="id"/> resolves to as <see cref="ResolveDocumentIdsAsync"/> resolves it.
     /// </summary>
     /// <param name="id">Legacy MongoDB ObjectId or GUID identifier.</param>
     /// <returns>The matching profile, or <c>null</c> if not found.</returns>
     Task<Profile?> GetProfileByIdAsync(string id, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="GetProfileByIdAsync"/> for each of <paramref name="ids"/>, keyed by the id asked for; an id
+    /// nothing stored answers to is left out. The documents are assembled together, and the newest document is
+    /// ranked once for the batch, so a batch costs no more queries than one document.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, Profile>> GetProfilesByIdAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="GetProfileByIdAsync"/> as the document's rows store it, without the remote-control registration
+    /// a read serves on the newest document: for a path that writes back what it read, which would otherwise
+    /// copy the registration into the rows, where its delete does not reach.
+    /// </summary>
+    Task<Profile?> GetStoredProfileByIdAsync(string id, CancellationToken ct = default);
 
     /// <summary>
     /// The deleted therapy settings rows of the profile document <paramref name="id"/> names: its own
@@ -34,12 +56,18 @@ public interface IProfileProjectionService
     Task<IReadOnlyList<StoredTombstone>> GetProfileTombstonesAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// The id of the stored profile document <paramref name="id"/> names: a row's legacy or own id,
-    /// a document id, or the <see cref="MongoObjectId.Coerce"/> form v3 serves it under. Reads and
-    /// writes by id resolve through this, so each reaches the document the other does.
+    /// The id of the profile document each of <paramref name="ids"/> names for a write: the stored one a row's
+    /// legacy or own id, a document id, or the <see cref="MongoObjectId.Coerce"/> form v3 serves it under answers to,
+    /// else the deleted one served under that form. A read resolves a stored document the same way, so a read
+    /// and a write reach one document, and a write under the id a deleted document was served as reaches the deleted one.
     /// </summary>
-    /// <returns>The document id, or <c>null</c> when nothing stored answers to <paramref name="id"/>.</returns>
-    Task<string?> ResolveDocumentIdAsync(string id, CancellationToken ct = default);
+    /// <remarks>
+    /// The ids stored under their own document id are read in one query, and a deleted document is looked up once
+    /// for the whole batch. Each other id costs its own lookups.
+    /// </remarks>
+    /// <returns>The document ids keyed by the id asked for; an id nothing stored or deleted answers to is absent.</returns>
+    Task<IReadOnlyDictionary<string, string>> ResolveDocumentIdsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     /// <summary>
     /// A page of the stored profile documents, each carrying every one of its stores: newest first
@@ -50,6 +78,13 @@ public interface IProfileProjectionService
     /// <param name="skip">Number of documents to skip.</param>
     /// <param name="descending">Whether the newest document comes first.</param>
     Task<IEnumerable<Profile>> GetProfilesAsync(int count = 10, int skip = 0, bool descending = true, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="GetProfilesAsync"/> as the documents' rows store them, without the remote-control registration
+    /// (<see cref="GetStoredProfileByIdAsync"/>).
+    /// </summary>
+    Task<IEnumerable<Profile>> GetStoredProfilesAsync(
+        int count = 10, int skip = 0, bool descending = true, CancellationToken ct = default);
 
     /// <summary>
     /// Profiles whose <c>srvModified</c> — the newest write stamp among the therapy settings and the

@@ -36,7 +36,7 @@
   // nor allowed through DND, for every member. The server gates it on
   // alerts.readwrite.
   const canSetDnd = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite"),
+    satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite")
   );
 
   const dndQuery = $derived(canSetDnd ? getDnd() : undefined);
@@ -50,10 +50,10 @@
   });
   let scheduleStatus = $derived(
     isDndScheduleActiveNow(latest)
-    ? "Scheduled, on now"
+      ? "Scheduled, on now"
       : isDndScheduleConfigured(latest)
         ? "Scheduled"
-        : null,
+        : null
   );
 
   let saving = $state(false);
@@ -132,7 +132,7 @@
     type="button"
     variant="ghost"
     size="icon"
-    onclick={() => goto(resolve('alerts'))}
+    onclick={() => goto(resolve("alerts"))}
     aria-label="Back to alerts"
   >
     <ArrowLeft class="h-4 w-4" />
@@ -142,7 +142,8 @@
       <BellOff class="h-5 w-5" /> Do not disturb
     </h1>
     <p class="text-sm text-muted-foreground">
-      Suppress non-critical alerts. Critical-severity rules and rules opted in via "Allow through DND" still fire.
+      Suppress non-critical alerts. Critical-severity rules and rules opted in via "Allow through
+      DND" still fire.
     </p>
   </div>
 {/snippet}
@@ -179,13 +180,19 @@
 
   {#if canSetDnd}
     {#if error}
-      <div class="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</div>
+      <div
+        class="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+      >
+        {error}
+      </div>
     {/if}
 
     <Card>
       <CardHeader>
         <CardTitle>Manual</CardTitle>
-        <CardDescription>Toggle DND on right now, optionally with an automatic expiry.</CardDescription>
+        <CardDescription
+          >Toggle DND on right now, optionally with an automatic expiry.</CardDescription
+        >
       </CardHeader>
       <CardContent class="space-y-4">
         <div class="flex items-center justify-between">
@@ -193,7 +200,7 @@
           <Switch
             id="dnd-manual"
             checked={dndManualActive}
-            onCheckedChange={(c: boolean) => dndManualActive = c}
+            onCheckedChange={(c: boolean) => (dndManualActive = c)}
           />
         </div>
         {#if dndManualActive}
@@ -203,7 +210,8 @@
               id="dnd-until"
               type="datetime-local"
               value={dndManualUntilLocal}
-              oninput={(e: Event & { currentTarget: HTMLInputElement }) => dndManualUntilLocal = e.currentTarget.value}
+              oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
+                (dndManualUntilLocal = e.currentTarget.value)}
             />
             <p class="text-xs text-muted-foreground">Leave blank to keep DND on indefinitely.</p>
           </div>
@@ -219,7 +227,8 @@
             <span class="text-xs text-muted-foreground">{scheduleStatus}</span>
           {/if}
         </div>
-        <CardDescription>Recurring quiet hours. Cross-midnight windows are allowed.</CardDescription>
+        <CardDescription>Recurring quiet hours. Cross-midnight windows are allowed.</CardDescription
+        >
       </CardHeader>
       <CardContent class="space-y-4">
         <div class="flex items-center justify-between">
@@ -227,7 +236,7 @@
           <Switch
             id="dnd-schedule"
             checked={dndScheduleEnabled}
-            onCheckedChange={(c: boolean) => dndScheduleEnabled = c}
+            onCheckedChange={(c: boolean) => (dndScheduleEnabled = c)}
           />
         </div>
         {#if dndScheduleEnabled}
@@ -238,7 +247,8 @@
                 id="dnd-start"
                 type="time"
                 value={dndScheduleStart}
-                oninput={(e: Event & { currentTarget: HTMLInputElement }) => dndScheduleStart = e.currentTarget.value}
+                oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
+                  (dndScheduleStart = e.currentTarget.value)}
               />
             </div>
             <div class="space-y-2">
@@ -247,17 +257,15 @@
                 id="dnd-end"
                 type="time"
                 value={dndScheduleEnd}
-                oninput={(e: Event & { currentTarget: HTMLInputElement }) => dndScheduleEnd = e.currentTarget.value}
+                oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
+                  (dndScheduleEnd = e.currentTarget.value)}
               />
             </div>
           </div>
           <p class="text-xs text-muted-foreground">
-            Scheduled windows are interpreted in your timezone, set on your 
+            Scheduled windows are interpreted in your timezone, set on your
 
-            <a
-              href={resolve('settings/patient')}
-              class="underline"
-            >patient record</a>
+            <a href={resolve("settings/patient")} class="underline">patient record</a>
 
             .
           </p>
@@ -267,13 +275,15 @@
   {:else}
     <Card>
       <CardContent class="flex flex-col items-center justify-center py-12 text-center">
-        <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
+        <div
+          class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10"
+        >
           <ShieldAlert class="h-6 w-6 text-destructive" />
         </div>
         <h2 class="text-lg font-semibold">Access denied</h2>
         <p class="mt-2 max-w-sm text-sm text-muted-foreground">
-          You do not have permission to change Do not disturb. Contact your
-          tenant administrator for access.
+          You do not have permission to change Do not disturb. Contact your tenant administrator for
+          access.
         </p>
       </CardContent>
     </Card>

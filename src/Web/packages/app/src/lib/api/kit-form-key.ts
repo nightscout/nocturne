@@ -27,8 +27,8 @@ const isKitKey = (issue: StandardIssue) =>
 
 /**
  * SvelteKit 3.1 adds `id: key` to the input of a form posted through `.for(key)` when the form
- * posts no `id`, and the generated request schemas are strict, so a schema without an `id`
- * refuses every keyed submission. This validates such input again without that `id`.
+ * posts no `id`, and the generated request schemas are strict, so a schema without an `id` refuses
+ * every keyed submission. This validates such input again without that `id`.
  */
 export function tolerateKitFormKey<Input, Output>(
   schema: StandardSchema<Input, Output>

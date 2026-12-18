@@ -91,7 +91,14 @@ describe("ClockAlertBand", () => {
 
     it("hides snooze on an urgent alert and says why", async () => {
       render(ClockAlertBand, {
-        alerts: [{ ...firing, canAcknowledge: true, snoozeMinutes: undefined, snoozeRefused: ClockSnoozeRefusal.Urgent }],
+        alerts: [
+          {
+            ...firing,
+            canAcknowledge: true,
+            snoozeMinutes: undefined,
+            snoozeRefused: ClockSnoozeRefusal.Urgent,
+          },
+        ],
         now: Date.now(),
         onAcknowledge: async () => true,
         onSnooze: async () => true,
@@ -129,7 +136,9 @@ describe("ClockAlertBand", () => {
 
     it("gives no reason where the face does not snooze", async () => {
       render(ClockAlertBand, {
-        alerts: [{ ...firing, canAcknowledge: true, snoozeRefused: ClockSnoozeRefusal.LimitReached }],
+        alerts: [
+          { ...firing, canAcknowledge: true, snoozeRefused: ClockSnoozeRefusal.LimitReached },
+        ],
         now: Date.now(),
         onAcknowledge: async () => true,
       });
@@ -150,7 +159,9 @@ describe("ClockAlertBand", () => {
       hold("Hold to snooze for 15 minutes");
 
       await vi.waitFor(() => expect(onSnooze).toHaveBeenCalledWith("e", 15));
-      await expect.element(page.getByRole("status")).toHaveTextContent("Snoozed for all people for 15 minutes.");
+      await expect
+        .element(page.getByRole("status"))
+        .toHaveTextContent("Snoozed for all people for 15 minutes.");
     });
 
     it("acknowledges once held, and says so when it did not work", async () => {
@@ -165,7 +176,9 @@ describe("ClockAlertBand", () => {
       hold("Hold to acknowledge");
 
       await vi.waitFor(() => expect(onAcknowledge).toHaveBeenCalledWith("e"));
-      await expect.element(page.getByRole("status")).toHaveTextContent("The clock did not do this. Try again.");
+      await expect
+        .element(page.getByRole("status"))
+        .toHaveTextContent("The clock did not do this. Try again.");
     });
   });
 });

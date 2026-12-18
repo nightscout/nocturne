@@ -172,8 +172,8 @@
       {onkeydown}
     >
       <span id={keysId} class="sr-only">
-        Use the left and right arrows to move along the axis. Use Home and End to go to its ends. Use
-        the up arrow to go to the previous chart and the down arrow to go to the next chart.
+        Use the left and right arrows to move along the axis. Use Home and End to go to its ends.
+        Use the up arrow to go to the previous chart and the down arrow to go to the next chart.
         {pickHelp ?? ""}
       </span>
       <Chart data={[]} xDomain={[0, slotCount]} {yDomain} {padding}>

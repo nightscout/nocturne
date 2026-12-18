@@ -17,7 +17,12 @@
     multiStep = false,
     labels = coachLabels(),
     router,
-  }: { forced?: boolean; multiStep?: boolean; labels?: CoachLabels; router?: CoachRouter } = $props();
+  }: {
+    forced?: boolean;
+    multiStep?: boolean;
+    labels?: CoachLabels;
+    router?: CoachRouter;
+  } = $props();
 
   const adapter: CoachMarkAdapter = {
     fetchAll: async () => [],
@@ -32,9 +37,7 @@
   // the way.
   const sequences: SequenceConfig = $derived({
     gate: { priority: 1, steps: ["gate.unreachable"] },
-    tour: forced
-      ? { priority: 100, steps, prerequisite: "gate" }
-      : { priority: 100, steps },
+    tour: forced ? { priority: 100, steps, prerequisite: "gate" } : { priority: 100, steps },
   });
 
   const alpha: CoachMarkOptions | CoachMarkOptions[] = $derived(
@@ -48,21 +51,17 @@
             description: "First stop, part two.",
           },
         ]
-      : { key: "tour.alpha", title: "Alpha", description: "First stop." },
+      : { key: "tour.alpha", title: "Alpha", description: "First stop." }
   );
 </script>
 
 <CoachMarkProvider {adapter} {labels} {sequences} {router} settleDelay={10} seenDwellMs={100000}>
   <Starter sequence="tour" />
   <div {@attach coachmark(alpha)}>Alpha target</div>
-  <div
-    {@attach coachmark({ key: "tour.bravo", title: "Bravo", description: "Second stop." })}
-  >
+  <div {@attach coachmark({ key: "tour.bravo", title: "Bravo", description: "Second stop." })}>
     Bravo target
   </div>
-  <div
-    {@attach coachmark({ key: "tour.charlie", title: "Charlie", description: "Third stop." })}
-  >
+  <div {@attach coachmark({ key: "tour.charlie", title: "Charlie", description: "Third stop." })}>
     Charlie target
   </div>
 </CoachMarkProvider>

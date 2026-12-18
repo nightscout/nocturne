@@ -60,6 +60,8 @@ public interface IDemoDataGenerator
 /// </summary>
 public class DemoDataGenerator : IDemoDataGenerator
 {
+    private const decimal ReadingIntervalMinutes = 5;
+
     private readonly ILogger<DemoDataGenerator> _logger;
     private readonly ILoggerFactory _loggerFactory;
     private readonly DemoModeConfiguration _config;
@@ -443,7 +445,7 @@ public class DemoDataGenerator : IDemoDataGenerator
                             lastGlucose - DemoNightLow.MaxFallMgdlPerStep);
                     }
 
-                    glucose = Math.Clamp(glucose, lastGlucose - MaxStepMgdl, lastGlucose + MaxStepMgdl);
+                    glucose = Math.Clamp(glucose, lastGlucose - MaxStepMgdl, lastGlucose + archetype.MaxRiseMgdl);
                 }
 
                 // 400 is the CGM reporting ceiling; MaxGlucose bounds the live random walk.
@@ -1699,19 +1701,8 @@ public class DemoDataGenerator : IDemoDataGenerator
         return z0 * v;
     }
 
-    private Direction CalculateDirection(double change)
-    {
-        return change switch
-        {
-            > 10 => Direction.DoubleUp,
-            > 5 => Direction.SingleUp,
-            > 2 => Direction.FortyFiveUp,
-            > -2 => Direction.Flat,
-            > -5 => Direction.FortyFiveDown,
-            > -10 => Direction.SingleDown,
-            _ => Direction.DoubleDown,
-        };
-    }
+    internal static Direction CalculateDirection(double change) =>
+        DirectionExtensions.FromRate(change.ToDecimal() / ReadingIntervalMinutes);
 
     private class ScenarioParameters
     {

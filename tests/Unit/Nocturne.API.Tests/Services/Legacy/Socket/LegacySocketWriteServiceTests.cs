@@ -266,8 +266,7 @@ public class LegacySocketWriteServiceTests
 
         answer.ToJsonString().Should().Be("""{"result":"Not permitted"}""");
         _food.Removed.Should().BeEmpty();
-        _food.Asked.Should().ContainSingle().Which.Should().Match<(string? Id, string? Document, IReadOnlySet<string> Scopes)>(
-            a => a.Id == "a" && a.Document == null);
+        _food.Asked.Should().ContainSingle().Which.Document.Should().BeNull();
     }
 
     [Fact]
@@ -323,15 +322,18 @@ public class LegacySocketWriteServiceTests
         public Func<string?, JsonObject?, bool> Permits { get; set; } = (_, _) => true;
         public List<(string? Id, string? Document, IReadOnlySet<string> Scopes)> Asked { get; } = [];
 
-        public Task<bool> PermitsAsync(
-            string? id, JsonObject? document, IReadOnlySet<string> writeScopes, CancellationToken cancellationToken)
+        bool ILegacySocketCollection.Permits(JsonObject? document, IReadOnlySet<string> writeScopes) =>
+            Ask(null, document, writeScopes);
+
+        private bool Ask(string? id, JsonObject? document, IReadOnlySet<string> writeScopes)
         {
             Asked.Add((id, document?.ToJsonString(), writeScopes));
-            return Task.FromResult(Permits(id, document));
+            return Permits(id, document);
         }
 
-        public Task<JsonObject?> FindAsync(string id, CancellationToken cancellationToken) =>
-            Task.FromResult(Stored.TryGetValue(id, out var json) ? JsonNode.Parse(json)!.AsObject() : null);
+        public Task<ILegacySocketDocument?> FindAsync(string id, CancellationToken cancellationToken) =>
+            Task.FromResult<ILegacySocketDocument?>(
+                Stored.TryGetValue(id, out var json) ? new Found(this, id, JsonNode.Parse(json)!.AsObject()) : null);
 
         public Task<IReadOnlyList<LegacySocketStored>> AddAsync(JsonObject document, CancellationToken cancellationToken)
         {
@@ -339,8 +341,7 @@ public class LegacySocketWriteServiceTests
             return Task.FromResult(Answer(document));
         }
 
-        public Task<bool> ChangeAsync(
-            string id, JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken)
+        private Task<bool> ChangeAsync(string id, JsonObject set, IReadOnlyCollection<string> unset)
         {
             if (ReplaceRefusesWithArgument)
                 throw new ArgumentException("not stored");
@@ -356,6 +357,20 @@ public class LegacySocketWriteServiceTests
         {
             Removed.Add(id);
             return Task.CompletedTask;
+        }
+
+        private sealed class Found(FakeCollection collection, string id, JsonObject body) : ILegacySocketDocument
+        {
+            public JsonObject Body => body;
+
+            public bool Permits(JsonObject? document, IReadOnlySet<string> writeScopes) =>
+                collection.Ask(id, document, writeScopes);
+
+            public Task<bool> ChangeAsync(
+                JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken) =>
+                collection.ChangeAsync(id, set, unset);
+
+            public Task RemoveAsync(CancellationToken cancellationToken) => collection.RemoveAsync(id, cancellationToken);
         }
     }
 }

@@ -6,10 +6,7 @@
   import { beforeNavigate, goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import {
-    createDefinition,
-    getTemplates,
-  } from "#lib/api/generated/trackers.generated.remote.js";
+  import { createDefinition, getTemplates } from "#lib/api/generated/trackers.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import WizardProgress from "#lib/components/wizard/WizardProgress.svelte";
   import { TrackerMode } from "#lib/api/index.js";
@@ -182,7 +179,10 @@
     <div class="min-w-0">
       <h1 class="truncate text-2xl font-bold">New tracker</h1>
       <!-- The line is there on every step, so the type's name arrives without moving the page. -->
-      <p class="min-h-5 truncate text-sm text-muted-foreground" data-testid="tracker-wizard-summary">
+      <p
+        class="min-h-5 truncate text-sm text-muted-foreground"
+        data-testid="tracker-wizard-summary"
+      >
         {#if template && step > TYPE}{templateLabel(template)}{/if}
       </p>
     </div>

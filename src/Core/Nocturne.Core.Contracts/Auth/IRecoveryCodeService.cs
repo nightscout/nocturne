@@ -23,6 +23,18 @@ public interface IRecoveryCodeService
     Task<List<string>?> GenerateFirstCodesAsync(Guid subjectId);
 
     /// <summary>
+    /// The first codes a completed sign-in gives: <see cref="GenerateFirstCodesAsync"/>, when the
+    /// caller shows them and the subject holds a passkey, else <see langword="null"/>.
+    /// </summary>
+    /// <remarks>
+    /// The passkey is checked because a sign-in finished at the authenticator step may have begun
+    /// with a provider login, and a member with no passkey is one the codes do not serve: a code
+    /// signs in only by recovering a passkey. The rule belongs here so that every sign-in answering
+    /// with codes applies the same one.
+    /// </remarks>
+    Task<List<string>?> GenerateFirstCodesForSignInAsync(Guid subjectId, bool showsRecoveryCodes);
+
+    /// <summary>
     /// Verifies a recovery code and consumes it so it cannot be reused. A null subject id is
     /// padded to the same hashing cost as a known one and always fails.
     /// </summary>

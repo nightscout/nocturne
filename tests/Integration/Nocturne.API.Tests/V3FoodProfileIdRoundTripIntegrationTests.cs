@@ -180,8 +180,8 @@ public class V3FoodProfileIdRoundTripIntegrationTests : ApiIntegrationTestBase
                     .StatusCode.Should().Be(HttpStatusCode.Created);
                 break;
             case Seed.V3Created:
-                // Without created_at, v3 derives the identifier from the profile name alone, and an
-                // earlier case's erasure holds that identifier in the shared database.
+                // v3 derives the identifier from the moment and the name, and an earlier case's
+                // erasure holds the identifier of its own moment in the shared database.
                 var created = new
                 {
                     created_at = DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
@@ -216,7 +216,11 @@ public class V3FoodProfileIdRoundTripIntegrationTests : ApiIntegrationTestBase
         read.StatusCode.Should().Be(HttpStatusCode.OK);
         (await ResultAsync(read)).GetProperty("identifier").GetString().Should().Be(identifier);
 
-        var put = await client.PutAsJsonAsync($"/api/v3/profile/{id}", ProfileDocument(StoreName, 6));
+        var replacement = JsonSerializer.SerializeToNode(ProfileDocument(StoreName, 6))!.AsObject();
+        replacement.Remove("date");
+        if (listed.TryGetProperty("date", out var date))
+            replacement["date"] = date.GetInt64();
+        var put = await client.PutAsJsonAsync($"/api/v3/profile/{id}", replacement);
         await AssertReplacedAsync(put);
         var replaced = (await ListAsync(client, "profile")).Should().ContainSingle().Subject;
         replaced.GetProperty("identifier").GetString().Should().Be(identifier);
@@ -228,6 +232,30 @@ public class V3FoodProfileIdRoundTripIntegrationTests : ApiIntegrationTestBase
 
         (await client.DeleteAsync($"/api/v3/profile/{id}?permanent=true")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await client.GetAsync($"/api/v3/profile/{identifier}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Profile_PostedTwiceWithoutAnIdentifier_IsOneDocument()
+    {
+        var client = CreateAuthenticatedClient();
+        var body = new
+        {
+            created_at = DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            defaultProfile = StoreName,
+            startDate = DateTimeOffset.UtcNow.AddHours(-1).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            store = new Dictionary<string, object> { [StoreName] = StoreData(3) },
+        };
+
+        var first = await client.PostAsJsonAsync("/api/v3/profile", body);
+        var second = await client.PostAsJsonAsync("/api/v3/profile", body);
+
+        first.StatusCode.Should().Be(HttpStatusCode.Created, await first.Content.ReadAsStringAsync());
+        second.IsSuccessStatusCode.Should().BeTrue(await second.Content.ReadAsStringAsync());
+        var identifier = (await first.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("identifier").GetString();
+        (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("identifier").GetString()
+            .Should().Be(identifier);
+        (await ListAsync(client, "profile")).Should().ContainSingle()
+            .Which.GetProperty("identifier").GetString().Should().Be(identifier);
     }
 
     public static TheoryData<Seed, Address> Cases()

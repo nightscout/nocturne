@@ -19,11 +19,20 @@
   import { chartFormat } from "#lib/utils/formatting.js";
   import { getLocalDayBoundariesUtc } from "#lib/utils/timezone.js";
   import { dueDate } from "./goal-phrases.svelte.js";
-  import { forCard, GOAL_LAYER, MEASURE_LAYER, trajectoryAhead, trajectoryRequest } from "./goal-trajectory-spec.js";
+  import {
+    forCard,
+    GOAL_LAYER,
+    MEASURE_LAYER,
+    trajectoryAhead,
+    trajectoryRequest,
+  } from "./goal-trajectory-spec.js";
 
   interface Props {
     goal: GoalView;
-    /** What the goal's run came to where the page waited for it: on the server, whose queries hold no `current`. */
+    /**
+     * What the goal's run came to where the page waited for it: on the server, whose queries hold
+     * no `current`.
+     */
     first?: { value?: CustomReportRunResponse; error?: unknown };
   }
 
@@ -53,21 +62,38 @@
       now,
       until: now + trajectoryAhead(due, now, now - window.from),
       nowLabel: "Today",
-      mark: due !== undefined && goal.dueOn ? { at: due, label: `Due ${dueDate(goal.dueOn)}` } : undefined,
+      mark:
+        due !== undefined && goal.dueOn
+          ? { at: due, label: `Due ${dueDate(goal.dueOn)}` }
+          : undefined,
     };
   });
 </script>
 
 <div data-testid="goal-trajectory">
   {#if failure && !run}
-    <p class="text-sm" role="alert">{remoteErrorMessage(failure, "Could not get the chart. Try again.")}</p>
+    <p class="text-sm" role="alert">
+      {remoteErrorMessage(failure, "Could not get the chart. Try again.")}
+    </p>
   {:else if !run}
     <Skeleton class="h-60 w-full" />
   {:else if errors.length > 0}
     <SpecErrorList {errors} spec={run.spec} />
   {:else if report}
-    <ReportView {report} format={chartFormat()} labels={customReportLabels()} headingLevel={3} facts={false} legend={false} ssr {horizon} {layerColors} />
+    <ReportView
+      {report}
+      format={chartFormat()}
+      labels={customReportLabels()}
+      headingLevel={3}
+      facts={false}
+      legend={false}
+      ssr
+      {horizon}
+      {layerColors}
+    />
   {:else}
-    <p class="text-sm text-muted-foreground" role="alert">The report data has a form that this page cannot show.</p>
+    <p class="text-sm text-muted-foreground" role="alert">
+      The report data has a form that this page cannot show.
+    </p>
   {/if}
 </div>

@@ -26,7 +26,12 @@
   let { items, class: className }: Props = $props();
 </script>
 
-<ul class={cn("flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground", className)}>
+<ul
+  class={cn(
+    "flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground",
+    className
+  )}
+>
   {#each items as item, i (i)}
     <li class="flex items-center gap-1.5">
       <TextureSwatch texture={item.texture} color={item.color} shape={item.shape} />

@@ -25,8 +25,8 @@ export const PERCENTILES_HIGHEST_FIRST = ["p95", "p75", "p50", "p25", "p5"] as c
 export type Percentile = (typeof PERCENTILES_HIGHEST_FIRST)[number];
 
 /**
- * The span, in mg/dL, a profile read on its own draws: {@link PROFILE_Y_DOMAIN}, grown to hold the highest 95th
- * percentile, which the row's span would draw flat at its edge.
+ * The span, in mg/dL, a profile read on its own draws: {@link PROFILE_Y_DOMAIN}, grown to hold the
+ * highest 95th percentile, which the row's span would draw flat at its edge.
  */
 export function profileDomain(profile: TenantReviewHourlyProfile): [number, number] {
   const highest = Math.max(PROFILE_Y_DOMAIN[1], ...(profile.p95 ?? []).map((value) => value ?? 0));
@@ -34,8 +34,9 @@ export function profileDomain(profile: TenantReviewHourlyProfile): [number, numb
 }
 
 /**
- * The hours of a profile as runs of hours that each have every percentile, so an hour without one is a gap. Midnight is
- * drawn again at 24, so the profile spans the whole day. Each figure is held inside `domain`, both in mg/dL.
+ * The hours of a profile as runs of hours that each have every percentile, so an hour without one
+ * is a gap. Midnight is drawn again at 24, so the profile spans the whole day. Each figure is held
+ * inside `domain`, both in mg/dL.
  */
 export function profileRuns(
   profile: TenantReviewHourlyProfile,
@@ -56,14 +57,24 @@ export function profileRuns(
       run = [];
       continue;
     }
-    run.push({ hour: at, p5: held(p5), p25: held(p25), p50: held(p50), p75: held(p75), p95: held(p95) });
+    run.push({
+      hour: at,
+      p5: held(p5),
+      p25: held(p25),
+      p50: held(p50),
+      p75: held(p75),
+      p95: held(p95),
+    });
   }
   if (run.length > 0) runs.push(run);
   return runs;
 }
 
 /** The runs with every figure in another unit, as `convert` states it. */
-export function convertedRuns(runs: ProfilePoint[][], convert: (mgdl: number) => number): ProfilePoint[][] {
+export function convertedRuns(
+  runs: ProfilePoint[][],
+  convert: (mgdl: number) => number
+): ProfilePoint[][] {
   return runs.map((run) =>
     run.map((point) => ({
       hour: point.hour,
@@ -76,7 +87,10 @@ export function convertedRuns(runs: ProfilePoint[][], convert: (mgdl: number) =>
   );
 }
 
-/** A mark at each hour the API states the 5th percentile or the median is below range, at the figure as drawn. */
+/**
+ * A mark at each hour the API states the 5th percentile or the median is below range, at the figure
+ * as drawn.
+ */
 export function lowMarks(runs: ProfilePoint[][], profile: TenantReviewHourlyProfile): LowMark[] {
   const lowP5 = new Set(profile.lowP5Hours ?? []);
   const lowMedian = new Set(profile.lowMedianHours ?? []);
@@ -92,13 +106,17 @@ export function lowMarks(runs: ProfilePoint[][], profile: TenantReviewHourlyProf
 }
 
 /**
- * Midnight's label as the end of the day: "00:00" as "24:00". A 12-hour label has no other name for it, so it stays.
+ * Midnight's label as the end of the day: "00:00" as "24:00". A 12-hour label has no other name for
+ * it, so it stays.
  */
 export function asEndOfDay(midnight: string): string {
   return midnight.replace(/^0?0(?=\D|$)/, "24");
 }
 
-/** A glucose range of the review, or `unknown` where the review states no edges to tell the ranges apart. */
+/**
+ * A glucose range of the review, or `unknown` where the review states no edges to tell the ranges
+ * apart.
+ */
 export type ProfileZone = "very-low" | "low" | "in-range" | "high" | "very-high" | "unknown";
 
 /** The part of the drawn span one range covers, in the unit of the edges. */
@@ -109,10 +127,14 @@ export interface ZoneSpan {
 }
 
 /**
- * The drawn span cut at the edges the review states, lowest range first, in the unit of `thresholds` and `domain`.
- * A range with no height inside the span is left out. One `unknown` span when an edge is not stated.
+ * The drawn span cut at the edges the review states, lowest range first, in the unit of
+ * `thresholds` and `domain`. A range with no height inside the span is left out. One `unknown` span
+ * when an edge is not stated.
  */
-export function zoneSpans(thresholds: TenantReviewThresholds, domain: [number, number]): ZoneSpan[] {
+export function zoneSpans(
+  thresholds: TenantReviewThresholds,
+  domain: [number, number]
+): ZoneSpan[] {
   const { veryLow, low, high, veryHigh } = thresholds;
   if (veryLow == null || low == null || high == null || veryHigh == null) {
     return [{ zone: "unknown", from: domain[0], to: domain[1] }];
@@ -122,7 +144,8 @@ export function zoneSpans(thresholds: TenantReviewThresholds, domain: [number, n
   const zones: ProfileZone[] = ["very-low", "low", "in-range", "high", "very-high"];
   const spans: ZoneSpan[] = [];
   for (const [index, zone] of zones.entries()) {
-    if (edges[index + 1] > edges[index]) spans.push({ zone, from: edges[index], to: edges[index + 1] });
+    if (edges[index + 1] > edges[index])
+      spans.push({ zone, from: edges[index], to: edges[index + 1] });
   }
   return spans;
 }
@@ -154,8 +177,8 @@ export function edgeLabels(runs: ProfilePoint[][]): EdgeLabel[] {
 }
 
 /**
- * Positions along an axis, in the order given, moved apart so that each is at least `gap` after the one before
- * and none is outside `min` to `max` while they fit between the two.
+ * Positions along an axis, in the order given, moved apart so that each is at least `gap` after the
+ * one before and none is outside `min` to `max` while they fit between the two.
  */
 export function spreadApart(positions: number[], gap: number, min: number, max: number): number[] {
   const spread: number[] = [];

@@ -33,6 +33,9 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     private readonly List<object> _unkeyed = [];
     private readonly Dictionary<string, int> _notDeduplicated = [];
     private readonly Dictionary<string, int> _offered = [];
+    private readonly Dictionary<string, List<object>> _redated = [];
+    private readonly List<(IReadOnlyList<string?> LegacyIds, bool Reconcile)> _tempBasalPublishes = [];
+    private readonly List<Func<string, SourcePosition?>?> _positionReaders = [];
     private readonly object _gate = new();
 
     public bool IsAvailable => true;
@@ -52,6 +55,51 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
             lock (_gate) return new Dictionary<(string, string), object>(_stored);
         }
     }
+
+    /// <summary>Each temp basal publish: the legacy ids it carried and whether it reconciled.</summary>
+    public IReadOnlyList<(IReadOnlyList<string?> LegacyIds, bool Reconcile)> TempBasalPublishes
+    {
+        get
+        {
+            lock (_gate) return [.. _tempBasalPublishes];
+        }
+    }
+
+    /// <summary>The <c>reconcile</c> argument of each temp basal publish.</summary>
+    public IReadOnlyList<bool> Reconciles => [.. TempBasalPublishes.Select(publish => publish.Reconcile)];
+
+    /// <summary>The <c>positionOf</c> argument of each temp basal publish.</summary>
+    public IReadOnlyList<Func<string, SourcePosition?>?> PositionReaders
+    {
+        get
+        {
+            lock (_gate) return [.. _positionReaders];
+        }
+    }
+
+    /// <summary>The records handed to a re-date, by record type name.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<object>> Redated
+    {
+        get
+        {
+            lock (_gate) return _redated.ToDictionary(r => r.Key, r => (IReadOnlyList<object>)[.. r.Value]);
+        }
+    }
+
+    private Task<bool> Redate<T>(IEnumerable<T> records) where T : class
+    {
+        lock (_gate)
+        {
+            if (!_redated.TryGetValue(typeof(T).Name, out var held))
+                _redated[typeof(T).Name] = held = [];
+            held.AddRange(records);
+        }
+
+        return Task.FromResult(!FailRedates);
+    }
+
+    /// <summary>Whether a re-date answers that the store did not take the moves.</summary>
+    public bool FailRedates { get; set; }
 
     public IReadOnlyList<object> Unkeyed
     {
@@ -167,10 +215,16 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<bool> PublishCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishBGChecksAsync(IEnumerable<BGCheck> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
-    public Task<bool> PublishTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default, IReadOnlySet<string>? kept = null) => Keep(records);
+    public Task<bool> PublishTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default, IReadOnlySet<string>? kept = null, bool reconcile = true, Func<string, SourcePosition?>? positionOf = null) { var spans = records.ToList(); lock (_gate) { _positionReaders.Add(positionOf); _tempBasalPublishes.Add(([.. spans.Select(span => span.LegacyId)], reconcile)); } return Keep(spans); }
     public Task<bool> PublishBasalInjectionsAsync(IEnumerable<BasalInjection> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
-    public Task<bool> RedateTempBasalsAsync(IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default) => Task.FromResult(true);
-    public Task<bool> RedateBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, CancellationToken cancellationToken = default) => Task.FromResult(true);
+    public Task<bool> RedateTempBasalsAsync(IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default, DateTime? keepLengthAt = null) => Redate(records);
+    public Task<bool> RedateBolusesAsync(IEnumerable<Bolus> records, string source, CancellationToken cancellationToken = default) => Redate(records);
+    public Task<bool> RedateCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, CancellationToken cancellationToken = default) => Redate(records);
+    public Task<bool> RedateBasalInjectionsAsync(IEnumerable<BasalInjection> records, string source, CancellationToken cancellationToken = default) => Redate(records);
+    public Task<bool> RedatePumpSnapshotsAsync(IEnumerable<PumpSnapshot> records, string source, CancellationToken cancellationToken = default) => Redate(records);
+    public Task<bool> RedateBGChecksAsync(IEnumerable<BGCheck> records, string source, CancellationToken cancellationToken = default) => Redate(records);
+    public Task<bool> RedateDeviceEventsAsync(IEnumerable<DeviceEvent> records, string source, CancellationToken cancellationToken = default) => Redate(records);
+    public Task<bool> RedateBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, CancellationToken cancellationToken = default) => Redate(records);
     public Task<DateTime?> GetLatestTreatmentTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
     public Task<DateTime?> GetLatestTreatmentTimestampAsync(SyncDataType type, string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
     public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(string source, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);

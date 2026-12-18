@@ -13,8 +13,20 @@ let devicesCurrent: unknown[] = [];
 const catalogCurrent = {
   kinds: ["companion", "prelude"],
   capabilities: [
-    { key: "notify", label: "Notifications", requiredScope: "device.notify", kinds: ["companion"], isHardware: false },
-    { key: "torch", label: "Flashlight", requiredScope: "device.actuate", kinds: ["companion"], isHardware: true },
+    {
+      key: "notify",
+      label: "Notifications",
+      requiredScope: "device.notify",
+      kinds: ["companion"],
+      isHardware: false,
+    },
+    {
+      key: "torch",
+      label: "Flashlight",
+      requiredScope: "device.actuate",
+      kinds: ["companion"],
+      isHardware: true,
+    },
   ],
 };
 
@@ -51,9 +63,7 @@ describe("ClientDevices", () => {
     devicesCurrent = [];
     render(ClientDevices);
 
-    await expect
-      .element(page.getByText("No registered devices"))
-      .toBeVisible();
+    await expect.element(page.getByText("No registered devices")).toBeVisible();
   });
 
   it("lists a device with its kind label and capabilities", async () => {
@@ -83,7 +93,9 @@ describe("ClientDevices", () => {
     devicesCurrent = [makeDevice({ appName: null, linkedToApp: true })];
     render(ClientDevices);
 
-    await expect.element(page.getByText("Paired through an app that reports no name.")).toBeVisible();
+    await expect
+      .element(page.getByText("Paired through an app that reports no name."))
+      .toBeVisible();
     await expect
       .element(page.getByText("Not linked to an app", { exact: false }))
       .not.toBeInTheDocument();
@@ -94,13 +106,11 @@ describe("ClientDevices", () => {
     render(ClientDevices);
 
     await expect
-      .element(
-        page.getByText(
-          "Not linked to an app. Revoking an app will not remove this device."
-        )
-      )
+      .element(page.getByText("Not linked to an app. Revoking an app will not remove this device."))
       .toBeVisible();
-    await expect.element(page.getByText("Paired through", { exact: false })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByText("Paired through", { exact: false }))
+      .not.toBeInTheDocument();
   });
 
   it("title-cases an unknown device kind in the badge", async () => {

@@ -10,59 +10,25 @@ vi.mock("$app/paths", () => import("#lib/test-stubs/app-paths.js"));
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 const TOUR = "tracker-intro";
-const copy: Record<string, { title: string; description: string }> =
-  coachCopy();
+const copy: Record<string, { title: string; description: string }> = coachCopy();
 const steps = sequences[TOUR]?.steps ?? [];
 
-/**
- * Where each step's target is attached; the settings steps are on their own
- * pages.
- */
+/** Where each step's target is attached; the settings steps are on their own pages. */
 const TARGETS: Record<string, string> = {
-  "tracker-intro.pill": join(
-    "lib",
-    "components",
-    "status-pills",
-    "TrackerPillBar.svelte"
-  ),
-  "tracker-intro.complete": join(
-    "lib",
-    "components",
-    "status-pills",
-    "TrackerPillBar.svelte"
-  ),
-  "tracker-intro.settings": join(
-    "routes",
-    "(authenticated)",
-    "trackers",
-    "+page.svelte"
-  ),
-  "tracker-intro.rail": join(
-    "routes",
-    "(authenticated)",
-    "settings",
-    "appearance",
-    "+page.svelte"
-  ),
+  "tracker-intro.pill": join("lib", "components", "status-pills", "TrackerPillBar.svelte"),
+  "tracker-intro.complete": join("lib", "components", "status-pills", "TrackerPillBar.svelte"),
+  "tracker-intro.settings": join("routes", "(authenticated)", "trackers", "+page.svelte"),
+  "tracker-intro.rail": join("routes", "(authenticated)", "settings", "appearance", "+page.svelte"),
 };
 
-/**
- * `sequences.test` proves every `coachFor` key sits in a `coachmark` call; this
- * places each one.
- */
+/** `sequences.test` proves every `coachFor` key sits in a `coachmark` call; this places each one. */
 const attachedIn = (file: string, key: string) =>
   readFileSync(join(SRC, file), "utf8").includes(`coachFor("${key}")`);
 
 describe("tracker introduction tour", () => {
   it("is registered under the name the legacy conversion dialog starts", () => {
     const dialog = readFileSync(
-      join(
-        SRC,
-        "lib",
-        "components",
-        "trackers",
-        "CreateTrackersFromLegacyDialog.svelte"
-      ),
+      join(SRC, "lib", "components", "trackers", "CreateTrackersFromLegacyDialog.svelte"),
       "utf8"
     );
 
@@ -100,10 +66,7 @@ describe("tracker introduction tour", () => {
   it("writes every sentence in 20 words or fewer", () => {
     for (const key of steps)
       for (const sentence of copy[key].description.split(/(?<=\.)\s+/))
-        expect(
-          sentence.split(/\s+/).length,
-          `${key}: ${sentence}`
-        ).toBeLessThanOrEqual(20);
+        expect(sentence.split(/\s+/).length, `${key}: ${sentence}`).toBeLessThanOrEqual(20);
   });
 
   it("tells the reader that Warning and Hazard alerts come from the thresholds", () => {
@@ -119,10 +82,7 @@ describe("a run of the tracker introduction", () => {
   const [PILL, COMPLETE, SETTINGS, RAIL] = steps;
   const DISCOVERY = "feature-intro.calendar-views";
 
-  /**
-   * Registers each key on one page; the returned function navigates away from
-   * it.
-   */
+  /** Registers each key on one page; the returned function navigates away from it. */
   function visit(context: CoachMarkContext, ...keys: string[]): () => void {
     const unregister = keys.map((key) =>
       context.register({

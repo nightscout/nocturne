@@ -5,7 +5,11 @@ import type { ScreenWakeLockStatus } from "#lib/utils/screen-wake-lock.svelte.js
 import type { ClockSoundStatus } from "./clock-alarm-sound.svelte.js";
 import ClockSoundNotice from "./ClockSoundNotice.svelte";
 
-function show(props: { wakeLock?: ScreenWakeLockStatus; sound?: ClockSoundStatus; showsAlerts?: boolean }) {
+function show(props: {
+  wakeLock?: ScreenWakeLockStatus;
+  sound?: ClockSoundStatus;
+  showsAlerts?: boolean;
+}) {
   const onSoundOn = vi.fn();
   render(ClockSoundNotice, {
     wakeLock: props.wakeLock ?? "held",
@@ -33,7 +37,9 @@ describe("ClockSoundNotice", () => {
   it("asks for a press when the browser stopped the sound", async () => {
     show({ sound: "interrupted" });
 
-    await expect.element(page.getByText("The browser stopped the sound on this screen.")).toBeVisible();
+    await expect
+      .element(page.getByText("The browser stopped the sound on this screen."))
+      .toBeVisible();
     await expect.element(page.getByRole("button", { name: "Start the sound again" })).toBeVisible();
   });
 
@@ -75,11 +81,21 @@ describe("ClockSoundNotice", () => {
   );
 
   it("shows nothing while the sound is on and the screen stays on, or the sound is off", async () => {
-    const first = render(ClockSoundNotice, { wakeLock: "held", sound: "on", showsAlerts: true, onSoundOn: () => {} });
+    const first = render(ClockSoundNotice, {
+      wakeLock: "held",
+      sound: "on",
+      showsAlerts: true,
+      onSoundOn: () => {},
+    });
     expect(notice().query()).toBeNull();
     first.unmount();
 
-    render(ClockSoundNotice, { wakeLock: "refused", sound: "off", showsAlerts: true, onSoundOn: () => {} });
+    render(ClockSoundNotice, {
+      wakeLock: "refused",
+      sound: "off",
+      showsAlerts: true,
+      onSoundOn: () => {},
+    });
     expect(notice().query()).toBeNull();
   });
 

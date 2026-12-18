@@ -5,13 +5,20 @@
     import DocsReadTime from "#lib/components/docs/DocsReadTime.svelte";
     import DocsInstallSteps from "#lib/components/docs/DocsInstallSteps.svelte";
     import DocsFeedback from "#lib/components/docs/DocsFeedback.svelte";
+    import DocsHero from "#lib/components/docs/DocsHero.svelte";
+    import { DOCS_HERO } from "#lib/data/docs-artwork.js";
+    import DocsSiteField from "#lib/components/docs/site/DocsSiteField.svelte";
+    import { docsMenu } from "#lib/components/docs/site/site.svelte.js";
     import { page } from "$app/state";
     import { Button } from "@nocturne/ui/ui/button";
     import Menu from "@lucide/svelte/icons/menu";
     import X from "@lucide/svelte/icons/x";
 
     let { children } = $props();
-    let sidebarOpen = $state(false);
+
+    // The catch-all names its page in the slug; every other docs route is its own page.
+    const slug = $derived(page.params.slug ?? page.route.id?.replace(/^\/docs\/?/, "") ?? "");
+    const hero = $derived(DOCS_HERO[slug]);
 </script>
 
 <DocsScrollDepth />
@@ -25,9 +32,9 @@
             <Button class="rounded-full shadow-lg"
                 variant="default"
                 size="icon"
-                onclick={() => (sidebarOpen = !sidebarOpen)}
+                onclick={() => (docsMenu.open = !docsMenu.open)}
             >
-                {#if sidebarOpen}
+                {#if docsMenu.open}
                     <X class="w-5 h-5" />
                 {:else}
                     <Menu class="w-5 h-5" />
@@ -35,11 +42,11 @@
             </Button>
         </div>
 
-        {#if sidebarOpen}
+        {#if docsMenu.open}
             <div
                 class="fixed inset-0 bg-background/80 backdrop-blur-sm z-40 lg:hidden"
-                onclick={() => (sidebarOpen = false)}
-                onkeydown={(e) => e.key === Key.Escape && (sidebarOpen = false)}
+                onclick={() => (docsMenu.open = false)}
+                onkeydown={(e) => e.key === Key.Escape && (docsMenu.open = false)}
                 role="button"
                 tabindex="0"
             ></div>
@@ -50,7 +57,7 @@
                    bg-background lg:bg-transparent border-r lg:border-0 border-border/40
                    overflow-y-auto lg:overflow-visible
                    transform transition-transform duration-200 ease-in-out
-                   {sidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0
+                   {docsMenu.open ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0
                    pt-16 lg:pt-0 px-4 lg:px-0 pb-8 lg:pb-0"
         >
             <!-- Cap the sticky sidebar to the viewport and let the nav scroll on its own,
@@ -58,6 +65,7 @@
                  article to the bottom before its lower entries become reachable. The
                  feedback prompt stays pinned under it. -->
             <div class="lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:flex lg:flex-col">
+                <DocsSiteField class="shrink-0 mb-6 border-b border-border/40 pb-5" />
                 <div class="lg:min-h-0 lg:overflow-y-auto">
                     <DocsSidebar />
                 </div>
@@ -68,9 +76,16 @@
         </aside>
 
         <div class="flex-1 min-w-0 docs-main">
-            <article class="prose prose-neutral dark:prose-invert max-w-none">
-                {@render children()}
-            </article>
+            <div class:docs-page--hero={!!hero}>
+                {#if hero}
+                    {#key slug}
+                        <DocsHero {hero} />
+                    {/key}
+                {/if}
+                <article class="prose prose-neutral dark:prose-invert max-w-none">
+                    {@render children()}
+                </article>
+            </div>
             <!-- Keyed so each page asks afresh; the layout survives navigation between pages.
                  Below lg the sidebar is a drawer, so the prompt sits under the article. -->
             {#key page.url.pathname}
@@ -90,33 +105,41 @@
         overflow-x: auto;
     }
 
-    /* The article caps its measure at max-w-3xl, so on a wide screen the rest
-       of the main column is empty. A hero reclaims it: above the float
-       breakpoint the page block widens to take the gutter, while the prose
-       inside it stays capped, so only the floated paint uses the extra width
-       and the reading measure never changes. */
-    /* A non-wrapping hero is placed against this box's right edge. */
-    .docs-main :global(.max-w-3xl) {
-        position: relative;
+    /* The hero takes a column of its own beside the article where the main column has room for
+       both, and sits above the article where it does not, so it never covers or clips the text. */
+    .docs-main {
+        container-type: inline-size;
     }
 
-    @media (min-width: 1024px) {
-        .docs-main :global(.max-w-3xl) {
-            max-width: min(
-                68rem,
-                min(1536px, 100vw - 2rem) - 16rem - 2rem - 2rem
-            );
+    .docs-page--hero > :global([data-docs-hero]) {
+        width: min(100%, 10rem);
+        margin: 0 auto 1.5rem;
+    }
+
+    @container (min-width: 48rem) {
+        .docs-page--hero {
+            display: grid;
+            grid-template-columns: minmax(36rem, 48rem) minmax(10rem, 25rem);
+            column-gap: 2rem;
+            align-items: start;
         }
 
-        .docs-main :global(.max-w-3xl) > :global(*) {
-            max-width: 48rem;
+        .docs-page--hero > article {
+            grid-row: 1;
+            grid-column: 1;
         }
 
-        /* The floated hero and anything sharing its lines are the exception:
-           those lines are already shortened by the paint. */
-        .docs-main :global(.nwc-hero) {
-            max-width: none;
+        .docs-page--hero > :global([data-docs-hero]) {
+            grid-row: 1;
+            grid-column: 2;
+            width: 100%;
+            margin: 0;
         }
+    }
+
+    /* An inline URL or token has no break opportunity and would push the page sideways on a phone. */
+    article.prose :global(:not(pre) > code) {
+        overflow-wrap: anywhere;
     }
 
     /* Typography wraps inline code in literal backticks; the code tint already marks it. */

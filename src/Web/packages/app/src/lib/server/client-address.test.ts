@@ -37,30 +37,26 @@ describe("clientAddressHeaders", () => {
   });
 
   it("names the browser the gateway forwarded, signed with the instance key", () => {
-    const headers = clientAddressHeaders(
-      event({ "X-Forwarded-For": "203.0.113.4" }),
-    );
+    const headers = clientAddressHeaders(event({ "X-Forwarded-For": "203.0.113.4" }));
 
     expect(headers[CLIENT_IP_HEADER]).toBe("203.0.113.4");
     expect(headers[CLIENT_IP_SIGNATURE_HEADER]).toBe(
-      createHmac("sha256", INSTANCE_KEY).update("203.0.113.4").digest("hex"),
+      createHmac("sha256", INSTANCE_KEY).update("203.0.113.4").digest("hex")
     );
   });
 
   it("takes the entry the nearest hop wrote, not the one a caller can choose", () => {
-    expect(
-      getClientAddress(event({ "X-Forwarded-For": "6.6.6.6, 203.0.113.4" })),
-    ).toBe("203.0.113.4");
+    expect(getClientAddress(event({ "X-Forwarded-For": "6.6.6.6, 203.0.113.4" }))).toBe(
+      "203.0.113.4"
+    );
   });
 
   it("does not sign an address a caller prepended to the edge's entry", () => {
-    const headers = clientAddressHeaders(
-      event({ "X-Forwarded-For": "6.6.6.6, 203.0.113.4" }),
-    );
+    const headers = clientAddressHeaders(event({ "X-Forwarded-For": "6.6.6.6, 203.0.113.4" }));
 
     expect(headers[CLIENT_IP_HEADER]).toBe("203.0.113.4");
     expect(headers[CLIENT_IP_SIGNATURE_HEADER]).toBe(
-      createHmac("sha256", INSTANCE_KEY).update("203.0.113.4").digest("hex"),
+      createHmac("sha256", INSTANCE_KEY).update("203.0.113.4").digest("hex")
     );
   });
 

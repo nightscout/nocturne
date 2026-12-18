@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -14,7 +15,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 /// The pinned reads of <see cref="OAuthGrantRepository"/> on PostgreSQL under the runtime role and
 /// Row Level Security: a handler whose scope reads as another tenant, or as no one, reaches the
 /// grant of the tenant it pins and nothing of any other, with the membership joined under the
-/// <c>subject_pin</c> policy; and a revoke on a unit of work lands the grant with its tokens.
+/// <c>subject_pin</c> policy; a revoke on a unit of work lands the grant with its tokens; and a credential
+/// a member made ends no later than their membership, read under their row and membership lock.
 /// </summary>
 [Trait("Category", "Integration")]
 public class OAuthGrantRepositoryPostgresTests(OAuthGrantRepositoryPostgresTests.Database database)
@@ -131,5 +133,117 @@ public class OAuthGrantRepositoryPostgresTests(OAuthGrantRepositoryPostgresTests
         await using var db = Context(a.Tenant);
         (await db.OAuthGrants.Where(g => g.Id == a.Grant).Select(g => g.RevokedAt).SingleAsync()).Should().Be(Now);
         (await db.OAuthRefreshTokens.Where(t => t.Id == token).Select(t => t.RevokedAt).SingleAsync()).Should().Be(Now);
+    }
+
+    /// <summary>A subject that is a member of <paramref name="tenant"/> until <paramref name="accessEndsAt"/>, or no member when it is null.</summary>
+    private async Task<Guid> MakerAsync(Guid tenant, DateTime? accessEndsAt, bool member = true)
+    {
+        var maker = Guid.CreateVersion7();
+        await using var db = Context(tenant);
+        db.Subjects.Add(new SubjectEntity { Id = maker, Name = "maker" });
+        if (member)
+        {
+            db.TenantMembers.Add(new TenantMemberEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                SubjectId = maker,
+                DirectPermissions = [Scope.GlucoseRead],
+                AccessEndsAt = accessEndsAt,
+            });
+        }
+
+        await db.SaveChangesAsync();
+        return maker;
+    }
+
+    private static AdoptedLegacyCredential Made(Seeded seeded, Guid? maker, DateTime? expiresAt) =>
+        new(seeded.Subject, "made", [Scope.GlucoseRead], LegacySecretHash: Guid.NewGuid().ToString("N"),
+            CreatedBySubjectId: maker, ExpiresAt: expiresAt);
+
+    private async Task<DateTime?> ExpiryAsync(Guid tenant, Guid grant)
+    {
+        await using var db = Context(tenant);
+        return await db.OAuthGrants.Where(g => g.Id == grant).Select(g => g.ExpiresAt).SingleAsync();
+    }
+
+    [Fact]
+    public async Task AMadeCredentialEndsNoLaterThanItsMakersMembership()
+    {
+        var seeded = await SeedTenantAsync("made");
+        var maker = await MakerAsync(seeded.Tenant, Now.AddHours(1));
+        var grants = new OAuthGrantRepository(new SuppliedContextFactory(() => Context(seeded.Tenant)));
+
+        var later = await grants.AdoptMadeCredentialAsync(Made(seeded, maker, Now.AddDays(5)), CancellationToken.None);
+        var sooner = await grants.AdoptMadeCredentialAsync(Made(seeded, maker, Now.AddMinutes(30)), CancellationToken.None);
+
+        (await ExpiryAsync(seeded.Tenant, later)).Should().Be(Now.AddHours(1));
+        (await ExpiryAsync(seeded.Tenant, sooner)).Should().Be(Now.AddMinutes(30));
+    }
+
+    [Fact]
+    public async Task AMadeCredentialWhoseMakerHasNoMembershipOrNoEndKeepsTheEndItWasMadeWith()
+    {
+        var seeded = await SeedTenantAsync("unbounded");
+        var outsider = await MakerAsync(seeded.Tenant, null, member: false);
+        var unending = await MakerAsync(seeded.Tenant, null);
+        var grants = new OAuthGrantRepository(new SuppliedContextFactory(() => Context(seeded.Tenant)));
+
+        foreach (var maker in new Guid?[] { outsider, unending, null })
+        {
+            var grant = await grants.AdoptMadeCredentialAsync(Made(seeded, maker, Now.AddDays(5)), CancellationToken.None);
+            (await ExpiryAsync(seeded.Tenant, grant)).Should().Be(Now.AddDays(5));
+        }
+    }
+
+    [Fact]
+    public async Task AConsentHoldsItsSubjectsRowAndMembershipLockAndSaysWhetherTheyAreAMember()
+    {
+        var seeded = await SeedTenantAsync("consent");
+        var outsider = await MakerAsync(seeded.Tenant, null, member: false);
+        await using var unit = DbUnitOfWork.Own(TestContexts.Context(database.AppConnectionString, seeded.Tenant));
+        await using var held = await unit.Context.Database.BeginTransactionAsync();
+        var grants = new OAuthGrantRepository(unit);
+
+        (await grants.LockConsentAsync(Guid.NewGuid(), seeded.Subject, default)).Should().BeTrue();
+        (await grants.LockConsentAsync(Guid.NewGuid(), outsider, default)).Should().BeFalse();
+        (await unit.Context.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM pg_locks
+             WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND classid = {(long)MembershipLock.Class}
+            """).SingleAsync()).Should().Be(2);
+        await ShouldHoldRowAsync(seeded.Subject);
+    }
+
+    /// <summary>Asserts another transaction cannot take <paramref name="subject"/>'s row <c>FOR UPDATE</c>.</summary>
+    private async Task ShouldHoldRowAsync(Guid subject)
+    {
+        await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
+        await conn.OpenAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+        await using var takeRow = conn.CreateCommand();
+        takeRow.CommandText = "SELECT 1 FROM subjects WHERE id = @id FOR UPDATE NOWAIT";
+        takeRow.Parameters.Add(new NpgsqlParameter("@id", subject));
+        (await takeRow.Invoking(c => c.ExecuteScalarAsync()).Should().ThrowAsync<PostgresException>())
+            .Which.SqlState.Should().Be(PostgresErrorCodes.LockNotAvailable);
+    }
+
+    [Fact]
+    public async Task AMadeCredentialOnAUnitHoldsItsMakersRowAndMembershipLockInTheOwnersTransactionOnly()
+    {
+        var seeded = await SeedTenantAsync("unit");
+        var maker = await MakerAsync(seeded.Tenant, Now.AddHours(1));
+        await using var unit = DbUnitOfWork.Own(TestContexts.Context(database.AppConnectionString, seeded.Tenant));
+
+        await new OAuthGrantRepository(unit).Invoking(g => g.AdoptMadeCredentialAsync(Made(seeded, maker, null), default))
+            .Should().ThrowAsync<InvalidOperationException>();
+
+        await using var held = await unit.Context.Database.BeginTransactionAsync();
+        await new OAuthGrantRepository(unit).AdoptMadeCredentialAsync(Made(seeded, maker, null), default);
+        unit.Context.ChangeTracker.Entries<OAuthGrantEntity>().Single().Entity.ExpiresAt.Should().Be(Now.AddHours(1));
+        (await unit.Context.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM pg_locks
+             WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND classid = {(long)MembershipLock.Class}
+            """).SingleAsync()).Should().Be(1);
+        await ShouldHoldRowAsync(maker);
     }
 }

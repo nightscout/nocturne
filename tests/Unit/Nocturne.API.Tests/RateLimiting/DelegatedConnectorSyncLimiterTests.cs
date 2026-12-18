@@ -92,6 +92,15 @@ public class DelegatedConnectorSyncLimiterTests : IDisposable
     }
 
     [Fact]
+    public async Task AnUnknownConnector_IsQuotedCutToTheBoundInTheRefusal()
+    {
+        var result = await RunAsync(AuthType.OAuthAccessToken, Guid.CreateVersion7(), new string('c', 500));
+
+        var problem = result.Should().BeOfType<ObjectResult>().Subject.Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Detail.Should().Be($"Connector not found: {new string('c', 61)}...");
+    }
+
+    [Fact]
     public async Task UnknownConnectors_TakeNoLease()
     {
         var tenant = Guid.CreateVersion7();

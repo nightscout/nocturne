@@ -49,7 +49,7 @@ public sealed class ConnectorCall
     /// </summary>
     /// <remarks>
     /// An address's path and query can be its credential (a Nightscout behind a proxy that admits only a
-    /// secret prefix or a key; see <c>NightscoutAddress</c>), and every request repeats them.
+    /// secret prefix or a key; see <c>ConnectorAddress</c>), and every request repeats them.
     /// </remarks>
     public IReadOnlyList<string> AccountValues { get; }
 

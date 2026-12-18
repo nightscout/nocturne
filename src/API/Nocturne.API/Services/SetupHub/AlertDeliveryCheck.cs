@@ -74,7 +74,7 @@ public static class AlertDeliveryCheck
             .Where(d => d.AlertInstanceId == instanceId && d.AlertRuleChannelId != null && d.Status != "failed")
             .Select(d => new { d.ChannelType, d.Destination })
             .ToListAsync(ct))
-        .Select(d => (d.ChannelType, d.Destination))
+        .Select(d => ChannelDestinations.Key(d.ChannelType, d.Destination))
         .ToHashSet();
 
     /// <summary>
@@ -87,7 +87,7 @@ public static class AlertDeliveryCheck
         var testedInApp = sent.Where(s => s.Type == ChannelType.InApp).Select(s => s.Destination).ToHashSet();
         var now = current
             .Where(c => c.ChannelType != ChannelType.InApp || testedInApp.Contains(c.Destination))
-            .Select(c => (c.ChannelType, c.Destination))
+            .Select(c => ChannelDestinations.Key(c.ChannelType, c.Destination))
             .ToHashSet();
         return sent.Count > 0 && sent.SetEquals(now);
     }

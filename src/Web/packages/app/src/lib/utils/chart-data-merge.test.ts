@@ -1,10 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { mergeChartData, replaceWindow } from "./chart-data-merge";
 import type { TransformedChartData } from "@nocturne/charts/core";
-import {
-  MissingTherapySetting,
-  resolveChartThresholds,
-} from "@nocturne/charts/core";
+import { MissingTherapySetting, resolveChartThresholds } from "@nocturne/charts/core";
 
 function thresholds(
   overrides: Partial<TransformedChartData["thresholds"]> = {}
@@ -16,9 +13,7 @@ function thresholds(
 // in a second payload, then merges the two. Anything the merge forgets is
 // silently truncated to the 6-hour window, so these tests assert on the
 // collections rather than on the merge helpers.
-function chartData(
-  overrides: Partial<TransformedChartData> = {}
-): TransformedChartData {
+function chartData(overrides: Partial<TransformedChartData> = {}): TransformedChartData {
   return {
     iobSeries: [],
     cobSeries: [],
@@ -28,6 +23,7 @@ function chartData(
     invalidGlucoseData: [],
     bolusMarkers: [],
     carbMarkers: [],
+    fluidMarkers: [],
     deviceEventMarkers: [],
     bgCheckMarkers: [],
     systemEventMarkers: [],
@@ -93,30 +89,15 @@ describe("mergeChartData basal injections", () => {
       })
     );
 
-    expect(merged.basalInjectionMarkers.map((m) => m.id)).toEqual([
-      "early",
-      "late",
-    ]);
+    expect(merged.basalInjectionMarkers.map((m) => m.id)).toEqual(["early", "late"]);
   });
 });
 
-describe("mergeChartData glucose axis", () => {
-  // The server sizes glucoseYMax to the max SGV in the range it was asked for,
-  // so the streamed half can need a taller axis than the blocking half. The
-  // chart's yDomain clips above it, which would drop the excursion entirely.
-  it("takes the taller glucose axis from either half", () => {
+describe("mergeChartData thresholds", () => {
+  it("keeps the initial half's thresholds", () => {
     const merged = mergeChartData(
-      chartData({ thresholds: thresholds({ glucoseYMax: 300 }) }),
-      chartData({ thresholds: thresholds({ glucoseYMax: 370 }) })
-    );
-
-    expect(merged.thresholds.glucoseYMax).toBe(370);
-  });
-
-  it("keeps the initial half's other thresholds", () => {
-    const merged = mergeChartData(
-      chartData({ thresholds: thresholds({ glucoseYMax: 300, low: 70 }) }),
-      chartData({ thresholds: thresholds({ glucoseYMax: 280, low: 80 }) })
+      chartData({ thresholds: thresholds({ low: 70 }) }),
+      chartData({ thresholds: thresholds({ low: 80 }) })
     );
 
     expect(merged.thresholds.low).toBe(70);
@@ -147,9 +128,7 @@ describe("mergeChartData glucose runs", () => {
     );
 
     expect(
-      merged.glucoseData
-        .filter((p) => p.startsRun)
-        .map((p) => p.time.getTime() / minute)
+      merged.glucoseData.filter((p) => p.startsRun).map((p) => p.time.getTime() / minute)
     ).toEqual([100]);
   });
 
@@ -166,9 +145,7 @@ describe("mergeChartData glucose runs", () => {
     );
 
     expect(
-      merged.glucoseData
-        .filter((p) => p.startsRun)
-        .map((p) => p.time.getTime() / minute)
+      merged.glucoseData.filter((p) => p.startsRun).map((p) => p.time.getTime() / minute)
     ).toEqual([15]);
   });
 });
@@ -208,21 +185,21 @@ describe("readings the sensor marked invalid", () => {
     expect(merged.invalidGlucoseData.map((p) => p.sgv)).toEqual([45, 40]);
   });
 
-  it("refreshes the window and sizes the axis to show them", () => {
+  it("refreshes the window to show them", () => {
     const start = new Date("2026-08-29T10:00:00Z").getTime();
     const current = chartData({
-      invalidGlucoseData: [reading("2026-08-29T09:00:00Z", 390), reading("2026-08-29T10:30:00Z", 41)],
-      thresholds: thresholds({ glucoseYMax: 300 }),
+      invalidGlucoseData: [
+        reading("2026-08-29T09:00:00Z", 390),
+        reading("2026-08-29T10:30:00Z", 41),
+      ],
     });
     const recent = chartData({
       invalidGlucoseData: [reading("2026-08-29T10:35:00Z", 42)],
-      thresholds: thresholds({ glucoseYMax: 300 }),
     });
 
     const replaced = replaceWindow(current, recent, start);
 
     expect(replaced.invalidGlucoseData.map((p) => p.sgv)).toEqual([390, 42]);
-    expect(replaced.thresholds.glucoseYMax).toBe(400);
   });
 });
 
@@ -239,35 +216,25 @@ describe("replaceWindow", () => {
 
     it("clears when the refreshed window has no unknown IOB", () => {
       const current = chartData({
-        iobSeries: [
-          point("2026-08-29T09:00:00Z", 1),
-          point("2026-08-29T10:30:00Z", null),
-        ],
+        iobSeries: [point("2026-08-29T09:00:00Z", 1), point("2026-08-29T10:30:00Z", null)],
         noInsulinActionTime: true,
       });
       const recent = chartData({
         iobSeries: [point("2026-08-29T10:30:00Z", 1.2)],
       });
 
-      expect(replaceWindow(current, recent, start).noInsulinActionTime).toBe(
-        false
-      );
+      expect(replaceWindow(current, recent, start).noInsulinActionTime).toBe(false);
     });
 
     it("holds while an older point outside the window is still unknown", () => {
       const current = chartData({
-        iobSeries: [
-          point("2026-08-29T09:00:00Z", null),
-          point("2026-08-29T10:30:00Z", 1),
-        ],
+        iobSeries: [point("2026-08-29T09:00:00Z", null), point("2026-08-29T10:30:00Z", 1)],
       });
       const recent = chartData({
         iobSeries: [point("2026-08-29T10:30:00Z", 1.2)],
       });
 
-      expect(replaceWindow(current, recent, start).noInsulinActionTime).toBe(
-        true
-      );
+      expect(replaceWindow(current, recent, start).noInsulinActionTime).toBe(true);
     });
 
     it("is set by an unknown point the refresh brings", () => {
@@ -279,9 +246,7 @@ describe("replaceWindow", () => {
         noInsulinActionTime: true,
       });
 
-      expect(replaceWindow(current, recent, start).noInsulinActionTime).toBe(
-        true
-      );
+      expect(replaceWindow(current, recent, start).noInsulinActionTime).toBe(true);
     });
   });
 
@@ -293,27 +258,19 @@ describe("replaceWindow", () => {
 
     it("clears when the refreshed window has no unknown COB", () => {
       const current = chartData({
-        cobSeries: [
-          point("2026-08-29T09:00:00Z", 10),
-          point("2026-08-29T10:30:00Z", null),
-        ],
+        cobSeries: [point("2026-08-29T09:00:00Z", 10), point("2026-08-29T10:30:00Z", null)],
         cobMissingSettings: [MissingTherapySetting.CarbRatio],
       });
       const recent = chartData({
         cobSeries: [point("2026-08-29T10:30:00Z", 12)],
       });
 
-      expect(replaceWindow(current, recent, start).cobMissingSettings).toEqual(
-        []
-      );
+      expect(replaceWindow(current, recent, start).cobMissingSettings).toEqual([]);
     });
 
     it("holds while an older point outside the window is still unknown", () => {
       const current = chartData({
-        cobSeries: [
-          point("2026-08-29T09:00:00Z", null),
-          point("2026-08-29T10:30:00Z", 10),
-        ],
+        cobSeries: [point("2026-08-29T09:00:00Z", null), point("2026-08-29T10:30:00Z", 10)],
         cobMissingSettings: [MissingTherapySetting.AbsorptionRate],
       });
       const recent = chartData({
@@ -327,10 +284,7 @@ describe("replaceWindow", () => {
 
     it("lists what either window lacked, in the server's order", () => {
       const current = chartData({
-        cobSeries: [
-          point("2026-08-29T09:00:00Z", null),
-          point("2026-08-29T10:30:00Z", 10),
-        ],
+        cobSeries: [point("2026-08-29T09:00:00Z", null), point("2026-08-29T10:30:00Z", 10)],
         cobMissingSettings: [MissingTherapySetting.AbsorptionRate],
       });
       const recent = chartData({
@@ -382,11 +336,12 @@ describe("replaceWindow", () => {
   });
 
   it("does not duplicate a span that began before the window and is still running", () => {
-    const span = (startIso: string) => ({
-      id: "p1",
-      startTime: T(startIso),
-      endTime: null,
-    }) as never;
+    const span = (startIso: string) =>
+      ({
+        id: "p1",
+        startTime: T(startIso),
+        endTime: null,
+      }) as never;
     const result = replaceWindow(
       chartData({ pumpModeSpans: [span("2026-08-29T08:00:00Z")] }),
       chartData({ pumpModeSpans: [span("2026-08-29T10:00:00Z")] }),
@@ -424,28 +379,6 @@ describe("replaceWindow", () => {
     expect(result.minIob).toBe(-1.5);
   });
 
-  it("keeps the ceiling the server sent when only one half has one, and none when neither does", () => {
-    const merged = (initial: number | null, historical: number | null) =>
-      mergeChartData(
-        chartData({ thresholds: thresholds({ glucoseYMax: initial }) }),
-        chartData({ thresholds: thresholds({ glucoseYMax: historical }) })
-      ).thresholds.glucoseYMax;
-
-    expect(merged(null, 370)).toBe(370);
-    expect(merged(300, null)).toBe(300);
-    expect(merged(null, null)).toBeNull();
-  });
-
-  it("sends no ceiling for a fresh window the server sent none for", () => {
-    const result = replaceWindow(
-      chartData({ thresholds: thresholds({ glucoseYMax: 400 }) }),
-      chartData({ thresholds: thresholds({ glucoseYMax: null }) }),
-      start
-    );
-
-    expect(result.thresholds.glucoseYMax).toBeNull();
-  });
-
   it("keeps the basal axis over a scheduled rate in the older part of the series", () => {
     const basal = (iso: string, rate: number, scheduledRate: number) =>
       ({ timestamp: T(iso).getTime(), rate, scheduledRate }) as never;
@@ -462,22 +395,6 @@ describe("replaceWindow", () => {
     });
 
     expect(replaceWindow(current, recent, start).maxBasalRate).toBe(2.4);
-  });
-
-  it("sizes the glucose axis from the fresh response and the readings that remain", () => {
-    const reading = (iso: string, sgv: number) =>
-      ({ time: T(iso), sgv, color: "" }) as never;
-    const result = replaceWindow(
-      chartData({
-        glucoseData: [reading("2026-08-29T08:00:00Z", 330), reading("2026-08-29T11:00:00Z", 400)],
-        thresholds: thresholds({ glucoseYMax: 400 }),
-      }),
-      chartData({ thresholds: thresholds({ glucoseYMax: 300 }) }),
-      start
-    );
-
-    // The 400 reading sat in the replaced window; 330 plus the server's 20 of headroom remains.
-    expect(result.thresholds.glucoseYMax).toBe(350);
   });
 
   it("ignores fresh rows before the window so a start mismatch cannot duplicate them", () => {

@@ -27,8 +27,8 @@ export function isProxiedApiPath(pathname: string): boolean {
 
 /**
  * The chat platforms' webhooks. A browser can forge a form post to one, but not the request
- * signature or secret each platform's adapter verifies before any handler runs, and the route
- * acts on no cookie of the caller.
+ * signature or secret each platform's adapter verifies before any handler runs, and the route acts
+ * on no cookie of the caller.
  */
 export function isSignedWebhookPath(pathname: string): boolean {
   return isUnderPath(pathname, WEBHOOK_PREFIX);
@@ -40,10 +40,10 @@ export function isSignedWebhookPath(pathname: string): boolean {
  * differences: on a proxied /api path a PUT, PATCH or DELETE with no Content-Type passes, and any
  * request to a {@link isSignedWebhookPath} passes, because Slack posts forms with no Origin.
  *
- * SvelteKit counts a request with no Content-Type as a form, so it refuses the bodyless DELETE
- * that AndroidAPS (NSClientV3) and other uploaders send to `/api/v3/{collection}/{id}`. No
- * browser can forge one: a cross-site PUT, PATCH or DELETE needs a CORS preflight, and no HTML
- * form sends those methods. A bodyless POST needs no preflight, so it stays refused.
+ * SvelteKit counts a request with no Content-Type as a form, so it refuses the bodyless DELETE that
+ * AndroidAPS (NSClientV3) and other uploaders send to `/api/v3/{collection}/{id}`. No browser can
+ * forge one: a cross-site PUT, PATCH or DELETE needs a CORS preflight, and no HTML form sends those
+ * methods. A bodyless POST needs no preflight, so it stays refused.
  *
  * Remote function requests have their own check in SvelteKit, which this setting does not change.
  *
@@ -54,7 +54,8 @@ export function isSignedWebhookPath(pathname: string): boolean {
 export function isCrossSiteFormRequest(request: Request): boolean {
   if (!MUTATING_METHODS.has(request.method)) return false;
   const url = new URL(request.url);
-  if (request.headers.get("origin") === url.origin || isSignedWebhookPath(url.pathname)) return false;
+  if (request.headers.get("origin") === url.origin || isSignedWebhookPath(url.pathname))
+    return false;
 
   const contentType = request.headers.get("content-type");
   if (contentType === null || contentType === "") {

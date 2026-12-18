@@ -52,7 +52,9 @@ describe("the import that continues in the app", () => {
 
     await expect.element(notice()).toBeVisible();
     await expect.element(page.getByText("Your recent data is ready.")).toBeVisible();
-    await expect.element(notice()).toHaveTextContent(/You can use Nocturne while the import continues/);
+    await expect
+      .element(notice())
+      .toHaveTextContent(/You can use Nocturne while the import continues/);
     await expect.element(notice()).toHaveTextContent(/40% imported/);
     await expect.element(banner()).not.toBeInTheDocument();
   });
@@ -131,7 +133,9 @@ describe("the import that continues in the app", () => {
 
     render(Harness, { ended });
 
-    await expect.poll(() => ended.mock.calls.map((call) => call[0])).toEqual([MigrationJobState.Completed]);
+    await expect
+      .poll(() => ended.mock.calls.map((call) => call[0]))
+      .toEqual([MigrationJobState.Completed]);
     await expect.element(notice()).not.toBeInTheDocument();
     expect(localStorage.getItem(WATCHED_KEY)).toBeNull();
   });

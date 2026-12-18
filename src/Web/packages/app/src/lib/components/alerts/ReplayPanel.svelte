@@ -1,11 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import {
-    type DateValue,
-    getLocalTimeZone,
-    parseDate,
-    today,
-  } from "@internationalized/date";
+  import { type DateValue, getLocalTimeZone, parseDate, today } from "@internationalized/date";
   import { timeDay } from "d3-time";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -16,10 +11,7 @@
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
   import CalendarIcon from "@lucide/svelte/icons/calendar";
   import CalendarDays from "@lucide/svelte/icons/calendar-days";
-  import {
-    replay,
-    replayDryRun,
-  } from "#lib/api/generated/alertReplays.generated.remote.js";
+  import { replay, replayDryRun } from "#lib/api/generated/alertReplays.generated.remote.js";
   import { getRules } from "#lib/api/generated/alertRules.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import type {
@@ -37,34 +29,30 @@
 
   interface Props {
     /**
-     * Sibling rules used to seed the rule sidebar before the panel runs its own
-     * fresh fetch in {@link handleRun}. The fresh fetch picks up rules created
-     * since the parent loaded.
+     * Sibling rules used to seed the rule sidebar before the panel runs its own fresh fetch in
+     * {@link handleRun}. The fresh fetch picks up rules created since the parent loaded.
      */
     availableRules?: AlertRuleResponse[];
     /**
-     * When set, pre-fills the date picker with this YYYY-MM-DD date — lets
-     * callers (e.g. clicking a historic firing) jump straight to that day's
-     * replay. When omitted, the panel defaults to a rolling last-24-hours
-     * window.
+     * When set, pre-fills the date picker with this YYYY-MM-DD date — lets callers (e.g. clicking a
+     * historic firing) jump straight to that day's replay. When omitted, the panel defaults to a
+     * rolling last-24-hours window.
      */
     initialCustomDate?: string | undefined;
     /**
-     * When provided, replays use the dry-run endpoint with this in-memory rule
-     * definition layered over saved rules — lets the editor test unsaved
-     * changes before persisting them. The function form is re-evaluated on each
-     * Run so edits made between presses are picked up.
+     * When provided, replays use the dry-run endpoint with this in-memory rule definition layered
+     * over saved rules — lets the editor test unsaved changes before persisting them. The function
+     * form is re-evaluated on each Run so edits made between presses are picked up.
      */
     rule?: ReplayRuleDefinition | (() => ReplayRuleDefinition);
     /**
-     * Pinned to the top of the sidebar with an "(editing)" marker. For a rule not saved yet, the
-     * id `rule` carries: the replay lists that rule beside the saved ones under it.
+     * Pinned to the top of the sidebar with an "(editing)" marker. For a rule not saved yet, the id
+     * `rule` carries: the replay lists that rule beside the saved ones under it.
      */
     editingRuleId?: string;
     /**
-     * Live tree of the rule under edit. Used when building the per-rule tree
-     * map so leaves the user is currently typing reflect back into the
-     * sidebar's truth pips at the next replay tick.
+     * Live tree of the rule under edit. Used when building the per-rule tree map so leaves the user
+     * is currently typing reflect back into the sidebar's truth pips at the next replay tick.
      */
     editingTree?: ConditionNode;
   }
@@ -91,9 +79,7 @@
     }
   }
   // svelte-ignore state_referenced_locally
-  let selectedDate = $state<DateValue | undefined>(
-    parseInitialDate(initialCustomDate)
-  );
+  let selectedDate = $state<DateValue | undefined>(parseInitialDate(initialCustomDate));
   let datePickerOpen = $state(false);
 
   // <input type="time"> values: "HH:mm". Empty string = unset. The day comes
@@ -109,9 +95,7 @@
   let brushDomain = $state<[Date, Date] | null>(null);
 
   const browserTimezone =
-    typeof Intl !== "undefined"
-      ? Intl.DateTimeFormat().resolvedOptions().timeZone
-      : "UTC";
+    typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : "UTC";
 
   let running = $state(false);
   let runError = $state<string | null>(null);
@@ -154,7 +138,7 @@
   /** `saved` with the rule under test first, when that rule is not one of them yet. */
   function withUnsavedRule(
     saved: AlertRuleResponse[],
-    tested: ReplayRuleDefinition | undefined,
+    tested: ReplayRuleDefinition | undefined
   ): AlertRuleResponse[] {
     if (!tested?.id || saved.some((r) => r.id === tested.id)) return saved;
     let conditionParams: unknown;
@@ -286,9 +270,7 @@
   // finally block, so the next change still fires.
   let lastRunKey = $state<string | null>(null);
   $effect(() => {
-    const brushKey = brushDomain
-      ? `${brushDomain[0].getTime()}-${brushDomain[1].getTime()}`
-      : "";
+    const brushKey = brushDomain ? `${brushDomain[0].getTime()}-${brushDomain[1].getTime()}` : "";
     const key = `${selectedDate?.toString() ?? ""}|${fromTime}|${toTime}|${brushKey}`;
     if (running) return;
     if (key === lastRunKey) return;
@@ -302,19 +284,12 @@
   });
 </script>
 
-<div
-  class="@container flex h-full min-h-0 flex-col gap-4 overflow-y-auto @2xl:overflow-y-hidden"
->
+<div class="@container flex h-full min-h-0 flex-col gap-4 overflow-y-auto @2xl:overflow-y-hidden">
   <div class="flex flex-wrap items-center gap-2">
     <Popover.Root bind:open={datePickerOpen}>
       <Popover.Trigger>
         {#snippet child({ props }: { props: Record<string, unknown> })}
-          <Button
-            {...props}
-            variant="combobox"
-            size="sm"
-            class="justify-start"
-          >
+          <Button {...props} variant="combobox" size="sm" class="justify-start">
             <CalendarIcon class="h-3.5 w-3.5 text-muted-foreground" />
             {dateLabel(selectedDate)}
           </Button>
@@ -322,12 +297,7 @@
       </Popover.Trigger>
       <Popover.Content class="w-auto overflow-hidden p-0" align="start">
         <div class="border-b p-2">
-          <Button
-            variant="ghost"
-            size="xs"
-            class="w-full justify-start"
-            onclick={clearDate}
-          >
+          <Button variant="ghost" size="xs" class="w-full justify-start" onclick={clearDate}>
             Last 24 hours
           </Button>
         </div>
@@ -361,9 +331,7 @@
     </label>
 
     {#if running}
-      <span
-        class="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
-      >
+      <span class="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
         <Loader2 class="h-3.5 w-3.5 animate-spin" />
         Running…
       </span>

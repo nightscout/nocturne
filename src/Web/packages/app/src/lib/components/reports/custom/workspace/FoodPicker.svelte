@@ -41,7 +41,9 @@
     <ul class="flex flex-wrap gap-1.5" aria-label="Foods picked">
       {#each value as foodId (foodId)}
         {@const food = getFood(foodId)}
-        <li class="flex items-center gap-1 rounded-md border border-border bg-muted/40 py-0.5 pr-0.5 pl-2 text-xs">
+        <li
+          class="flex items-center gap-1 rounded-md border border-border bg-muted/40 py-0.5 pr-0.5 pl-2 text-xs"
+        >
           <span>
             {#if food.current}
               {food.current.name}
@@ -78,13 +80,18 @@
     autocomplete="off"
   />
   {#if isHttpError(searchError) && searchError.status === 403}
-    <p class="text-xs text-muted-foreground" role="status">Your access does not include food data, so you cannot pick foods.</p>
+    <p class="text-xs text-muted-foreground" role="status">
+      Your access does not include food data, so you cannot pick foods.
+    </p>
   {:else if searchError}
     <p class="text-xs text-destructive" role="alert">The food search did not work. Try again.</p>
   {:else if find.length >= 2 && results?.current && found.length === 0}
     <p class="text-xs text-muted-foreground" role="status">No food matches "{find}".</p>
   {:else if found.length > 0}
-    <ul class="max-w-sm divide-y divide-border rounded-md border border-border" aria-label="Foods found">
+    <ul
+      class="max-w-sm divide-y divide-border rounded-md border border-border"
+      aria-label="Foods found"
+    >
       {#each found as food (food._id)}
         <li>
           <Button

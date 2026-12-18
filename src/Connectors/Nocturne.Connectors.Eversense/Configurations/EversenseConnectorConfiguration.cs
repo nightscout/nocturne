@@ -15,6 +15,7 @@ namespace Nocturne.Connectors.Eversense.Configurations;
     ConnectorCategory.Cgm,
     "Connect to Eversense Now",
     "Eversense",
+    Manufacturer = "senseonics", Relay = false,
     SupportsHistoricalSync = true,
     HistoryReachUnit = HistoryReachUnit.Days,
     HistoryReachAmount = EversenseConnectorConfiguration.MaxHistoryDays,

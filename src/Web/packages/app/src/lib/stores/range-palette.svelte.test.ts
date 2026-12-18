@@ -53,7 +53,7 @@ const read = () =>
     BANDS.map((band) => [
       band,
       getComputedStyle(document.documentElement).getPropertyValue(band).trim(),
-    ]),
+    ])
   );
 
 describe("glucose range palette", () => {
@@ -79,6 +79,6 @@ describe("glucose range palette", () => {
         setGlucoseRangePalette("theme");
         root.className = original;
       }
-    },
+    }
   );
 });

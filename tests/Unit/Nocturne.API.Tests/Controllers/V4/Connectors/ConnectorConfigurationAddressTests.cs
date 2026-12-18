@@ -73,12 +73,12 @@ public class ConnectorConfigurationAddressTests : IDisposable
     }
 
     private ConnectorConfigurationService Service(ISecretEncryptionService encryption) => new(
-        new ConnectorConfigurationRepository(_dbContext.AsFactory()),
-        new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+        new ConnectorConfigurationRepository(_dbContext.AsFactory(), time: TimeProvider.System),
+        new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
         new OAuthGrantRepository(_dbContext.AsFactory()),
         encryption,
         Mock.Of<ISignalRBroadcastService>(),
-        Mock.Of<IAuditContext>(),
+        new TestAuditActor(),
         new ConfigurationBuilder().Build(),
         Mock.Of<IHostEnvironment>(),
         [],
@@ -398,7 +398,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
 
     private StrongBox<int> CountingReads(out IConnectorConfigurationService service)
     {
-        var real = new ConnectorConfigurationRepository(_dbContext.AsFactory());
+        var real = new ConnectorConfigurationRepository(_dbContext.AsFactory(), time: TimeProvider.System);
         var reads = new StrongBox<int>();
         var repository = new Mock<IConnectorConfigurationRepository>();
         repository.Setup(r => r.FindAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -413,11 +413,11 @@ public class ConnectorConfigurationAddressTests : IDisposable
                 real.SaveConfigurationAsync(name, json, addresses, by, ct));
         service = new ConnectorConfigurationService(
             repository.Object,
-            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new OAuthGrantRepository(_dbContext.AsFactory()),
             new MarkingSecrets(),
             Mock.Of<ISignalRBroadcastService>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             [],
@@ -608,7 +608,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
     private Task<TenantUndecryptableSecrets> ScanAsync() =>
         new UndecryptableSecretScanner(
                 _dbContext.AsFactory(),
-                new ConnectorConfigurationRepository(_dbContext.AsFactory()),
+                new ConnectorConfigurationRepository(_dbContext.AsFactory(), time: TimeProvider.System),
                 Mock.Of<IAlertRuleRepository>(rules => rules.GetChannelSecretsAsync(It.IsAny<CancellationToken>())
                     == Task.FromResult<IReadOnlyList<AlertChannelSecret>>(Array.Empty<AlertChannelSecret>())),
                 new MarkingSecrets())

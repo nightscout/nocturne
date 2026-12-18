@@ -37,7 +37,11 @@
   );
   const description = $derived(
     lines
-      .map((line) => [line.text, ...line.details, ...(line.levelWord ? [`Level: ${line.levelWord}`] : [])].join(". "))
+      .map((line) =>
+        [line.text, ...line.details, ...(line.levelWord ? [`Level: ${line.levelWord}`] : [])].join(
+          ". "
+        )
+      )
       .join(". ")
   );
 </script>
@@ -50,7 +54,9 @@
   >
     {#snippet trigger()}
       {#if lines.length > 1}
-        <span class="tabular-nums" aria-hidden="true" data-testid="flag-count">{formatNumber(lines.length)}</span>
+        <span class="tabular-nums" aria-hidden="true" data-testid="flag-count"
+          >{formatNumber(lines.length)}</span
+        >
       {/if}
       <Flag class="size-3.5" aria-hidden="true" />
     {/snippet}
@@ -65,7 +71,11 @@
             {#each line.details as detail (detail)}
               <span class="flex items-center gap-1 text-muted-foreground">
                 {#if line.limited && detail === line.details.at(-1)}
-                  <CircleDashed class="size-3.5 shrink-0" aria-hidden="true" data-testid="flag-limited" />
+                  <CircleDashed
+                    class="size-3.5 shrink-0"
+                    aria-hidden="true"
+                    data-testid="flag-limited"
+                  />
                 {/if}
                 {detail}
               </span>

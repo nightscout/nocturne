@@ -42,6 +42,10 @@ public interface IPatientRecordRepository
     /// <exception cref="ArgumentException"><paramref name="gramsPerHour"/> is zero or less.</exception>
     Task SetCarbAbsorptionRateAsync(int? gramsPerHour, CancellationToken ct = default);
 
+    /// <summary>The target group the person chose, or null when they chose none.</summary>
+    /// <remarks>A public share cannot read the patient record, so a share reads null.</remarks>
+    Task<DiabetesPopulation?> GetChosenTargetGroupAsync(CancellationToken ct = default);
+
     /// <summary>
     /// The population whose consensus targets the person's figures are judged against: the one they chose, else
     /// <see cref="TargetGroups.Default"/>. The one read every judging site uses.

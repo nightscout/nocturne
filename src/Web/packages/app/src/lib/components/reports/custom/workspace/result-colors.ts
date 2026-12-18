@@ -14,11 +14,10 @@ import {
 import type { SignalId, Vocabulary } from "./catalogue-vocabulary.js";
 
 /**
- * How a swatch shows the colour the chart drew a thing in: one colour, the
- * glucose range colours (a line coloured by range), or none where the chart
- * draws it in more than one (one hue per group, or one per mode). A solid
- * swatch carries the hatch the chart laid over the colour, when the result gave
- * the series one because it shares its colour and mark with another.
+ * How a swatch shows the colour the chart drew a thing in: one colour, the glucose range colours (a
+ * line coloured by range), or none where the chart draws it in more than one (one hue per group, or
+ * one per mode). A solid swatch carries the hatch the chart laid over the colour, when the result
+ * gave the series one because it shares its colour and mark with another.
  */
 export type Swatch =
   | { kind: "solid"; color: string; texture?: TextureKey | null }
@@ -40,21 +39,20 @@ export function findLayer(
 function layerSwatch(layer: ReportLayer): Swatch {
   if (layer.mark === "spans") return { kind: "none" };
   const lead = valueFields(layer)[0];
-  if (layer.mark === "line" && lead && glucoseColoured(layer, lead))
-    return { kind: "glucose" };
+  if (layer.mark === "line" && lead && glucoseColoured(layer, lead)) return { kind: "glucose" };
   return { kind: "solid", color: layerColor(layer), texture: fillTexture(layer) };
 }
 
 /** The colour a layer of the last run was drawn in, or none before a run. */
-export function layerSwatchOf(
-  report: ReportResult | null,
-  id: string
-): Swatch {
+export function layerSwatchOf(report: ReportResult | null, id: string): Swatch {
   const layer = findLayer(report, id);
   return layer ? layerSwatch(layer) : { kind: "none" };
 }
 
-/** The colour one field of a layer of the last run was drawn in (a group's bars), or none before a run. */
+/**
+ * The colour one field of a layer of the last run was drawn in (a group's bars), or none before a
+ * run.
+ */
 export function fieldSwatchOf(
   report: ReportResult | null,
   layerId: string | undefined,
@@ -68,9 +66,9 @@ export function fieldSwatchOf(
 }
 
 /**
- * A placed signal's swatch: the colour of its first drawn layer in the last
- * run, or its own token before a run. A signal drawn once per group (events,
- * more than one group of days) has none of its own.
+ * A placed signal's swatch: the colour of its first drawn layer in the last run, or its own token
+ * before a run. A signal drawn once per group (events, more than one group of days) has none of its
+ * own.
  */
 export function signalSwatch(
   report: ReportResult | null,
@@ -88,8 +86,8 @@ export function signalSwatch(
 }
 
 /**
- * The colour of event group `index` (from 0): the cohort hues, or the layer's
- * own hue when the API gave it one.
+ * The colour of event group `index` (from 0): the cohort hues, or the layer's own hue when the API
+ * gave it one.
  */
 export function cohortSwatch(
   report: ReportResult | null,
@@ -102,17 +100,14 @@ export function cohortSwatch(
 }
 
 /** The colour of a group of days: its first layer's colour in the last run. */
-export function dayGroupSwatch(
-  report: ReportResult | null,
-  layerId: string | undefined
-): Swatch {
+export function dayGroupSwatch(report: ReportResult | null, layerId: string | undefined): Swatch {
   const layer = findLayer(report, layerId);
   return layer ? layerSwatch(layer) : { kind: "none" };
 }
 
 /**
- * The API's figure for event group `index`: the first layer of the run that has
- * one fact per cohort.
+ * The API's figure for event group `index`: the first layer of the run that has one fact per
+ * cohort.
  */
 export function cohortFact(
   report: ReportResult | null,
@@ -121,11 +116,7 @@ export function cohortFact(
 ): ReportFact | undefined {
   for (const id of layerIds) {
     const layer = findLayer(report, id);
-    if (
-      layer?.facts &&
-      layer.cohorts &&
-      layer.facts.length === layer.cohorts.length
-    )
+    if (layer?.facts && layer.cohorts && layer.facts.length === layer.cohorts.length)
       return layer.facts[index];
   }
   return undefined;

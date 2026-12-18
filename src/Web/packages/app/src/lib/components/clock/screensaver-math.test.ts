@@ -1,10 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  advance,
-  reflect,
-  computeAngleToCorner,
-  type Bounds,
-} from "./screensaver-math";
+import { advance, reflect, computeAngleToCorner, type Bounds } from "./screensaver-math";
 
 const bounds = (w: number, h: number): Bounds => ({
   blockW: 100,
@@ -30,60 +25,35 @@ describe("advance", () => {
   });
 
   it("reflects off right wall and clamps inside bounds", () => {
-    const next = advance(
-      { x: 880, y: 20 },
-      { x: 60, y: 0 },
-      bounds(1000, 1000),
-      1
-    );
+    const next = advance({ x: 880, y: 20 }, { x: 60, y: 0 }, bounds(1000, 1000), 1);
     expect(next.pos.x).toBe(900);
     expect(next.vel.x).toBeLessThan(0);
     expect(next.hitRight).toBe(true);
   });
 
   it("reflects off left wall", () => {
-    const next = advance(
-      { x: 20, y: 100 },
-      { x: -60, y: 0 },
-      bounds(1000, 1000),
-      1
-    );
+    const next = advance({ x: 20, y: 100 }, { x: -60, y: 0 }, bounds(1000, 1000), 1);
     expect(next.pos.x).toBe(0);
     expect(next.vel.x).toBeGreaterThan(0);
     expect(next.hitLeft).toBe(true);
   });
 
   it("reflects off top wall", () => {
-    const next = advance(
-      { x: 100, y: 10 },
-      { x: 0, y: -30 },
-      bounds(1000, 1000),
-      1
-    );
+    const next = advance({ x: 100, y: 10 }, { x: 0, y: -30 }, bounds(1000, 1000), 1);
     expect(next.pos.y).toBe(0);
     expect(next.vel.y).toBeGreaterThan(0);
     expect(next.hitTop).toBe(true);
   });
 
   it("reflects off bottom wall", () => {
-    const next = advance(
-      { x: 100, y: 940 },
-      { x: 0, y: 30 },
-      bounds(1000, 1000),
-      1
-    );
+    const next = advance({ x: 100, y: 940 }, { x: 0, y: 30 }, bounds(1000, 1000), 1);
     expect(next.pos.y).toBe(950);
     expect(next.vel.y).toBeLessThan(0);
     expect(next.hitBottom).toBe(true);
   });
 
   it("detects a corner hit when both axes clamp in the same frame", () => {
-    const next = advance(
-      { x: 880, y: 940 },
-      { x: 60, y: 30 },
-      bounds(1000, 1000),
-      1
-    );
+    const next = advance({ x: 880, y: 940 }, { x: 60, y: 30 }, bounds(1000, 1000), 1);
     expect(next.pos).toEqual({ x: 900, y: 950 });
     expect(next.hitRight).toBe(true);
     expect(next.hitBottom).toBe(true);
@@ -93,11 +63,7 @@ describe("advance", () => {
 describe("computeAngleToCorner", () => {
   it("produces a velocity that lands on the target corner from a wall start", () => {
     const speed = 60;
-    const vel = computeAngleToCorner(
-      { x: 0, y: 300 },
-      { x: 900, y: 950 },
-      speed
-    );
+    const vel = computeAngleToCorner({ x: 0, y: 300 }, { x: 900, y: 950 }, speed);
 
     expect(vel.x).toBeGreaterThan(0);
     expect(vel.y).toBeGreaterThan(0);

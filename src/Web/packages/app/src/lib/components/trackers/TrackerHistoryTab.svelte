@@ -17,12 +17,7 @@
     formatDate: (dateStr: Date | undefined | string) => string;
   }
 
-  let {
-    historyInstances,
-    completionReasonLabels,
-    formatAge,
-    formatDate,
-  }: Props = $props();
+  let { historyInstances, completionReasonLabels, formatAge, formatDate }: Props = $props();
 </script>
 
 <Tabs.Content value="history">
@@ -44,10 +39,7 @@
                 <div class="font-medium break-words">{instance.definitionName}</div>
                 <div class="text-sm text-muted-foreground break-words">
                   {formatAge(instance.ageHours ?? 0)} ·
-                  {completionReasonLabels[
-                    instance.completionReason ??
-                      CompletionReason.Completed
-                  ]}
+                  {completionReasonLabels[instance.completionReason ?? CompletionReason.Completed]}
                   {#if instance.completionNotes}
                     · {instance.completionNotes}
                   {/if}

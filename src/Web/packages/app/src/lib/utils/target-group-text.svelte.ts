@@ -1,5 +1,5 @@
 import { DiabetesPopulation, type ClinicalTargets } from "@nocturne/api-client";
-import { bgRange, formatNumber } from "./formatting.js";
+import { bgRange, typedPercent } from "./formatting.js";
 
 /** A target group's full name. */
 export function targetGroupLabel(group: DiabetesPopulation): string {
@@ -29,10 +29,7 @@ export function targetGroupShortLabel(group: DiabetesPopulation): string {
   }
 }
 
-/**
- * What the consensus sets for a target group, from the targets the API gives
- * for it.
- */
+/** What the consensus sets for a target group, from the targets the API gives for it. */
 export function targetGroupDescription(targets: ClinicalTargets): string {
   const range =
     targets.targetLow != null && targets.targetHigh != null
@@ -42,7 +39,7 @@ export function targetGroupDescription(targets: ClinicalTargets): string {
     targets.targetTIR == null
       ? "No goal for the time in range."
       : targets.maxTBR == null
-        ? `Goal: more than ${formatNumber(targets.targetTIR)}% of the time in range.`
-        : `Goal: more than ${formatNumber(targets.targetTIR)}% of the time in range, less than ${formatNumber(targets.maxTBR)}% below it.`;
+        ? `Goal: more than ${typedPercent(targets.targetTIR)} of the time in range.`
+        : `Goal: more than ${typedPercent(targets.targetTIR)} of the time in range, less than ${typedPercent(targets.maxTBR)} below it.`;
   return [range, goal].filter(Boolean).join(" ");
 }

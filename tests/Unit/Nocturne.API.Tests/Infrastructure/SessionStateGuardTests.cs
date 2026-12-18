@@ -15,6 +15,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// transaction. Migrations run on the migrator's own pool, which keeps the reset.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public partial class SessionStateGuardTests
 {
     /// <summary>

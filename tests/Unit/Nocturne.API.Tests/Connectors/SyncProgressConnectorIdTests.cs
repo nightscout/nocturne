@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.Connectors;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -99,7 +100,8 @@ public class SyncProgressConnectorIdTests
             Mock.Of<ISensorGlucoseRepository>(),
             Mock.Of<IMeterGlucoseRepository>(),
             Mock.Of<ICalibrationRepository>(),
-            Mock.Of<IAuditContext>(),
+            Mock.Of<IRemoteControlRegistrationPurge>(),
+            new TestAuditActor(),
             Mock.Of<IConnectorConfigurationService>(),
             null!,
             [],

@@ -2,26 +2,28 @@ import { describe, it, expect, vi } from "vitest";
 import { flushSync } from "svelte";
 import { command, form, getRequestEvent, query } from "$app/server";
 import { z } from "zod";
-import { deferredQuery, pendingQuery, remoteQuery } from "./remote-resource";
+import { contextQuery, deferredQuery, pendingQuery, remoteQuery } from "./remote-resource";
 
 /**
- * Only `*.svelte.test.ts` runs under vitest.browser.config.ts, which is where
- * the `$app/server` alias to this directory's stub applies — under any other
- * config the imports above resolve to the real framework and prove nothing
- * about the stub.
+ * Only `*.svelte.test.ts` runs under vitest.browser.config.ts, which is where the `$app/server`
+ * alias to this directory's stub applies — under any other config the imports above resolve to the
+ * real framework and prove nothing about the stub.
  *
- * What is pinned here is shape: that a query call is a resource and not the
- * implementation, that the `(schema, fn)` overloads reach `fn`, that a command
- * call is a promise carrying `updates()`, and that a form's fields answer
- * `undefined` rather than `[]` when they have no issues. Of a form's
- * submission, what is pinned is what kit does with the input: how it reads the
- * controls, the `id` a keyed instance adds, and the schema's issues. Reactivity
- * beyond that and per-argument caching are deliberately absent from the stub, so
- * nothing below asserts them.
+ * What is pinned here is shape: that a query call is a resource and not the implementation, that
+ * the `(schema, fn)` overloads reach `fn`, that a command call is a promise carrying `updates()`,
+ * and that a form's fields answer `undefined` rather than `[]` when they have no issues. Of a
+ * form's submission, what is pinned is what kit does with the input: how it reads the controls, the
+ * `id` a keyed instance adds, and the schema's issues. Reactivity beyond that and per-argument
+ * caching are deliberately absent from the stub, so nothing below asserts them.
  */
-/** Submits a form built from `controls`, named as `as()` would name them, and answers what `submit()` resolved. */
+/**
+ * Submits a form built from `controls`, named as `as()` would name them, and answers what
+ * `submit()` resolved.
+ */
 function submitted(
-  instance: { enhance: (callback: (helpers: { submit: () => Promise<boolean> }) => Promise<void>) => object },
+  instance: {
+    enhance: (callback: (helpers: { submit: () => Promise<boolean> }) => Promise<void>) => object;
+  },
   controls: Record<string, string>
 ): Promise<boolean> {
   return new Promise((resolve, reject) => {
@@ -283,6 +285,17 @@ describe("remoteQuery", () => {
     expect(resource.ready).toBe(true);
   });
 
+  it("reads ready live, so a test can stand the query up before its first load lands", () => {
+    let ready = false;
+    const resource = remoteQuery(() => "answer", { ready: () => ready });
+
+    expect(resource.ready).toBe(false);
+    expect(resource.current).toBe("answer");
+
+    ready = true;
+    expect(resource.ready).toBe(true);
+  });
+
   it("runs the live refresh in place of reading its source again", async () => {
     let value = 1;
     const read = vi.fn(() => value);
@@ -370,5 +383,32 @@ describe("deferredQuery", () => {
     });
 
     stop();
+  });
+});
+
+describe("contextQuery", () => {
+  it("re-reads its source, as remoteQuery does, and carries the report's date", () => {
+    let value = 1;
+    const date = { from: new Date(2026, 2, 1), to: new Date(2026, 2, 14), dayCount: 14 };
+    const resource = contextQuery(() => value, { date });
+
+    expect(resource.current).toBe(1);
+    expect(resource.loading).toBe(false);
+    expect(resource.error).toBeUndefined();
+    expect(resource.date).toBe(date);
+
+    value = 2;
+    expect(resource.current).toBe(2);
+  });
+
+  it("is not stale unless told, and reads stale on every access", () => {
+    expect(contextQuery(() => 1).stale).toBe(false);
+
+    let stale = false;
+    const resource = contextQuery(() => 1, { stale: () => stale });
+    expect(resource.stale).toBe(false);
+
+    stale = true;
+    expect(resource.stale).toBe(true);
   });
 });

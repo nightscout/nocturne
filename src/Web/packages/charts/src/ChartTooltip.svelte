@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Tooltip, getChartContext } from "layerchart";
   import { cn } from "@nocturne/ui/utils";
+  import { profileSpanName } from "./view/profile-activation.js";
   import { BasalDeliveryOrigin, ChartSpanKind } from "./enums.js";
   import {
     formatCarbDisplay,
@@ -8,10 +9,12 @@
     formatInsulinDisplay,
     glucoseEdges,
     glucoseUnitLabel,
-    glucoseValue,
+    glucoseText,
+    typedPercent,
   } from "./format.js";
   import { getGlucoseChartContext } from "./context.svelte.js";
-  import { bgCheckTooltipRow, invalidReadingTooltipRow } from "./tooltip-rows.js";
+  import { hasReading } from "./marker-hover.js";
+  import { bgCheckTooltipRow, fluidTooltipRow, invalidReadingTooltipRow } from "./tooltip-rows.js";
   import { isBasalAdjusted } from "./view/basal-presentation.js";
   import type { GlucosePoint } from "./view/chart-data-view.svelte.js";
 
@@ -72,7 +75,7 @@
     const range =
       high !== low
         ? glucoseEdges(low, high, ctx.glucoseUnits, ctx.format.locale)
-        : glucoseValue(low, ctx.glucoseUnits);
+        : glucoseText(low, ctx.glucoseUnits, ctx.format.locale);
     return `${range} ${glucoseUnitLabel(ctx.glucoseUnits)}`;
   };
 
@@ -99,6 +102,7 @@
     {@const nearbyBolus = findNearbyBolus(data.time)}
     {@const nearbyCarbs = findNearbyCarbs(data.time)}
     {@const bgCheckRow = bgCheckTooltipRow(ctx, data.time)}
+    {@const fluidRow = fluidTooltipRow(ctx, data.time)}
     {@const invalidRow = invalidReadingTooltipRow(ctx, data)}
     {@const hoveredInvalid = ctx.view.finders.isInvalidReading(data)}
     {@const nearbyDeviceEvent = findNearbyDeviceEvent(data.time)}
@@ -110,10 +114,10 @@
       class="text-popover-foreground border-b border-border pb-1 mb-1 text-sm font-semibold"
     />
     <Tooltip.List>
-      {#if data?.sgv && !hoveredInvalid}
+      {#if hasReading(data) && !hoveredInvalid}
         <Tooltip.Item
           label={labels.glucose}
-          value={`${glucoseValue(data.sgv, ctx.glucoseUnits)} ${glucoseUnitLabel(ctx.glucoseUnits)}`}
+          value={`${glucoseText(data.sgv, ctx.glucoseUnits, ctx.format.locale)} ${glucoseUnitLabel(ctx.glucoseUnits)}`}
           color="var(--glucose-in-range)"
           class="text-popover-foreground font-bold"
         />
@@ -139,6 +143,14 @@
           label={bgCheckRow.label}
           value={bgCheckRow.value}
           color={bgCheckRow.color}
+          class="font-medium"
+        />
+      {/if}
+      {#if fluidRow}
+        <Tooltip.Item
+          label={fluidRow.label}
+          value={fluidRow.value}
+          color={fluidRow.color}
           class="font-medium"
         />
       {/if}
@@ -247,7 +259,7 @@
           {#if activeTempBasal.percent != null}
             <Tooltip.Item
               label={labels.percent}
-              value={`${activeTempBasal.percent}%`}
+              value={typedPercent(activeTempBasal.percent, ctx.format.locale)}
               color="var(--muted-foreground)"
             />
           {/if}
@@ -281,7 +293,7 @@
       {#if showProfileSpans && activeProfile}
         <Tooltip.Item
           label={labels.profile}
-          value={activeProfile.profileName}
+          value={profileSpanName(activeProfile, ctx.format.locale)}
           color={activeProfile.color}
         />
       {/if}

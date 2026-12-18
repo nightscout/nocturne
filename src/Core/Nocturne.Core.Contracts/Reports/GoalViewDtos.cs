@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Goals;
+using Nocturne.Core.Models.Identity;
 
 namespace Nocturne.Core.Contracts.Reports;
 
@@ -142,6 +143,7 @@ public sealed record GoalStep(
 
 /// <summary>A goal, its record, its chain of steps, and its progress for the reader.</summary>
 /// <param name="Unit">The unit of <see cref="Value"/>: the fact's own, mg/dL for glucose; null for a fact without one.</param>
+/// <param name="Glucose">What <see cref="Value"/> measures in glucose, so a reader sees it in their own unit.</param>
 /// <param name="ReachedAt">When the daily judging first found it met; null when it never has, or the reader cannot check its fact.</param>
 /// <param name="State">
 /// Its state. For a reader who cannot check its fact, a goal reached or retired by a next step is replaced, since which
@@ -180,6 +182,7 @@ public sealed record GoalView(
     [property: Required] GoalComparison Comparison,
     [property: Required] double Value,
     string? Unit,
+    [property: Required] FlagFactGlucose Glucose,
     DateOnly? DueOn,
     [property: Required] GoalState State,
     Guid? PreviousGoalId,

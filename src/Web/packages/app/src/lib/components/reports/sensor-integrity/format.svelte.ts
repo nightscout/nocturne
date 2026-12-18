@@ -1,9 +1,9 @@
 /**
- * Presentation helpers for the sensor data-quality report. Copy is factual and non-judgemental:
- * it describes what was detected and why, never whether that is good or bad.
+ * Presentation helpers for the sensor data-quality report. Copy is factual and non-judgemental: it
+ * describes what was detected and why, never whether that is good or bad.
  */
 import { ClusterConfidence, type GlucoseCluster } from "#lib/api/index.js";
-import { bg, bgLabel, formatList } from "#lib/utils/formatting.js";
+import { bgLabel, formatList, bgText, typedPercent } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
 
 export function confidenceLabel(c: ClusterConfidence | undefined): string {
@@ -18,8 +18,8 @@ export function confidenceLabel(c: ClusterConfidence | undefined): string {
 }
 
 /**
- * A confidence level's key, which names both its chart texture and its badge
- * variant, so a chart band and its chip always match.
+ * A confidence level's key, which names both its chart texture and its badge variant, so a chart
+ * band and its chip always match.
  */
 export function confidenceKey(
   c: ClusterConfidence | undefined
@@ -45,10 +45,10 @@ export function describeCluster(cluster: GlucoseCluster): string {
   if (d.peakIncoherenceRatio != null) {
     const percent = Math.round(d.peakIncoherenceRatio * 100);
     // @wc-include
-    parts.push(`${percent}% incoherent`);
+    parts.push(`${typedPercent(percent)} incoherent`);
   }
   if (d.spikePromoted && d.maxStep != null) {
-    const step = `${bg(d.maxStep)} ${bgLabel()}`;
+    const step = `${bgText(d.maxStep)} ${bgLabel()}`;
     // @wc-include
     parts.push(`${step} single-step change`);
   }

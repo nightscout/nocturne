@@ -4,7 +4,6 @@ import type { UserDisplayPreferences } from "#lib/api/index.js";
 // Node env (browser=false): DOM/cookie I/O is skipped, so we exercise the pure
 // hydration mapping — the crux of the cross-device fix (server prefs -> store).
 vi.mock("$app/env", () => ({ browser: false, dev: false }));
-vi.mock("$app/navigation", () => ({}));
 vi.mock("$app/state", () => ({}));
 vi.mock("mode-watcher", () => ({
   setMode: vi.fn(),
@@ -232,8 +231,9 @@ describe("readCookieFrom", () => {
   });
 
   it("takes the newer of two same-name cookies, not the first", () => {
-    expect(readCookieFrom("nocturne-prefs=stale; nocturne-prefs=fresh", "nocturne-prefs"))
-      .toBe("fresh");
+    expect(readCookieFrom("nocturne-prefs=stale; nocturne-prefs=fresh", "nocturne-prefs")).toBe(
+      "fresh"
+    );
   });
 
   it("does not match a cookie whose name merely starts the same", () => {

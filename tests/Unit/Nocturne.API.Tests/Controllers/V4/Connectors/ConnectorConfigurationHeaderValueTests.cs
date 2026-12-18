@@ -186,11 +186,10 @@ public class ConnectorConfigurationHeaderValueTests
         _configService
             .Setup(s => s.SaveConfigurationAsync(
                 connector, It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ConnectorConfigurationResponse
-            {
-                ConnectorName = connector,
-                Configuration = JsonDocument.Parse("{}"),
-            });
+            .ReturnsAsync(new StoredConnectorConfiguration(
+                new ConnectorConfigurationResponse { ConnectorName = connector, Configuration = JsonDocument.Parse("{}") },
+                [],
+                false));
 
         var configuration = JsonDocument.Parse(JsonSerializer.Serialize(
             new Dictionary<string, object> { ["url"] = "https://remote.example", ["accessToken"] = accessToken }));

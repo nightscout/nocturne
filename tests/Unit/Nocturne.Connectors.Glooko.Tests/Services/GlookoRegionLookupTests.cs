@@ -249,12 +249,12 @@ public class GlookoRegionLookupTests
 
         return new GlookoAuthTokenProvider(
             new HttpClient(handler),
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
             ResolvedTenant.Accessor(),
             NullLogger<GlookoAuthTokenProvider>.Instance,
             retryDelay.Object,
-            httpClientFactory: httpClientFactory);
+            httpClientFactory: httpClientFactory, timeProvider: TimeProvider.System);
     }
 
     private static string Sha256Hex(string value) =>

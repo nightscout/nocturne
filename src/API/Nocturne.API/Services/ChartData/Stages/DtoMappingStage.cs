@@ -34,12 +34,16 @@ namespace Nocturne.API.Services.ChartData.Stages;
 /// <seealso cref="ChartDataContext"/>
 internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService) : IChartDataStage
 {
+    private const int MarkerLabelLength = 20;
+
+    private static string MarkerLabel(IEnumerable<string> foodNames) =>
+        ColumnText.Fit(string.Join(", ", foodNames), MarkerLabelLength);
+
     public async Task<ChartDataContext> ExecuteAsync(ChartDataContext context, CancellationToken cancellationToken)
     {
         var runs = GlucoseGaps.Mark(context.SensorGlucoseList.OrderBy(r => r.Mills).ToList(), context.SensorGlucoseBefore);
-        var (glucoseData, trustedYMax) = ChartDataService.BuildGlucoseData(context.SensorGlucoseList.ToList(), runs);
-        var (invalidGlucoseData, invalidYMax) = ChartDataService.BuildGlucoseData(context.InvalidSensorGlucoseList.ToList());
-        var glucoseYMax = Math.Max(trustedYMax, invalidYMax);
+        var glucoseData = ChartDataService.BuildGlucoseData(context.SensorGlucoseList.ToList(), runs);
+        var invalidGlucoseData = ChartDataService.BuildGlucoseData(context.InvalidSensorGlucoseList.ToList());
 
         var bolusMarkers = ChartDataService.BuildBolusMarkers(context.DisplayBoluses.ToList());
         var carbMarkers = ChartDataService.BuildCarbMarkers(context.DisplayCarbIntakes.ToList(), context.Zone);
@@ -107,11 +111,16 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
             .OrderBy(p => p.Time)
             .ToList();
 
+        var fluidMarkers = context.FluidIntakeList
+            .Where(f => f.VolumeMl > 0)
+            .Select(f => new FluidMarkerDto { Time = f.Mills, VolumeMl = f.VolumeMl, DataSource = f.DataSource })
+            .OrderBy(p => p.Time)
+            .ToList();
+
         return context with
         {
             GlucoseData = glucoseData,
             InvalidGlucoseData = invalidGlucoseData,
-            GlucoseYMax = glucoseYMax,
             GlucoseGapLimitMinutes = runs.LimitMinutes,
             BolusMarkers = bolusMarkers,
             CarbMarkers = carbMarkers,
@@ -131,6 +140,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
             TrackerMarkers = trackerMarkers,
             HeartRateSeries = heartRateSeries,
             StepSeries = stepSeries,
+            FluidMarkers = fluidMarkers,
         };
     }
 
@@ -279,12 +289,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
                 var offsetTime = baseMills + offsetMs;
                 var totalCarbs = group.Sum(f => (double)f.Carbs);
                 var labels = group.Where(f => f.FoodName != null).Select(f => f.FoodName!).ToList();
-                var label =
-                    labels.Count > 0
-                        ? string.Join(", ", labels)[
-                            ..Math.Min(string.Join(", ", labels).Length, 20)
-                        ]
-                        : null;
+                var label = labels.Count > 0 ? MarkerLabel(labels) : null;
 
                 carbMarkers.Add(
                     new CarbMarkerDto
@@ -313,8 +318,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
                     );
                     if (baseMarker != null)
                     {
-                        var joined = string.Join(", ", baseLabels);
-                        baseMarker.Label = joined[..Math.Min(joined.Length, 20)];
+                        baseMarker.Label = MarkerLabel(baseLabels);
                     }
                 }
             }

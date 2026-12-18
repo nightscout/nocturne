@@ -2,11 +2,11 @@
  * A report's unsaved changes, kept in this browser so a reload or a navigation does not lose them:
  * one draft for a new report and one for each saved report, by id, for each member of each tenant.
  * A draft holds what the report shows (titles, foods, dates, thresholds), so it is dropped when the
- * member's session ends (see `member-storage.ts`), when its report is deleted or found gone, and once
- * it is `DRAFT_MAX_AGE_MS` old. Browser storage can be missing, or refuse a read or a write (a private
- * window, blocked or full storage); then nothing is kept, the workspace works as before, and
- * `ReportDraft.kept` says so. A page with no one member to keep it for (a guest session, no subject)
- * keeps nothing either.
+ * member's session ends (see `member-storage.ts`), when its report is deleted or found gone, and
+ * once it is `DRAFT_MAX_AGE_MS` old. Browser storage can be missing, or refuse a read or a write (a
+ * private window, blocked or full storage); then nothing is kept, the workspace works as before,
+ * and `ReportDraft.kept` says so. A page with no one member to keep it for (a guest session, no
+ * subject) keeps nothing either.
  */
 import { clearMemberKeys, memberKey, type MemberOwner } from "#lib/stores/member-storage.js";
 import { BUILDER_VERSION } from "./saved-state.js";
@@ -47,8 +47,14 @@ function parse(raw: string | null): Draft | null {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null) return null;
-    const [version, state, savedAt, writtenAt]: unknown[] = ["version", "state", "savedAt", "writtenAt"].map((k) => Reflect.get(parsed, k));
-    if (typeof version !== "number" || state === undefined || typeof writtenAt !== "number") return null;
+    const [version, state, savedAt, writtenAt]: unknown[] = [
+      "version",
+      "state",
+      "savedAt",
+      "writtenAt",
+    ].map((k) => Reflect.get(parsed, k));
+    if (typeof version !== "number" || state === undefined || typeof writtenAt !== "number")
+      return null;
     if (savedAt !== null && typeof savedAt !== "string") return null;
     return { version, state, savedAt, writtenAt };
   } catch {
@@ -66,8 +72,17 @@ export function readDraft(owner: DraftOwner, id: string): Draft | null {
   }
 }
 
-/** Keeps `text` as the draft of report `id`; false when storage refused the write or there is no one to keep it for. */
-export function writeDraft(owner: DraftOwner, id: string, text: string, savedAt: string | null, now = Date.now()): boolean {
+/**
+ * Keeps `text` as the draft of report `id`; false when storage refused the write or there is no one
+ * to keep it for.
+ */
+export function writeDraft(
+  owner: DraftOwner,
+  id: string,
+  text: string,
+  savedAt: string | null,
+  now = Date.now()
+): boolean {
   const key = draftKey(owner, id);
   if (!key) return false;
   try {
@@ -80,11 +95,16 @@ export function writeDraft(owner: DraftOwner, id: string, text: string, savedAt:
 }
 
 /**
- * Marks the draft of report `id`, made to the saved version `from`, as made to `to`: for a write that
- * changed the report but not what the draft changes (a rename), so the draft does not read as made
- * to an older version.
+ * Marks the draft of report `id`, made to the saved version `from`, as made to `to`: for a write
+ * that changed the report but not what the draft changes (a rename), so the draft does not read as
+ * made to an older version.
  */
-export function moveDraftVersion(owner: DraftOwner, id: string, from: string | null, to: string | null): void {
+export function moveDraftVersion(
+  owner: DraftOwner,
+  id: string,
+  from: string | null,
+  to: string | null
+): void {
   const draft = readDraft(owner, id);
   if (!draft || draft.savedAt !== from || from === to) return;
   writeDraft(owner, id, JSON.stringify(draft.state), to, draft.writtenAt);
@@ -161,11 +181,15 @@ export class ReportDraft {
   /**
    * The report to show: `opened`, or the report this browser's draft describes when there is one
    * that differs from it and was made to the same saved version (`savedAt`). A draft made to an
-   * older version is held in `stale` and `opened` is shown. `fromDraft` makes a report from a draft,
-   * or null when the draft no longer reads. With no `opened` (a new report), the draft's report, or
-   * null.
+   * older version is held in `stale` and `opened` is shown. `fromDraft` makes a report from a
+   * draft, or null when the draft no longer reads. With no `opened` (a new report), the draft's
+   * report, or null.
    */
-  open(opened: Report | null, savedAt: string | null, fromDraft: (draft: Draft) => Report | null): Report | null {
+  open(
+    opened: Report | null,
+    savedAt: string | null,
+    fromDraft: (draft: Draft) => Report | null
+  ): Report | null {
     dropExpiredDrafts();
     this.#baseline = opened ? stateText(opened) : null;
     this.#savedAt = savedAt;

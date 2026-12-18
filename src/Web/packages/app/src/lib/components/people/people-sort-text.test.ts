@@ -3,8 +3,14 @@ import { PeopleSortColumn, PeopleSortDirection, type PeopleSort } from "@nocturn
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { sortChoiceLabel, sortColumnName } from "./people-sort-text.svelte.js";
 
-const ascending = (column: PeopleSortColumn): PeopleSort => ({ column, direction: PeopleSortDirection.Ascending });
-const descending = (column: PeopleSortColumn): PeopleSort => ({ column, direction: PeopleSortDirection.Descending });
+const ascending = (column: PeopleSortColumn): PeopleSort => ({
+  column,
+  direction: PeopleSortDirection.Ascending,
+});
+const descending = (column: PeopleSortColumn): PeopleSort => ({
+  column,
+  direction: PeopleSortDirection.Descending,
+});
 
 afterEach(() => {
   glucoseUnits.current = "mg/dl";
@@ -12,7 +18,8 @@ afterEach(() => {
 
 describe("the sort names", () => {
   it("names every column", () => {
-    for (const column of Object.values(PeopleSortColumn)) expect(sortColumnName(column)).toMatch(/\S/);
+    for (const column of Object.values(PeopleSortColumn))
+      expect(sortColumnName(column)).toMatch(/\S/);
   });
 
   it("names a glucose band by its edge where the review gives it, and by a word where it does not", () => {
@@ -36,7 +43,11 @@ describe("the sort names", () => {
   it("names a sort by its column and its direction, a name by the alphabet", () => {
     expect(sortChoiceLabel(ascending(PeopleSortColumn.Name), true)).toBe("Name, A to Z");
     expect(sortChoiceLabel(descending(PeopleSortColumn.Name), true)).toBe("Name, Z to A");
-    expect(sortChoiceLabel(ascending(PeopleSortColumn.Glucose), true)).toBe("Glucose, lowest first");
-    expect(sortChoiceLabel(descending(PeopleSortColumn.TimeBelow), true, { low: 70 })).toBe("Below 70, highest first");
+    expect(sortChoiceLabel(ascending(PeopleSortColumn.Glucose), true)).toBe(
+      "Glucose, lowest first"
+    );
+    expect(sortChoiceLabel(descending(PeopleSortColumn.TimeBelow), true, { low: 70 })).toBe(
+      "Below 70, highest first"
+    );
   });
 });

@@ -17,7 +17,9 @@ vi.mock("water-ui", async (importOriginal) => ({
   watchSurface: () => () => {},
   getEngineHost: () => ({ ready: true, booting: null }),
 }));
-const migrationHistory = vi.hoisted(() => ({ jobs: [] as { id: string; state: MigrationJobState }[] }));
+const migrationHistory = vi.hoisted(() => ({
+  jobs: [] as { id: string; state: MigrationJobState }[],
+}));
 vi.mock("#lib/api/generated/migrations.generated.remote.js", () => ({
   getHistory: () => remoteQuery(() => migrationHistory.jobs),
   startFromConnector: vi.fn(),
@@ -78,10 +80,8 @@ import { goto } from "$app/navigation";
 import { MigrationJobState } from "#lib/api/index.js";
 import SetupPage from "./SetupWizard.svelte";
 
-const freshCard = () =>
-  page.getByRole("radio", { name: /Start with a blank slate/ });
-const migrationCard = () =>
-  page.getByRole("radio", { name: /Migrate .*Nightscout data/ });
+const freshCard = () => page.getByRole("radio", { name: /Start with a blank slate/ });
+const migrationCard = () => page.getByRole("radio", { name: /Migrate .*Nightscout data/ });
 const continueButton = () => page.getByRole("button", { name: "Continue" });
 const skipButton = () => page.getByRole("button", { name: "Skip for now" });
 
@@ -89,6 +89,13 @@ async function renderAtPath() {
   render(SetupPage);
   await skipButton().click();
   await expect.element(freshCard()).toBeVisible();
+}
+
+/** The step's own artwork: the choice cards' wash artwork is never given an autoplay. */
+async function stepArtwork() {
+  const find = () => document.querySelector('[data-testid="artwork"][data-autoplay]');
+  await vi.waitFor(() => expect(find()).not.toBeNull());
+  return page.elementLocator(find()!);
 }
 
 const sendingCopy = () => page.getByText(/Choose a cloud service/);
@@ -121,16 +128,14 @@ describe("setup who-for step", () => {
     await expect.element(group).toBeVisible();
     expect(group.getByRole("radio").elements()).toHaveLength(3);
     await expect.element(page.getByText("Step 1 of 6")).toBeVisible();
-    await expect
-      .element(page.getByTestId("artwork"))
-      .toHaveAttribute("data-artwork", "people-group");
+    await expect.element(await stepArtwork()).toHaveAttribute("data-artwork", "people-group");
   });
 
   it("paints the step's artwork inside the card, and folds the step list away on a phone", async () => {
     await page.viewport(360, 800);
     render(SetupPage);
 
-    await expect.element(page.getByTestId("artwork")).toBeVisible();
+    await expect.element(await stepArtwork()).toBeVisible();
     expect(document.querySelector("section [data-testid=artwork]")).not.toBeNull();
     await expect
       .element(page.getByRole("button", { name: "Finish", exact: true }))
@@ -206,7 +211,10 @@ describe("setup who-for step", () => {
     await page.getByLabelText("What is their name?").fill("Alex");
     await continueButton().click();
 
-    expect(relationship.set).toHaveBeenCalledWith({ relationship: "Caregiver", patientName: "Alex" });
+    expect(relationship.set).toHaveBeenCalledWith({
+      relationship: "Caregiver",
+      patientName: "Alex",
+    });
     await expect
       .element(page.getByRole("radio", { name: /Migrate Alex's Nightscout data/ }))
       .toBeVisible();
@@ -240,9 +248,7 @@ describe("setup path step", () => {
     await renderAtPath();
 
     await expect.element(freshCard()).toHaveAttribute("aria-checked", "true");
-    await expect
-      .element(page.getByText("Fresh start", { exact: true }))
-      .toBeVisible();
+    await expect.element(page.getByText("Fresh start", { exact: true })).toBeVisible();
   });
 
   it("stays on the path step when a card is selected", async () => {
@@ -250,13 +256,9 @@ describe("setup path step", () => {
 
     await migrationCard().click();
 
-    await expect
-      .element(migrationCard())
-      .toHaveAttribute("aria-checked", "true");
+    await expect.element(migrationCard()).toHaveAttribute("aria-checked", "true");
     await expect.element(page.getByText("Step 2 of 6")).toBeVisible();
-    await expect
-      .element(page.getByText("Nightscout migration", { exact: true }))
-      .toBeVisible();
+    await expect.element(page.getByText("Nightscout migration", { exact: true })).toBeVisible();
   });
 
   it("advances along the chosen path on Continue", async () => {
@@ -266,9 +268,7 @@ describe("setup path step", () => {
     await continueButton().click();
 
     await expect.element(page.getByText("Step 3 of 6")).toBeVisible();
-    await expect
-      .element(page.getByText("Nightscout migration", { exact: true }))
-      .toBeVisible();
+    await expect.element(page.getByText("Nightscout migration", { exact: true })).toBeVisible();
     await expect.element(migrationCard()).not.toBeInTheDocument();
   });
 
@@ -289,9 +289,7 @@ describe("setup path step", () => {
     await continueButton().click();
     await page.getByRole("button", { name: "Back" }).click();
 
-    await expect
-      .element(migrationCard())
-      .toHaveAttribute("aria-checked", "true");
+    await expect.element(migrationCard()).toHaveAttribute("aria-checked", "true");
     await expect.element(freshCard()).toHaveAttribute("aria-checked", "false");
   });
 });
@@ -310,16 +308,18 @@ describe("setup chrome", () => {
   it("shows each step's artwork beside it", async () => {
     await renderAtPath();
 
-    const artwork = page.getByTestId("artwork");
-    await expect.element(artwork).toHaveAttribute("data-artwork", "crescent-moon");
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-choice-wash] [data-testid=artwork]")).not.toBeNull()
+    );
+    await expect.element(await stepArtwork()).toHaveAttribute("data-artwork", "crescent-moon");
 
     await continueButton().click();
 
-    await expect.element(artwork).toHaveAttribute("data-artwork", "world-globe");
+    await expect.element(await stepArtwork()).toHaveAttribute("data-artwork", "world-globe");
 
     await skipButton().click();
 
-    await expect.element(artwork).toHaveAttribute("data-artwork", "plug");
+    await expect.element(await stepArtwork()).toHaveAttribute("data-artwork", "plug");
   });
 
   // Leaving marks onboarding complete on the server, but nothing past the
@@ -365,9 +365,7 @@ describe("setup import step", () => {
     await expect
       .element(page.getByRole("button", { name: "Skip for now" }))
       .not.toBeInTheDocument();
-    await expect
-      .element(page.getByRole("button", { name: "Back" }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Back" })).not.toBeInTheDocument();
 
     await page.getByRole("button", { name: "Finish" }).click();
 
@@ -481,7 +479,10 @@ describe("setup units step", () => {
     await continueButton().click();
 
     expect(unitsAnswer.set).toHaveBeenCalledWith({ glucoseUnits: "mg/dl", timezone: browserZone });
-    expect(applyPreferences).toHaveBeenCalledWith({ glucoseUnits: "mg/dl" }, { refreshCookie: true });
+    expect(applyPreferences).toHaveBeenCalledWith(
+      { glucoseUnits: "mg/dl" },
+      { refreshCookie: true }
+    );
     await expect.element(sendingCopy()).toBeVisible();
   });
 
@@ -491,7 +492,10 @@ describe("setup units step", () => {
 
     await continueButton().click();
 
-    expect(unitsAnswer.set).toHaveBeenCalledWith({ glucoseUnits: "mmol", timezone: "Pacific/Auckland" });
+    expect(unitsAnswer.set).toHaveBeenCalledWith({
+      glucoseUnits: "mmol",
+      timezone: "Pacific/Auckland",
+    });
   });
 
   // The step shows a checked unit; leaving it any way but with that unit saved would put the
@@ -502,7 +506,10 @@ describe("setup units step", () => {
     await skipButton().click();
 
     expect(unitsAnswer.set).toHaveBeenCalledWith({ glucoseUnits: "mmol", timezone: browserZone });
-    expect(applyPreferences).toHaveBeenCalledWith({ glucoseUnits: "mmol" }, { refreshCookie: true });
+    expect(applyPreferences).toHaveBeenCalledWith(
+      { glucoseUnits: "mmol" },
+      { refreshCookie: true }
+    );
     await expect.element(sendingCopy()).toBeVisible();
   });
 

@@ -1,3 +1,5 @@
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
@@ -215,11 +217,8 @@ public interface ILegacyKeyedRepository<TRecord>
     Task<IEnumerable<LegacyCorrelation>> GetCorrelationIdsByLegacyIdAsync(
         IEnumerable<string> legacyIds, CancellationToken ct = default);
 
-    /// <summary>
-    /// The ids among <paramref name="legacyIds"/> a re-upload would find held, from any source: by a
-    /// live record, or by one the user deleted.
-    /// </summary>
-    Task<IReadOnlySet<string>> GetHeldLegacyIdsAsync(
+    /// <inheritdoc cref="IFingerprintedLegacyKeys.GetHeldLegacyIdsAsync"/>
+    Task<HeldLegacyIds> GetHeldLegacyIdsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
     /// <summary>The ids among <paramref name="legacyIds"/> a deleted row is stored under, whoever deleted it.</summary>

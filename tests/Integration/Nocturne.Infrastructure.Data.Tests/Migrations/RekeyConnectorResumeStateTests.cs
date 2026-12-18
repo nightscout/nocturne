@@ -113,7 +113,7 @@ public class RekeyConnectorResumeStateFixture : IAsyncLifetime
 
         await using (var db = new NocturneDbContext(Options(_app)) { TenantId = TenantA })
         {
-            var configurations = new ConnectorConfigurationRepository(db.AsFactory());
+            var configurations = new ConnectorConfigurationRepository(db.AsFactory(), time: TimeProvider.System);
             GlookoResumeAsRead = await configurations.GetResumeStateAsync("glooko", CancellationToken.None);
             GlookoSsv2AsRead = await configurations.GetVendorStateAsync("glooko", "/api/v2/cgm/egvs", CancellationToken.None);
             TandemProfileAsRead = await configurations.GetVendorStateAsync("tandem", "profile:1", CancellationToken.None);
@@ -122,7 +122,7 @@ public class RekeyConnectorResumeStateFixture : IAsyncLifetime
         }
 
         await using (var db = new NocturneDbContext(Options(_app)) { TenantId = TenantC })
-            GlookoResumeOfTenantCAsRead = await new ConnectorConfigurationRepository(db.AsFactory())
+            GlookoResumeOfTenantCAsRead = await new ConnectorConfigurationRepository(db.AsFactory(), time: TimeProvider.System)
                 .GetResumeStateAsync("glooko", CancellationToken.None);
     }
 

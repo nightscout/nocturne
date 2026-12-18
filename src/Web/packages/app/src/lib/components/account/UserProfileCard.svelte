@@ -16,7 +16,10 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { formatSessionExpiry, getAuthStore } from "#lib/stores/auth-store.svelte.js";
   import { formatMediumDateTime } from "#lib/utils/formatting.js";
-  import { upload as uploadAvatar, remove as deleteAvatar } from "#lib/api/generated/avatars.generated.remote.js";
+  import {
+    upload as uploadAvatar,
+    remove as deleteAvatar,
+  } from "#lib/api/generated/avatars.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
 
   interface User {
@@ -98,7 +101,9 @@
           title="Change avatar"
         >
           <UserAvatar name={user.name} src={localAvatarUrl} size="lg" />
-          <div class="absolute inset-0 flex items-center justify-center rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity">
+          <div
+            class="absolute inset-0 flex items-center justify-center rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity"
+          >
             {#if isUploading}
               <Loader2 class="h-5 w-5 text-white animate-spin" />
             {:else}
@@ -170,9 +175,7 @@
   <Card.Content class="space-y-6">
     <!-- Account Details -->
     <div class="space-y-4">
-      <h3
-        class="text-sm font-medium text-muted-foreground uppercase tracking-wider"
-      >
+      <h3 class="text-sm font-medium text-muted-foreground uppercase tracking-wider">
         Account details
       </h3>
 

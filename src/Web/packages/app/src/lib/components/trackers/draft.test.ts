@@ -5,7 +5,14 @@ import {
   TrackerCategory,
   TrackerMode,
 } from "@nocturne/api-client";
-import { beginLifespanEdit, draftFrom, holdsInsulin, newDraftFrom, postedThresholds, showsCovers } from "./draft";
+import {
+  beginLifespanEdit,
+  draftFrom,
+  holdsInsulin,
+  newDraftFrom,
+  postedThresholds,
+  showsCovers,
+} from "./draft";
 
 const sensor = {
   id: "d1",
@@ -15,21 +22,39 @@ const sensor = {
   lifespanHours: 240,
   notificationThresholds: [
     { id: "t1", alertRuleId: "r1", urgency: NotificationUrgency.Warn, hours: -24, displayOrder: 0 },
-    { id: "t2", alertRuleId: "r2", urgency: NotificationUrgency.Hazard, hours: 240, displayOrder: 1 },
-    { id: "t3", alertRuleId: "r3", urgency: NotificationUrgency.Urgent, hours: 251, displayOrder: 2 },
+    {
+      id: "t2",
+      alertRuleId: "r2",
+      urgency: NotificationUrgency.Hazard,
+      hours: 240,
+      displayOrder: 1,
+    },
+    {
+      id: "t3",
+      alertRuleId: "r3",
+      urgency: NotificationUrgency.Urgent,
+      hours: 251,
+      displayOrder: 2,
+    },
   ],
 };
 
 describe("tracker draft", () => {
   it("keeps the thresholds of a definition under edit tied to their rules", () => {
-    expect(draftFrom(sensor).notifications[0]).toMatchObject({ id: "t1", alertRuleId: "r1", hours: -24 });
+    expect(draftFrom(sensor).notifications[0]).toMatchObject({
+      id: "t1",
+      alertRuleId: "r1",
+      hours: -24,
+    });
   });
 
   it("starts a new definition with thresholds that belong to no rule", () => {
     const draft = newDraftFrom(sensor);
 
     expect(draft.notifications.map((n) => n.hours)).toEqual([-24, 240, 251]);
-    expect(draft.notifications.every((n) => n.id === undefined && n.alertRuleId === undefined)).toBe(true);
+    expect(
+      draft.notifications.every((n) => n.id === undefined && n.alertRuleId === undefined)
+    ).toBe(true);
   });
 
   it("moves the thresholds at and after the end of the lifespan with it", () => {
@@ -67,7 +92,10 @@ describe("tracker draft", () => {
 
   it("does not post a threshold with no time", () => {
     const draft = newDraftFrom(sensor);
-    draft.notifications = [...draft.notifications, { urgency: NotificationUrgency.Info, hours: undefined }];
+    draft.notifications = [
+      ...draft.notifications,
+      { urgency: NotificationUrgency.Info, hours: undefined },
+    ];
 
     expect(postedThresholds(draft)).toHaveLength(3);
   });

@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Nocturne.API.Services.Realtime;
 
@@ -37,7 +38,7 @@ public class FoodServiceTests
             _mockFoodRepository.Object,
             _mockDocumentProcessingService.Object,
             Mock.Of<IDataEventSink<Food>>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             _mockLogger.Object
         );
     }
@@ -54,7 +55,7 @@ public class FoodServiceTests
             _mockFoodRepository.Object,
             _mockDocumentProcessingService.Object,
             Mock.Of<IDataEventSink<Food>>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             _mockLogger.Object
         );
 
@@ -73,7 +74,7 @@ public class FoodServiceTests
                 null!,
                 _mockDocumentProcessingService.Object,
                     Mock.Of<IDataEventSink<Food>>(),
-                Mock.Of<IAuditContext>(),
+                new TestAuditActor(),
                 _mockLogger.Object
             )
         );
@@ -90,7 +91,7 @@ public class FoodServiceTests
                 _mockFoodRepository.Object,
                 null!,
                     Mock.Of<IDataEventSink<Food>>(),
-                Mock.Of<IAuditContext>(),
+                new TestAuditActor(),
                 _mockLogger.Object
             )
         );
@@ -107,7 +108,7 @@ public class FoodServiceTests
                 _mockFoodRepository.Object,
                 _mockDocumentProcessingService.Object,
                     Mock.Of<IDataEventSink<Food>>(),
-                Mock.Of<IAuditContext>(),
+                new TestAuditActor(),
                 null!
             )
         );
@@ -505,6 +506,39 @@ public class FoodServiceTests
             _foodService.CreateFoodAsync(inputFoods, FoodWriteMode.Native, CancellationToken.None)
         );
         exception.Should().Be(expectedException);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task CreateFoodAsync_ForOneFoodPostedTwice_AnswersBothAndAnnouncesTheLastCopyOnce()
+    {
+        var events = new Mock<IDataEventSink<Food>>();
+        var id = "507f1f77bcf86cd799439011";
+        var firstCopy = new Food { Id = id, Name = "first", DataSource = null };
+        var lastCopy = new Food { Id = id, Name = "second", DataSource = "last-source" };
+        _mockFoodRepository
+            .Setup(x => x.CreateFoodAsync(It.IsAny<IEnumerable<Food>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([firstCopy, lastCopy]);
+        var service = new FoodService(
+            _mockFoodRepository.Object,
+            _mockDocumentProcessingService.Object,
+            events.Object,
+            new TestAuditActor(),
+            _mockLogger.Object
+        );
+
+        var result = await service.CreateFoodAsync(
+            [new Food { Id = id, Name = "first" }, new Food { Id = id, Name = "second" }],
+            FoodWriteMode.Legacy,
+            CancellationToken.None
+        );
+
+        result.Should().HaveCount(2);
+        events.Verify(
+            e => e.OnCreatedAsync(
+                It.Is<IReadOnlyList<Food>>(items => items.Count == 1 && ReferenceEquals(items[0], lastCopy)),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     #endregion

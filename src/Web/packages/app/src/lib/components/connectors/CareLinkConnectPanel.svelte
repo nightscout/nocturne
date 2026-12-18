@@ -36,8 +36,10 @@
   // The custom-scheme URL the user must copy from the redirect (matches the server-side parser).
   const REDIRECT_PREFIX = "com.medtronic.carepartner:/sso";
 
-  /** Pull the authorization code out of whatever the user pastes — a bare code, the full
-   *  redirect URL, or a URL with extra query params/whitespace. Mirrors the server's extraction. */
+  /**
+   * Pull the authorization code out of whatever the user pastes — a bare code, the full redirect
+   * URL, or a URL with extra query params/whitespace. Mirrors the server's extraction.
+   */
   function extractCode(input: string): string | null {
     const trimmed = input.trim();
     if (!trimmed) return null;
@@ -156,8 +158,8 @@
       Connect your CareLink account
     </CardTitle>
     <CardDescription>
-      Sign in to Medtronic CareLink in your browser. Your password is never sent to Nocturne. Nocturne stores only a
-      revocable access token.
+      Sign in to Medtronic CareLink in your browser. Your password is never sent to Nocturne.
+      Nocturne stores only a revocable access token.
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-4">
@@ -183,7 +185,8 @@
           >
         </div>
         <p class="text-xs text-muted-foreground">
-          Australia, NZ, Europe and most of the world use EU. Choose US only for a US CareLink account.
+          Australia, NZ, Europe and most of the world use EU. Choose US only for a US CareLink
+          account.
         </p>
       </div>
       <Button onclick={beginConnect} disabled={busy}>
@@ -198,7 +201,8 @@
         </p>
         <p class="text-xs text-muted-foreground">
           The desktop app opens the CareLink sign-in in its own window and captures the code
-          automatically. You do not need developer tools. Generate a link code and open it in the app.
+          automatically. You do not need developer tools. Generate a link code and open it in the
+          app.
         </p>
         <a
           href={DESKTOP_DOWNLOAD_URL}
@@ -214,7 +218,9 @@
             {busy ? "Generating…" : "Generate link code"}
           </Button>
         {:else}
-          <div class="rounded bg-muted px-2 py-1 font-mono text-xs break-all">{desktopLinkCode}</div>
+          <div class="rounded bg-muted px-2 py-1 font-mono text-xs break-all">
+            {desktopLinkCode}
+          </div>
           <div class="flex flex-wrap items-center gap-2">
             <Button size="sm" href={desktopLinkCode}>
               <Monitor class="h-3.5 w-3.5 mr-1" />
@@ -242,8 +248,9 @@
         <li>
           When you finish, the page does not visibly move. It redirects to a link that your browser
           cannot open. You need to copy that link. Open developer tools first:
-          <span class="font-medium text-foreground">press <kbd class="px-1 rounded border bg-muted">F12</kbd></span>,
-          go to the <span class="font-medium text-foreground">Network</span> tab, and select
+          <span class="font-medium text-foreground"
+            >press <kbd class="px-1 rounded border bg-muted">F12</kbd></span
+          >, go to the <span class="font-medium text-foreground">Network</span> tab, and select
           <span class="font-medium text-foreground">Preserve log</span> before signing in.
         </li>
         <li>
@@ -251,7 +258,8 @@
           <div class="mt-1 rounded bg-muted px-2 py-1 font-mono text-xs break-all text-foreground">
             {REDIRECT_PREFIX}?code=…
           </div>
-          Open its context menu → <span class="font-medium text-foreground">Copy → Copy URL</span>.
+          Open its context menu →
+          <span class="font-medium text-foreground">Copy → Copy URL</span>.
         </li>
         <li>Paste the whole thing below. You do not need to trim it.</li>
       </ol>
@@ -292,9 +300,8 @@
         <div>
           <p class="font-medium">CareLink connected.</p>
           <p class="text-muted-foreground">
-            {connectedUsername
-              ? `Signed in as ${connectedUsername}. `
-              : ""}Your refresh token is stored. Syncing uses it automatically.
+            {connectedUsername ? `Signed in as ${connectedUsername}. ` : ""}Your refresh token is
+            stored. Syncing uses it automatically.
           </p>
         </div>
       </div>

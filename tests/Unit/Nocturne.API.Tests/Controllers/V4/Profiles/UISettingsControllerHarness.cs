@@ -12,6 +12,7 @@ using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
+using Nocturne.API.Tests.Services.Alerts;
 using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Profiles;
@@ -138,10 +139,10 @@ internal static class UISettingsControllerHarness
         var alertSettings = new Mock<ITenantAlertSettingsRepository>();
         alertSettings.Setup(a => a.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(doNotDisturb.Schedule);
         var dndWindows = new Mock<IDndWindowRepository>();
-        IReadOnlyList<DndWindowRecord> manual = doNotDisturb.ManualMute
-            ? [new DndWindowRecord(Guid.NewGuid(), DndScope.All, time.GetUtcNow().UtcDateTime.AddHours(-1), null, null, null, "manual", time.GetUtcNow().UtcDateTime.AddHours(-1))]
+        IReadOnlyList<DndWindowSnapshot> manual = doNotDisturb.ManualMute
+            ? [new DndWindowSnapshot(DndScope.All, time.GetUtcNow().UtcDateTime.AddHours(-1), null, null, time.GetUtcNow().UtcDateTime.AddHours(-1))]
             : [];
-        dndWindows.Setup(w => w.GetActiveAsync(DndScope.All, It.IsAny<CancellationToken>())).ReturnsAsync(manual);
+        dndWindows.Setup(w => w.GetUnexpiredSnapshotsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(manual);
         var therapy = new Mock<ITherapySettingsResolver>();
         therapy.Setup(t => t.GetTimezoneAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync(zoneId);
         var services = new ServiceCollection();
@@ -167,8 +168,7 @@ internal static class UISettingsControllerHarness
                 Mock.Of<IShareClockReader>(),
                 NullLogger<TenantClockResolver>.Instance
             ),
-            alertSettings.Object,
-            dndWindows.Object,
+            DoNotDisturbNows.Over(alertSettings.Object, dndWindows.Object, therapy.Object),
             time
         )
         {

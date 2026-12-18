@@ -75,10 +75,8 @@ public class AlertReplayServiceLeafLogTests
             _uploaderSnapshotRepository.Object,
             _stateSpanService.Object,
             _alertRepository.Object,
-            _alertSettings.Object,
-            _dndWindows.Object,
-            new Mock<Nocturne.Core.Contracts.V4.Repositories.ITargetRangeScheduleRepository>().Object,
-            new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.IActiveProfileResolver>().Object,
+            DoNotDisturbNows.Over(_alertSettings.Object, _dndWindows.Object),
+            new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.ITargetRangeResolver>().Object,
             new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.IProfileActivationResolver>().Object,
             new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.ITherapySettingsResolver>().Object,
             new Mock<Nocturne.Core.Contracts.Sleep.ISleepService>().Object,
@@ -87,6 +85,8 @@ public class AlertReplayServiceLeafLogTests
             Mock.Of<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository>(),
             Mock.Of<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>(),
             Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(),
+            Mock.Of<Nocturne.Core.Contracts.Health.IFluidIntakeService>(),
+
             Options.Create(new AlertEvaluationOptions()));
         var enricher = new SensorContextEnricher(
             enricherDeps,

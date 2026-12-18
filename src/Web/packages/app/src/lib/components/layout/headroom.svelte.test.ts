@@ -71,7 +71,10 @@ describe("Headroom", () => {
     render(Harness);
     await scrollTo(1000);
     expect(panel().bottom).toBeLessThanOrEqual(pinnedTop);
-    page.getByTestId("panel").element().dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    page
+      .getByTestId("panel")
+      .element()
+      .dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     await expect.poll(() => panel().top, { timeout: 1000 }).toBeCloseTo(pinnedTop, 0);
   });
 });

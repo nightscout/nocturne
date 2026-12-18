@@ -105,4 +105,78 @@ public partial class StatisticsControllerTests
         analytics.TimeInRange.Thresholds!.TargetTop.Should().Be(180);
         analytics.TimeInRange.Percentages.Target.Should().BeApproximately(100, 0.5);
     }
+
+    [Fact]
+    public async Task TimeInRange_JudgesByThePersonsTargetGroup()
+    {
+        var request = new TimeInRangeRequest { Entries = HalfAbovePregnancyRange() };
+
+        var result = await ControllerForTargetGroup(DiabetesPopulation.PregnancyType1).CalculateTimeInRange(request);
+
+        var metrics = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<TimeInRangeMetrics>().Subject;
+        metrics.Thresholds!.TargetTop.Should().Be(140);
+        metrics.Percentages.Target.Should().BeApproximately(50, 0.5);
+    }
+
+    [Fact]
+    public async Task TimeInRange_JudgesTheDefaultGroupByTheStandardRange()
+    {
+        var request = new TimeInRangeRequest { Entries = HalfAbovePregnancyRange() };
+
+        var result = await ControllerForTargetGroup(TargetGroups.Default).CalculateTimeInRange(request);
+
+        var metrics = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<TimeInRangeMetrics>().Subject;
+        metrics.Thresholds!.TargetTop.Should().Be(180);
+        metrics.Percentages.Target.Should().BeApproximately(100, 0.5);
+    }
+
+    [Fact]
+    public async Task TimeInRange_IgnoresThresholdsInTheBody()
+    {
+        var request = Deserialise<TimeInRangeRequest>(
+            "{\"thresholds\":{\"low\":40,\"targetBottom\":40,\"targetTop\":400,\"high\":400}}");
+        request.Entries = HalfAbovePregnancyRange();
+
+        var result = await ControllerForTargetGroup(DiabetesPopulation.PregnancyType1).CalculateTimeInRange(request);
+
+        var metrics = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<TimeInRangeMetrics>().Subject;
+        metrics.Thresholds!.TargetTop.Should().Be(140);
+        metrics.Percentages.Target.Should().BeApproximately(50, 0.5);
+    }
+
+    [Theory]
+    [InlineData(DiabetesPopulation.PregnancyType1)]
+    [InlineData(DiabetesPopulation.Elderly)]
+    public async Task ClinicalAssessment_JudgesByThePersonsTargetGroup(DiabetesPopulation group)
+    {
+        _patientRecordsMock.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(group);
+        _statsServiceMock
+            .Setup(s => s.AssessAgainstTargets(It.IsAny<GlucoseAnalytics>(), It.IsAny<DiabetesPopulation>()))
+            .Returns(new ClinicalTargetAssessment());
+
+        await CreateController().AssessAgainstTargets(new ClinicalAssessmentRequest());
+
+        _statsServiceMock.Verify(s => s.AssessAgainstTargets(It.IsAny<GlucoseAnalytics>(), group), Times.Once);
+    }
+
+    [Fact]
+    public async Task ClinicalAssessment_IgnoresAPopulationInTheBody()
+    {
+        var request = Deserialise<ClinicalAssessmentRequest>("{\"population\":\"Elderly\"}");
+        _patientRecordsMock.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DiabetesPopulation.PregnancyType1);
+        _statsServiceMock
+            .Setup(s => s.AssessAgainstTargets(It.IsAny<GlucoseAnalytics>(), It.IsAny<DiabetesPopulation>()))
+            .Returns(new ClinicalTargetAssessment());
+
+        await CreateController().AssessAgainstTargets(request);
+
+        _statsServiceMock.Verify(
+            s => s.AssessAgainstTargets(It.IsAny<GlucoseAnalytics>(), DiabetesPopulation.PregnancyType1), Times.Once);
+        _statsServiceMock.Verify(
+            s => s.AssessAgainstTargets(It.IsAny<GlucoseAnalytics>(), DiabetesPopulation.Elderly), Times.Never);
+    }
 }

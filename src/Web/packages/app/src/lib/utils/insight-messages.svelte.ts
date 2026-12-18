@@ -1,8 +1,10 @@
 /**
- * The copy for each clinical insight key. It is a module of its own, apart from the insight
- * logic, because wuchale extracts every capitalised string in a function of a `.svelte.ts`
- * file: the key fragments that logic matches on must not become catalogue messages.
+ * The copy for each clinical insight key. It is a module of its own, apart from the insight logic,
+ * because wuchale extracts every capitalised string in a function of a `.svelte.ts` file: the key
+ * fragments that logic matches on must not become catalogue messages.
  */
+
+import { onePlacePercent } from "#lib/utils/formatting.js";
 
 enum InsightKey {
   TimeInRangeExcellent = "TimeInRangeExcellent",
@@ -25,16 +27,19 @@ enum InsightKey {
 export type InsightTemplate = { title: string; description: string };
 
 /**
- * Observations only: each states a figure against its consensus reference and leaves the
- * conclusion to the reader (PRODUCT.md, "Data, not advice"). Bands are named rather than given
- * as mg/dL thresholds so the copy holds in either unit. Built per call so wuchale reads them in
- * the current locale; the figures are template holes so each sentence is one catalogue message.
+ * Observations only: each states a figure against its consensus reference and leaves the conclusion
+ * to the reader (PRODUCT.md, "Data, not advice"). Bands are named rather than given as mg/dL
+ * thresholds so the copy holds in either unit. Built per call so wuchale reads them in the current
+ * locale; the figures are template holes so each sentence is one catalogue message.
  */
 export function insightMessage(
   key: string,
   context: Record<string, number> | undefined
 ): InsightTemplate | undefined {
-  const figure = (name: string) => context?.[name]?.toFixed(1) ?? "—";
+  const figure = (name: string) => {
+    const value = context?.[name];
+    return value == null ? "\u2014" : onePlacePercent(value);
+  };
   const actual = figure("actual");
   const target = figure("target");
 
@@ -42,7 +47,7 @@ export function insightMessage(
     case InsightKey.TimeInRangeExcellent:
       return {
         title: "Time in range at or above target",
-        description: `Time in range was ${actual}% (consensus target: at least ${target}%).`,
+        description: `Time in range was ${actual} (consensus target: at least ${target}).`,
       };
     case InsightKey.NoSevereHypoglycemia:
       return {
@@ -52,7 +57,7 @@ export function insightMessage(
     case InsightKey.VariabilityControlled:
       return {
         title: "Variability within target",
-        description: `Coefficient of variation was ${figure("cv")}%, within its consensus target.`,
+        description: `Coefficient of variation was ${figure("cv")}, within its consensus target.`,
       };
     case InsightKey.AllTargetsMet:
     case InsightKey.AllTargetsAchieved:
@@ -88,27 +93,27 @@ export function insightMessage(
     case InsightKey.TimeVeryLow:
       return {
         title: "Time very low",
-        description: `Time very low was ${actual}% (consensus target: under ${target}%).`,
+        description: `Time very low was ${actual} (consensus target: under ${target}).`,
       };
     case InsightKey.TimeBelowRange:
       return {
         title: "Time below range",
-        description: `Time below range was ${actual}% (consensus target: under ${target}%).`,
+        description: `Time below range was ${actual} (consensus target: under ${target}).`,
       };
     case InsightKey.TimeInRange:
       return {
         title: "Time in range",
-        description: `Time in range was ${actual}% (consensus target: at least ${target}%).`,
+        description: `Time in range was ${actual} (consensus target: at least ${target}).`,
       };
     case InsightKey.TimeVeryHigh:
       return {
         title: "Time very high",
-        description: `Time very high was ${actual}% (consensus target: under ${target}%).`,
+        description: `Time very high was ${actual} (consensus target: under ${target}).`,
       };
     case InsightKey.Variability:
       return {
         title: "Variability",
-        description: `Coefficient of variation was ${actual}% (consensus target: at most ${target}%).`,
+        description: `Coefficient of variation was ${actual} (consensus target: at most ${target}).`,
       };
   }
   return undefined;

@@ -1,9 +1,9 @@
 /**
  * The words the workspace shows for the catalogue's vocabulary (signals, lenses, kinds of event,
  * views) and for its starting questions, keyed by id. The ids come from the API's catalogue and
- * `starters.ts`; every word is here, where wuchale extracts it. Each map is built per call, so it is
- * read in the current locale. An id with no word here shows as the id itself, and the vocabulary test
- * fails until it has one.
+ * `starters.ts`; every word is here, where wuchale extracts it. Each map is built per call, so it
+ * is read in the current locale. An id with no word here shows as the id itself, and the vocabulary
+ * test fails until it has one.
  */
 import { EventAnchorKind } from "#lib/api/index.js";
 import { formatList, formatLocale } from "#lib/utils/formatting.js";
@@ -15,7 +15,6 @@ import type { Weekday } from "./catalogue-vocabulary.js";
 function wordOf(words: Record<string, string>, id: string): string {
   return Object.hasOwn(words, id) ? words[id] : id;
 }
-
 
 /** Each signal's name. */
 export function signalLabels(): Record<string, string> {
@@ -40,6 +39,7 @@ export function signalLabels(): Record<string, string> {
     totalBasal: "Total basal",
     cob: "Carbs on board",
     carbs: "Carbs",
+    fluid: "Fluid intake",
     reservoir: "Reservoir",
     pumpBattery: "Pump battery",
     uploaderBattery: "Uploader battery",
@@ -58,6 +58,7 @@ export function signalLabels(): Record<string, string> {
     meterGlucose: "Meter readings from the pump",
     trendRate: "Glucose rate of change",
     glucoseEpisodes: "Lows and highs",
+    eHbA1c: "Estimated HbA1c (eHbA1c)",
     labHbA1c: "Lab HbA1c",
     sensorChanges: "Sensor changes",
     siteChanges: "Site and insulin changes",
@@ -140,6 +141,8 @@ export function signalPhrases(): Record<string, string> {
     // @wc-include
     carbs: "carbs",
     // @wc-include
+    fluid: "fluid intake",
+    // @wc-include
     reservoir: "reservoir",
     // @wc-include
     pumpBattery: "pump battery",
@@ -175,6 +178,8 @@ export function signalPhrases(): Record<string, string> {
     trendRate: "glucose rate of change",
     // @wc-include
     glucoseEpisodes: "lows and highs",
+    // @wc-include
+    eHbA1c: "estimated HbA1c",
     // @wc-include
     labHbA1c: "lab HbA1c",
     // @wc-include
@@ -267,6 +272,7 @@ export function signalDescriptions(): Record<string, string> {
     totalBasal: "All basal insulin given in the day.",
     cob: "The carbs that are not yet absorbed.",
     carbs: "Each entry of carbs and its grams.",
+    fluid: "The fluid you drank, in milliliters.",
     reservoir: "The units of insulin left in the pump.",
     pumpBattery: "The charge of the pump battery.",
     uploaderBattery: "The charge of the phone or device that uploads the data.",
@@ -285,6 +291,7 @@ export function signalDescriptions(): Record<string, string> {
     meterGlucose: "Each meter reading that the pump or uploader sent.",
     trendRate: "How fast glucose changed, as the sensor reported it.",
     glucoseEpisodes: "Each low and high that lasted 15 minutes or more.",
+    eHbA1c: "The estimated HbA1c of each day, from the glucose of the 90 days before it.",
     labHbA1c: "Each HbA1c result from a lab.",
     sensorChanges: "Each sensor start, change and stop.",
     siteChanges: "Each site, pod, reservoir and insulin change.",
@@ -356,6 +363,7 @@ export function signalGroupLabels(): Record<string, string> {
     basal: "Basal",
     totals: "Totals",
     carbs: "Carbs",
+    fluids: "Fluids",
     corrections: "Insulin changes",
     modes: "Modes",
     pump: "Pump",
@@ -454,12 +462,16 @@ const ENGLISH_SEARCH_TERMS: Record<string, string[]> = {
   breathing: ["breathing", "respiration"],
   score: ["score"],
   episode: ["episode", "hypo", "hyper"],
+  water: ["water"],
+  drink: ["drink", "beverage"],
+  hydration: ["hydration"],
 };
 
 /**
- * The other words a search finds a signal by, keyed by the catalogue's search keys: abbreviations and the names
- * people use, in the current locale. A search also matches the English words, which `ENGLISH_SEARCH_TERMS` keeps
- * in step with these; "blood sugar" is only there, since the interface names that term glucose.
+ * The other words a search finds a signal by, keyed by the catalogue's search keys: abbreviations
+ * and the names people use, in the current locale. A search also matches the English words, which
+ * `ENGLISH_SEARCH_TERMS` keeps in step with these; "blood sugar" is only there, since the interface
+ * names that term glucose.
  */
 export function searchTermWords(): Record<string, string[]> {
   return {
@@ -604,14 +616,23 @@ export function searchTermWords(): Record<string, string[]> {
     score: ["score"],
     // @wc-include
     episode: ["episode", "hypo", "hyper"],
+    // @wc-include
+    water: ["water"],
+    // @wc-include
+    drink: ["drink", "beverage"],
+    // @wc-include
+    hydration: ["hydration"],
   };
 }
 
 /** The words of a signal's search keys. */
-export function searchWords(keys: readonly string[], translated: Record<string, string[]> = searchTermWords()): string[] {
+export function searchWords(
+  keys: readonly string[],
+  translated: Record<string, string[]> = searchTermWords()
+): string[] {
   return withEnglishWords(
     keys.flatMap((k) => (Object.hasOwn(translated, k) ? translated[k] : [])),
-    keys.flatMap((k) => (Object.hasOwn(ENGLISH_SEARCH_TERMS, k) ? ENGLISH_SEARCH_TERMS[k] : [])),
+    keys.flatMap((k) => (Object.hasOwn(ENGLISH_SEARCH_TERMS, k) ? ENGLISH_SEARCH_TERMS[k] : []))
   );
 }
 
@@ -989,6 +1010,8 @@ export function sourceLabels(): Record<string, string> {
     aid_use: "AID use",
     system_events: "Device alarms",
     steps: "Steps",
+    fluid_intake: "Fluid intake",
+    fluid_days: "Fluid each day",
     sleep: "Sleep",
     meter_glucose: "Meter readings",
     alert_instances: "Nocturne alerts",
@@ -1004,6 +1027,7 @@ export function sourceLabels(): Record<string, string> {
     glucose_distribution_by_hour: "Each hour of the day",
     daily_profile: "Each 5 minutes of a typical day",
     settings_evidence: "Settings against the data",
+    period_comparison: "Two periods compared",
   };
 }
 
@@ -1026,8 +1050,13 @@ export function starterGroupLabel(id: string): string {
   return wordOf(starterGroupLabels(), id);
 }
 
-/** Each starting question's title and one-line description; a description that names a time of day is written in the member's clock. */
-export function starterWords(clock: (minute: number) => string): Record<string, { title: string; description: string }> {
+/**
+ * Each starting question's title and one-line description; a description that names a time of day
+ * is written in the member's clock.
+ */
+export function starterWords(
+  clock: (minute: number) => string
+): Record<string, { title: string; description: string }> {
   return {
     "last-24-hours": {
       title: "The last 24 hours",
@@ -1035,7 +1064,8 @@ export function starterWords(clock: (minute: number) => string): Record<string, 
     },
     "dawn-rise": {
       title: "Is there a dawn rise?",
-      description: "Glucose over a typical day, with the 10 to 90 percent band and the target range.",
+      description:
+        "Glucose over a typical day, with the 10 to 90 percent band and the target range.",
     },
     "weekdays-weekend": {
       title: "Weekdays against the weekend",
@@ -1043,7 +1073,8 @@ export function starterWords(clock: (minute: number) => string): Record<string, 
     },
     "time-in-range-weekly": {
       title: "Is time in range changing week by week?",
-      description: "Time in range for each day, its mean over 7 days and a trend line, over 90 days.",
+      description:
+        "Time in range for each day, its mean over 7 days and a trend line, over 90 days.",
     },
     "sensor-first-day": {
       title: "What does the first day of a sensor look like?",
@@ -1071,19 +1102,23 @@ export function starterWords(clock: (minute: number) => string): Record<string, 
     },
     "start-and-peak": {
       title: "Does glucose at the start change the peak after a meal?",
-      description: "The peak rise of each meal against the glucose when the meal started, with a line through the points.",
+      description:
+        "The peak rise of each meal against the glucose when the meal started, with a line through the points.",
     },
     "meal-rise-spread": {
       title: "How much do meals raise glucose: no carbs in the 4 hours before against other meals",
-      description: "How many meals had each peak rise, for meals with no carbs in the 4 hours before against all other meals.",
+      description:
+        "How many meals had each peak rise, for meals with no carbs in the 4 hours before against all other meals.",
     },
     "meals-start-high": {
       title: "Meals that start in range against meals that start high",
-      description: "The change in glucose after meals that start in range against meals that start above range.",
+      description:
+        "The change in glucose after meals that start in range against meals that start above range.",
     },
     "exercise-no-carbs": {
       title: "Exercise with no carbs in the 4 hours before, against other exercise",
-      description: "Glucose around exercise that starts 4 hours or more after the last carbs, against all other exercise.",
+      description:
+        "Glucose around exercise that starts 4 hours or more after the last carbs, against all other exercise.",
     },
     "corrections-night": {
       title: "Do corrections work differently at night?",
@@ -1095,11 +1130,13 @@ export function starterWords(clock: (minute: number) => string): Record<string, 
     },
     "loop-by-hour": {
       title: "How much does the loop add or remove, by hour?",
-      description: "The insulin the loop added or removed over a typical day, beside the scheduled basal.",
+      description:
+        "The insulin the loop added or removed over a typical day, beside the scheduled basal.",
     },
     "settings-data": {
       title: "What do the settings look like against the data?",
-      description: "Basal rate, ISF and carb ratio as the data shows them, beside the values of the profile.",
+      description:
+        "Basal rate, ISF and carb ratio as the data shows them, beside the values of the profile.",
     },
     "reservoir-batteries": {
       title: "Reservoir and batteries",
@@ -1111,7 +1148,8 @@ export function starterWords(clock: (minute: number) => string): Record<string, 
     },
     "low-treated": {
       title: "What happens after a low is treated?",
-      description: "Glucose and carbs on board from 30 minutes before to 3 hours after the first carbs taken in each low.",
+      description:
+        "Glucose and carbs on board from 30 minutes before to 3 hours after the first carbs taken in each low.",
     },
     "heart-rate-glucose": {
       title: "Heart rate and glucose",
@@ -1129,11 +1167,17 @@ export function starterWords(clock: (minute: number) => string): Record<string, 
 }
 
 /** A weekday's name in the app's locale; "short" for a toggle. */
-export function weekdayName(day: Weekday, weekdays: readonly Weekday[], width: "long" | "short" = "long"): string {
+export function weekdayName(
+  day: Weekday,
+  weekdays: readonly Weekday[],
+  width: "long" | "short" = "long"
+): string {
   // `weekdays` is the catalogue's order, Monday first; 5 January 2026 is a Monday.
   const at = weekdays.indexOf(day);
   if (at < 0) return day;
-  return new Intl.DateTimeFormat(formatLocale(), { weekday: width, timeZone: "UTC" }).format(Date.UTC(2026, 0, 5 + at));
+  return new Intl.DateTimeFormat(formatLocale(), { weekday: width, timeZone: "UTC" }).format(
+    Date.UTC(2026, 0, 5 + at)
+  );
 }
 
 /** An access scope a part of a report reads, in words; a scope the web has no word for, as it is. */

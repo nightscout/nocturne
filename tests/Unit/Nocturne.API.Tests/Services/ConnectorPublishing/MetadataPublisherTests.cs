@@ -1,4 +1,5 @@
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Caching;
@@ -86,9 +87,9 @@ public class MetadataPublisherTests
             new DecomposedActivityKeys(contexts),
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             _skips,
-            NullLogger<MetadataPublisher>.Instance
+            Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance
         );
     }
 
@@ -155,9 +156,20 @@ public class MetadataPublisherTests
 
         result.Should().BeTrue();
         _mockProfileDataService.Verify(
-            s => s.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()),
+            s => s.ReplaceProfilesAsync(It.IsAny<IEnumerable<Profile>>(), RemoteControlStamp.DocumentTime, It.IsAny<CancellationToken>()),
             Times.Once
         );
+    }
+
+    [Fact]
+    public async Task PublishProfilesAsync_OfAFirstFullSync_LeavesTheRemoteControlFieldsUnstamped()
+    {
+        var publisher = CreatePublisher();
+        (await publisher.PublishProfilesAsync([new Profile()], "test-source", WriteOrigin.Backfill)).Should().BeTrue();
+
+        _mockProfileDataService.Verify(
+            s => s.ReplaceProfilesAsync(It.IsAny<IEnumerable<Profile>>(), RemoteControlStamp.None, It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]
@@ -221,8 +233,23 @@ public class MetadataPublisherTests
 
         result.Should().BeTrue();
         _mockStateSpanService.Verify(
-            s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()),
+            s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Exactly(3)
+        );
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task PublishStateSpansAsync_WritesEachSpanWithTheOriginOfThePublish(WriteOrigin origin)
+    {
+        var publisher = CreatePublisher();
+
+        await publisher.PublishStateSpansAsync([new StateSpan()], "test-source", origin);
+
+        _mockStateSpanService.Verify(
+            s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), origin, It.IsAny<CancellationToken>()),
+            Times.Once
         );
     }
 
@@ -231,7 +258,7 @@ public class MetadataPublisherTests
     public async Task PublishStateSpansAsync_ReturnsFalse_OnAStoreFailure(Exception failure)
     {
         _mockStateSpanService
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(failure);
         var publisher = CreatePublisher();
 
@@ -245,7 +272,7 @@ public class MetadataPublisherTests
     public async Task PublishStateSpansAsync_Propagates_ADefect(Exception defect)
     {
         _mockStateSpanService
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(defect);
         var publisher = CreatePublisher();
 

@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page as browserPage, userEvent } from "vitest/browser";
@@ -10,6 +11,7 @@ import {
   ConnectionDirection,
   ConnectionKind,
   ConnectionStatus,
+  ConnectorSyncReason,
   SyncPhase,
   GoogleHealthConnectionState,
   OAuthClientIdentity,
@@ -38,18 +40,13 @@ vi.mock("#lib/api/generated/googleHealths.generated.remote.js", () => ({
   getGoogleHealth: mocks.googleHealth,
 }));
 vi.mock("#lib/api/generated/connectorStatus.generated.remote.js", () => ({
-  getStatus: () => ({
-    current: mocks.statuses(),
-    refresh: mocks.refreshStatuses,
-  }),
+  getStatus: () => remoteQuery(() => mocks.statuses(), { refresh: mocks.refreshStatuses }),
 }));
 vi.mock("#lib/api/generated/services.generated.remote.js", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("#lib/api/generated/services.generated.remote.js")
-  >()),
+  ...(await importOriginal<typeof import("#lib/api/generated/services.generated.remote.js")>()),
   getConnections: mocks.connections,
   getServicesOverview: mocks.overview,
-  getConnectorCapabilities: () => ({ current: null }),
+  getConnectorCapabilities: () => remoteQuery(() => null),
   triggerConnectorSync: mocks.triggerSync,
   deleteDataSourceData: vi.fn(),
 }));
@@ -60,16 +57,15 @@ vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
   create: mocks.createToken,
   revoke: mocks.revokeToken,
   keep: vi.fn(),
-  getScopeOptions: () => ({
-    current: {
+  getScopeOptions: () =>
+    remoteQuery(() => ({
       delegableScopes: ["health.read", "health.readwrite"],
       coverage: [],
-    },
-  }),
+    })),
 }));
 vi.mock("#lib/api/generated/clientDevices.generated.remote.js", () => ({
-  getDevices: () => ({ current: [] }),
-  getCapabilityCatalog: () => ({ current: { kinds: [], capabilities: [] } }),
+  getDevices: () => remoteQuery(() => []),
+  getCapabilityCatalog: () => remoteQuery(() => ({ kinds: [], capabilities: [] })),
   rename: vi.fn(),
   revoke: vi.fn(),
 }));
@@ -81,8 +77,7 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   }),
 }));
 
-const minutesAgo = (minutes: number) =>
-  new Date(Date.now() - minutes * 60_000).toISOString();
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 const xdrip: Connection = {
   id: "app:xdrip",
@@ -132,7 +127,7 @@ const dexcom: Connection = {
   name: "Dexcom",
   icon: "dexcom",
   connectorId: "dexcom",
-  errorMessage: "The Dexcom password was refused.",
+  errorReason: ConnectorSyncReason.SignInFailed,
   lastSyncAt: minutesAgo(90),
   recordCounts: { Glucose: 12 },
   streams: [
@@ -196,11 +191,10 @@ const newToken: Connection = {
 };
 
 function loaded(overview: ConnectionsOverview) {
-  mocks.connections.mockReturnValue({
-    current: { windowDays: 30, activeWithinMinutes: 15, ...overview },
-    error: undefined,
-    refresh: mocks.refreshConnections,
-  });
+  const answer = { windowDays: 30, activeWithinMinutes: 15, ...overview };
+  mocks.connections.mockReturnValue(
+    remoteQuery(() => answer, { refresh: mocks.refreshConnections })
+  );
 }
 
 function asManager() {
@@ -214,37 +208,34 @@ beforeEach(() => {
   asManager();
   page.data.isHandedOffSession = false;
   mocks.statuses.mockReturnValue([]);
-  mocks.overview.mockReturnValue({
-    current: {
-      uploaderApps: [{ id: "xdrip", icon: "xdrip" }],
-      availableConnectors: [
-        { id: "dexcom", name: "Dexcom", isConfigured: true },
-        {
-          id: "glooko",
-          name: "Glooko",
-          description: "Glooko cloud",
-          documentationUrl: "https://docs.example/glooko",
-        },
-        { id: "googlehealth", name: "Google Health" },
-      ],
-      apiEndpoint: { baseUrl: "https://example.test" },
-    },
-    refresh: mocks.refreshOverview,
-  });
-  mocks.googleHealth.mockReturnValue({
-    current: null,
-    refresh: mocks.refreshGoogleHealth,
-  });
+  const overviewAnswer = {
+    uploaderApps: [{ id: "xdrip", name: "xDrip+", icon: "xdrip" }],
+    availableConnectors: [
+      { id: "dexcom", name: "Dexcom", isConfigured: true },
+      {
+        id: "glooko",
+        name: "Glooko",
+        description: "Glooko cloud",
+        documentationUrl: "https://docs.example/glooko",
+      },
+      { id: "googlehealth", name: "Google Health" },
+    ],
+    apiEndpoint: { baseUrl: "https://example.test" },
+  };
+  mocks.overview.mockReturnValue(
+    remoteQuery(() => overviewAnswer, { refresh: mocks.refreshOverview })
+  );
+  mocks.googleHealth.mockReturnValue(
+    remoteQuery(() => null, { refresh: mocks.refreshGoogleHealth })
+  );
   loaded({ connections: [xdrip, dexcom, loop, newToken, unnamedToken] });
 });
 
 describe("connections page states", () => {
   it("shows neither a list nor an empty state while the connections load", async () => {
-    mocks.connections.mockReturnValue({
-      current: undefined,
-      error: undefined,
-      refresh: mocks.refreshConnections,
-    });
+    mocks.connections.mockReturnValue(
+      remoteQuery(() => undefined, { refresh: mocks.refreshConnections })
+    );
     render(ConnectorsPage);
 
     await expect
@@ -259,11 +250,12 @@ describe("connections page states", () => {
   });
 
   it("reports a failed load once, with a retry", async () => {
-    mocks.connections.mockReturnValue({
-      current: undefined,
-      error: new Error("boom"),
-      refresh: mocks.refreshConnections,
-    });
+    mocks.connections.mockReturnValue(
+      remoteQuery(() => undefined, {
+        error: () => new Error("boom"),
+        refresh: mocks.refreshConnections,
+      })
+    );
     render(ConnectorsPage);
 
     await expect.element(browserPage.getByRole("alert")).toBeVisible();
@@ -280,9 +272,7 @@ describe("connections page states", () => {
     loaded({ connections: [] });
     render(ConnectorsPage);
 
-    await expect
-      .element(browserPage.getByText("No connections", { exact: true }))
-      .toBeVisible();
+    await expect.element(browserPage.getByText("No connections", { exact: true })).toBeVisible();
     await expect
       .element(browserPage.getByRole("button", { name: "Add a connection" }))
       .toBeVisible();
@@ -304,9 +294,7 @@ describe("connections list", () => {
     await expect.element(xdripRow).toBeVisible();
     await expect.element(xdripRow).toHaveTextContent("Sends to Nocturne");
     await expect.element(xdripRow).toHaveTextContent("Active");
-    await expect
-      .element(xdripRow)
-      .toHaveTextContent("8,640 records in the last 30 days");
+    await expect.element(xdripRow).toHaveTextContent("8,640 records in the last 30 days");
     await expect.element(xdripRow).toHaveTextContent("Last record");
 
     const dexcomRow = browserPage.getByRole("button", { name: /Dexcom/ });
@@ -315,7 +303,7 @@ describe("connections list", () => {
     await expect.element(dexcomRow).toHaveTextContent("Last sync");
     await expect
       .element(dexcomRow)
-      .toHaveTextContent("The Dexcom password was refused.");
+      .toHaveTextContent("Sign-in to the connector failed. Check the connector settings.");
   });
 
   it("keeps a stopped and a waiting connection in the main list, with their status", async () => {
@@ -344,9 +332,7 @@ describe("connections list", () => {
 
     const tokenRow = browserPage.getByRole("button", { name: /API token/ });
     await expect.element(tokenRow).toBeVisible();
-    await expect
-      .element(tokenRow)
-      .toHaveTextContent("No records in the last 30 days");
+    await expect.element(tokenRow).toHaveTextContent("No records in the last 30 days");
     await expect.element(tokenRow).toHaveTextContent("Last used");
   });
 
@@ -376,11 +362,7 @@ describe("connections list", () => {
     const disclosure = browserPage.getByRole("button", { name: "2 sources" });
     await expect.element(disclosure).toBeVisible();
     await expect
-      .element(
-        browserPage.getByText(
-          "Records in the last 30 days that no connection wrote."
-        )
-      )
+      .element(browserPage.getByText("Records in the last 30 days that no connection wrote."))
       .toBeVisible();
     await expect
       .element(browserPage.getByRole("button", { name: /Mystery uploader/ }))
@@ -388,27 +370,19 @@ describe("connections list", () => {
 
     await disclosure.click();
     await expect
-      .element(
-        browserPage.getByText("A connection also sends records under this name.")
-      )
+      .element(browserPage.getByText("A connection also sends records under this name."))
       .toBeVisible();
     await expect.element(browserPage.getByText("Shared name")).toBeVisible();
     expect(browserPage.getByRole("button", { name: /Shared name/ }).elements()).toHaveLength(0);
     await browserPage.getByRole("button", { name: /Mystery uploader/ }).click();
-    await expect
-      .element(browserPage.getByRole("button", { name: "Delete data..." }))
-      .toBeVisible();
+    await expect.element(browserPage.getByRole("button", { name: "Delete data..." })).toBeVisible();
   });
 
   it("omits the other sources card when there are none", async () => {
     render(ConnectorsPage);
 
-    await expect
-      .element(browserPage.getByRole("button", { name: /xDrip\+/ }))
-      .toBeVisible();
-    await expect
-      .element(browserPage.getByText(/Other sources/))
-      .not.toBeInTheDocument();
+    await expect.element(browserPage.getByRole("button", { name: /xDrip\+/ })).toBeVisible();
+    await expect.element(browserPage.getByText(/Other sources/)).not.toBeInTheDocument();
   });
 });
 
@@ -425,9 +399,7 @@ describe("connection detail", () => {
 
   it("tells that a quiet connection that sends treatments only is normal", async () => {
     loaded({
-      connections: [
-        { ...loop, id: "app:pump", name: "Pump app", status: ConnectionStatus.Quiet },
-      ],
+      connections: [{ ...loop, id: "app:pump", name: "Pump app", status: ConnectionStatus.Quiet }],
     });
     render(ConnectorsPage);
     await browserPage.getByRole("button", { name: "Not in use (1)" }).click();
@@ -443,9 +415,7 @@ describe("connection detail", () => {
     await browserPage.getByRole("button", { name: /xDrip\+/ }).click();
 
     const dialog = browserPage.getByRole("dialog");
-    await expect
-      .element(dialog.getByRole("heading", { name: "Access" }))
-      .toBeVisible();
+    await expect.element(dialog.getByRole("heading", { name: "Access" })).toBeVisible();
     await expect
       .element(dialog.getByRole("heading", { name: "Records in the last 30 days" }))
       .toBeVisible();
@@ -457,9 +427,7 @@ describe("connection detail", () => {
     await expect.element(dialog.getByText("Pixel 9")).toBeVisible();
     await expect.element(dialog.getByText("Verified", { exact: true })).toBeVisible();
     await expect.element(dialog.getByText("Partner phone")).toBeVisible();
-    await expect
-      .element(dialog.getByText("Belongs to another member"))
-      .toBeVisible();
+    await expect.element(dialog.getByText("Belongs to another member")).toBeVisible();
     expect(dialog.getByRole("button", { name: "Revoke" }).elements()).toHaveLength(1);
     expect(dialog.getByRole("button", { name: /permission/ }).elements()).toHaveLength(1);
 
@@ -486,23 +454,14 @@ describe("connection detail", () => {
 
     const dialog = browserPage.getByRole("dialog");
     await expect.element(dialog.getByText("Full access")).toBeVisible();
-    expect(
-      dialog.getByText(/No records in the last 30 days/).elements()
-    ).toHaveLength(1);
+    expect(dialog.getByText(/No records in the last 30 days/).elements()).toHaveLength(1);
     await expect.element(dialog.getByText("24-hour limit")).toBeVisible();
-    await expect
-      .element(dialog.getByText("Legacy: rotate to per-device key"))
-      .toBeVisible();
+    await expect.element(dialog.getByText("Legacy: rotate to per-device key")).toBeVisible();
 
     await dialog.getByRole("button", { name: "Revoke" }).click();
-    await browserPage
-      .getByRole("alertdialog")
-      .getByRole("button", { name: "Revoke" })
-      .click();
+    await browserPage.getByRole("alertdialog").getByRole("button", { name: "Revoke" }).click();
 
-    await expect
-      .poll(() => mocks.revokeToken.mock.calls)
-      .toEqual([["grant-token"]]);
+    await expect.poll(() => mocks.revokeToken.mock.calls).toEqual([["grant-token"]]);
     expect(mocks.revokeApp).not.toHaveBeenCalled();
   });
 
@@ -553,12 +512,8 @@ describe("connection detail", () => {
       .getByRole("dialog")
       .getByRole("button", { name: "Records by device name" })
       .click();
-    await browserPage
-      .getByRole("button", { name: "Delete data from Dexcom" })
-      .click();
-    await expect
-      .element(browserPage.getByRole("button", { name: "Delete data..." }))
-      .toBeVisible();
+    await browserPage.getByRole("button", { name: "Delete data from Dexcom" }).click();
+    await expect.element(browserPage.getByRole("button", { name: "Delete data..." })).toBeVisible();
 
     await browserPage.getByRole("button", { name: "Cancel" }).click();
 
@@ -594,9 +549,7 @@ describe("connection detail", () => {
 
     const dialog = browserPage.getByRole("dialog");
     await expect.element(dialog.getByText("Partner phone")).toBeVisible();
-    await expect
-      .element(dialog.getByText("Belongs to another member"))
-      .toBeVisible();
+    await expect.element(dialog.getByText("Belongs to another member")).toBeVisible();
     await expect.element(dialog).not.toHaveTextContent("Last used");
     await expect.element(dialog).not.toHaveTextContent("Never");
     expect(dialog.getByRole("button", { name: /permission/ }).elements()).toHaveLength(0);
@@ -670,14 +623,9 @@ describe("connection detail", () => {
     );
     render(ConnectorsPage);
     await browserPage.getByRole("button", { name: /Dexcom/ }).click();
-    await browserPage
-      .getByRole("dialog")
-      .getByRole("button", { name: "Sync now" })
-      .click();
+    await browserPage.getByRole("dialog").getByRole("button", { name: "Sync now" }).click();
 
-    const lines = browserPage
-      .getByRole("list", { name: "Sync progress" })
-      .getByRole("listitem");
+    const lines = browserPage.getByRole("list", { name: "Sync progress" }).getByRole("listitem");
     await expect.element(lines).toHaveLength(1);
     await expect.element(lines.first()).toHaveTextContent("Dexcom");
     await expect.element(lines.first()).not.toHaveTextContent("Libre");
@@ -690,7 +638,7 @@ describe("connection detail", () => {
       id: "connector:libre",
       name: "Libre",
       connectorId: "libre",
-      errorMessage: undefined,
+      errorReason: undefined,
     };
     loaded({ connections: [dexcom, libre] });
     mocks.statuses.mockReturnValue([
@@ -705,25 +653,16 @@ describe("connection detail", () => {
     );
     render(ConnectorsPage);
     await browserPage.getByRole("button", { name: /Dexcom/ }).click();
-    await browserPage
-      .getByRole("dialog")
-      .getByRole("button", { name: "Sync now" })
-      .click();
-    const lines = browserPage
-      .getByRole("list", { name: "Sync progress" })
-      .getByRole("listitem");
+    await browserPage.getByRole("dialog").getByRole("button", { name: "Sync now" }).click();
+    const lines = browserPage.getByRole("list", { name: "Sync progress" }).getByRole("listitem");
     await expect.element(lines).toHaveLength(1);
     await userEvent.keyboard("{Escape}");
 
     await browserPage.getByRole("button", { name: /Libre/ }).click();
-    const syncNow = browserPage
-      .getByRole("dialog")
-      .getByRole("button", { name: "Sync now" });
+    const syncNow = browserPage.getByRole("dialog").getByRole("button", { name: "Sync now" });
     await expect.element(syncNow).toBeDisabled();
     await expect
-      .element(
-        browserPage.getByText("Another sync is running. Wait for it to end.")
-      )
+      .element(browserPage.getByText("Another sync is running. Wait for it to end."))
       .toBeVisible();
 
     finish({ success: true });
@@ -750,16 +689,12 @@ describe("sync from the connector details", () => {
   async function openDetails() {
     render(WithTooltipProvider, { props: { component: ConnectorsPage } });
     await browserPage.getByRole("button", { name: /Dexcom/ }).click();
-    await browserPage
-      .getByRole("button", { name: "Connector details" })
-      .click();
+    await browserPage.getByRole("button", { name: "Connector details" }).click();
   }
 
   async function syncRange() {
     await openDetails();
-    await browserPage
-      .getByRole("button", { name: "Sync a date range" })
-      .click();
+    await browserPage.getByRole("button", { name: "Sync a date range" }).click();
   }
 
   it("runs a date-range sync as one line of the shared manual sync", async () => {
@@ -771,9 +706,7 @@ describe("sync from the connector details", () => {
     );
     await syncRange();
 
-    const lines = browserPage
-      .getByRole("list", { name: "Sync progress" })
-      .getByRole("listitem");
+    const lines = browserPage.getByRole("list", { name: "Sync progress" }).getByRole("listitem");
     await expect.element(lines).toHaveLength(1);
     await expect.element(lines.first()).toHaveTextContent("Dexcom");
     expect(mocks.triggerSync).toHaveBeenCalledTimes(1);
@@ -809,9 +742,7 @@ describe("sync from the connector details", () => {
     });
     await syncRange();
 
-    await expect
-      .element(browserPage.getByText("288 items synced"))
-      .toBeVisible();
+    await expect.element(browserPage.getByText("288 items synced")).toBeVisible();
     expect(mocks.refreshStatuses).toHaveBeenCalled();
   });
 
@@ -826,16 +757,12 @@ describe("sync from the connector details", () => {
     });
     await syncRange();
 
-    await expect
-      .element(browserPage.getByText("288 items synced"))
-      .toBeVisible();
+    await expect.element(browserPage.getByText("288 items synced")).toBeVisible();
     expect(mocks.refreshStatuses).toHaveBeenCalledTimes(1);
     expect(reported).toHaveBeenCalledTimes(1);
     expect(String(reported.mock.calls[0][0])).not.toContain("npgsql");
     expect(browserPage.getByText(FALLBACK).elements()).toHaveLength(0);
-    expect(
-      browserPage.getByText("npgsql: connection reset").elements()
-    ).toHaveLength(0);
+    expect(browserPage.getByText("npgsql: connection reset").elements()).toHaveLength(0);
     reported.mockRestore();
   });
 
@@ -865,28 +792,41 @@ describe("sync from the connector details", () => {
     await syncRange();
 
     await expect
-      .element(
-        browserPage.getByText("A sync for this connector is already running.")
-      )
+      .element(browserPage.getByText("A sync for this connector is already running."))
       .toBeVisible();
   });
 
+  it("translates the reason of a result the server returned", async () => {
+    mocks.triggerSync.mockResolvedValueOnce({
+      success: false,
+      reason: ConnectorSyncReason.SignInFailed,
+      message: "raw vendor text",
+    });
+    await syncRange();
+
+    await expect
+      .element(
+        browserPage
+          .getByRole("dialog")
+          .getByText("Sign-in to the connector failed. Check the connector settings.")
+      )
+      .toBeVisible();
+    expect(browserPage.getByText("raw vendor text").elements()).toHaveLength(0);
+    expect(browserPage.getByText(FALLBACK).elements()).toHaveLength(0);
+  });
+
   it("keeps a server fault behind the page's own wording", async () => {
-    mocks.triggerSync.mockImplementationOnce(async () =>
-      error(500, "npgsql: connection reset")
-    );
+    mocks.triggerSync.mockImplementationOnce(async () => error(500, "npgsql: connection reset"));
     await syncRange();
 
     await expect.element(browserPage.getByText(FALLBACK)).toBeVisible();
-    expect(
-      browserPage.getByText("npgsql: connection reset").elements()
-    ).toHaveLength(0);
+    expect(browserPage.getByText("npgsql: connection reset").elements()).toHaveLength(0);
   });
 
   /**
-   * The generated client's own rejection is an `Error`, so rendering a caught
-   * `message` reads as safe and is not: it is boilerplate the client wrote, and
-   * a body it could not parse arrives as a `SyntaxError` quoting the body.
+   * The generated client's own rejection is an `Error`, so rendering a caught `message` reads as
+   * safe and is not: it is boilerplate the client wrote, and a body it could not parse arrives as a
+   * `SyntaxError` quoting the body.
    */
   it("keeps the generated client's own error text out of the result", async () => {
     mocks.triggerSync.mockImplementationOnce(async () => {
@@ -901,12 +841,10 @@ describe("sync from the connector details", () => {
     await syncRange();
 
     await expect.element(browserPage.getByText(FALLBACK)).toBeVisible();
-    expect(
-      browserPage.getByText("An unexpected server error occurred.").elements()
-    ).toHaveLength(0);
-    expect(
-      browserPage.getByText("502 Bad Gateway", { exact: false }).elements()
-    ).toHaveLength(0);
+    expect(browserPage.getByText("An unexpected server error occurred.").elements()).toHaveLength(
+      0
+    );
+    expect(browserPage.getByText("502 Bad Gateway", { exact: false }).elements()).toHaveLength(0);
   });
 
   it("keeps an unparsable response body out of the result", async () => {
@@ -917,9 +855,7 @@ describe("sync from the connector details", () => {
     await syncRange();
 
     await expect.element(browserPage.getByText(FALLBACK)).toBeVisible();
-    expect(
-      browserPage.getByText("502 Bad Gateway", { exact: false }).elements()
-    ).toHaveLength(0);
+    expect(browserPage.getByText("502 Bad Gateway", { exact: false }).elements()).toHaveLength(0);
   });
 
   it("disables the details dialog's sync while another manual sync runs", async () => {
@@ -928,7 +864,7 @@ describe("sync from the connector details", () => {
       id: "connector:libre",
       name: "Libre",
       connectorId: "libre",
-      errorMessage: undefined,
+      errorReason: undefined,
     };
     loaded({ connections: [dexcom, libre] });
     mocks.statuses.mockReturnValue([
@@ -955,16 +891,11 @@ describe("sync from the connector details", () => {
     );
     render(WithTooltipProvider, { props: { component: ConnectorsPage } });
     await browserPage.getByRole("button", { name: /Dexcom/ }).click();
-    await browserPage
-      .getByRole("dialog")
-      .getByRole("button", { name: "Sync now" })
-      .click();
+    await browserPage.getByRole("dialog").getByRole("button", { name: "Sync now" }).click();
     await userEvent.keyboard("{Escape}");
 
     await browserPage.getByRole("button", { name: /Libre/ }).click();
-    await browserPage
-      .getByRole("button", { name: "Connector details" })
-      .click();
+    await browserPage.getByRole("button", { name: "Connector details" }).click();
     const syncRangeButton = browserPage
       .getByRole("dialog")
       .getByRole("button", { name: "Sync a date range" });
@@ -985,9 +916,7 @@ describe("sync all connectors", () => {
     ]);
     render(ConnectorsPage);
 
-    await browserPage
-      .getByRole("button", { name: "Sync all connectors" })
-      .click();
+    await browserPage.getByRole("button", { name: "Sync all connectors" }).click();
 
     await expect.poll(() => mocks.triggerSync.mock.calls).toHaveLength(2);
     expect(mocks.triggerSync.mock.calls).toEqual([
@@ -1037,15 +966,9 @@ describe("member who cannot manage connectors", () => {
     await browserPage.getByRole("button", { name: "Add a connection" }).click();
 
     const dialog = browserPage.getByRole("dialog");
-    await expect
-      .element(dialog.getByRole("button", { name: /xDrip\+/ }))
-      .toBeVisible();
-    await expect
-      .element(dialog.getByRole("button", { name: /Create API token/ }))
-      .toBeVisible();
-    await expect
-      .element(dialog.getByRole("link", { name: /Enter a device code/ }))
-      .toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: /xDrip\+/ })).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: /Create API token/ })).toBeVisible();
+    await expect.element(dialog.getByRole("link", { name: /Enter a device code/ })).toBeVisible();
     expect(dialog.getByRole("button", { name: /A cloud account/ }).elements()).toHaveLength(0);
     expect(dialog.getByRole("button", { name: "Back" }).elements()).toHaveLength(0);
   });
@@ -1057,22 +980,12 @@ describe("add a connection", () => {
     await browserPage.getByRole("button", { name: "Add a connection" }).click();
 
     const dialog = browserPage.getByRole("dialog");
-    await dialog
-      .getByRole("button", { name: /An app on your phone or computer/ })
-      .click();
+    await dialog.getByRole("button", { name: /An app on your phone or computer/ }).click();
 
-    await expect
-      .element(dialog.getByRole("button", { name: /xDrip\+/ }))
-      .toBeVisible();
-    await expect
-      .element(dialog.getByRole("heading", { name: "Set up manually" }))
-      .toBeVisible();
-    await expect
-      .element(dialog.getByRole("button", { name: /Create API token/ }))
-      .toBeVisible();
-    await expect
-      .element(dialog.getByRole("button", { name: "Copy base URL" }))
-      .toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: /xDrip\+/ })).toBeVisible();
+    await expect.element(dialog.getByRole("heading", { name: "Set up manually" })).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: /Create API token/ })).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: "Copy base URL" })).toBeVisible();
 
     await dialog.getByRole("searchbox", { name: "Search apps" }).fill("zzz");
     await expect.element(dialog.getByText("No apps match.")).toBeVisible();
@@ -1091,9 +1004,7 @@ describe("add a connection", () => {
     await expect
       .element(dialog.getByRole("link", { name: "Glooko documentation" }))
       .toHaveAttribute("href", "https://docs.example/glooko");
-    await expect
-      .element(dialog.getByRole("link", { name: /Dexcom/ }))
-      .not.toBeInTheDocument();
+    await expect.element(dialog.getByRole("link", { name: /Dexcom/ })).not.toBeInTheDocument();
   });
 
   it("moves focus to the row of a token it created", async () => {
@@ -1116,27 +1027,22 @@ describe("add a connection", () => {
       .toHaveValue("https://example.test");
     await dialog.getByRole("button", { name: "Done" }).click();
 
-    await expect
-      .element(browserPage.getByRole("button", { name: /Home Assistant/ }))
-      .toHaveFocus();
+    await expect.element(browserPage.getByRole("button", { name: /Home Assistant/ })).toHaveFocus();
   });
 
   it("shows an unavailable Google Health as a reason, not a link", async () => {
-    mocks.googleHealth.mockReturnValue({
-      current: { available: false, configured: false, connected: false },
-      loading: false,
-      error: undefined,
-      refresh: mocks.refreshGoogleHealth,
-    });
+    mocks.googleHealth.mockReturnValue(
+      remoteQuery(() => ({ available: false, configured: false, connected: false }), {
+        refresh: mocks.refreshGoogleHealth,
+      })
+    );
     render(ConnectorsPage);
     await browserPage.getByRole("button", { name: "Add a connection" }).click();
 
     const dialog = browserPage.getByRole("dialog");
     await dialog.getByRole("button", { name: /A cloud account/ }).click();
 
-    await expect
-      .element(dialog.getByText("Not enabled on this Nocturne server"))
-      .toBeVisible();
+    await expect.element(dialog.getByText("Not enabled on this Nocturne server")).toBeVisible();
     expect(dialog.getByRole("link", { name: /Google Health/ }).elements()).toHaveLength(0);
   });
 
@@ -1148,45 +1054,41 @@ describe("add a connection", () => {
       label: "Status unavailable",
     },
     { loading: false, error: undefined, label: "Not connected" },
-  ])(
-    "offers Google Health with its status as $label",
-    async ({ loading, error, label }) => {
-      mocks.googleHealth.mockReturnValue({
-        current: undefined,
-        loading,
-        error,
+  ])("offers Google Health with its status as $label", async ({ loading, error, label }) => {
+    mocks.googleHealth.mockReturnValue(
+      remoteQuery(() => undefined, {
+        loading: () => loading,
+        error: () => error,
         refresh: mocks.refreshGoogleHealth,
-      });
-      render(ConnectorsPage);
-      await browserPage.getByRole("button", { name: "Add a connection" }).click();
+      })
+    );
+    render(ConnectorsPage);
+    await browserPage.getByRole("button", { name: "Add a connection" }).click();
 
-      const dialog = browserPage.getByRole("dialog");
-      await dialog.getByRole("button", { name: /A cloud account/ }).click();
+    const dialog = browserPage.getByRole("dialog");
+    await dialog.getByRole("button", { name: /A cloud account/ }).click();
 
-      await expect
-        .element(
-          dialog
-            .getByRole("link", { name: /Google Health/ })
-            .getByText(label, { exact: true })
-        )
-        .toBeVisible();
-    }
-  );
+    await expect
+      .element(
+        dialog.getByRole("link", { name: /Google Health/ }).getByText(label, { exact: true })
+      )
+      .toBeVisible();
+  });
 });
 
 describe("Google Health status", () => {
   it("lists a configured Google Health import with the connections", async () => {
-    mocks.googleHealth.mockReturnValue({
-      current: {
-        available: true,
-        connectionState: GoogleHealthConnectionState.Active,
-        configured: true,
-        connected: true,
-      },
-      loading: false,
-      error: undefined,
-      refresh: mocks.refreshGoogleHealth,
-    });
+    mocks.googleHealth.mockReturnValue(
+      remoteQuery(
+        () => ({
+          available: true,
+          connectionState: GoogleHealthConnectionState.Active,
+          configured: true,
+          connected: true,
+        }),
+        { refresh: mocks.refreshGoogleHealth }
+      )
+    );
     render(ConnectorsPage);
 
     await expect
@@ -1195,17 +1097,17 @@ describe("Google Health status", () => {
   });
 
   it("keeps a disconnected Google Health import listed, with its next step", async () => {
-    mocks.googleHealth.mockReturnValue({
-      current: {
-        available: true,
-        connectionState: GoogleHealthConnectionState.Disconnected,
-        configured: true,
-        connected: false,
-      },
-      loading: false,
-      error: undefined,
-      refresh: mocks.refreshGoogleHealth,
-    });
+    mocks.googleHealth.mockReturnValue(
+      remoteQuery(
+        () => ({
+          available: true,
+          connectionState: GoogleHealthConnectionState.Disconnected,
+          configured: true,
+          connected: false,
+        }),
+        { refresh: mocks.refreshGoogleHealth }
+      )
+    );
     render(ConnectorsPage);
 
     await expect
@@ -1226,13 +1128,9 @@ describe("Google Health status", () => {
       page.data.refusedAsDemoSubject = demo;
       render(ConnectorsPage);
 
-      await expect
-        .element(browserPage.getByRole("button", { name: /xDrip\+/ }))
-        .toBeVisible();
+      await expect.element(browserPage.getByRole("button", { name: /xDrip\+/ })).toBeVisible();
       expect(mocks.googleHealth).toHaveBeenCalledTimes(allowed ? 1 : 0);
-      await browserPage
-        .getByRole("button", { name: "Refresh", exact: true })
-        .click();
+      await browserPage.getByRole("button", { name: "Refresh", exact: true }).click();
       expect(mocks.refreshGoogleHealth).toHaveBeenCalledTimes(allowed ? 1 : 0);
       expect(mocks.refreshConnections).toHaveBeenCalledTimes(1);
     }
@@ -1241,7 +1139,11 @@ describe("Google Health status", () => {
 
 describe("caretaker, who sets up data sources but cannot manage settings", () => {
   beforeEach(() => {
-    page.data.effectivePermissions = ["glucose.read", "treatments.readwrite", "connectors.readwrite"];
+    page.data.effectivePermissions = [
+      "glucose.read",
+      "treatments.readwrite",
+      "connectors.readwrite",
+    ];
   });
 
   it("syncs every connector and opens a connector's configuration and sync", async () => {
@@ -1267,8 +1169,8 @@ describe("caretaker, who sets up data sources but cannot manage settings", () =>
 });
 
 /**
- * A session opened from a sign-in link someone else issued is refused the connections list, a
- * token and a device approval, and nothing else on this page. Only those give way to the sign-in.
+ * A session opened from a sign-in link someone else issued is refused the connections list, a token
+ * and a device approval, and nothing else on this page. Only those give way to the sign-in.
  */
 describe("a session opened from a sign-in link", () => {
   beforeEach(() => {
@@ -1293,7 +1195,9 @@ describe("a session opened from a sign-in link", () => {
     await expect.element(move).toBeVisible();
     expect(move.elements()).toHaveLength(1);
     const gate = browserPage.getByTestId("sign-in-gate").element();
-    expect(gate.compareDocumentPosition(move.element()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      gate.compareDocumentPosition(move.element()) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
   });
 
   it("still adds a cloud account", async () => {
@@ -1313,9 +1217,7 @@ describe("a session opened from a sign-in link", () => {
     await browserPage.getByRole("button", { name: "Add a connection" }).click();
 
     const dialog = browserPage.getByRole("dialog");
-    await dialog
-      .getByRole("button", { name: /An app on your phone or computer/ })
-      .click();
+    await dialog.getByRole("button", { name: /An app on your phone or computer/ }).click();
 
     await expect
       .element(dialog.getByText("Sign in again to connect an app or create an API token."))

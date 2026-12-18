@@ -1,4 +1,5 @@
 using System.IdentityModel.Tokens.Jwt;
+using Microsoft.IdentityModel.Tokens;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Authorization;
@@ -74,7 +75,7 @@ public class OAuthAccessTokenHandler : IAuthHandler
                 return AuthResult.Skip();
             }
         }
-        catch
+        catch (Exception ex) when (ex is SecurityTokenMalformedException or ArgumentException)
         {
             // Can't read as JWT, skip
             return AuthResult.Skip();

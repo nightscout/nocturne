@@ -11,7 +11,10 @@
     data: ComponentProps<typeof Page>["data"];
     /** Provide the layout's realtime store, which never loads here and so is never ready. */
     withRealtimeStore?: boolean;
-    /** Mark the provided store's current reading as applied while the rest of its starting data is not. */
+    /**
+     * Mark the provided store's current reading as applied while the rest of its starting data is
+     * not.
+     */
     currentReadingLoaded?: boolean;
   } = $props();
 

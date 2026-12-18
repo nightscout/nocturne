@@ -21,9 +21,6 @@ namespace Nocturne.API.Controllers.V4.Identity;
 /// and check whether a slug is available. A caller can create a tenant when the operator allows
 /// self-service creation.
 /// </summary>
-/// <remarks>
-/// All tenants for which the authenticated subject has an active membership are returned.
-/// </remarks>
 /// <seealso cref="ITenantService"/>
 [ApiController]
 [Tags("Identity")]
@@ -74,8 +71,21 @@ public class MyTenantsController : ControllerBase
     }
 
     /// <summary>
+    /// The refusal for a credential that names a subject but is not that subject's own login
+    /// (<see cref="OverviewCredential.Admits"/>), whose answers here span every tenant the subject
+    /// belongs to; null for every other caller. A caller with no subject reads nothing and is
+    /// answered as <see cref="ResolveOwnSubject{T}"/> says.
+    /// </summary>
+    private ActionResult? CrossTenantRefusal(AuthContext caller) =>
+        caller is { IsAuthenticated: true, SubjectId: not null } && !OverviewCredential.Admits(caller)
+            ? StatusCode(StatusCodes.Status403Forbidden)
+            : null;
+
+    /// <summary>
     /// Returns every tenant the caller belongs to, or with <paramref name="reachableOnly"/> only
-    /// those they can go to.
+    /// those they can go to. A credential that is not a session
+    /// (<see cref="SessionCredentials.IsSession"/>) was issued for the one tenant it authenticated on
+    /// (<see cref="AuthContext.TenantId"/>), so it lists that tenant only.
     /// </summary>
     /// <param name="reachableOnly">Leaves out inactive tenants.</param>
     /// <param name="ct">Cancels the operation.</param>
@@ -87,13 +97,15 @@ public class MyTenantsController : ControllerBase
     public async Task<IActionResult> GetMyTenants(
         [FromQuery] bool reachableOnly = false, CancellationToken ct = default)
     {
-        if (ResolveOwnSubject(new List<TenantDto>(), out _, out var subjectId) is { } answer)
+        if (ResolveOwnSubject(new List<TenantDto>(), out var caller, out var subjectId) is { } answer)
             return answer;
 
         var tenants = reachableOnly
             ? await _tenantService.GetReachableTenantsForSubjectAsync(subjectId, ct)
             : await _tenantService.GetTenantsForSubjectAsync(subjectId, ct);
-        return Ok(tenants);
+        return Ok(SessionCredentials.IsSession(caller.AuthType)
+            ? tenants
+            : tenants.Where(t => t.Id == caller.TenantId).ToList());
     }
 
     /// <summary>
@@ -106,6 +118,7 @@ public class MyTenantsController : ControllerBase
     [HttpPost("overview")]
     [RemoteQuery]
     [ProducesResponseType(typeof(TenantOverviewResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TenantOverviewResponse>> GetOverview(
@@ -114,6 +127,8 @@ public class MyTenantsController : ControllerBase
         var caller = HttpContext.GetAuthContext() ?? AuthContext.Unauthenticated();
         if (!caller.IsAuthenticated)
             return Unauthorized();
+        if (CrossTenantRefusal(caller) is { } credentialRefusal)
+            return credentialRefusal;
 
         var query = request.Query ?? PeopleQuery.Empty;
         if (FactRefusal(query) is { } refusal)
@@ -123,7 +138,7 @@ public class MyTenantsController : ControllerBase
         if (request.Group is { } groupId)
             return caller.SubjectId is { } member
                 && await _overviewService.GetGroupOverviewAsync(
-                    member, groupId, HttpContext.GetTenantlessTokenScopes(caller), caller.AuthType, flagRules, query,
+                    member, groupId, flagRules, query,
                     caller.LimitTo24Hours, ct, request.Goals == true)
                     is { } groupOverview
                 ? Ok(groupOverview)
@@ -134,7 +149,7 @@ public class MyTenantsController : ControllerBase
             return Ok(new TenantOverviewResponse([], null, 0, []));
 
         var overview = await _overviewService.GetOverviewAsync(
-            subjectId, HttpContext.GetTenantlessTokenScopes(caller), caller.AuthType, flagRules, query,
+            subjectId, flagRules, query,
             caller.LimitTo24Hours, ct, request.Goals == true);
         return Ok(overview);
     }
@@ -144,10 +159,13 @@ public class MyTenantsController : ControllerBase
     [HttpGet("overview/groups")]
     [RemoteQuery]
     [ProducesResponseType(typeof(List<StaffGroup>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> GetGroups(CancellationToken ct)
     {
-        if (ResolveOwnSubject(new List<StaffGroup>(), out _, out var subjectId) is { } answer)
+        if (ResolveOwnSubject(new List<StaffGroup>(), out var caller, out var subjectId) is { } answer)
             return answer;
+        if (CrossTenantRefusal(caller) is { } credentialRefusal)
+            return credentialRefusal;
 
         return Ok(await _overviewService.GetGroupsAsync(subjectId, ct));
     }
@@ -161,6 +179,7 @@ public class MyTenantsController : ControllerBase
     [HttpPost("overview/review")]
     [RemoteQuery]
     [ProducesResponseType(typeof(TenantReviewResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TenantReviewResponse>> GetReview(
@@ -171,6 +190,8 @@ public class MyTenantsController : ControllerBase
         var caller = HttpContext.GetAuthContext() ?? AuthContext.Unauthenticated();
         if (!caller.IsAuthenticated)
             return Unauthorized();
+        if (CrossTenantRefusal(caller) is { } credentialRefusal)
+            return credentialRefusal;
 
         var days = request.Days;
         if (!TenantReviewPeriods.IsSupported(days))
@@ -184,14 +205,14 @@ public class MyTenantsController : ControllerBase
         if (request.Group is { } groupId)
             return caller.SubjectId is { } subjectId
                 && await _overviewService.GetGroupReviewAsync(
-                    subjectId, groupId, HttpContext.GetTenantlessTokenScopes(caller), caller.AuthType, days, flagRules,
+                    subjectId, groupId, days, flagRules,
                     query, caller.LimitTo24Hours, ct)
                     is { } groupReview
                 ? Ok(groupReview)
                 : NoSuchGroup();
 
         var review = await _overviewService.GetReviewAsync(
-            caller.SubjectId, HttpContext.GetTenantlessTokenScopes(caller), caller.AuthType, days, flagRules, query,
+            caller.SubjectId, days, flagRules, query,
             caller.LimitTo24Hours, ct);
         return Ok(review);
     }
@@ -220,6 +241,7 @@ public class MyTenantsController : ControllerBase
     [HttpGet("overview/person")]
     [RemoteQuery]
     [ProducesResponseType(typeof(TenantPersonDetail), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TenantPersonDetail>> GetPerson(
@@ -228,12 +250,14 @@ public class MyTenantsController : ControllerBase
         var caller = HttpContext.GetAuthContext() ?? AuthContext.Unauthenticated();
         if (!caller.IsAuthenticated)
             return Unauthorized();
+        if (CrossTenantRefusal(caller) is { } credentialRefusal)
+            return credentialRefusal;
 
         if (tenantId == Guid.Empty)
             return this.BadRequestProblem("A tenant id is required.");
 
         var person = await _overviewService.GetPersonAsync(
-            caller.SubjectId, tenantId, HttpContext.GetTenantlessTokenScopes(caller), caller.AuthType, FlagRulesOf(rules),
+            caller.SubjectId, tenantId, FlagRulesOf(rules),
             caller.LimitTo24Hours, ct, goals);
         return person is null
             ? Problem(
@@ -250,6 +274,7 @@ public class MyTenantsController : ControllerBase
     [HttpGet("overview/person/review")]
     [RemoteQuery]
     [ProducesResponseType(typeof(TenantReviewResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<TenantReviewResponse>> GetPersonReview(
@@ -258,6 +283,8 @@ public class MyTenantsController : ControllerBase
         var caller = HttpContext.GetAuthContext() ?? AuthContext.Unauthenticated();
         if (!caller.IsAuthenticated)
             return Unauthorized();
+        if (CrossTenantRefusal(caller) is { } credentialRefusal)
+            return credentialRefusal;
 
         if (tenantId == Guid.Empty)
             return this.BadRequestProblem("A tenant id is required.");
@@ -266,7 +293,7 @@ public class MyTenantsController : ControllerBase
             return UnsupportedPeriod();
 
         var review = await _overviewService.GetPersonReviewAsync(
-            caller.SubjectId, tenantId, HttpContext.GetTenantlessTokenScopes(caller), caller.AuthType, days,
+            caller.SubjectId, tenantId, days,
             caller.LimitTo24Hours, ct);
         return review is null
             ? Problem(

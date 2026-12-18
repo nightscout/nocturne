@@ -16,7 +16,7 @@
   import SupplyCategory from "#lib/components/tools/packing/supply-category.svelte";
   import { categories } from "#lib/components/tools/packing/packing-config.js";
   import { getPackingHints } from "./packing.remote";
-  import { encodeBase64Utf8 } from "#lib/utils/index.js";
+  import { encodePackingEntries, type PackingEntry } from "./packing-link.js";
   import { plural } from "#lib/utils/plural.js";
 
   const hintsQuery = getPackingHints();
@@ -43,18 +43,18 @@
   );
 
   function generateList() {
-    const items: Array<{ c: string; l: string; q: number }> = [];
+    const items: PackingEntry[] = [];
 
     categories.forEach((cat, ci) => {
       cat.items.forEach((item, ii) => {
         const state = categoryStates[ci]?.[ii];
         if (state?.enabled && state.quantity > 0) {
-          items.push({ c: cat.label, l: item.label, q: state.quantity });
+          items.push({ c: cat.id, i: item.id, q: state.quantity });
         }
       });
     });
 
-    const encoded = encodeBase64Utf8(JSON.stringify(items));
+    const encoded = encodePackingEntries(items);
     goto(resolve(`tools/packing/list?d=${encodeURIComponent(encoded)}`));
   }
 
@@ -80,14 +80,7 @@
     </div>
     <div class="flex items-center gap-2">
       <Label class="whitespace-nowrap">Trip</Label>
-      <Input
-        type="number"
-        bind:value={tripDays}
-        min={1}
-        max={365}
-        step={1}
-        class="w-20"
-      />
+      <Input type="number" bind:value={tripDays} min={1} max={365} step={1} class="w-20" />
       <span class="text-sm text-muted-foreground">days</span>
     </div>
   </div>
@@ -108,7 +101,7 @@
     <SupplyCategory
       config={category}
       icon={iconMap[category.icon]}
-      tripDays={tripDays}
+      {tripDays}
       avgTdd={hints?.avgTdd ?? null}
       eventIntervals={hints?.eventIntervals ?? {}}
       bind:itemStates={categoryStates[ci]}

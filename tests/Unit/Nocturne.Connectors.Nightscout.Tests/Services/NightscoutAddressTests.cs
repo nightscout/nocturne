@@ -39,12 +39,6 @@ public class NightscoutAddressTests
     }
 
     [Fact]
-    public void A_host_without_a_scheme_is_read_as_https()
-    {
-        NightscoutAddress.Resolve("ns.example.com/site").Base.Should().Be("https://ns.example.com/site");
-    }
-
-    [Fact]
     public void The_query_goes_with_every_request()
     {
         var address = NightscoutAddress.Resolve(Prefixed + "/?token=reader-abc123&key=x%20y");
@@ -94,50 +88,6 @@ public class NightscoutAddressTests
     }
 
     [Theory]
-    [InlineData("https://ns.example", "https://ns.example")]
-    [InlineData("https://ns.example/nightscout/", "https://ns.example/nightscout")]
-    [InlineData("https://ns.example/a/b//", "https://ns.example/a/b")]
-    [InlineData("https://ns.example/nightscout?token=synthetic-token#section", "https://ns.example/nightscout")]
-    [InlineData("https://user:pass@ns.example/nightscout", "https://ns.example/nightscout")]
-    [InlineData("http://ns.example:1337/nightscout", "http://ns.example:1337/nightscout")]
-    [InlineData("https://ns.example:443/nightscout", "https://ns.example/nightscout")]
-    [InlineData("https://ns.example/night%20scout", "https://ns.example/night%20scout")]
-    [InlineData("  https://ns.example/nightscout  ", "https://ns.example/nightscout")]
-    [InlineData("ns.example", "https://ns.example")]
-    [InlineData("ns.example:1337/nightscout", "https://ns.example:1337/nightscout")]
-    public void The_base_keeps_scheme_host_port_and_path(string url, string expected)
-    {
-        NightscoutAddress.TryResolve(url, out var address).Should().BeTrue();
-
-        address!.Base.Should().Be(expected);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("ftp://ns.example/nightscout")]
-    [InlineData("file:/etc/passwd")]
-    [InlineData("/nightscout")]
-    [InlineData("ns.example:notaport")]
-    public void An_address_that_is_not_http_or_https_is_not_resolved(string? url)
-    {
-        NightscoutAddress.TryResolve(url, out var address).Should().BeFalse();
-
-        address.Should().BeNull();
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("ftp://ns.example.com")]
-    public void A_url_that_is_not_http_is_refused(string url)
-    {
-        var act = () => NightscoutAddress.Resolve(url);
-
-        act.Should().Throw<InvalidOperationException>();
-    }
-
-    [Theory]
     [InlineData("https://ns.example", "/api/v1/entries.json?count=10", "https://ns.example/api/v1/entries.json?count=10")]
     [InlineData("https://ns.example/nightscout", "/api/v1/entries.json?count=10", "https://ns.example/nightscout/api/v1/entries.json?count=10")]
     [InlineData("https://ns.example/nightscout/", "api/v1/status", "https://ns.example/nightscout/api/v1/status")]
@@ -169,55 +119,6 @@ public class NightscoutAddressTests
         NightscoutAddress.Resolve(url).TryFor(pathAndQuery, out var resolved).Should().BeFalse();
 
         resolved.Should().BeNull();
-    }
-
-    [Theory]
-    [InlineData("https://ns.example/", "https://ns.example")]
-    [InlineData("https://ns.example/nightscout/?token=synthetic-token", "https://ns.example/nightscout")]
-    [InlineData("https://user:pass@NS.example/nightscout#section", "https://ns.example/nightscout")]
-    [InlineData("ns.example/nightscout", "https://ns.example/nightscout")]
-    [InlineData("ftp://ns.example/nightscout?token=synthetic-token", "ftp://ns.example/nightscout")]
-    [InlineData("not an address#section", "not an address")]
-    [InlineData("not an address", "not an address")]
-    [InlineData("ftp://user:pass@ns.example/nightscout?token=synthetic-token", "ftp://ns.example/nightscout")]
-    [InlineData("ftp://user@ns.example", "ftp://ns.example")]
-    [InlineData("ftp://ns.example/a@b", "ftp://ns.example/a@b")]
-    [InlineData("user:pass@not an address/nightscout", "not an address/nightscout")]
-    [InlineData("", "")]
-    public void Display_never_carries_a_query_user_info_or_fragment(string configured, string expected)
-    {
-        NightscoutAddress.Display(configured).Should().Be(expected);
-    }
-
-    [Theory]
-    [InlineData("https://ns.example.com", "ns.example.com")]
-    [InlineData("https://ns.example.com/", "ns.example.com")]
-    [InlineData("https://NS.example.com:443/", "ns.example.com")]
-    [InlineData("http://ns.example.com:80", "ns.example.com")]
-    [InlineData("http://ns.example.com:1337", "ns.example.com:1337")]
-    [InlineData("https://ns.example.com/s3cr3t", "ns.example.com/…")]
-    [InlineData("https://ns.example.com/s3cr3t/", "ns.example.com/…")]
-    [InlineData("https://ns.example.com:8443/s3cr3t/api", "ns.example.com:8443/…")]
-    [InlineData("https://ns.example.com/AGYLdvgzOeq24CB8XwYVaZDkXyxFxPGI", "ns.example.com/…")]
-    [InlineData("https://ns.example.com/?token=synthetic-token", "ns.example.com")]
-    [InlineData("https://ns.example.com/s3cr3t?token=synthetic-token#x", "ns.example.com/…")]
-    [InlineData("https://user:pass@ns.example.com/s3cr3t", "ns.example.com/…")]
-    [InlineData("https://user:pass@ns.example.com", "ns.example.com")]
-    [InlineData("ns.example.com", "ns.example.com")]
-    [InlineData("ns.example.com:1337/s3cr3t", "ns.example.com:1337/…")]
-    [InlineData("not an address", "not an address")]
-    [InlineData("user:pass@not an address/s3cr3t?token=synthetic-token", "not an address/…")]
-    [InlineData("ftp://user:pass@ns.example.com/s3cr3t", "ns.example.com/…")]
-    [InlineData(@"https://ns.example.com\s3cr3t", "ns.example.com/…")]
-    [InlineData(@"ns.example.com\s3cr3t", "ns.example.com/…")]
-    [InlineData(@"ftp://ns.example.com\s3cr3t", "ns.example.com/…")]
-    public void Shown_keeps_host_and_port_and_marks_any_path_without_showing_it(string configured, string expected)
-    {
-        var shown = NightscoutAddress.Shown(configured);
-
-        shown.Should().Be(expected);
-        shown.Should().NotContainAny("s3cr3t", "AGYL", "token", "user", "pass", "?", "#", @"\");
-        shown.Split('/').Skip(1).Should().HaveCountLessThanOrEqualTo(1).And.OnlyContain(path => path == "…");
     }
 
     [Theory]
@@ -266,66 +167,17 @@ public class NightscoutAddressTests
 
     [Theory]
     [InlineData("https://ns.example.com", "https://ns.example.com")]
-    [InlineData("https://ns.example.com/", "https://ns.example.com")]
-    [InlineData("http://ns.example.com:1337/?token=synthetic-token", "http://ns.example.com:1337")]
-    [InlineData("https://ns.example.com/s3cr3t", "https://ns.example.com/…")]
-    [InlineData("https://ns.example.com/s3cr3t/?token=synthetic-token", "https://ns.example.com/…")]
-    [InlineData("https://ns.example.com/api/v2/s3cr3t", "https://ns.example.com/…")]
-    [InlineData("https://ns.example.com/s3cr3t/socket.io", "https://ns.example.com/…")]
-    [InlineData("https://user:pass@ns.example.com/s3cr3t", "https://ns.example.com/…")]
-    [InlineData("http://[::1]:8080/s3cr3t", "http://[::1]:8080/…")]
-    public void ShownBase_shows_the_origin_and_marks_a_path_even_when_it_is_shaped_like_a_route(
-        string configured,
-        string expected)
-    {
-        var shown = NightscoutAddress.Resolve(configured).ShownBase;
+    [InlineData("https://ns.example.com/api/v2/s3cr3t?token=synthetic-token", "https://ns.example.com/…")]
+    public void The_shown_base_is_the_connector_address(string configured, string expected) =>
+        NightscoutAddress.Resolve(configured).ShownBase.Should().Be(expected);
 
-        shown.Should().Be(expected);
-        shown.Should().NotContainAny("s3cr3t", "token", "user", "pass", "?");
-    }
-
-    [Theory]
-    [InlineData("https://ns.example.com", true)]
-    [InlineData("https://ns.example.com/", true)]
-    [InlineData("http://localhost:1337", true)]
-    [InlineData("ns.example.com:1337", true)]
-    [InlineData("HTTPS://NS.Example.com", true)]
-    [InlineData("https://ns.example.com:443", true)]
-    [InlineData("http://ns.example.com:80/", true)]
-    [InlineData("ns.example.com:443", true)]
-    [InlineData("http://ns.example.com:443", true)]
-    [InlineData("https://ns.example.com:443/s3cr3t", false)]
-    [InlineData("https://ns.example.com:443?token=synthetic-token", false)]
-    [InlineData("https://user:pass@ns.example.com:443", false)]
-    [InlineData("https://ns.example.com/s3cr3t", false)]
-    [InlineData("https://ns.example.com/s3cr3t/..", false)]
-    [InlineData("https://ns.example.com/s3cr3t/%2E%2E", false)]
-    [InlineData("https://ns.example.com/?token=synthetic-token", false)]
-    [InlineData("https://ns.example.com/#s3cr3t", false)]
-    [InlineData("https://user:pass@ns.example.com", false)]
-    [InlineData("user:pass@ns.example.com", false)]
-    [InlineData("", false)]
-    [InlineData("ftp://ns.example.com", false)]
-    public void HoldsOnlyOrigin_is_true_only_for_an_address_with_nothing_after_its_origin(string url, bool expected)
+    [Fact]
+    public void An_address_that_is_not_http_is_refused_in_terms_of_a_Nightscout_url()
     {
-        NightscoutAddress.HoldsOnlyOrigin(url).Should().Be(expected);
-    }
+        var act = () => NightscoutAddress.Resolve("ftp://ns.example.com");
 
-    [Theory]
-    [InlineData("https://ns.example.com:443", "https://ns.example.com")]
-    [InlineData("https://ns.example.com:443/", "https://ns.example.com")]
-    [InlineData("http://ns.example.com:80", "http://ns.example.com")]
-    [InlineData("ns.example.com:443", "https://ns.example.com")]
-    [InlineData("http://[::1]:80", "http://[::1]")]
-    [InlineData("https://ns.example.com", "https://ns.example.com")]
-    [InlineData("ns.example.com", "ns.example.com")]
-    [InlineData("http://ns.example.com:443", "http://ns.example.com:443")]
-    [InlineData("https://ns.example.com:8443", "https://ns.example.com:8443")]
-    [InlineData("https://ns.example.com:443/s3cr3t", "https://ns.example.com:443/s3cr3t")]
-    [InlineData("https://user:pass@ns.example.com:443", "https://user:pass@ns.example.com:443")]
-    public void StoredForm_drops_only_an_explicit_default_port_from_an_address_with_nothing_after_its_origin(
-        string url, string expected)
-    {
-        NightscoutAddress.StoredForm(url).Should().Be(expected);
+        act.Should().Throw<InvalidOperationException>().WithMessage("Nightscout URL*");
+        NightscoutAddress.TryResolve("ftp://ns.example.com", out var address).Should().BeFalse();
+        address.Should().BeNull();
     }
 }

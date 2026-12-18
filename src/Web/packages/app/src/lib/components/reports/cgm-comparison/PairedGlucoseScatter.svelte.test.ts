@@ -42,6 +42,8 @@ describe("PairedGlucoseScatter summary", () => {
 
     await expect
       .element(page.getByTestId("chart-summary"))
-      .toHaveTextContent("Scatter plot of 3 paired readings: Sensor A on the vertical axis against Sensor B on the horizontal axis, with a line where they agree.");
+      .toHaveTextContent(
+        "Scatter plot of 3 paired readings: Sensor A on the vertical axis against Sensor B on the horizontal axis, with a line where they agree."
+      );
   });
 });

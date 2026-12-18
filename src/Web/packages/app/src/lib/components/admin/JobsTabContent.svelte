@@ -84,7 +84,10 @@
                 <Table.Cell class="font-medium">
                   <span class="flex items-center gap-2">
                     {#if failing}
-                      <TriangleAlert class="h-4 w-4 shrink-0 text-destructive" aria-label="Failed" />
+                      <TriangleAlert
+                        class="h-4 w-4 shrink-0 text-destructive"
+                        aria-label="Failed"
+                      />
                     {/if}
                     {job.job}
                   </span>

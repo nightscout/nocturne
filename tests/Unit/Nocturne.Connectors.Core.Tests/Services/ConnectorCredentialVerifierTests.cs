@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Moq;
 using Nocturne.Connectors.Core.Extensions;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Connectors;
@@ -108,13 +109,100 @@ public class ConnectorCredentialVerifierTests
     {
         var configService = Stored();
         configService.Setup(s => s.GetSecretsAsync("UrlConnector", It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("decryption failed"));
+            .ThrowsAsync(new JsonException("malformed secrets"));
         var verifier = new RecordingVerifier(new UrlConfig(), configService);
 
         var result = await verifier.VerifyAsync(null, [], ["apiSecret"], CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().NotContain("decryption");
+        result.Message.Should().Be("The stored configuration could not be read.");
+        verifier.Verified.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task VerifyAsync_StoredConfigurationIsNotAJsonObject_FailsTheVerification()
+    {
+        var configService = Stored();
+        configService.Setup(s => s.GetConfigurationAsync("UrlConnector", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConnectorConfigurationResponse
+            {
+                ConnectorName = "UrlConnector",
+                Configuration = JsonDocument.Parse("[]"),
+            });
+        var verifier = new RecordingVerifier(new UrlConfig(), configService);
+
+        var result = await verifier.VerifyAsync(null, [], ["apiSecret"], CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Message.Should().Be("The stored configuration could not be read.");
+        verifier.Verified.Should().BeEmpty();
+    }
+
+    public static TheoryData<Exception> Defects => new()
+    {
+        new InvalidOperationException("a bug"),
+        new NullReferenceException(),
+        new ArgumentException("a bug"),
+    };
+
+    [Theory]
+    [MemberData(nameof(Defects))]
+    public async Task VerifyAsync_ADefectReadingTheStoredSecrets_IsNotReportedAsAnUnreadableConfiguration(Exception defect)
+    {
+        var configService = Stored();
+        configService.Setup(s => s.GetSecretsAsync("UrlConnector", It.IsAny<CancellationToken>())).ThrowsAsync(defect);
+        var verifier = new RecordingVerifier(new UrlConfig(), configService);
+
+        var verify = () => verifier.VerifyAsync(null, [], ["apiSecret"], CancellationToken.None);
+
+        (await verify.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
+        verifier.Verified.Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(Defects))]
+    public async Task VerifyAsync_ADefectReadingTheStoredConfiguration_IsNotReportedAsAnUnreadableConfiguration(Exception defect)
+    {
+        var configService = Stored();
+        configService.Setup(s => s.GetConfigurationAsync("UrlConnector", It.IsAny<CancellationToken>())).ThrowsAsync(defect);
+        var verifier = new RecordingVerifier(new UrlConfig(), configService);
+
+        var verify = () => verifier.VerifyAsync(null, [], ["apiSecret"], CancellationToken.None);
+
+        (await verify.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
+        verifier.Verified.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task VerifyAsync_AStoreFailure_ReachesTheCaller_NotReportedAsAnUnreadableConfiguration()
+    {
+        var failure = new ConnectorStoreUnavailableException("connection refused", new InvalidOperationException());
+        var configService = Stored();
+        configService.Setup(s => s.GetSecretsAsync("UrlConnector", It.IsAny<CancellationToken>())).ThrowsAsync(failure);
+        var verifier = new RecordingVerifier(new UrlConfig(), configService);
+
+        var verify = () => verifier.VerifyAsync(null, [], ["apiSecret"], CancellationToken.None);
+
+        (await verify.Should().ThrowAsync<ConnectorStoreUnavailableException>()).Which.Should().BeSameAs(failure);
+        verifier.Verified.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task VerifyAsync_TheCallersCancellationReadingTheStoredSecrets_Propagates()
+    {
+        using var cts = new CancellationTokenSource();
+        var configService = Stored();
+        configService.Setup(s => s.GetSecretsAsync("UrlConnector", It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                cts.Cancel();
+                return Task.FromException<Dictionary<string, string>>(new OperationCanceledException(cts.Token));
+            });
+        var verifier = new RecordingVerifier(new UrlConfig(), configService);
+
+        var verify = () => verifier.VerifyAsync(null, [], ["apiSecret"], cts.Token);
+
+        await verify.Should().ThrowAsync<OperationCanceledException>();
         verifier.Verified.Should().BeEmpty();
     }
 

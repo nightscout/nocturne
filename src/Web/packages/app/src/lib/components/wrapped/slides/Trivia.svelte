@@ -1,10 +1,6 @@
 <!-- More oddly specific facts: values that never came up or came up in patterns, and the milestone. -->
 <script lang="ts">
-  import {
-    WrappedSlideKind,
-    type WrappedSlide,
-    type WrappedStory,
-  } from "@nocturne/api-client";
+  import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
   import { countUp } from "../engine/count-up.js";
   import { digits } from "../engine/digits.js";
   import { plot } from "../engine/dot-field.svelte.js";
@@ -66,38 +62,81 @@
   {@const value = never.value ?? 0}
   {@const scale = windowScale(never, mgdl ? 1 : 10, value)}
   <SlideBody>
-    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">In range, your glucose hit every number <em>but one</em>.</p>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
+      In range, your glucose hit every number <em>but one</em>.
+    </p>
     <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, never, toMgdl) }}>
-      <div class="gap wrapped-rise left-(--left)" style:--d="1600ms" style:--left="{fineX(scale, value) * 100}%">
-        <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64">{shownText(value, view.unit)}</span>
+      <div
+        class="gap wrapped-rise left-(--left)"
+        style:--d="1600ms"
+        style:--left="{fineX(scale, value) * 100}%"
+      >
+        <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64"
+          >{shownText(value, view.unit)}</span
+        >
       </div>
-      <div data-card-labels class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
-        {#each ticksEvery(scale, mgdl ? 10 : 1).filter((v) => v !== value) as v (v)}<span class="left-(--left)" style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>{/each}
+      <div
+        data-card-labels
+        class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
+        style:--d="1500ms"
+      >
+        {#each ticksEvery(scale, mgdl ? 10 : 1).filter((v) => v !== value) as v (v)}<span
+            class="left-(--left)"
+            style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span
+          >{/each}
       </div>
     </div>
-    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
-      From {shownText(all.lo, view.unit)} to {shownText(all.hi, view.unit)} {view.unitLabel}, there are
+    <p
+      data-card-note
+      class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
+      style:--d="1900ms"
+    >
+      From {shownText(all.lo, view.unit)} to {shownText(all.hi, view.unit)}
+      {view.unitLabel}, there are
       {numberText(never.of ?? 0)} values. You got {numberText(never.seen ?? 0)} of them.
-      <strong>{shownText(value, view.unit)} {view.unitLabel}</strong> never came up. Each column is one value near it, as tall as
-      the count of readings that showed it. The dots are a sample of your readings.
+      <strong>{shownText(value, view.unit)} {view.unitLabel}</strong> never came up. Each column is one
+      value near it, as tall as the count of readings that showed it. The dots are a sample of your readings.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.DateMatch && slide.dateMatch}
   {@const match = slide.dateMatch}
   {@const example = dateOfDay(view, match.example?.day)}
   <SlideBody>
-    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Your glucose hit the date <em>{numberText(match.count ?? 0)} times</em>.</p>
-    <div class="plot dates" use:plot={{ slide: entry, build: dateMatch(view.days, match.days ?? []) }}>
-      <div data-card-labels class="date-ticks text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
-        {#each [1, 10, 20, 31] as d (d)}<span class="left-(--left)" style:--left="{((d - 0.5) / 31) * 100}%">{d}</span>{/each}
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
+      Your glucose hit the date <em>{numberText(match.count ?? 0)} times</em>.
+    </p>
+    <div
+      class="plot dates"
+      use:plot={{ slide: entry, build: dateMatch(view.days, match.days ?? []) }}
+    >
+      <div
+        data-card-labels
+        class="date-ticks text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
+        style:--d="1500ms"
+      >
+        {#each [1, 10, 20, 31] as d (d)}<span
+            class="left-(--left)"
+            style:--left="{((d - 0.5) / 31) * 100}%">{d}</span
+          >{/each}
       </div>
-      <div data-card-labels class="month-letters text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
-        {#each Array.from({ length: 12 }, (_, i) => i + 1) as m (m)}<span>{monthText(m, "narrow")}</span>{/each}
+      <div
+        data-card-labels
+        class="month-letters text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
+        style:--d="1500ms"
+      >
+        {#each Array.from({ length: 12 }, (_, i) => i + 1) as m (m)}<span
+            >{monthText(m, "narrow")}</span
+          >{/each}
       </div>
     </div>
-    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
-      Like {shownText(match.example?.value ?? 0, view.unit)} {view.unitLabel} on {dayMonthText(example)}: day {example.getDate()},
-      month {example.getMonth() + 1}. Each dot is one day of your year, a month to a row. The bright ones are the days it
+    <p
+      data-card-note
+      class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
+      style:--d="1800ms"
+    >
+      Like {shownText(match.example?.value ?? 0, view.unit)}
+      {view.unitLabel} on {dayMonthText(example)}: day {example.getDate()}, month {example.getMonth() +
+        1}. Each dot is one day of your year, a month to a row. The bright ones are the days it
       happened.
     </p>
   </SlideBody>
@@ -106,11 +145,23 @@
   {@const at = parseLocalDateTime(milestone.at)}
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
-      Reading number {numberText(milestone.nth ?? 0)} came at <em>{clockText(minuteOfDay(at), view.hour12)}</em> on
+      Reading number {numberText(milestone.nth ?? 0)} came at
+      <em>{clockText(minuteOfDay(at), view.hour12)}</em>
+      on
       {weekdayDateText(at)}.
     </p>
-    <div class="plot figure" use:plot={{ slide: entry, build: digits(numberText(milestone.nth ?? 0), { weight: 700, c: "accent" }) }}></div>
-    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
+    <div
+      class="plot figure"
+      use:plot={{
+        slide: entry,
+        build: digits(numberText(milestone.nth ?? 0), { weight: 700, c: "accent" }),
+      }}
+    ></div>
+    <p
+      data-card-note
+      class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
+      style:--d="1800ms"
+    >
       It was <strong>{glucoseText(milestone.mgdl ?? 0, view.unit)} {view.unitLabel}</strong>.
     </p>
   </SlideBody>
@@ -124,7 +175,9 @@
     {#if mgdl}
       <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
         Your glucose read the same both ways
-        <em><span use:countUp={{ to: times, ms: 1800, delay: 300 }}>{numberText(times)}</span> times</em>.
+        <em
+          ><span use:countUp={{ to: times, ms: 1800, delay: 300 }}>{numberText(times)}</span> times</em
+        >.
       </p>
     {:else}
       <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
@@ -132,33 +185,61 @@
         <span use:countUp={{ to: times, ms: 1800, delay: 300 }}>{numberText(times)}</span> times.
       </p>
     {/if}
-    <div class="plot hist" use:plot={{ slide: entry, build: countHistogram(scale, repeated, toMgdl, values, "readings") }}>
+    <div
+      class="plot hist"
+      use:plot={{
+        slide: entry,
+        build: countHistogram(scale, repeated, toMgdl, values, "readings"),
+      }}
+    >
       {#each labels as v (v)}
-        <span data-card-labels class="lit-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise left-(--left)" style:--d="1600ms" style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>
+        <span
+          data-card-labels
+          class="lit-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise left-(--left)"
+          style:--d="1600ms"
+          style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span
+        >
       {/each}
-      <div data-card-labels class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
-        {#each ticksOn(scale, REPEAT_TICKS[mgdl ? "mgdl" : "mmol"]) as v (v)}<span class="left-(--left)" style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span>{/each}
+      <div
+        data-card-labels
+        class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
+        style:--d="1500ms"
+      >
+        {#each ticksOn(scale, REPEAT_TICKS[mgdl ? "mgdl" : "mmol"]) as v (v)}<span
+            class="left-(--left)"
+            style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span
+          >{/each}
       </div>
     </div>
     {#if mgdl}
-      <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
+      <p
+        data-card-note
+        class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
+        style:--d="1900ms"
+      >
         Like {formatList(labels.slice(0, 2).map((v) => shownText(v, view.unit)))}.
         {#if (scale.fold ?? 1) > 1}
-          Each column is {shownText(columnWidth(scale), view.unit)} {view.unitLabel} wide, as tall as the count of readings in it.
-          The bright part of a column is the readings that read the same from each end.
+          Each column is {shownText(columnWidth(scale), view.unit)}
+          {view.unitLabel} wide, as tall as the count of readings in it. The bright part of a column is
+          the readings that read the same from each end.
         {:else}
-          Each column is one value in {view.unitLabel}, as tall as the count of readings that showed it. The bright columns are
-          the values that read the same from each end.
+          Each column is one value in {view.unitLabel}, as tall as the count of readings that showed
+          it. The bright columns are the values that read the same from each end.
         {/if}
       </p>
     {:else}
-      <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1900ms">
+      <p
+        data-card-note
+        class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
+        style:--d="1900ms"
+      >
         {#if (scale.fold ?? 1) > 1}
-          Each column is {shownText(columnWidth(scale), view.unit)} {view.unitLabel} wide, as tall as the count of readings in it.
-          The bright part of a column is the readings with the same digit two times.
+          Each column is {shownText(columnWidth(scale), view.unit)}
+          {view.unitLabel} wide, as tall as the count of readings in it. The bright part of a column is
+          the readings with the same digit two times.
         {:else}
-          Each column is one value in {view.unitLabel}, as tall as the count of readings that showed it. The bright columns are
-          the values with the same digit two times.
+          Each column is one value in {view.unitLabel}, as tall as the count of readings that showed
+          it. The bright columns are the values with the same digit two times.
         {/if}
       </p>
     {/if}
@@ -167,41 +248,87 @@
   {@const five = slide.fiveInARow}
   {@const example = five.example}
   <SlideBody>
-    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Five readings in a row, all the same. <em>{numberText(five.count ?? 0)} times</em>.</p>
-    <div class="plot dashes" use:plot={{ slide: entry, build: fiveInARow(five.runs ?? [], toMgdl) }}>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
+      Five readings in a row, all the same. <em>{numberText(five.count ?? 0)} times</em>.
+    </p>
+    <div
+      class="plot dashes"
+      use:plot={{ slide: entry, build: fiveInARow(five.runs ?? [], toMgdl) }}
+    >
       <div
         class="band wrapped-rise top-(--top) bottom-(--bottom)"
         style:--d="1500ms"
         style:--top="{(1 - level(view.range.high, FIVE.lo, FIVE.hi)) * 100}%"
         style:--bottom="{level(view.range.low, FIVE.lo, FIVE.hi) * 100}%"
       ></div>
-      <div data-card-labels class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+      <div
+        data-card-labels
+        class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
+        style:--d="1500ms"
+      >
         {#each [0, 6, 12, 18, 24] as hour (hour)}<span>{hourText(hour, view.hour12)}</span>{/each}
       </div>
     </div>
-    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
+    <p
+      data-card-note
+      class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
+      style:--d="1800ms"
+    >
       Each bright dash is a run of readings with no change, at its time of day.
       {#if example}
-        The longest: {numberText(example.length ?? 0)} readings at {shownText(example.value ?? 0, view.unit)} {view.unitLabel}, from
-        {clockText(example.minute ?? 0, view.hour12)} on {weekdayDateText(dateOfDay(view, example.day))}.
+        The longest: {numberText(example.length ?? 0)} readings at {shownText(
+          example.value ?? 0,
+          view.unit
+        )}
+        {view.unitLabel}, from
+        {clockText(example.minute ?? 0, view.hour12)} on {weekdayDateText(
+          dateOfDay(view, example.day)
+        )}.
       {/if}
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.NoonMidnight && slide.noonMidnight}
   {@const noon = slide.noonMidnight}
   <SlideBody>
-    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">On <em>{numberText(noon.count ?? 0)} days</em>, noon matched midnight.</p>
-    <div class="plot square" use:plot={{ slide: entry, build: noonMidnight(noon.pairs ?? [], noon.matchedDays ?? []) }}>
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" class="wrapped-rise" style:--d="1500ms">
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
+      On <em>{numberText(noon.count ?? 0)} days</em>, noon matched midnight.
+    </p>
+    <div
+      class="plot square"
+      use:plot={{ slide: entry, build: noonMidnight(noon.pairs ?? [], noon.matchedDays ?? []) }}
+    >
+      <svg
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+        class="wrapped-rise"
+        style:--d="1500ms"
+      >
         <line x1="0" y1="100" x2="100" y2="0" class="diagonal" />
       </svg>
-      <span data-card-labels class="x-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
-        At {hourText(0, view.hour12)}, {glucoseText(NOON.lo, view.unit)} to {glucoseText(NOON.hi, view.unit)} {view.unitLabel}
+      <span
+        data-card-labels
+        class="x-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
+        style:--d="1500ms"
+      >
+        At {hourText(0, view.hour12)}, {glucoseText(NOON.lo, view.unit)} to {glucoseText(
+          NOON.hi,
+          view.unit
+        )}
+        {view.unitLabel}
       </span>
-      <span class="y-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">At {hourText(12, view.hour12)}</span>
+      <span
+        class="y-label text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
+        style:--d="1500ms">At {hourText(12, view.hour12)}</span
+      >
     </div>
-    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
-      Each dot is one day, placed by its readings at midnight and at noon. On the bright ones, the two were the same.
+    <p
+      data-card-note
+      class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
+      style:--d="1800ms"
+    >
+      Each dot is one day, placed by its readings at midnight and at noon. On the bright ones, the
+      two were the same.
     </p>
   </SlideBody>
 {/if}

@@ -158,7 +158,7 @@ public class ChatIdentityDirectoryController : ControllerBase
         CancellationToken ct)
     {
         var row = await _directory.GetByIdAsync(id, ChatLinkScope.Unscoped, ct);
-        if (row is null || !row.IsActive) return NotFound();
+        if (row is null) return NotFound();
         if (row.Platform != body.Platform || row.PlatformUserId != body.PlatformUserId)
             return Forbid();
         if (!_tenantAccessor.IsResolved || _tenantAccessor.TenantId != row.TenantId)

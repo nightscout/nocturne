@@ -10,7 +10,8 @@ export const variables = defineEnvVars({
   PUBLIC_PAGE_COUNTS_ENABLED: {
     public: true,
     schema: (value: string | undefined) => value === "true",
-    description: "Whether the operator turned page counts on; set with the API's Telemetry:PageCounts:Enabled.",
+    description:
+      "Whether the operator turned page counts on; set with the API's Telemetry:PageCounts:Enabled.",
   },
   INSTANCE_KEY: optional,
   MARKETING_URL: optional,

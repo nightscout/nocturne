@@ -26,8 +26,14 @@ const { createWrappedLink } = await import("./wrapped-links.remote");
 type Input = { kind: string; year: string; slideKind?: string; card?: File; preview?: File };
 const create = createWrappedLink as unknown as (data: Input) => Promise<WrappedLinkDto>;
 
-const png = (name: string) => new File([new Uint8Array([137, 80, 78, 71])], name, { type: "image/png" });
-const link: WrappedLinkDto = { id: "l", kind: WrappedLinkKind.Card, year: 2026, url: "https://wrapped.nocturne.test/T" };
+const png = (name: string) =>
+  new File([new Uint8Array([137, 80, 78, 71])], name, { type: "image/png" });
+const link: WrappedLinkDto = {
+  id: "l",
+  kind: WrappedLinkKind.Card,
+  year: 2026,
+  url: "https://wrapped.nocturne.test/T",
+};
 
 /** The HttpError a create rejects with. */
 async function refusal(data: Input) {
@@ -48,7 +54,15 @@ beforeEach(() => {
 
 describe("createWrappedLink", () => {
   it("makes a card link with the year, the slide and both images, then refreshes the list", async () => {
-    expect(await create({ kind: "card", year: "2026", slideKind: WrappedSlideKind.Kit, card: png("a.png"), preview: png("b.png") })).toBe(link);
+    expect(
+      await create({
+        kind: "card",
+        year: "2026",
+        slideKind: WrappedSlideKind.Kit,
+        card: png("a.png"),
+        preview: png("b.png"),
+      })
+    ).toBe(link);
 
     const [year, slideKind, card, preview] = api.createCardLink.mock.calls[0]!;
     expect([year, slideKind]).toEqual([2026, WrappedSlideKind.Kit]);
@@ -84,19 +98,42 @@ describe("createWrappedLink", () => {
   });
 
   it("forwards the problem's status and code", async () => {
-    api.createCardLink.mockRejectedValue({ status: 409, title: "Conflict", detail: "Too many links.", code: "wrapped_too_many_links" });
+    api.createCardLink.mockRejectedValue({
+      status: 409,
+      title: "Conflict",
+      detail: "Too many links.",
+      code: "wrapped_too_many_links",
+    });
 
-    const thrown = await refusal({ kind: "card", year: "2026", slideKind: WrappedSlideKind.Kit, card: png("a.png"), preview: png("b.png") });
+    const thrown = await refusal({
+      kind: "card",
+      year: "2026",
+      slideKind: WrappedSlideKind.Kit,
+      card: png("a.png"),
+      preview: png("b.png"),
+    });
 
     expect(thrown.status).toBe(409);
-    expect(thrown.body).toMatchObject({ message: "Too many links.", code: "wrapped_too_many_links" });
+    expect(thrown.body).toMatchObject({
+      message: "Too many links.",
+      code: "wrapped_too_many_links",
+    });
     expect(api.refreshed).toBe(0);
   });
 
   it("forwards a refused image as a 400 with its code", async () => {
-    api.createStoryLink.mockRejectedValue({ status: 400, detail: "Not a PNG.", code: "wrapped_invalid_image" });
+    api.createStoryLink.mockRejectedValue({
+      status: 400,
+      detail: "Not a PNG.",
+      code: "wrapped_invalid_image",
+    });
 
-    const thrown = await refusal({ kind: "story", year: "2026", card: png("a.png"), preview: png("b.png") });
+    const thrown = await refusal({
+      kind: "story",
+      year: "2026",
+      card: png("a.png"),
+      preview: png("b.png"),
+    });
 
     expect(thrown.status).toBe(400);
     expect(thrown.body).toMatchObject({ code: "wrapped_invalid_image" });
@@ -105,7 +142,12 @@ describe("createWrappedLink", () => {
   it("reads a request over the server's size limit as refused images", async () => {
     api.createStoryLink.mockRejectedValue({ status: 413, title: "Payload Too Large" });
 
-    const thrown = await refusal({ kind: "story", year: "2026", card: png("a.png"), preview: png("b.png") });
+    const thrown = await refusal({
+      kind: "story",
+      year: "2026",
+      card: png("a.png"),
+      preview: png("b.png"),
+    });
 
     expect(thrown.status).toBe(413);
     expect(thrown.body).toMatchObject({ code: "wrapped_invalid_image" });
@@ -115,7 +157,12 @@ describe("createWrappedLink", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     api.createStoryLink.mockRejectedValue({ status: 500, detail: "NullReferenceException at ..." });
 
-    const thrown = await refusal({ kind: "story", year: "2026", card: png("a.png"), preview: png("b.png") });
+    const thrown = await refusal({
+      kind: "story",
+      year: "2026",
+      card: png("a.png"),
+      preview: png("b.png"),
+    });
 
     expect(thrown.status).toBe(500);
     expect(thrown.body.message).toBe("Failed to make the link");

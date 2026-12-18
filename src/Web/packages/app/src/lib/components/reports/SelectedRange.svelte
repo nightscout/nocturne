@@ -1,8 +1,5 @@
 <script lang="ts">
-  /**
-   * The period a report chart's brush selects, and, while it can change, how to
-   * change it.
-   */
+  /** The period a report chart's brush selects, and, while it can change, how to change it. */
   import { time } from "#lib/utils/formatting.js";
 
   interface Props {

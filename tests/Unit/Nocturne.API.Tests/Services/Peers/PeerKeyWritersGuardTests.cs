@@ -18,6 +18,7 @@ namespace Nocturne.API.Tests.Services.Peers;
 /// <c>EveryPathThatChangesAPeersKeysChangesTheRevisionOfItsRow</c> runs each of those paths.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public partial class PeerKeyWritersGuardTests
 {
     private static readonly string[] Writers =

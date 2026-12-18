@@ -1,10 +1,12 @@
 <script lang="ts">
   import { type ArtworkId, type ArtworkOptions, type FitMode, type IconArtworkSource, type Surface } from '../types';
   import { getPresentation, subscribePresentation } from '../api/presentation';
+  import { iconAssetId } from '../api/palette-defaults';
   import { iconSvg } from '../api/scenes';
   import type { CropWindow } from '../types';
   import type { PlayerProgressCallback } from '../api/playback';
-  import { type PlayerReadyCallback, type PlayerStateCallback, hostSurface, mountPlayer } from './helpers';
+  import { type PlayerReadyCallback, type PlayerStateCallback, hostSurface, mountPlayer, paintsStillFirst } from './helpers';
+  import Still from './Still.svelte';
 
   let {
     artwork,
@@ -25,6 +27,8 @@
     position = 'relative',
     assetBaseUrl,
     releaseAfterFinish,
+    priority,
+    sizeHint,
     onready,
     onstatechange,
     onprogress,
@@ -33,7 +37,13 @@
     artwork?: ArtworkId;
     /** A Lucide icon source; takes precedence over `artwork`. */
     icon?: IconArtworkSource;
-    /** Defaults to the host theme: `.dark`/`.light` on `<html>`, then its computed `color-scheme`, then `prefers-color-scheme`. */
+    /**
+     * Defaults to the host theme: `.dark`/`.light` on `<html>`, then its computed `color-scheme`, then `prefers-color-scheme`.
+     *
+     * A server cannot see the theme, so without this it renders the still for
+     * both surfaces and CSS shows the host's; pass it where the server knows
+     * (a theme cookie) and only that one is in the markup.
+     */
     surface?: Surface;
     /** `contain` (default) preserves the artwork's aspect; `fill` stretches to the container. */
     fit?: FitMode;
@@ -53,7 +63,20 @@
      * host drives the player (`seek`, `play`) and needs it alive.
      */
     releaseAfterFinish?: boolean;
-    /** Fires once a backend is drawing; the returned cleanup runs with the player's disposal. */
+    /**
+     * Marks artwork the page opens on (above the fold, or its largest paint).
+     * Its server-rendered still is then fetched at high priority, and eagerly
+     * where `surface` is given; otherwise the still loads lazily, as it comes
+     * near the viewport.
+     */
+    priority?: boolean;
+    /**
+     * The long edge the artwork is shown at, in CSS px, where the host knows
+     * it. The server-rendered still is the 128 px file at 64 px and under,
+     * and the 512 px one otherwise.
+     */
+    sizeHint?: number;
+    /** See `MountOptions.onReady`. */
     onready?: PlayerReadyCallback;
     /** Fires on every player state change, including settling on `none`, where `onready` never fires. */
     onstatechange?: PlayerStateCallback;
@@ -64,11 +87,16 @@
 
   let frame: HTMLDivElement | undefined = $state();
   let canvas: HTMLCanvasElement | undefined = $state();
+  let still: ReturnType<typeof Still> | undefined = $state();
 
   let presentation = $state(getPresentation());
   $effect(() => subscribePresentation((value) => (presentation = value)));
   /** Turned off, an icon keeps its meaning as the plain Lucide glyph; anything else draws nothing. */
   const plainIcon = $derived(presentation === 'off' && icon ? iconSvg(icon.icon, surface ?? hostSurface()) : undefined);
+
+  const releases = $derived(releaseAfterFinish ?? autoplay !== 'never');
+  /** Whether the first thing this artwork shows on a fresh page is its still, which the server then renders. */
+  const stillFirst = $derived(paintsStillFirst({ mode, seed, intensity, releaseAfterFinish: releases }, presentation));
 
   $effect(() => {
     if (plainIcon) return;
@@ -93,7 +121,8 @@
         crop,
         surface,
         assetBaseUrl,
-        releaseAfterFinish: releaseAfterFinish ?? autoplay !== 'never',
+        releaseAfterFinish: releases,
+        paintedStill: still?.onScreen(),
         onReady: onready,
         onStateChange: onstatechange,
         onProgress: onprogress,
@@ -114,7 +143,20 @@
   {#if plainIcon}
     <div class="nwc-plain-icon">{@html plainIcon}</div>
   {:else}
-    <canvas bind:this={canvas}></canvas>
+    <Still
+      bind:this={still}
+      id={icon ? iconAssetId(icon.name) : artwork}
+      {icon}
+      {palette}
+      {surface}
+      {assetBaseUrl}
+      {sizeHint}
+      eligible={stillFirst}
+      {fit}
+      {crop}
+      {priority}
+    />
+    <canvas bind:this={canvas} style:visibility="hidden"></canvas>
   {/if}
 </div>
 

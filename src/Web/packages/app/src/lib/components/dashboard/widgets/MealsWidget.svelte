@@ -18,9 +18,7 @@
   });
 
   // Total carbs in the period
-  const totalCarbs = $derived(
-    recentMeals.reduce((sum, c) => sum + (c.carbs ?? 0), 0)
-  );
+  const totalCarbs = $derived(recentMeals.reduce((sum, c) => sum + (c.carbs ?? 0), 0));
 
   // Last meal time
   const lastMealTime = $derived(recentMeals[0]?.mills);

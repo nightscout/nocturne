@@ -49,4 +49,21 @@ internal static class ArrayFilterPlans
 
         return ctx.Database.ExecuteSqlRawAsync("SET LOCAL plan_cache_mode = force_custom_plan", ct);
     }
+
+    /// <summary>
+    /// <paramref name="read"/>, in a transaction planned for its values when <paramref name="longestList"/> is
+    /// at least <see cref="HashedArrayLength"/>, and else outside one.
+    /// </summary>
+    public static async Task<T> ReadPlannedForAsync<T>(
+        this NocturneDbContext ctx, int longestList, Func<CancellationToken, Task<T>> read, CancellationToken ct)
+    {
+        if (longestList < HashedArrayLength)
+            return await read(ct);
+
+        return await ctx.ExecuteInTransactionAsync(async token =>
+        {
+            await ctx.PlanForEachArrayAsync(longestList, token);
+            return await read(token);
+        }, ct: ct);
+    }
 }

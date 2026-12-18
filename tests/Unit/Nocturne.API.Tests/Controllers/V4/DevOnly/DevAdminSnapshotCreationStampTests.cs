@@ -87,12 +87,13 @@ public class DevAdminSnapshotCreationStampTests : IDisposable
         new(
             context.AsFactory(),
             new TenantMembershipRepository(context.AsFactory(), AccountLinkRoutes.Off),
-            new SubjectRepository(context.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(context.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new PasskeyCredentialRepository(context.AsFactory()),
             Mock.Of<ISecretEncryptionService>(),
             Mock.Of<ITenantService>(),
             new MemoryCache(new MemoryCacheOptions()),
-            TimeProvider.System, [], NullLogger<DevAdminController>.Instance);
+            TimeProvider.System,
+            [], NullLogger<DevAdminController>.Instance);
 
     private static TenantSnapshotDto SnapshotOf(Guid id, string slug) =>
         new()

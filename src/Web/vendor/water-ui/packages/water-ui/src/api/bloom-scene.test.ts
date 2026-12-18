@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { bloomScene } from './bloom-scene';
 import { parseSceneDocument } from './scenes';
 
+const ENGINE_DEFAULT_SEED = 4242;
 const module = {
   catalogueScene: () => JSON.stringify({
     version: 1,
     paper: { seed: 1 },
     palette: { name: 'slate', entries: [{ role: 'base_wash', pigment: { name: 'slate' } }] },
   }),
+  defaultSeed: () => ENGINE_DEFAULT_SEED,
 };
 const colour = [0, 150 / 255, 136 / 255] as const;
 
@@ -22,6 +24,12 @@ const document = (width: number, height: number, seed: number, slope: number) =>
   JSON.parse(bloomScene(module, width, height, { seed, slope, colour })) as BloomDocument;
 
 describe('bloomScene', () => {
+  it('paints a bloom without a seed on the engine default seed', () => {
+    const unseeded = bloomScene(module, 400, 150, { slope: 0, colour });
+    expect(unseeded).toBe(bloomScene(module, 400, 150, { seed: ENGINE_DEFAULT_SEED, slope: 0, colour }));
+    expect(unseeded).not.toBe(bloomScene(module, 400, 150, { seed: 0, slope: 0, colour }));
+  });
+
   it('keeps charges within the engine bounds across sizes, slopes and seeds', () => {
     const invalid: unknown[] = [];
     for (const [width, height] of [[400, 150], [150, 400], [64, 64], [939, 61]]) {

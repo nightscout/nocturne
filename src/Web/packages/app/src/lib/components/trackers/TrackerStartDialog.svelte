@@ -7,6 +7,7 @@
   import { TextareaAutosize } from "#lib/components/ui/textarea/index.js";
   import Play from "@lucide/svelte/icons/play";
   import { cn } from "#lib/utils/index.js";
+  import { severityStyle } from "#lib/utils/severity-style.js";
   import { formatClock, formatShortDate, time } from "#lib/utils/formatting.js";
   import { useToastSubmission } from "#lib/forms/index.js";
 
@@ -66,14 +67,10 @@
       startNotes = "";
       const now = new Date();
       const offset = now.getTimezoneOffset() * 60000;
-      startedAtString = new Date(now.getTime() - offset)
-        .toISOString()
-        .slice(0, 16);
+      startedAtString = new Date(now.getTime() - offset).toISOString().slice(0, 16);
       // Default scheduled time to tomorrow at 9am for event mode
       const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9);
-      scheduledAtString = new Date(tomorrow.getTime() - offset)
-        .toISOString()
-        .slice(0, 16);
+      scheduledAtString = new Date(tomorrow.getTime() - offset).toISOString().slice(0, 16);
     }
   });
 
@@ -128,8 +125,7 @@
   }
 
   const startPreview = $derived.by(() => {
-    if (!definition || !definition.notificationThresholds)
-      return [];
+    if (!definition || !definition.notificationThresholds) return [];
 
     const now = new Date();
     let referenceTime: Date;
@@ -147,9 +143,7 @@
     return definition.notificationThresholds
       .filter((n) => n.offsetMinutes !== undefined && n.offsetMinutes !== null)
       .map((n) => {
-        const triggerTime = new Date(
-          referenceTime.getTime() + n.offsetMinutes! * 60 * 1000
-        );
+        const triggerTime = new Date(referenceTime.getTime() + n.offsetMinutes! * 60 * 1000);
         const timeUntil = triggerTime.getTime() - now.getTime();
         const hoursUntil = timeUntil / (1000 * 60 * 60);
 
@@ -176,8 +170,12 @@
       await trackersRemote.startInstance({
         definitionId: defId,
         startNotes: startNotes || undefined,
-        startedAt: isEventMode ? undefined : (startedAt ? startedAt.toISOString() : undefined),
-        scheduledAt: isEventMode ? (scheduledAt ? scheduledAt.toISOString() : undefined) : undefined,
+        startedAt: isEventMode ? undefined : startedAt ? startedAt.toISOString() : undefined,
+        scheduledAt: isEventMode
+          ? scheduledAt
+            ? scheduledAt.toISOString()
+            : undefined
+          : undefined,
       });
 
       open = false;
@@ -218,26 +216,14 @@
       {#if isEventMode}
         <div class="space-y-2">
           <Label for="scheduledAt">Scheduled for</Label>
-          <Input
-            type="datetime-local"
-            id="scheduledAt"
-            bind:value={scheduledAtString}
-          />
-          <p class="text-2xs text-muted-foreground">
-            When is this event scheduled?
-          </p>
+          <Input type="datetime-local" id="scheduledAt" bind:value={scheduledAtString} />
+          <p class="text-2xs text-muted-foreground">When is this event scheduled?</p>
         </div>
       {:else}
         <div class="space-y-2">
           <Label for="startedAt">Start time</Label>
-          <Input
-            type="datetime-local"
-            id="startedAt"
-            bind:value={startedAtString}
-          />
-          <p class="text-2xs text-muted-foreground">
-            Adjust if you started this earlier.
-          </p>
+          <Input type="datetime-local" id="startedAt" bind:value={startedAtString} />
+          <p class="text-2xs text-muted-foreground">Adjust if you started this earlier.</p>
         </div>
       {/if}
 
@@ -251,27 +237,14 @@
 
       {#if startPreview.length > 0}
         <div class="rounded-lg border bg-muted/50 p-3 mt-2">
-          <Label size="sm" class="mb-2 block">
-            Notification schedule (adjusted)
-          </Label>
+          <Label size="sm" class="mb-2 block">Notification schedule (adjusted)</Label>
           <div class="space-y-2">
             {#each startPreview as preview, i (i)}
               {@const isPast = preview.isPast}
-              {@const urgencyLower = String(preview.urgency).toLowerCase()}
               <div class="flex items-center justify-between text-xs">
                 <div class="flex items-center gap-2">
                   <div
-                    class={cn(
-                      "w-2 h-2 rounded-full",
-                      (urgencyLower === "info" || urgencyLower === "0") &&
-                        "bg-severity-info",
-                      (urgencyLower === "warn" || urgencyLower === "1") &&
-                        "bg-severity-warn",
-                      (urgencyLower === "hazard" || urgencyLower === "2") &&
-                        "bg-severity-hazard",
-                      (urgencyLower === "urgent" || urgencyLower === "3") &&
-                        "bg-severity-urgent"
-                    )}
+                    class={cn("w-2 h-2 rounded-full", severityStyle(preview.urgency).fill)}
                   ></div>
                   <span>{preview.hours}h</span>
                 </div>
@@ -296,9 +269,7 @@
       {/if}
     </div>
     <Dialog.Footer>
-      <Button variant="outline" onclick={handleClose} disabled={submission.busy}>
-        Cancel
-      </Button>
+      <Button variant="outline" onclick={handleClose} disabled={submission.busy}>Cancel</Button>
       <Button onclick={handleStart} disabled={submission.busy}>
         <Play class="h-4 w-4 mr-2" />
         {isEventMode ? "Schedule" : "Start"}

@@ -1,10 +1,5 @@
 <script lang="ts">
-  import {
-    Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-  } from "#lib/components/ui/card/index.js";
+  import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
 
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { describeSubmitError, isSignInRequired } from "#lib/forms/submit-error.js";

@@ -413,7 +413,7 @@ public class CobCalculator(
             Cob = reading.Cob!.Value,
             Source = reading.Name,
             Device = reading.Device,
-            Mills = reading.CobMills ?? reading.Mills,
+            Mills = reading.CobTime,
             ReportedByDevice = true,
         };
     }

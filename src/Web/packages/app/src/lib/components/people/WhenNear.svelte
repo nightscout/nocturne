@@ -14,7 +14,10 @@
   let near = $state(!reveal);
 </script>
 
-<div class={className} {@attach (element) => reveal?.whenNear(element, (isNear) => (near = isNear))}>
+<div
+  class={className}
+  {@attach (element) => reveal?.whenNear(element, (isNear) => (near = isNear))}
+>
   {#if near}
     {@render children()}
   {/if}

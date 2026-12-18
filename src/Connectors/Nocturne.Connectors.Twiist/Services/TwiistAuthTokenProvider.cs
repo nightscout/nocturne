@@ -27,11 +27,11 @@ public class TwiistAuthTokenProvider(
     ILogger<TwiistAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
     [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService,
-    TimeProvider? timeProvider = null)
+    TimeProvider timeProvider)
     : AuthTokenProviderBase<TwiistConnectorConfiguration>(
         httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     /// <summary>
     ///     The refresh token Cognito last refused, per tenant. The run's configuration still holds it,

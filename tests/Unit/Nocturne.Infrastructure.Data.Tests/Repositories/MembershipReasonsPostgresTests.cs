@@ -53,7 +53,7 @@ public class MembershipReasonsPostgresTests(MembershipReasonsPostgresTests.Datab
 
         var factory = new SuppliedContextFactory(() => Context(app, tenant));
         var members = new TenantMembershipRepository(factory, AccountLinkRoutes.Off);
-        var owner = await new SubjectRepository(factory, AccountLinkRoutes.Off).CreateAsync(new NewSubject($"{slug}-owner"), Ct);
+        var owner = await new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject($"{slug}-owner"), Ct);
         await members.SeedRolesAsync(tenant, Ct);
         var ownerRole = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Owner, Ct))!.Value;
         var viewerRole = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Viewer, Ct))!.Value;
@@ -63,7 +63,7 @@ public class MembershipReasonsPostgresTests(MembershipReasonsPostgresTests.Datab
     }
 
     private async Task<Guid> NewSubjectAsync(Seeded seeded, string name) =>
-        await new SubjectRepository(seeded.Factory, AccountLinkRoutes.Off).CreateAsync(new NewSubject(name), Ct);
+        await new SubjectRepository(seeded.Factory, AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject(name), Ct);
 
     private async Task<Guid> MemberIdAsync(Seeded seeded, Guid subject) =>
         (await seeded.Members.FindMemberAsync(seeded.Tenant, subject, Ct))!.Id;
@@ -436,7 +436,7 @@ public class MembershipReasonsPostgresTests(MembershipReasonsPostgresTests.Datab
         var logger = new ListLogger();
         var check = () => DatabaseInitializationExtensions.ReconcileMembershipReasonsAsync(migrator, Now, TeamWrites.Apply(Now), logger, Ct);
 
-        await check.Should().NotThrowAsync();
+        (await check.Should().NotThrowAsync()).Which.Should().BeFalse("a membership it could not check leaves the step unfinished");
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error);
     }
 
@@ -457,7 +457,7 @@ public class MembershipReasonsPostgresTests(MembershipReasonsPostgresTests.Datab
         var check = () => DatabaseInitializationExtensions.ReconcileMembershipReasonsAsync(
             migrator, Now, (_, _, _) => throw new NullReferenceException(), logger, Ct);
 
-        await check.Should().NotThrowAsync();
+        (await check.Should().NotThrowAsync()).Which.Should().BeFalse("a membership it could not check leaves the step unfinished");
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error)
             .Which.Message.Should().StartWith("Could not check memberships against their reasons");
     }

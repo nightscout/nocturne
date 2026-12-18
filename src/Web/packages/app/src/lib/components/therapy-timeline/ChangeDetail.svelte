@@ -2,7 +2,13 @@
   /** What one profile change changed, and the glucose of seven days either side of it. */
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import { type GlucoseAroundChange, type ProfileChange } from "#lib/api/index.js";
-  import { bg, bgLabel, formatMediumDateTime, formatShortDate } from "#lib/utils/formatting.js";
+  import {
+    bgLabel,
+    formatMediumDateTime,
+    formatShortDate,
+    bgText,
+    wholePercent,
+  } from "#lib/utils/formatting.js";
   import { profileActivationSource } from "#lib/utils/profile-activation-label.js";
   import {
     attributeLabel,
@@ -22,11 +28,19 @@
   let { change, glucose }: Props = $props();
 
   const before = $derived(
-    profileLabel(change.previousProfileName, change.previousPercentage, change.previousTimeshiftHours)
+    profileLabel(
+      change.previousProfileName,
+      change.previousPercentage,
+      change.previousTimeshiftHours
+    )
   );
-  const after = $derived(profileLabel(change.profileName, change.percentage, change.timeshiftHours));
+  const after = $derived(
+    profileLabel(change.profileName, change.percentage, change.timeshiftHours)
+  );
   const source = $derived(
-    change.activation ? (change.activation.enteredBy || profileActivationSource(change.activation)) : undefined
+    change.activation
+      ? change.activation.enteredBy || profileActivationSource(change.activation)
+      : undefined
   );
 
   const sides = $derived(
@@ -67,7 +81,9 @@
   </div>
 
   {#if (change.attributes ?? []).length === 0}
-    <p class="text-sm text-muted-foreground">The schedules are the same before and after this change.</p>
+    <p class="text-sm text-muted-foreground">
+      The schedules are the same before and after this change.
+    </p>
   {/if}
 
   {#each change.attributes ?? [] as attribute (attribute.attribute)}
@@ -75,7 +91,8 @@
       <caption class="pb-1 text-left text-xs font-medium">
         {attributeLabel(attribute.attribute)}
         {#if attributeUnit(attribute.attribute)}
-          <span class="font-normal text-muted-foreground">{attributeUnit(attribute.attribute)}</span>
+          <span class="font-normal text-muted-foreground">{attributeUnit(attribute.attribute)}</span
+          >
         {/if}
       </caption>
       <thead>
@@ -87,7 +104,11 @@
       </thead>
       <tbody>
         {#each attribute.rows ?? [] as row (row.timeAsSeconds)}
-          <tr class="border-b border-border/60 tabular-nums {row.changed ? '' : 'text-muted-foreground'}">
+          <tr
+            class="border-b border-border/60 tabular-nums {row.changed
+              ? ''
+              : 'text-muted-foreground'}"
+          >
             <th scope="row" class="py-1 text-left font-normal">{timeOfDay(row.timeAsSeconds)}</th>
             <td class="py-1 text-right">
               {attributeValue(attribute.attribute, row.before, row.beforeHigh)}
@@ -107,7 +128,9 @@
       {#if glucose === undefined}
         <p class="mt-2 text-sm text-muted-foreground">Loading…</p>
       {:else}
-        <dl class="mt-2 grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border">
+        <dl
+          class="mt-2 grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border"
+        >
           {#each sides as side (side.label)}
             <div class="bg-card px-3 py-2">
               <dt class="text-2xs text-muted-foreground">
@@ -120,11 +143,11 @@
               </dt>
               {#if side.window?.readings}
                 <dd class="m-0 mt-1 text-sm tabular-nums">
-                  <span class="font-semibold">{bg(side.window.average ?? 0)}</span>
+                  <span class="font-semibold">{bgText(side.window.average ?? 0)}</span>
                   <span class="text-xs text-muted-foreground">{bgLabel()} average</span>
                 </dd>
                 <dd class="m-0 text-sm tabular-nums">
-                  <span class="font-semibold">{(side.window.timeInRange ?? 0).toFixed(0)}%</span>
+                  <span class="font-semibold">{wholePercent(side.window.timeInRange ?? 0)}</span>
                   <span class="text-xs text-muted-foreground">time in range</span>
                 </dd>
                 <dd class="m-0 text-2xs text-muted-foreground tabular-nums">

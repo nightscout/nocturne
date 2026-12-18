@@ -21,7 +21,8 @@ vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
   createTeam: (arg: unknown) => remoteCommand(mocks.createTeam)(arg),
 }));
 
-vi.mock("$app/navigation", () => ({
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   goto: (...args: unknown[]) => mocks.goto(...args),
 }));
 
@@ -97,7 +98,9 @@ describe("teams page", () => {
     mocks.teams = { items: [], canCreate: true };
     render(TeamsPage);
 
-    await expect.element(page.getByRole("heading", { name: "You are not a member of a team" })).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "You are not a member of a team" }))
+      .toBeVisible();
   });
 
   it("opens the create form from the empty state", async () => {
@@ -105,7 +108,9 @@ describe("teams page", () => {
     render(TeamsPage);
 
     await openCreate();
-    expect(page.getByRole("heading", { name: "You are not a member of a team" }).elements()).toHaveLength(0);
+    expect(
+      page.getByRole("heading", { name: "You are not a member of a team" }).elements()
+    ).toHaveLength(0);
   });
 
   it("closes the create form on cancel", async () => {
@@ -122,7 +127,9 @@ describe("teams page", () => {
     render(TeamsPage);
 
     await expect.element(page.getByRole("button", { name: "Create team" })).toBeVisible();
-    expect(page.getByText("The operator of this site limits who can create a team.").elements()).toHaveLength(0);
+    expect(
+      page.getByText("The operator of this site limits who can create a team.").elements()
+    ).toHaveLength(0);
   });
 
   it("replaces the create control with the reason when the person cannot create", async () => {
@@ -137,7 +144,10 @@ describe("teams page", () => {
   });
 
   it("creates a team with the trimmed name and opens it", async () => {
-    mocks.createTeam.mockResolvedValue({ id: "22222222-2222-2222-2222-222222222222", name: "Ward" });
+    mocks.createTeam.mockResolvedValue({
+      id: "22222222-2222-2222-2222-222222222222",
+      name: "Ward",
+    });
     render(TeamsPage);
 
     await openCreate();
@@ -148,7 +158,7 @@ describe("teams page", () => {
 
     await vi.waitFor(() => expect(mocks.createTeam).toHaveBeenCalledWith({ name: "Ward" }));
     await vi.waitFor(() =>
-      expect(mocks.goto).toHaveBeenCalledWith("/people/teams/22222222-2222-2222-2222-222222222222"),
+      expect(mocks.goto).toHaveBeenCalledWith("/people/teams/22222222-2222-2222-2222-222222222222")
     );
   });
 
@@ -160,7 +170,9 @@ describe("teams page", () => {
     await page.getByLabelText("Team name").fill("Ward");
     await page.getByRole("button", { name: "Create team" }).click();
 
-    await expect.element(page.getByText("Wait a few minutes and try again.", { exact: false })).toBeVisible();
+    await expect
+      .element(page.getByText("Wait a few minutes and try again.", { exact: false }))
+      .toBeVisible();
     expect(mocks.goto).not.toHaveBeenCalled();
   });
 

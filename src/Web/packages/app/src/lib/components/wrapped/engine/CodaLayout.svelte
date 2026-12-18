@@ -30,7 +30,13 @@
   </article>
 
   {#if actions}
-    <div class="actions wrapped-rise" style:--d="1400ms" role="group" aria-label="Card actions" data-story-controls>
+    <div
+      class="actions wrapped-rise"
+      style:--d="1400ms"
+      role="group"
+      aria-label="Card actions"
+      data-story-controls
+    >
       {@render actions()}
     </div>
   {/if}

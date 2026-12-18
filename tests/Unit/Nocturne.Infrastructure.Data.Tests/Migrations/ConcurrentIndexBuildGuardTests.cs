@@ -25,6 +25,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// </para>
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ConcurrentIndexBuildGuardTests
 {
     [Fact]

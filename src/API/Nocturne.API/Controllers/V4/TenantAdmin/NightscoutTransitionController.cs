@@ -4,9 +4,12 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Compatibility;
-using Nocturne.Connectors.Nightscout.Configurations;
-using Nocturne.Connectors.Nightscout.Services.WriteBack;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Controllers.V4.TenantAdmin;
@@ -24,8 +27,11 @@ namespace Nocturne.API.Controllers.V4.TenantAdmin;
 [RequireSuperuser]
 public class NightscoutTransitionController : ControllerBase
 {
-    private readonly NightscoutConnectorConfiguration? _nightscoutConfig;
-    private readonly NightscoutCircuitBreaker? _circuitBreaker;
+    private const string NightscoutConnector = "Nightscout";
+
+    private readonly IConnectorWriteBackBreaker _circuitBreaker;
+    private readonly IEnumerable<IConnectorWriteBackPauses> _writeBackPauses;
+    private readonly ITenantAccessor _tenant;
     private readonly IConnectorConfigurationService _connectorConfigService;
     private readonly CompatibilityProxyConfiguration _proxyConfiguration;
     private readonly IDiscrepancyPersistenceService? _persistenceService;
@@ -37,22 +43,25 @@ public class NightscoutTransitionController : ControllerBase
     /// <param name="connectorConfigService">Service for querying connector health state.</param>
     /// <param name="proxyConfiguration">Compatibility proxy configuration options.</param>
     /// <param name="logger">Logger instance.</param>
-    /// <param name="nightscoutConfig">Optional Nightscout connector configuration (null when connector is not registered).</param>
-    /// <param name="circuitBreaker">Optional circuit breaker for Nightscout write-back health (null when not registered).</param>
+    /// <param name="tenant">The tenant whose write-back health is reported.</param>
+    /// <param name="writeBackPauses">The stores that pause a connector's write-back.</param>
+    /// <param name="circuitBreaker">The Nightscout connector's write-back breaker.</param>
     /// <param name="persistenceService">Optional service for compatibility metrics (null when proxy is disabled).</param>
     public NightscoutTransitionController(
         IConnectorConfigurationService connectorConfigService,
         IOptions<CompatibilityProxyConfiguration> proxyConfiguration,
         ILogger<NightscoutTransitionController> logger,
-        NightscoutConnectorConfiguration? nightscoutConfig = null,
-        NightscoutCircuitBreaker? circuitBreaker = null,
+        ITenantAccessor tenant,
+        IEnumerable<IConnectorWriteBackPauses> writeBackPauses,
+        IConnectorWriteBackBreaker circuitBreaker,
         IDiscrepancyPersistenceService? persistenceService = null
     )
     {
         _connectorConfigService = connectorConfigService;
         _proxyConfiguration = proxyConfiguration.Value;
         _logger = logger;
-        _nightscoutConfig = nightscoutConfig;
+        _tenant = tenant;
+        _writeBackPauses = writeBackPauses;
         _circuitBreaker = circuitBreaker;
         _persistenceService = persistenceService;
     }
@@ -71,13 +80,19 @@ public class NightscoutTransitionController : ControllerBase
     )
     {
         var compatibility = await BuildCompatibilityInfoAsync(cancellationToken);
+        var settings = await _connectorConfigService.GetWriteBackSettingsAsync(NightscoutConnector, cancellationToken);
+        var healthState = settings is { Enabled: true }
+            ? await _connectorConfigService.GetHealthStateAsync(NightscoutConnector, cancellationToken)
+            : null;
+
+        var writeBack = BuildWriteBackHealth();
 
         var status = new NightscoutTransitionStatus
         {
-            Migration = await BuildMigrationStatusAsync(cancellationToken),
-            WriteBack = BuildWriteBackHealth(),
+            Migration = BuildMigrationStatus(healthState),
+            WriteBack = writeBack,
             Compatibility = compatibility,
-            Recommendation = await BuildRecommendationAsync(compatibility, cancellationToken)
+            Recommendation = BuildRecommendation(settings, healthState, writeBack, compatibility)
         };
 
         return Ok(status);
@@ -86,16 +101,12 @@ public class NightscoutTransitionController : ControllerBase
     /// <summary>
     /// Builds migration status information from the Nightscout connector health state.
     /// </summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="healthState">The connector's health state, or <see langword="null"/> when the tenant has not enabled it.</param>
     /// <returns>A <see cref="MigrationStatusInfo"/> describing the last successful sync.</returns>
-    private async Task<MigrationStatusInfo> BuildMigrationStatusAsync(CancellationToken ct)
+    private static MigrationStatusInfo BuildMigrationStatus(ConnectorHealthStateDto? healthState)
     {
         var info = new MigrationStatusInfo();
 
-        if (_nightscoutConfig is not { Enabled: true })
-            return info;
-
-        var healthState = await _connectorConfigService.GetHealthStateAsync("Nightscout", ct);
         if (healthState is null)
             return info;
 
@@ -113,24 +124,13 @@ public class NightscoutTransitionController : ControllerBase
     /// <summary>
     /// Builds write-back health information from the circuit breaker state.
     /// </summary>
-    /// <returns>A <see cref="WriteBackHealthInfo"/> describing circuit breaker state and request counts.</returns>
-    private WriteBackHealthInfo BuildWriteBackHealth()
-    {
-        var info = new WriteBackHealthInfo();
-
-        if (_circuitBreaker is null)
-            return info;
-
-        info.CircuitBreakerOpen = _circuitBreaker.IsOpen;
-
-        // Request counts from structured logs are not yet available;
-        // placeholders until Aspire structured log queries are wired up.
-        info.RequestsLast24h = 0;
-        info.SuccessesLast24h = 0;
-        info.FailuresLast24h = 0;
-
-        return info;
-    }
+    /// <returns>A <see cref="WriteBackHealthInfo"/> describing the circuit breaker and any pause.</returns>
+    private WriteBackHealthInfo BuildWriteBackHealth() =>
+        new()
+        {
+            Pause = _writeBackPauses.Get(NightscoutConnector, _tenant.TenantId),
+            CircuitBreakerOpen = _circuitBreaker.IsWriteBackOpen(_tenant.TenantId),
+        };
 
     /// <summary>
     /// Builds compatibility information from the discrepancy persistence service when the proxy is enabled.
@@ -147,10 +147,12 @@ public class NightscoutTransitionController : ControllerBase
             var metrics = await _persistenceService.GetCompatibilityMetricsAsync(
                 cancellationToken: ct);
 
+            double? score = metrics.TotalRequests > 0 ? metrics.CompatibilityScore : null;
             return new CompatibilityInfo
             {
                 ProxyEnabled = true,
-                CompatibilityScore = metrics.TotalRequests > 0 ? metrics.CompatibilityScore : null,
+                CompatibilityScore = score,
+                Band = CompatibilityBands.From(score, metrics.TotalRequests),
                 TotalComparisons = metrics.TotalRequests,
                 Discrepancies = metrics.MajorDifferences + metrics.CriticalDifferences,
             };
@@ -165,57 +167,61 @@ public class NightscoutTransitionController : ControllerBase
     /// <summary>
     /// Evaluates readiness to disconnect from Nightscout and returns a recommendation.
     /// </summary>
+    /// <param name="settings">The tenant's stored settings, or <see langword="null"/> when it stores none.</param>
+    /// <param name="healthState">The connector's health state, or <see langword="null"/> when the tenant has not enabled it.</param>
+    /// <param name="writeBack">The tenant's write-back health.</param>
     /// <param name="compatibility">Current compatibility info, or <see langword="null"/> if proxy is disabled.</param>
-    /// <param name="ct">Cancellation token.</param>
     /// <returns>A <see cref="DisconnectRecommendation"/> with status and any blocking issues.</returns>
-    private async Task<DisconnectRecommendation> BuildRecommendationAsync(
-        CompatibilityInfo? compatibility, CancellationToken ct)
+    private static DisconnectRecommendation BuildRecommendation(
+        ConnectorWriteBackSettings? settings,
+        ConnectorHealthStateDto? healthState,
+        WriteBackHealthInfo writeBack,
+        CompatibilityInfo? compatibility)
     {
         var recommendation = new DisconnectRecommendation();
 
-        // If the Nightscout connector is not registered or not enabled
-        if (_nightscoutConfig is not { Enabled: true })
+        if (settings is not { Enabled: true })
         {
             recommendation.Status = "not-ready";
-            recommendation.Blockers.Add("Nightscout connector not configured");
+            recommendation.Blockers.Add(DisconnectBlocker.ConnectorNotConfigured);
             return recommendation;
         }
 
-        // Check whether a historical sync has completed
-        var healthState = await _connectorConfigService.GetHealthStateAsync("Nightscout", ct);
         if (healthState?.LastSuccessfulSync is null)
         {
             recommendation.Status = "not-ready";
-            recommendation.Blockers.Add("Historical data migration not started");
+            recommendation.Blockers.Add(DisconnectBlocker.MigrationNotStarted);
             return recommendation;
         }
 
-        // Check circuit breaker health
-        if (_circuitBreaker is { IsOpen: true })
+        if (writeBack.CircuitBreakerOpen)
         {
             recommendation.Status = "not-ready";
-            recommendation.Blockers.Add("Write-back connection unhealthy");
+            recommendation.Blockers.Add(DisconnectBlocker.WriteBackUnhealthy);
             return recommendation;
         }
 
-        // Check if write-back is enabled
-        if (!_nightscoutConfig.WriteBackEnabled)
+        if (!settings.WriteBackEnabled)
         {
             recommendation.Status = "almost-ready";
-            recommendation.Blockers.Add("Write-back not enabled");
+            recommendation.Blockers.Add(DisconnectBlocker.WriteBackNotEnabled);
             return recommendation;
         }
 
-        // Check compatibility score if proxy is enabled
-        if (compatibility is { ProxyEnabled: true, CompatibilityScore: < 95.0 })
+        if (writeBack.Pause is not null)
         {
-            recommendation.Status = recommendation.Status == "not-ready" ? "not-ready" : "almost-ready";
-            recommendation.Blockers.Add(
-                $"API response compatibility is {compatibility.CompatibilityScore:F1}% — investigate discrepancies");
+            recommendation.Status = "not-ready";
+            recommendation.Blockers.Add(DisconnectBlocker.WriteBackPaused);
+            return recommendation;
         }
 
-        if (recommendation.Blockers.Count == 0)
-            recommendation.Status = "safe";
+        if (compatibility is { ProxyEnabled: true }
+            && CompatibilityBands.IsBelow(compatibility.Band, CompatibilityBand.Excellent))
+        {
+            recommendation.Blockers.Add(DisconnectBlocker.CompatibilityBelowThreshold);
+        }
+
+        recommendation.Status = recommendation.Blockers.Count == 0 ? "safe" : "almost-ready";
 
         return recommendation;
     }

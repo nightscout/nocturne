@@ -363,6 +363,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
             NullLogger<NocturneRemoteConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
+            TimeProvider.System,
             publisher.Object);
         var config = NewConfig();
         var request = new SyncRequest { DataTypes = [SyncDataType.TempBasals, SyncDataType.BasalInjections] };
@@ -478,6 +479,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
             NullLogger<NocturneRemoteConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
+            TimeProvider.System,
             publisher.Object);
 
         var result = await service.SyncDataAsync(
@@ -525,6 +527,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
         NullLogger<NocturneRemoteConnectorService>.Instance,
         Mock.Of<IRetryDelayStrategy>(),
+        TimeProvider.System,
         new StoringConnectorPublisher())
     {
         public override List<SyncDataType> SupportedDataTypes => [.. base.SupportedDataTypes, SyncDataType.Calibrations];
@@ -804,6 +807,25 @@ public class NocturneRemoteConnectorServiceCrawlTests
         activation.RequestedDurationMs.Should().Be(3_600_000);
         activation.EndMills.Should().Be(1767430800000);
         result.Errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_PublishesEachRemoteProfileWhole_WithEveryStoreItHolds()
+    {
+        var handler = new RemoteFakeHandler()
+            .Serve(NocturneRemoteConstants.ProfileRecords, RemoteFakeHandler.Json("""
+                {"data":[{"_id":"remote-doc","defaultProfile":"Weekday","startDate":"2026-01-01T00:00:00.000Z",
+                  "mills":1767225600000,"store":{"Weekday":{"dia":4},"Weekend":{"dia":5},"Sick":{"dia":6}}}],
+                 "pagination":{"limit":100,"offset":0,"total":1}}
+                """));
+        var fixture = new ServiceFixture(handler);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Profiles] }, fixture.Config, CancellationToken.None);
+
+        var profile = fixture.PublishedProfiles.Should().ContainSingle().Subject;
+        profile.Id.Should().Be("remote-doc");
+        profile.Store.Keys.Should().BeEquivalentTo("Weekday", "Weekend", "Sick");
     }
 
     [Fact]
@@ -1943,6 +1965,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         internal List<TempBasal> PublishedTempBasals { get; } = [];
         internal List<BasalInjection> PublishedBasalInjections { get; } = [];
         internal List<ProfileActivation> PublishedActivations { get; } = [];
+        internal List<Profile> PublishedProfiles { get; } = [];
         internal List<DeviceStatus> PublishedStatuses { get; } = [];
         internal List<Activity> PublishedActivities { get; } = [];
         internal List<int> PublishedActivityBatchSizes { get; } = [];
@@ -2040,6 +2063,13 @@ public class NocturneRemoteConnectorServiceCrawlTests
                     It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             metadata
+                .Setup(p => p.PublishProfilesAsync(
+                    It.IsAny<IEnumerable<Profile>>(), It.IsAny<string>(),
+                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .Callback<IEnumerable<Profile>, string, WriteOrigin, CancellationToken>(
+                    (batch, _, _, _) => PublishedProfiles.AddRange(batch))
+                .ReturnsAsync(true);
+            metadata
                 .Setup(p => p.PublishProfileActivationsAsync(
                     It.IsAny<IEnumerable<ProfileActivation>>(), It.IsAny<string>(),
                     It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
@@ -2057,9 +2087,10 @@ public class NocturneRemoteConnectorServiceCrawlTests
             treatments
                 .Setup(p => p.PublishTempBasalsAsync(
                     It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(),
-                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>()))
-                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?>(
-                    (batch, _, _, _, _) => PublishedTempBasals.AddRange(batch))
+                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(),
+                    It.IsAny<Func<string, SourcePosition?>?>()))
+                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?, bool, Func<string, SourcePosition?>?>(
+                    (batch, _, _, _, _, _, _) => PublishedTempBasals.AddRange(batch))
                 .ReturnsAsync(true);
             treatments
                 .Setup(p => p.PublishBasalInjectionsAsync(
@@ -2082,8 +2113,8 @@ public class NocturneRemoteConnectorServiceCrawlTests
                 Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
                 NullLogger<NocturneRemoteConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
-                publisher.Object,
-                time);
+                time ?? TimeProvider.System,
+                publisher.Object);
         }
     }
 

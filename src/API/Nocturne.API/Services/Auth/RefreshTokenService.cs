@@ -91,32 +91,21 @@ public class RefreshTokenService : IRefreshTokenService
     /// <inheritdoc />
     public async Task<RefreshTokenSession?> ValidateRefreshTokenAsync(string refreshToken)
     {
-        var tokenHash = _jwtService.HashRefreshToken(refreshToken);
-
-        var record = await _repository.FindByHashAsync(tokenHash);
-
-        if (record == null)
-        {
-            _logger.LogDebug("Refresh token not found");
-            return null;
-        }
-
-        if (record.RevokedAt != null)
-        {
+        var record = await _repository.FindByHashAsync(_jwtService.HashRefreshToken(refreshToken));
+        if (record is { RevokedAt: not null })
             _logger.LogWarning(
                 "Attempt to use revoked refresh token {TokenId} for subject {SubjectId}",
                 record.Id, record.SubjectId);
-            return null;
-        }
 
-        if (record.ExpiresAt < DateTime.UtcNow)
-        {
-            _logger.LogDebug("Refresh token {TokenId} has expired", record.Id);
-            return null;
-        }
-
-        return SessionOf(record);
+        return LiveSessionOf(record);
     }
+
+    /// <inheritdoc />
+    public async Task<RefreshTokenSession?> FindLiveSessionAsync(string refreshToken) =>
+        LiveSessionOf(await _repository.FindByHashAsync(_jwtService.HashRefreshToken(refreshToken)));
+
+    private static RefreshTokenSession? LiveSessionOf(RefreshTokenRecord? record) =>
+        record is { RevokedAt: null } && record.ExpiresAt >= DateTime.UtcNow ? SessionOf(record) : null;
 
     /// <inheritdoc />
     public async Task<string?> RotateRefreshTokenAsync(

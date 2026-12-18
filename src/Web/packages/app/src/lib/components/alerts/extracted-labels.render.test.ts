@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AlertLimitFact, ForecastCurve } from "@nocturne/api-client";
 import { seedCatalogue } from "#lib/test-stubs/catalogue-seed.js";
 import { renderInLanguage } from "#lib/test-fixtures/render-in-language.js";
@@ -6,6 +7,10 @@ import { limitFactWords } from "./alert-labels.svelte.js";
 import { heldReason } from "./holdText.svelte.js";
 import OperatorToggle from "./OperatorToggle.svelte";
 import RuleBuilderLeafEditor from "./RuleBuilderLeafEditor.svelte";
+
+vi.mock("#lib/api/predictions.remote.js", () => ({
+  getPredictionStatus: () => remoteQuery(() => undefined),
+}));
 
 let restore: () => void;
 
@@ -29,7 +34,12 @@ afterAll(() => restore());
 const editor = (predicted: object) => () =>
   renderInLanguage("de", {
     component: RuleBuilderLeafEditor,
-    viewProps: { node: { type: "predicted", predicted: { operator: "<=", value: 70, within_minutes: 30, ...predicted } } },
+    viewProps: {
+      node: {
+        type: "predicted",
+        predicted: { operator: "<=", value: 70, within_minutes: 30, ...predicted },
+      },
+    },
   });
 
 describe("labels the alert editor builds in script, under the production translation transform", () => {
@@ -50,17 +60,24 @@ describe("labels the alert editor builds in script, under the production transla
   });
 
   it("translates the words that name a fact a limit uses", async () => {
-    expect(await renderInLanguage("de", { read: () => limitFactWords(AlertLimitFact.TargetLow) })).toBe("Zielwert niedrig");
+    expect(
+      await renderInLanguage("de", { read: () => limitFactWords(AlertLimitFact.TargetLow) })
+    ).toBe("Zielwert niedrig");
   });
 
   it("translates the reasons a held rule gives", async () => {
     expect(await renderInLanguage("de", { read: () => heldReason("stale") })).toBe("zu alt");
-    expect(await renderInLanguage("de", { read: () => heldReason("ahead_of_clock") })).toBe("hat eine Zeit in der Zukunft");
+    expect(await renderInLanguage("de", { read: () => heldReason("ahead_of_clock") })).toBe(
+      "hat eine Zeit in der Zukunft"
+    );
   });
 
   it("translates the operator toggle's default words, and leaves the size it compares with alone", async () => {
     const toggle = (size: "default" | "compact") =>
-      renderInLanguage("de", { component: OperatorToggle, viewProps: { value: "and", size, onChange: () => {} } });
+      renderInLanguage("de", {
+        component: OperatorToggle,
+        viewProps: { value: "and", size, onChange: () => {} },
+      });
 
     expect(await toggle("default")).toContain("alle von");
     expect(await toggle("compact")).toContain("irgendeine");

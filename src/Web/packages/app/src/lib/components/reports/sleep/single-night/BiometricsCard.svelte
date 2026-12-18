@@ -4,6 +4,7 @@
   import Activity from "@lucide/svelte/icons/activity";
   import Wind from "@lucide/svelte/icons/wind";
   import Droplet from "@lucide/svelte/icons/droplet";
+  import { roundedPercent } from "#lib/utils/formatting.js";
 
   interface Props {
     avgHeartRate: number | undefined;
@@ -20,8 +21,14 @@
       { key: "avgHr", label: "Average heart rate", value: avgHeartRate, unit: "bpm", icon: Heart },
       { key: "minHr", label: "Minimum heart rate", value: minHeartRate, unit: "bpm", icon: Heart },
       { key: "hrv", label: "Average HRV", value: avgHrv, unit: "ms", icon: Activity },
-      { key: "breath", label: "Average breathing rate", value: avgBreathRate, unit: "breaths/min", icon: Wind },
-      { key: "spo2", label: "Average SpO2", value: avgSpo2, unit: "%", icon: Droplet },
+      {
+        key: "breath",
+        label: "Average breathing rate",
+        value: avgBreathRate,
+        unit: "breaths/min",
+        icon: Wind,
+      },
+      { key: "spo2", label: "Average SpO2", value: avgSpo2, unit: undefined, icon: Droplet },
     ].filter((row) => row.value != null)
   );
 </script>
@@ -42,7 +49,12 @@
             <div>
               <div class="text-xs text-muted-foreground">{row.label}</div>
               <div class="font-medium tabular-nums">
-                {Math.round((row.value ?? 0) * 10) / 10} {row.unit}
+                {#if row.unit}
+                  {Math.round((row.value ?? 0) * 10) / 10}
+                  {row.unit}
+                {:else}
+                  {roundedPercent(row.value ?? 0, 1)}
+                {/if}
               </div>
             </div>
           </div>

@@ -40,7 +40,7 @@ public class ReadingArrivalTests : IDisposable
         _repository = new SensorGlucoseRepository(
             new TestNocturneDbContextFactory(_context),
             Mock.Of<IDuplicateLinker>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             NullLogger<SensorGlucoseRepository>.Instance);
     }
 

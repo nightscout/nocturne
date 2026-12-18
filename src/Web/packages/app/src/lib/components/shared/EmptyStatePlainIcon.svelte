@@ -83,5 +83,10 @@
     {/each}
   </svg>
 {:else if Glyph}
-  <Glyph class="text-muted-foreground {className}" strokeWidth={1.25} aria-hidden="true" data-testid="empty-state-glyph" />
+  <Glyph
+    class="text-muted-foreground {className}"
+    strokeWidth={1.25}
+    aria-hidden="true"
+    data-testid="empty-state-glyph"
+  />
 {/if}

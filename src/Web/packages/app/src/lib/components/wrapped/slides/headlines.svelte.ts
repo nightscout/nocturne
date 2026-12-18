@@ -1,5 +1,6 @@
 // The coda card's facts: the slide kinds the API ranks as the story's headlines, each named and
 // given its figure from the story's slide of that kind.
+import { wholePercent, fixedPercent } from "#lib/utils/formatting.js";
 import {
   WrappedGrowthFigure,
   WrappedSlideKind,
@@ -42,12 +43,18 @@ function headline(slide: WrappedSlide, story: WrappedStory): Omit<Headline, "kin
       return { label: "Loop changes", value: numberText(slide.loop?.changes ?? 0) };
     case WrappedSlideKind.SharedWork:
       // @wc-include
-      return { label: "Loop insulin at night", value: `${numberText(slide.sharedWork?.nightLoopPercent ?? 0)}%` };
+      return {
+        label: "Loop insulin at night",
+        value: wholePercent(slide.sharedWork?.nightLoopPercent ?? 0),
+      };
     case WrappedSlideKind.BestDay:
       return { label: "Best day", value: dayMonthText(parseIsoDate(slide.bestDay?.date)) };
     case WrappedSlideKind.LongestRun:
       // @wc-include
-      return { label: "Longest run in range", value: `${numberText(slide.longestRun?.hours ?? 0)} h` };
+      return {
+        label: "Longest run in range",
+        value: `${numberText(slide.longestRun?.hours ?? 0)} h`,
+      };
     case WrappedSlideKind.FullDays:
       return { label: "Full days in range", value: numberText(slide.fullDays?.count ?? 0) };
     case WrappedSlideKind.BestMonth:
@@ -57,7 +64,10 @@ function headline(slide: WrappedSlide, story: WrappedStory): Omit<Headline, "kin
     case WrappedSlideKind.Weekday:
       return { label: "Your day", value: weekdayText(slide.weekday?.weekday ?? 1) };
     case WrappedSlideKind.TypicalDay:
-      return { label: "Most typical day", value: dayMonthText(parseIsoDate(slide.typicalDay?.date)) };
+      return {
+        label: "Most typical day",
+        value: dayMonthText(parseIsoDate(slide.typicalDay?.date)),
+      };
     case WrappedSlideKind.SteadyMeals:
       return { label: "Steady meals", value: numberText(slide.steadyMeals?.count ?? 0) };
     case WrappedSlideKind.PreBolus:
@@ -65,9 +75,15 @@ function headline(slide: WrappedSlide, story: WrappedStory): Omit<Headline, "kin
     case WrappedSlideKind.Walks:
       return { label: "Walks after meals", value: numberText(slide.walks?.count ?? 0) };
     case WrappedSlideKind.Favourite:
-      return { label: "Favorite number", value: `${shownText(slide.favourite?.value ?? 0, view.unit)} ${unit}` };
+      return {
+        label: "Favorite number",
+        value: `${shownText(slide.favourite?.value ?? 0, view.unit)} ${unit}`,
+      };
     case WrappedSlideKind.NeverSeen:
-      return { label: "The number you never saw", value: `${shownText(slide.neverSeen?.value ?? 0, view.unit)} ${unit}` };
+      return {
+        label: "The number you never saw",
+        value: `${shownText(slide.neverSeen?.value ?? 0, view.unit)} ${unit}`,
+      };
     case WrappedSlideKind.RepeatedDigits:
       return { label: "Repeated digits", value: numberText(slide.repeatedDigits?.times ?? 0) };
     case WrappedSlideKind.DateMatch:
@@ -81,13 +97,22 @@ function headline(slide: WrappedSlide, story: WrappedStory): Omit<Headline, "kin
     case WrappedSlideKind.Milestone:
       return { label: "Milestone reading", value: numberText(slide.milestone?.nth ?? 0) };
     case WrappedSlideKind.FlattestHour:
-      return { label: "Flattest hour", value: clockText(slide.flattestHour?.startMinute ?? 0, view.hour12) };
+      return {
+        label: "Flattest hour",
+        value: clockText(slide.flattestHour?.startMinute ?? 0, view.hour12),
+      };
     case WrappedSlideKind.CarbNumber:
       // @wc-include
-      return { label: "Favorite carb number", value: `${numberText(slide.carbNumber?.grams ?? 0)} g` };
+      return {
+        label: "Favorite carb number",
+        value: `${numberText(slide.carbNumber?.grams ?? 0)} g`,
+      };
     case WrappedSlideKind.SignatureBolus:
       // @wc-include
-      return { label: "Signature dose", value: `${decimalText(slide.signatureBolus?.units ?? 0, 2)} U` };
+      return {
+        label: "Signature dose",
+        value: `${decimalText(slide.signatureBolus?.units ?? 0, 2)} U`,
+      };
     case WrappedSlideKind.Teacup:
       // @wc-include
       return { label: "Insulin", value: `${numberText(slide.teacup?.millilitres ?? 0, 1)} mL` };
@@ -107,14 +132,17 @@ function headline(slide: WrappedSlide, story: WrappedStory): Omit<Headline, "kin
     case WrappedSlideKind.SleptSteady:
       return { label: "Calmest hour", value: hourText(slide.sleptSteady?.hour ?? 0, view.hour12) };
     case WrappedSlideKind.BusyNight:
-      return { label: "Busiest loop night", value: numberText(slide.busyNight?.changes?.length ?? 0) };
+      return {
+        label: "Busiest loop night",
+        value: numberText(slide.busyNight?.changes?.length ?? 0),
+      };
     case WrappedSlideKind.Growth: {
       const growth = slide.growth;
       const digits = growth?.figure === WrappedGrowthFigure.Gmi ? 1 : 0;
       return {
         label: growthFigureName(growth?.figure, view.unit),
         // @wc-include
-        value: `${numberText(growth?.from ?? 0, digits)}% to ${numberText(growth?.to ?? 0, digits)}%`,
+        value: `${fixedPercent(growth?.from ?? 0, digits)} to ${fixedPercent(growth?.to ?? 0, digits)}`,
       };
     }
     case WrappedSlideKind.ComingBack:

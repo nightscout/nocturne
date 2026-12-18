@@ -35,7 +35,7 @@ public class ConnectorFoodEntryRepositoryAcceptMatchTests : IDisposable
         _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test");
         _context = _db.CreateContext();
         _repository = new ConnectorFoodEntryRepository(
-            _context.AsFactory(), NullLogger<ConnectorFoodEntryRepository>.Instance, _changes, _time);
+            _context.AsFactory(), NullLogger<ConnectorFoodEntryRepository>.Instance, _time, _changes);
         _breakdowns = new TreatmentFoodRepository(_context.AsFactory());
     }
 

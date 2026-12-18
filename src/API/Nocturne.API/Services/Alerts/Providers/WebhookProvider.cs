@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.Core.Contracts.Auth;
@@ -61,13 +60,13 @@ internal sealed class WebhookProvider(
             return null;
         }
 
-        try
+        if (!encryption.IsConfigured)
         {
-            return encryption.Decrypt(encryptedSecret);
+            throw new SecretEncryptionNotConfiguredException();
         }
-        catch (Exception ex) when (ex is CryptographicException or FormatException or ArgumentException)
-        {
-            throw new InvalidOperationException("Webhook signing secret could not be decrypted", ex);
-        }
+
+        return encryption.TryDecrypt(encryptedSecret, out var secret)
+            ? secret
+            : throw new InvalidOperationException("Webhook signing secret could not be decrypted");
     }
 }

@@ -12,10 +12,19 @@
 
   const adapter: CoachMarkAdapter = { fetchAll: async () => [], update: async () => {} };
 
-  const audience = $derived(coachAudience({ user: page.data.user, isGuestSession: page.data.isGuestSession }));
+  const audience = $derived(
+    coachAudience({ user: page.data.user, isGuestSession: page.data.isGuestSession })
+  );
 </script>
 
-<CoachMarkProvider {adapter} labels={coachLabels()} {sequences} {audience} settleDelay={10} seenDwellMs={100000}>
+<CoachMarkProvider
+  {adapter}
+  labels={coachLabels()}
+  {sequences}
+  {audience}
+  settleDelay={10}
+  seenDwellMs={100000}
+>
   <Probe {oncontext} />
   <Layout>
     <p>Report body</p>

@@ -1,16 +1,9 @@
-using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using Moq;
-using Nocturne.API.Configuration;
 using Nocturne.API.Multitenancy;
-using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Infrastructure.Data.Repositories;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -34,19 +27,7 @@ public sealed class TenantServiceDisplayNameTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private TenantService Service() => new(
-        _db.ContextFactory.AsNocturneFactory(),
-        new TenantRepository(_db.ContextFactory.AsNocturneFactory()),
-        new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
-        new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
-        _cache,
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(
-            new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-        TimeProvider.System,
-        Mock.Of<ILogger<TenantService>>(), AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+    private TenantService Service() => TestTenantService.Build(_db.ContextFactory.AsNocturneFactory(), cache: _cache);
 
     [Fact]
     public async Task RenamesOnlyThatTenantAndKeepsItsSlug()

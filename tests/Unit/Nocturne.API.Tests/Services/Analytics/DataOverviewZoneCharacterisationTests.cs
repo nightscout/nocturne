@@ -5,7 +5,9 @@ using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Cache.Abstractions;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -76,6 +78,7 @@ public class DataOverviewZoneCharacterisationTests : IDisposable
                 new ShareClockDouble(_therapySettings.Object),
                 NullLogger<TenantClockResolver>.Instance),
             statistics.Object,
+            Mock.Of<IPatientRecordRepository>(),
             InsulinDeliveryReaders.OverFactory(factory.Object),
             cacheService.Object,
             TimeProvider.System, NullLogger<DataOverviewService>.Instance

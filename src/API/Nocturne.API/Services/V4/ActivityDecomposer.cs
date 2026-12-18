@@ -130,10 +130,6 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     /// are written as state spans. Sleep activities are written one by one, each upserted as a
     /// sleep session, and are always reported as created. Written with no connector publish under way,
     /// the rows' upstream fingerprints are cleared (<see cref="DecomposerBase.OpenRestatedScope"/>).
-    /// <para>
-    /// <paramref name="origin"/> is unused, since none of the writes made here takes one; it stays for
-    /// the shape every decomposer's batch shares.
-    /// </para>
     /// </remarks>
     public async Task<ActivityDecomposition> DecomposeBatchAsync(
         IReadOnlyList<Activity> activities, WriteOrigin origin, CancellationToken ct = default)
@@ -175,9 +171,9 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
         var stateSpans = regular.Select(ActivityStateSpanMapper.ToStateSpan).ToList();
         using var restated = OpenRestatedScope(
         [
-            .. heartRates.Select(h => (h.Model.DataSource, h.Model.Id)),
-            .. stepCounts.Select(s => (s.Model.DataSource, s.Model.Id)),
-            .. stateSpans.Select(s => (s.Source, s.OriginalId)),
+            .. heartRates.Select(h => h.Model.Id),
+            .. stepCounts.Select(s => s.Model.Id),
+            .. stateSpans.Select(s => s.OriginalId),
         ]);
 
         var written = await _records.WriteHealthSeriesAsync(heartRates, stepCounts, ct);
@@ -190,7 +186,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
 
         if (stateSpans.Count > 0)
         {
-            var created = await _stateSpanRepository.CreateActivitiesAsStateSpansAsync(stateSpans, ct);
+            var created = await _stateSpanRepository.CreateActivitiesAsStateSpansAsync(stateSpans, origin, ct);
             result.CreatedRecords.AddRange(created.Select(s => ActivityStateSpanMapper.ToActivity(s)!));
         }
 

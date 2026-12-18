@@ -16,6 +16,7 @@ namespace Nocturne.Aspire.ServiceDefaults.Tests.Deployment;
 /// A probe on an unserved path never succeeds: the pod stays NotReady and the Deployment never
 /// becomes Available, so a rollout wait never converges even though the chart installed cleanly.
 /// </summary>
+[Trait("Category", "Guard")]
 public class HelmProbePathCoverageTests
 {
     private static readonly IReadOnlyList<string> MappedPaths = MapDefaultEndpointPaths();
@@ -73,7 +74,7 @@ public class HelmProbePathCoverageTests
     {
         var found = new List<(string, int, string)>();
 
-        foreach (var file in Directory.EnumerateFiles(TemplateDirectory(), "*.y*ml", SearchOption.AllDirectories))
+        foreach (var file in RepoTree.EnumerateFiles(TemplateDirectory(), "*.y*ml"))
         {
             var lines = File.ReadAllLines(file);
             for (var i = 0; i < lines.Length; i++)

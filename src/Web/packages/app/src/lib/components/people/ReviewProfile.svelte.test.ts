@@ -12,11 +12,15 @@ function flat(value: number): number[] {
 }
 
 function zones(): string[] {
-  return [...document.querySelectorAll("[data-zone]")].map((zone) => zone.getAttribute("data-zone") ?? "");
+  return [...document.querySelectorAll("[data-zone]")].map(
+    (zone) => zone.getAttribute("data-zone") ?? ""
+  );
 }
 
 function classes(zone: string): string[] {
-  return [...document.querySelectorAll(`[data-zone="${zone}"] path`)].map((path) => path.getAttribute("class") ?? "");
+  return [...document.querySelectorAll(`[data-zone="${zone}"] path`)].map(
+    (path) => path.getAttribute("class") ?? ""
+  );
 }
 
 beforeEach(async () => {
@@ -33,7 +37,12 @@ afterEach(() => {
 
 describe("the compact glucose by hour", () => {
   it("draws each band and the median once in each glucose range, in that range's colour", async () => {
-    render(ReviewProfile, { profile: makeVariedProfile(), thresholds, limited: false, class: "h-8 w-40" });
+    render(ReviewProfile, {
+      profile: makeVariedProfile(),
+      thresholds,
+      limited: false,
+      class: "h-8 w-40",
+    });
 
     const chart = page.getByTestId("review-profile");
     await expect.element(chart).toBeVisible();
@@ -49,7 +58,12 @@ describe("the compact glucose by hour", () => {
   });
 
   it("clips each range to its own height, so no two ranges draw over the same place", async () => {
-    render(ReviewProfile, { profile: makeVariedProfile(), thresholds, limited: false, class: "h-8 w-40" });
+    render(ReviewProfile, {
+      profile: makeVariedProfile(),
+      thresholds,
+      limited: false,
+      class: "h-8 w-40",
+    });
     await expect.element(page.getByTestId("review-profile")).toBeVisible();
     await expect.poll(() => document.querySelectorAll("clipPath path").length).toBe(5);
 
@@ -76,7 +90,12 @@ describe("the compact glucose by hour", () => {
   });
 
   it("draws the profile with no range colour when the review states no edges", async () => {
-    render(ReviewProfile, { profile: makeVariedProfile(), thresholds: {}, limited: false, class: "h-8 w-40" });
+    render(ReviewProfile, {
+      profile: makeVariedProfile(),
+      thresholds: {},
+      limited: false,
+      class: "h-8 w-40",
+    });
 
     await expect.element(page.getByTestId("review-profile")).toBeVisible();
     await expect.poll(zones).toEqual(["unknown"]);
@@ -84,7 +103,12 @@ describe("the compact glucose by hour", () => {
   });
 
   it("has no axis, no value and no percentile name, and marks each low hour", async () => {
-    render(ReviewProfile, { profile: makeVariedProfile(), thresholds, limited: false, class: "h-8 w-40" });
+    render(ReviewProfile, {
+      profile: makeVariedProfile(),
+      thresholds,
+      limited: false,
+      class: "h-8 w-40",
+    });
 
     const chart = page.getByTestId("review-profile");
     await expect.element(chart).toBeVisible();
@@ -96,7 +120,11 @@ describe("the compact glucose by hour", () => {
   });
 
   it("draws nothing for a profile with no hour", async () => {
-    render(ReviewProfile, { profile: { p5: [], p25: [], p50: [], p75: [], p95: [] }, thresholds, limited: false });
+    render(ReviewProfile, {
+      profile: { p5: [], p25: [], p50: [], p75: [], p95: [] },
+      thresholds,
+      limited: false,
+    });
 
     expect(page.getByTestId("review-profile").elements()).toHaveLength(0);
   });
@@ -144,7 +172,9 @@ describe("the full glucose by hour", () => {
     });
 
     await expect.element(page.getByTestId("profile-chart")).toBeVisible();
-    await expect.poll(() => page.getByTestId("review-profile-percentile").elements().length).toBe(5);
+    await expect
+      .poll(() => page.getByTestId("review-profile-percentile").elements().length)
+      .toBe(5);
     const tops = page
       .getByTestId("review-profile-percentile")
       .elements()

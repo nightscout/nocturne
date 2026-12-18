@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -17,7 +18,10 @@ namespace Nocturne.API.Services.Profiles;
 /// not announced as a document: a client rebuilding one after each commit would see a store that is
 /// half the old document and half the new. The document is published once, after its last write, as
 /// a read serves it, so its <c>_id</c>, stores and <c>defaultProfile</c> are the ones a client then
-/// reads. A delete publishes the document as it was read before the delete.
+/// reads. A delete publishes the document as it was stored before the delete, without the remote-control
+/// registration a read lays over the newest one (<see cref="IProfileProjectionService.GetStoredProfileByIdAsync"/>),
+/// which a document leaving the collection no longer serves; that read also spares ranking every document once
+/// per document deleted. The documents a write created or updated are read back in one batch, which ranks them once.
 /// </remarks>
 /// <seealso cref="IProfileWriteService"/>
 public class ProfileWriteService : IProfileWriteService
@@ -27,6 +31,7 @@ public class ProfileWriteService : IProfileWriteService
     private readonly ITherapySettingsRepository _therapySettings;
     private readonly IRecordChangePublisher _changes;
     private readonly IDataEventSink<Profile> _events;
+    private readonly IDocumentProcessingService _processing;
     private readonly ILogger<ProfileWriteService> _logger;
 
     public ProfileWriteService(
@@ -35,6 +40,7 @@ public class ProfileWriteService : IProfileWriteService
         ITherapySettingsRepository therapySettings,
         IRecordChangePublisher changes,
         IDataEventSink<Profile> events,
+        IDocumentProcessingService processing,
         ILogger<ProfileWriteService> logger
     )
     {
@@ -43,16 +49,45 @@ public class ProfileWriteService : IProfileWriteService
         _therapySettings = therapySettings;
         _changes = changes;
         _events = events;
+        _processing = processing;
         _logger = logger;
     }
 
     /// <inheritdoc />
-    public async Task<BulkWrite<Profile>> CreateProfilesAsync(
+    // NIGHTSCOUT-COMPAT: Nightscout 15.0.9 refuses a profile whose _id is stored (lib/server/profile.js create,
+    // lib/server/websocket.js storeIdAsObjectId). A create here replaces that profile, since a client
+    // that sends its document back under its _id means the document it sends to be the stored one.
+    public Task<BulkWrite<Profile>> CreateProfilesAsync(
         IEnumerable<Profile> profiles,
         CancellationToken cancellationToken = default
+    ) =>
+        WriteAsync(profiles, RemoteControlStamp.Received, resolveServedIds: true, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<BulkWrite<Profile>> ReplaceProfilesAsync(
+        IEnumerable<Profile> profiles,
+        RemoteControlStamp stamp,
+        CancellationToken cancellationToken = default
+    ) =>
+        WriteAsync(profiles, stamp, resolveServedIds: false, cancellationToken);
+
+    /// <summary>
+    /// Replaces the stored document of each profile's id (<see cref="IProfileDecomposer.ReplaceBatchAsync"/>).
+    /// A caller sending documents read from the API names them by the id they were served under, so
+    /// <paramref name="resolveServedIds"/> resolves each id as an update does (<see cref="ResolveIdsAsync"/>).
+    /// </summary>
+    private async Task<BulkWrite<Profile>> WriteAsync(
+        IEnumerable<Profile> profiles,
+        RemoteControlStamp stamp,
+        bool resolveServedIds,
+        CancellationToken cancellationToken
     )
     {
         var profileList = profiles.ToList();
+        _processing.PurifyDocuments(profileList);
+
+        if (resolveServedIds)
+            await ResolveIdsAsync(profileList, cancellationToken);
 
         foreach (var profile in profileList)
         {
@@ -65,9 +100,9 @@ public class ProfileWriteService : IProfileWriteService
         var named = await ReadNamedAsync(
             profileList.Where(p => p.IsValid == false).Select(p => p.Id!), cancellationToken);
 
-        var result = await _decomposer.DecomposeBatchAsync(profileList, WriteOrigin.Live, cancellationToken);
+        var result = await _decomposer.ReplaceBatchAsync(profileList, WriteOrigin.Live, stamp, cancellationToken);
 
-        var written = profileList.Where(p => p.IsValid != false).ToList();
+        var written = profileList.Where(p => p.IsValid != false && !result.Refused.Contains(p) && !result.Superseded.Contains(p)).ToList();
         var invalidated = profileList.Where(result.Invalidated.Contains).ToList();
 
         await PublishAsync(
@@ -80,29 +115,31 @@ public class ProfileWriteService : IProfileWriteService
         if (invalidated.Count > 0)
             await _events.OnDeletedAsync(null, cancellationToken);
 
-        return new BulkWrite<Profile>(profileList, 0)
+        return new BulkWrite<Profile>(profileList, result.Refused.Count)
         {
             Invalidated = invalidated,
         };
     }
 
     /// <inheritdoc />
-    public async Task<Profile?> UpdateProfileAsync(
+    public async Task<ProfileUpdate?> UpdateProfileAsync(
         string id,
         Profile profile,
         CancellationToken cancellationToken = default
     )
     {
-        profile.Id = await _projection.ResolveDocumentIdAsync(id, cancellationToken) ?? id;
+        profile.Id = id;
+        await ResolveIdsAsync([profile], cancellationToken);
 
         if (!await _decomposer.ReplaceDocumentAsync(profile, WriteOrigin.Live, cancellationToken))
             return null;
 
-        await PublishAsync(updated: await ReadBackAsync([profile]));
+        var readBack = await ReadBackAsync([profile]);
+        await PublishAsync(updated: readBack);
 
         await _events.OnUpdatedAsync(profile, cancellationToken);
 
-        return profile;
+        return new ProfileUpdate(profile, readBack.FirstOrDefault());
     }
 
     /// <inheritdoc />
@@ -111,8 +148,8 @@ public class ProfileWriteService : IProfileWriteService
         CancellationToken cancellationToken = default
     )
     {
-        var documentId = await _projection.ResolveDocumentIdAsync(id, cancellationToken) ?? id;
-        var stored = await _projection.GetProfileByIdAsync(documentId, cancellationToken);
+        var documentId = (await _projection.ResolveDocumentIdsAsync([id], cancellationToken)).GetValueOrDefault(id, id);
+        var stored = await _projection.GetStoredProfileByIdAsync(documentId, cancellationToken);
         var deleted = await _decomposer.DeleteDocumentAsync(documentId, WriteOrigin.Live, cancellationToken) > 0;
 
         if (deleted)
@@ -158,6 +195,25 @@ public class ProfileWriteService : IProfileWriteService
         return count;
     }
 
+    /// <summary>
+    /// Gives each of <paramref name="profiles"/> that names a document the id of that document
+    /// (<see cref="IProfileProjectionService.ResolveDocumentIdsAsync"/>), so documents that resolve to one
+    /// are versions of it, and one that names none keeps the id it was sent with.
+    /// </summary>
+    private async Task ResolveIdsAsync(IReadOnlyList<Profile> profiles, CancellationToken cancellationToken)
+    {
+        var named = profiles.Select(p => p.Id).Where(id => !string.IsNullOrEmpty(id)).Select(id => id!).ToList();
+        if (named.Count == 0)
+            return;
+
+        var resolved = await _projection.ResolveDocumentIdsAsync(named, cancellationToken);
+        foreach (var profile in profiles)
+        {
+            if (profile.Id is { Length: > 0 } id && resolved.TryGetValue(id, out var documentId))
+                profile.Id = documentId;
+        }
+    }
+
     /// <summary>The stored documents <paramref name="ids"/> name, read before a write deletes them.</summary>
     private async Task<Dictionary<string, Profile>> ReadNamedAsync(
         IEnumerable<string> ids, CancellationToken cancellationToken)
@@ -165,7 +221,7 @@ public class ProfileWriteService : IProfileWriteService
         var named = new Dictionary<string, Profile>(StringComparer.Ordinal);
         foreach (var id in ids.Distinct(StringComparer.Ordinal))
         {
-            if (await _projection.GetProfileByIdAsync(id, cancellationToken) is { } stored)
+            if (await _projection.GetStoredProfileByIdAsync(id, cancellationToken) is { } stored)
                 named[id] = stored;
         }
 
@@ -173,15 +229,32 @@ public class ProfileWriteService : IProfileWriteService
     }
 
     /// <summary>
-    /// Each document as a read now serves it. One that cannot be read back is left out: a client told
-    /// of it could not read what it was told.
+    /// Each document as a read now serves it, with the remote-control registration, read in one batch
+    /// (<see cref="IProfileProjectionService.GetProfilesByIdAsync"/>). One that cannot be read back is left
+    /// out: a client told of it could not read what it was told. None is when the store fails, which a
+    /// committed write is not to fail for.
     /// </summary>
     private async Task<IReadOnlyList<Profile>> ReadBackAsync(IReadOnlyList<Profile> profiles)
     {
+        if (profiles.Count == 0)
+            return [];
+
+        IReadOnlyDictionary<string, Profile> read;
+        try
+        {
+            read = await _projection.GetProfilesByIdAsync([.. profiles.Select(p => p.Id!)], CancellationToken.None);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "Profiles {Ids} could not be read back to announce their write",
+                string.Join(", ", profiles.Select(p => p.Id)));
+            return [];
+        }
+
         var served = new List<Profile>(profiles.Count);
         foreach (var profile in profiles)
         {
-            if (await ReadStoredAsync(profile.Id!) is { } stored)
+            if (read.TryGetValue(profile.Id!, out var stored))
                 served.Add(stored);
             else
                 _logger.LogWarning("Profile {Id} was written but cannot be read back to announce it", profile.Id);
@@ -191,14 +264,14 @@ public class ProfileWriteService : IProfileWriteService
     }
 
     /// <summary>
-    /// The stored document, read around a write that commits whatever the read does, or
+    /// The stored document, read before a write that commits whatever the read does, or
     /// <see langword="null"/> when the store fails: the write is not to fail for an announcement.
     /// </summary>
     private async Task<Profile?> ReadStoredAsync(string id)
     {
         try
         {
-            return await _projection.GetProfileByIdAsync(id, CancellationToken.None);
+            return await _projection.GetStoredProfileByIdAsync(id, CancellationToken.None);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {

@@ -12,7 +12,7 @@
   import StaticBars from "./static/StaticBars.svelte";
   import type { StaticRender } from "../theme/static-theme.js";
   import { bandScale, barLayout, valueScale, type BarSegment } from "./bar-layout.js";
-  import { formatReportValue, type ReportField, type ReportLayer } from "./types.js";
+  import { formatReportValueWithUnit, type ReportField, type ReportLayer } from "./types.js";
 
   interface Props {
     layer: Pick<ReportLayer, "fields" | "rows" | "bindings">;
@@ -34,10 +34,7 @@
     return layout.segments.filter((s) => s.category === category);
   }
 
-  const withUnit = (value: number, field: ReportField) => {
-    const text = formatReportValue(value, field, format);
-    return field.unit ? `${text}${field.unit === "%" ? "%" : ` ${field.unit}`}` : text;
-  };
+  const withUnit = (value: number, field: ReportField) => formatReportValueWithUnit(value, field, format);
   const valueText = (s: BarSegment) => withUnit(s.value, s.field);
   /** The whole a single bar's parts are out of: 100 for percents, else their sum. */
   const whole = $derived(layout.fields.every((f) => f.unit === "%") ? 100 : 0);
@@ -81,12 +78,13 @@
 {/snippet}
 
 {#if still}
-  <StaticBars {still} {layout} {single} {whole} {withUnit} {title} {context} />
+  <StaticBars locale={format.locale} {still} {layout} {single} {whole} {withUnit} {title} {context} />
 {:else if layout.segments.length === 0}
   <p class="flex {heightClass} items-center justify-center text-sm text-muted-foreground">No data in this range.</p>
 {:else if single}
   <div class="w-full py-2" data-testid="report-bar" data-orientation="horizontal">
     <StackedBar
+      locale={format.locale}
       segments={layout.segments.map((s) => ({ key: s.field.name, label: s.field.label, value: s.value, color: s.color, pattern: s.pattern }))}
       orientation="horizontal"
       max={whole}

@@ -3,12 +3,12 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
-using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
 
@@ -36,8 +36,16 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     protected override TherapySettings ToDomain(TherapySettingsEntity entity) => TherapySettingsMapper.ToDomainModel(entity);
 
     /// <inheritdoc />
-    protected override void ApplyUpdate(TherapySettingsEntity target, TherapySettings source) =>
+    /// <remarks>
+    /// Remote-control fields sent again as stored keep the time they were first written
+    /// (<see cref="ProfileUploaderFields.KeepWrittenAtOfUnchanged"/>), so the resend leaves the row unchanged.
+    /// </remarks>
+    protected override void ApplyUpdate(TherapySettingsEntity target, TherapySettings source)
+    {
+        ProfileUploaderFields.KeepWrittenAtOfUnchanged(
+            source.AdditionalProperties, V4RecordHeaderMapper.ReadAdditionalProperties(target.AdditionalPropertiesJson));
         TherapySettingsMapper.UpdateEntity(target, source);
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<TherapySettings>> GetDefaultsAsync(CancellationToken ct = default)
@@ -79,6 +87,13 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await RankedDocumentIds(ctx).ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> GetNewestDocumentIdAsync(CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await RankedDocumentIds(ctx).FirstOrDefaultAsync(ct);
     }
 
     /// <inheritdoc />
@@ -158,13 +173,14 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     )
     {
         var prefix = documentId + ":";
+        var forms = Core.Models.LegacyIdCase.LookupForms(documentId);
         Guid? rowId = Guid.TryParse(documentId, out var parsed) ? parsed : null;
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entities = await ctx
             .TherapySettings.AsNoTracking()
             .Where(e => e.LegacyId != null
-                ? e.LegacyId.StartsWith(prefix) || e.LegacyId == documentId
+                ? e.LegacyId.StartsWith(prefix) || forms.Contains(e.LegacyId)
                 : e.Id == rowId)
             .ToListAsync(ct);
         return entities.Select(TherapySettingsMapper.ToDomainModel).ToList();
@@ -181,23 +197,86 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
         string id, CancellationToken ct = default)
     {
         var found = await DocumentTombstonesAsync(id, ct);
-        if (found.Count > 0 || !Core.Models.MongoObjectId.TryGetGuidPrefixRange(id, out _, out _))
+        // Stryker disable once Equality,Boolean : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        if (found.Count > 0)
             return found;
 
+        return (await GetServedDeletedDocumentIdsAsync([id], ct)).TryGetValue(id, out var documentId)
+            ? await DocumentTombstonesAsync(documentId, ct)
+            : [];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, string>> GetServedDeletedDocumentIdsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        // Stryker disable once Logical,Equality : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        var served = ids
+            .Where(id => Core.Models.MongoObjectId.TryGetGuidPrefixRange(id, out _, out _) || Core.Models.LegacyIdCase.Stored(id) != id)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        // Stryker disable once Equality : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        if (served.Count == 0)
+            return new Dictionary<string, string>();
+
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var deletedDocuments = await DocumentRows(ctx.TherapySettings.IncludingDeleted().Where(e => e.DeletedAt != null))
+        // Stryker disable once Linq,Equality : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        var deletedDocuments = (await DocumentRows(ctx.TherapySettings.IncludingDeleted().Where(e => e.DeletedAt != null))
+                .Select(d => d.DocumentId)
+                .Distinct()
+                .ToListAsync(ct))
+            .Concat(await ctx.BlockedDocumentIdsAsync<TherapySettingsEntity>(ct: ct))
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        var byServedForm = new Dictionary<string, string>(StringComparer.Ordinal);
+        // Stryker disable once Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        foreach (var documentId in deletedDocuments)
+        {
+            // Stryker disable once Statement : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+            if (Core.Models.MongoObjectId.Coerce(documentId) is { } form)
+                byServedForm.TryAdd(form, documentId);
+        }
+
+        var deleted = deletedDocuments.ToHashSet(StringComparer.Ordinal);
+        // Stryker disable once Logical,Conditional : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        string? Resolve(string id) =>
+            deleted.Contains(id) ? id
+            : deleted.Contains(Core.Models.LegacyIdCase.Stored(id)!) ? Core.Models.LegacyIdCase.Stored(id)
+            : byServedForm.GetValueOrDefault(id);
+
+        // Stryker disable once Linq,Equality : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        return served
+            .Select(id => (Id: id, DocumentId: Resolve(id)))
+            .Where(r => r.DocumentId is not null)
+            .ToDictionary(r => r.Id, r => r.DocumentId!, StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> GetUserDeletedDocumentIdsAsync(
+        IReadOnlyCollection<string> documentIds, CancellationToken ct = default)
+    {
+        var ids = documentIds.Distinct(StringComparer.Ordinal).ToArray();
+        // Stryker disable once Equality : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        if (ids.Length == 0)
+            return new HashSet<string>(StringComparer.Ordinal);
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var tombstoned = await DocumentRows(ctx.TherapySettings.UserTombstones())
+            .Where(d => ids.Contains(d.DocumentId))
             .Select(d => d.DocumentId)
             .Distinct()
             .ToListAsync(ct);
-        return deletedDocuments.FirstOrDefault(d => Core.Models.MongoObjectId.Coerce(d) == id) is { } documentId
-            ? await DocumentTombstonesAsync(documentId, ct)
-            : [];
+        var blocked = await ctx.BlockedDocumentIdsAsync<TherapySettingsEntity>(ids, ct);
+        // Stryker disable once Linq : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        return tombstoned.Concat(blocked).ToHashSet(StringComparer.Ordinal);
     }
 
     private async Task<IReadOnlyList<Core.Models.StoredTombstone>> DocumentTombstonesAsync(
         string id, CancellationToken ct)
     {
         var prefix = id + ":";
+        var forms = Core.Models.LegacyIdCase.LookupForms(id);
         Guid? rowId = Guid.TryParse(id, out var parsed) ? parsed : null;
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
@@ -205,7 +284,7 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
         var rows = await ctx.TherapySettings.IncludingDeleted().AsNoTracking()
             .Where(e => e.DeletedAt != null)
             .Where(e => e.LegacyId != null
-                ? e.LegacyId.StartsWith(prefix) || e.LegacyId == id
+                ? e.LegacyId.StartsWith(prefix) || forms.Contains(e.LegacyId)
                 : e.Id == rowId)
             .Select(e => new Core.Models.StoredTombstone(
                 table, e.Id, e.CorrelationId, EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)))
@@ -244,6 +323,24 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
         foreach (var entity in affected)
             entity.IsDefault = entity.Id == id;
         await ctx.SaveChangesAsync(ct);
+        await ReportWrittenAsync();
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Stamped as a delete is (<see cref="HistoryHorizon.StampAsync"/>), so no history read before the
+    /// statement holds a cursor past it.
+    /// </remarks>
+    public async Task RaiseModifiedAtAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        if (ids.Count == 0)
+            return;
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        await ctx.ExecuteInTransactionAsync(
+            async token => await DuplicateGroupPrimaries.Touch(
+                ctx.TherapySettings, [.. ids], await HistoryHorizon.StampAsync(ctx, token), token),
+            ct);
         await ReportWrittenAsync();
     }
 }

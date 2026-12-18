@@ -20,6 +20,8 @@ public class MyFitnessPalMatchingSettingsValidator : AbstractValidator<MyFitness
                 MyFitnessPalMatchingSettings.MinCarbTolerance,
                 MyFitnessPalMatchingSettings.MaxCarbTolerancePercent);
         RuleFor(x => x.MatchCarbToleranceGrams)
-            .GreaterThanOrEqualTo(MyFitnessPalMatchingSettings.MinCarbTolerance);
+            .InclusiveBetween(
+                MyFitnessPalMatchingSettings.MinCarbTolerance,
+                MyFitnessPalMatchingSettings.MaxCarbToleranceGrams);
     }
 }

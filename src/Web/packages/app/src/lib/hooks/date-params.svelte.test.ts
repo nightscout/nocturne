@@ -4,7 +4,10 @@ import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import { useDateParams } from "./date-params.svelte";
 
-vi.mock("$app/navigation", () => ({ goto: vi.fn(() => Promise.resolve()) }));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  goto: vi.fn(() => Promise.resolve()),
+}));
 
 function targetOf(call: unknown[]): URLSearchParams {
   return new URL(String(call[0]), "http://localhost").searchParams;
@@ -42,10 +45,7 @@ describe("useDateParams", () => {
 
   describe("with a range in the URL", () => {
     beforeEach(() => {
-      mount(
-        "http://localhost/reports?days=7&from=2026-01-01&to=2026-01-07&isDefault=true",
-        7
-      );
+      mount("http://localhost/reports?days=7&from=2026-01-01&to=2026-01-07&isDefault=true", 7);
       vi.mocked(goto).mockClear();
     });
 

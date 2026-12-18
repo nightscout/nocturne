@@ -37,13 +37,9 @@ async function attemptDeleteConfiguration() {
     },
   });
 
-  await page
-    .getByRole("button", { name: "Delete config", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Delete config", exact: true }).click();
   await page.getByRole("textbox").fill("DELETE CONFIGURATION");
-  await page
-    .getByRole("button", { name: "Delete configuration", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Delete configuration", exact: true }).click();
 }
 
 async function attemptDeleteData() {
@@ -73,9 +69,7 @@ describe("ConnectorDangerZone", () => {
   it("deletes synced data without allowing re-import by default", async () => {
     await attemptDeleteData();
 
-    await expect.poll(() => deleteDataArgs).toEqual([
-      { id: "dexcom", allowReimport: false },
-    ]);
+    await expect.poll(() => deleteDataArgs).toEqual([{ id: "dexcom", allowReimport: false }]);
   });
 
   it("allows re-import of synced data when the option is checked", async () => {
@@ -94,9 +88,7 @@ describe("ConnectorDangerZone", () => {
     await page.getByRole("textbox").fill("DELETE DATA");
     await page.getByRole("button", { name: "Delete and allow re-import" }).click();
 
-    await expect.poll(() => deleteDataArgs).toEqual([
-      { id: "dexcom", allowReimport: true },
-    ]);
+    await expect.poll(() => deleteDataArgs).toEqual([{ id: "dexcom", allowReimport: true }]);
   });
 
   it("hides every destructive control from a viewer", async () => {
@@ -113,17 +105,17 @@ describe("ConnectorDangerZone", () => {
     });
 
     expect(
-      page
-        .getByRole("button", { name: "Delete config", exact: true })
-        .elements()
+      page.getByRole("button", { name: "Delete config", exact: true }).elements()
     ).toHaveLength(0);
-    expect(
-      page.getByRole("button", { name: "Delete data", exact: true }).elements()
-    ).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Delete data", exact: true }).elements()).toHaveLength(
+      0
+    );
   });
 
   it("offers a caretaker the configuration delete and says why the data delete is not theirs", async () => {
-    pageState.data = { effectivePermissions: ["glucose.read", "treatments.readwrite", "connectors.readwrite"] };
+    pageState.data = {
+      effectivePermissions: ["glucose.read", "treatments.readwrite", "connectors.readwrite"],
+    };
 
     render(ConnectorDangerZone, {
       props: {
@@ -143,7 +135,9 @@ describe("ConnectorDangerZone", () => {
       .toBeDisabled();
     await expect
       .element(page.getByTestId("connector-delete-data-reason"))
-      .toHaveTextContent("Only members who can manage this site's settings can delete synced data.");
+      .toHaveTextContent(
+        "Only members who can manage this site's settings can delete synced data."
+      );
   });
 
   it("gives a settings holder the data delete with no reason", async () => {
@@ -180,13 +174,11 @@ describe("ConnectorDangerZone", () => {
     });
 
     expect(
-      page
-        .getByRole("button", { name: "Delete config", exact: true })
-        .elements()
+      page.getByRole("button", { name: "Delete config", exact: true }).elements()
     ).toHaveLength(0);
-    expect(
-      page.getByRole("button", { name: "Delete data", exact: true }).elements()
-    ).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Delete data", exact: true }).elements()).toHaveLength(
+      0
+    );
   });
 
   it("offers the controls to a member holding tenant.settings", async () => {
@@ -233,9 +225,7 @@ describe("ConnectorDangerZone", () => {
     await attemptDeleteConfiguration();
 
     await expect
-      .element(
-        page.getByText("Stop the running sync before deleting this connector.")
-      )
+      .element(page.getByText("Stop the running sync before deleting this connector."))
       .toBeInTheDocument();
   });
 
@@ -247,21 +237,16 @@ describe("ConnectorDangerZone", () => {
     await expect
       .element(page.getByText("Failed to delete configuration").first())
       .toBeInTheDocument();
-    await expect
-      .element(page.getByText("npgsql: connection reset"))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("npgsql: connection reset")).not.toBeInTheDocument();
   });
 
   it("shows the server's reason when deleting synced data is refused", async () => {
-    deleteDataImpl = () =>
-      rejection(409, "A deduplication job is still running on this data.");
+    deleteDataImpl = () => rejection(409, "A deduplication job is still running on this data.");
 
     await attemptDeleteData();
 
     await expect
-      .element(
-        page.getByText("A deduplication job is still running on this data.")
-      )
+      .element(page.getByText("A deduplication job is still running on this data."))
       .toBeInTheDocument();
   });
 

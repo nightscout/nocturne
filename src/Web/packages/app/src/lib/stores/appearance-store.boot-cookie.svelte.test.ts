@@ -16,7 +16,8 @@ async function loadStore(): Promise<Store> {
 }
 
 async function bootCookie() {
-  const { PREFS_COOKIE_NAME, UNITS_COOKIE_NAME, parsePrefsCookie, readCookieFrom } = await loadStore();
+  const { PREFS_COOKIE_NAME, UNITS_COOKIE_NAME, parsePrefsCookie, readCookieFrom } =
+    await loadStore();
   return {
     prefs: parsePrefsCookie(readCookieFrom(document.cookie, PREFS_COOKIE_NAME)),
     units: readCookieFrom(document.cookie, UNITS_COOKIE_NAME) || null,
@@ -84,7 +85,11 @@ describe("the cookie at boot", () => {
 
     const { prefs } = await bootCookie();
 
-    expect(prefs?.chart).toMatchObject({ someFutureKey: "kept", areaMode: "gradient", showPoints: false });
+    expect(prefs?.chart).toMatchObject({
+      someFutureKey: "kept",
+      areaMode: "gradient",
+      showPoints: false,
+    });
     expect(prefs?.prediction).toMatchObject({ futurePrediction: 7, minutes: 45 });
   });
 
@@ -129,7 +134,8 @@ describe("the cookie at boot", () => {
     async function bootedStore() {
       setPrefsCookie(futureCookie);
       const store = await loadStore();
-      const cookie = () => store.parsePrefsCookie(store.readCookieFrom(document.cookie, store.PREFS_COOKIE_NAME));
+      const cookie = () =>
+        store.parsePrefsCookie(store.readCookieFrom(document.cookie, store.PREFS_COOKIE_NAME));
       return { store, cookie };
     }
 

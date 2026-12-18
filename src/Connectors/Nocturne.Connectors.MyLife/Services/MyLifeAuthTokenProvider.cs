@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -16,11 +17,11 @@ public class MyLifeAuthTokenProvider(
     IMyLifeSessionCache sessionCache,
     ILogger<MyLifeAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
-    TimeProvider? timeProvider = null)
+    TimeProvider timeProvider)
     : AuthTokenProviderBase<MyLifeConnectorConfiguration>(
         httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider = timeProvider;
     private readonly IMyLifeSessionCache _sessionCache = sessionCache;
     private readonly MyLifeSoapClient _soapClient = soapClient;
 
@@ -152,7 +153,7 @@ public class MyLifeAuthTokenProvider(
 
             return (login.AuthToken, false);
         }
-        catch (InvalidOperationException ex)
+        catch (UnusableConnectorAddressException ex)
         {
             // A member-supplied ServiceUrl the SOAP client refuses to send to; no request was made
             // and the next attempt would build the same URL.

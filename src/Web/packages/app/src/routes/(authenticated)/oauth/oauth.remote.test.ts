@@ -65,15 +65,11 @@ describe.each([
       oauthRefusal("Device code is invalid, expired, or already processed.")
     );
 
-    expect(shown).toBe(
-      "Device code is invalid, expired, or already processed."
-    );
+    expect(shown).toBe("Device code is invalid, expired, or already processed.");
   });
 
   it("keeps its own sentence when the API gave none", async () => {
     expect(await shownFor(handler, oauthRefusal())).toBe(FALLBACK);
-    expect(await shownFor(handler, new Response("", { status: 400 }))).toBe(
-      FALLBACK
-    );
+    expect(await shownFor(handler, new Response("", { status: 400 }))).toBe(FALLBACK);
   });
 });

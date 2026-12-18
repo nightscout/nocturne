@@ -88,7 +88,9 @@ public partial class YearOverviewColorPreferences
         return null;
     }
 
-    private static bool IsColorOrUnset(string? color) => color is null || HexColor().IsMatch(color);
+    private static bool IsColorOrUnset(string? color) => color is null || IsHexColor(color);
+
+    internal static bool IsHexColor(string color) => HexColor().IsMatch(color);
 
     [GeneratedRegex("^#[0-9a-fA-F]{6}$")]
     private static partial Regex HexColor();

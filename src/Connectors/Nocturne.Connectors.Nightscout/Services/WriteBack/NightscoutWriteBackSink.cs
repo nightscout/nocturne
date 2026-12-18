@@ -1,10 +1,14 @@
+using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Configuration;
 
 namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 
@@ -18,6 +22,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     private readonly HttpClient _httpClient;
     private readonly IConnectorConfigurationLoader<NightscoutConnectorConfiguration> _configLoader;
     private readonly NightscoutCircuitBreaker _circuitBreaker;
+    private readonly ITenantAccessor _tenant;
     private readonly ILogger _logger;
 
     // Cached per sink instance. Sinks are transient (resolved from a scope per request),
@@ -28,11 +33,13 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         HttpClient httpClient,
         IConnectorConfigurationLoader<NightscoutConnectorConfiguration> configLoader,
         NightscoutCircuitBreaker circuitBreaker,
+        ITenantAccessor tenant,
         ILogger logger)
     {
         _httpClient = httpClient;
         _configLoader = configLoader;
         _circuitBreaker = circuitBreaker;
+        _tenant = tenant;
         _logger = logger;
     }
 
@@ -41,10 +48,15 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     /// </summary>
     protected abstract string Endpoint { get; }
 
+    /// <summary>The data source of the record <paramref name="item"/> announces.</summary>
+    protected abstract string? DataSourceOf(T item);
+
     /// <summary>
-    /// Override to filter items that should not be written back (e.g. loop prevention).
+    /// Whether <paramref name="item"/> came from the upstream: a record the Nightscout connector stored, or one
+    /// it pulled onto another uploader's record (<see cref="ProcessableDocumentBase.PulledFromNightscout"/>).
     /// </summary>
-    protected virtual bool ShouldSkip(T item) => false;
+    protected bool ShouldSkip(T item) =>
+        item is ProcessableDocumentBase { PulledFromNightscout: true } || DataSources.IsNightscoutConnector(DataSourceOf(item));
 
     /// <summary>
     /// Options the payload is serialized with; null keeps <see cref="JsonContent"/>'s web defaults.
@@ -98,9 +110,13 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         if (config is null || ShouldSkip(item))
             return;
 
+        item = await AsHeldUpstreamAsync(item, ct);
         if (await SendUpdatedAsync(config, item, ct))
             await AfterWrittenAsync(config, [item], ct);
     }
+
+    /// <summary>An updated record as the document upstream holds for it: the record itself, unless a sink knows otherwise.</summary>
+    protected virtual Task<T> AsHeldUpstreamAsync(T item, CancellationToken ct) => Task.FromResult(item);
 
     /// <summary>Sends an updated record upstream: a PUT of it, unless a sink writes it otherwise.</summary>
     /// <returns>Whether upstream accepted the write.</returns>
@@ -132,10 +148,13 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         NightscoutConnectorConfiguration config, IReadOnlyList<T> items, CancellationToken ct)
         => Task.CompletedTask;
 
-    /// <returns>The response body, or null when the request failed (counted against the breaker).</returns>
+    /// <returns>The response body, or null when the request failed (counted against the breaker) or write-back is paused.</returns>
     protected async Task<string?> ExchangeAsync(
         NightscoutConnectorConfiguration config, HttpMethod method, string pathAndQuery, CancellationToken ct)
     {
+        if (IsPausedFor(config))
+            return null;
+
         try
         {
             using var request = NewRequest(config, method, pathAndQuery);
@@ -143,11 +162,16 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             using var response = await _httpClient.SendAsync(request, ct);
             response.EnsureSuccessStatusCode();
             var body = await response.Content.ReadAsStringAsync(ct);
+            ResumeIfSecretChanged(config);
 
             // A read answered says nothing of whether writes land, so only a write resets the breaker.
             if (method != HttpMethod.Get)
-                _circuitBreaker.RecordSuccess();
+                _circuitBreaker.RecordSuccess(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack);
             return body;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized && !ConnectorFaults.IsFinalRefusal(ex))
+        {
+            PauseForRefusedCredential(config, method);
         }
         catch (Exception ex) when (IsFailedSend(ex, ct))
         {
@@ -161,10 +185,32 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         return null;
     }
 
+    private void ResumeIfSecretChanged(NightscoutConnectorConfiguration config) =>
+        _circuitBreaker.ResumeUnlessPausedFor(_tenant.TenantId, NightscoutCircuitBreaker.Fingerprint(config.ApiSecret));
+
+    private bool IsPausedFor(NightscoutConnectorConfiguration config) =>
+        _circuitBreaker.IsPaused(_tenant.TenantId, NightscoutCircuitBreaker.Fingerprint(config.ApiSecret));
+
+    /// <summary>
+    /// Stops write-back for the tenant while it holds the secret the upstream refused: sending the next
+    /// write with the same one would be refused as well. The refusal is not a failure of the upstream,
+    /// so the circuit breaker does not count it.
+    /// </summary>
+    private void PauseForRefusedCredential(NightscoutConnectorConfiguration config, HttpMethod method)
+    {
+        var reason = NightscoutConnectorService.ApiSecretHeaderValue(config.ApiSecret) is null
+            ? ConnectorWriteBackPause.NeedsApiSecret
+            : ConnectorWriteBackPause.ApiSecretRefused;
+        _circuitBreaker.Pause(_tenant.TenantId, reason, NightscoutCircuitBreaker.Fingerprint(config.ApiSecret));
+        _logger.LogWarning(
+            "Nightscout refused {Method} {Endpoint} with 401; write-back is paused ({Reason})",
+            method, Endpoint, reason);
+    }
+
     /// <summary>Counts a failed exchange with the upstream against the circuit breaker, and logs it.</summary>
     protected void RecordFailure(Exception? ex, HttpMethod method)
     {
-        _circuitBreaker.RecordFailure();
+        _circuitBreaker.RecordFailure(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack);
         _logger.LogWarning(ex, "Nightscout write-back failed for {Method} {Endpoint}", method, Endpoint);
     }
 
@@ -179,7 +225,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     /// </summary>
     public Task OnDeletedAsync(T? item, CancellationToken ct = default) => Task.CompletedTask;
 
-    /// <returns>The tenant's configuration, or null when write-back is off or its circuit breaker is open.</returns>
+    /// <returns>The tenant's configuration, or null when write-back is off, paused or its circuit breaker is open.</returns>
     protected async Task<NightscoutConnectorConfiguration?> ResolveIfReadyAsync(CancellationToken ct)
     {
         var config = _cachedConfig ??= await _configLoader.LoadForTenantAsync(ct);
@@ -187,7 +233,13 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         if (!config.WriteBackEnabled)
             return null;
 
-        if (_circuitBreaker.IsOpen)
+        if (IsPausedFor(config))
+        {
+            _logger.LogDebug("Nightscout write-back is paused, skipping {Endpoint}", Endpoint);
+            return null;
+        }
+
+        if (_circuitBreaker.IsOpen(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack))
         {
             _logger.LogDebug(
                 "Nightscout write-back circuit breaker is open, skipping {Endpoint}",
@@ -234,7 +286,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
 
         if (batch.Count == 1)
         {
-            _circuitBreaker.RecordSuccess();
+            _circuitBreaker.RecordSuccess(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack);
             return batch;
         }
 
@@ -320,16 +372,26 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         JsonSerializerOptions? options,
         CancellationToken ct)
     {
+        if (IsPausedFor(config))
+            return null;
+
         try
         {
             using var request = NewRequest(config, method, Endpoint);
             request.Content = JsonContent.Create(payload, options: options);
 
             using var response = await _httpClient.SendAsync(request, ct);
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                PauseForRefusedCredential(config, method);
+                return null;
+            }
+
             if (!response.IsSuccessStatusCode)
                 return new SendOutcome(await response.Content.ReadAsStringAsync(ct));
 
-            _circuitBreaker.RecordSuccess();
+            ResumeIfSecretChanged(config);
+            _circuitBreaker.RecordSuccess(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack);
             return new SendOutcome(null);
         }
         catch (Exception ex) when (IsFailedSend(ex, ct))

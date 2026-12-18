@@ -61,9 +61,9 @@ public sealed class DeduplicationAdmin(
     /// <summary>
     /// A run reads the tenant's whole history and the scheduler's scope is not clamped, and a run's totals
     /// are aggregate counts over it that RLS does not clamp (<c>dedup_reconcile_state</c> is unclamped), so
-    /// the caller's own clamp is the only gate. The clamp is checked before anything is read, so a clamped
-    /// caller is refused the same whether or not a run exists. Without a tenant a started run's scope would
-    /// read no rows and report a vacuous success.
+    /// the caller's own clamp is the only gate. A caller who may not start a run may not stop one either.
+    /// The clamp is checked before anything is read, so a clamped caller is refused the same whether or not
+    /// a run exists. Without a tenant a started run's scope would read no rows and report a vacuous success.
     /// </summary>
     private void RequireUnclampedCaller()
     {
@@ -130,6 +130,7 @@ public sealed class DeduplicationAdmin(
     /// <inheritdoc />
     public async Task<bool> CancelRunAsync(Guid runId, CancellationToken cancellationToken = default)
     {
+        RequireUnclampedCaller();
         await using var db = await contexts.CreateAsync(cancellationToken);
         return await db.ExecuteInTransactionAsync(async token =>
         {
@@ -209,7 +210,7 @@ public sealed class DeduplicationAdmin(
                     if (await db.DedupReconcileState.AnyAsync(
                             s => s.TenantId == db.TenantId && s.RunCancelRequestedAt != null, ct))
                     {
-                        await EndAsync(db, run, totals, DeduplicationJobState.Cancelled, null);
+                        await EndAsync(db, run, totals, DeduplicationJobState.Cancelled);
                         logger.LogInformation("Deduplication run {RunId} cancelled", run.Status.JobId);
                         return null;
                     }
@@ -242,7 +243,7 @@ public sealed class DeduplicationAdmin(
                 }
             }
 
-            await EndAsync(db, run, totals, DeduplicationJobState.Completed, null);
+            await EndAsync(db, run, totals, DeduplicationJobState.Completed);
             logger.LogInformation(
                 "Deduplication run {RunId} completed: {TotalRecords} records processed, {Groups} groups created, {Linked} records linked, {Duplicates} duplicate groups",
                 run.Status.JobId, totals.Processed, totals.Groups, totals.Linked, totals.Duplicates);
@@ -252,7 +253,7 @@ public sealed class DeduplicationAdmin(
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogError(ex, "Deduplication run {RunId} failed", run.Status.JobId);
-            await EndAsync(db, run, totals, DeduplicationJobState.Failed, ex.Message);
+            await EndAsync(db, run, totals, DeduplicationJobState.Failed);
             return null;
         }
         finally
@@ -338,14 +339,14 @@ public sealed class DeduplicationAdmin(
     /// outcome has to reach the admin polling it.
     /// </summary>
     private static async Task EndAsync(
-        NocturneDbContext db, StoredRun run, RunTotals totals, DeduplicationJobState state, string? error)
+        NocturneDbContext db, StoredRun run, RunTotals totals, DeduplicationJobState state)
     {
         var completedAt = DateTime.UtcNow;
         var duration = completedAt - run.Status.StartedAt;
         var result = state switch
         {
             DeduplicationJobState.Completed => totals.Result(duration),
-            DeduplicationJobState.Failed => new DeduplicationResult { Duration = duration, Success = false, ErrorMessage = error },
+            DeduplicationJobState.Failed => new DeduplicationResult { Duration = duration, Success = false },
             _ => null,
         };
 

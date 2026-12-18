@@ -3,7 +3,7 @@ import { flushSync } from "svelte";
 import type { DashboardChartData } from "@nocturne/api-client";
 import { transformChartData } from "@nocturne/charts/core";
 import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
-import { createStaticChartView, type ChartDataView } from "@nocturne/charts";
+import { createStaticChartView, profileSpanName, type ChartDataView } from "@nocturne/charts";
 
 const MINUTE = 60_000;
 const FROM = Date.UTC(2026, 0, 6, 0, 0);
@@ -13,10 +13,7 @@ const date = (minutes: number) => new Date(at(minutes));
 
 const roots: Array<() => void> = [];
 
-function engineFor(
-  dto: Partial<DashboardChartData>,
-  onDataReady?: () => void
-): ChartDataView {
+function engineFor(dto: Partial<DashboardChartData>, onDataReady?: () => void): ChartDataView {
   let engine!: ChartDataView;
   roots.push(
     $effect.root(() => {
@@ -53,7 +50,6 @@ describe("createStaticChartView", () => {
     expect(engine.displayDateRangeWithPredictions.to.getTime()).toBe(TO);
     expect(engine.predictionData).toBeNull();
     expect(engine.effectiveShowPredictions).toBe(false);
-    expect(engine.predictionServiceAvailable).toBe(false);
     expect(engine.predictionError).toBeNull();
     expect(engine.chartDataError).toBeNull();
   });
@@ -91,9 +87,10 @@ describe("createStaticChartView", () => {
 
     const [weekday, weekend] = engine.displayProfileSpans;
     expect(engine.displayProfileSpans).toHaveLength(2);
-    expect(weekday).toMatchObject({ profileName: "Weekday 110% +1h" });
+    expect(profileSpanName(weekday, "en")).toBe("Weekday 110% +1h");
+    expect(profileSpanName(weekday, "de-DE")).toBe("Weekday 110 % +1h");
     expect(weekday.displayStart.getTime()).toBe(FROM);
-    expect(weekend).toMatchObject({ profileName: "Weekend" });
+    expect(profileSpanName(weekend, "en")).toBe("Weekend");
     expect(weekend.displayEnd.getTime()).toBe(TO);
 
     expect(engine.displayTempBasalSpans.map((s) => [s.rate, s.percent])).toEqual([
@@ -132,7 +129,10 @@ describe("createStaticChartView", () => {
       bgCheckMarkers: [{ time: at(23), glucose: 126 }],
       deviceEventMarkers: [{ time: at(24) }],
       systemEventMarkers: [{ time: at(26) }, { time: at(-30) }],
-      basalSeries: [{ timestamp: at(0), rate: 0.8 }, { timestamp: at(60), rate: 1.2 }],
+      basalSeries: [
+        { timestamp: at(0), rate: 0.8 },
+        { timestamp: at(60), rate: 1.2 },
+      ],
       pumpModeSpans: [{ startMills: at(0), endMills: at(60), state: "Manual" }],
       overrideSpans: [{ startMills: at(10), endMills: at(20), state: "Exercise" }],
       activitySpans: [
@@ -233,10 +233,7 @@ describe("createStaticChartView", () => {
       ],
     });
 
-    expect(engine.scheduledBasalData.map((p) => p.rate)).toEqual([
-      undefined,
-      undefined,
-    ]);
+    expect(engine.scheduledBasalData.map((p) => p.rate)).toEqual([undefined, undefined]);
     expect(engine.hasScheduledBasal).toBe(false);
   });
 

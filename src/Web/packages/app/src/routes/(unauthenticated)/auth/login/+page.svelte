@@ -3,6 +3,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
+  import Link2 from "@lucide/svelte/icons/link-2";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import KeyRound from "@lucide/svelte/icons/key-round";
   import RevealArtwork from "#lib/components/shared/RevealArtwork.svelte";
@@ -17,10 +18,7 @@
   import LoginForm from "#lib/components/auth/LoginForm.svelte";
   import RequestMembershipDialog from "#lib/components/members/RequestMembershipDialog.svelte";
   import GuestCodeForm from "#lib/components/auth/GuestCodeForm.svelte";
-  import {
-    dismissGuestCode,
-    restoreGuestCode,
-  } from "#lib/components/auth/guest-code-dismissal.js";
+  import { dismissGuestCode, restoreGuestCode } from "#lib/components/auth/guest-code-dismissal.js";
 
   let { data } = $props();
 
@@ -48,6 +46,10 @@
 
   // The API sends a refused provider sign-in back here with the reason it was refused.
   const notAMember = $derived(page.url.searchParams.get("reason") === "not_a_member");
+
+  // A provider sign-in comes here when the address the provider verified is an account's. Its owner
+  // is asked whether to add it once they have signed in (IdentityOfferDialog).
+  const offeredProvider = $derived(data.identityOffer?.providerName);
 
   // Redirect if already authenticated. A session that ended while the browser was closed lands
   // here, so once the server says nobody is signed in, what the browser kept for a member goes.
@@ -78,16 +80,12 @@
       {#if showGuestCode}
         <Card.Title class="text-2xl font-bold">Enter your guest code</Card.Title>
         <Card.Description>
-          Enter the code you were given to view health data. The code works
-          once. This device stays signed in for 48 hours.
+          Enter the code you were given to view health data. The code works once. This device stays
+          signed in for 48 hours.
         </Card.Description>
       {:else}
-        <Card.Title class="text-2xl font-bold">
-          Welcome to Nocturne
-        </Card.Title>
-        <Card.Description>
-          Sign in to access your glucose data and settings
-        </Card.Description>
+        <Card.Title class="text-2xl font-bold">Welcome to Nocturne</Card.Title>
+        <Card.Description>Sign in to access your glucose data and settings</Card.Description>
       {/if}
     </Card.Header>
 
@@ -106,8 +104,21 @@
       </div>
     {/if}
 
+    {#if offeredProvider}
+      <div class="px-6 pb-4" data-testid="sign-in-account-match">
+        <Alert.Root>
+          <Link2 class="h-4 w-4" />
+          <Alert.Title>You already have an account</Alert.Title>
+          <Alert.Description>
+            Sign in one time with your usual method. Then Nocturne asks if you want to add {offeredProvider}
+            as a sign-in method.
+          </Alert.Description>
+        </Alert.Root>
+      </div>
+    {/if}
+
     {#if showGuestCode}
-      <Card.Content data-testid="login-guest-code"><GuestCodeForm returnUrl={returnUrl} /></Card.Content>
+      <Card.Content data-testid="login-guest-code"><GuestCodeForm {returnUrl} /></Card.Content>
 
       <Card.Footer class="flex flex-col space-y-2">
         <Button
@@ -134,11 +145,7 @@
           />
         </div>
 
-        <LoginForm
-          returnUrl={returnUrl}
-          tenantless={tenantless}
-          pendingStepUpToken={data.stepUpToken}
-        />
+        <LoginForm {returnUrl} {tenantless} pendingStepUpToken={data.stepUpToken} />
       </Card.Content>
 
       <Card.Footer class="flex flex-col space-y-2">
@@ -162,46 +169,37 @@
             <Button
               variant="link"
               data-testid="request-membership-link"
-              onclick={() => showRequestDialog = true}
-            >Request membership</Button>
+              onclick={() => (showRequestDialog = true)}>Request membership</Button
+            >
           </div>
         {/if}
         <div class="text-center text-xs text-muted-foreground">
           <p>
-            By signing in, you agree to our 
+            By signing in, you agree to our
 
-            <a
-              href={resolve('terms')}
-              class="underline hover:text-foreground"
-            >terms of service</a>
+            <a href={resolve("terms")} class="underline hover:text-foreground">terms of service</a>
 
-            and 
+            and
 
-            <a
-              href={resolve('privacy')}
-              class="underline hover:text-foreground"
-            >privacy policy</a>
+            <a href={resolve("privacy")} class="underline hover:text-foreground">privacy policy</a>
           </p>
         </div>
         {#if !authStatusQuery.loading}
-        <div class="text-center text-xs text-muted-foreground">
-          <p>
-            {#if emailRecoveryOffered}
-              <a
-                href={resolve('auth/recovery/email')}
-                class="underline hover:text-foreground"
-                data-testid="cant-sign-in-link"
-              >Cannot sign in?</a>
-            {:else}
-              Having trouble signing in? 
+          <div class="text-center text-xs text-muted-foreground">
+            <p>
+              {#if emailRecoveryOffered}
+                <a
+                  href={resolve("auth/recovery/email")}
+                  class="underline hover:text-foreground"
+                  data-testid="cant-sign-in-link">Cannot sign in?</a
+                >
+              {:else}
+                Having trouble signing in?
 
-              <a
-                href={resolve('auth/help')}
-                class="underline hover:text-foreground"
-              >Get help</a>
-            {/if}
-          </p>
-        </div>
+                <a href={resolve("auth/help")} class="underline hover:text-foreground">Get help</a>
+              {/if}
+            </p>
+          </div>
         {/if}
       </Card.Footer>
     {/if}

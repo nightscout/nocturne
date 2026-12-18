@@ -9,7 +9,7 @@ import { safeReturnUrl } from "#lib/navigation/safe-return-url.js";
  */
 export async function goToReturnUrl(
   returnUrl: string,
-  options: { replace?: boolean; refreshAll?: boolean } = {},
+  options: { replace?: boolean; refreshAll?: boolean } = {}
 ): Promise<void> {
   const url = new URL(safeReturnUrl(returnUrl), location.origin);
   if (await match(url)) {

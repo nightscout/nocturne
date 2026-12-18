@@ -91,10 +91,20 @@ const event = (
   grams,
   cohorts,
   glucoseCoverage: MOSTLY_COVERED,
-  metrics: { startGlucose: 110, peakRise, minutesToPeak: 50, netInsulin: 4, netInsulinFirst60: 1, iobAtAnchor: 3 },
+  metrics: {
+    startGlucose: 110,
+    peakRise,
+    minutesToPeak: 50,
+    netInsulin: 4,
+    netInsulinFirst60: 1,
+    iobAtAnchor: 3,
+  },
 });
 
-/** A cohort of correction boluses: fall figures in place of the rise ones, one of its events below range and one unobserved. */
+/**
+ * A cohort of correction boluses: fall figures in place of the rise ones, one of its events below
+ * range and one unobserved.
+ */
 function corrections(events: number): EventCohortResult {
   return {
     ...cohort(3, events),
@@ -113,7 +123,12 @@ function corrections(events: number): EventCohortResult {
   };
 }
 
-const correction = (date: string, time: string, drop: number, wentBelowRange: boolean): EventResponseEvent => ({
+const correction = (
+  date: string,
+  time: string,
+  drop: number,
+  wentBelowRange: boolean
+): EventResponseEvent => ({
   at: `${date}T${time}:00Z`,
   date,
   time,
@@ -142,7 +157,10 @@ function range(listEvents: boolean, fall: boolean): EventResponseRange {
           event("2026-10-11", "12:05", EventAnchorKind.Meal, [1], 40, 30),
           event("2026-10-12", "19:00", EventAnchorKind.UnannouncedRise, [2], 95),
           ...(fall
-            ? [correction("2026-10-13", "15:00", 90, false), correction("2026-10-14", "15:00", 150, true)]
+            ? [
+                correction("2026-10-13", "15:00", 90, false),
+                correction("2026-10-14", "15:00", 150, true),
+              ]
             : []),
         ]
       : [],
@@ -150,7 +168,13 @@ function range(listEvents: boolean, fall: boolean): EventResponseRange {
 }
 
 const INSULIN_FIGURES: (keyof EventMetricsSummary)[] = [
-  "totalInsulin", "netInsulin", "gramsPerUnit", "dropPerUnit", "netInsulinFirst30", "netInsulinFirst60", "netInsulinFirst120",
+  "totalInsulin",
+  "netInsulin",
+  "gramsPerUnit",
+  "dropPerUnit",
+  "netInsulinFirst30",
+  "netInsulinFirst60",
+  "netInsulinFirst120",
 ];
 
 export function eventResponse(
@@ -176,7 +200,14 @@ export function eventResponse(
     limits: EVENT_LIMITS,
     definition: {
       cohorts: [
-        { cohort: 1, anchor: EventAnchorKind.Meal, fromMinute: 300, toMinute: 600, minGrams: 30, maxGrams: 80 },
+        {
+          cohort: 1,
+          anchor: EventAnchorKind.Meal,
+          fromMinute: 300,
+          toMinute: 600,
+          minGrams: 30,
+          maxGrams: 80,
+        },
         { cohort: 2, anchor: EventAnchorKind.UnannouncedRise },
         ...(options.fall ? [{ cohort: 3, anchor: EventAnchorKind.CorrectionBolus }] : []),
       ],
@@ -220,7 +251,10 @@ export function eventResponse(
     for (const c of r.cohorts ?? []) {
       for (const s of c.slots ?? []) {
         if (withheld.has(LoopAnalysisSeries.EventNetInsulin))
-          s.netLoopCorrection = s.netInsulinSinceAnchor = s.netLoopCorrectionSinceAnchor = undefined;
+          s.netLoopCorrection =
+            s.netInsulinSinceAnchor =
+            s.netLoopCorrectionSinceAnchor =
+              undefined;
         if (withheld.has(LoopAnalysisSeries.EventIob)) s.iob = undefined;
         if (withheld.has(LoopAnalysisSeries.EventCob)) s.cob = undefined;
       }
@@ -230,7 +264,8 @@ export function eventResponse(
         c.gramsPerUnitNoNetInsulin = undefined;
         c.gramsPerUnitUncovered = undefined;
       }
-      if (withheld.has(LoopAnalysisSeries.EventIob) && c.metrics) c.metrics.iobAtAnchor = c.metrics.iobAtEnd = undefined;
+      if (withheld.has(LoopAnalysisSeries.EventIob) && c.metrics)
+        c.metrics.iobAtAnchor = c.metrics.iobAtEnd = undefined;
     }
   }
   return report;

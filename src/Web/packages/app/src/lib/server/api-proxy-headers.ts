@@ -1,8 +1,6 @@
 import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
-import {
-  CLIENT_IP_HEADER,
-  CLIENT_IP_SIGNATURE_HEADER,
-} from "#lib/server/client-address.js";
+import { CLIENT_IP_HEADER, CLIENT_IP_SIGNATURE_HEADER } from "#lib/server/client-address.js";
+import { cookieHeader } from "#lib/server/cookie-header.js";
 
 const HOP_BY_HOP_HEADERS = [
   "Connection",
@@ -47,14 +45,13 @@ export interface ProxyHeaderInput {
  * Headers for one proxied /api request.
  *
  * This proxy carries end-user browser calls, so it forwards only the user's own credentials and
- * never the instance key — attaching that would authenticate anonymous visitors as admin and
- * bypass per-tenant public access. Any client-supplied instance headers are stripped for the
- * same reason.
+ * never the instance key — attaching that would authenticate anonymous visitors as admin and bypass
+ * per-tenant public access. Any client-supplied instance headers are stripped for the same reason.
  *
  * On a share host it forwards no credentials at all (see authHandle). Here the incoming Cookie
- * header has to be deleted rather than merely left unread, since it is passed through onward
- * as-is. The wrapped host also drops Authorization and the legacy api-secret header: the only API
- * it reaches is anonymous.
+ * header has to be deleted rather than merely left unread, since it is passed through onward as-is.
+ * The wrapped host also drops Authorization and the legacy api-secret header: the only API it
+ * reaches is anonymous.
  */
 export function buildProxyHeaders({
   requestHeaders,
@@ -97,29 +94,23 @@ export function buildProxyHeaders({
     return headers;
   }
 
-  const forwarded = [
-    AUTH_COOKIE_NAMES.accessToken,
-    AUTH_COOKIE_NAMES.refreshToken,
-    AUTH_COOKIE_NAMES.guestSession,
-    AUTH_COOKIE_NAMES.platformAccess,
-    AUTH_COOKIE_NAMES.recoverySession,
-  ]
-    .map((name) => {
-      const value = cookies.get(name);
-      return value ? `${name}=${value}` : null;
-    })
-    .filter((pair) => pair !== null);
-
-  if (forwarded.length > 0) {
-    headers.set("Cookie", forwarded.join("; "));
-  }
+  const cookie = cookieHeader(
+    [
+      AUTH_COOKIE_NAMES.accessToken,
+      AUTH_COOKIE_NAMES.refreshToken,
+      AUTH_COOKIE_NAMES.guestSession,
+      AUTH_COOKIE_NAMES.platformAccess,
+      AUTH_COOKIE_NAMES.recoverySession,
+    ].map((name) => [name, cookies.get(name)] as const)
+  );
+  if (cookie) headers.set("Cookie", cookie);
 
   return headers;
 }
 
 /**
- * Headers for the response the proxy hands back to the browser. fetch has already decoded the
- * body, so the encoding and length the API sent no longer describe it.
+ * Headers for the response the proxy hands back to the browser. fetch has already decoded the body,
+ * so the encoding and length the API sent no longer describe it.
  */
 export function buildProxyResponseHeaders(upstream: Headers): Headers {
   const headers = new Headers(upstream);

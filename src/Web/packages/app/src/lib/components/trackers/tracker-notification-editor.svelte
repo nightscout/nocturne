@@ -29,9 +29,7 @@
     lifespanHours,
   }: Props = $props();
 
-  const canOpenRule = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "alerts.read")
-  );
+  const canOpenRule = $derived(satisfiesScope(page.data.effectivePermissions ?? [], "alerts.read"));
 
   // A row keeps what the person typed, and nothing but its place identifies it. A removal moves
   // the rows after it, so it starts every row again from the stored values.
@@ -95,7 +93,7 @@
   {/if}
 
   <p class="text-xs text-muted-foreground">
-    Each threshold is delivered through a managed alert rule. Use Channels to
-    open that rule. A new threshold gets its rule after you save the tracker.
+    Each threshold is delivered through a managed alert rule. Use Channels to open that rule. A new
+    threshold gets its rule after you save the tracker.
   </p>
 </div>

@@ -28,7 +28,10 @@
 {:else}
   <p class="text-sm text-muted-foreground">
     This team has no such group.
-    <a class="underline underline-offset-4" href={resolve("/(authenticated)/people/teams/[teamId]/groups", { teamId: ctx.teamId })}>
+    <a
+      class="underline underline-offset-4"
+      href={resolve("/(authenticated)/people/teams/[teamId]/groups", { teamId: ctx.teamId })}
+    >
       See all groups
     </a>
   </p>

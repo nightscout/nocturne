@@ -133,9 +133,7 @@
       title="Save"
       aria-label="Save"
     >
-      {#if saving}<Loader2 class="size-4 animate-spin" />{:else}<Save
-          class="size-4"
-        />{/if}
+      {#if saving}<Loader2 class="size-4 animate-spin" />{:else}<Save class="size-4" />{/if}
     </SubmitButton>
     <Button onclick={onPreview} aria-label="Preview">
       <Play class="size-4" />
@@ -143,10 +141,7 @@
     </Button>
   </div>
   <!-- Always present, so the message is announced when it fills; it holds the message only. -->
-  <span
-    role="status"
-    class={manualLink ? "basis-full text-sm text-muted-foreground" : "sr-only"}
-  >
+  <span role="status" class={manualLink ? "basis-full text-sm text-muted-foreground" : "sr-only"}>
     {#if manualLink}The browser did not copy the link. Copy it from here:{/if}
   </span>
   {#if manualLink}

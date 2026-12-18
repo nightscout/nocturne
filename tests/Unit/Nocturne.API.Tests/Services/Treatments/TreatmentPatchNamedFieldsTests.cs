@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
 
 namespace Nocturne.API.Tests.Services.Treatments;
@@ -42,7 +44,8 @@ public class TreatmentPatchNamedFieldsTests
     private static Treatment Patch(Treatment stored, string patch)
     {
         using var body = JsonDocument.Parse(patch);
-        TreatmentService.ApplyJsonPatch(stored, body.RootElement);
+        TreatmentService.ApplyJsonPatch(stored, body.RootElement,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
         return stored;
     }
 
@@ -98,5 +101,30 @@ public class TreatmentPatchNamedFieldsTests
         var stored = Patch(PreBolusCarbHalf(), """{"_id":"somethingelse","notes":"after"}""");
 
         stored.Id.Should().Be("5f0c00000000000000000001");
+    }
+
+    [Theory]
+    [MemberData(nameof(Records))]
+    public void APatchSanitizesTheTextItSetsAsAV1WriteDoes(string factory)
+    {
+        const string markup = "<script>alert(1)</script><b>bolus</b>";
+        var v1 = new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance)
+            .ProcessTreatment(new Treatment { Notes = markup, EnteredBy = markup });
+
+        var stored = Patch(Stored(factory), $$"""{"notes":"{{markup}}","enteredBy":"{{markup}}"}""");
+
+        (stored.Notes, stored.EnteredBy).Should().Be((v1.Notes, v1.EnteredBy));
+        stored.Notes.Should().Be("<b>bolus</b>");
+    }
+
+    [Fact]
+    public void APatchLeavesTextItDoesNotNameAsStored()
+    {
+        var stored = PreBolusCarbHalf();
+        stored.Reason = "<script>kept</script>";
+
+        Patch(stored, """{"notes":"after"}""");
+
+        stored.Reason.Should().Be("<script>kept</script>");
     }
 }

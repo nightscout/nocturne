@@ -28,6 +28,7 @@ internal static class ReportReadCategory
     public const string Trackers = "trackers";
     public const string HeartRate = "heart_rates";
     public const string StepCount = "step_counts";
+    public const string FluidIntake = "fluid_intakes";
     public const string BodyWeight = "body_weights";
     public const string Sleep = "sleep";
     public const string SleepSession = "sleep_sessions";

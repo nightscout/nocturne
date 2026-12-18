@@ -578,10 +578,10 @@ public class GlookoSsv2SyncTests
             logger ?? NullLogger<GlookoConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             new FixedGlookoTokenProvider(),
+            clock ?? TimeProvider.System,
             publisher,
             mealMatchLinker: null,
             timezoneTimelineService: null,
-            timeProvider: clock,
             endpointPause: TimeSpan.Zero);
 
     private static Mock<IConnectorPublisher> CapturePublisher(List<SensorGlucose> sink)
@@ -653,10 +653,10 @@ public class GlookoSsv2SyncTests
     private sealed class FixedGlookoTokenProvider : GlookoAuthTokenProvider
     {
         public FixedGlookoTokenProvider()
-            : base(new HttpClient(), new ConnectorTokenCache(),
+            : base(new HttpClient(), new ConnectorTokenCache(TimeProvider.System),
                    new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
                    ResolvedTenant.Accessor(), NullLogger<GlookoAuthTokenProvider>.Instance,
-                   Mock.Of<IRetryDelayStrategy>()) { }
+                   Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System) { }
 
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
             GlookoConnectorConfiguration config, CancellationToken cancellationToken)

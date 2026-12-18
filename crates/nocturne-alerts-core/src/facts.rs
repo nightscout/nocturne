@@ -33,6 +33,7 @@ wire_enum! {
         ApsDetermination = "aps_determination",
         TargetRange = "target_range",
         GlucoseSeries = "glucose_series",
+        Fluid = "fluid",
     }
 }
 
@@ -53,6 +54,7 @@ pub fn reads(kind: ConditionKind) -> &'static [ContextFact] {
             &[F::Insulin]
         }
         ConditionKind::Cob | ConditionKind::TimeSinceLastCarb => &[F::Carbs],
+        ConditionKind::TimeSinceLastFluid => &[F::Fluid],
         ConditionKind::Reservoir | ConditionKind::PumpBattery => &[F::Pump],
         ConditionKind::PumpSuspended => &[F::Pump, F::StateSpans],
         ConditionKind::LoopStale
@@ -295,6 +297,7 @@ mod tests {
         assert_eq!(reads(ConditionKind::Predicted), &[F::Predictions]);
         assert_eq!(reads(ConditionKind::TempBasal), &[F::Insulin]);
         assert_eq!(reads(ConditionKind::TimeSinceLastCarb), &[F::Carbs]);
+        assert_eq!(reads(ConditionKind::TimeSinceLastFluid), &[F::Fluid]);
         assert_eq!(
             reads(ConditionKind::PumpSuspended),
             &[F::Pump, F::StateSpans]
@@ -654,6 +657,7 @@ mod tests {
             }),
             cob_grams: carbs.then(|| Decimal::from(20)),
             last_carb_at: carbs.then(|| ago(30)),
+            last_fluid_at: has(F::Fluid).then(|| ago(30)),
             reservoir_units: pump.then(|| Decimal::from(10)),
             reservoir_is_lower_bound: pump,
             reservoir_is_upper_bound: pump,
@@ -760,7 +764,9 @@ mod tests {
             }
             ConditionKind::SensitivityRatio => json!({"operator": ">", "value": 1}),
             ConditionKind::GlucoseBucket => json!({"buckets": ["low"]}),
-            ConditionKind::TimeSinceLastCarb | ConditionKind::TimeSinceLastBolus => {
+            ConditionKind::TimeSinceLastCarb
+            | ConditionKind::TimeSinceLastBolus
+            | ConditionKind::TimeSinceLastFluid => {
                 json!({"operator": "<", "minutes": 60})
             }
             ConditionKind::DayOfWeek => json!({"days": ["tuesday"]}),

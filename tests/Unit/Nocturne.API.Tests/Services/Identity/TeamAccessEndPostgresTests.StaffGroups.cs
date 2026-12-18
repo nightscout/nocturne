@@ -1,6 +1,5 @@
 using System.Text.Json;
 using FluentAssertions;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,7 +14,6 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Abstractions;
-using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -31,8 +29,6 @@ namespace Nocturne.API.Tests.Services.Identity;
 /// </summary>
 public partial class TeamAccessEndPostgresTests
 {
-    private static readonly IReadOnlySet<string> SessionScopes = new HashSet<string> { Scope.FullAccess };
-
     [Fact]
     public async Task A_staff_members_groups_are_listed_by_name_with_the_team_where_two_share_a_name_and_go_once_their_end_passes()
     {
@@ -114,7 +110,7 @@ public partial class TeamAccessEndPostgresTests
         (await Teams().GetPeopleOfStaffGroupAsync(group, staff, Now, Ct)).Should().BeEquivalentTo(
             new[] { flagged, calm, pending, declined, blocked, narrowed }.Select(s => s.Tenant), "a stopped site keeps its place unlisted");
 
-        var listed = await overview.GetGroupOverviewAsync(staff, group, SessionScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty, false, Ct);
+        var listed = await overview.GetGroupOverviewAsync(staff, group, OverviewRuleSet.All, PeopleQuery.Empty, false, Ct);
         listed!.Tenants.Select(t => t.TenantId).Should().Equal(flagged.Tenant, calm.Tenant);
         listed.Tenants[0].Attention.Should().NotBeEmpty();
         listed.Tenants[1].Attention.Should().BeEmpty();
@@ -128,15 +124,15 @@ public partial class TeamAccessEndPostgresTests
             json.Should().NotContain(site.Tenant.ToString("N"));
         }
 
-        var everyone = await overview.GetOverviewAsync(staff, SessionScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty, false, Ct);
+        var everyone = await overview.GetOverviewAsync(staff, OverviewRuleSet.All, PeopleQuery.Empty, false, Ct);
         everyone.Tenants.Select(t => t.TenantId).Should().BeEquivalentTo(
             [flagged.Tenant, calm.Tenant, outside.Tenant, readElsewhere.Tenant],
             "the staff member reads the site that stopped the team through the clinic");
         everyone.HiddenCount.Should().BeNull();
 
-        (await overview.GetGroupOverviewAsync(team.Manager, group, SessionScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty, false, Ct))
+        (await overview.GetGroupOverviewAsync(team.Manager, group, OverviewRuleSet.All, PeopleQuery.Empty, false, Ct))
             .Should().BeNull("a manager is not in the group");
-        (await overview.GetGroupOverviewAsync(staff, await GroupAsync(team, "Oak cabin"), SessionScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty, false, Ct))
+        (await overview.GetGroupOverviewAsync(staff, await GroupAsync(team, "Oak cabin"), OverviewRuleSet.All, PeopleQuery.Empty, false, Ct))
             .Should().BeNull("the staff member is not in that group");
         errors.Errors.Should().BeEmpty("every person was read, none stood in for by a failed read");
     }
@@ -177,7 +173,7 @@ public partial class TeamAccessEndPostgresTests
         (await Teams().GetGroupsOfStaffAsync(staff, Now, Ct)).Select(g => g.Id).Should().Equal(birch, elm, oak);
 
         var overview = Overview(new ListLogger<TenantOverviewService>(), withReading: Guid.Empty);
-        var everyone = await overview.GetOverviewAsync(staff, SessionScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty, false, Ct);
+        var everyone = await overview.GetOverviewAsync(staff, OverviewRuleSet.All, PeopleQuery.Empty, false, Ct);
         everyone.Tenants.ToDictionary(t => t.TenantId, t => t.FirstGroupId).Should().BeEquivalentTo(new Dictionary<Guid, Guid?>
         {
             [inBoth.Tenant] = birch,
@@ -190,7 +186,7 @@ public partial class TeamAccessEndPostgresTests
         json.Should().NotContain(aspen.ToString(), "the staff member is not in Aspen");
         json.Should().NotContain(oak.ToString(), "nobody is under Oak, so nothing says who is in it");
 
-        var birchOverview = await overview.GetGroupOverviewAsync(staff, birch, SessionScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty, false, Ct);
+        var birchOverview = await overview.GetGroupOverviewAsync(staff, birch, OverviewRuleSet.All, PeopleQuery.Empty, false, Ct);
         birchOverview!.Tenants.Select(t => t.TenantId).Should().BeEquivalentTo([inBoth.Tenant, everywhere.Tenant]);
         birchOverview.Tenants.Should().OnlyContain(t => t.FirstGroupId == null, "only the overview of everyone puts people under headings");
     }
@@ -215,8 +211,8 @@ public partial class TeamAccessEndPostgresTests
             await PutSiteAsync(team, group, site);
 
         var overview = Overview(new ListLogger<TenantOverviewService>(), withReading: Guid.Empty);
-        var one = await overview.GetGroupOverviewAsync(first, group, SessionScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty, false, Ct);
-        var two = await overview.GetGroupOverviewAsync(second, group, SessionScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty, false, Ct);
+        var one = await overview.GetGroupOverviewAsync(first, group, OverviewRuleSet.All, PeopleQuery.Empty, false, Ct);
+        var two = await overview.GetGroupOverviewAsync(second, group, OverviewRuleSet.All, PeopleQuery.Empty, false, Ct);
 
         one!.Tenants.Select(t => t.TenantId).Should().Equal(amy.Tenant, bo.Tenant);
         one.HiddenCount.Should().Be(1);
@@ -235,15 +231,7 @@ public partial class TeamAccessEndPostgresTests
         var southGroup = await GroupAsync(south, "Ward");
         await PutSiteAsync(south, southGroup, site);
 
-        await using (var db = await Contexts(Guid.Empty).CreatePlatformAsync(Ct))
-        {
-            var member = await db.TeamMembers.SingleAsync(m => m.TeamId == north.Id && m.SubjectId == staff, Ct);
-            db.TeamGroupStaff.Add(new TeamGroupStaffEntity
-            {
-                Id = Guid.CreateVersion7(), TeamGroupId = southGroup, TeamId = north.Id, TeamMemberId = member.Id,
-            });
-            await db.SaveChangesAsync(Ct);
-        }
+        await PlaceWrittenBeforeTheTriggerAsync(southGroup, north.Id, north.Id, staff);
 
         (await Teams().GetGroupsOfStaffAsync(staff, Now, Ct)).Should().BeEmpty("they manage South, and are staff only of North");
         (await Teams().GetPeopleOfStaffGroupAsync(southGroup, staff, Now, Ct))
@@ -259,15 +247,7 @@ public partial class TeamAccessEndPostgresTests
         await HoldsNoTeamReasonAsync(site, staff, access);
         var group = await GroupAsync(north, "Ward");
 
-        await using (var db = await Contexts(Guid.Empty).CreatePlatformAsync(Ct))
-        {
-            var member = await db.TeamMembers.SingleAsync(m => m.TeamId == north.Id && m.SubjectId == staff, Ct);
-            db.TeamGroupStaff.Add(new TeamGroupStaffEntity
-            {
-                Id = Guid.CreateVersion7(), TeamGroupId = group, TeamId = south.Id, TeamMemberId = member.Id,
-            });
-            await db.SaveChangesAsync(Ct);
-        }
+        await PlaceWrittenBeforeTheTriggerAsync(group, south.Id, north.Id, staff);
 
         await PutSiteAsync(north, group, site);
 
@@ -275,6 +255,21 @@ public partial class TeamAccessEndPostgresTests
         (await Teams().GetPeopleOfStaffGroupAsync(group, staff, Now, Ct)).Should().BeNull();
         await HoldsNoTeamReasonAsync(site, staff, access);
     }
+
+    /// <summary>
+    /// Writes <paramref name="staff"/>'s place of <paramref name="memberTeam"/> in <paramref name="group"/>, naming
+    /// <paramref name="team"/>, as a place written before the <c>in_one_team</c> trigger may be: the trigger refuses one
+    /// whose team is not its group's or its staff member's.
+    /// </summary>
+    private Task PlaceWrittenBeforeTheTriggerAsync(Guid group, Guid team, Guid memberTeam, Guid staff) =>
+        NpgsqlTestCommands.ExecuteAsync(database.MigratorConnectionString, $"""
+            BEGIN;
+            ALTER TABLE team_group_staff DISABLE TRIGGER in_one_team;
+            INSERT INTO team_group_staff (id, team_group_id, team_id, team_member_id)
+            SELECT '{Guid.CreateVersion7()}', '{group}', '{team}', id FROM team_members WHERE team_id = '{memberTeam}' AND subject_id = '{staff}';
+            ALTER TABLE team_group_staff ENABLE TRIGGER in_one_team;
+            COMMIT;
+            """);
 
     /// <summary>The overview on this database, reading as nobody but the subject it is asked for; only <paramref name="withReading"/> has a reading.</summary>
     private TenantOverviewService Overview(ListLogger<TenantOverviewService> errors, Guid withReading)

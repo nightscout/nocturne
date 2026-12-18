@@ -8,6 +8,7 @@
     formatLocale,
     formatWeekdayDate,
     relativeAge,
+    bgText,
   } from "#lib/utils/formatting.js";
   import {
     getEnergyUnit,
@@ -22,7 +23,7 @@
   const SAMPLE_DATE = new Date(2026, 11, 31, 15, 30);
 </script>
 
-<span id="value">{bg(100)}</span>
+<span id="value">{bgText(100)}</span>
 <span id="derived">{derivedValue}</span>
 <span id="label">{bgLabel()}</span>
 <span id="range">{bgRange(70, 180)}</span>
@@ -30,7 +31,9 @@
 <span id="language">{preferredLanguage.current}</span>
 <span id="format-locale">{formatLocale()}</span>
 <span id="weekday-date">{formatWeekdayDate(SAMPLE_DATE)}</span>
-<span id="minutes-ago">{relativeAge(SAMPLE_DATE.getTime() - 300000, { now: SAMPLE_DATE.getTime() })}</span>
+<span id="minutes-ago"
+  >{relativeAge(SAMPLE_DATE.getTime() - 300000, { now: SAMPLE_DATE.getTime() })}</span
+>
 
 <span id="energy-unit">energy:{getEnergyUnit()}</span>
 <span id="year-colors">{JSON.stringify(yearOverviewColors.current)}</span>

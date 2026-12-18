@@ -7,6 +7,7 @@ const { copyToClipboard } = vi.hoisted(() => ({ copyToClipboard: vi.fn() }));
 vi.mock("#lib/utils/index.js", () => ({ copyToClipboard }));
 
 import RecoveryCodes from "./RecoveryCodes.svelte";
+import { holdsUnsavedSignIn } from "./unsaved-sign-in";
 
 const codes = ["AAAA-BBBB", "CCCC-DDDD", "EEEE-FFFF", "GGGG-HHHH"];
 
@@ -41,11 +42,27 @@ describe("RecoveryCodes save gate", () => {
 
     await page.getByRole("button", { name: "Copy recovery codes" }).click();
 
-    await expect
-      .element(page.getByText(/browser blocked clipboard access/))
-      .toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Done" }))
-      .toBeDisabled();
+    await expect.element(page.getByText(/browser blocked clipboard access/)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Done" })).toBeDisabled();
+  });
+});
+
+describe("RecoveryCodes on screen", () => {
+  it("holds off a reload while the codes show, and not once they are gone", async () => {
+    const view = render(RecoveryCodes, { props: { codes, onContinue: vi.fn() } });
+    await expect.element(page.getByText("AAAA-BBBB")).toBeVisible();
+    expect(holdsUnsavedSignIn()).toBe(true);
+
+    view.unmount();
+
+    expect(holdsUnsavedSignIn()).toBe(false);
+  });
+
+  it("holds off nothing when no codes were returned", async () => {
+    const view = render(RecoveryCodes, { props: { codes: [], onContinue: vi.fn() } });
+    await expect.element(page.getByText("No recovery codes were returned.")).toBeVisible();
+
+    expect(holdsUnsavedSignIn()).toBe(false);
+    view.unmount();
   });
 });

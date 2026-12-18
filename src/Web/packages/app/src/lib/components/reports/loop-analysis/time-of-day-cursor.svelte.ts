@@ -6,7 +6,10 @@ import { SLOTS_PER_DAY } from "./daily-profile-view";
  */
 export class TimeOfDayCursor {
   slot = $state<number | null>(null);
-  /** The panel under the pointer or focus, which alone shows the tooltip; the others show only the crosshair. */
+  /**
+   * The panel under the pointer or focus, which alone shows the tooltip; the others show only the
+   * crosshair.
+   */
   panel = $state<string | null>(null);
   selected = $state<number | null>(null);
   /** The slot was picked from the keyboard, so the day list takes focus when it opens. */

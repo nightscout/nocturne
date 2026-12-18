@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseAlertDispatchEvent } from "./parse-dispatch.js";
+import { parseChatAlertDispatch } from "./parse-dispatch.js";
 
 const payload = {
   alertType: null,
@@ -18,11 +18,11 @@ const payload = {
 
 const event = { deliveryId: "d-1", channelType: "discord_dm", destination: "c-1", tenantSlug: "acme", payload };
 
-const parse = (over: Record<string, unknown>) => parseAlertDispatchEvent({ ...event, payload: { ...payload, ...over } });
+const parse = (over: Record<string, unknown>) => parseChatAlertDispatch({ ...event, payload: { ...payload, ...over } });
 
-describe("parseAlertDispatchEvent", () => {
+describe("parseChatAlertDispatch", () => {
   it("reads a dispatch the API sends, with its nulls as absent values", () => {
-    const parsed = parseAlertDispatchEvent(event);
+    const parsed = parseChatAlertDispatch(event);
 
     expect(parsed?.payload.ruleName).toBe("Urgent low");
     expect(parsed?.payload.glucoseValue).toBe(54);
@@ -97,13 +97,13 @@ describe("parseAlertDispatchEvent", () => {
   it.each(["excursionId", "tenantId"])("refuses a payload with no %s", (name) => {
     const { [name]: _omitted, ...rest } = payload as Record<string, unknown>;
 
-    expect(parseAlertDispatchEvent({ ...event, payload: rest })).toBeUndefined();
+    expect(parseChatAlertDispatch({ ...event, payload: rest })).toBeUndefined();
   });
 
   it.each(["ruleName", "subjectName", "readingTimestamp"])("delivers a payload with no %s", (name) => {
     const { [name]: _omitted, ...rest } = payload as Record<string, unknown>;
 
-    expect(parseAlertDispatchEvent({ ...event, payload: rest })?.payload).toMatchObject({ [name]: "" });
+    expect(parseChatAlertDispatch({ ...event, payload: rest })?.payload).toMatchObject({ [name]: "" });
   });
 
   it("delivers a payload whose rule name is not a string", () => {
@@ -113,11 +113,11 @@ describe("parseAlertDispatchEvent", () => {
   it.each(["deliveryId", "channelType", "destination", "tenantSlug"])("refuses an event with no %s", (name) => {
     const { [name]: _omitted, ...rest } = event as Record<string, unknown>;
 
-    expect(parseAlertDispatchEvent(rest)).toBeUndefined();
+    expect(parseChatAlertDispatch(rest)).toBeUndefined();
   });
 
   it("refuses a body that is not an object", () => {
-    expect(parseAlertDispatchEvent(null)).toBeUndefined();
-    expect(parseAlertDispatchEvent("alert")).toBeUndefined();
+    expect(parseChatAlertDispatch(null)).toBeUndefined();
+    expect(parseChatAlertDispatch("alert")).toBeUndefined();
   });
 });

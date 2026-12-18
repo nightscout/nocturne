@@ -13,8 +13,8 @@ export function isJustNow(
 }
 
 /**
- * The one date style of the connections page: relative under a day ("3h ago"), then the short
- * date, with its year once that is not this year. Null when `at` is missing or not a date.
+ * The one date style of the connections page: relative under a day ("3h ago"), then the short date,
+ * with its year once that is not this year. Null when `at` is missing or not a date.
  */
 export function formatConnectionTime(
   at: Date | string | number | null | undefined,

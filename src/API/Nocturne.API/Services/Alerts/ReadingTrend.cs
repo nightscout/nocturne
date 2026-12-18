@@ -100,18 +100,8 @@ internal readonly record struct ReadingTrend(decimal? Rate, TrendBucket? Bucket)
         return (reading.Mgdl.ToDecimal() - previous.Mgdl.ToDecimal()) / minutes;
     }
 
-    /// <summary>
-    /// Boundary rates fall into the more aggressive bucket, matching the "rising" CGM clients show
-    /// at +1 mg/dL/min.
-    /// </summary>
-    internal static TrendBucket BucketOf(decimal rate) => rate switch
-    {
-        >= 3.0m => TrendBucket.RisingFast,
-        >= 1.0m => TrendBucket.Rising,
-        >= -1.0m => TrendBucket.Flat,
-        >= -3.0m => TrendBucket.Falling,
-        _ => TrendBucket.FallingFast,
-    };
+    internal static TrendBucket BucketOf(decimal rate) =>
+        BucketOf(DirectionExtensions.FromRate(rate).ToGlucoseDirection())!.Value;
 
     /// <summary>
     /// <see cref="BucketOf(decimal)"/> read through the rate range each arrow stands for

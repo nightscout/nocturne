@@ -19,9 +19,7 @@ describe("withWelcome", () => {
   });
 
   it("keeps the destination's own query and hash", () => {
-    expect(withWelcome("/reports?range=7d#tir")).toBe(
-      "/reports?range=7d&welcome=1#tir"
-    );
+    expect(withWelcome("/reports?range=7d#tir")).toBe("/reports?range=7d&welcome=1#tir");
   });
 });
 
@@ -31,9 +29,7 @@ describe("takeWelcome", () => {
   });
 
   it("strips only the marker", () => {
-    const rest = takeWelcome(
-      new URL("https://sam.example/reports?range=7d&welcome=1#tir")
-    );
+    const rest = takeWelcome(new URL("https://sam.example/reports?range=7d&welcome=1#tir"));
     expect(rest?.href).toBe("https://sam.example/reports?range=7d#tir");
   });
 

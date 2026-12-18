@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -79,7 +80,9 @@ public class DataOverviewServiceTests : IDisposable
 
         _therapySettings.Setup(p => p.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync("UTC");
         var mockStatisticsService = new Mock<IStatisticsService>();
-        mockStatisticsService.Setup(s => s.HourlyBandThresholds(It.IsAny<DiabetesPopulation>())).Returns(ServedThresholds);
+        mockStatisticsService
+            .Setup(s => s.HourlyBandThresholds(It.IsAny<DiabetesPopulation>()))
+            .Returns((DiabetesPopulation group) => new StatisticsService(TimeProvider.System).HourlyBandThresholds(group));
 
         var store = TestTenantCache.Distributed(new MemoryCache(new MemoryCacheOptions()));
         _distributed
@@ -96,6 +99,7 @@ public class DataOverviewServiceTests : IDisposable
             _factory.Object,
             new TenantClockResolver(_therapySettings.Object, _readContext, new ShareClockDouble(_therapySettings.Object), NullLogger<TenantClockResolver>.Instance),
             mockStatisticsService.Object,
+            Mock.Of<IPatientRecordRepository>(),
             InsulinDeliveryReaders.OverFactory(_factory.Object),
             TestTenantCache.Create(distributed: _distributed.Object, tenantId: TenantId),
             TimeProvider.System, _logger
@@ -300,6 +304,7 @@ public class DataOverviewServiceTests : IDisposable
             _factory.Object,
             new TenantClockResolver(_therapySettings.Object, _readContext, new ShareClockDouble(_therapySettings.Object), NullLogger<TenantClockResolver>.Instance),
             new Mock<IStatisticsService>().WithRealTimeInRange().Object,
+            Mock.Of<IPatientRecordRepository>(),
             reader,
             TestTenantCache.Create(tenantId: TenantId),
             time ?? TimeProvider.System,
@@ -400,9 +405,47 @@ public class DataOverviewServiceTests : IDisposable
     [Trait("Category", "Unit")]
     public async Task GetAvailableYearsAsync_ServesTheBandEdgesTheStatisticsServiceClassifiesOn()
     {
-        var result = await _service.GetAvailableYearsAsync();
+        var statistics = new Mock<IStatisticsService>();
+        statistics.Setup(s => s.HourlyBandThresholds(It.IsAny<DiabetesPopulation>())).Returns(ServedThresholds);
+        var service = new DataOverviewService(
+            _factory.Object,
+            new TenantClockResolver(_therapySettings.Object, _readContext, new ShareClockDouble(_therapySettings.Object), NullLogger<TenantClockResolver>.Instance),
+            statistics.Object,
+            Mock.Of<IPatientRecordRepository>(),
+            InsulinDeliveryReaders.OverFactory(_factory.Object),
+            TestTenantCache.Create(tenantId: TenantId),
+            TimeProvider.System, _logger);
+
+        var result = await service.GetAvailableYearsAsync();
 
         result.Thresholds.Should().BeSameAs(ServedThresholds);
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(TargetGroups.Default)]
+    [InlineData(DiabetesPopulation.PregnancyType1)]
+    [InlineData(DiabetesPopulation.Elderly)]
+    public async Task GetAvailableYearsAsync_ServesTheBandEdgesOfThePersonsTargetGroup(DiabetesPopulation group)
+    {
+        var statistics = new Mock<IStatisticsService>();
+        var bandsByGroup = Enum.GetValues<DiabetesPopulation>().ToDictionary(g => g, g => new GlycemicThresholds());
+        statistics.Setup(s => s.HourlyBandThresholds(It.IsAny<DiabetesPopulation>()))
+            .Returns((DiabetesPopulation g) => bandsByGroup[g]);
+        var patientRecords = new Mock<IPatientRecordRepository>();
+        patientRecords.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(group);
+        var service = new DataOverviewService(
+            _factory.Object,
+            new TenantClockResolver(_therapySettings.Object, _readContext, new ShareClockDouble(_therapySettings.Object), NullLogger<TenantClockResolver>.Instance),
+            statistics.Object,
+            patientRecords.Object,
+            InsulinDeliveryReaders.OverFactory(_factory.Object),
+            TestTenantCache.Create(tenantId: TenantId),
+            TimeProvider.System, _logger);
+
+        var result = await service.GetAvailableYearsAsync();
+
+        result.Thresholds.Should().BeSameAs(bandsByGroup[group]);
     }
 
     [Fact]
@@ -442,6 +485,7 @@ public class DataOverviewServiceTests : IDisposable
             _factory.Object,
             new TenantClockResolver(_therapySettings.Object, _readContext, new ShareClockDouble(_therapySettings.Object), NullLogger<TenantClockResolver>.Instance),
             Mock.Of<IStatisticsService>(),
+            Mock.Of<IPatientRecordRepository>(),
             InsulinDeliveryReaders.OverFactory(_factory.Object),
             TestTenantCache.Create(tenantId: TenantId),
             TimeProvider.System, _logger
@@ -1820,6 +1864,80 @@ public class DataOverviewServiceTests : IDisposable
         var june15 = result.Days.FirstOrDefault(d => d.Date == "2024-06-15");
         june15.Should().NotBeNull();
         june15!.TimeInRangePercent.Should().BeApproximately(75.0, 0.1); // 3 of 4 readings in range
+    }
+
+    private DataOverviewService ServiceForGroup(DiabetesPopulation group, out Mock<IPatientRecordRepository> patientRecords)
+    {
+        patientRecords = new Mock<IPatientRecordRepository>();
+        patientRecords.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(group);
+        return new DataOverviewService(
+            _factory.Object,
+            new TenantClockResolver(_therapySettings.Object, _readContext, new ShareClockDouble(_therapySettings.Object), NullLogger<TenantClockResolver>.Instance),
+            new StatisticsService(TimeProvider.System),
+            patientRecords.Object,
+            InsulinDeliveryReaders.OverFactory(_factory.Object),
+            TestTenantCache.Create(tenantId: TenantId),
+            TimeProvider.System, _logger);
+    }
+
+    private async Task SeedDayOf150Async()
+    {
+        var baseTime = DateTimeOffset.FromUnixTimeMilliseconds(June15_2024_Noon).UtcDateTime;
+        for (var i = 0; i < 12; i++)
+            _dbContext.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.NewGuid(), Timestamp = baseTime.AddMinutes(i * 5), Mgdl = 150.0, DataSource = "dexcom" });
+        await _dbContext.SaveChangesAsync();
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(TargetGroups.Default, 100.0)]
+    [InlineData(DiabetesPopulation.PregnancyType1, 0.0)]
+    public async Task GetDailySummaryAsync_JudgesADaysTimeInRangeByThePersonsTargetGroup(DiabetesPopulation group, double expected)
+    {
+        await SeedDayOf150Async();
+        var service = ServiceForGroup(group, out var patientRecords);
+
+        var result = await service.GetDailySummaryAsync(2024);
+
+        result.Days.Single(d => d.Date == "2024-06-15").TimeInRangePercent.Should().Be(expected);
+        patientRecords.Verify(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetDailySummaryAsync_ReadsTheTargetGroupOnceForTheWholeYear()
+    {
+        var baseTime = DateTimeOffset.FromUnixTimeMilliseconds(June15_2024_Noon).UtcDateTime;
+        for (var day = 0; day < 3; day++)
+            _dbContext.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.NewGuid(), Timestamp = baseTime.AddDays(day), Mgdl = 150.0, DataSource = "dexcom" });
+        await _dbContext.SaveChangesAsync();
+        var service = ServiceForGroup(DiabetesPopulation.PregnancyType1, out var patientRecords);
+
+        var result = await service.GetDailySummaryAsync(2024);
+
+        result.Days.Where(d => d.TimeInRangePercent is not null).Should().HaveCount(3);
+        patientRecords.Verify(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// The GRI is defined on the consensus edges, so a month of 150 mg/dL scores the same under a
+    /// target group whose range tops out at 140, though the daily summary judges it out of range there.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetGriTimelineAsync_ScoresTheSameWhateverTheTargetGroup()
+    {
+        var baseTime = new DateTime(2024, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        for (var i = 0; i < 100; i++)
+            _dbContext.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.NewGuid(), Timestamp = baseTime.AddMinutes(i * 5), Mgdl = 150.0, DataSource = "dexcom" });
+        await _dbContext.SaveChangesAsync();
+
+        var standard = await ServiceForGroup(TargetGroups.Default, out _).GetGriTimelineAsync(2024);
+        var pregnancy = await ServiceForGroup(DiabetesPopulation.PregnancyType1, out _).GetGriTimelineAsync(2024);
+
+        standard.Periods.Should().ContainSingle();
+        pregnancy.Periods.Should().ContainSingle();
+        pregnancy.Periods[0].Gri.Should().BeEquivalentTo(standard.Periods[0].Gri);
     }
 
     [Fact]

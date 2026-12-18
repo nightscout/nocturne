@@ -71,7 +71,7 @@ public class ConnectorConfigurationUriValidationTests
             .Setup(s => s.SaveConfigurationAsync(
                 It.IsAny<string>(), It.IsAny<JsonDocument>(), It.IsAny<string>(),
                 It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ConnectorConfigurationResponse());
+            .ReturnsAsync(new StoredConnectorConfiguration(new ConnectorConfigurationResponse(), [], false));
 
         var controller = new ConfigurationController(
             configService.Object, Mock.Of<IConnectorConfigurationGuard>(), NullLogger<ConfigurationController>.Instance)

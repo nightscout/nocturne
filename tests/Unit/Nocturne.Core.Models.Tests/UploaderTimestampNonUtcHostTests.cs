@@ -53,6 +53,17 @@ public sealed class UploaderTimestampNonUtcHostTests : IDisposable
         parsed.UtcDateTime.Should().Be(new DateTime(2026, 9, 26, 10, 0, 0, DateTimeKind.Utc));
     }
 
+    [Theory]
+    [InlineData("Thu Dec 11 2026 10:00:00 GMT+0100 (Central European Standard Time)")]
+    [InlineData("2026-12-11T10:00:00+01:00[Europe/Paris]")]
+    public void TryParse_DateToStringAndBracketedZone_IgnoreTheHostZone(string value)
+    {
+        UploaderTimestamp.TryParse(value, out var parsed).Should().BeTrue();
+
+        parsed.UtcDateTime.Should().Be(new DateTime(2026, 12, 11, 9, 0, 0, DateTimeKind.Utc));
+        parsed.Offset.Should().Be(TimeSpan.FromHours(1));
+    }
+
     [Fact]
     public void ParseUtcDateTime_ZonelessString_ReturnsUtcKind()
     {

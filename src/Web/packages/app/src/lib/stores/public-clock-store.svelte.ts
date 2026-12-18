@@ -16,11 +16,15 @@ import type {
   ClockFaceData,
   ClockGlucoseDto,
 } from "#lib/api/index.js";
+import { chartReadFailed } from "#lib/components/dashboard/glucose-chart/engine/chart-read-error.svelte.js";
 import { toPredictionData } from "#lib/api/prediction-data.js";
-import { isFaceNotFound, MISSING_AFTER_MS, MISSING_POLL_INTERVAL_MS } from "./clock-face-not-found.js";
+import {
+  isFaceNotFound,
+  MISSING_AFTER_MS,
+  MISSING_POLL_INTERVAL_MS,
+} from "./clock-face-not-found.js";
 import { untrack } from "svelte";
 import {
-  resolveChartThresholds,
   transformChartData,
   type PredictionData,
   type TransformedChartData,
@@ -30,10 +34,7 @@ import {
   faceReadsData,
   type ClockFaceDataSource,
 } from "#lib/components/clock/clock-face-data.svelte.js";
-import {
-  glucoseDelta,
-  type ClockGlucoseSource,
-} from "./realtime-store.svelte";
+import { glucoseDelta, type ClockGlucoseSource } from "./realtime-store.svelte";
 
 /** Glucose only changes every ~5 min, so a 30s poll keeps a public clock current cheaply. */
 const POLL_INTERVAL_MS = 30_000;
@@ -70,6 +71,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   data = $state.raw<ClockFaceData | null>(null);
   chart = $state.raw<TransformedChartData | null>(null);
   predictions = $state.raw<PredictionData | null>(null);
+  chartError = $state<string | null>(null);
 
   /** Alarms firing now, for a face that shows alerts; empty otherwise. */
   alerts = $state.raw<ClockAlertDto[]>([]);
@@ -83,7 +85,8 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   /**
    * True once the API has said for {@link MISSING_AFTER_MS} that the face does not exist. The store
    * then holds nothing, so a screen left open does not show the last answers as current, and asks
-   * for the face each {@link MISSING_POLL_INTERVAL_MS}; it shows the face again if the face answers.
+   * for the face each {@link MISSING_POLL_INTERVAL_MS}; it shows the face again if the face
+   * answers.
    */
   missing = $state(false);
 
@@ -94,15 +97,11 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   currentBG = $derived(this.readings[0]?.mgdl ?? null);
   direction = $derived(this.readings[0]?.direction ?? "");
   lastUpdated = $derived(this.readings[0]?.mills ?? null);
-  thresholds = resolveChartThresholds();
+  status = $derived(this.readings[0]?.status);
   demoMode = $derived(this.readings.some((r) => r.dataSource === "demo-service"));
 
   bgDelta = $derived(
-    glucoseDelta(
-      this.readings[0]?.delta,
-      this.readings[0]?.mgdl,
-      this.readings[1]?.mgdl
-    )
+    glucoseDelta(this.readings[0]?.delta, this.readings[0]?.mgdl, this.readings[1]?.mgdl)
   );
 
   /** Begin polling. No-op during SSR. */
@@ -195,10 +194,12 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
       this.chart = read.chart ? transformChartData(read.chart) : null;
       this.predictions = read.predictions ? toPredictionData(read.predictions) : null;
       this.failedChartPolls = 0;
+      this.chartError = null;
       this.found();
     } catch (err) {
       if (this.endIfMissing(err)) return;
       console.error("Failed to load public clock chart:", err);
+      this.chartError = chartReadFailed();
       if (++this.failedChartPolls >= STALE_AFTER_FAILED_POLLS) {
         this.chart = null;
         this.predictions = null;
@@ -220,14 +221,14 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   /** Acknowledge an alarm for everyone from the clock, then show the face's answer. */
   async acknowledge(excursionId: string): Promise<boolean> {
     return this.actOnAlert(() =>
-      clockFaceAlertsClient().acknowledgeClockAlert(this.clockId, excursionId),
+      clockFaceAlertsClient().acknowledgeClockAlert(this.clockId, excursionId)
     );
   }
 
   /** Snooze an alarm for everyone from the clock, then show the face's answer. */
   async snooze(excursionId: string, minutes: number): Promise<boolean> {
     return this.actOnAlert(() =>
-      clockFaceAlertsClient().snoozeClockAlert(this.clockId, excursionId, { minutes }),
+      clockFaceAlertsClient().snoozeClockAlert(this.clockId, excursionId, { minutes })
     );
   }
 
@@ -288,6 +289,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
     this.data = null;
     this.chart = null;
     this.predictions = null;
+    this.chartError = null;
     return true;
   }
 

@@ -1,7 +1,7 @@
 /**
- * How many rows each status rail last filled on this device, kept in a cookie so the server reserves
- * the same rows the browser does and the rail's height holds from the first paint to its loaded
- * pills. Host-scoped, so each tenant's rails keep their own.
+ * How many rows each status rail last filled on this device, kept in a cookie so the server
+ * reserves the same rows the browser does and the rail's height holds from the first paint to its
+ * loaded pills. Host-scoped, so each tenant's rails keep their own.
  */
 export const PILL_ROWS_COOKIE = "nocturne-pill-rows";
 

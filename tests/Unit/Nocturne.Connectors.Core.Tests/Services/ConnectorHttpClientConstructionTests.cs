@@ -21,6 +21,7 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 /// is the property this test exists to keep universal.
 /// </para>
 /// </remarks>
+[Trait("Category", "Guard")]
 public partial class ConnectorHttpClientConstructionTests
 {
     private static readonly string[] MayBuildATransport =

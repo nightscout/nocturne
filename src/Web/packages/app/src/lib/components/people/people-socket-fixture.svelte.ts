@@ -4,7 +4,8 @@ import type { WebSocketConfig } from "#lib/websocket/types.js";
  * A stand-in for `WebSocketClient` for the People page's tests, so rendering the page opens no
  * socket and fetches no ticket. A test file mocks the client module with this one:
  *
- * `vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));`
+ * `vi.mock("#lib/websocket/websocket-client.svelte.js", () =>
+ * import("./people-socket-fixture.svelte.js"));`
  */
 export const overviewFeed = $state({ connected: false });
 

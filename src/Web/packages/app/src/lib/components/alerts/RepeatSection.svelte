@@ -1,8 +1,5 @@
 <script lang="ts">
-  import type {
-    AlertRenotify,
-    AlertRuleSettingOptionsResponse,
-  } from "@nocturne/api-client";
+  import type { AlertRenotify, AlertRuleSettingOptionsResponse } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
@@ -42,9 +39,7 @@
   const minLevel = $derived(options?.minRenotifyLevel);
   const maxSteps = $derived(options?.maxRenotifySteps);
   const maxLevel = $derived(options?.maxRenotifyLevel);
-  const intervalBounded = $derived(
-    minInterval !== undefined && maxInterval !== undefined
-  );
+  const intervalBounded = $derived(minInterval !== undefined && maxInterval !== undefined);
   const steps = $derived(renotify?.steps ?? []);
   const highest = $derived(highestLevel(renotify));
   const levels = $derived(Array.from({ length: highest + 1 }, (_, l) => l));
@@ -54,11 +49,7 @@
           { length: maxLevel - options.minRenotifyLevel + 1 },
           (_, i) => options.minRenotifyLevel! + i
         )
-      : [
-          ...new Set(
-            steps.flatMap((s) => (s.level === undefined ? [] : [s.level]))
-          ),
-        ]
+      : [...new Set(steps.flatMap((s) => (s.level === undefined ? [] : [s.level])))]
   );
   const lastLevel = $derived(steps.at(-1)?.level ?? 0);
   const addBlocked = $derived(
@@ -93,9 +84,7 @@
     const floor = afterFloor(i);
     if (wholeWithin(steps[i].after, floor, undefined)) return undefined;
     if (i > 0) return `Use a whole number more than ${(floor ?? 1) - 1}.`;
-    return floor === undefined
-      ? "Use a whole number."
-      : `Use a whole number, ${floor} or more.`;
+    return floor === undefined ? "Use a whole number." : `Use a whole number, ${floor} or more.`;
   }
 
   function levelFloor(i: number): number | undefined {
@@ -158,15 +147,15 @@
     return c.destinationLabel ? `${kind}: ${c.destinationLabel}` : kind;
   }
 
-  /** Whether the channel is the only one that gets the first alert, so it cannot wait for a later one. */
+  /**
+   * Whether the channel is the only one that gets the first alert, so it cannot wait for a later
+   * one.
+   */
   function holdsTheFirstAlert(i: number): boolean {
     return effectiveLevels[i] === 0 && firstAlertChannels === 1;
   }
 
-  /**
-   * Whether the channel is at level 0 but the API says it does not send, so it
-   * gets no first alert.
-   */
+  /** Whether the channel is at level 0 but the API says it does not send, so it gets no first alert. */
   function missesTheFirstAlert(i: number): boolean {
     return effectiveLevels[i] === 0 && isNotSending(channels[i]);
   }
@@ -174,9 +163,7 @@
   function levelDescription(i: number): string | undefined {
     const ids = [
       holdsTheFirstAlert(i) ? "alert-channel-level-first" : undefined,
-      missesTheFirstAlert(i)
-        ? `alert-channel-level-${i}-not-sending`
-        : undefined,
+      missesTheFirstAlert(i) ? `alert-channel-level-${i}-not-sending` : undefined,
     ].filter((id) => id !== undefined);
     return ids.length > 0 ? ids.join(" ") : undefined;
   }
@@ -185,7 +172,9 @@
 <div class="space-y-4" data-testid="alert-repeat">
   <div class="flex items-center gap-2">
     <Switch id="alert-repeat-on" checked={renotify !== null} onCheckedChange={setOn} />
-    <Label for="alert-repeat-on" variant="option">Send the alert again until someone acknowledges it</Label>
+    <Label for="alert-repeat-on" variant="option"
+      >Send the alert again until someone acknowledges it</Label
+    >
   </div>
 
   {#if renotify}
@@ -199,17 +188,17 @@
         max={maxInterval}
         step="1"
         aria-invalid={intervalError !== undefined}
-        aria-describedby={intervalError ? "alert-repeat-interval-error" : "alert-repeat-interval-help"}
+        aria-describedby={intervalError
+          ? "alert-repeat-interval-error"
+          : "alert-repeat-interval-help"}
         value={renotify.intervalMinutes ?? ""}
-        oninput={(e: Event & { currentTarget: HTMLInputElement }) => setInterval(e.currentTarget.value)}
+        oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
+          setInterval(e.currentTarget.value)}
       />
       {#if intervalError}
         <p id="alert-repeat-interval-error" class="text-xs text-destructive">{intervalError}</p>
       {:else}
-        <p
-          id="alert-repeat-interval-help"
-          class="text-xs text-muted-foreground"
-        >
+        <p id="alert-repeat-interval-help" class="text-xs text-muted-foreground">
           {intervalBounded
             ? `A whole number from ${minInterval} to ${maxInterval}.`
             : "A whole number of minutes."}
@@ -318,7 +307,9 @@
           {#each channels as channel, i (channel._uid ?? i)}
             {@const holds = holdsTheFirstAlert(i)}
             <li class="flex flex-wrap items-center gap-2">
-              <Label size="sm" for="alert-channel-level-{i}" class="min-w-40">{channelName(channel)}</Label>
+              <Label size="sm" for="alert-channel-level-{i}" class="min-w-40"
+                >{channelName(channel)}</Label
+              >
               <Select.Root
                 type="single"
                 value={String(effectiveLevels[i])}
@@ -336,17 +327,17 @@
                 </Select.Trigger>
                 <Select.Content>
                   {#each levels as level (level)}
-                    <Select.Item value={String(level)} label={levelLabel(level)} disabled={holds && level > 0} />
+                    <Select.Item
+                      value={String(level)}
+                      label={levelLabel(level)}
+                      disabled={holds && level > 0}
+                    />
                   {/each}
                 </Select.Content>
               </Select.Root>
               {#if missesTheFirstAlert(i)}
-                <p
-                  id="alert-channel-level-{i}-not-sending"
-                  class="text-xs text-muted-foreground"
-                >
-                  This channel does not send, so it does not get the first
-                  alert.
+                <p id="alert-channel-level-{i}-not-sending" class="text-xs text-muted-foreground">
+                  This channel does not send, so it does not get the first alert.
                 </p>
               {/if}
             </li>
@@ -357,12 +348,9 @@
             The first alert goes to no channel. Set one channel to level 0.
           </p>
         {:else if firstAlertFallsBack}
-          <p
-            class="text-xs text-status-warning"
-            data-testid="alert-repeat-first-alert-falls-back"
-          >
-            No level 0 channel sends, so the first alert goes to the next level
-            that has a channel that sends.
+          <p class="text-xs text-status-warning" data-testid="alert-repeat-first-alert-falls-back">
+            No level 0 channel sends, so the first alert goes to the next level that has a channel
+            that sends.
           </p>
         {/if}
         {#if firstAlertChannels === 1}

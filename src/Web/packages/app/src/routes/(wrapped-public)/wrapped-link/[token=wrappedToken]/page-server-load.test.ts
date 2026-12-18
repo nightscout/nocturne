@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { error, isHttpError } from "@sveltejs/kit";
-import { WrappedLinkKind, WrappedSlideKind, type WrappedPublicLink, type WrappedSlide } from "@nocturne/api-client";
+import {
+  WrappedLinkKind,
+  WrappedSlideKind,
+  type WrappedPublicLink,
+  type WrappedSlide,
+} from "@nocturne/api-client";
 
 const getPublicLink = vi.hoisted(() => vi.fn());
 vi.mock("#lib/api/generated/wrappedPublics.generated.remote.js", () => ({ getPublicLink }));
@@ -8,8 +13,16 @@ vi.mock("#lib/api/generated/wrappedPublics.generated.remote.js", () => ({ getPub
 const { load } = await import("./+page.server");
 
 const TOKEN = "0123456789abcdef";
-const slides = [{ kind: WrappedSlideKind.Cover }, { kind: WrappedSlideKind.Coda }] as WrappedSlide[];
-const story: WrappedPublicLink = { kind: WrappedLinkKind.Story, formatVersion: 1, year: 2026, story: { year: 2026, slides } };
+const slides = [
+  { kind: WrappedSlideKind.Cover },
+  { kind: WrappedSlideKind.Coda },
+] as WrappedSlide[];
+const story: WrappedPublicLink = {
+  kind: WrappedLinkKind.Story,
+  formatVersion: 1,
+  year: 2026,
+  story: { year: 2026, slides },
+};
 
 function run(answer: () => Promise<WrappedPublicLink>, proto = "https") {
   getPublicLink.mockReset();
@@ -18,7 +31,10 @@ function run(answer: () => Promise<WrappedPublicLink>, proto = "https") {
   const event = {
     params: { token: TOKEN },
     request: new Request(`http://web/${TOKEN}`, {
-      headers: { "x-forwarded-host": "wrapped.nocturne.run:@evil.test", "x-forwarded-proto": proto },
+      headers: {
+        "x-forwarded-host": "wrapped.nocturne.run:@evil.test",
+        "x-forwarded-proto": proto,
+      },
     }),
     setHeaders,
   };
@@ -63,7 +79,9 @@ describe("the public link page load", () => {
   });
 
   it("takes the scheme from BASE_SCHEME, never from the forwarded proto", async () => {
-    expect(await run(async () => story, "http").result).toMatchObject({ pageUrl: `https://wrapped.nocturne.run/${TOKEN}` });
+    expect(await run(async () => story, "http").result).toMatchObject({
+      pageUrl: `https://wrapped.nocturne.run/${TOKEN}`,
+    });
 
     vi.stubEnv("BASE_SCHEME", "http");
     expect(await run(async () => story, "https").result).toMatchObject({
@@ -84,7 +102,9 @@ describe("the public link page load", () => {
   });
 
   it("shows a link the API does not know as not found, and caches nothing", async () => {
-    const { result, setHeaders } = run(() => Promise.reject(captured(() => error(404, "Not found"))));
+    const { result, setHeaders } = run(() =>
+      Promise.reject(captured(() => error(404, "Not found")))
+    );
     expect(await status(result)).toBe(404);
     expect(setHeaders).not.toHaveBeenCalled();
   });

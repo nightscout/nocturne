@@ -63,7 +63,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
     }
 
     private static Task<Guid> NewSubjectAsync(SuppliedContextFactory factory, string name) =>
-        new SubjectRepository(factory, AccountLinkRoutes.Off).CreateAsync(new NewSubject(name), Ct);
+        new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject(name), Ct);
 
     /// <summary>
     /// A viewer whose direct reason never ends, with a second reason that gives caretaker until
@@ -161,7 +161,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         await new OAuthGrantRepository(site.Factory).CreateAsync(
             new NewOAuthGrant(null, lapsing.Subject, OAuthGrantTypes.Direct, [Scope.GlucoseRead], "lapse", hash, null, null, false), Ct);
         var grants = new OAuthGrantRepository(site.Factory);
-        var subjects = new SubjectRepository(site.Factory, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(site.Factory, AccountLinkRoutes.Off, time: TimeProvider.System);
         var username = $"lapse-{lapsing.Subject:N}";
         var email = $"{username}@example.com";
         await NpgsqlTestCommands.ExecuteAsync(site.Migrator, $"""
@@ -480,7 +480,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
     public async Task Setup_adoption_waits_on_the_lock_of_the_membership_it_moves_to()
     {
         var site = await SiteAsync("adopt");
-        var subjects = new SubjectRepository(site.Factory, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(site.Factory, AccountLinkRoutes.Off, time: TimeProvider.System);
         var created = await subjects.CreateSetupOwnerAsync(site.Tenant, new NewSubject("Owner", Username: $"owner-{Guid.NewGuid():N}"), Ct);
         var ownerRole = (await site.Members.FindRoleIdBySlugAsync(site.Tenant, RoleSeeds.Owner, Ct))!.Value;
         (await site.Members.AddMemberAsync(new NewTenantMember(site.Tenant, created, [ownerRole]) { How = MembershipJoinHow.Setup, By = null }, Ct))

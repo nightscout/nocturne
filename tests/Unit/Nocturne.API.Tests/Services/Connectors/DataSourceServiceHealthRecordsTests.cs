@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Demo;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Configurations;
@@ -56,14 +57,15 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
     private NocturneDbContext NewContext() => _db.CreateContext(TenantId);
 
     private DataSourceService CreateService(NocturneDbContext context, params IConnectorDataPurge[] dataPurges) => new(
-        new SourceOwnedDataRepository(context.AsFactory(), Mock.Of<IAuditContext>()),
-        new SourceOwnedDataRepository(context.AsFactory(), Mock.Of<IAuditContext>()),
+        new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor()),
+        new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor()),
         new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>()),
-        new ConnectorConfigurationRepository(context.AsFactory()),
+        new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
         Mock.Of<ISensorGlucoseRepository>(),
         Mock.Of<IMeterGlucoseRepository>(),
         Mock.Of<ICalibrationRepository>(),
-        Mock.Of<IAuditContext>(),
+        Mock.Of<IRemoteControlRegistrationPurge>(),
+        new TestAuditActor(),
         Mock.Of<IConnectorConfigurationService>(),
         Nocturne.API.Tests.Infrastructure.ProfileActivationTestDeps.Writer(context),
         [],

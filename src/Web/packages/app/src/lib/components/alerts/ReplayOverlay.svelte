@@ -27,10 +27,19 @@
   {@const color = severityVar(m.ev.severity)}
   {@const isResolved = m.ev.kind === AlertReplayEventKind.AutoResolved}
   {@const isSuppressed =
-    m.ev.kind === AlertReplayEventKind.SuppressedByDnd || m.ev.kind === AlertReplayEventKind.Superseded}
+    m.ev.kind === AlertReplayEventKind.SuppressedByDnd ||
+    m.ev.kind === AlertReplayEventKind.Superseded}
   {@const isHighlighted = highlightRuleId !== undefined && m.ev.ruleId === highlightRuleId}
   {#if isHighlighted}
-    <Circle cx={px} cy={height - 8} r={8} fill="none" stroke={color} strokeWidth={1.5} opacity={0.5} />
+    <Circle
+      cx={px}
+      cy={height - 8}
+      r={8}
+      fill="none"
+      stroke={color}
+      strokeWidth={1.5}
+      opacity={0.5}
+    />
   {/if}
   <Line
     x1={px}
@@ -54,12 +63,5 @@
 {/each}
 {#if currentDate}
   {@const px = xScale(currentDate)}
-  <Line
-    x1={px}
-    x2={px}
-    y1={0}
-    y2={height}
-    class="stroke-foreground/80"
-    strokeWidth={1.5}
-  />
+  <Line x1={px} x2={px} y1={0} y2={height} class="stroke-foreground/80" strokeWidth={1.5} />
 {/if}

@@ -17,9 +17,7 @@
   const textClass = $derived(
     { sm: "text-sm", lg: "text-base", xl: "text-xl", "2xl": "text-3xl" }[size]
   );
-  const iconClass = $derived(
-    { sm: "size-3.5", lg: "size-4", xl: "size-5", "2xl": "size-7" }[size]
-  );
+  const iconClass = $derived({ sm: "size-3.5", lg: "size-4", xl: "size-5", "2xl": "size-7" }[size]);
 </script>
 
 <span

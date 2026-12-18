@@ -8,22 +8,16 @@ import {
 } from "./current-glucose-status.svelte";
 
 const holder = vi.hoisted(() => ({
-  state: undefined as
-    | { current?: { current?: { mills: number; status?: unknown } } }
-    | undefined,
+  state: undefined as { current?: { current?: { mills: number; status?: unknown } } } | undefined,
   refresh: vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
-  getSummary: () => ({
-    ready: true,
-    loading: false,
-    get current() {
-      return holder.state?.current;
-    },
-    refresh: holder.refresh,
-  }),
-}));
+vi.mock("#lib/api/generated/summaries.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getSummary: () => remoteQuery(() => holder.state?.current, { refresh: holder.refresh }),
+  };
+});
 
 const summaryState = $state<{
   current?: { current?: { mills: number; status?: GlucoseStatus } };

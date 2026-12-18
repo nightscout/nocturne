@@ -102,6 +102,15 @@ public class LegacySocketControllerTests
     }
 
     [Fact]
+    public async Task A_long_unknown_event_is_quoted_within_the_bound()
+    {
+        var result = await Write(new string('e', 500), """{"collection":"treatments"}""", scopes: Scope.FullAccess);
+
+        var problem = result.Should().BeOfType<ObjectResult>().Which.Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Detail.Should().Be($"Unknown classic socket event '{new string('e', 61)}...'.");
+    }
+
+    [Fact]
     public async Task A_write_with_no_tenant_is_forbidden()
     {
         (await Write("dbAdd", """{"collection":"treatments","data":{}}""", tenant: false, scopes: Scope.FullAccess))
@@ -126,8 +135,9 @@ public class LegacySocketControllerTests
 
         public string WireName(string key) => key;
 
-        public Task<JsonObject?> FindAsync(string id, CancellationToken cancellationToken) =>
-            Task.FromResult(JsonNode.Parse($$"""{"_id":"{{id}}","x":1,"y":2}""")?.AsObject());
+        public Task<ILegacySocketDocument?> FindAsync(string id, CancellationToken cancellationToken) =>
+            Task.FromResult<ILegacySocketDocument?>(
+                new Found(this, id, JsonNode.Parse($$"""{"_id":"{{id}}","x":1,"y":2}""")!.AsObject()));
 
         public Task<IReadOnlyList<LegacySocketStored>> AddAsync(JsonObject document, CancellationToken cancellationToken)
         {
@@ -136,21 +146,28 @@ public class LegacySocketControllerTests
             return Task.FromResult<IReadOnlyList<LegacySocketStored>>([new LegacySocketStored(document, Written: true)]);
         }
 
-        public Task<bool> ChangeAsync(
-            string id, JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken)
-        {
-            Writes.Add($"changed {set.ToJsonString()} unset {string.Join(',', unset)}");
-            return Task.FromResult(true);
-        }
-
-        public Task<bool> PermitsAsync(
-            string? id, JsonObject? document, IReadOnlySet<string> writeScopes, CancellationToken cancellationToken) =>
-            Task.FromResult(true);
+        public bool Permits(JsonObject? document, IReadOnlySet<string> writeScopes) => true;
 
         public Task RemoveAsync(string id, CancellationToken cancellationToken)
         {
             Writes.Add($"removed {id}");
             return Task.CompletedTask;
+        }
+
+        private sealed class Found(RecordingCollection collection, string id, JsonObject body) : ILegacySocketDocument
+        {
+            public JsonObject Body => body;
+
+            public bool Permits(JsonObject? document, IReadOnlySet<string> writeScopes) => true;
+
+            public Task<bool> ChangeAsync(
+                JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken)
+            {
+                collection.Writes.Add($"changed {set.ToJsonString()} unset {string.Join(',', unset)}");
+                return Task.FromResult(true);
+            }
+
+            public Task RemoveAsync(CancellationToken cancellationToken) => collection.RemoveAsync(id, cancellationToken);
         }
     }
 }

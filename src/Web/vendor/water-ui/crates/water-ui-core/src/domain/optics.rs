@@ -216,7 +216,7 @@ pub const LUMINOUS_ALPHA_TOE: f32 = 0.06;
 /// Presence at which the luminous alpha reaches half of
 /// [`LUMINOUS_ALPHA_MAX`]: a light wash lets the ground through, a dense
 /// one glows nearly solid. Mirrored in `render.wgsl`.
-pub const LUMINOUS_ALPHA_HALF: f32 = 0.4;
+pub const LUMINOUS_ALPHA_HALF: f32 = 0.28;
 
 /// Ceiling of the luminous alpha: even a heavy body stays a glaze over the
 /// night ground rather than a slab. Mirrored in `render.wgsl`.
@@ -787,6 +787,33 @@ pub struct RenderParams {
     pub surface_k1: f32,
     pub surface_k2: f32,
     pub surface_coverage_gain: f32,
+    /// How strongly paper height at output resolution modulates the
+    /// thickness of *every* pigment, granulating or not: any wash lies a
+    /// little heavier in the hollows of the sheet, which is what shows the
+    /// tooth inside the paint without an opaque paper ground.
+    pub paper_tooth: f32,
+    /// Thickness change per unit of paper slope toward the light, see
+    /// [`paper_relief`]; `0` turns the relief off.
+    pub paper_relief: f32,
+}
+
+/// Largest thickness change the relief may make, either way. Mirrored in
+/// `render.wgsl`.
+pub const RELIEF_LIMIT: f32 = 0.35;
+
+/// The relief term of the thickness modulation: paint on a slope facing away
+/// from a top-left light reads denser and on one facing it thinner, as if the
+/// sheet were lit across its tooth. `lit` is the paper height's rise toward
+/// the bottom right per simulation cell (`Sample::slope`: the slope of the
+/// sheet the wash dried on, reconstructed with the cubic filter's derivative,
+/// so it is smooth and reads the same through any crop). The relief fades out
+/// as the output falls from two pixels per cell to one: below that the tooth
+/// is finer than a pixel and would only speckle a small icon. Being a
+/// thickness term it lives inside the paint: bare paper stays transparent and
+/// `rgb <= alpha` is untouched.
+pub fn paper_relief(lit: f32, px_per_cell: f32, gain: f32) -> f32 {
+    let resolved = (px_per_cell - 1.0).clamp(0.0, 1.0);
+    (-lit * gain * resolved).clamp(-RELIEF_LIMIT, RELIEF_LIMIT)
 }
 
 impl RenderParams {
@@ -820,17 +847,26 @@ impl Default for RenderParams {
             sheen_depth: 0.35,
             wet_scatter_loss: 0.5,
             wet_absorb_gain: 0.2,
-            // A dried light wash (amount ~0.4) lands near its swatch
-            // (optical ~0.85); a full deposit (amount 1) reads past it at
-            // ~1.36, and a heavy rim (amount 2-4) approaches 1.8 at most.
-            optical_gamma: 1.35,
-            optical_max: 1.8,
-            optical_mid: 0.32,
+            // A dried wash body (amount ~0.4) lands under its swatch (optical
+            // ~0.6), a full deposit (amount 1) past it at ~1.4, and a drying
+            // rim (amount 3-6) at 2.7-3.4: the rim reads four to six times as
+            // dense as the body it borders and approaches the pigment's
+            // masstone. The knee is soft, as sudoaquarelle's dilution curve
+            // is (`2.2 g / (g + 3)`), because a hard one flattens body and
+            // rim to one tone.
+            optical_gamma: 1.25,
+            optical_max: 4.0,
+            optical_mid: 1.8,
             // A gum-arabic film: ~3 % external and ~40 % internal reflection.
             surface_k1: 0.03,
             surface_k2: 0.4,
             // Full correction from optical thickness 2/3 up.
             surface_coverage_gain: 1.5,
+            // The tooth moves a wash's thickness by `0.6 * (0.5 - height)`:
+            // a fifth either way where the height sits 0.35 from its middle.
+            // The relief adds `2 * slope` per cell, held to `RELIEF_LIMIT`.
+            paper_tooth: 0.3,
+            paper_relief: 2.0,
         }
     }
 }
@@ -884,6 +920,7 @@ pub fn render_with_luminous_tuning(
     let mut thickness = vec![0.0f32; k_count];
     let mut plain = vec![0.0f32; k_count];
     let mut coverage = vec![0.0f32; k_count];
+    let px_per_cell = (ow as f32 / grid.width as f32).min(oh as f32 / grid.height as f32);
     let gran: Vec<f32> = palette.pigments().map(|p| p.granulation).collect();
     for y in 0..oh {
         for x in 0..ow {
@@ -891,6 +928,7 @@ pub fn render_with_luminous_tuning(
             let v = (y as f32 + 0.5) / oh as f32;
             let sample = cubic_sample(grid, u, v, params.wet_pigment_visibility);
             let h_out = paper_out.height[(y as usize) * (ow as usize) + x as usize];
+            let relief = paper_relief(sample.slope, px_per_cell, params.paper_relief);
             let wet_look = (sample.depth / params.sheen_depth).clamp(0.0, 1.0);
             // The curve saturates the pixel's total amount, and each pigment
             // takes its share of the result, so an overlap approaches the
@@ -908,7 +946,11 @@ pub fn render_with_luminous_tuning(
                 let base = (sample.deposited[k]
                     + sample.suspended[k] * params.wet_pigment_visibility)
                     .max(0.0);
-                let grain = 1.0 + gran[k] * params.granulation_gain * (0.5 - h_out) * 2.0;
+                let grain = 1.0
+                    + (params.paper_tooth + gran[k] * params.granulation_gain)
+                        * (0.5 - h_out)
+                        * 2.0
+                    + relief;
                 let plain_base = base * share;
                 let grained = (plain_base * grain.max(0.0)).max(0.0);
                 coverage[k] = grained;
@@ -951,6 +993,9 @@ struct Sample {
     /// over pigments: 1 in a body, 0 outside, its 0.5 contour the outline.
     /// See the module doc, "Composite modes".
     mask: f32,
+    /// Rise of the reconstructed paper height toward the bottom right, per
+    /// cell: the sum of its two partial derivatives. See [`paper_relief`].
+    slope: f32,
 }
 
 /// Side of the cell window one sample reads: the 4x4 taps plus the ring
@@ -990,6 +1035,17 @@ fn cubic_weights(t: f32) -> [f32; 4] {
     ]
 }
 
+/// Derivatives of [`cubic_weights`] with respect to `t`; they sum to 0.
+fn cubic_weight_slopes(t: f32) -> [f32; 4] {
+    let u = 1.0 - t;
+    [
+        -u * u / 2.0,
+        (3.0 * t * t - 4.0 * t) / 2.0,
+        (-3.0 * t * t + 2.0 * t + 1.0) / 2.0,
+        t * t / 2.0,
+    ]
+}
+
 /// Cubic B-spline sample at normalised `(u, v)`; the same lookup the shader
 /// port performs on the sim buffers, evaluating the same 16 taps in the same
 /// order.
@@ -1004,6 +1060,8 @@ fn cubic_sample(grid: &SimulationGrid, u: f32, v: f32, wet_visibility: f32) -> S
     let ty = fy - y0 as f32;
     let wx = cubic_weights(tx);
     let wy = cubic_weights(ty);
+    let dwx = cubic_weight_slopes(tx);
+    let dwy = cubic_weight_slopes(ty);
     let n = grid.cell_count();
     let k_count = grid.pigment_count.min(super::palette::MAX_PIGMENTS);
     let mut out = Sample {
@@ -1012,6 +1070,7 @@ fn cubic_sample(grid: &SimulationGrid, u: f32, v: f32, wet_visibility: f32) -> S
         suspended: [0.0; super::palette::MAX_PIGMENTS],
         presence: [0.0; super::palette::MAX_PIGMENTS],
         mask: 0.0,
+        slope: 0.0,
     };
     let cell_presence = |k: usize, j: usize| {
         grid.pigments_deposited[k * n + j] + grid.pigments_in_water[k * n + j] * wet_visibility
@@ -1089,6 +1148,7 @@ fn cubic_sample(grid: &SimulationGrid, u: f32, v: f32, wet_visibility: f32) -> S
             let wgt = wxo * wyi;
             let i = cy * w + cx;
             out.depth += grid.pressure[i] * wgt;
+            out.slope += grid.paper_height[i] * (dwx[ox] * wyi + wxo * dwy[oy]);
             for k in 0..k_count {
                 out.deposited[k] += grid.pigments_deposited[k * n + i] * wgt;
                 out.suspended[k] += grid.pigments_in_water[k * n + i] * wgt;
@@ -1429,6 +1489,8 @@ pub(crate) mod tests {
         let (cells, out) = (32u32, 256u32);
         let params = RenderParams {
             granulation_gain: 0.0,
+            paper_tooth: 0.0,
+            paper_relief: 0.0,
             wet_pigment_visibility: 0.0,
             ..RenderParams::default()
         };
@@ -1452,6 +1514,8 @@ pub(crate) mod tests {
         let cell_px = (out / cells) as f32;
         let params = RenderParams {
             granulation_gain: 0.0,
+            paper_tooth: 0.0,
+            paper_relief: 0.0,
             wet_pigment_visibility: 0.0,
             ..RenderParams::default()
         };
@@ -1503,6 +1567,8 @@ pub(crate) mod tests {
         }
         let params = RenderParams {
             granulation_gain: 0.0,
+            paper_tooth: 0.0,
+            paper_relief: 0.0,
             wet_pigment_visibility: 0.0,
             ..RenderParams::default()
         };
@@ -1534,11 +1600,21 @@ pub(crate) mod tests {
         let n = grid.cell_count();
         for y in 8..24 {
             for x in 8..24 {
-                grid.pigments_deposited[3 * n + y * 32 + x] = 0.6;
+                // 0.65 is the deposit whose optical thickness (1.14) matches
+                // what this fixture stood for under the earlier, steeper tone
+                // curve (0.6 read 1.10 then and 1.08 now).
+                grid.pigments_deposited[3 * n + y * 32 + x] = 0.65;
             }
         }
         grid.pigments_deposited[3 * n + 16 * 32 + 16] = 0.0;
-        let params = RenderParams::default();
+        // The paper's tooth and relief are thickness terms and reach the
+        // luminous alpha by design; they are off here so the pixel reads the
+        // presence dilation alone.
+        let params = RenderParams {
+            paper_tooth: 0.0,
+            paper_relief: 0.0,
+            ..RenderParams::default()
+        };
         let sub = render(&grid, &palette, &field, &params);
         let lum = render(
             &grid.clone().with_composite_mode(CompositeMode::Luminous),
@@ -1554,7 +1630,7 @@ pub(crate) mod tests {
         );
         // The cubic reconstruction smooths the single-cell hole in the
         // deposit to a thin spot (the 4/6-weight tap sits on the bare cell
-        // against 1/6-weight taps on its 0.6 neighbours), so subtractive
+        // against 1/6-weight taps on its 0.65 neighbours), so subtractive
         // keeps it as a visible dip rather than a full hole.
         assert!(
             sub.pixel(16, 16)[3] < sub.pixel(10, 10)[3] - 0.05,
@@ -1588,6 +1664,8 @@ pub(crate) mod tests {
         }
         let params = RenderParams {
             granulation_gain: 0.0,
+            paper_tooth: 0.0,
+            paper_relief: 0.0,
             wet_pigment_visibility: 0.0,
             ..RenderParams::default()
         };
@@ -1678,6 +1756,8 @@ pub(crate) mod tests {
         let (grid, palette, field) = sheen_grid(12);
         let params = RenderParams {
             granulation_gain: 0.0,
+            paper_tooth: 0.0,
+            paper_relief: 0.0,
             ..RenderParams::default()
         };
         for mode in [CompositeMode::Subtractive, CompositeMode::Luminous] {
@@ -1717,6 +1797,8 @@ pub(crate) mod tests {
         let (grid, palette, field) = sheen_grid(13);
         let params = RenderParams {
             granulation_gain: 0.0,
+            paper_tooth: 0.0,
+            paper_relief: 0.0,
             ..RenderParams::default()
         };
         let sheet_lum = |depth: f32| {
@@ -1759,12 +1841,16 @@ pub(crate) mod tests {
             assert!(t < p.optical_max);
             prev = t;
         }
-        // A dried light wash sits near its swatch (thickness 1), a full
-        // deposit reads well past it, a faint halo stays faint.
+        // A dried light wash sits under its swatch (thickness 1), a full
+        // deposit reads well past it, a faint halo stays faint, and a rim
+        // holding ten bodies' pigment reads several times as dense as the
+        // body it borders.
         let light = p.optical(0.4);
-        assert!((0.75..1.1).contains(&light), "light wash at {light}");
+        assert!((0.5..0.8).contains(&light), "light wash at {light}");
         assert!(p.optical(1.0) > 1.3, "full deposit at {}", p.optical(1.0));
         assert!(p.optical(0.02) < 0.03, "halo at {}", p.optical(0.02));
+        let rim = p.optical(4.0);
+        assert!(rim > 4.5 * light, "rim at {rim} over a body at {light}");
     }
 
     #[test]
@@ -1831,6 +1917,8 @@ pub(crate) mod tests {
         let (grid, palette, field) = sheen_grid(14);
         let params = RenderParams {
             granulation_gain: 0.0,
+            paper_tooth: 0.0,
+            paper_relief: 0.0,
             ..RenderParams::default()
         };
         let n = grid.cell_count();

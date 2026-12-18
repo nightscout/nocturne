@@ -2,11 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const CSS = readFileSync(
-  new URL(
-    "../../../node_modules/@nocturne/ui/src/styles/range-palette.css",
-    import.meta.url
-  ),
-  "utf8",
+  new URL("../../../node_modules/@nocturne/ui/src/styles/range-palette.css", import.meta.url),
+  "utf8"
 );
 
 function token(name: string): [number, number, number] {
@@ -39,6 +36,6 @@ describe("range-palette.css", () => {
     "keeps text on --glucose-%s at WCAG AA",
     (band) => {
       expect(contrast(`glucose-${band}`, `glucose-${band}-foreground`)).toBeGreaterThanOrEqual(4.5);
-    },
+    }
   );
 });

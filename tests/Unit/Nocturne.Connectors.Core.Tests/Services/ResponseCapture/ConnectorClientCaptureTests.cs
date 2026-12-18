@@ -37,7 +37,7 @@ public class ConnectorClientCaptureTests
         store.List(tenant, "clientprobe").Should().ContainSingle().Which.Url.Should().Be("http://127.0.0.1/data");
     }
 
-    [ConnectorRegistration("ClientProbe", "probe-service", "PROBE", "ConnectSource.Nightscout")]
+    [ConnectorRegistration("ClientProbe", "probe-service", "PROBE", "ConnectSource.Nightscout", Manufacturer = null, Relay = false)]
     private sealed class ProbeConfiguration : BaseConnectorConfiguration;
 
     private sealed class Upstream : HttpMessageHandler

@@ -51,6 +51,7 @@ public class TotpControllerSetupFailureTests
         return new TotpController(
             _totpService.Object,
             new Mock<ITrustedDeviceService>().Object,
+            new Mock<IRecoveryCodeService>().Object,
             new SignInCompletion(
                 _totpService.Object, _tenantMemberService.Object, _sessionService.Object,
                 _subjectService.Object, _auditService.Object),

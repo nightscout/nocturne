@@ -15,7 +15,13 @@
     onBulkDelete?: () => void;
   }
 
-  let { globalFilter = $bindable(), table, selectedCount, onClearSelection, onBulkDelete }: Props = $props();
+  let {
+    globalFilter = $bindable(),
+    table,
+    selectedCount,
+    onClearSelection,
+    onBulkDelete,
+  }: Props = $props();
 </script>
 
 <!-- Toolbar -->
@@ -32,9 +38,7 @@
         class="max-w-sm"
       />
       {#if globalFilter}
-        <Button variant="ghost" size="sm" onclick={() => (globalFilter = "")}>
-          Clear
-        </Button>
+        <Button variant="ghost" size="sm" onclick={() => (globalFilter = "")}>Clear</Button>
       {/if}
     </div>
 
@@ -51,9 +55,7 @@
           {/snippet}
         </DropdownMenu.Trigger>
         <DropdownMenu.Content align="end">
-          {#each table
-            .getAllColumns()
-            .filter((col) => col.getCanHide()) as column (column.id)}
+          {#each table.getAllColumns().filter((col) => col.getCanHide()) as column (column.id)}
             <DropdownMenu.CheckboxItem
               checked={column.getIsVisible()}
               onCheckedChange={(value: boolean) => column.toggleVisibility(!!value)}
@@ -68,16 +70,12 @@
 
   <!-- Selection actions bar -->
   {#if selectedCount > 0}
-    <div
-      class="flex items-center justify-between rounded-md border bg-muted/50 px-4 py-2"
-    >
+    <div class="flex items-center justify-between rounded-md border bg-muted/50 px-4 py-2">
       <span class="text-sm font-medium">
         {plural(selectedCount, ["# record selected", "# records selected"])}
       </span>
       <div class="flex items-center gap-2">
-        <Button variant="outline" size="sm" onclick={onClearSelection}>
-          Clear
-        </Button>
+        <Button variant="outline" size="sm" onclick={onClearSelection}>Clear</Button>
         {#if onBulkDelete}
           <Button variant="destructive" size="sm" onclick={onBulkDelete}>
             <Trash2 class="mr-2 h-4 w-4" />

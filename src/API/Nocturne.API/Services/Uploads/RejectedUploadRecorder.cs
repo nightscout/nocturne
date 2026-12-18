@@ -74,7 +74,7 @@ public sealed class RejectedUploadRecorder(
         var left = (await store.GetAsync(1, 0, ct)).Pagination.Total;
         if (left == 0 && await owners.GetOwnerSubjectIdAsync(tenant.TenantId, ct) is { } owner)
             await notifications.ArchiveBySourceAsync(
-                owner, InAppNotificationType.DataRejectedUploads.ToWireString(), NotificationSource, NotificationArchiveReason.Completed, ct);
+                owner, InAppNotificationType.DataRejectedUploads, NotificationSource, NotificationArchiveReason.Completed, ct);
         return cleared;
     }
 
@@ -145,7 +145,7 @@ public sealed class RejectedUploadRecorder(
         JsonObject obj => new JsonObject(obj.Select(p => KeyValuePair.Create(p.Key, Shortened(p.Value?.DeepClone())))),
         JsonArray array => new JsonArray([.. array.Select(e => Shortened(e?.DeepClone()))]),
         JsonValue value when value.TryGetValue<string>(out var text) && text.Length > MaxStringLength =>
-            JsonValue.Create(ColumnText.Fit(text, MaxStringLength) + "…"),
+            JsonValue.Create(ColumnText.Cut(text, MaxStringLength, "…")),
         _ => node?.DeepClone(),
     };
 
@@ -169,16 +169,16 @@ public sealed class RejectedUploadRecorder(
                 return;
 
             await notifications.ArchiveBySourceAsync(
-                owner, InAppNotificationType.DataRejectedUploads.ToWireString(), NotificationSource, NotificationArchiveReason.Superseded, CancellationToken.None);
+                owner, InAppNotificationType.DataRejectedUploads, NotificationSource, NotificationArchiveReason.Superseded, CancellationToken.None);
             await notifications.CreateNotificationAsync(
                 userId: owner,
-                type: InAppNotificationType.DataRejectedUploads.ToWireString(),
+                type: InAppNotificationType.DataRejectedUploads,
                 title: NotificationLabel.RejectedUploads.ToWireString(),
                 category: NotificationCategory.Informational,
                 source: NotificationSource,
                 subtitle: NotificationLabel.RejectedUploadsSubtitle.ToWireString(),
                 sourceId: NotificationSource,
-                actions: [new NotificationActionDto { ActionId = "review", Label = NotificationLabel.Review.ToWireString(), Icon = "eye", Variant = "default" }],
+                actions: [new NotificationActionDto { ActionId = NotificationActionId.Review.ToWireString(), Label = NotificationLabel.Review.ToWireString(), Icon = "eye", Variant = "default" }],
                 cancellationToken: CancellationToken.None);
         }
         catch (Exception ex) when (StoreFailure.Is(ex)) { LogUnnotified(ex); }

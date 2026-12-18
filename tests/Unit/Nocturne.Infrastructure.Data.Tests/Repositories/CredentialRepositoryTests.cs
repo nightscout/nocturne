@@ -93,7 +93,7 @@ public class CredentialRepositoryTests : IDisposable
             await db.SaveChangesAsync();
         }
         await Passkeys().CreateAsync(Passkey(holder, [8, 8]), CancellationToken.None);
-        var subjectRead = await new SubjectRepository(new TestNocturneDbContextFactory(_db.CreateContext()), AccountLinkRoutes.Off)
+        var subjectRead = await new SubjectRepository(new TestNocturneDbContextFactory(_db.CreateContext()), AccountLinkRoutes.Off, time: TimeProvider.System)
             .GetAsync(holder, CancellationToken.None);
 
         var stored = await Passkeys().FindByCredentialIdAsync([8, 8], CancellationToken.None);

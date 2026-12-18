@@ -35,18 +35,12 @@ describe("Google Health instance settings", () => {
       onSave: vi.fn(),
       onDelete: vi.fn(),
     });
-    await expect
-      .element(page.getByRole("textbox", { name: "Callback URL" }))
-      .toHaveValue(callback);
-    await expect
-      .element(page.getByLabelText("Client secret"))
-      .toHaveAttribute("type", "password");
+    await expect.element(page.getByRole("textbox", { name: "Callback URL" })).toHaveValue(callback);
+    await expect.element(page.getByLabelText("Client secret")).toHaveAttribute("type", "password");
     await expect
       .element(page.getByText("The callback URL ends in /api/v4/google-health/oauth/callback."))
       .toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Save", exact: true }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Save", exact: true })).toBeVisible();
   });
 
   it("saves through the admin callback, clears the typed secret and preserves the callback URL", async () => {
@@ -60,9 +54,7 @@ describe("Google Health instance settings", () => {
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(() => onSave.mock.calls.length).toBe(1);
     await expect.element(page.getByLabelText("Client secret")).toHaveValue("");
-    await expect
-      .element(page.getByRole("textbox", { name: "Callback URL" }))
-      .toHaveValue(callback);
+    await expect.element(page.getByRole("textbox", { name: "Callback URL" })).toHaveValue(callback);
   });
 
   it("sends the callback only when it was edited", async () => {
@@ -96,9 +88,7 @@ describe("Google Health instance settings", () => {
     });
     await page.getByRole("textbox", { name: "Callback URL" }).fill(` ${stored} `);
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect
-      .element(page.getByRole("textbox", { name: "Callback URL" }))
-      .toHaveValue(stored);
+    await expect.element(page.getByRole("textbox", { name: "Callback URL" })).toHaveValue(stored);
   });
 });
 

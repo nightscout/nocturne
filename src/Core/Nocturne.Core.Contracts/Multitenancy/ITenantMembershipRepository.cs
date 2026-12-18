@@ -72,6 +72,14 @@ public interface ITenantMembershipRepository
     /// <summary>Whether a membership of <paramref name="tenantId"/> has per-tenant username <paramref name="username"/>.</summary>
     Task<bool> UsernameExistsAsync(Guid tenantId, string username, CancellationToken ct);
 
+    /// <summary>
+    /// Whether any membership of <paramref name="tenantId"/>, in force or not, holds
+    /// <paramref name="username"/>, on the membership or on its subject, the two places sign-in
+    /// resolves a username from. Not <see cref="UsernameExistsAsync"/>, which reads the membership alone.
+    /// The rows of <paramref name="exceptSubjectId"/>, on either side, do not count.
+    /// </summary>
+    Task<bool> MemberHoldsUsernameAsync(Guid tenantId, string username, CancellationToken ct, Guid? exceptSubjectId = null);
+
     /// <summary>The tenant's membership held by the Public system subject, with its roles; null when there is none.</summary>
     Task<TenantMemberRecord?> FindPublicMemberAsync(Guid tenantId, CancellationToken ct);
 
@@ -230,11 +238,11 @@ public interface ITenantMembershipRepository
     Task<SetupGate?> ReadSetupGateAsync(Guid tenantId, DateTime now, CancellationToken ct);
 
     /// <summary>
-    /// How many members, passkeys and identities at any provider the tenant has, counted as
-    /// <see cref="ReadSetupGateAsync"/> decides, for the log line of a refused setup gate.
+    /// How many members the tenant has, ended memberships included, as <see cref="ReadSetupGateAsync"/>
+    /// reads them, for the log line of a refused setup gate.
     /// </summary>
     /// <remarks>System-pinned, as <see cref="ReadSetupGateAsync"/> is.</remarks>
-    Task<SetupCredentialCounts> CountSetupCredentialsAsync(Guid tenantId, CancellationToken ct);
+    Task<int> CountMembersAsync(Guid tenantId, CancellationToken ct);
 
     /// <summary>The members of <paramref name="tenantId"/> who cannot sign in (<c>OrphanedSubjectFilter</c>).</summary>
     /// <remarks>System-pinned, as <see cref="ReadSetupGateAsync"/> is.</remarks>

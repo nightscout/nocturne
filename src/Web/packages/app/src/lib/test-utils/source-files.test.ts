@@ -2,11 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import {
-  packageSourceFiles,
-  packageSourceRoots,
-  sourceFiles,
-} from "./source-files";
+import { packageSourceFiles, packageSourceRoots, sourceFiles } from "./source-files";
 
 let root: string;
 
@@ -16,8 +12,7 @@ function touch(...parts: string[]) {
   writeFileSync(path, "");
 }
 
-const rel = (files: string[]) =>
-  files.map((f) => relative(root, f).replaceAll("\\", "/")).sort();
+const rel = (files: string[]) => files.map((f) => relative(root, f).replaceAll("\\", "/")).sort();
 
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), "source-files-"));
@@ -46,9 +41,9 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe("sourceFiles", () => {
   it("returns only the named file types, at any depth", () => {
-    expect(
-      rel(sourceFiles(join(root, "a"), { extensions: [".svelte"] }))
-    ).toEqual(["a/two.svelte"]);
+    expect(rel(sourceFiles(join(root, "a"), { extensions: [".svelte"] }))).toEqual([
+      "a/two.svelte",
+    ]);
     expect(rel(sourceFiles(join(root, "a"), { extensions: [".ts"] }))).toEqual([
       "a/deep/generated/hidden.ts",
       "a/deep/six.ts",
@@ -57,9 +52,10 @@ describe("sourceFiles", () => {
       "a/one.ts",
       "a/three.svelte.ts",
     ]);
-    expect(
-      rel(sourceFiles(join(root, "a"), { extensions: [".svelte.ts", ".js"] }))
-    ).toEqual(["a/four.js", "a/three.svelte.ts"]);
+    expect(rel(sourceFiles(join(root, "a"), { extensions: [".svelte.ts", ".js"] }))).toEqual([
+      "a/four.js",
+      "a/three.svelte.ts",
+    ]);
   });
 
   it("skips node_modules and .svelte-kit, and any directory it is told to", () => {

@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Mappers;
@@ -54,6 +55,7 @@ public static class RecordIdKey
             return _ => false;
 
         var key = ParseIdToGuid(id);
-        return e => e.LegacyId == id || e.Id == key;
+        var forms = LegacyIdCase.LookupForms(id);
+        return e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || e.Id == key;
     }
 }

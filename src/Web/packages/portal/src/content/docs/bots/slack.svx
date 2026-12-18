@@ -62,14 +62,15 @@ Slack sends events, slash commands, and interactive actions to a single Request 
 to:
 
 ```
-https://your-instance.com/api/v4/webhooks/slack
+https://nocturne.example.com/api/v4/webhooks/slack
 ```
 
 in each of these places that applies:
 
-- **Slash Commands**: create a `/bg` command (and any others you want) with this Request URL.
+- **Slash Commands**: create a `/bg` command and a `/connect` command (and any others you
+  want) with this Request URL.
 - **Interactivity & Shortcuts**: turn on Interactivity and set the Request URL (needed for
-  the **Acknowledge** / **Resolve** buttons on alerts).
+  the **Acknowledge** button on alerts).
 - **Event Subscriptions**: if you enable events, set the Request URL here too.
 
 <Callout type="info" title="Verify the URL after configuring credentials">

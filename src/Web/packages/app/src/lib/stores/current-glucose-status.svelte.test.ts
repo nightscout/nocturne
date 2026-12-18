@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
 import { refreshSummaryOnNewReading } from "./current-glucose-status.svelte";
@@ -7,7 +8,11 @@ const queries = vi.hoisted(() => ({ created: 0 }));
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
   getSummary: () => {
     queries.created++;
-    return summary;
+    return remoteQuery(() => summary.current, {
+      ready: () => summary.ready,
+      loading: () => summary.loading,
+      refresh: () => summary.refresh(),
+    });
   },
 }));
 
@@ -22,8 +27,8 @@ const summary = $state({
 const roots: Array<() => void> = [];
 
 /**
- * Each call re-runs the effect even for an equal `mills`, so a repeat reaches
- * the already-described check instead of being absorbed by `$state` equality.
+ * Each call re-runs the effect even for an equal `mills`, so a repeat reaches the already-described
+ * check instead of being absorbed by `$state` equality.
  */
 function startWithReading(initial: number | undefined, enabled = true) {
   let reading = $state({ mills: initial });

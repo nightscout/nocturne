@@ -28,6 +28,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// file holds across an <c>await</c> ends up.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class HostPersistenceGuardTests
 {
     private sealed record Exemption(string File, string Reason, bool CoversMembers = false);

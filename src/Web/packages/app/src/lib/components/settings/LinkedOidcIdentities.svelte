@@ -1,5 +1,6 @@
 <script lang="ts">
-  import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
+  import { createMessageState } from "#lib/hooks/message-state.svelte.js";
+  import MessageBanner from "#lib/forms/MessageBanner.svelte";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -10,7 +11,6 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Clock from "@lucide/svelte/icons/clock";
-  import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { fingerprintArtwork } from "#lib/watercolour-icons.js";
   import { formatMediumDateTime } from "#lib/utils/formatting.js";
@@ -20,6 +20,7 @@
   } from "#lib/api/generated/oidcs.generated.remote.js";
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
+  import ProviderAccountName from "#lib/components/auth/ProviderAccountName.svelte";
   import { isRecord } from "#lib/utils/type-guards.js";
   import { getProvidersInfo } from "#routes/(unauthenticated)/auth/auth.remote.js";
 
@@ -37,15 +38,14 @@
   const providersQuery = getProvidersInfo();
 
   const identities = $derived(linkedQuery.current?.identities ?? []);
+  const relayNeedsPasskey = $derived(linkedQuery.current?.relayNeedsPasskey ?? false);
   const isLoading = $derived(linkedQuery.loading);
-
-  let errorMessage = $state<string | null>(null);
-  let successMessage = $state<string | null>(null);
 
   let showRemoveDialog = $state(false);
   let removeTarget = $state<{
     id?: string;
     providerName?: string;
+    loginName?: string | null;
     email?: string | null;
   } | null>(null);
   let isRemoving = $state<string | null>(null);
@@ -54,26 +54,39 @@
 
   const canRemove = $derived(primaryAuthFactorCount > 1);
 
+  /** A Nocturne Relay link that needs linking again leaves the relay free to pick. */
   const linkedProviderIds = $derived(
-    new Set(identities.map((i) => i.providerId).filter((id): id is string => Boolean(id)))
-  );
-
-  const availableProviders = $derived(
-    (providersQuery.current?.providers ?? []).filter(
-      (p) => p.id && !linkedProviderIds.has(p.id)
+    new Set(
+      identities
+        .filter((i) => !i.needsRelink)
+        .map((i) => i.providerId)
+        .filter((id): id is string => Boolean(id))
     )
   );
 
-  function clearMessagesSoon() {
-    setTimeout(() => {
-      errorMessage = null;
-      successMessage = null;
-    }, 5000);
+  const upstreamNames: Record<string, string> = {
+    google: "Google",
+    microsoft: "Microsoft",
+    github: "GitHub",
+    discord: "Discord",
+  };
+
+  function upstreamName(code: string | null | undefined): string | undefined {
+    return code ? (upstreamNames[code] ?? code) : undefined;
   }
+
+  const availableProviders = $derived(
+    (providersQuery.current?.providers ?? []).filter((p) => p.id && !linkedProviderIds.has(p.id))
+  );
+
+  const removeTargetAccount = $derived(removeTarget?.loginName ?? removeTarget?.email);
+
+  const message = createMessageState({ clearAfterMs: 5000 });
 
   function confirmRemove(identity: {
     id?: string;
     providerName?: string;
+    loginName?: string | null;
     email?: string | null;
   }) {
     removeTarget = identity;
@@ -87,23 +100,22 @@
   async function handleRemove() {
     if (!removeTarget?.id) return;
     isRemoving = removeTarget.id;
-    errorMessage = null;
+    message.clear();
     showRemoveDialog = false;
 
     try {
       await unlinkIdentity(removeTarget.id);
       await invalidateAll();
-      successMessage = "Sign-in method removed.";
-      clearMessagesSoon();
+      message.success("Sign-in method removed.", { wash: false });
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
-      if (errorStatus(err) === 409 || errorBodyCode(err) === "last_factor") {
-        errorMessage =
-          "Cannot remove your only sign-in method. Add another first.";
+      if (errorBodyCode(err) === "owner_passkey_required") {
+        message.error("You own a site. Add a passkey before you remove this sign-in method.");
+      } else if (errorStatus(err) === 409 || errorBodyCode(err) === "last_factor") {
+        message.error("Cannot remove your only sign-in method. Add another first.");
       } else {
-        errorMessage = describeSubmitError(err, "Failed to remove sign-in method.");
+        message.error(describeSubmitError(err, "Failed to remove sign-in method."));
       }
-      clearMessagesSoon();
     } finally {
       isRemoving = null;
       removeTarget = null;
@@ -131,36 +143,25 @@
           Linked sign-in methods
         </Card.Title>
         <Card.Description>
-          Sign in to Nocturne with an external identity provider such as
-          Google, Microsoft, or GitHub.
+          Sign in to Nocturne with an external identity provider such as Google, Microsoft, or
+          GitHub.
         </Card.Description>
       </div>
       {#if !readOnly}
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={availableProviders.length === 0}
-        onclick={openPicker}
-      >
-        <Plus class="mr-1.5 h-3.5 w-3.5" />
-        Link an account
-      </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={availableProviders.length === 0}
+          onclick={openPicker}
+        >
+          <Plus class="mr-1.5 h-3.5 w-3.5" />
+          Link an account
+        </Button>
       {/if}
     </div>
   </Card.Header>
   <Card.Content class="space-y-3">
-    {#if errorMessage}
-      <div
-        class="flex items-start gap-3 rounded-md border border-destructive/20 bg-destructive/5 p-3"
-      >
-        <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-        <p class="text-sm text-destructive">{errorMessage}</p>
-      </div>
-    {/if}
-
-    {#if successMessage}
-      <SuccessBanner wash={false}>{successMessage}</SuccessBanner>
-    {/if}
+    <MessageBanner message={message.current} />
 
     {#if isLoading}
       <div class="flex items-center justify-center py-8">
@@ -174,24 +175,49 @@
       />
     {:else}
       {#each identities as identity (identity.id)}
-        <div
-          class="flex items-center justify-between gap-4 rounded-md border p-3"
-        >
+        <div class="flex items-center justify-between gap-4 rounded-md border p-3">
           <div class="space-y-1 flex-1 min-w-0">
             <p class="flex flex-wrap items-center gap-2 text-sm font-medium">
               {identity.providerName ?? "Unknown provider"}
+              {#if identity.isNocturneRelay && upstreamName(identity.upstreamProvider)}
+                <span class="font-normal text-muted-foreground">
+                  with {upstreamName(identity.upstreamProvider)}
+                </span>
+              {/if}
               {#if identity.id === justAddedId}
                 <Badge variant="secondary" size="sm">Added just now</Badge>
               {/if}
+              {#if identity.needsRelink}
+                <Badge variant="outline" size="sm">Link again</Badge>
+              {/if}
             </p>
+            {#if identity.loginName}
+              <p class="text-sm" data-testid="linked-login-name">
+                <ProviderAccountName name={identity.loginName} />
+              </p>
+            {:else if identity.displayName}
+              <p class="text-sm" data-testid="linked-display-name">
+                Name: <ProviderAccountName name={identity.displayName} />
+              </p>
+            {/if}
+            {#if identity.needsRelink}
+              <p class="text-xs text-muted-foreground">
+                This link stopped working when this server connected to Nocturne Relay again. Link
+                Nocturne Relay again to sign in with it.
+              </p>
+            {/if}
+            {#if identity.keptForOwnerSignIn && !readOnly}
+              <p class="text-xs text-muted-foreground">
+                You own a site. Without this sign-in method, you can sign in only through Nocturne
+                Relay. Add a passkey before you remove it.
+              </p>
+            {/if}
             {#if identity.email}
               <p class="text-xs text-muted-foreground truncate">
                 {identity.email}
               </p>
             {/if}
-            <div
-              class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
-            >
+            <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
               {#if identity.linkedAt}
                 <span class="flex items-center gap-1">
                   <Clock class="h-3 w-3" />
@@ -207,21 +233,25 @@
             </div>
           </div>
           {#if !readOnly}
-          <Button
-            type="button"
-            variant="ghost-destructive"
-            size="sm"
-            class="shrink-0"
-            disabled={!canRemove || isRemoving === identity.id}
-            title={!canRemove ? "This is your only sign-in method." : undefined}
-            onclick={() => confirmRemove(identity)}
-          >
-            {#if isRemoving === identity.id}
-              <Loader2 class="h-3.5 w-3.5 animate-spin" />
-            {:else}
-              <Trash2 class="h-3.5 w-3.5" />
-            {/if}
-          </Button>
+            <Button
+              type="button"
+              variant="ghost-destructive"
+              size="sm"
+              class="shrink-0"
+              disabled={!canRemove || identity.keptForOwnerSignIn || isRemoving === identity.id}
+              title={!canRemove
+                ? "This is your only sign-in method."
+                : identity.keptForOwnerSignIn
+                  ? "Add a passkey before you remove this sign-in method."
+                  : undefined}
+              onclick={() => confirmRemove(identity)}
+            >
+              {#if isRemoving === identity.id}
+                <Loader2 class="h-3.5 w-3.5 animate-spin" />
+              {:else}
+                <Trash2 class="h-3.5 w-3.5" />
+              {/if}
+            </Button>
           {/if}
         </div>
       {/each}
@@ -234,9 +264,7 @@
     {/if}
 
     {#if availableProviders.length === 0 && identities.length > 0}
-      <p class="text-xs text-muted-foreground">
-        All available providers are already linked.
-      </p>
+      <p class="text-xs text-muted-foreground">All available providers are already linked.</p>
     {/if}
   </Card.Content>
 </Card.Root>
@@ -247,16 +275,18 @@
     <Dialog.Header>
       <Dialog.Title>Remove sign-in method</Dialog.Title>
       <Dialog.Description>
-        Are you sure you want to remove the {removeTarget?.providerName ??
-          "linked"} sign-in method{removeTarget?.email
-          ? ` for ${removeTarget.email}`
-          : ""}? You will no longer be able to sign in with this provider.
+        {#if removeTargetAccount}
+          Are you sure you want to remove the {removeTarget?.providerName ?? "linked"} sign-in method
+          for
+          <ProviderAccountName name={removeTargetAccount} />?
+        {:else}
+          Are you sure you want to remove the {removeTarget?.providerName ?? "linked"} sign-in method?
+        {/if}
+        You will no longer be able to sign in with this provider.
       </Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showRemoveDialog = false)}>
-        Cancel
-      </Button>
+      <Button variant="outline" onclick={() => (showRemoveDialog = false)}>Cancel</Button>
       <Button variant="destructive" onclick={handleRemove}>Remove</Button>
     </Dialog.Footer>
   </Dialog.Content>
@@ -280,21 +310,26 @@
         />
       {:else}
         {#each availableProviders as provider (provider.id)}
+          {@const needsPasskey = provider.isNocturneRelay && relayNeedsPasskey}
           <Button
             variant="outline"
             class="w-full justify-start"
+            disabled={needsPasskey}
             onclick={() => pickProvider(provider.id)}
           >
             <Link2 class="mr-2 h-4 w-4" />
             {provider.name ?? provider.id}
           </Button>
+          {#if needsPasskey}
+            <p class="text-xs text-muted-foreground">
+              You own a site. Add a passkey before you link Nocturne Relay sign-in.
+            </p>
+          {/if}
         {/each}
       {/if}
     </div>
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (showPickerDialog = false)}>
-        Cancel
-      </Button>
+      <Button variant="outline" onclick={() => (showPickerDialog = false)}>Cancel</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

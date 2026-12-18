@@ -21,7 +21,8 @@
     /** The top mark has a second part on the far element. */
     | "parts";
 
-  let { layout, oncontext }: { layout: Layout; oncontext: (ctx: CoachMarkContext) => void } = $props();
+  let { layout, oncontext }: { layout: Layout; oncontext: (ctx: CoachMarkContext) => void } =
+    $props();
 
   const adapter: CoachMarkAdapter = {
     fetchAll: async () => [],
@@ -31,23 +32,48 @@
   // svelte-ignore state_referenced_locally
   const sequences: SequenceConfig =
     layout === "two-tours"
-      ? { top: { priority: 100, steps: ["top.near"] }, other: { priority: 50, steps: ["other.far"] } }
-      : { top: { priority: 100, steps: ["top.near", "top.far"] }, other: { priority: 50, steps: ["other.far"] } };
+      ? {
+          top: { priority: 100, steps: ["top.near"] },
+          other: { priority: 50, steps: ["other.far"] },
+        }
+      : {
+          top: { priority: 100, steps: ["top.near", "top.far"] },
+          other: { priority: 50, steps: ["other.far"] },
+        };
 
   const farKey = $derived(layout === "two-tours" ? "other.far" : "top.far");
 </script>
 
-<CoachMarkProvider {adapter} labels={coachLabels()} {sequences} settleDelay={10} seenDwellMs={100000}>
+<CoachMarkProvider
+  {adapter}
+  labels={coachLabels()}
+  {sequences}
+  settleDelay={10}
+  seenDwellMs={100000}
+>
   <Probe {oncontext} />
   {#if layout !== "far-only"}
-    <div {@attach coachmark({ key: "top.near", title: "Near", description: "The top of the page." })}>Near target</div>
+    <div
+      {@attach coachmark({ key: "top.near", title: "Near", description: "The top of the page." })}
+    >
+      Near target
+    </div>
   {/if}
   <div class="h-[3000px]"></div>
   {#if layout === "parts"}
-    <div {@attach coachmark({ key: "top.near", step: 1, title: "Near, part two", description: "The foot of the page." })}>
+    <div
+      {@attach coachmark({
+        key: "top.near",
+        step: 1,
+        title: "Near, part two",
+        description: "The foot of the page.",
+      })}
+    >
       Far target
     </div>
   {:else}
-    <div {@attach coachmark({ key: farKey, title: "Far", description: "The foot of the page." })}>Far target</div>
+    <div {@attach coachmark({ key: farKey, title: "Far", description: "The foot of the page." })}>
+      Far target
+    </div>
   {/if}
 </CoachMarkProvider>

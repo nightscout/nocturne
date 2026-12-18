@@ -176,8 +176,8 @@ public class MyFitnessPalClockTests
                 Mock.Of<IRetryDelayStrategy>(),
                 TokenProvider,
                 configService.Object,
-                publisher ?? recording.Object,
-                clock);
+                clock,
+                publisher ?? recording.Object);
         }
     }
 

@@ -23,9 +23,7 @@ describe("AppliedFiltersSummary", () => {
     await expect.element(summary).toHaveTextContent(/Profile: Weekday\./);
     await expect
       .element(summary)
-      .toHaveTextContent(
-        /Time not used: Exercise and Time not in closed loop\./
-      );
+      .toHaveTextContent(/Time not used: Exercise and Time not in closed loop\./);
     await expect.element(summary).not.toHaveTextContent(/Illness/);
   });
 
@@ -33,16 +31,12 @@ describe("AppliedFiltersSummary", () => {
     render(AppliedFiltersSummary, {
       props: {
         applied: {
-          days: Object.values(DayOfWeek).filter(
-            (d) => typeof d === "number"
-          ) as DayOfWeek[],
+          days: Object.values(DayOfWeek).filter((d) => typeof d === "number") as DayOfWeek[],
         },
       },
     });
 
-    expect(
-      page.getByTestId("loop-analysis-applied-filters").elements()
-    ).toHaveLength(0);
+    expect(page.getByTestId("loop-analysis-applied-filters").elements()).toHaveLength(0);
   });
 
   it("names what the response counted as exercise when exercise time is not used", async () => {
@@ -104,8 +98,6 @@ describe("AppliedFiltersSummary", () => {
       },
     });
 
-    expect(
-      page.getByTestId("loop-analysis-exercise-definition").elements()
-    ).toHaveLength(0);
+    expect(page.getByTestId("loop-analysis-exercise-definition").elements()).toHaveLength(0);
   });
 });

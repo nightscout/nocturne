@@ -16,7 +16,7 @@ interface SetCall {
 interface DeleteCall {
   op: "delete";
   name: string;
-  opts: { path: string; domain?: string };
+  opts: { path: string; domain?: string; secure?: boolean };
 }
 
 type RecordedCall = SetCall | DeleteCall;
@@ -76,15 +76,11 @@ describe("propagateAuthCookies", () => {
     );
 
     const setByName = Object.fromEntries(
-      calls
-        .filter((c): c is SetCall => c.op === "set")
-        .map((c) => [c.name, c])
+      calls.filter((c): c is SetCall => c.op === "set").map((c) => [c.name, c])
     );
 
     expect(setByName[AUTH_COOKIE_NAMES.accessToken]?.value).toBe("access");
-    expect(setByName[AUTH_COOKIE_NAMES.refreshToken]?.value).toBe(
-      "rotated-refresh"
-    );
+    expect(setByName[AUTH_COOKIE_NAMES.refreshToken]?.value).toBe("rotated-refresh");
     expect(setByName[AUTH_COOKIE_NAMES.refreshToken]?.opts.httpOnly).toBe(true);
     expect(setByName[AUTH_COOKIE_NAMES.refreshToken]?.opts.maxAge).toBe(604800);
 
@@ -111,10 +107,7 @@ describe("propagateAuthCookies", () => {
     const { cookies, calls } = createRecordingCookies();
 
     propagateAuthCookies(
-      [
-        "nocturne-language=en; Path=/; Max-Age=31536000",
-        "some_analytics_id=abc123; Path=/",
-      ],
+      ["nocturne-language=en; Path=/; Max-Age=31536000", "some_analytics_id=abc123; Path=/"],
       cookies
     );
 
@@ -125,9 +118,7 @@ describe("propagateAuthCookies", () => {
     const { cookies, calls } = createRecordingCookies();
 
     propagateAuthCookies(
-      [
-        `${AUTH_COOKIE_NAMES.guestSession}=encrypted-grant; Path=/; HttpOnly; Secure; SameSite=Lax`,
-      ],
+      [`${AUTH_COOKIE_NAMES.guestSession}=encrypted-grant; Path=/; HttpOnly; Secure; SameSite=Lax`],
       cookies
     );
 
@@ -140,13 +131,49 @@ describe("propagateAuthCookies", () => {
     });
   });
 
-  it("propagates the guest session cookie's deletion", () => {
+  it("hands the jar the value the API encoded, so the jar's own encoding does not double it", () => {
     const { cookies, calls } = createRecordingCookies();
 
     propagateAuthCookies(
-      [`${AUTH_COOKIE_NAMES.guestSession}=; Path=/; Max-Age=0`],
+      [
+        `${AUTH_COOKIE_NAMES.recoverySession}=a%20b; Path=/; Secure; SameSite=Lax`,
+        `${AUTH_COOKIE_NAMES.lastSignIn}=oidc%3A0195f2c4; Path=/; Secure; SameSite=Lax`,
+      ],
       cookies
     );
+
+    expect(calls.map((c) => (c.op === "set" ? c.value : null))).toEqual(["a b", "oidc:0195f2c4"]);
+  });
+
+  it("keeps a value that is not valid percent-encoding as it came", () => {
+    const { cookies, calls } = createRecordingCookies();
+
+    propagateAuthCookies([`${AUTH_COOKIE_NAMES.recoverySession}=100%; Path=/`], cookies);
+
+    expect(calls[0]).toMatchObject({ op: "set", value: "100%" });
+  });
+
+  it("propagates the expiry of an answered identity offer as a Secure one, which its prefix asks for", () => {
+    const { cookies, calls } = createRecordingCookies();
+
+    propagateAuthCookies(
+      [
+        `${AUTH_COOKIE_NAMES.pendingIdentityLink}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; httponly`,
+      ],
+      cookies
+    );
+
+    expect(calls[0]).toMatchObject({
+      op: "delete",
+      name: "__Host-Nocturne.PendingIdentityLink",
+      opts: { path: "/", secure: true },
+    });
+  });
+
+  it("propagates the guest session cookie's deletion", () => {
+    const { cookies, calls } = createRecordingCookies();
+
+    propagateAuthCookies([`${AUTH_COOKIE_NAMES.guestSession}=; Path=/; Max-Age=0`], cookies);
 
     expect(calls[0]).toMatchObject({
       op: "delete",
@@ -175,9 +202,7 @@ describe("propagateAuthCookies", () => {
 
     const spent = createRecordingCookies();
     propagateAuthCookies(
-      [
-        `${AUTH_COOKIE_NAMES.recoverySession}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT`,
-      ],
+      [`${AUTH_COOKIE_NAMES.recoverySession}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT`],
       spent.cookies
     );
 
@@ -237,10 +262,7 @@ describe("propagateAuthCookies", () => {
   it("defaults Path to / when the Set-Cookie omits it", () => {
     const { cookies, calls } = createRecordingCookies();
 
-    propagateAuthCookies(
-      [`${AUTH_COOKIE_NAMES.accessToken}=t; HttpOnly; Secure`],
-      cookies
-    );
+    propagateAuthCookies([`${AUTH_COOKIE_NAMES.accessToken}=t; HttpOnly; Secure`], cookies);
 
     expect(calls[0]).toMatchObject({
       op: "set",
@@ -331,9 +353,7 @@ describe("propagateAuthCookies with a same-name pair", () => {
         },
       },
     ]);
-    expect(raw).toEqual([
-      `${AUTH_COOKIE_NAMES.accessToken}=; Path=/; Expires=${EXPIRED}`,
-    ]);
+    expect(raw).toEqual([`${AUTH_COOKIE_NAMES.accessToken}=; Path=/; Expires=${EXPIRED}`]);
   });
 
   it("routes a lone host-scoped cookie through the jar, not the raw sink", () => {

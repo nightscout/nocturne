@@ -8,6 +8,7 @@ using Moq;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Monitoring;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -95,6 +96,7 @@ public class TrackerAlertRuleSyncServiceTests
         double? lowReservoirUnits = null,
         NotificationUrgency lowReservoirUrgency = NotificationUrgency.Warn,
         string? userId = null,
+        string name = "Sensor",
         params TrackerNotificationThresholdEntity[] thresholds)
     {
         if (userId is null)
@@ -106,7 +108,7 @@ public class TrackerAlertRuleSyncServiceTests
             Id = Guid.NewGuid(),
             TenantId = _tenantId,
             CreatedBy = userId ?? _definitionOwner.ToString(),
-            Name = "Sensor",
+            Name = name,
             Mode = mode,
             LifespanHours = lifespanHours,
             Category = category,
@@ -777,5 +779,33 @@ public class TrackerAlertRuleSyncServiceTests
 
         await using var db = Db();
         (await db.AlertRules.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_threshold_rule_name_cut_to_the_column_never_ends_on_half_a_surrogate_pair()
+    {
+        var definition = await SeedDefinitionAsync(
+            name: new string('a', ColumnLengths.AlertRule.Name - 1) + "\U0001F600",
+            thresholds: [Threshold(12)]);
+
+        await _sut.SyncDefinitionAsync(definition.Id);
+
+        await using var db = Db();
+        (await db.AlertRules.SingleAsync()).Name.Should().Be(new string('a', ColumnLengths.AlertRule.Name - 1));
+    }
+
+    [Fact]
+    public async Task A_low_reservoir_rule_name_cut_to_the_column_never_ends_on_half_a_surrogate_pair()
+    {
+        var definition = await SeedDefinitionAsync(
+            category: TrackerCategory.Reservoir,
+            lowReservoirUnits: 20,
+            name: new string('a', ColumnLengths.AlertRule.Name - 1) + "\U0001F600");
+
+        await _sut.SyncDefinitionAsync(definition.Id);
+
+        await using var db = Db();
+        (await db.AlertRules.SingleAsync(r => r.ConditionType == AlertConditionType.Reservoir)).Name
+            .Should().Be(new string('a', ColumnLengths.AlertRule.Name - 1));
     }
 }

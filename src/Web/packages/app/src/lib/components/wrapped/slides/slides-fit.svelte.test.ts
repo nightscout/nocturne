@@ -1,6 +1,12 @@
 import { render } from "vitest-browser-svelte";
 import { describe, expect, it, vi } from "vitest";
-import { WrappedArchetype, WrappedSlideKind, WrappedUnit, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
+import {
+  WrappedArchetype,
+  WrappedSlideKind,
+  WrappedUnit,
+  type WrappedSlide,
+  type WrappedStory,
+} from "@nocturne/api-client";
 import { CHAPTER_IDS, type ChapterId } from "../engine/chapter-ids.js";
 import { chapterTitle } from "../engine/chapter-titles.svelte.js";
 import type { SlideEntry } from "../engine/story.js";
@@ -35,7 +41,12 @@ const LARGEST: Partial<Record<WrappedSlideKind, Partial<WrappedSlide>>> = {
     },
   },
   [K.Coda]: {
-    coda: { archetype: WrappedArchetype.WeekendRider, readings: 105_120, tirPercent: 100, headlines: [K.Steps, K.Heartbeats, K.Tower] },
+    coda: {
+      archetype: WrappedArchetype.WeekendRider,
+      readings: 105_120,
+      tirPercent: 100,
+      headlines: [K.Steps, K.Heartbeats, K.Tower],
+    },
   },
 };
 
@@ -59,11 +70,20 @@ const story: WrappedStory = {
     full: day % 40 === 0,
     coverage: 1,
   })),
-  dots: Array.from({ length: 1460 }, (_, i) => ({ day: Math.floor(i / 4), minute: (i % 4) * 360 + 90, mgdl: 60 + ((i * 37) % 200) })),
+  dots: Array.from({ length: 1460 }, (_, i) => ({
+    day: Math.floor(i / 4),
+    minute: (i % 4) * 360 + 90,
+    mgdl: 60 + ((i * 37) % 200),
+  })),
   slides,
 };
 
-const entryOf = (slide: WrappedSlide): SlideEntry<WrappedSlide> => ({ type: "slide", chapter: "Numbers", seconds: 7, slide });
+const entryOf = (slide: WrappedSlide): SlideEntry<WrappedSlide> => ({
+  type: "slide",
+  chapter: "Numbers",
+  seconds: 7,
+  slide,
+});
 
 /** The words of `root` that run past its sides, each with how far. */
 function overflowing(root: Element): string[] {
@@ -77,7 +97,9 @@ function overflowing(root: Element): string[] {
     range.selectNodeContents(node);
     for (const rect of range.getClientRects()) {
       if (rect.width > 0 && (rect.right > box.right + 0.5 || rect.left < box.left - 0.5)) {
-        out.push(`${text.slice(0, 40)} (${Math.round(rect.left - box.left)} to ${Math.round(rect.right - box.left)})`);
+        out.push(
+          `${text.slice(0, 40)} (${Math.round(rect.left - box.left)} to ${Math.round(rect.right - box.left)})`
+        );
         break;
       }
     }
@@ -92,7 +114,13 @@ describe("every slide and chapter card at a phone's width", () => {
     await document.fonts.ready;
     const runs: Record<string, string[]> = {};
     for (const slide of slides) {
-      const screen = render(SlideOnScreen, { entry: entryOf(slide), story, chapters, width, height: 700 });
+      const screen = render(SlideOnScreen, {
+        entry: entryOf(slide),
+        story,
+        chapters,
+        width,
+        height: 700,
+      });
       const section = screen.container.querySelector("[data-story-slide]")!;
       await expect.poll(() => section.textContent?.trim().length ?? 0).toBeGreaterThan(0);
       const out = overflowing(section);
@@ -101,7 +129,13 @@ describe("every slide and chapter card at a phone's width", () => {
     }
     for (const chapter of chapters) {
       const card = { chapter, title: chapterTitle(chapter, slides) };
-      const screen = render(SlideOnScreen, { entry: entryOf(slides[0]!), story, card, width, height: 700 });
+      const screen = render(SlideOnScreen, {
+        entry: entryOf(slides[0]!),
+        story,
+        card,
+        width,
+        height: 700,
+      });
       const section = screen.container.querySelector("[data-story-slide]")!;
       await expect.poll(() => section.textContent?.trim().length ?? 0).toBeGreaterThan(0);
       const out = overflowing(section);

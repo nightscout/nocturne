@@ -1,5 +1,5 @@
-using Microsoft.EntityFrameworkCore;
-using Nocturne.API.Services.Chat;
+using Nocturne.API.Models.Relay;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -27,6 +27,9 @@ namespace Nocturne.API.Services.Alerts;
 ///   <item>A channel whose destination was typed in delivers until its stop (<see cref="AlertRuleChannelSnapshot.StopsAt"/>).</item>
 ///   <item>A device channel, and one an integration made, always delivers.</item>
 /// </list>
+/// A channel that sends through Nocturne Relay (<see cref="RelayHealth.IsRelayed"/>) and
+/// would deliver by the rules above delivers only while the relay does on its platform
+/// (<see cref="AlertChannelState.RelayUnavailable"/>).
 /// Nothing is deleted when a channel does not deliver, so it delivers again with no edit once its
 /// member may receive again. Removal deletes a member's chat links, so a member who joins again
 /// must link their chat account again before a direct message reaches them, and a typed destination
@@ -37,15 +40,36 @@ public sealed class AlertChannelStates
     private readonly IReadOnlySet<Guid>? _receivers;
     private readonly IReadOnlyDictionary<(string Platform, string PlatformUserId), Guid> _links;
     private readonly DateTime _now;
+    private readonly RelayChannels _relay;
 
     private AlertChannelStates(
         IReadOnlySet<Guid>? receivers,
         IReadOnlyDictionary<(string, string), Guid> links,
-        DateTime now)
+        DateTime now,
+        RelayChannels relay)
     {
         _receivers = receivers;
         _links = links;
         _now = now;
+        _relay = relay;
+    }
+
+    /// <summary>The relay as the channels judged here see it: which types it carries, and whether each delivers.</summary>
+    public sealed record RelayChannels(RelayHealth? Health)
+    {
+        public static readonly RelayChannels None = new((RelayHealth?)null);
+
+        public bool IsRelayed(ChannelType channelType) => Health?.IsRelayed(channelType) == true;
+
+        public static async Task<RelayChannels> LoadAsync(IRelayChannelGate gate, CancellationToken ct) =>
+            new(await gate.HealthAsync(ct));
+
+        /// <summary>The relay's health, read only when a channel among <paramref name="channels"/> is a chat platform's.</summary>
+        public static async Task<RelayChannels> LoadAsync(
+            IRelayChannelGate gate, IEnumerable<AlertRuleChannelSnapshot> channels, CancellationToken ct) =>
+            channels.Any(c => ChannelDestinations.PlatformOf(c.ChannelType) is not null)
+                ? await LoadAsync(gate, ct)
+                : new((RelayHealth?)null);
     }
 
     /// <summary>
@@ -58,30 +82,30 @@ public sealed class AlertChannelStates
         DateTime now,
         ITenantMembershipRepository members,
         INocturneDbContextFactory contexts,
+        IRelayChannelGate relay,
         CancellationToken ct)
     {
-        var modes = channels.Select(c => ChannelDestinations.ModeOf(c.ChannelType)).ToHashSet();
+        var list = channels as IReadOnlyCollection<AlertRuleChannelSnapshot> ?? channels.ToList();
+        var relayChannels = await RelayChannels.LoadAsync(relay, list, ct);
+        var modes = list.Select(c => ChannelDestinations.ModeOf(c.ChannelType)).ToHashSet();
         var linked = modes.Contains(ChannelDestinationMode.LinkedIdentity);
         if (!linked && !modes.Contains(ChannelDestinationMode.Member))
-            return new AlertChannelStates(new HashSet<Guid>(), new Dictionary<(string, string), Guid>(), now);
+            return new AlertChannelStates(new HashSet<Guid>(), new Dictionary<(string, string), Guid>(), now, relayChannels);
 
         var receivers = (await members.ListLivePeopleAsync(tenantId, now, ct))
             .Where(InAppRecipients.MayReceive)
             .Select(m => m.SubjectId)
             .ToHashSet();
 
-        var links = new Dictionary<(string, string), Guid>();
+        IReadOnlyDictionary<(string Platform, string PlatformUserId), Guid> links =
+            new Dictionary<(string, string), Guid>();
         if (linked)
         {
             await using var db = await contexts.CreatePlatformAsync(ct);
-            foreach (var link in await ChatIdentityDirectoryService.ReachableLinksOfTenant(db, tenantId)
-                         .AsNoTracking()
-                         .Select(d => new { d.Platform, d.PlatformUserId, d.NocturneUserId })
-                         .ToListAsync(ct))
-                links.TryAdd((link.Platform, link.PlatformUserId), link.NocturneUserId);
+            links = await ChatLinks.KeyMapOfTenantAsync(db, tenantId, reachableOnly: true, ct);
         }
 
-        return new AlertChannelStates(receivers, links, now);
+        return new AlertChannelStates(receivers, links, now, relayChannels);
     }
 
     /// <summary>
@@ -89,14 +113,32 @@ public sealed class AlertChannelStates
     /// own row is judged as ever; a channel that goes to a member is not confirmed, so it is not
     /// sent. Only delivery reads this, so that a failed read does not hold back the rest of a fire.
     /// </summary>
-    public static AlertChannelStates Unread(DateTime now) =>
-        new(null, new Dictionary<(string, string), Guid>(), now);
+    public static AlertChannelStates Unread(DateTime now, RelayChannels relay) =>
+        new(null, new Dictionary<(string, string), Guid>(), now, relay);
 
     /// <summary>
     /// The channel's state, the member it goes to when it names one, and, when it does not deliver,
     /// why, worded for a delivery's error.
     /// </summary>
     public AlertChannelVerdict Of(AlertRuleChannelSnapshot channel)
+    {
+        var verdict = OfDestination(channel);
+        if (!_relay.IsRelayed(channel.ChannelType))
+            return verdict;
+
+        verdict = verdict with { Relayed = true };
+        var hold = _relay.Health!.HoldOn(channel.ChannelType);
+        return verdict.IsActive && hold != RelayHold.None
+            ? verdict with
+            {
+                State = AlertChannelState.RelayUnavailable,
+                Reason = $"Not sent: {_relay.Health.ReasonOn(channel.ChannelType)}",
+                RelayHold = hold,
+            }
+            : verdict;
+    }
+
+    private AlertChannelVerdict OfDestination(AlertRuleChannelSnapshot channel)
     {
         switch (ChannelDestinations.ModeOf(channel.ChannelType))
         {
@@ -164,4 +206,10 @@ public sealed record AlertChannelVerdict(AlertChannelState State, Guid? MemberSu
     /// (<see cref="AlertChannelStates.Unread"/>): it is not sent, but it is not known to have stopped.
     /// </summary>
     public bool Unknown { get; init; }
+
+    /// <summary>Whether the channel sends through Nocturne Relay.</summary>
+    public bool Relayed { get; init; }
+
+    /// <summary>Why the relay does not deliver on this channel, when that is why it is <see cref="AlertChannelState.RelayUnavailable"/>.</summary>
+    public RelayHold RelayHold { get; init; }
 }

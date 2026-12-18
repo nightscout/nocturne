@@ -3,6 +3,7 @@ title: Chat Bots
 ---
 
 <script>
+  import SiteNote from '#lib/components/docs/site/SiteNote.svelte';
   import Callout from '@nocturne/cms/components/Callout.svelte';
 </script>
 
@@ -25,18 +26,20 @@ parts they share.
 
 ## What the bot can do
 
-Once a platform is connected and a user has linked their account, they can:
+Once a platform is connected, people can run these commands. All of them but `/connect`
+need a linked account (see **Linking accounts** below):
 
 | Command | What it does |
 |---------|--------------|
 | `/bg` _(or `/glucose`)_ | Show the latest glucose reading and trend |
+| `/alerts` | List the active alerts |
 | `/connect` | Link the chat account to a Nocturne account |
 | `/disconnect` | Unlink a Nocturne account |
-| `/status` | Show linked accounts and their status |
+| `/status` | Show which Nocturne account is linked |
 
 The bot can also **deliver alerts**. Add the platform as a delivery channel on an alert rule
-(see **Receiving alerts** below) and excursions are pushed to the linked chat, with
-**Acknowledge** and **Resolve** actions built into the message.
+(see **Receiving alerts** below) and excursions are pushed to the linked chat, with an
+**Acknowledge** button built into the message.
 
 ## Linking accounts
 
@@ -104,15 +107,16 @@ platform's page.
 ## Webhooks
 
 Each platform delivers messages to Nocturne by calling a webhook endpoint. You register these
-URLs in the platform's developer console (the per-platform pages say exactly where). Replace
-`your-instance.com` with your Nocturne domain:
+URLs in the platform's developer console (the per-platform pages say exactly where).
+
+<SiteNote />
 
 | Platform | Webhook endpoint |
 |----------|------------------|
-| Discord | `https://your-instance.com/api/v4/webhooks/discord` |
-| Slack | `https://your-instance.com/api/v4/webhooks/slack` |
-| Telegram | `https://your-instance.com/api/v4/webhooks/telegram` |
-| WhatsApp | `https://your-instance.com/api/v4/webhooks/whatsapp` |
+| Discord | `https://nocturne.example.com/api/v4/webhooks/discord` |
+| Slack | `https://nocturne.example.com/api/v4/webhooks/slack` |
+| Telegram | `https://nocturne.example.com/api/v4/webhooks/telegram` |
+| WhatsApp | `https://nocturne.example.com/api/v4/webhooks/whatsapp` |
 
 ## Receiving alerts
 
@@ -124,7 +128,7 @@ To push alerts to a connected platform:
 4. Save the rule.
 
 The recipient must have a linked account on that platform. When the rule fires, the alert is
-delivered to their chat with inline **Acknowledge** and **Resolve** actions.
+delivered to their chat with an inline **Acknowledge** button.
 
 ## See also
 

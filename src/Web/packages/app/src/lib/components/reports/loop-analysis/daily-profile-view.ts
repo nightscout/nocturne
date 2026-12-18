@@ -34,12 +34,16 @@ export interface ContributingDay {
  * The days that went into a slot. `analysed` decides where the response carries it; where it is
  * withheld, a day counts when any series it does carry covered the slot.
  */
-export function contributingDays(range: DailyProfileRange | undefined, slot: number): ContributingDay[] {
+export function contributingDays(
+  range: DailyProfileRange | undefined,
+  slot: number
+): ContributingDay[] {
   const result: ContributingDay[] = [];
   for (const day of range?.days ?? []) {
     const coverage = day.coverage ?? {};
     const series = COVERAGE_SERIES.filter((s) => covers(coverage[s], slot));
-    const analysed = coverage.analysed != null ? covers(coverage.analysed, slot) : series.length > 0;
+    const analysed =
+      coverage.analysed != null ? covers(coverage.analysed, slot) : series.length > 0;
     if (analysed) result.push({ day, series });
   }
   return result;
@@ -56,7 +60,10 @@ export type SlotKeyAction =
  * What a key does on a slotted panel: move along the axis (an hour at a time with Shift, or to
  * either end), move to the panel above or below, pick the slot, or close the list it opened.
  */
-export function slotKeyAction(event: KeyboardEvent, lastSlot = SLOTS_PER_DAY - 1): SlotKeyAction | null {
+export function slotKeyAction(
+  event: KeyboardEvent,
+  lastSlot = SLOTS_PER_DAY - 1
+): SlotKeyAction | null {
   const step = event.shiftKey ? 12 : 1;
   switch (event.key) {
     case Key.ArrowRight:
@@ -95,18 +102,32 @@ export function clockTime(minuteOfDay: number): string {
 
 /** A rounded-up axis end, so the tallest mark never touches the top. */
 export function axisEnd(values: (number | null | undefined)[], floor: number): number {
-  const max = Math.max(floor, ...values.filter((v): v is number => v != null && Number.isFinite(v)));
+  const max = Math.max(
+    floor,
+    ...values.filter((v): v is number => v != null && Number.isFinite(v))
+  );
   const step = max <= 1 ? 0.25 : max <= 5 ? 1 : max <= 20 ? 5 : max <= 100 ? 10 : 50;
   return Math.ceil((max * 1.05) / step) * step;
 }
 
-/** The lower end of an axis: 0, or below the lowest negative value, rounded as {@link axisEnd} rounds. */
+/**
+ * The lower end of an axis: 0, or below the lowest negative value, rounded as {@link axisEnd}
+ * rounds.
+ */
 export function axisStart(values: (number | null | undefined)[]): number {
   const below = values.filter((v): v is number => v != null && Number.isFinite(v) && v < 0);
-  return below.length === 0 ? 0 : -axisEnd(below.map((v) => -v), 0);
+  return below.length === 0
+    ? 0
+    : -axisEnd(
+        below.map((v) => -v),
+        0
+      );
 }
 
-/** A wall-clock instant on an arbitrary date, for formatting a slot's time with the viewer's clock format. */
+/**
+ * A wall-clock instant on an arbitrary date, for formatting a slot's time with the viewer's clock
+ * format.
+ */
 export function atMinute(minuteOfDay: number): Date {
   return new Date(2000, 0, 1, 0, minuteOfDay);
 }

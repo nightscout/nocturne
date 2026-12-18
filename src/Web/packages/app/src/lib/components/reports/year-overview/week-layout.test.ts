@@ -72,15 +72,11 @@ describe("monthOutlinePath", () => {
   const january = new Date(2026, 0, 1);
 
   it("outlines January from Thursday to Saturday on a Sunday-first grid", () => {
-    expect(monthOutlinePath(january, start, 0, [1, 1])).toBe(
-      "M1,4 H0 V7 H4 V7 H5 V0 H1 Z"
-    );
+    expect(monthOutlinePath(january, start, 0, [1, 1])).toBe("M1,4 H0 V7 H4 V7 H5 V0 H1 Z");
   });
 
   it("outlines January from Thursday to Saturday on a Monday-first grid", () => {
-    expect(monthOutlinePath(january, start, 1, [1, 1])).toBe(
-      "M1,3 H0 V7 H4 V6 H5 V0 H1 Z"
-    );
+    expect(monthOutlinePath(january, start, 1, [1, 1])).toBe("M1,3 H0 V7 H4 V6 H5 V0 H1 Z");
   });
 
   it("scales the outline by the cell size", () => {

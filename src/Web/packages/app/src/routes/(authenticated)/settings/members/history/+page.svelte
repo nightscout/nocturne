@@ -21,9 +21,7 @@
 
   const pageSize = 25;
 
-  const canView = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "members.manage"),
-  );
+  const canView = $derived(satisfiesScope(page.data.effectivePermissions ?? [], "members.manage"));
   const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const asked = $derived(page.url.searchParams.get("member") ?? "");
   const memberId = $derived(guid.test(asked) ? asked : undefined);
@@ -36,9 +34,7 @@
   const moveTo = (next: number) => (position = { memberId, offset: next });
 
   const historyQuery = $derived(
-    canView
-      ? getMemberHistory({ memberSubjectId: memberId, limit: pageSize, offset })
-      : null,
+    canView ? getMemberHistory({ memberSubjectId: memberId, limit: pageSize, offset }) : null
   );
   const membersQuery = $derived(canView ? getMembers() : null);
   const rolesQuery = $derived(canView ? getRoles() : null);
@@ -51,9 +47,7 @@
   const accessEndedAt = $derived(historyQuery?.current?.accessEndedAt);
   const hasPrevious = $derived(offset > 0);
   const hasNext = $derived(offset + entries.length < total);
-  const listedName = $derived(
-    membersQuery?.current?.find((m) => m.subjectId === memberId)?.name,
-  );
+  const listedName = $derived(membersQuery?.current?.find((m) => m.subjectId === memberId)?.name);
   const recorded = $derived(entries.find((e) => e.member?.subjectId === memberId)?.member);
   const memberName = $derived(listedName ?? recorded?.name);
 </script>
@@ -100,9 +94,7 @@
   {:else if historyQuery?.error}
     <div class="space-y-3">
       <p class="text-sm text-destructive">The member history did not load.</p>
-      <Button variant="outline" size="sm" onclick={() => historyQuery?.refresh()}>
-        Try again
-      </Button>
+      <Button variant="outline" size="sm" onclick={() => historyQuery?.refresh()}>Try again</Button>
     </div>
   {:else if historyQuery?.current}
     {#if accessEndedAt}

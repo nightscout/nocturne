@@ -10,12 +10,15 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Middleware;
 using Nocturne.API.Middleware.Handlers;
+using Nocturne.API.Services.NotificationTemplates;
+using Nocturne.API.Services.Notifications;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -299,7 +302,7 @@ public class ApiKeyHandlerTests : IDisposable
 
         Assert.False(_requestServices!.ScopeFactoryRequested);
         mockNotificationService.Verify(s => s.CreateNotificationAsync(
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
             It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(),
@@ -571,16 +574,26 @@ public class ApiKeyHandlerTests : IDisposable
         }
 
         var nudged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        InAppNotificationDto? created = null;
         var mockNotificationService = new Mock<IInAppNotificationService>();
         mockNotificationService
             .Setup(s => s.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(),
                 It.IsAny<ResolutionConditions?>(), It.IsAny<Dictionary<string, object>?>(),
                 It.IsAny<CancellationToken>()))
-            .Callback(() => nudged.TrySetResult())
+            .Callback<string, InAppNotificationType, string, NotificationCategory?, NotificationUrgency?, string?, string?, string?,
+                string?, List<NotificationActionDto>?, ResolutionConditions?, Dictionary<string, object>?, CancellationToken>(
+                (_, type, title, category, urgency, _, _, subtitle, _, _, _, _, _) =>
+                {
+                    created = new InAppNotificationDto
+                    {
+                        Type = type.ToWireString(), Title = title, Subtitle = subtitle, Category = category!.Value, Urgency = urgency!.Value,
+                    };
+                    nudged.TrySetResult();
+                })
             .ReturnsAsync(new InAppNotificationDto());
 
         var context = CreateHttpContextWithServices(mockNotificationService.Object);
@@ -594,7 +607,7 @@ public class ApiKeyHandlerTests : IDisposable
         Assert.True(_requestServices!.ScopeFactoryRequested);
         mockNotificationService.Verify(s => s.CreateNotificationAsync(
             _subjectId.ToString(),
-            "api-key-rotation",
+            InAppNotificationType.ApiKeyRotation,
             "Rotate your API key",
             NotificationCategory.ActionRequired,
             NotificationUrgency.Info,
@@ -602,11 +615,15 @@ public class ApiKeyHandlerTests : IDisposable
             "api-key-handler",
             "Your API key has full access. Create per-device keys with least privilege.",
             grantId.ToString(),
-            It.Is<List<NotificationActionDto>>(a => a.Count == 1 && a[0].ActionId == "manage-keys" && a[0].Label == "Manage Keys"),
+            It.Is<List<NotificationActionDto>>(a => a.Count == 1 && a[0].ActionId == "manage-keys" && a[0].Label == NotificationLabel.ManageKeys.ToWireString()),
             It.IsAny<ResolutionConditions?>(),
             It.IsAny<Dictionary<string, object>?>(),
             It.IsAny<CancellationToken>()), Times.Once);
         Assert.Equal(_testTenantId, _nudgeTenantId);
+
+        var template = new NotificationTemplateRegistry().AddBuiltInTemplates().GetStoredTemplate(created!.Type);
+        Assert.True(template!.MirroredToDevices);
+        Assert.True(DeviceNotificationMirror.Qualifies(created, template.MirroredToDevices));
     }
 
     [Fact]
@@ -633,7 +650,7 @@ public class ApiKeyHandlerTests : IDisposable
         await Task.Delay(200);
 
         mockNotificationService.Verify(s => s.CreateNotificationAsync(
-            ownerId.ToString(), "api-key-rotation", It.IsAny<string>(),
+            ownerId.ToString(), InAppNotificationType.ApiKeyRotation, It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
             It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(),
@@ -668,7 +685,7 @@ public class ApiKeyHandlerTests : IDisposable
 
         Assert.False(_requestServices!.ScopeFactoryRequested);
         mockNotificationService.Verify(s => s.CreateNotificationAsync(
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
             It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(),
@@ -691,7 +708,7 @@ public class ApiKeyHandlerTests : IDisposable
     {
         var services = new ServiceCollection();
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
-        services.AddScoped<ISubjectRepository>(_ => new SubjectRepository(_dbContextFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off));
+        services.AddScoped<ISubjectRepository>(_ => new SubjectRepository(_dbContextFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System));
         var owner = ownerSubjectId?.ToString();
         services.AddScoped(_ => Mock.Of<ITenantOwnerResolver>(r =>
             r.GetOwnerSubjectIdAsync(_testTenantId, It.IsAny<CancellationToken>()) == Task.FromResult(owner)));

@@ -13,6 +13,7 @@ namespace Nocturne.API.Tests.Middleware;
 /// the leftmost entry instead — the one a caller supplies — and no amount of care at the resolving
 /// site helps if a controller quietly prefers its own reading.
 /// </remarks>
+[Trait("Category", "Guard")]
 public class ClientAddressSourceCoverageTests
 {
     [Fact]

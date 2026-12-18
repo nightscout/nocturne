@@ -38,10 +38,7 @@
   import { toast } from "svelte-sonner";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import {
-    buildDiagnosticReport,
-    readDiagnosticDevice,
-  } from "./diagnostic-report";
+  import { buildDiagnosticReport, readDiagnosticDevice } from "./diagnostic-report";
 
   let includeDeviceInfo = $state(true);
   let additionalDetails = $state("");
@@ -157,9 +154,7 @@
     </div>
     <div>
       <h1 class="text-2xl font-bold tracking-tight">Support</h1>
-      <p class="text-muted-foreground">
-        Get help, report problems, and share feedback
-      </p>
+      <p class="text-muted-foreground">Get help, report problems, and share feedback</p>
     </div>
   </div>
 
@@ -175,73 +170,72 @@
     <CardContent class="space-y-4">
       <!-- No `fonts`: these sizes are inherited, so there is no class to mirror. -->
       <DropGroup name="support options">
-      <div class="grid gap-4 @xl:grid-cols-2">
-        {#each supportOptions as option (option.name)}
-          {#if option.template === "account" && supportConfig?.accountBilling?.mode === "redirect"}
-            <DropSurface
-              as="a"
-              name={option.template}
-              palette="water"
-              peak={0.6}
-              href={supportConfig.accountBilling.url}
-              target="_blank"
-              rel="external noopener noreferrer"
-              class="rounded-lg border border-border transition-colors hover:not-disabled:border-primary/50 hover:not-disabled:bg-accent/50 disabled:cursor-not-allowed disabled:opacity-60"
-              contentClass="flex flex-col items-center gap-4 p-4"
-            >
-              <div
-                data-drop-obstacle
-                class="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10"
+        <div class="grid gap-4 @xl:grid-cols-2">
+          {#each supportOptions as option (option.name)}
+            {#if option.template === "account" && supportConfig?.accountBilling?.mode === "redirect"}
+              <DropSurface
+                as="a"
+                name={option.template}
+                palette="water"
+                peak={0.6}
+                href={supportConfig.accountBilling.url}
+                target="_blank"
+                rel="external noopener noreferrer"
+                class="rounded-lg border border-border transition-colors hover:not-disabled:border-primary/50 hover:not-disabled:bg-accent/50 disabled:cursor-not-allowed disabled:opacity-60"
+                contentClass="flex flex-col items-center gap-4 p-4"
               >
-                <ExternalLink class="h-6 w-6 text-primary" />
-              </div>
-              <div class="text-center">
-                <span class="font-medium">{supportConfig.accountBilling.label ?? option.name}</span>
-                <p class="text-sm text-muted-foreground mt-1">
-                  {option.description}
-                </p>
-              </div>
-            </DropSurface>
-          {:else}
-            <!-- The account tile's routing depends on the operator config; keep it inert until
+                <div
+                  data-drop-obstacle
+                  class="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10"
+                >
+                  <ExternalLink class="h-6 w-6 text-primary" />
+                </div>
+                <div class="text-center">
+                  <span class="font-medium"
+                    >{supportConfig.accountBilling.label ?? option.name}</span
+                  >
+                  <p class="text-sm text-muted-foreground mt-1">
+                    {option.description}
+                  </p>
+                </div>
+              </DropSurface>
+            {:else}
+              <!-- The account tile's routing depends on the operator config; keep it inert until
                  the config resolves so a click during the fetch window can't misroute a
                  redirect/api-mode tenant to the generic community dialog. Other templates route
                  the same regardless of config, so they stay interactive. -->
-            <DropSurface
-              as="button"
-              type="button"
-              name={option.template}
-              palette="water"
-              peak={0.6}
-              class="rounded-lg border border-border transition-colors hover:not-disabled:border-primary/50 hover:not-disabled:bg-accent/50 disabled:cursor-not-allowed disabled:opacity-60"
-              contentClass="flex flex-col items-center gap-4 p-4"
-              disabled={option.template === "account" && supportConfig === undefined}
-              onclick={() => handleSupportAction(option.template, supportConfig?.accountBilling?.mode)}
-            >
-              <div
-                data-drop-obstacle
-                class="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10"
+              <DropSurface
+                as="button"
+                type="button"
+                name={option.template}
+                palette="water"
+                peak={0.6}
+                class="rounded-lg border border-border transition-colors hover:not-disabled:border-primary/50 hover:not-disabled:bg-accent/50 disabled:cursor-not-allowed disabled:opacity-60"
+                contentClass="flex flex-col items-center gap-4 p-4"
+                disabled={option.template === "account" && supportConfig === undefined}
+                onclick={() =>
+                  handleSupportAction(option.template, supportConfig?.accountBilling?.mode)}
               >
-                <option.icon class="h-6 w-6 text-primary" />
-              </div>
-              <div class="text-center">
-                <span class="font-medium">{option.name}</span>
-                <p class="text-sm text-muted-foreground mt-1">
-                  {option.description}
-                </p>
-              </div>
-            </DropSurface>
-          {/if}
-        {/each}
-      </div>
+                <div
+                  data-drop-obstacle
+                  class="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10"
+                >
+                  <option.icon class="h-6 w-6 text-primary" />
+                </div>
+                <div class="text-center">
+                  <span class="font-medium">{option.name}</span>
+                  <p class="text-sm text-muted-foreground mt-1">
+                    {option.description}
+                  </p>
+                </div>
+              </DropSurface>
+            {/if}
+          {/each}
+        </div>
       </DropGroup>
 
       <div class="flex justify-center pt-2">
-        <a
-          href="https://discord.gg/xWYz9fFWrj"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
+        <a href="https://discord.gg/xWYz9fFWrj" target="_blank" rel="noopener noreferrer">
           <Button variant="outline">
             <Users class="h-4 w-4" />
             Get help on Discord
@@ -269,11 +263,7 @@
             Reset all guided walkthroughs so they appear as you navigate
           </p>
         </div>
-        <Button
-          variant="outline"
-          onclick={resetTutorials}
-          disabled={resettingTutorials}
-        >
+        <Button variant="outline" onclick={resetTutorials} disabled={resettingTutorials}>
           <GraduationCap class="h-4 w-4" />
           {resettingTutorials ? "Resetting..." : "Reset tutorials"}
         </Button>
@@ -311,9 +301,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="space-y-0.5">
             <Label>Include device information</Label>
-            <p class="text-sm text-muted-foreground">
-              Browser, OS, and screen size
-            </p>
+            <p class="text-sm text-muted-foreground">Browser, OS, and screen size</p>
           </div>
           <Switch bind:checked={includeDeviceInfo} />
         </div>
@@ -348,16 +336,12 @@
 
       <Card variant="info">
         <CardContent class="flex items-start gap-3 pt-6">
-          <Shield
-            class="h-5 w-5 text-info shrink-0 mt-0.5"
-          />
+          <Shield class="h-5 w-5 text-info shrink-0 mt-0.5" />
           <div>
-            <p class="font-medium text-info">
-              Privacy note
-            </p>
+            <p class="font-medium text-info">Privacy note</p>
             <p class="text-sm text-info">
-              Logs never include your glucose data, API tokens, or passwords.
-              Only diagnostic information is shared.
+              Logs never include your glucose data, API tokens, or passwords. Only diagnostic
+              information is shared.
             </p>
           </div>
         </CardContent>
@@ -410,21 +394,16 @@
 
       <div class="text-center text-sm text-muted-foreground">
         <p>
-          Made with <Heart class="h-4 w-4 inline text-destructive" /> by the Nightscout
-          community
+          Made with <Heart class="h-4 w-4 inline text-destructive" /> by the Nightscout community
         </p>
         <p class="mt-2">
-          Nocturne is free and open source software, created by people with
-          diabetes, for people with diabetes.
+          Nocturne is free and open source software, created by people with diabetes, for people
+          with diabetes.
         </p>
       </div>
 
       <div class="flex justify-center gap-4 pt-4">
-        <a
-          href="https://github.com/nightscout/nocturne"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
+        <a href="https://github.com/nightscout/nocturne" target="_blank" rel="noopener noreferrer">
           <Button variant="ghost" size="sm">
             <GithubIcon class="h-4 w-4" />
             Star on GitHub

@@ -47,7 +47,7 @@ public class TenantMembershipRepositoryTests : IDisposable
     private Task<TenantRoleUpdate> EditRoleAsync(Guid tenant, Guid roleId, TenantRoleEdit edit) =>
         TeamWrites.EditRoleAsync(new TestNocturneDbContextFactory(_db.CreateContext(tenant)), tenant, roleId, edit, editorSubjectId: null, Now);
 
-    private SubjectRepository Subjects() => new(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)), AccountLinkRoutes.Off);
+    private SubjectRepository Subjects() => new(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)), AccountLinkRoutes.Off, time: TimeProvider.System);
 
     private Task<Guid> SubjectAsync(string name, bool system = false, bool active = true, bool demo = false) =>
         Subjects().CreateAsync(new NewSubject(name, IsSystemSubject: system, IsActive: active, IsDemoSubject: demo), CancellationToken.None);
@@ -73,6 +73,19 @@ public class TenantMembershipRepositoryTests : IDisposable
         using var db = _db.CreateContext();
         db.TenantMembers.Single(m => m.Id == memberId).SysCreatedAt = at;
         db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task AMemberIsADirectMemberUntilTheirOwnReasonEnds()
+    {
+        var subject = await SubjectAsync("Ending");
+        (await Members().AddMemberAsync(
+            new NewTenantMember(_tenant, subject, [_caretakerRole], AccessEndsAt: Now) { How = MembershipJoinHow.Direct, By = null },
+            CancellationToken.None)).Should().BeTrue();
+
+        (await Members().IsDirectMemberAsync(_tenant, subject, Now.AddTicks(-1), CancellationToken.None)).Should().BeTrue();
+        (await Members().IsDirectMemberAsync(_tenant, subject, Now, CancellationToken.None)).Should().BeFalse();
+        (await Members().IsDirectMemberAsync(_tenant, Guid.CreateVersion7(), Now, CancellationToken.None)).Should().BeFalse();
     }
 
     [Fact]
@@ -356,7 +369,7 @@ public class TenantMembershipRepositoryTests : IDisposable
     public async Task TheSetupGateReadsCredentialsAndRecoveryModeFromTheMembers()
     {
         (await Members().ReadSetupGateAsync(_tenant, Now, CancellationToken.None)).Should().BeNull("no member yet");
-        (await Members().CountSetupCredentialsAsync(_tenant, CancellationToken.None)).Should().Be(new SetupCredentialCounts(0, 0, 0));
+        (await Members().CountMembersAsync(_tenant, CancellationToken.None)).Should().Be(0);
 
         var orphan = await JoinAsync(await SubjectAsync("Orphan"), _ownerRole);
         (await Members().ReadSetupGateAsync(_tenant, Now, CancellationToken.None))
@@ -367,7 +380,7 @@ public class TenantMembershipRepositoryTests : IDisposable
         var credentialed = await JoinAsync(await SubjectAsync("Credentialed"), _caretakerRole);
         AddPasskey(credentialed.SubjectId);
         (await Members().ReadSetupGateAsync(_tenant, Now, CancellationToken.None)).Should().Be(new SetupGate(true, true));
-        (await Members().CountSetupCredentialsAsync(_tenant, CancellationToken.None)).Should().Be(new SetupCredentialCounts(2, 1, 0));
+        (await Members().CountMembersAsync(_tenant, CancellationToken.None)).Should().Be(2);
 
         AddPasskey(orphan.SubjectId);
         (await Members().ReadSetupGateAsync(_tenant, Now, CancellationToken.None)).Should().Be(new SetupGate(true, false));

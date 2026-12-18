@@ -1,3 +1,4 @@
+import { ConnectorSyncReason } from "#lib/api/index.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
@@ -29,22 +30,16 @@ describe("ManualSyncDialog", () => {
       libre: { success: true },
     });
 
-    await expect
-      .element(page.getByRole("heading", { name: "Sync results" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Sync results" })).toBeVisible();
     await expect.element(page.getByText("Dexcom Share")).toBeVisible();
     await expect.element(page.getByText("libre", { exact: true })).toBeVisible();
-    await expect
-      .element(page.getByText("dexcom", { exact: true }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("dexcom", { exact: true })).not.toBeInTheDocument();
   });
 
   it("titles a running sync as running", async () => {
     renderDialog(null, true);
 
-    await expect
-      .element(page.getByRole("heading", { name: "Syncing connectors" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Syncing connectors" })).toBeVisible();
   });
 
   it("shows each connector's server-measured duration", async () => {
@@ -59,20 +54,31 @@ describe("ManualSyncDialog", () => {
   });
 
   it("shows no duration for a connector the server did not time", async () => {
-    renderDialog({ dexcom: { success: false, message: "Authentication failed" } });
+    renderDialog({
+      dexcom: {
+        success: false,
+        reason: ConnectorSyncReason.SignInFailed,
+        message: "raw vendor text",
+      },
+    });
 
-    await expect.element(page.getByText("Authentication failed")).toBeVisible();
+    await expect
+      .element(page.getByText("Sign-in to the connector failed. Check the connector settings."))
+      .toBeVisible();
+    expect(page.getByText("raw vendor text").elements()).toHaveLength(0);
     await expect.element(page.getByText(/\dms$/)).not.toBeInTheDocument();
   });
 
   it("reports a partial outcome with the failed connector's message", async () => {
     renderDialog({
       dexcom: { success: true, durationMs: 900 },
-      libre: { success: false, message: "Rate limited", durationMs: 40 },
+      libre: { success: false, reason: ConnectorSyncReason.RequestRefused, durationMs: 40 },
     });
 
     await expect.element(page.getByText("Sync finished with 1 failed")).toBeVisible();
-    await expect.element(page.getByText("Rate limited")).toBeVisible();
+    await expect
+      .element(page.getByText("The service refused the request. Try again later."))
+      .toBeVisible();
     await expect.element(page.getByText("40ms")).toBeVisible();
   });
 
@@ -80,16 +86,14 @@ describe("ManualSyncDialog", () => {
     renderDialog({
       dexcom: {
         success: false,
-        message: "Failed to sync Notes: the source refused the request",
+        reason: ConnectorSyncReason.PublishFailed,
         errors: ["Failed to sync Notes: the source refused the request"],
         itemsSynced: { Glucose: 288, Boluses: 12 },
       },
     });
 
     await expect
-      .element(
-        page.getByText("Failed to sync Notes: the source refused the request")
-      )
+      .element(page.getByText("Nocturne could not save the data it fetched. Try again later."))
       .toBeVisible();
     await expect.element(page.getByText("300 items synced")).toBeVisible();
   });
@@ -98,7 +102,7 @@ describe("ManualSyncDialog", () => {
     renderDialog({
       dexcom: {
         success: false,
-        message: "Sync failed while fetching data",
+        reason: ConnectorSyncReason.FetchFailed,
         errors: ["Failed to fetch Glucose"],
         itemsSynced: { Glucose: 0 },
       },
@@ -137,9 +141,7 @@ describe("ManualSyncDialog", () => {
     renderDialog({ dexcom: { success: true } });
 
     await expect.element(page.getByText("Dexcom Share")).toBeVisible();
-    await expect
-      .element(page.getByText(/items? synced/))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText(/items? synced/)).not.toBeInTheDocument();
   });
 
   // A re-sync of records the user deleted fetches them and writes none. Showing only the
@@ -153,9 +155,7 @@ describe("ManualSyncDialog", () => {
       },
     });
 
-    await expect
-      .element(page.getByText(/412 records were not added again/))
-      .toBeVisible();
+    await expect.element(page.getByText(/412 records were not added again/)).toBeVisible();
   });
 
   // A refused record was answered but not stored; without the count the sync reads as clean.
@@ -168,11 +168,21 @@ describe("ManualSyncDialog", () => {
       },
     });
 
+    await expect.element(page.getByText(/2 records could not be stored/)).toBeVisible();
+    await expect.element(page.getByRole("link", { name: "Rejected uploads" })).toBeVisible();
+  });
+
+  it("says how many records the source holds in a form Nocturne could not read", async () => {
+    renderDialog({
+      dexcom: {
+        success: true,
+        itemsSynced: { Food: 12 },
+        itemsUnreadable: 1,
+      },
+    });
+
     await expect
-      .element(page.getByText(/2 records could not be stored/))
-      .toBeVisible();
-    await expect
-      .element(page.getByRole("link", { name: "Rejected uploads" }))
+      .element(page.getByText(/1 record was not added because Nocturne could not read it/))
       .toBeVisible();
   });
 
@@ -187,12 +197,8 @@ describe("ManualSyncDialog", () => {
     });
 
     await expect.element(page.getByText("288 items synced")).toBeVisible();
-    await expect
-      .element(page.getByText(/because you had deleted/))
-      .not.toBeInTheDocument();
-    await expect
-      .element(page.getByText(/could not be stored/))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText(/because you had deleted/)).not.toBeInTheDocument();
+    await expect.element(page.getByText(/could not be stored/)).not.toBeInTheDocument();
   });
 
   it("says there is nothing to sync when no connectors ran", async () => {
@@ -244,9 +250,7 @@ describe("ManualSyncDialog progress", () => {
     await expect.element(page.getByText("Dexcom Share")).toBeVisible();
     await expect.element(page.getByText("Authenticating...")).toBeVisible();
     await expect.element(page.getByText("Libre")).not.toBeInTheDocument();
-    await expect
-      .element(page.getByText(/Fetching data/))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText(/Fetching data/)).not.toBeInTheDocument();
   });
 
   it("shows one line per connector, each with its own phase", async () => {
@@ -255,9 +259,7 @@ describe("ManualSyncDialog progress", () => {
       libre: progress("libre", "Authenticating"),
     });
 
-    const lines = page
-      .getByRole("list", { name: "Sync progress" })
-      .getByRole("listitem");
+    const lines = page.getByRole("list", { name: "Sync progress" }).getByRole("listitem");
     await expect.element(lines.nth(0)).toHaveTextContent("Dexcom Share");
     await expect.element(lines.nth(0)).toHaveTextContent("Sync complete");
     await expect.element(lines.nth(1)).toHaveTextContent("Libre");
@@ -307,9 +309,7 @@ describe("ManualSyncDialog progress", () => {
       },
     });
 
-    const lines = page
-      .getByRole("list", { name: "Sync progress" })
-      .getByRole("listitem");
+    const lines = page.getByRole("list", { name: "Sync progress" }).getByRole("listitem");
     await expect.element(lines.nth(1)).toHaveTextContent("Waiting...");
     await expect.element(lines.nth(1)).not.toHaveTextContent("Sync complete");
   });
@@ -332,9 +332,7 @@ describe("ManualSyncDialog progress", () => {
     await rerender({ progressAtStart: { libre: first } });
 
     await expect.element(page.getByText("Waiting...")).toBeVisible();
-    await expect
-      .element(page.getByText("Sync complete"))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("Sync complete")).not.toBeInTheDocument();
 
     await rerender({
       syncProgressByConnector: { libre: progress("libre", "Authenticating") },
@@ -348,13 +346,9 @@ describe("ManualSyncDialog progress", () => {
       libre: progress("libre", "Authenticating"),
     });
 
-    const lines = page
-      .getByRole("list", { name: "Sync progress" })
-      .getByRole("listitem");
+    const lines = page.getByRole("list", { name: "Sync progress" }).getByRole("listitem");
     await expect.element(lines.nth(1)).toHaveTextContent("Authenticating...");
     expect(lines.nth(0).element().querySelector(".animate-spin")).toBeNull();
-    expect(
-      lines.nth(1).element().querySelector(".animate-spin")
-    ).not.toBeNull();
+    expect(lines.nth(1).element().querySelector(".animate-spin")).not.toBeNull();
   });
 });

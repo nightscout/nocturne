@@ -2,11 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
 import type { ComponentProps } from "svelte";
-import {
-  AlertChannelState,
-  ChannelType,
-  type AlertRenotify,
-} from "@nocturne/api-client";
+import { AlertChannelState, ChannelType, type AlertRenotify } from "@nocturne/api-client";
 import RepeatSection from "./RepeatSection.svelte";
 import {
   ALERT_SETTING_OPTIONS as limits,
@@ -33,9 +29,7 @@ const withSteps: AlertRenotify = {
 
 type Props = ComponentProps<typeof RepeatSection>;
 
-const show = (
-  props: Omit<Props, "options"> & { options?: Props["options"] | null }
-) =>
+const show = (props: Omit<Props, "options"> & { options?: Props["options"] | null }) =>
   render(RepeatSection, {
     ...props,
     options: props.options === null ? undefined : (props.options ?? limits),
@@ -46,7 +40,9 @@ describe("RepeatSection", () => {
     show({ renotify: null, channels: [inApp] });
 
     await expect
-      .element(page.getByRole("switch", { name: "Send the alert again until someone acknowledges it" }))
+      .element(
+        page.getByRole("switch", { name: "Send the alert again until someone acknowledges it" })
+      )
       .not.toBeChecked();
     expect(page.getByLabelText("Minutes between alerts").elements()).toHaveLength(0);
   });
@@ -54,7 +50,9 @@ describe("RepeatSection", () => {
   it("turns on with an interval and no steps, and hides the channel levels", async () => {
     show({ renotify: null, channels: [inApp] });
 
-    await page.getByRole("switch", { name: "Send the alert again until someone acknowledges it" }).click();
+    await page
+      .getByRole("switch", { name: "Send the alert again until someone acknowledges it" })
+      .click();
 
     await expect.element(page.getByLabelText("Minutes between alerts")).toHaveValue(15);
     expect(page.getByTestId("alert-repeat-channel-levels").elements()).toHaveLength(0);
@@ -96,14 +94,10 @@ describe("RepeatSection", () => {
     };
     show({ renotify: full, channels: [inApp] });
 
+    await expect.element(page.getByRole("button", { name: "Add a step" })).toBeDisabled();
     await expect
       .element(page.getByRole("button", { name: "Add a step" }))
-      .toBeDisabled();
-    await expect
-      .element(page.getByRole("button", { name: "Add a step" }))
-      .toHaveAccessibleDescription(
-        `An alert can have ${limits.maxRenotifySteps} steps at most.`
-      );
+      .toHaveAccessibleDescription(`An alert can have ${limits.maxRenotifySteps} steps at most.`);
   });
 
   it("refuses an interval that is not a whole number within the served limits, and says why", async () => {
@@ -149,7 +143,9 @@ describe("RepeatSection", () => {
 
     await page.getByLabelText("times, use").nth(1).click();
 
-    await expect.element(page.getByRole("option", { name: "Level 1", exact: true })).toHaveAttribute("data-disabled");
+    await expect
+      .element(page.getByRole("option", { name: "Level 1", exact: true }))
+      .toHaveAttribute("data-disabled");
     await expect
       .element(page.getByRole("option", { name: "Level 3", exact: true }))
       .not.toHaveAttribute("data-disabled");
@@ -177,10 +173,14 @@ describe("RepeatSection", () => {
     const first = page.getByLabelText("In-app");
     await expect
       .element(first)
-      .toHaveAccessibleDescription("One channel must get the first alert, so the only channel at level 0 stays at level 0.");
+      .toHaveAccessibleDescription(
+        "One channel must get the first alert, so the only channel at level 0 stays at level 0."
+      );
     await first.click();
 
-    await expect.element(page.getByRole("option", { name: "Level 2", exact: true })).toHaveAttribute("data-disabled");
+    await expect
+      .element(page.getByRole("option", { name: "Level 2", exact: true }))
+      .toHaveAttribute("data-disabled");
   });
 
   it("says the first alert goes to no channel when no channel is at level 0", async () => {
@@ -230,9 +230,7 @@ describe("RepeatSection", () => {
       .toHaveAccessibleDescription(
         "This channel does not send, so it does not get the first alert."
       );
-    expect(
-      page.getByTestId("alert-repeat-first-alert-falls-back").elements()
-    ).toHaveLength(0);
+    expect(page.getByTestId("alert-repeat-first-alert-falls-back").elements()).toHaveLength(0);
   });
 
   it("does not say the first alert goes higher when no channel at a higher level sends", async () => {
@@ -244,9 +242,7 @@ describe("RepeatSection", () => {
       ],
     });
 
-    expect(
-      page.getByTestId("alert-repeat-first-alert-falls-back").elements()
-    ).toHaveLength(0);
+    expect(page.getByTestId("alert-repeat-first-alert-falls-back").elements()).toHaveLength(0);
   });
 
   it("bounds the interval input, steps and levels by the limits it is given, not by fixed numbers", async () => {
@@ -265,9 +261,7 @@ describe("RepeatSection", () => {
     const interval = page.getByLabelText("Minutes between alerts");
     await expect.element(interval).toHaveAttribute("min", "3");
     await expect.element(interval).toHaveAttribute("max", "30");
-    await expect
-      .element(interval)
-      .toHaveAccessibleDescription("Use a whole number from 3 to 30.");
+    await expect.element(interval).toHaveAccessibleDescription("Use a whole number from 3 to 30.");
     await expect
       .element(page.getByRole("button", { name: "Add a step" }))
       .toHaveAccessibleDescription("An alert can have 2 steps at most.");
@@ -296,9 +290,7 @@ describe("RepeatSection", () => {
 
     const after = page.getByLabelText("After the alert repeats");
     await expect.element(after).toHaveAttribute("min", "4");
-    await expect
-      .element(after)
-      .toHaveAccessibleDescription("Use a whole number, 4 or more.");
+    await expect.element(after).toHaveAccessibleDescription("Use a whole number, 4 or more.");
     await expect
       .element(page.getByLabelText("times, use"))
       .toHaveAccessibleDescription("Use a level higher than level 1.");
@@ -315,9 +307,7 @@ describe("RepeatSection", () => {
     await expect.element(interval).not.toHaveAttribute("max");
     await expect.element(interval).not.toHaveAttribute("min");
     await expect.element(interval).toHaveAttribute("aria-invalid", "false");
-    await expect
-      .element(interval)
-      .toHaveAccessibleDescription(/^A whole number of minutes\./);
+    await expect.element(interval).toHaveAccessibleDescription(/^A whole number of minutes\./);
     expect(page.getByText(/\d+ to \d+/).elements()).toHaveLength(0);
   });
 
@@ -325,8 +315,7 @@ describe("RepeatSection", () => {
     show({
       renotify: { intervalMinutes: 10, steps: [] },
       channels: [inApp],
-      intervalRefusal:
-        "The minutes between alerts must be a whole number from 1 to 5.",
+      intervalRefusal: "The minutes between alerts must be a whole number from 1 to 5.",
     });
 
     const interval = page.getByLabelText("Minutes between alerts");

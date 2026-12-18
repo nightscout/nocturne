@@ -31,19 +31,13 @@
   // A guest session is a member of no tenant, so it gets the nameless line.
   const tenantsQuery = $derived(shown ? getMyTenants() : undefined);
   const name = $derived(
-    tenantsQuery?.current?.find((t) => t.slug === page.data.tenantSlug)
-      ?.displayName
+    tenantsQuery?.current?.find((t) => t.slug === page.data.tenantSlug)?.displayName
   );
 </script>
 
 {#if shown}
   <div class="px-3 pt-3 md:px-6 md:pt-6">
-    <Card.Root
-      role="status"
-      data-testid="join-welcome"
-      size="sm"
-      class="relative"
-    >
+    <Card.Root role="status" data-testid="join-welcome" size="sm" class="relative">
       <div class="flex items-center gap-4 pr-8">
         <Artwork
           artwork="connected-shores"

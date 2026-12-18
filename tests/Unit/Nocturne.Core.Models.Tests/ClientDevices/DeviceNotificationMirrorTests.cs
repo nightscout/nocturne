@@ -18,12 +18,19 @@ public class DeviceNotificationMirrorTests
     };
 
     [Fact]
-    public void Qualifies_excludes_alert_firing()
+    public void Qualifies_excludes_a_type_that_is_not_mirrored()
     {
-        // Alerts reach devices via device_action, never the mirror.
         DeviceNotificationMirror
-            .Qualifies(Dto("alert.firing", NotificationUrgency.Urgent, NotificationCategory.Alert))
+            .Qualifies(Dto("alert.firing", NotificationUrgency.Urgent, NotificationCategory.Alert), typeMirrored: false)
             .Should().BeFalse();
+    }
+
+    [Fact]
+    public void Qualifies_mirrors_a_type_that_is_mirrored_whatever_its_name()
+    {
+        DeviceNotificationMirror
+            .Qualifies(Dto("alert.firing", NotificationUrgency.Urgent, NotificationCategory.Alert), typeMirrored: true)
+            .Should().BeTrue();
     }
 
     public static TheoryData<string> LabelKeys()
@@ -40,7 +47,7 @@ public class DeviceNotificationMirrorTests
     {
         var notification = Dto("any.type", NotificationUrgency.Urgent, NotificationCategory.Alert);
         notification.Title = key;
-        DeviceNotificationMirror.Qualifies(notification).Should().BeFalse();
+        DeviceNotificationMirror.Qualifies(notification, typeMirrored: true).Should().BeFalse();
     }
 
     [Theory]
@@ -50,7 +57,7 @@ public class DeviceNotificationMirrorTests
         var notification = Dto("any.type", NotificationUrgency.Urgent, NotificationCategory.Alert);
         notification.Title = "A rule name";
         notification.Subtitle = key;
-        DeviceNotificationMirror.Qualifies(notification).Should().BeFalse();
+        DeviceNotificationMirror.Qualifies(notification, typeMirrored: true).Should().BeFalse();
     }
 
     [Theory]
@@ -66,14 +73,14 @@ public class DeviceNotificationMirrorTests
         var notification = Dto("api-key-rotation", NotificationUrgency.Info, NotificationCategory.ActionRequired);
         notification.Title = text;
         notification.Subtitle = text;
-        DeviceNotificationMirror.Qualifies(notification).Should().BeTrue();
+        DeviceNotificationMirror.Qualifies(notification, typeMirrored: true).Should().BeTrue();
     }
 
     [Fact]
     public void Qualifies_excludes_bare_informational()
     {
         DeviceNotificationMirror
-            .Qualifies(Dto("meal_matching.suggested_match", NotificationUrgency.Info, NotificationCategory.Informational))
+            .Qualifies(Dto("meal_matching.suggested_match", NotificationUrgency.Info, NotificationCategory.Informational), typeMirrored: true)
             .Should().BeFalse();
     }
 
@@ -84,7 +91,7 @@ public class DeviceNotificationMirrorTests
     public void Qualifies_by_urgency_warn_and_above(NotificationUrgency urgency)
     {
         DeviceNotificationMirror
-            .Qualifies(Dto("membership.requested", urgency, NotificationCategory.Informational))
+            .Qualifies(Dto("membership.requested", urgency, NotificationCategory.Informational), typeMirrored: true)
             .Should().BeTrue();
     }
 
@@ -94,7 +101,7 @@ public class DeviceNotificationMirrorTests
     public void Qualifies_by_category_even_at_info_urgency(NotificationCategory category)
     {
         DeviceNotificationMirror
-            .Qualifies(Dto("api-key-rotation", NotificationUrgency.Info, category))
+            .Qualifies(Dto("api-key-rotation", NotificationUrgency.Info, category), typeMirrored: true)
             .Should().BeTrue();
     }
 }

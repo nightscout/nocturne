@@ -11,21 +11,15 @@ describe("satisfiesScope", () => {
   });
 
   it("accepts a readwrite grant for its read counterpart", () => {
-    expect(satisfiesScope(["treatments.readwrite"], "treatments.read")).toBe(
-      true
-    );
+    expect(satisfiesScope(["treatments.readwrite"], "treatments.read")).toBe(true);
   });
 
   it("does not accept a read grant for a readwrite requirement", () => {
-    expect(satisfiesScope(["treatments.read"], "treatments.readwrite")).toBe(
-      false
-    );
+    expect(satisfiesScope(["treatments.read"], "treatments.readwrite")).toBe(false);
   });
 
   it("does not accept a grant on another category", () => {
-    expect(satisfiesScope(["glucose.readwrite"], "treatments.read")).toBe(
-      false
-    );
+    expect(satisfiesScope(["glucose.readwrite"], "treatments.read")).toBe(false);
   });
 
   it("accepts audit.manage for audit.read", () => {
@@ -37,9 +31,7 @@ describe("satisfiesScope", () => {
   });
 
   it("accepts alerts.readwrite for alerts.acknowledge", () => {
-    expect(satisfiesScope(["alerts.readwrite"], "alerts.acknowledge")).toBe(
-      true
-    );
+    expect(satisfiesScope(["alerts.readwrite"], "alerts.acknowledge")).toBe(true);
   });
 
   it("does not accept device.notify for alerts.acknowledge", () => {
@@ -62,14 +54,9 @@ describe("satisfiesScope", () => {
 
 describe("satisfiesAllScopes", () => {
   it("requires every scope, not any", () => {
+    expect(satisfiesAllScopes(["glucose.read"], ["glucose.read", "reports.read"])).toBe(false);
     expect(
-      satisfiesAllScopes(["glucose.read"], ["glucose.read", "reports.read"])
-    ).toBe(false);
-    expect(
-      satisfiesAllScopes(
-        ["glucose.read", "reports.read"],
-        ["glucose.read", "reports.read"]
-      )
+      satisfiesAllScopes(["glucose.read", "reports.read"], ["glucose.read", "reports.read"])
     ).toBe(true);
   });
 

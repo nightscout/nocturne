@@ -15,9 +15,8 @@
   import { Switch } from "#lib/components/ui/switch/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { plural } from "#lib/utils/plural.js";
-  import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { bg, bgDelta, bgLabel, convertToDisplayUnits } from "#lib/utils/formatting.js";
+  import { bgDelta, bgLabel, convertToDisplayUnits, bgText } from "#lib/utils/formatting.js";
   import Info from "@lucide/svelte/icons/info";
   import TimeOfDayPanel from "./TimeOfDayPanel.svelte";
   import { PercentileBands } from "@nocturne/charts";
@@ -30,7 +29,7 @@
   import CohortDot from "./CohortDot.svelte";
   import { TimeOfDayCursor } from "./time-of-day-cursor.svelte";
   import { axisEnd, axisStart, signedTwoPlaces as signedUnits } from "./daily-profile-view";
-  import { cohortBands } from "@nocturne/charts/core";
+  import { cohortBands, glucoseAxisMaxOrFloor, highestGlucose } from "@nocturne/charts/core";
   import { hourTicks, slotMinute } from "./event-response-view";
   import { cohortLabel, relativeHours, relativeMinutes } from "./event-labels.svelte";
   import IgnoredFiltersNotice from "./IgnoredFiltersNotice.svelte";
@@ -41,7 +40,10 @@
 
   interface Props {
     response: EventResponseReport;
-    /** Values the page removed from the URL after an earlier response ignored them, which this response no longer names. */
+    /**
+     * Values the page removed from the URL after an earlier response ignored them, which this
+     * response no longer names.
+     */
     cleanedFilters?: string[];
   }
 
@@ -61,7 +63,6 @@
 
   const units = $derived(glucoseUnits.current);
   const toDisplay = $derived((mgdl: number) => convertToDisplayUnits(mgdl, units));
-  const thresholds = tenantChartThresholds();
 
   const withheld = $derived(new Set(response.withheldSeries ?? []));
   const hidden = (series: LoopAnalysisSeries) => withheld.has(series);
@@ -76,7 +77,10 @@
     const hasMeals = n(result?.mealsWithFoodRecord) + n(result?.mealsWithoutFoodRecord) > 0;
     const reasons = [
       hasMeals
-        ? plural(n(result?.mealsWithFoodRecord), ["# meal with a food record.", "# meals with a food record."])
+        ? plural(n(result?.mealsWithFoodRecord), [
+            "# meal with a food record.",
+            "# meals with a food record.",
+          ])
         : null,
       hasMeals
         ? plural(n(result?.mealsWithoutFoodRecord), [
@@ -85,10 +89,16 @@
           ])
         : null,
       n(result?.notIsolated) > 0
-        ? plural(n(result?.notIsolated), ["# not included because of another event in its window.", "# not included because of another event in their window."])
+        ? plural(n(result?.notIsolated), [
+            "# not included because of another event in its window.",
+            "# not included because of another event in their window.",
+          ])
         : null,
       n(result?.missingAnchorGlucose) > 0
-        ? plural(n(result?.missingAnchorGlucose), ["# without a glucose reading at the time.", "# without a glucose reading at the time."])
+        ? plural(n(result?.missingAnchorGlucose), [
+            "# without a glucose reading at the time.",
+            "# without a glucose reading at the time.",
+          ])
         : null,
       n(result?.beforeVisibleHistory) > 0
         ? plural(n(result?.beforeVisibleHistory), [
@@ -116,7 +126,10 @@
   const allSlots = $derived([...primary, ...(comparison ?? [])].flatMap((c) => c.slots ?? []));
   const spread = (pick: Panel["pick"]) => allSlots.flatMap((s) => [pick(s)?.p10, pick(s)?.p90]);
   const signedDomain = (values: (number | null | undefined)[], floor: number): [number, number] => [
-    -axisEnd(values.map((v) => (v == null ? null : -v)), floor),
+    -axisEnd(
+      values.map((v) => (v == null ? null : -v)),
+      floor
+    ),
     axisEnd(values, floor),
   ];
 
@@ -125,36 +138,23 @@
     algorithmOnly ? s.netLoopCorrectionSinceAnchor : s.netInsulinSinceAnchor
   );
   const u2 = (v: number) => v.toFixed(2);
-  /** Whole numbers in mg/dL; in mmol/L, as many decimals as the axis span needs so ticks stay distinct. */
+  /**
+   * Whole numbers in mg/dL; in mmol/L, as many decimals as the axis span needs so ticks stay
+   * distinct.
+   */
   const axisGlucose = (domain: [number, number]) => (v: number) =>
     units === "mmol" ? v.toFixed(domain[1] - domain[0] < 6 ? 1 : 0) : String(Math.round(v));
 
   const changeDomain = $derived(
-    signedDomain(spread(glucoseChange).map((v) => (v == null ? null : toDisplay(v))), units === "mmol" ? 1 : 20)
+    signedDomain(
+      spread(glucoseChange).map((v) => (v == null ? null : toDisplay(v))),
+      units === "mmol" ? 1 : 20
+    )
   );
-  const glucoseDomain = $derived<[number, number] | null>(
-    thresholds.current.glucoseYMax === null
-      ? null
-      : [0, toDisplay(thresholds.current.glucoseYMax)]
-  );
-
-  const glucosePanels = $derived<Panel[]>(
-    glucoseDomain === null
-      ? []
-      : [
-          {
-            id: "glucose",
-            title: "Glucose",
-            unit: bgLabel(),
-            series: LoopAnalysisSeries.EventGlucose,
-            pick: (s) => s.glucose,
-            format: (v) => String(bg(v)),
-            scale: toDisplay,
-            domain: glucoseDomain,
-            yFormat: axisGlucose(glucoseDomain),
-          },
-        ]
-  );
+  const glucoseDomain = $derived<[number, number]>([
+    0,
+    toDisplay(glucoseAxisMaxOrFloor(highestGlucose(spread((s) => s.glucose)))),
+  ]);
 
   const panels = $derived<Panel[]>([
     {
@@ -169,7 +169,17 @@
       zero: true,
       yFormat: axisGlucose(changeDomain),
     },
-    ...glucosePanels,
+    {
+      id: "glucose",
+      title: "Glucose",
+      unit: bgLabel(),
+      series: LoopAnalysisSeries.EventGlucose,
+      pick: (s) => s.glucose,
+      format: (v) => bgText(v),
+      scale: toDisplay,
+      domain: glucoseDomain,
+      yFormat: axisGlucose(glucoseDomain),
+    },
     {
       id: "correction",
       title: "Net loop correction",
@@ -177,12 +187,17 @@
       series: LoopAnalysisSeries.EventNetInsulin,
       pick: (s) => s.netLoopCorrection,
       format: signedUnits,
-      domain: signedDomain(spread((s) => s.netLoopCorrection), 0.25),
+      domain: signedDomain(
+        spread((s) => s.netLoopCorrection),
+        0.25
+      ),
       zero: true,
     },
     {
       id: "cumulative",
-      title: algorithmOnly ? "Net loop correction since the event" : "Net insulin above schedule since the event",
+      title: algorithmOnly
+        ? "Net loop correction since the event"
+        : "Net insulin above schedule since the event",
       unit: "U",
       series: LoopAnalysisSeries.EventNetInsulin,
       pick: cumulative,
@@ -197,7 +212,13 @@
       series: LoopAnalysisSeries.EventIob,
       pick: (s) => s.iob,
       format: u2,
-      domain: [axisStart(spread((s) => s.iob)), axisEnd(spread((s) => s.iob), 1)],
+      domain: [
+        axisStart(spread((s) => s.iob)),
+        axisEnd(
+          spread((s) => s.iob),
+          1
+        ),
+      ],
     },
     {
       id: "cob",
@@ -206,7 +227,13 @@
       series: LoopAnalysisSeries.EventCob,
       pick: (s) => s.cob,
       format: (v) => v.toFixed(1),
-      domain: [0, axisEnd(spread((s) => s.cob), 10)],
+      domain: [
+        0,
+        axisEnd(
+          spread((s) => s.cob),
+          10
+        ),
+      ],
     },
   ]);
 
@@ -255,7 +282,9 @@
   <div class="space-y-6" data-testid="loop-analysis-event-response">
     <HistoryClampNote {response} />
 
-    <IgnoredFiltersNotice ignored={[...new Set([...(response.ignoredFilters ?? []), ...cleanedFilters])]} />
+    <IgnoredFiltersNotice
+      ignored={[...new Set([...(response.ignoredFilters ?? []), ...cleanedFilters])]}
+    />
 
     <RangeDataFacts
       mealAnnouncement={response.primary?.mealAnnouncement}
@@ -279,7 +308,9 @@
             <span>
               <span class="font-medium">{cohortLabel(cohort)}</span>:
               {plural(result?.events ?? 0, ["# event", "# events"])}
-              {#if comparing}<span class="text-muted-foreground">(compared {compared?.events ?? 0})</span>{/if}
+              {#if comparing}<span class="text-muted-foreground"
+                  >(compared {compared?.events ?? 0})</span
+                >{/if}
               {#if droppedText(result)}
                 <span class="block text-xs text-muted-foreground">{droppedText(result)}</span>
               {/if}
@@ -289,7 +320,8 @@
       </ul>
       <p class="text-xs text-muted-foreground" data-testid="loop-analysis-event-window">
         {plural(response.definition?.minutesBefore ?? 0, ["# minute before", "# minutes before"])} to
-        {plural((response.definition?.minutesAfter ?? 0) / 60, ["# hour after", "# hours after"])} each event.
+        {plural((response.definition?.minutesAfter ?? 0) / 60, ["# hour after", "# hours after"])} each
+        event.
         {#if response.definition?.isolatedOnly}{options.isolatedOnly}.{/if}
         {#if response.definition?.requireCorroboration}{options.requireCorroboration}.{/if}
       </p>
@@ -297,10 +329,16 @@
       {#if !anyEvents}
         <div class="rounded-lg border border-dashed p-8 text-center text-muted-foreground">
           <p class="font-medium">No events like these in this range</p>
-          <p class="text-sm">Select a longer range, make the cohorts wider, or use fewer filters.</p>
+          <p class="text-sm">
+            Select a longer range, make the cohorts wider, or use fewer filters.
+          </p>
         </div>
       {:else}
-        <div class="space-y-5 rounded-lg border bg-card p-3 @md:p-4" data-testid="loop-analysis-event-curves" {@attach loopAnalysisMark("loop-analysis-meals-and-events.curves")}>
+        <div
+          class="space-y-5 rounded-lg border bg-card p-3 @md:p-4"
+          data-testid="loop-analysis-event-curves"
+          {@attach loopAnalysisMark("loop-analysis-meals-and-events.curves")}
+        >
           {#if comparing}
             <p class="text-xs text-muted-foreground">
               The charts show the comparison range as dashed outlines in the color of each cohort.
@@ -320,7 +358,9 @@
               {ticks}
               tickLabel={(slot) => relativeHours(slotMinute(minutes, slot))}
               {slotLabel}
-              pickHelp={listed ? "Press Enter to list the events for the time. Press Escape to close the list." : null}
+              pickHelp={listed
+                ? "Press Enter to list the events for the time. Press Escape to close the list."
+                : null}
               empty={emptyText(panel)}
               describe={(slot) => describe(panel, slot)}
             >
@@ -368,9 +408,9 @@
           <p class="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
             <Info class="size-3.5" />
             Each band shows the events of a cohort, aligned on the event at 0. Faded areas have too few
-            events to show a pattern. {#if listed}To list the events with a glucose reading at a time,
-              select the time or press Enter on it.{/if} Use the arrow keys to move along the window and
-            between charts. Use Home and End to go to the start and the end.
+            events to show a pattern. {#if listed}To list the events with a glucose reading at a
+              time, select the time or press Enter on it.{/if} Use the arrow keys to move along the window
+            and between charts. Use Home and End to go to the start and the end.
           </p>
         </div>
 
@@ -392,15 +432,28 @@
           {@attach loopAnalysisMark("loop-analysis-meals-and-events.metrics")}
         >
           <h3 id="event-metrics-heading" class="text-sm font-medium">Results after each event</h3>
-          <EventMetricsTable {cohorts} {primary} {comparison} backToStartMgdl={response.backToStartMgdl} />
+          <EventMetricsTable
+            {cohorts}
+            {primary}
+            {comparison}
+            backToStartMgdl={response.backToStartMgdl}
+          />
         </section>
 
-        <section class="space-y-2" aria-labelledby="event-list-heading" {@attach listed ? loopAnalysisMark("loop-analysis-meals-and-events.events") : undefined}>
+        <section
+          class="space-y-2"
+          aria-labelledby="event-list-heading"
+          {@attach listed ? loopAnalysisMark("loop-analysis-meals-and-events.events") : undefined}
+        >
           <h3 id="event-list-heading" class="text-sm font-medium">Events</h3>
           {#if !listed}
             <p class="text-sm text-muted-foreground">{hiddenText()}</p>
           {:else}
-            <EventList events={response.primary?.events ?? []} {cohorts} backToStartMgdl={response.backToStartMgdl} />
+            <EventList
+              events={response.primary?.events ?? []}
+              {cohorts}
+              backToStartMgdl={response.backToStartMgdl}
+            />
           {/if}
         </section>
       {/if}

@@ -253,6 +253,7 @@ public class ReportDerivedOpsTests
     /// them builds reaches a panel's headline through one of these, whichever branch a run takes.
     /// </summary>
     [Fact]
+    [Trait("Category", "Guard")]
     public void No_dataset_sentence_or_fact_template_gives_a_direction()
     {
         var reports = Path.Combine(RepoTree.Root, "src", "API", "Nocturne.API", "Reports");

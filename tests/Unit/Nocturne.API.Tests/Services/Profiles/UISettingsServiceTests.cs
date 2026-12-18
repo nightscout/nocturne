@@ -46,6 +46,71 @@ public class UISettingsServiceTests
         }
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData(null)]
+    public async Task SaveAlarmConfigurationAsync_storesABlankSoundIdAsNullAndServesTheUrgencyDefault(string? soundId)
+    {
+        var context = NewContext();
+        var service = NewService(context);
+        var config = AlarmConfiguration("fresh", 123);
+        config.Profiles[0].AlarmType = AlarmTriggerType.UrgentLow;
+        config.Profiles[0].Audio.SoundId = soundId;
+
+        var returned = await service.SaveAlarmConfigurationAsync(config);
+
+        returned.Profiles[0].Audio.SoundId.Should().BeNull();
+        foreach (var stored in await EveryAlarmReadPath(service))
+        {
+            stored.Profiles.Should().ContainSingle().Which.Audio.SoundId.Should().BeNull();
+            AlarmProfileSelection.Resolve(stored, AlarmUrgency.Urgent, DateTimeOffset.UtcNow, null, false).SoundId
+                .Should().Be(AlarmDefaultSounds.For(AlarmUrgency.Urgent));
+        }
+    }
+
+    [Fact]
+    public async Task PatchSectionAsync_ofNotificationsStoresABlankSoundIdAsNull()
+    {
+        var context = NewContext();
+        var service = NewService(context);
+        var config = AlarmConfiguration("fresh", 123);
+        config.Profiles[0].Audio.SoundId = " ";
+
+        await service.PatchSectionAsync<NotificationSettings>(
+            UISettingsSections.Notifications,
+            Json(JsonSerializer.Serialize(new NotificationSettings { AlarmConfiguration = config }, JsonOptions)));
+
+        foreach (var stored in await EveryAlarmReadPath(service))
+        {
+            stored.Profiles.Should().ContainSingle().Which.Audio.SoundId.Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public async Task SaveAlarmConfigurationAsync_acceptsAConfigurationWithNoProfileList()
+    {
+        var service = NewService(NewContext());
+
+        var act = () => service.SaveAlarmConfigurationAsync(new UserAlarmConfiguration { Profiles = null! });
+
+        await act.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task SaveAlarmConfigurationAsync_keepsACustomSoundId()
+    {
+        var context = NewContext();
+        var service = NewService(context);
+        var config = AlarmConfiguration("fresh", 123);
+        config.Profiles[0].Audio.SoundId = "custom-1234";
+
+        await service.SaveAlarmConfigurationAsync(config);
+
+        (await service.GetAlarmConfigurationAsync()).Profiles.Should().ContainSingle()
+            .Which.Audio.SoundId.Should().Be("custom-1234");
+    }
+
     [Fact]
     public async Task SaveAlarmConfigurationAsync_preservesTheEmergencyContactVisualSettings()
     {

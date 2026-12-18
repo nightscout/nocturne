@@ -12,7 +12,12 @@
   import { clockToMinute } from "./event-response-filter";
   import CohortDot from "./CohortDot.svelte";
   import { sortEvents, type EventMetricKey, type EventSortKey } from "./event-response-view";
-  import { anchorEventLabel, cohortLabel, formatMetric, metricDefinitions } from "./event-labels.svelte";
+  import {
+    anchorEventLabel,
+    cohortLabel,
+    formatMetric,
+    metricDefinitions,
+  } from "./event-labels.svelte";
 
   interface Props {
     events: EventResponseEvent[];
@@ -50,7 +55,11 @@
   const showBelowRange = $derived(events.some((e) => e.metrics?.wentBelowRange != null));
   const sorted = $derived(sortEvents(events, sortKey, descending));
   const showGrams = $derived(events.some((e) => e.grams != null));
-  const cohortIndex = (cohort: number) => Math.max(0, cohorts.findIndex((c) => c.cohort === cohort));
+  const cohortIndex = (cohort: number) =>
+    Math.max(
+      0,
+      cohorts.findIndex((c) => c.cohort === cohort)
+    );
 
   /** The cohorts an event belongs to, one sentence each, for a screen reader. */
   function cohortsText(event: EventResponseEvent): string {
@@ -72,7 +81,8 @@
     }
   }
 
-  const ariaSort = (key: EventSortKey) => sortKey === key ? descending ? "descending" : "ascending" : "none";
+  const ariaSort = (key: EventSortKey) =>
+    sortKey === key ? (descending ? "descending" : "ascending") : "none";
   const localTime = (clock: string | undefined) => time(atMinute(clockToMinute(clock ?? "") ?? 0));
 </script>
 
@@ -83,7 +93,9 @@
     <Button variant="ghost" size="xs" onclick={() => sortBy(key)}>
       {label}
       {#if sortKey === key}
-        {#if descending}<ArrowDown class="size-3 print:hidden" />{:else}<ArrowUp class="size-3 print:hidden" />{/if}
+        {#if descending}<ArrowDown class="size-3 print:hidden" />{:else}<ArrowUp
+            class="size-3 print:hidden"
+          />{/if}
       {/if}
     </Button>
   </th>
@@ -92,7 +104,8 @@
 <div class="overflow-x-auto rounded-lg border bg-card">
   <table class="w-full text-sm tabular-nums">
     <caption class="sr-only">
-      {plural(events.length, ["# event", "# events"])}. Sort by a column, or open an event in Day in review.
+      {plural(events.length, ["# event", "# events"])}. Sort by a column, or open an event in Day in
+      review.
     </caption>
     <thead>
       <tr class="border-b text-xs text-muted-foreground">
@@ -102,7 +115,8 @@
         {#each columns as metric (metric.key)}
           {@render header(metric.key, metric.label, "text-right")}
         {/each}
-        {#if showBelowRange}<th scope="col" class="px-2 py-2 text-right font-medium">Below range</th>{/if}
+        {#if showBelowRange}<th scope="col" class="px-2 py-2 text-right font-medium">Below range</th
+          >{/if}
         <th scope="col" class="px-2 py-2"><span class="sr-only">Open in day in review</span></th>
       </tr>
     </thead>
@@ -125,7 +139,9 @@
             <td class="px-2 py-1.5 text-right">{event.grams != null ? `${event.grams} g` : "–"}</td>
           {/if}
           {#each columns as metric (metric.key)}
-            <td class="px-2 py-1.5 text-right">{formatMetric(metric.kind, event.metrics?.[metric.key])}</td>
+            <td class="px-2 py-1.5 text-right"
+              >{formatMetric(metric.kind, event.metrics?.[metric.key])}</td
+            >
           {/each}
           {#if showBelowRange}
             {@const below = event.metrics?.wentBelowRange}
@@ -135,7 +151,9 @@
             <a
               href={resolve(`reports/day-in-review?date=${event.date}&time=${event.time}`)}
               class="inline-flex items-center text-muted-foreground hover:text-foreground"
-              aria-label="Open {formatWeekdayDate(startOfDay(event.date ?? ''))} {localTime(event.time)} in Day in review"
+              aria-label="Open {formatWeekdayDate(startOfDay(event.date ?? ''))} {localTime(
+                event.time
+              )} in Day in review"
             >
               <ArrowUpRight class="size-4" />
             </a>
@@ -146,10 +164,7 @@
   </table>
 </div>
 {#if sorted.length > shown}
-  <Button
-    variant="outline"
-    size="sm"
-    class="print:hidden"
-    onclick={() => shown = sorted.length}
-  >Show all {plural(sorted.length, ["# event", "# events"])}</Button>
+  <Button variant="outline" size="sm" class="print:hidden" onclick={() => (shown = sorted.length)}
+    >Show all {plural(sorted.length, ["# event", "# events"])}</Button
+  >
 {/if}

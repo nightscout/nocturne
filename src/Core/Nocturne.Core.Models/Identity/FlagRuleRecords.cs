@@ -11,6 +11,23 @@ public enum FlagRuleComparison
     Above,
 }
 
+/// <summary>
+/// What a flag fact's value measures in glucose. A glucose value is always held in mg/dL, a rate in mg/dL per minute,
+/// whatever unit the reader shows.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<FlagFactGlucose>))]
+public enum FlagFactGlucose
+{
+    /// <summary>Not a glucose figure.</summary>
+    None,
+
+    /// <summary>A glucose level.</summary>
+    Level,
+
+    /// <summary>A change in glucose per minute.</summary>
+    RatePerMinute,
+}
+
 /// <summary>Who a flag rule belongs to, which a reason it gives states.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<FlagRuleSource>))]
 public enum FlagRuleSource

@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
@@ -60,7 +61,8 @@ public class ChartDataController : ControllerBase
         Scope.TherapyRead,
         Scope.HeartRateRead,
         Scope.StepCountRead,
-        Scope.SleepRead)]
+        Scope.SleepRead,
+        Scope.FoodRead)]
     [ResponseCache(Duration = 60, Location = ResponseCacheLocation.Client)]
     [ProducesResponseType(typeof(DashboardChartData), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -69,7 +71,7 @@ public class ChartDataController : ControllerBase
     public async Task<ActionResult<DashboardChartData>> GetDashboardChartData(
         [FromQuery] long startTime,
         [FromQuery] long endTime,
-        [FromQuery] int intervalMinutes = 5,
+        [FromQuery, Range(AnalyticsIntervalBounds.MinMinutes, AnalyticsIntervalBounds.MaxMinutes)] int intervalMinutes = 5,
         [FromQuery] bool includeHealthSeries = true,
         CancellationToken cancellationToken = default
     )
@@ -79,9 +81,6 @@ public class ChartDataController : ControllerBase
 
         if (this.RejectDateSpan(startTime, endTime) is { } overlong)
             return overlong;
-
-        if (intervalMinutes < 1 || intervalMinutes > 60)
-            return this.BadRequestProblem("intervalMinutes must be between 1 and 60");
 
         var result = await _chartDataService.GetDashboardChartDataAsync(
             startTime,

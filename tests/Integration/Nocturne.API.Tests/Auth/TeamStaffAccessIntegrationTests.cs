@@ -479,6 +479,33 @@ public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, 
         groups.GetProperty("name").GetString().Should().Be("Ward");
     }
 
+    [Fact]
+    public async Task A_members_session_reads_their_groups_on_a_site_and_a_credential_pinned_to_it_is_refused()
+    {
+        var (manager, _) = await SeedSubjectAsync("Pinned Manager");
+        var (staff, directGrant) = await SeedSubjectAsync("Pinned Nurse");
+        using var managerClient = await SessionAtApexAsync(manager);
+        var teamId = await TeamWithStaffAsync(managerClient, staff);
+        var created = await managerClient.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups", new { name = "Ward" });
+        var groupId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        (await managerClient.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/members", new { staffSubjectIds = new[] { staff } }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        using var sessionOnSite = AuthTestHelpers.CreateBearerClient(Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, staff));
+        using var grantOnSite = AuthTestHelpers.CreateBearerClient(Fixture, directGrant);
+        using var apiSecretOnSite = CreateAuthenticatedClient();
+
+        var read = await sessionOnSite.GetAsync("/api/v4/me/tenants/overview/groups");
+
+        read.StatusCode.Should().Be(HttpStatusCode.OK, await read.Content.ReadAsStringAsync());
+        (await read.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().Should().ContainSingle()
+            .Which.GetProperty("id").GetGuid().Should().Be(groupId);
+        foreach (var pinned in new[] { grantOnSite, apiSecretOnSite })
+        {
+            (await pinned.GetAsync("/api/v4/me/tenants/overview/groups")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await pinned.PostAsJsonAsync("/api/v4/me/tenants/overview", new { })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+    }
+
     private async Task SetGrantAsync(Guid subject, bool limitTo24Hours, string[] scopes)
     {
         await using var conn = await OpenPostgresAsync();

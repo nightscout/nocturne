@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Alerts.Conditions;
+using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Monitoring;
@@ -193,39 +194,19 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         // DND window.
         if (!isReplay)
         {
-            // Force the timezone fetch even when no other leaf demands it — scheduled DND
-            // needs the patient's tz to interpret window hours, and Phase 2 only fetches
-            // when NeedsTenantTimeZone is set.
-            if (!needs.NeedsTenantTimeZone && string.IsNullOrEmpty(enriched.TenantTimeZoneId))
-            {
-                try
-                {
-                    var tz = await _deps.TherapySettings.GetTimezoneAsync(ct: ct);
-                    enriched = enriched with { TenantTimeZoneId = tz };
-                }
-                catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
-                {
-                    _logger.LogWarning(ex, "Failed to resolve tenant timezone for DND scheduling; scheduled window will fall back to UTC");
-                }
-            }
-
-            var settings = await _deps.AlertSettings.GetAsync(ct);
-            // No row yet means DND has never been configured for this tenant — treat as off.
-            // Scheduled DND is tenant-wide, i.e. == scope=all (manual DND is a scope=all window,
-            // resolved below); this projects the active scheduled window if any (ADR 0004 D5).
-            var scheduled = settings?.Resolve(now, enriched.TenantTimeZoneId);
-
-            // Scoped DND windows + scheduled DND, folded into the active scope set and the
-            // tenant-wide projection by the shared resolver — the same call replay makes (there
-            // receipt-gated), so the live gate and replay cannot drift on how a window resolves.
-            // The read's bound is stated on IDndWindowRepository.GetUnexpiredSnapshotsAsync.
-            var windows = await _deps.DndWindowRepository.GetUnexpiredSnapshotsAsync(now, ct);
-            var dnd = DndWindowResolver.Resolve(windows, now, receiptGated: false, scheduled);
+            // Phase 2 already read the zone when a leaf needed it, failed or not; otherwise the
+            // service reads it, since the schedule needs it.
+            KnownZone? knownZone = needs.NeedsTenantTimeZone || !string.IsNullOrEmpty(enriched.TenantTimeZoneId)
+                ? new KnownZone(enriched.TenantTimeZoneId)
+                : null;
+            var dnd = await _deps.DoNotDisturb.ReadAsync(now, knownZone: knownZone, ct: ct);
+            if (string.IsNullOrEmpty(enriched.TenantTimeZoneId))
+                enriched = enriched with { TenantTimeZoneId = dnd.ZoneId };
 
             enriched = enriched with
             {
-                ActiveDoNotDisturb = dnd.ActiveDoNotDisturb,
-                ActiveDndScopes = dnd.Scopes,
+                ActiveDoNotDisturb = dnd.Resolution.ActiveDoNotDisturb,
+                ActiveDndScopes = dnd.Resolution.Scopes,
             };
         }
 
@@ -242,11 +223,6 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     {
         var enriched = baseCtx;
 
-        // Tenant timezone must be resolved before the glucose-bucket branch because the
-        // schedule lookup converts `now` (UTC) into the tenant's local wall-clock to pick
-        // the right TargetRangeEntry. RuleDataNeeds co-sets NeedsTenantTimeZone whenever
-        // NeedsGlucoseBucket is set, so a tenant whose only rule needs the bucket still
-        // pays for this lookup — but it's a single cached settings read.
         if (needs.NeedsTenantTimeZone)
         {
             try
@@ -256,21 +232,29 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
-                _logger.LogWarning(ex, "Failed to resolve tenant timezone; time-of-day/day-of-week/glucose-bucket evaluators will fall back to UTC");
+                _logger.LogWarning(ex, "Failed to resolve tenant timezone; time-of-day/day-of-week evaluators will fall back to UTC");
             }
         }
 
         // The target-range entry in effect places the glucose bucket and is the target_low and
-        // target_high a limit can name, so both read one lookup and cannot disagree. With no entry
-        // the bucket falls back to clinical defaults and the targets stay absent.
+        // target_high a limit can name, so both read one resolution and cannot disagree. With no entry
+        // the bucket falls back to clinical defaults and the targets stay absent. A failed read is not
+        // "no entry": it leaves the bucket absent too, so only the rules that read them wait.
         var bucketReading = needs.NeedsGlucoseBucket ? enriched.LatestValue : null;
         if (needs.NeedsTargetRange || bucketReading is not null)
         {
-            var entry = await ResolveTargetEntryAsync(now, enriched.TenantTimeZoneId, ct);
-            if (needs.NeedsTargetRange && entry is not null)
-                enriched = enriched with { TargetLow = entry.Low.ToDecimal(), TargetHigh = entry.High.ToDecimal() };
-            if (bucketReading is { } latestValue)
-                enriched = enriched with { GlucoseBucket = BucketOf(latestValue, entry) };
+            try
+            {
+                var entry = await _deps.TargetRanges.FindBGTargetEntryAsync(now.ToMills(), ct: ct);
+                if (needs.NeedsTargetRange && entry is not null)
+                    enriched = enriched with { TargetLow = entry.Low.ToDecimal(), TargetHigh = entry.High.ToDecimal() };
+                if (bucketReading is { } latestValue)
+                    enriched = enriched with { GlucoseBucket = BucketOf(latestValue, entry) };
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+            {
+                _logger.LogWarning(ex, "Failed to resolve the target range; glucose-bucket and target evaluators will read as unknown");
+            }
         }
 
         // Treatments — fetch once and project last-carb/last-bolus timestamps.
@@ -289,6 +273,12 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                     lastBolusAt = at;
             }
             enriched = enriched with { LastCarbAt = lastCarbAt, LastBolusAt = lastBolusAt };
+        }
+
+        if (needs.NeedsFluid)
+        {
+            var recent = await _deps.Fluid.GetFluidIntakesAsync(FluidNow.LatestScan, 0, to: now, cancellationToken: ct);
+            enriched = enriched with { LastFluidAt = recent.FirstOrDefault(r => r.VolumeMl > 0)?.Mills.ToUtcDateTime() };
         }
 
         if (needs.NeedsPumpModes)
@@ -349,31 +339,6 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             _logger.LogWarning(ex, "Failed to resolve active sleep session for alert evaluation; treating as inactive");
             return false;
         }
-    }
-
-    /// <summary>
-    /// The target-range entry in effect at <paramref name="at"/>: the active profile's
-    /// <see cref="Nocturne.Core.Models.V4.TargetRangeSchedule"/> version then, at the local time of day
-    /// in <paramref name="tenantTimeZoneId"/> (IANA or Windows-mapped, from
-    /// <see cref="SensorContext.TenantTimeZoneId"/>; null or unparseable reads as UTC). Null when the
-    /// profile has no schedule or its schedule has no entries.
-    /// </summary>
-    private async Task<TargetRangeEntry?> ResolveTargetEntryAsync(
-        DateTime at, string? tenantTimeZoneId, CancellationToken ct)
-    {
-        var profileName = await _deps.ActiveProfileResolver.GetProfileNameAsync(at.ToMills(), ct);
-        // Before the store's first version, its newest, as ProfileVersionCache.ActiveAt reads it.
-        var schedule = await _deps.TargetRangeSchedules.GetActiveAtAsync(profileName, at, ct)
-            ?? (await _deps.TargetRangeSchedules.GetByProfileNameAsync(profileName, ct)).MaxBy(s => s.Timestamp);
-        if (schedule is null)
-            return null;
-
-        var zone = string.IsNullOrEmpty(tenantTimeZoneId) ? null : TimeZoneHelper.GetTimeZoneInfoFromId(tenantTimeZoneId);
-        var secondsFromMidnight = ScheduleEntryTime.SecondsOfDay(at.ToMills(), zone);
-        return ScheduleEntryTime.TryEntryAt(
-            schedule.Entries, secondsFromMidnight, e => ScheduleEntryTime.SecondsOf(e.TimeAsSeconds, e.Time), out var active)
-            ? active
-            : null;
     }
 
     /// <summary>

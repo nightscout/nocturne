@@ -1,10 +1,10 @@
 /**
  * Server-side resolution of a report's date range.
  *
- * A report's "day" is the patient's day, so the day boundaries are computed on
- * the patient's calendar rather than the container's — see
- * `#lib/server/patient-timezone.js`. The window is inclusive: it runs from midnight
- * opening `from` to the last millisecond of `to`, both read in that timezone.
+ * A report's "day" is the patient's day, so the day boundaries are computed on the patient's
+ * calendar rather than the container's — see `#lib/server/patient-timezone.js`. The window is
+ * inclusive: it runs from midnight opening `from` to the last millisecond of `to`, both read in
+ * that timezone.
  */
 import { z } from "zod";
 import { error } from "@sveltejs/kit";
@@ -14,9 +14,8 @@ import { dayCount, daysBetween, resolveDayRange } from "#lib/utils/date-range.js
 import { resolvePatientTimeZone } from "#lib/server/patient-timezone.js";
 
 /**
- * Input schema for date range queries. Uses nullish() to accept both null and
- * undefined, matching the date-params hook which uses nullable defaults for
- * runed compatibility.
+ * Input schema for date range queries. Uses nullish() to accept both null and undefined, matching
+ * the date-params hook which uses nullable defaults for runed compatibility.
  */
 export const DateRangeSchema = z.object({
   days: z.number().nullish(),
@@ -49,8 +48,18 @@ export async function getPatientTimeZone(): Promise<string | null> {
 
 /** The patient's current calendar day as `YYYY-MM-DD`, in the zone a report's days are cut in. */
 export async function resolvePatientToday(): Promise<string> {
-  const timeZone = await getPatientTimeZone();
+  return dayIn(await getPatientTimeZone());
+}
+
+/** The calendar day it is now in `timeZone`, UTC when none is named. */
+function dayIn(timeZone: string | null): string {
   return resolveDayRange(null, 1, timeZone ?? "UTC").to;
+}
+
+/** True when the last day of a resolved range is the patient's today or later. */
+export function reachesToday(range: Pick<ReportRange, "days" | "timeZone">): boolean {
+  const today = dayIn(range.timeZone);
+  return range.days.some((day) => day >= today);
 }
 
 /** Resolve a report window against the patient's timezone. */

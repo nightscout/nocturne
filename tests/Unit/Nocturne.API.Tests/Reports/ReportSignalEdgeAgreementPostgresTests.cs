@@ -36,11 +36,7 @@ public class ReportSignalEdgeAgreementPostgresTests(ReportSignalEdgeAgreementPos
     private static readonly DateTimeOffset Now = new(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset From = Now.AddHours(-Hours);
 
-    private static readonly string[] Everything =
-    [
-        Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead, Scope.TherapyRead, Scope.HeartRateRead, Scope.StepCountRead,
-        Scope.SleepRead, Scope.AlertsRead,
-    ];
+    private static readonly string[] Everything = ReportCatalogueTests.AllScopes;
 
     private static readonly string[] SpanSignals =
     [
@@ -152,7 +148,8 @@ public class ReportSignalEdgeAgreementPostgresTests(ReportSignalEdgeAgreementPos
         var factory = context.AsFactory();
         var availability = new ReportSignalAvailability(
             ReportSpecValidatorTests.Registry, factory, ReportSignalAvailabilityPostgresTests.Repositories(factory),
-            new FakeTimeProvider(Now), ReportSignalAvailabilityPostgresTests.Clock(TimeZoneInfo.Utc));
+            new FakeTimeProvider(Now), ReportSignalAvailabilityPostgresTests.Clock(TimeZoneInfo.Utc),
+            Mock.Of<Nocturne.Core.Contracts.Analytics.IDataOverviewService>());
         var result = await availability.ForRangeAsync(Hours, new HashSet<string>(Everything), historyClamped: false, CancellationToken.None);
         return result.Signals.ToDictionary(s => s.Signal, s => s.State);
     }
@@ -164,9 +161,9 @@ public class ReportSignalEdgeAgreementPostgresTests(ReportSignalEdgeAgreementPos
         var states = new StateSpanRepository(
             factory, Mock.Of<IDuplicateLinker>(), new SystemAuditContext(), NullLogger<StateSpanRepository>.Instance);
         await using var services = new ServiceCollection().AddSingleton(factory)
-            .AddSingleton<Nocturne.Core.Contracts.Alerts.IDndWindowRepository>(new DndWindowRepository(factory))
-            .AddSingleton<ISleepSessionRepository>(new SleepSessionRepository(factory))
-            .AddSingleton<ITrackerRepository>(new TrackerRepository(factory))
+            .AddSingleton<Nocturne.Core.Contracts.Alerts.IDndWindowRepository>(new DndWindowRepository(factory, time: TimeProvider.System))
+            .AddSingleton<ISleepSessionRepository>(new SleepSessionRepository(factory, time: TimeProvider.System))
+            .AddSingleton<ITrackerRepository>(new TrackerRepository(factory, timeProvider: TimeProvider.System))
             .AddSingleton<Nocturne.Core.Contracts.Glucose.IStateSpanService>(
                 new StateSpanService(states, NullLogger<StateSpanService>.Instance))
             .BuildServiceProvider();

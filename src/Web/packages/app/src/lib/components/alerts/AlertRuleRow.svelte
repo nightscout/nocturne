@@ -1,8 +1,6 @@
 <script lang="ts">
-  import type {
-    AlertRuleResponse,
-    AlertRuleSettingOptionsResponse,
-  } from "@nocturne/api-client";
+  import { unnamedLabel } from "./alert-labels.svelte";
+  import type { AlertRuleResponse, AlertRuleSettingOptionsResponse } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
@@ -17,15 +15,12 @@
   import Hourglass from "@lucide/svelte/icons/hourglass";
   import { storedConditionIssuesMessage } from "./conditionIssues.svelte";
   import { holdFactLines, holdSinceText } from "./holdText.svelte";
-  import { reviewReasonMessage } from "./reviewReason";
-  import {
-    summarizeCondition,
-    type SummarizeContext,
-  } from "./summarizeCondition.svelte";
+  import { reviewReasonMessage } from "./reviewReason.svelte";
+  import { summarizeCondition, type SummarizeContext } from "./summarizeCondition.svelte";
   import { severity } from "./severity";
   import { severityLabel } from "./severityLabel.svelte";
   import { nodeFromApi } from "./types";
-  import { endsLowCover, lastLowCoverMessage } from "./lastLowCover";
+  import { endsLowCover, lastLowCoverMessage } from "./lastLowCover.svelte";
   import { conditionLabel } from "./conditionLabel.svelte";
   import { findChannelMeta } from "./channelMeta";
   import { channelLabel } from "./channelText.svelte";
@@ -44,10 +39,7 @@
     onTestFire: () => void;
     /** Lookup map for `alert_state` references in the rule chip. */
     resolveAlertName?: (id: string) => string | undefined;
-    /**
-     * The limits the engine holds a repeat to; they name the limit in a stored
-     * repeat issue.
-     */
+    /** The limits the engine holds a repeat to; they name the limit in a stored repeat issue. */
     options?: AlertRuleSettingOptionsResponse;
   }
 
@@ -73,9 +65,7 @@
     (() => {
       const node = nodeFromApi(rule.conditionType, rule.conditionParams);
       const ctx: SummarizeContext = { resolveAlertName };
-      return node
-        ? summarizeCondition(node, ctx)
-        : conditionLabel(rule.conditionType);
+      return node ? summarizeCondition(node, ctx) : conditionLabel(rule.conditionType);
     })()
   );
 
@@ -120,13 +110,8 @@
   <!-- Identity + condition summary chip -->
   <div class="min-w-0 flex-1">
     <div class="flex items-center gap-2">
-      <Button
-        variant="link"
-        size="inline"
-        class="min-w-0"
-        onclick={onEdit}
-      >
-        <span class="truncate">{rule.name ?? "(unnamed)"}</span>
+      <Button variant="link" size="inline" class="min-w-0" onclick={onEdit}>
+        <span class="truncate">{rule.name ?? unnamedLabel()}</span>
       </Button>
       {#if !rule.isEnabled}
         <Badge variant="secondary" size="sm">Disabled</Badge>
@@ -156,8 +141,23 @@
         <span>{notSending}</span>
       </p>
     {/if}
+    {#if rule.leftOnRelay}
+      <p
+        class="mt-1 flex items-start gap-1.5 text-xs text-status-warning"
+        data-testid="rule-left-on-relay"
+      >
+        <AlertTriangle class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+        <span>
+          This urgent low alert first goes only to channels that use Nocturne Relay. Add a channel
+          that does not use Nocturne Relay.
+        </span>
+      </p>
+    {/if}
     {#if rule.hold}
-      <div class="mt-1 flex items-start gap-1.5 text-xs text-status-warning" data-testid="rule-hold">
+      <div
+        class="mt-1 flex items-start gap-1.5 text-xs text-status-warning"
+        data-testid="rule-hold"
+      >
         <Hourglass class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
         <div>
           <p>{holdSinceText(rule.hold)}</p>
@@ -220,20 +220,14 @@
         onConfirm={onToggleEnabled}
       >
         {#snippet description()}
-          {lastLowCoverMessage}
+          {lastLowCoverMessage()}
         {/snippet}
       </ConfirmDialog>
     {/if}
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
         {#snippet child({ props }: { props: Record<string, unknown> })}
-          <Button
-            {...props}
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Row actions"
-          >
+          <Button {...props} type="button" variant="ghost" size="icon-sm" aria-label="Row actions">
             <MoreHorizontal class="h-4 w-4" />
           </Button>
         {/snippet}
@@ -243,10 +237,7 @@
           <Pencil class="h-4 w-4 mr-2" /> Edit
         </DropdownMenu.Item>
         {#if canManage}
-          <DropdownMenu.Item
-            onclick={onTestFire}
-            disabled={isTesting || !rule.isEnabled}
-          >
+          <DropdownMenu.Item onclick={onTestFire} disabled={isTesting || !rule.isEnabled}>
             {#if isTesting}
               <Loader2 class="h-4 w-4 mr-2 animate-spin" />
             {:else}
@@ -277,10 +268,10 @@
             {/snippet}
             {#snippet description()}
               {#if endsLowCover(rule)}
-                {lastLowCoverMessage}
+                {lastLowCoverMessage()}
               {/if}
-              This rule will stop firing immediately. Existing alert history
-              is preserved. This action cannot be undone.
+              This rule will stop firing immediately. Existing alert history is preserved. This action
+              cannot be undone.
             {/snippet}
           </ConfirmDialog>
         {/if}

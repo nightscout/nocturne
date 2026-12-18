@@ -62,5 +62,5 @@
   style="width: {size}px; height: {size}px"
   class="relative inline-flex shrink-0 overflow-hidden rounded-full {className}"
 >
-  <canvas bind:this={canvas} class="absolute inset-0 block h-full w-full"></canvas>
+  <canvas bind:this={canvas} class="absolute inset-0 block h-full w-full" style:visibility="hidden"></canvas>
 </span>

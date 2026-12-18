@@ -10,10 +10,8 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
 
-  let {
-    status,
-    syncing = false,
-  }: { status: ConnectionStatus | undefined; syncing?: boolean } = $props();
+  let { status, syncing = false }: { status: ConnectionStatus | undefined; syncing?: boolean } =
+    $props();
 </script>
 
 <span class="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium">

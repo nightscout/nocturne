@@ -1,6 +1,8 @@
 <script lang="ts">
   import { BolusType2 } from "../enums.js";
+  import { getChartContext } from "layerchart";
   import { getGlucoseChartContext } from "../context.svelte.js";
+  import { markerHover } from "../marker-hover.js";
   import {
     bolusMarkerPoints,
     BOLUS_LABEL_Y,
@@ -11,6 +13,7 @@
   import { formatDose, type TreatmentBubble } from "../view/nightscout-sizing.js";
 
   interface Props {
+    time: Date;
     xPos: number;
     yPos: number;
     insulin: number;
@@ -38,6 +41,7 @@
   }
 
   let {
+    time,
     xPos,
     yPos,
     insulin,
@@ -60,6 +64,8 @@
   // override draws outlined *and* tall, where the two used to be exclusive
   // branches and the override silhouette won.
   const ctx = getGlucoseChartContext();
+  const chartCtx = getChartContext();
+  const hover = $derived(markerHover(chartCtx, ctx, time));
 
   const isAutomatic = $derived(
     bolusType === BolusType2.AutomaticBolus || bolusType === BolusType2.Smb,
@@ -74,6 +80,8 @@
 <g
   transform="translate({xPos}, {yPos})"
   onclick={() => onMarkerClick(treatmentId)}
+  onpointerenter={hover.onpointerenter}
+  onpointermove={hover.onpointermove}
   class="cursor-pointer"
 >
   {#if shape === "bubble" && bubble}

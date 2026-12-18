@@ -8,6 +8,7 @@ using Nocturne.API.Filters;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V3;
+using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -66,7 +67,8 @@ public class V3SortTests
             profiles.Object,
             Mock.Of<IProfileWriteService>(),
             Mock.Of<IDocumentProcessingService>(),
-            NullLogger<ProfileController>.Instance)
+            NullLogger<ProfileController>.Instance,
+            Mock.Of<ICollectionLastModifiedReader>())
         {
             ControllerContext = Context(queryString),
         };

@@ -6,27 +6,24 @@ import { isShareHost } from "#lib/share-host.js";
 
 const tracer = trace.getTracer("nocturne-web-client", "1.0.0");
 
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_FIELD_LENGTH = 4096;
 const MAX_BODY_BYTES = 16_384;
 const MAX_ROUTE_LENGTH = 256;
 const ROUTE_ID = /^\/[\w()[\]=.\-/]*$/;
 
 /**
- * Clamps a reported field to a fixed length before it reaches a span attribute.
- * Non-string input reads as absent: the body is caller-supplied JSON, so a
- * number or object here would otherwise throw inside the handler and turn an
- * anonymous report into a 500 plus a logged stack.
+ * Clamps a reported field to a fixed length before it reaches a span attribute. Non-string input
+ * reads as absent: the body is caller-supplied JSON, so a number or object here would otherwise
+ * throw inside the handler and turn an anonymous report into a 500 plus a logged stack.
  */
 const clampField = (value: unknown): string =>
   typeof value === "string" ? value.slice(0, MAX_FIELD_LENGTH) : "";
 
 /**
- * A SvelteKit route id, which names a page without any value in it, else empty.
- * The report's own `url` is never read: the caller supplies it and it can hold
- * a clock face id, a guest code or a token, so a client that still sends one is
- * ignored rather than redacted.
+ * A SvelteKit route id, which names a page without any value in it, else empty. The report's own
+ * `url` is never read: the caller supplies it and it can hold a clock face id, a guest code or a
+ * token, so a client that still sends one is ignored rather than redacted.
  */
 function routeId(value: unknown): string {
   const route = clampField(value);
@@ -43,12 +40,11 @@ const SHARE_HOST_PLACEHOLDER = "[share-host]";
 const SAME_ORIGIN = "self";
 
 /**
- * Reduces a blocked URI to what cannot carry a credential. A public share's
- * token is the first label of its host and a guest link's code is in its path,
- * so a URI on the reporting document's own origin reads as `self`, and any
- * other keeps its origin, or a placeholder when that origin is a share host.
- * Keywords such as `inline` and `eval` pass through; anything else unparseable
- * is dropped. The document's own URI is never recorded, for the same reason.
+ * Reduces a blocked URI to what cannot carry a credential. A public share's token is the first
+ * label of its host and a guest link's code is in its path, so a URI on the reporting document's
+ * own origin reads as `self`, and any other keeps its origin, or a placeholder when that origin is
+ * a share host. Keywords such as `inline` and `eval` pass through; anything else unparseable is
+ * dropped. The document's own URI is never recorded, for the same reason.
  */
 function safeUri(value: unknown, documentOrigin: string | null): string {
   const raw = clampField(value);
@@ -59,8 +55,7 @@ function safeUri(value: unknown, documentOrigin: string | null): string {
   } catch {
     return "";
   }
-  if (!["http:", "https:", "ws:", "wss:"].includes(url.protocol))
-    return url.protocol;
+  if (!["http:", "https:", "ws:", "wss:"].includes(url.protocol)) return url.protocol;
   if (url.origin === documentOrigin) return SAME_ORIGIN;
   return isShareHost(url.host) ? SHARE_HOST_PLACEHOLDER : url.origin;
 }
@@ -87,15 +82,11 @@ function recordCspViolation(violation: CspViolationBody): void {
 }
 
 /**
- * Reads the request body with a hard byte ceiling, returning null once the
- * ceiling is passed. Enforcing the limit on bytes actually read means a chunked
- * request (no Content-Length) or a request that understates its length cannot
- * exceed the cap.
+ * Reads the request body with a hard byte ceiling, returning null once the ceiling is passed.
+ * Enforcing the limit on bytes actually read means a chunked request (no Content-Length) or a
+ * request that understates its length cannot exceed the cap.
  */
-async function readBounded(
-  request: Request,
-  maxBytes: number
-): Promise<string | null> {
+async function readBounded(request: Request, maxBytes: number): Promise<string | null> {
   // No body stream at all reads as empty, which the JSON parse below rejects.
   const reader = request.body?.getReader();
   if (!reader) return "";

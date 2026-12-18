@@ -11,8 +11,9 @@ const reading = (minutes: number, startsRun = false) => ({
 });
 
 const moveCommands = (container: HTMLElement) =>
-  Array.from(container.querySelectorAll("path.stroke-glucose-in-range"))
-    .map((path) => (path.getAttribute("d")?.match(/M/g) ?? []).length);
+  Array.from(container.querySelectorAll("path.stroke-glucose-in-range")).map(
+    (path) => (path.getAttribute("d")?.match(/M/g) ?? []).length
+  );
 
 const draw = (glucoseData: ReturnType<typeof reading>[]) =>
   render(GlucoseResponseChart, {
@@ -34,5 +35,49 @@ describe("GlucoseResponseChart line", () => {
     const { container } = draw([reading(0), reading(5), reading(60, true), reading(65)]);
 
     await expect.poll(() => moveCommands(container)).toEqual([2]);
+  });
+});
+
+describe("GlucoseResponseChart axis", () => {
+  const ticks = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll(".lc-axis-tick-label"))
+      .map((tick) => tick.textContent?.trim() ?? "")
+      .filter((tick) => /^\d+$/.test(tick))
+      .map(Number);
+
+  const forecastTo = (peak: number) => ({
+    timestamp: new Date(base),
+    curves: {
+      main: [0, 15, 30].map((minutes, i) => ({
+        timestamp: base + minutes * 60_000,
+        value: [120, (120 + peak) / 2, peak][i],
+      })),
+      iobOnly: [],
+      uam: [],
+      cob: [],
+      zeroTemp: [],
+    },
+  });
+
+  const drawWith = (predictionData: unknown) =>
+    render(GlucoseResponseChart, {
+      glucoseData: [reading(0), reading(15), reading(30)],
+      centerTime: new Date(base + 15 * 60_000),
+      predictionData: predictionData as never,
+      highThreshold: 180,
+      lowThreshold: 70,
+      glucoseUnits: "mg/dl",
+    });
+
+  it("holds a forecast above the readings, on the axis every glucose chart shares", async () => {
+    const { container } = drawWith(forecastTo(480));
+
+    await expect.poll(() => Math.max(...ticks(container))).toBe(500);
+  });
+
+  it("ends at the shared floor when the readings and forecast stay below it", async () => {
+    const { container } = drawWith(forecastTo(150));
+
+    await expect.poll(() => Math.max(...ticks(container))).toBe(250);
   });
 });

@@ -121,6 +121,10 @@ public class ConnectorConfigurationEntity : ITenantScoped, ISystemTimestamped
     [MaxLength(LastErrorMessageMaxLength)]
     public string? LastErrorMessage { get; set; }
 
+    /// <summary>Why the most recent sync failed, stored as the wire name of the reason.</summary>
+    [Column("last_error_reason")]
+    public ConnectorSyncReason? LastErrorReason { get; set; }
+
     /// <summary>
     /// When the error occurred
     /// </summary>

@@ -77,9 +77,7 @@ describe("login page auto-login redirects", () => {
     expect(await autoLoginReturnPath("/reports?range=7d#top")).toBe(
       "/reports?range=7d&__autologin=1"
     );
-    expect(await autoLoginReturnPath("/join?token=a%2Fb")).toBe(
-      "/join?token=a%2Fb&__autologin=1"
-    );
+    expect(await autoLoginReturnPath("/join?token=a%2Fb")).toBe("/join?token=a%2Fb&__autologin=1");
   });
 
   it("offers the demo on the demo host", async () => {

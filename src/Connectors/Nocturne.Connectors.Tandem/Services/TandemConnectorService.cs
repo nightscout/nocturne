@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -38,11 +37,11 @@ public class TandemConnectorService
         ILogger<TandemConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         TandemAuthTokenProvider tokenProvider,
+        TimeProvider timeProvider,
         IConnectorPublisher? publisher = null,
-        TimeProvider? timeProvider = null,
         ITherapySettingsResolver? therapySettings = null,
         ITimezoneTimelineService? timezoneTimeline = null)
-        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, publisher, timeProvider)
+        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, timeProvider, publisher)
     {
         _therapySettings = therapySettings;
         _timezoneTimeline = timezoneTimeline;
@@ -294,6 +293,7 @@ public class TandemConnectorService
             MapEvents(pump, allEvents, clock, fetchedThrough, config),
             MapEvents(pump, allEvents, TandemPumpClock.Of(time, [], []), fetchedThrough, config),
             span => stretches.GetValueOrDefault(span.LegacyId!, -1),
+            Recorrecting ? DailyStatuses(pump, allEvents, clock, time) : [],
             activeTypes, window, result, config, cancellationToken);
 
         if (result.Success && TandemPosition.Of(allEvents, clock) is { } reached && reached.IsAfter(position))
@@ -364,12 +364,7 @@ public class TandemConnectorService
             ? (DateTime?)ceiling
             : null;
 
-        var deviceStatus = new TandemDeviceStatusMapper(_logger, clock, pump);
-        var dailyStatuses = events
-            .Where(e => TandemEventClasses.ForEvent(e) == TandemEventClass.DeviceStatus)
-            .SelectMany(e => deviceStatus.Map([e]).Select(status =>
-                new TandemDailyStatus(status, time.ToUtc(e.RawTimestampSeconds), pump.Qualifier is null ? TandemDeviceStatusMapper.IdWithoutPump(e) : null)))
-            .ToList();
+        var dailyStatuses = DailyStatuses(pump, events, clock, time);
 
         return new TandemPumpHistory(
             device, clock, [.. pumpDates, .. shifted], events,
@@ -415,6 +410,17 @@ public class TandemConnectorService
         return (events, clockChanges);
     }
 
+    /// <summary>The status of every daily event of <paramref name="events"/>, each with the id a status of it was once stored under.</summary>
+    private List<TandemDailyStatus> DailyStatuses(
+        TandemPumpKey pump, IEnumerable<TandemPumpEvent> events, TandemPumpClock clock, TandemTimeResolver time)
+    {
+        var deviceStatus = new TandemDeviceStatusMapper(_logger, clock, pump);
+        return [.. events
+            .Where(e => TandemEventClasses.ForEvent(e) == TandemEventClass.DeviceStatus)
+            .SelectMany(e => deviceStatus.Map([e]).Select(status =>
+                new TandemDailyStatus(status, time.ToUtc(e.RawTimestampSeconds), pump.Qualifier is null ? TandemDeviceStatusMapper.IdWithoutPump(e) : null)))];
+    }
+
     /// <summary>
     /// The records <paramref name="events"/> map to, by event class. A class with no events maps to
     /// <c>null</c>, so a sync publishes nothing for it.
@@ -450,34 +456,8 @@ public class TandemConnectorService
                 : null);
     }
 
-    /// <summary>
-    /// The key <paramref name="device"/> writes its records under. The pump the vendor state names owns
-    /// the bare keys; with none named, <paramref name="device"/> does, and is recorded as the owner when
-    /// <paramref name="remember"/> before anything is published.
-    /// </summary>
-    /// <remarks>
-    /// Not best effort: a store that cannot say who owns the bare keys fails the run, since the guess
-    /// would key a pump's records over another's.
-    /// </remarks>
-    private async Task<TandemPumpKey> PumpKeyAsync(TandemBffPump device, bool remember, CancellationToken cancellationToken)
-    {
-        var stored = await VendorStateAsync<JsonNode>(TandemPumpKey.BareKeyOwnerStateKey, cancellationToken);
-        var owner = stored switch
-        {
-            null => null,
-            JsonValue value when value.TryGetValue<string>(out var id) => id,
-            _ => throw new InvalidOperationException(
-                "The stored owner of the bare keys is not a string, so the run cannot tell which pump owns them."),
-        };
-        if (string.IsNullOrEmpty(owner))
-        {
-            owner = device.AssignmentId;
-            if (remember)
-                await SetVendorStateAsync(TandemPumpKey.BareKeyOwnerStateKey, owner, cancellationToken);
-        }
-
-        return TandemPumpKey.Of(device, owner);
-    }
+    private async Task<TandemPumpKey> PumpKeyAsync(TandemBffPump device, bool remember, CancellationToken cancellationToken) =>
+        TandemPumpKey.Of(device, await BareKeyOwnerAsync(device.AssignmentId, remember, cancellationToken));
 
     private Task<TandemPosition?> PositionAsync(TandemBffPump device, CancellationToken cancellationToken) =>
         ReadStateBestEffortAsync(
@@ -512,6 +492,7 @@ public class TandemConnectorService
     /// <param name="records">The records the events map to.</param>
     /// <param name="zone">The records the same events map to in the zone alone (<see cref="TandemClockReads"/>).</param>
     /// <param name="stretchOf">The clock stretch (<see cref="TandemPumpClock.StretchOf(TandemPumpEvent)"/>) of the event a basal span starts at.</param>
+    /// <param name="dailyStatuses">Every daily status the fetch holds on a re-correction, so the stored ones move with their clock; empty for an ordinary run.</param>
     /// <param name="activeTypes">The record types the run publishes.</param>
     /// <param name="window">The span of a bounded run's own window, or <c>null</c> for an open-ended run.</param>
     /// <param name="result">The run's result.</param>
@@ -525,6 +506,14 @@ public class TandemConnectorService
     /// The other records upsert on their ids and take their new times as they are written.
     /// </para>
     /// <para>
+    /// A re-correction (<see cref="SyncRequest.IsRecorrection"/>) moves every fetched temp basal, bolus,
+    /// carb intake and bolus calculation, not only those the clock changes read, and before the window
+    /// filter, so a record the new zone moves across the window's edge moves with the rest of its dose.
+    /// It soft-deletes no span and publishes the exercise spans whole, since they begin at their start
+    /// event and a re-correction ends now. The span the fetch bound ends keeps its stored length, as
+    /// <c>tandem-redate</c> keeps it, so its end moves with its start.
+    /// </para>
+    /// <para>
     /// The basal spans are published one batch per clock stretch, because the store reconciles a batch
     /// over the times it spans, soft-deleting the source's spans there that the batch does not carry.
     /// Across a clock change the pump dates fetched do not cover one run of real time: a stretch the pump
@@ -534,7 +523,8 @@ public class TandemConnectorService
     /// </para>
     /// </remarks>
     private async Task<string?> PublishEventsAsync(
-        TandemRecords records, TandemRecords zone, Func<TempBasal, int> stretchOf, HashSet<SyncDataType> activeTypes,
+        TandemRecords records, TandemRecords zone, Func<TempBasal, int> stretchOf,
+        IReadOnlyList<TandemDailyStatus> dailyStatuses, HashSet<SyncDataType> activeTypes,
         PublishWindow? window, SyncResult result, TandemConnectorConfiguration config, CancellationToken cancellationToken)
     {
         // The records a padded day can only complete, rather than carry whole: a bolus reassembled
@@ -548,16 +538,22 @@ public class TandemConnectorService
 
         if (records.Boluses is { } decomposed)
         {
+            await RedateAsync(result, activeTypes, SyncDataType.Boluses, Recorrecting ? decomposed.Boluses : [],
+                (treatments, moved) => treatments.RedateBolusesAsync(moved, ConnectorSource, cancellationToken));
             await PublishRecordTypeAsync(result, activeTypes,
                 Inside(decomposed.Boluses, record => record.Timestamp),
                 config, cancellationToken);
+            await RedateAsync(result, activeTypes, SyncDataType.CarbIntake, Recorrecting ? decomposed.CarbIntakes : [],
+                (treatments, moved) => treatments.RedateCarbIntakesAsync(moved, ConnectorSource, cancellationToken));
             await PublishRecordTypeAsync(result, activeTypes,
                 Inside(decomposed.CarbIntakes, record => record.Timestamp),
                 config, cancellationToken);
             var calculations = Inside(decomposed.BolusCalculations, record => record.Timestamp);
             await RedateAsync(result, activeTypes, SyncDataType.BolusCalculations,
-                calculations.Where(TandemClockReads.Of(
-                    zone.Boluses?.BolusCalculations, record => record.LegacyId, record => (record.Timestamp, null))),
+                Recorrecting
+                    ? decomposed.BolusCalculations
+                    : calculations.Where(TandemClockReads.Of(
+                        zone.Boluses?.BolusCalculations, record => record.LegacyId, record => (record.Timestamp, null))),
                 (treatments, moved) => treatments.RedateBolusCalculationsAsync(moved, ConnectorSource, cancellationToken));
             await PublishRecordTypeAsync(result, activeTypes, calculations, config, cancellationToken);
         }
@@ -573,19 +569,24 @@ public class TandemConnectorService
                     + "UTC is not published: the delivery event that ends it is more than a day above the window.";
 
             var published = Inside(spans.Spans, record => record.StartTimestamp);
+            var kept = published.Select(span => span.LegacyId).OfType<string>().ToHashSet();
+            DateTime? keepLengthAt = Recorrecting ? spans.Spans.Max(span => (DateTime?)span.StartTimestamp) : null;
             await RedateAsync(result, activeTypes, SyncDataType.TempBasals,
-                published.Where(TandemClockReads.Of(
-                    zone.Basals?.Spans, span => span.LegacyId, span => (span.StartTimestamp, span.EndTimestamp))),
-                (treatments, moved) => treatments.RedateTempBasalsAsync(moved, ConnectorSource, cancellationToken));
+                Recorrecting
+                    ? spans.Spans
+                    : published.Where(TandemClockReads.Of(
+                        zone.Basals?.Spans, span => span.LegacyId, span => (span.StartTimestamp, span.EndTimestamp))),
+                (treatments, moved) => treatments.RedateTempBasalsAsync(moved, ConnectorSource, cancellationToken, keepLengthAt));
 
             List<List<TempBasal>> batches = published.Count == 0
                 ? [published]
                 : [.. published.GroupBy(stretchOf).Select(batch => batch.ToList())];
-            var kept = published.Select(span => span.LegacyId).OfType<string>().ToHashSet();
             foreach (var batch in batches)
                 await PublishRecordTypeAsync(result, activeTypes, batch, config, cancellationToken,
                     publish: (publisher, spans, source, origin, token) =>
-                        publisher.Treatments.PublishTempBasalsAsync(spans, source, origin, token, kept));
+                        publisher.Treatments.PublishTempBasalsAsync(
+                            spans, source, origin, token, kept, reconcile: !Recorrecting,
+                            positionOf: TandemBasalMapper.PositionOf));
         }
 
         await PublishRecordTypeAsync(result, activeTypes, records.DeviceEvents, config, cancellationToken);
@@ -594,14 +595,33 @@ public class TandemConnectorService
 
         if (records.ExerciseSpans is { } exercise)
             await PublishRecordTypeAsync(result, activeTypes,
-                Inside(exercise, record => record.StartTimestamp),
+                Recorrecting ? exercise : Inside(exercise, record => record.StartTimestamp),
                 config, cancellationToken);
+
+        if (activeTypes.Contains(SyncDataType.DeviceStatus) && Publisher is { IsAvailable: true } publisher
+            && !await publisher.Device.RedatePumpSnapshotsAsync(SnapshotsOf(dailyStatuses), ConnectorSource, cancellationToken))
+            RecordPublishOutcome(result, SyncDataType.DeviceStatus, 0, success: false);
 
         if (records.DeviceStatuses is { } deviceStatuses)
             await PublishRecordTypeAsync(result, activeTypes, deviceStatuses, config, cancellationToken);
 
         return unclosed;
     }
+
+    /// <summary>
+    /// The snapshots a status was stored as: under its id, and for a pump that owns the bare keys under
+    /// the id it had before its id named the pump.
+    /// </summary>
+    private static IEnumerable<PumpSnapshot> SnapshotsOf(IEnumerable<TandemDailyStatus> dailyStatuses) =>
+        dailyStatuses.SelectMany(daily => new[] { daily.Status.Id, daily.IdWithoutPump }
+            .OfType<string>()
+            .Select(id => new PumpSnapshot
+            {
+                LegacyId = id,
+                Timestamp = daily.Status.Mills.ToUtcDateTime(),
+                UtcOffset = daily.Status.UtcOffset,
+                Clock = daily.Status.Pump?.Clock,
+            }));
 
     /// <summary>
     /// Moves the stored rows of <paramref name="moved"/> through <paramref name="redate"/> when their type
@@ -611,6 +631,8 @@ public class TandemConnectorService
         SyncResult result, HashSet<SyncDataType> activeTypes, SyncDataType type, IEnumerable<T> moved,
         Func<ITreatmentPublisher, List<T>, Task<bool>> redate)
     {
+        if (Recorrecting)
+            MarkRedated<T>();
         var records = moved.ToList();
         if (records.Count == 0 || !activeTypes.Contains(type) || Publisher is not { IsAvailable: true } publisher)
             return;

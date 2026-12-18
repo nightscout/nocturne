@@ -18,12 +18,8 @@ vi.mock("#lib/stores/appearance-store.svelte.js", () => ({
   preferredLanguage: { current: "en" },
 }));
 
-const {
-  isClockReadingStale,
-  readingAgeLabel,
-  readingAgeMinutes,
-  readingAgePhrase,
-} = await import("./staleness");
+const { isClockReadingStale, readingAgeLabel, readingAgeMinutes, readingAgePhrase } =
+  await import("./staleness");
 const store = await import("#lib/stores/appearance-store.svelte.js");
 
 const narrow = (locale: string) =>
@@ -52,21 +48,15 @@ describe("isClockReadingStale", () => {
   });
 
   it("turns true once the age reaches the configured window", () => {
-    expect(isClockReadingStale(15, lastUpdated, lastUpdated + 14 * MIN)).toBe(
-      false
-    );
-    expect(isClockReadingStale(15, lastUpdated, lastUpdated + 15 * MIN)).toBe(
-      true
-    );
+    expect(isClockReadingStale(15, lastUpdated, lastUpdated + 14 * MIN)).toBe(false);
+    expect(isClockReadingStale(15, lastUpdated, lastUpdated + 15 * MIN)).toBe(true);
   });
 
   it("keeps advancing while lastUpdated stays put", () => {
     // A stalled CGM re-serves the same reading, so only `now` moves. This is the
     // case a Date.now() read inside a derivation never recomputed for.
     expect(isClockReadingStale(15, lastUpdated, lastUpdated)).toBe(false);
-    expect(isClockReadingStale(15, lastUpdated, lastUpdated + 60 * MIN)).toBe(
-      true
-    );
+    expect(isClockReadingStale(15, lastUpdated, lastUpdated + 60 * MIN)).toBe(true);
   });
 
   it("is never stale without a reading to have aged", () => {

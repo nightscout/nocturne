@@ -19,12 +19,7 @@
   } = $props();
 </script>
 
-<Button
-  variant="ghost"
-  size="sm"
-  class="-ml-3"
-  onclick={() => onSort(column)}
->
+<Button variant="ghost" size="sm" class="-ml-3" onclick={() => onSort(column)}>
   {label}
   {#if sortColumn === column}
     {#if sortDirection === "asc"}

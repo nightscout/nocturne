@@ -8,16 +8,11 @@
   import Activity from "@lucide/svelte/icons/activity";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.js";
+  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { deltaColorClass } from "@nocturne/ui/glucose";
-  import {
-    formatClock,
-    formatGlucoseDelta,
-    formatGlucoseValue,
-    getUnitLabel,
-  } from "#lib/utils/formatting.js";
+  import { formatClock, formatGlucoseDelta, getUnitLabel, bgText } from "#lib/utils/formatting.js";
   import { getRetrospectiveData } from "#lib/api/generated/retrospectives.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
 
@@ -48,25 +43,17 @@
       </Card.Title>
     </Card.Header>
     <Card.Content>
-      <div class="grid grid-cols-2 gap-x-4 @lg:grid-cols-4 @lg:gap-x-0 @lg:divide-x @lg:divide-border">
+      <div
+        class="grid grid-cols-2 gap-x-4 @lg:grid-cols-4 @lg:gap-x-0 @lg:divide-x @lg:divide-border"
+      >
         {#each [1, 2, 3, 4] as _, i (i)}
-          <div
-            class="flex flex-col gap-1 py-3 @lg:px-4 @lg:first:pl-0"
-          >
+          <div class="flex flex-col gap-1 py-3 @lg:px-4 @lg:first:pl-0">
             <div class="flex items-center gap-1">
-              <div
-                class="h-4 w-4 rounded bg-muted-foreground/20 animate-pulse"
-              ></div>
-              <div
-                class="h-3 w-12 rounded bg-muted-foreground/20 animate-pulse"
-              ></div>
+              <div class="h-4 w-4 rounded bg-muted-foreground/20 animate-pulse"></div>
+              <div class="h-3 w-12 rounded bg-muted-foreground/20 animate-pulse"></div>
             </div>
-            <div
-              class="h-6 w-16 rounded bg-muted-foreground/20 animate-pulse mt-1"
-            ></div>
-            <div
-              class="h-3 w-20 rounded bg-muted-foreground/20 animate-pulse mt-1"
-            ></div>
+            <div class="h-6 w-16 rounded bg-muted-foreground/20 animate-pulse mt-1"></div>
+            <div class="h-3 w-20 rounded bg-muted-foreground/20 animate-pulse mt-1"></div>
           </div>
         {/each}
       </div>
@@ -86,11 +73,7 @@
         <p class="text-sm text-muted-foreground">
           {remoteErrorMessage(error, "Failed to load retrospective data")}
         </p>
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => retrospectiveQuery.refresh()}
-        >
+        <Button variant="outline" size="sm" onclick={() => retrospectiveQuery.refresh()}>
           <RefreshCw class="h-4 w-4 mr-2" />
           Try again
         </Button>
@@ -107,10 +90,10 @@
       </Card.Title>
     </Card.Header>
     <Card.Content>
-      <div class="grid grid-cols-2 gap-x-4 @lg:grid-cols-4 @lg:gap-x-0 @lg:divide-x @lg:divide-border">
-        <div
-          class="flex flex-col gap-1 py-3 @lg:px-4 @lg:first:pl-0"
-        >
+      <div
+        class="grid grid-cols-2 gap-x-4 @lg:grid-cols-4 @lg:gap-x-0 @lg:divide-x @lg:divide-border"
+      >
+        <div class="flex flex-col gap-1 py-3 @lg:px-4 @lg:first:pl-0">
           <div class="flex items-center gap-1 text-muted-foreground">
             <Droplet class="h-4 w-4" />
             <span class="text-xs font-medium">Glucose</span>
@@ -120,7 +103,7 @@
             {@const TrendIcon = trend.icon}
             <div class="flex items-center gap-1">
               <span class="text-lg font-semibold tabular-nums">
-                {formatGlucoseValue(data.glucose.value ?? 0, units)}
+                {bgText(data.glucose.value ?? 0, units)}
               </span>
               <span class="text-sm text-muted-foreground">{unitLabel}</span>
             </div>
@@ -136,9 +119,7 @@
           {/if}
         </div>
 
-        <div
-          class="flex flex-col gap-1 py-3 @lg:px-4 @lg:first:pl-0"
-        >
+        <div class="flex flex-col gap-1 py-3 @lg:px-4 @lg:first:pl-0">
           <div class="flex items-center gap-1 text-muted-foreground">
             <Syringe class="h-4 w-4 text-insulin" />
             <span class="text-xs font-medium">IOB</span>
@@ -166,9 +147,7 @@
           {/if}
         </div>
 
-        <div
-          class="flex flex-col gap-1 py-3 @lg:px-4 @lg:first:pl-0"
-        >
+        <div class="flex flex-col gap-1 py-3 @lg:px-4 @lg:first:pl-0">
           <div class="flex items-center gap-1 text-muted-foreground">
             <Apple class="h-4 w-4 text-entry-carbs" />
             <span class="text-xs font-medium">COB</span>
@@ -191,9 +170,7 @@
           {/if}
         </div>
 
-        <div
-          class="flex flex-col gap-1 py-3 @lg:px-4 @lg:first:pl-0"
-        >
+        <div class="flex flex-col gap-1 py-3 @lg:px-4 @lg:first:pl-0">
           <div class="flex items-center gap-1 text-muted-foreground">
             <Activity class="h-4 w-4 text-entry-basal" />
             <span class="text-xs font-medium">Basal</span>

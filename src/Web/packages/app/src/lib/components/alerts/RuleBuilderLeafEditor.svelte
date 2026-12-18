@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isStringEnumMember } from "#lib/utils/type-guards.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
@@ -31,6 +32,8 @@
     windowExtremeLabel,
   } from "./alert-labels.svelte";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+  import ForecastOffWarning from "./ForecastOffWarning.svelte";
+  import FluidNoDataNote from "./FluidNoDataNote.svelte";
   import { untrack } from "svelte";
   import DurationInput from "./DurationInput.svelte";
   import { getDefinitions } from "#lib/api/generated/trackers.generated.remote.js";
@@ -40,7 +43,6 @@
     type ComparisonOperator,
     type RulePurpose,
     type StalenessOperator,
-    isStringEnumMember,
     marginedPayload,
     marginPayload,
     TREND_BUCKETS,
@@ -75,12 +77,11 @@
 
   interface Props {
     /**
-     * Leaf condition node to edit. **Mutate fields on this node — never
-     * reassign `node = somethingElse`.** Callers reach this through walks
-     * like `child.not.child.sustained.child` and pass the leaf reference
-     * directly; reassignment would only update the local proxy alias and
-     * silently fail to splice back into the parent tree. Field mutations
-     * (`node.threshold.value = …`) propagate via Svelte 5's deep proxy.
+     * Leaf condition node to edit. **Mutate fields on this node — never reassign `node =
+     * somethingElse`.** Callers reach this through walks like `child.not.child.sustained.child` and
+     * pass the leaf reference directly; reassignment would only update the local proxy alias and
+     * silently fail to splice back into the parent tree. Field mutations (`node.threshold.value =
+     * …`) propagate via Svelte 5's deep proxy.
      */
     node: ConditionNode;
     availableRules?: AvailableRule[];
@@ -93,7 +94,7 @@
 
   let margined = $derived(marginedPayload(node, purpose, underSustained));
   let storedUnderSustained = $derived(
-    underSustained ? (marginPayload(node)?.clear_margin ?? 0) > 0 : false,
+    underSustained ? (marginPayload(node)?.clear_margin ?? 0) > 0 : false
   );
 
   /** A margin as the input shows it: glucose in the display unit, a rate to its fraction. */
@@ -133,9 +134,7 @@
   // conditionally at init — same pattern as ClockFaceRenderer. untrack makes
   // the intentional initial-value read explicit.
   const definitionsQuery = untrack(() => node.type) === "tracker_age" ? getDefinitions({}) : null;
-  const trackerDefinitions = $derived<TrackerDefinitionDto[]>(
-    definitionsQuery?.current ?? [],
-  );
+  const trackerDefinitions = $derived<TrackerDefinitionDto[]>(definitionsQuery?.current ?? []);
 
   /** A sensor state's start is known only for No value, so only it can be timed. */
   function onlyNoValue(states: SensorState[] | undefined): boolean {
@@ -217,7 +216,7 @@
   // PumpMode rules use the dedicated pump_state condition (the backend rejects
   // PumpMode on the generic state-span condition at validation time).
   const stateCategories = Object.values(StateSpanCategory).filter(
-    (category) => category !== StateSpanCategory.PumpMode && category !== StateSpanCategory.Motion,
+    (category) => category !== StateSpanCategory.PumpMode && category !== StateSpanCategory.Motion
   );
   // Mon → Sun. Order is fixed to a Monday-start week for the toggle pills.
   const weekdayOrder: AlertWeekday[] = [
@@ -229,10 +228,6 @@
     AlertWeekday.Saturday,
     AlertWeekday.Sunday,
   ];
-
-  function isWeekday(value: string): value is AlertWeekday {
-    return Object.values(AlertWeekday).some((day) => day === value);
-  }
 
   function parseNumber(value: string, fallback: number): number {
     const n = Number(value);
@@ -294,7 +289,7 @@
       oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
         reference.offset = convertFromDisplayUnits(
           parseNumber(e.currentTarget.value, bg(reference.offset ?? 0)),
-          glucoseUnits.current,
+          glucoseUnits.current
         );
       }}
     />
@@ -309,7 +304,7 @@
       oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
         p.value = convertFromDisplayUnits(
           parseNumber(e.currentTarget.value, bg(p.value ?? 0)),
-          glucoseUnits.current,
+          glucoseUnits.current
         );
       }}
     />
@@ -354,7 +349,7 @@
     oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
       p.value = convertFromDisplayUnits(
         parseNumber(e.currentTarget.value, bg(p.value ?? 0)),
-        glucoseUnits.current,
+        glucoseUnits.current
       );
     }}
   />
@@ -372,14 +367,19 @@
     class="w-16 text-right tabular-nums"
     value={p.window_minutes ?? WINDOW_MINUTES_SHOWN}
     oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-      p.window_minutes = parseNumber(e.currentTarget.value, p.window_minutes ?? WINDOW_MINUTES_SHOWN);
+      p.window_minutes = parseNumber(
+        e.currentTarget.value,
+        p.window_minutes ?? WINDOW_MINUTES_SHOWN
+      );
     }}
   />
   <span class="text-xs text-muted-foreground">min</span>
 {/snippet}
 
 {#snippet windowNote()}
-  <span class="w-full text-xs text-muted-foreground">The time window ends at the newest reading.</span>
+  <span class="w-full text-xs text-muted-foreground"
+    >The time window ends at the newest reading.</span
+  >
 {/snippet}
 
 <div class="flex flex-wrap items-center gap-1.5">
@@ -418,7 +418,7 @@
         if (node.predicted)
           node.predicted.within_minutes = parseNumber(
             e.currentTarget.value,
-            node.predicted.within_minutes ?? 0,
+            node.predicted.within_minutes ?? 0
           );
       }}
     />
@@ -487,6 +487,7 @@
       </span>
     {/if}
     {@render targetNote(predicted)}
+    <ForecastOffWarning inline />
   {:else if node.type === "eventual_glucose" && node.eventual_glucose}
     {@const eventual = node.eventual_glucose}
     <Select.Root
@@ -522,9 +523,9 @@
         rate.value = convertRateFromDisplayUnits(
           parseNumber(
             e.currentTarget.value,
-            convertRateToDisplayUnits(rate.value ?? 0, glucoseUnits.current),
+            convertRateToDisplayUnits(rate.value ?? 0, glucoseUnits.current)
           ),
-          glucoseUnits.current,
+          glucoseUnits.current
         );
       }}
     />
@@ -754,7 +755,7 @@
         if (node.signal_loss)
           node.signal_loss.timeout_minutes = parseNumber(
             e.currentTarget.value,
-            node.signal_loss.timeout_minutes ?? 0,
+            node.signal_loss.timeout_minutes ?? 0
           );
       }}
     />
@@ -801,10 +802,7 @@
       value={node.temp_basal.value ?? 0}
       oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
         if (node.temp_basal)
-          node.temp_basal.value = parseNumber(
-            e.currentTarget.value,
-            node.temp_basal.value ?? 0,
-          );
+          node.temp_basal.value = parseNumber(e.currentTarget.value, node.temp_basal.value ?? 0);
       }}
     />
   {:else if node.type === "transmitter_battery" && node.transmitter_battery}
@@ -868,7 +866,7 @@
       <span class="text-xs text-muted-foreground">for at least</span>
       <Input
         type="number"
-      aria-label="Minutes, optional"
+        aria-label="Minutes, optional"
         min="1"
         size="sm"
         class="w-16 text-right tabular-nums"
@@ -951,7 +949,7 @@
         </ToggleGroup.Item>
       {/each}
     </ToggleGroup.Root>
-  {:else if (node.type === "time_since_last_carb" || node.type === "time_since_last_bolus") && node[node.type]}
+  {:else if (node.type === "time_since_last_carb" || node.type === "time_since_last_bolus" || node.type === "time_since_last_fluid") && node[node.type]}
     {@const payload = node[node.type]!}
     <Select.Root
       type="single"
@@ -981,6 +979,9 @@
       }}
     />
     <span class="text-xs text-muted-foreground">min</span>
+    {#if node.type === "time_since_last_fluid"}
+      <FluidNoDataNote />
+    {/if}
   {:else if node.type === "day_of_week" && node.day_of_week}
     {@const selectedDays = new Set(node.day_of_week.days ?? [])}
     <ToggleGroup.Root
@@ -990,7 +991,7 @@
       value={[...selectedDays]}
       onValueChange={(v: string[]) => {
         if (node.day_of_week)
-          node.day_of_week.days = v.filter(isWeekday);
+          node.day_of_week.days = v.filter((d) => isStringEnumMember(AlertWeekday, d));
       }}
       class="flex-wrap"
     >
@@ -1039,7 +1040,9 @@
     />
     <span class="text-xs text-muted-foreground">min</span>
     {#if !timed}
-      <span class="text-xs text-muted-foreground">Only for No value. The other states have no start time.</span>
+      <span class="text-xs text-muted-foreground"
+        >Only for No value. The other states have no start time.</span
+      >
     {/if}
   {:else if node.type === "pump_state" && node.pump_state}
     <Select.Root
@@ -1068,12 +1071,14 @@
         if (!checked) node.pump_state.for_minutes = undefined;
       }}
     />
-    <span class="text-xs text-muted-foreground">{node.pump_state.is_active ? "active" : "inactive"}</span>
+    <span class="text-xs text-muted-foreground"
+      >{node.pump_state.is_active ? "active" : "inactive"}</span
+    >
     {#if node.pump_state.is_active}
       <span class="text-xs text-muted-foreground">for at least</span>
       <Input
         type="number"
-      aria-label="Minutes, optional"
+        aria-label="Minutes, optional"
         min="1"
         size="sm"
         class="w-16 text-right tabular-nums"
@@ -1128,12 +1133,14 @@
         if (!checked) node.state_span_active.for_minutes = undefined;
       }}
     />
-    <span class="text-xs text-muted-foreground">{node.state_span_active.is_active ? "active" : "inactive"}</span>
+    <span class="text-xs text-muted-foreground"
+      >{node.state_span_active.is_active ? "active" : "inactive"}</span
+    >
     {#if node.state_span_active.is_active}
       <span class="text-xs text-muted-foreground">for at least</span>
       <Input
         type="number"
-      aria-label="Minutes, optional"
+        aria-label="Minutes, optional"
         min="1"
         size="sm"
         class="w-16 text-right tabular-nums"
@@ -1153,14 +1160,15 @@
       aria-label="Active"
       checked={node.sleep_session_active.is_active ?? false}
       onCheckedChange={(checked) => {
-        if (node.sleep_session_active)
-          node.sleep_session_active.is_active = checked;
+        if (node.sleep_session_active) node.sleep_session_active.is_active = checked;
       }}
     />
-    <span class="text-xs text-muted-foreground">{node.sleep_session_active.is_active ? "active" : "inactive"}</span>
+    <span class="text-xs text-muted-foreground"
+      >{node.sleep_session_active.is_active ? "active" : "inactive"}</span
+    >
   {:else if node.type === "tracker_age" && node.tracker_age}
     {@const selectedDef = trackerDefinitions.find(
-      (d) => d.id === node.tracker_age?.tracker_definition_id,
+      (d) => d.id === node.tracker_age?.tracker_definition_id
     )}
     <Select.Root
       type="single"
@@ -1204,10 +1212,7 @@
       oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
         if (node.tracker_age)
           node.tracker_age.minutes = Math.round(
-            parseNumber(
-              e.currentTarget.value,
-              (node.tracker_age.minutes ?? 0) / 60,
-            ) * 60,
+            parseNumber(e.currentTarget.value, (node.tracker_age.minutes ?? 0) / 60) * 60
           );
       }}
     />
@@ -1229,7 +1234,7 @@
       oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
         const entered = Math.max(
           0,
-          parseNumber(e.currentTarget.value, marginShown(payload.clear_margin ?? 0)),
+          parseNumber(e.currentTarget.value, marginShown(payload.clear_margin ?? 0))
         );
         payload.clear_margin = marginStored(entered);
       }}
@@ -1263,4 +1268,3 @@
     </Button>
   {/if}
 </div>
-

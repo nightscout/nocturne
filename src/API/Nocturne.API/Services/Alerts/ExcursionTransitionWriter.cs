@@ -38,7 +38,7 @@ internal readonly record struct NextChange(DateTime? At, string Glucose)
 /// <summary>
 /// Persists a <see cref="TrackerDecision"/>: the excursion rows its transition implies, the rule's
 /// tracker state and the sustained-timer deltas of the evaluation that made it, in one transaction
-/// (<see cref="IAlertTrackerRepository.ExecuteInTransactionAsync{T}"/>). The host owns
+/// (<see cref="IAlertTrackerRepository.ExecuteInTransactionJudgedByCommitAsync{T}"/>). The host owns
 /// excursion ids, so the decision's "has an excursion" becomes the prior excursion's id, or
 /// the id of the one this write opens.
 /// </summary>
@@ -108,11 +108,11 @@ internal static class ExcursionTransitionWriter
             && !(nextChange is not null && NextChangeMoved(prior, nextChange)))
             return (Unwritten(prior, decision), null);
 
-        var written = await repository.ExecuteInTransactionAsync(
+        var written = await repository.ExecuteInTransactionJudgedByCommitAsync(
             (tx, token) => WriteAsync(
                 tx, logger, ruleId, prior, decision, decidedAgainst, now, autoResolved, timerOps, nextChange,
                 heldTooLong, token),
-            LandedAsync,
+            standsWithoutCheck: attempt => attempt.Stale,
             ct);
         return (written.Transition, written.AutoResolve);
     }
@@ -159,50 +159,7 @@ internal static class ExcursionTransitionWriter
             ? new ExcursionTransition(decision.Type, prior?.ActiveExcursionId)
             : new ExcursionTransition(ExcursionTransitionType.None);
 
-    private sealed record Written(
-        ExcursionTransition Transition, ExcursionTransition? AutoResolve, AlertTrackerState? State, DateTime Now);
-
-    /// <summary>
-    /// Whether an attempt whose commit reported failure committed anyway, judged by the rows only
-    /// that attempt could have written. The rule's lock is released at commit, so an overlapping
-    /// process may have written the tracker state since: a committed open, close or hysteresis start is
-    /// recognised by its excursion row instead, whose new id or <c>now</c> no other write shares.
-    /// Only the transitions no excursion row records are judged by the tracker state.
-    /// </summary>
-    private static async Task<bool> LandedAsync(
-        IAlertTrackerRepository repository, Written attempt, CancellationToken ct)
-    {
-        if (attempt.State is not { } wrote)
-            return false;
-
-        if (attempt.Transition is { Type: ExcursionTransitionType.ExcursionOpened, ExcursionId: { } opened })
-            return await repository.GetExcursionAsync(opened, ct) is not null;
-
-        var closed = attempt.AutoResolve?.ExcursionId
-                     ?? (attempt.Transition.Type == ExcursionTransitionType.ExcursionClosed
-                         ? attempt.Transition.ExcursionId
-                         : null);
-        if (closed is { } closedId)
-            return await repository.GetExcursionAsync(closedId, ct) is { EndedAt: { } ended }
-                   && SameInstant(ended, attempt.Now);
-
-        if (attempt.Transition is { Type: ExcursionTransitionType.HysteresisStarted, ExcursionId: { } started })
-            return await repository.GetExcursionAsync(started, ct) is { HysteresisStartedAt: { } at }
-                   && SameInstant(at, attempt.Now);
-
-        var stored = await repository.GetTrackerStateAsync(wrote.AlertRuleId, ct);
-        return stored is not null
-               && stored.State == wrote.State
-               && stored.ActiveExcursionId == wrote.ActiveExcursionId
-               && stored.AwaitingRearm == wrote.AwaitingRearm
-               && SameInstant(stored.UpdatedAt, wrote.UpdatedAt)
-               && SameInstant(stored.HysteresisStartedAt, wrote.HysteresisStartedAt)
-               && stored.NextChangeKnown == wrote.NextChangeKnown
-               && SameInstant(stored.NextChangeAt, wrote.NextChangeAt)
-               && stored.NextChangeGlucose == wrote.NextChangeGlucose
-               && SameInstant(stored.HeldSince, wrote.HeldSince)
-               && stored.HeldFacts == wrote.HeldFacts;
-    }
+    private sealed record Written(ExcursionTransition Transition, ExcursionTransition? AutoResolve, bool Stale = false);
 
     private static bool Same(AlertTrackerState? stored, AlertTrackerState? prior) =>
         stored is null || prior is null
@@ -244,14 +201,14 @@ internal static class ExcursionTransitionWriter
             logger.LogInformation(
                 "Alert rule {AlertRuleId} changed since its evaluation read it; its transition is dropped",
                 ruleId);
-            return new Written(new ExcursionTransition(ExcursionTransitionType.None), null, null, now);
+            return new Written(new ExcursionTransition(ExcursionTransitionType.None), null, Stale: true);
         }
         if (!Same(await repository.GetTrackerStateAsync(ruleId, ct), prior))
         {
             logger.LogInformation(
                 "Tracker state of alert rule {AlertRuleId} changed since it was read; its transition was decided elsewhere",
                 ruleId);
-            return new Written(new ExcursionTransition(ExcursionTransitionType.None), null, null, now);
+            return new Written(new ExcursionTransition(ExcursionTransitionType.None), null, Stale: true);
         }
 
         await ApplyOpsAsync(repository.Timers, ruleId, timerOps, ct);
@@ -345,7 +302,7 @@ internal static class ExcursionTransitionWriter
         if (state is not null)
             await repository.UpsertTrackerStateAsync(state, ct);
 
-        return new Written(transition, autoResolve, state, now);
+        return new Written(transition, autoResolve);
     }
 
     /// <summary>

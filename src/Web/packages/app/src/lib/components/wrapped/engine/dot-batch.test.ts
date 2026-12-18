@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { ALPHA_STEPS, COLOUR_STEPS, DotBatches, colourAt, flightColours, settleAt } from "./dot-batch.js";
+import {
+  ALPHA_STEPS,
+  COLOUR_STEPS,
+  DotBatches,
+  colourAt,
+  flightColours,
+  settleAt,
+} from "./dot-batch.js";
 import { FADE_MS, FLIGHT_MS, type DotState, type Flight } from "./field.js";
 
 const state = (c: [number, number, number]): DotState => ({ x: 0, y: 0, r: 1, c, a: 1 });

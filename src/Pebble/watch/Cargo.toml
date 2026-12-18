@@ -1,0 +1,33 @@
+# The watch-side code, in Rust. `core` is the logic and is tested on the host; `app` binds it to
+# the Pebble SDK and is built by the SDK's wscript, once per platform, as a static library the
+# SDK links into each platform's app binary.
+[workspace]
+resolver = "3"
+members = ["core", "app"]
+
+[workspace.package]
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[workspace.lints.rust]
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+undocumented_unsafe_blocks = "deny"
+missing_safety_doc = "deny"
+
+# A Pebble app has 24 KB (aplite) to 128 KB (emery) for code and heap together.
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[profile.dev]
+panic = "abort"

@@ -1,10 +1,10 @@
 import type { ChartLabels } from "@nocturne/charts";
-import { PREDICTIONS_UNAVAILABLE } from "#lib/api/predictions-messages.js";
+import { predictionsUnavailable } from "#lib/api/predictions-messages.svelte.js";
 import { mealPeriodLabel } from "./meal-period-labels.svelte";
 
 /**
- * The glucose chart's words in the viewer's language. Built per call so wuchale reads them in
- * the current locale. A template that opens on a value is extracted only when marked.
+ * The glucose chart's words in the viewer's language. Built per call so wuchale reads them in the
+ * current locale. A template that opens on a value is extracted only when marked.
  */
 export function glucoseChartLabels(): ChartLabels {
   return {
@@ -33,6 +33,7 @@ export function glucoseChartLabels(): ChartLabels {
     lastPumpSync: "Last pump sync",
     notReportedByPump: "Not reported by pump",
     fingerstickBg: "Fingerstick BG",
+    fluid: "Fluid",
     sensorError: "Sensor error",
     excludedFromStatistics: "Not used in statistics",
     inRange: "In range",
@@ -45,13 +46,15 @@ export function glucoseChartLabels(): ChartLabels {
     reservoir: "Reservoir",
     battery: "Battery",
     loadingPredictions: "Loading predictions...",
-    predictionsUnavailable: PREDICTIONS_UNAVAILABLE,
+    predictionsUnavailable: predictionsUnavailable(),
     unitsPerHour: "U/h",
     insulinUnits: "U",
     // @wc-include
     insulinAmount: (units) => `${units}U`,
     // @wc-include
     carbAmount: (grams) => `${grams}g`,
+    // @wc-include
+    fluidAmount: (milliliters) => `${milliliters} mL`,
     // @wc-include
     basalRate: (rate) => `${rate}U/h`,
     basalInjection: (units, insulinName) =>

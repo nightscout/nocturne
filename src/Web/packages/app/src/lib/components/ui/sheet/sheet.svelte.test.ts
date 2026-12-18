@@ -15,7 +15,9 @@ describe("Sheet", () => {
     vi.spyOn(console, "error").mockImplementation(record);
 
     const screen = await render(SheetHarness);
-    await vi.waitFor(() => expect(document.querySelector("[data-slot=sheet-content]")).not.toBeNull());
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-slot=sheet-content]")).not.toBeNull()
+    );
 
     await screen.rerender({ mounted: false });
     flushSync();
@@ -30,7 +32,9 @@ describe("Sheet", () => {
     vi.spyOn(console, "warn").mockImplementation(record);
 
     const screen = await render(SheetHarness);
-    await vi.waitFor(() => expect(document.querySelector("[data-slot=sheet-content]")).not.toBeNull());
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-slot=sheet-content]")).not.toBeNull()
+    );
 
     screen.unmount();
     await new Promise((resolve) => setTimeout(resolve, 600));

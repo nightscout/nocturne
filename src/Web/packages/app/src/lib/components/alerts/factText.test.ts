@@ -8,11 +8,7 @@ function isSentenceCase(text: string): boolean {
   return text
     .split(/\s+/)
     .slice(1)
-    .every(
-      (word) =>
-        ACRONYMS.has(word.replace(/[^A-Za-z]/g, "")) ||
-        !/^[A-Z][a-z]/.test(word)
-    );
+    .every((word) => ACRONYMS.has(word.replace(/[^A-Za-z]/g, "")) || !/^[A-Z][a-z]/.test(word));
 }
 
 const texts = [

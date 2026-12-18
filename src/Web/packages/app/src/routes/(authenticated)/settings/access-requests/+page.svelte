@@ -1,5 +1,6 @@
 <script lang="ts">
-  import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
+  import { createMessageState } from "#lib/hooks/message-state.svelte.js";
+  import MessageBanner from "#lib/forms/MessageBanner.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
@@ -61,16 +62,9 @@
   // Loading states
   let approvingId = $state<string | null>(null);
   let denyingId = $state<string | null>(null);
-  let successMessage = $state<{ text: string; wash: boolean } | null>(null);
-  let errorMessage = $state<string | null>(null);
   let approveFailure = $state<{ subjectId: string; message: string } | null>(null);
 
-  function clearMessages() {
-    setTimeout(() => {
-      successMessage = null;
-      errorMessage = null;
-    }, 3000);
-  }
+  const message = createMessageState({ clearAfterMs: 3000 });
 
   async function handleApprove(subjectId: string) {
     approvingId = subjectId;
@@ -86,8 +80,7 @@
           limitTo24Hours: limitTo24Hours[subjectId] ?? false,
         },
       });
-      successMessage = { text: "Access request approved.", wash: true };
-      clearMessages();
+      message.success("Access request approved.", { wash: true });
     } catch (err) {
       approveFailure = {
         subjectId,
@@ -100,14 +93,12 @@
 
   async function handleDeny(subjectId: string) {
     denyingId = subjectId;
-    errorMessage = null;
+    message.clear();
     try {
       await deny(subjectId);
-      successMessage = { text: "Access request denied.", wash: false };
-      clearMessages();
+      message.success("Access request denied.", { wash: false });
     } catch (err) {
-      errorMessage = describeSubmitError(err, "Failed to deny request. Try again.");
-      clearMessages();
+      message.error(describeSubmitError(err, "Failed to deny request. Try again."));
     } finally {
       denyingId = null;
     }
@@ -125,24 +116,11 @@
     </div>
     <div>
       <h1 class="text-2xl font-bold tracking-tight">Access requests</h1>
-      <p class="text-muted-foreground">
-        Review and manage pending requests to access your data
-      </p>
+      <p class="text-muted-foreground">Review and manage pending requests to access your data</p>
     </div>
   </div>
 
-  {#if errorMessage}
-    <div
-      class="flex items-start gap-3 rounded-md border border-destructive/20 bg-destructive/5 p-3"
-    >
-      <XCircle class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-      <p class="text-sm text-destructive">{errorMessage}</p>
-    </div>
-  {/if}
-
-  {#if successMessage}
-    <SuccessBanner wash={successMessage.wash}>{successMessage.text}</SuccessBanner>
-  {/if}
+  <MessageBanner message={message.current} />
 
   {#if requests.length === 0}
     <EmptyState
@@ -170,9 +148,7 @@
                   </Card.Description>
                 {/if}
               </div>
-              <div
-                class="flex items-center gap-1.5 text-xs text-muted-foreground shrink-0"
-              >
+              <div class="flex items-center gap-1.5 text-xs text-muted-foreground shrink-0">
                 <Clock class="h-3 w-3" />
                 {relativeAge(request.createdAt, { fallback: "Unknown" })}
               </div>
@@ -187,8 +163,8 @@
                   <div class="flex items-center gap-2">
                     <Checkbox
                       id="ar-role-{subjectId}-{role.id}"
-                      checked={getRoleIds(subjectId).includes(role.id ?? '')}
-                      onCheckedChange={() => toggleRole(subjectId, role.id ?? '')}
+                      checked={getRoleIds(subjectId).includes(role.id ?? "")}
+                      onCheckedChange={() => toggleRole(subjectId, role.id ?? "")}
                     />
                     <label
                       for="ar-role-{subjectId}-{role.id}"
@@ -204,8 +180,7 @@
             <!-- Direct permissions (collapsible) -->
             <Collapsible.Root
               open={showPermissions[subjectId] ?? false}
-              onOpenChange={(open: boolean) =>
-                (showPermissions[subjectId] = open)}
+              onOpenChange={(open: boolean) => (showPermissions[subjectId] = open)}
             >
               <Collapsible.Trigger>
                 {#snippet child({ props }: { props: Record<string, unknown> })}
@@ -223,8 +198,7 @@
                 <div class="mt-3">
                   <PermissionCategorySelector
                     bind:selected={
-                      () => getPermissions(subjectId),
-                      (v) => setPermissions(subjectId, v)
+                      () => getPermissions(subjectId), (v) => setPermissions(subjectId, v)
                     }
                   />
                 </div>
@@ -232,9 +206,7 @@
             </Collapsible.Root>
 
             <!-- 24-hour limit -->
-            <div
-              class="flex items-start gap-2 rounded-md border p-3 bg-muted/30"
-            >
+            <div class="flex items-start gap-2 rounded-md border p-3 bg-muted/30">
               <Checkbox
                 id="ar-24h-{subjectId}"
                 checked={limitTo24Hours[subjectId] ?? false}
@@ -264,8 +236,7 @@
               <Button
                 size="sm"
                 disabled={approvingId === subjectId ||
-                  (getRoleIds(subjectId).length === 0 &&
-                    getPermissions(subjectId).length === 0)}
+                  (getRoleIds(subjectId).length === 0 && getPermissions(subjectId).length === 0)}
                 onclick={() => handleApprove(subjectId)}
               >
                 {#if approvingId === subjectId}
@@ -297,8 +268,8 @@
                   </Button>
                 {/snippet}
                 {#snippet description()}
-                  Deny the access request from {request.name ?? "this user"}?
-                  They will not be granted access to your data.
+                  Deny the access request from {request.name ?? "this user"}? They will not be
+                  granted access to your data.
                 {/snippet}
               </ConfirmDialog>
             </div>

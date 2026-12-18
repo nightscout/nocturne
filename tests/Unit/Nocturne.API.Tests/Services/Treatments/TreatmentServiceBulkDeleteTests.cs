@@ -1,8 +1,9 @@
-using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
@@ -32,7 +33,8 @@ public class TreatmentServiceBulkDeleteTests
     {
         _service = new TreatmentService(
             _store.Object, _decomposer.Object, _cache.Object, _events.Object,
-            NullLogger<TreatmentService>.Instance);
+            NullLogger<TreatmentService>.Instance,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
     }
 
     [Fact]
@@ -112,7 +114,7 @@ public class TreatmentServiceBulkDeleteTests
     [Fact]
     public async Task DeleteTreatmentsAsync_BareRegexLiteralOnEventType_DeletesExactlyTheRegexMatches()
     {
-        var projection = new Mock<IV4ToLegacyProjectionService>();
+        var projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
         projection.SetupWindowRead(
             new List<Treatment>
             {
@@ -124,14 +126,7 @@ public class TreatmentServiceBulkDeleteTests
         var readService = new TreatmentReadService(
             projection.Object,
             new Mock<ITreatmentDecomposer>().Object,
-            new Mock<ITempBasalRepository>().Object,
-            new Mock<IBolusRepository>().Object,
-            new Mock<ICarbIntakeRepository>().Object,
-            new Mock<IBGCheckRepository>().Object,
-            new Mock<INoteRepository>().Object,
-            new Mock<IDeviceEventRepository>().Object,
-            new Mock<IBolusCalculationRepository>().Object,
-            Mock.Of<IProfileActivationRepository>(),
+            TestLegacyRepositories.Of(),
             Mock.Of<IStateSpanService>(),
             new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);
@@ -153,7 +148,7 @@ public class TreatmentServiceBulkDeleteTests
     [Fact]
     public async Task DeleteTreatmentsAsync_IsValidFalse_DeletesNothingBecauseTheMatchesAreAlreadyDeleted()
     {
-        var projection = new Mock<IV4ToLegacyProjectionService>();
+        var projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
         projection.SetupWindowRead(
             new List<Treatment>
             {
@@ -164,14 +159,7 @@ public class TreatmentServiceBulkDeleteTests
         var readService = new TreatmentReadService(
             projection.Object,
             new Mock<ITreatmentDecomposer>().Object,
-            new Mock<ITempBasalRepository>().Object,
-            new Mock<IBolusRepository>().Object,
-            new Mock<ICarbIntakeRepository>().Object,
-            new Mock<IBGCheckRepository>().Object,
-            new Mock<INoteRepository>().Object,
-            new Mock<IDeviceEventRepository>().Object,
-            new Mock<IBolusCalculationRepository>().Object,
-            Mock.Of<IProfileActivationRepository>(),
+            TestLegacyRepositories.Of(),
             Mock.Of<IStateSpanService>(),
             new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);

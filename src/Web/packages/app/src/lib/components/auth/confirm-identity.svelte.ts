@@ -25,6 +25,7 @@ class ConfirmIdentityPrompt {
    * Opens the prompt when a write the person just asked for was refused with `sign_in_required`.
    * Call it where the write was submitted, never while rendering: it writes state. A read refused
    * the same way opens nothing, so a panel loading on its own never opens a dialog.
+   *
    * @returns Whether it was that refusal.
    */
   askAfterRefusal(err: unknown): boolean {

@@ -13,11 +13,16 @@ namespace Nocturne.API.Services.Notifications.External;
 /// withdraws them. The operator and connected apps both send through here.
 /// </summary>
 /// <remarks>
-/// A notice is always <see cref="NotificationUrgency.Info"/> and
-/// <see cref="NotificationCategory.Informational"/>, so <c>DeviceNotificationMirror.Qualifies</c>
-/// never mirrors it to a device: it stays in the tray, with no banner and no push. Its only actions
-/// are <c>navigate</c>, when it has a link, and <c>dismiss</c>, which the notification service runs
-/// as built-in archives because no handler is registered for its type.
+/// A notice is <see cref="NotificationUrgency.Info"/> and
+/// <see cref="NotificationCategory.Informational"/>, which <c>DeviceNotificationMirror.Qualifies</c>
+/// does not mirror to a device: it stays in the tray, with no banner and no push. The one exception
+/// is the operator's <see cref="ExternalNotificationUrgency.Warn"/>, stored as
+/// <see cref="NotificationUrgency.Warn"/> and <see cref="NotificationCategory.Reminder"/>, which the
+/// mirror sends to the member's registered devices like any other notification of that urgency. An
+/// app's notice is always information (<see cref="ExternalNotificationSender.HighestUrgency"/>). The
+/// only actions of a notice are
+/// <c>navigate</c>, when it has a link, and <c>dismiss</c>, which the notification service runs as
+/// built-in archives because no handler is registered for its type.
 /// <para>
 /// Each member's notice is claimed in <see cref="IExternalNotificationLedger"/> before it is created
 /// and the claim is released when creating it fails, so a key reaches a member once.
@@ -79,6 +84,8 @@ public sealed class ExternalNotificationService(
         var now = clock.GetUtcNow().UtcDateTime;
         if (ExternalNotificationRules.Validate(request, sender.LinkDomains, now, out var expiresAt) is { } invalid)
             return Refused<ExternalNotificationSendResult>(invalid);
+        if (ExternalNotificationRules.ValidateUrgency(request.Urgency, sender.HighestUrgency, out var urgency) is { } notAllowed)
+            return Refused<ExternalNotificationSendResult>(notAllowed);
 
         var people = await memberships.ListLivePeopleAsync(tenant.TenantId, now, ct);
         var audience = ResolveAudience(sender, request.Audience, grantingSubjectId, people);
@@ -104,7 +111,7 @@ public sealed class ExternalNotificationService(
         foreach (var entry in audience.Recipients.Select(r => claim.Entries.First(e => e.SubjectId == r)))
         {
             results.Add(entry.IsNew
-                ? await CreateAsync(notifications, sender, tenant, request, expiresAt, entry, ct)
+                ? await CreateAsync(notifications, sender, tenant, request, urgency, expiresAt, entry, ct)
                 : await ExistingAsync(stored, entry, ct));
         }
 
@@ -196,11 +203,13 @@ public sealed class ExternalNotificationService(
         ExternalNotificationSender sender,
         TenantContext tenant,
         ExternalNotificationRequest request,
+        ExternalNotificationUrgency urgency,
         DateTime expiresAt,
         ExternalNotificationEntry entry,
         CancellationToken ct)
     {
         var userId = entry.SubjectId.ToString();
+        var (category, storedUrgency) = Presentation(urgency);
         InAppNotificationDto created;
         try
         {
@@ -208,8 +217,8 @@ public sealed class ExternalNotificationService(
                 userId: userId,
                 type: sender.NotificationType,
                 title: request.Title,
-                category: NotificationCategory.Informational,
-                urgency: NotificationUrgency.Info,
+                category: category,
+                urgency: storedUrgency,
                 icon: Icon,
                 source: sender.NotificationSource,
                 subtitle: request.Body,
@@ -253,12 +262,24 @@ public sealed class ExternalNotificationService(
             : new ExternalNotificationRecipient(entry.SubjectId, ExternalNotificationDelivery.Created, notificationId);
     }
 
+    /// <summary>
+    /// The category and urgency a notice is stored with. A reminder is
+    /// <see cref="NotificationCategory.Reminder"/>, not <see cref="NotificationCategory.ActionRequired"/>
+    /// or <see cref="NotificationCategory.Alert"/>: nothing in Nocturne resolves it, and it is no alarm.
+    /// </summary>
+    internal static (NotificationCategory Category, NotificationUrgency Urgency) Presentation(
+        ExternalNotificationUrgency urgency) => urgency switch
+    {
+        ExternalNotificationUrgency.Warn => (NotificationCategory.Reminder, NotificationUrgency.Warn),
+        _ => (NotificationCategory.Informational, NotificationUrgency.Info),
+    };
+
     private static List<NotificationActionDto> Actions(ExternalNotificationLink? link)
     {
         var actions = new List<NotificationActionDto>();
         if (link is not null)
-            actions.Add(new NotificationActionDto { ActionId = "navigate", Label = link.Label, Variant = "default" });
-        actions.Add(new NotificationActionDto { ActionId = "dismiss", Label = NotificationLabel.Dismiss.ToWireString(), Variant = "outline" });
+            actions.Add(new NotificationActionDto { ActionId = NotificationActionId.Navigate.ToWireString(), Label = link.Label, Variant = "default" });
+        actions.Add(new NotificationActionDto { ActionId = NotificationActionId.Dismiss.ToWireString(), Label = NotificationLabel.Dismiss.ToWireString(), Variant = "outline" });
         return actions;
     }
 

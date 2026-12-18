@@ -7,19 +7,28 @@
   import StoryPlayer from "../engine/StoryPlayer.svelte";
   import { chapterTitle } from "../engine/chapter-titles.svelte.js";
   import type { FieldDot } from "../engine/dot-field.svelte.js";
-  import { storyChapters, storyEntries, type SlideEntry, type StoryEntry } from "../engine/story.js";
+  import {
+    storyChapters,
+    storyEntries,
+    type SlideEntry,
+    type StoryEntry,
+  } from "../engine/story.js";
   import Slide from "../slides/Slide.svelte";
   import SlideBody from "../slides/SlideBody.svelte";
   import { slideLabel } from "../slides/names.svelte.js";
   import CallToAction from "./CallToAction.svelte";
   import { isCallToAction, isStoryEntry, publicSlides, type PublicSlide } from "./public-link.js";
 
-  let { story, referralLink, title }: { story: WrappedStory; referralLink: string | null; title: string } = $props();
+  let {
+    story,
+    referralLink,
+    title,
+  }: { story: WrappedStory; referralLink: string | null; title: string } = $props();
 
   const slides = $derived(publicSlides(story, referralLink));
   const chapters = $derived(storyChapters(storyEntries(story.slides ?? [])));
   const dots: FieldDot[] = $derived(
-    (story.dots ?? []).map((d) => ({ day: d.day ?? 0, minute: d.minute ?? 0, mgdl: d.mgdl ?? 0 })),
+    (story.dots ?? []).map((d) => ({ day: d.day ?? 0, minute: d.minute ?? 0, mgdl: d.mgdl ?? 0 }))
   );
 
   function entryLabel(entry: StoryEntry<PublicSlide>): string {

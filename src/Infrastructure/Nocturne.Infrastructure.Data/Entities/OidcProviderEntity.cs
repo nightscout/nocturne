@@ -101,6 +101,14 @@ public class OidcProviderEntity : IEntityTimestamped
     public bool IsEnabled { get; set; } = true;
 
     /// <summary>
+    /// Whether this provider's verified email may find an existing account for an identity no
+    /// account holds yet. Null follows <see cref="Nocturne.Core.Models.Authorization.OidcEmailTrust.IsTrustedByDefault"/>,
+    /// so a row stored before the setting existed takes the default for its issuer.
+    /// </summary>
+    [Column("trust_email_for_account_matching")]
+    public bool? TrustEmailForAccountMatching { get; set; }
+
+    /// <summary>
     /// Display order for this provider in the login UI
     /// </summary>
     [Column("display_order")]

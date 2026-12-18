@@ -16,13 +16,13 @@
     new Set(
       (statusQuery.current?.channels ?? [])
         .filter((c) => c.deliversWhileClosed)
-        .map((c) => c.channelType),
-    ),
+        .map((c) => c.channelType)
+    )
   );
   const onlyWhileOpen = $derived(
     statusQuery.current != null &&
       channels.length > 0 &&
-      !channels.some((c) => reachesWhileClosed.has(c.channelType)),
+      !channels.some((c) => reachesWhileClosed.has(c.channelType))
   );
 </script>
 

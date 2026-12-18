@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -15,12 +16,7 @@ const stored: DataQualitySettings = {
 };
 
 vi.mock("#lib/api/ui-settings.remote.js", () => ({
-  getUiSettings: () => ({
-    current: { dataQuality: stored },
-    loading: false,
-    error: undefined,
-    refresh,
-  }),
+  getUiSettings: () => remoteQuery(() => ({ dataQuality: stored }), { refresh: () => refresh() }),
 }));
 
 vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({

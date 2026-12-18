@@ -1,6 +1,4 @@
-/**
- * Stub for $app/navigation in browser test environment.
- */
+/** Stub for $app/navigation in browser test environment. */
 import { page } from "./app-state";
 
 export function goto(_url: string, _opts?: unknown) {

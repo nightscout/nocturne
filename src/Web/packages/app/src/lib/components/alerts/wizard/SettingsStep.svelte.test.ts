@@ -2,12 +2,30 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ALERT_PRESETS } from "#lib/test-stubs/alert-presets.js";
-import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+import { glucoseUnits, regionFormat } from "#lib/stores/appearance-store.svelte.js";
 import { convertRateFromDisplayUnits } from "#lib/utils/formatting.js";
 
-vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
-  getSettingOptions: () => ({ current: undefined, error: undefined }),
-}));
+vi.mock("#lib/api/generated/alertRules.generated.remote.js", async () => {
+  const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getSettingOptions: () => remoteQuery(() => undefined),
+    classifyForecastUse: remoteCommand(() => ({ forecastUse: "none" })),
+  };
+});
+
+const forecast = vi.hoisted(() => ({ missingSetting: null as string | null }));
+
+vi.mock("#lib/api/predictions.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getPredictionStatus: () =>
+      remoteQuery(() => ({
+        available: true,
+        source: "OrefWasm",
+        missingSetting: forecast.missingSetting,
+      })),
+  };
+});
 
 import { parseRule } from "../types";
 import SettingsStep from "./SettingsStep.svelte";
@@ -27,7 +45,7 @@ function renderStep(draft: ReturnType<typeof draftFor>) {
 
 const rateInput = () =>
   page.getByRole("spinbutton", {
-    name: "Alert when glucose decreases this fast, or faster",
+    name: "Alert when glucose decreases faster than this",
   });
 
 describe("SettingsStep rate input", () => {
@@ -71,11 +89,11 @@ describe("SettingsStep rate input", () => {
     renderStep(rising);
 
     const input = page.getByRole("spinbutton", {
-      name: "Alert when glucose increases this fast, or faster",
+      name: "Alert when glucose increases faster than this",
     });
     await expect.element(input).toHaveValue(3);
     await input.fill("2");
-    expect(rising.leaf!.rate_of_change).toEqual({ operator: ">=", value: 2 });
+    expect(rising.leaf!.rate_of_change).toEqual({ operator: ">", value: 2 });
   });
 });
 
@@ -108,6 +126,24 @@ describe("SettingsStep age input", () => {
 describe("SettingsStep glucose input", () => {
   afterEach(() => {
     glucoseUnits.current = "mg/dl";
+    regionFormat.current = "";
+  });
+
+  it("fills a number input with a plain number in a comma-decimal locale, on open and after a blur", async () => {
+    glucoseUnits.current = "mmol";
+    regionFormat.current = "de-DE";
+    const draft = draftFor("low");
+    draft.leaf!.threshold!.value = 72;
+    renderStep(draft);
+
+    const input = page.getByRole("spinbutton", {
+      name: "Alert when glucose is below",
+    });
+    await expect.element(input).toHaveValue(4);
+    await input.fill("4.5");
+    await input.fill("4");
+    await input.element().blur();
+    await expect.element(input).toHaveValue(4);
   });
 
   it("keeps converting a threshold as glucose", async () => {
@@ -121,5 +157,27 @@ describe("SettingsStep glucose input", () => {
     });
     await expect.element(input).toHaveValue(4);
     await expect.element(input).toHaveAttribute("step", "0.1");
+  });
+});
+
+describe("SettingsStep with the forecast off", () => {
+  afterEach(() => {
+    forecast.missingSetting = null;
+  });
+
+  it("names the setting the forecast lacks under the urgent-low-soon levels", async () => {
+    forecast.missingSetting = "insulin_action_time";
+    renderStep(draftFor("urgent_low_soon"));
+
+    await expect
+      .element(page.getByTestId("forecast-off"))
+      .toHaveTextContent("Forecast off: no insulin action time set.");
+  });
+
+  it("shows no note while the forecast runs", async () => {
+    renderStep(draftFor("urgent_low_soon"));
+
+    await expect.element(page.getByRole("spinbutton", { name: "In the next" })).toBeVisible();
+    expect(page.getByTestId("forecast-off").elements()).toHaveLength(0);
   });
 });

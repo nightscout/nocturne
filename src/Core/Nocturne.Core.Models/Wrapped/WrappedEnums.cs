@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models.Wrapped;
@@ -33,12 +34,13 @@ public enum WrappedUnavailableReason
     SlideNotInStory,
 }
 
+/// <summary>The glucose unit a story is written in. Its wire names are its own, not <see cref="Configuration.GlucoseUnitDefaults"/>'s: the web compares a story's unit against "mgdl".</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<WrappedUnit>))]
 public enum WrappedUnit
 {
-    [JsonStringEnumMemberName("mmol")] Mmol,
+    [EnumMember(Value = "mmol"), JsonStringEnumMemberName("mmol")] Mmol,
 
-    [JsonStringEnumMemberName("mgdl")] Mgdl,
+    [EnumMember(Value = "mgdl"), JsonStringEnumMemberName("mgdl")] Mgdl,
 }
 
 /// <summary>The chapters of the story, in story order.</summary>
@@ -64,48 +66,48 @@ public enum WrappedChapter
 [JsonConverter(typeof(JsonStringEnumConverter<WrappedSlideKind>))]
 public enum WrappedSlideKind
 {
-    [JsonStringEnumMemberName("cover")] Cover,
-    [JsonStringEnumMemberName("readings")] Readings,
-    [JsonStringEnumMemberName("kit")] Kit,
-    [JsonStringEnumMemberName("decisions")] Decisions,
-    [JsonStringEnumMemberName("loop")] Loop,
-    [JsonStringEnumMemberName("sharedWork")] SharedWork,
-    [JsonStringEnumMemberName("bestDay")] BestDay,
-    [JsonStringEnumMemberName("longestRun")] LongestRun,
-    [JsonStringEnumMemberName("fullDays")] FullDays,
-    [JsonStringEnumMemberName("bestMonth")] BestMonth,
-    [JsonStringEnumMemberName("goldenHour")] GoldenHour,
-    [JsonStringEnumMemberName("weekday")] Weekday,
-    [JsonStringEnumMemberName("typicalDay")] TypicalDay,
-    [JsonStringEnumMemberName("archetype")] Archetype,
-    [JsonStringEnumMemberName("steadyMeals")] SteadyMeals,
-    [JsonStringEnumMemberName("preBolus")] PreBolus,
-    [JsonStringEnumMemberName("walks")] Walks,
-    [JsonStringEnumMemberName("favourite")] Favourite,
-    [JsonStringEnumMemberName("neverSeen")] NeverSeen,
-    [JsonStringEnumMemberName("repeatedDigits")] RepeatedDigits,
-    [JsonStringEnumMemberName("dateMatch")] DateMatch,
-    [JsonStringEnumMemberName("clockMatch")] ClockMatch,
-    [JsonStringEnumMemberName("noonMidnight")] NoonMidnight,
-    [JsonStringEnumMemberName("fiveInARow")] FiveInARow,
-    [JsonStringEnumMemberName("milestone")] Milestone,
-    [JsonStringEnumMemberName("flattestHour")] FlattestHour,
-    [JsonStringEnumMemberName("carbNumber")] CarbNumber,
-    [JsonStringEnumMemberName("signatureBolus")] SignatureBolus,
-    [JsonStringEnumMemberName("teacup")] Teacup,
-    [JsonStringEnumMemberName("tower")] Tower,
-    [JsonStringEnumMemberName("steps")] Steps,
-    [JsonStringEnumMemberName("timeZones")] TimeZones,
-    [JsonStringEnumMemberName("heartbeats")] Heartbeats,
-    [JsonStringEnumMemberName("compression")] Compression,
-    [JsonStringEnumMemberName("bestNight")] BestNight,
-    [JsonStringEnumMemberName("sleptSteady")] SleptSteady,
-    [JsonStringEnumMemberName("busyNight")] BusyNight,
-    [JsonStringEnumMemberName("growth")] Growth,
-    [JsonStringEnumMemberName("comingBack")] ComingBack,
-    [JsonStringEnumMemberName("crew")] Crew,
-    [JsonStringEnumMemberName("lineup")] Lineup,
-    [JsonStringEnumMemberName("coda")] Coda,
+    [EnumMember(Value = "cover"), JsonStringEnumMemberName("cover")] Cover,
+    [EnumMember(Value = "readings"), JsonStringEnumMemberName("readings")] Readings,
+    [EnumMember(Value = "kit"), JsonStringEnumMemberName("kit")] Kit,
+    [EnumMember(Value = "decisions"), JsonStringEnumMemberName("decisions")] Decisions,
+    [EnumMember(Value = "loop"), JsonStringEnumMemberName("loop")] Loop,
+    [EnumMember(Value = "sharedWork"), JsonStringEnumMemberName("sharedWork")] SharedWork,
+    [EnumMember(Value = "bestDay"), JsonStringEnumMemberName("bestDay")] BestDay,
+    [EnumMember(Value = "longestRun"), JsonStringEnumMemberName("longestRun")] LongestRun,
+    [EnumMember(Value = "fullDays"), JsonStringEnumMemberName("fullDays")] FullDays,
+    [EnumMember(Value = "bestMonth"), JsonStringEnumMemberName("bestMonth")] BestMonth,
+    [EnumMember(Value = "goldenHour"), JsonStringEnumMemberName("goldenHour")] GoldenHour,
+    [EnumMember(Value = "weekday"), JsonStringEnumMemberName("weekday")] Weekday,
+    [EnumMember(Value = "typicalDay"), JsonStringEnumMemberName("typicalDay")] TypicalDay,
+    [EnumMember(Value = "archetype"), JsonStringEnumMemberName("archetype")] Archetype,
+    [EnumMember(Value = "steadyMeals"), JsonStringEnumMemberName("steadyMeals")] SteadyMeals,
+    [EnumMember(Value = "preBolus"), JsonStringEnumMemberName("preBolus")] PreBolus,
+    [EnumMember(Value = "walks"), JsonStringEnumMemberName("walks")] Walks,
+    [EnumMember(Value = "favourite"), JsonStringEnumMemberName("favourite")] Favourite,
+    [EnumMember(Value = "neverSeen"), JsonStringEnumMemberName("neverSeen")] NeverSeen,
+    [EnumMember(Value = "repeatedDigits"), JsonStringEnumMemberName("repeatedDigits")] RepeatedDigits,
+    [EnumMember(Value = "dateMatch"), JsonStringEnumMemberName("dateMatch")] DateMatch,
+    [EnumMember(Value = "clockMatch"), JsonStringEnumMemberName("clockMatch")] ClockMatch,
+    [EnumMember(Value = "noonMidnight"), JsonStringEnumMemberName("noonMidnight")] NoonMidnight,
+    [EnumMember(Value = "fiveInARow"), JsonStringEnumMemberName("fiveInARow")] FiveInARow,
+    [EnumMember(Value = "milestone"), JsonStringEnumMemberName("milestone")] Milestone,
+    [EnumMember(Value = "flattestHour"), JsonStringEnumMemberName("flattestHour")] FlattestHour,
+    [EnumMember(Value = "carbNumber"), JsonStringEnumMemberName("carbNumber")] CarbNumber,
+    [EnumMember(Value = "signatureBolus"), JsonStringEnumMemberName("signatureBolus")] SignatureBolus,
+    [EnumMember(Value = "teacup"), JsonStringEnumMemberName("teacup")] Teacup,
+    [EnumMember(Value = "tower"), JsonStringEnumMemberName("tower")] Tower,
+    [EnumMember(Value = "steps"), JsonStringEnumMemberName("steps")] Steps,
+    [EnumMember(Value = "timeZones"), JsonStringEnumMemberName("timeZones")] TimeZones,
+    [EnumMember(Value = "heartbeats"), JsonStringEnumMemberName("heartbeats")] Heartbeats,
+    [EnumMember(Value = "compression"), JsonStringEnumMemberName("compression")] Compression,
+    [EnumMember(Value = "bestNight"), JsonStringEnumMemberName("bestNight")] BestNight,
+    [EnumMember(Value = "sleptSteady"), JsonStringEnumMemberName("sleptSteady")] SleptSteady,
+    [EnumMember(Value = "busyNight"), JsonStringEnumMemberName("busyNight")] BusyNight,
+    [EnumMember(Value = "growth"), JsonStringEnumMemberName("growth")] Growth,
+    [EnumMember(Value = "comingBack"), JsonStringEnumMemberName("comingBack")] ComingBack,
+    [EnumMember(Value = "crew"), JsonStringEnumMemberName("crew")] Crew,
+    [EnumMember(Value = "lineup"), JsonStringEnumMemberName("lineup")] Lineup,
+    [EnumMember(Value = "coda"), JsonStringEnumMemberName("coda")] Coda,
 }
 
 /// <summary>The year's character, from the person's steadiest times and habits.</summary>

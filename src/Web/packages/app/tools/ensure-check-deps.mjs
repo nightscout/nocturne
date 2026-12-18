@@ -33,9 +33,7 @@ function isStale(pkg) {
   const dir = join(app, "..", pkg);
   const output = join(dir, "dist/index.d.ts");
   if (!existsSync(output)) return true;
-  const inputs = ["src", "tsconfig.json", "package.json"].map((p) =>
-    join(dir, p)
-  );
+  const inputs = ["src", "tsconfig.json", "package.json"].map((p) => join(dir, p));
   return Math.max(...inputs.map(newestMtime)) > statSync(output).mtimeMs;
 }
 

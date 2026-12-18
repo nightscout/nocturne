@@ -1,6 +1,4 @@
-/**
- * Stub for $app/state in browser test environment.
- */
+/** Stub for $app/state in browser test environment. */
 /** Route data. Declared wide so a test can stand in whatever its component reads. */
 const data: Record<string, unknown> = {};
 

@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -16,6 +18,9 @@ public class DeviceStatusAndProfileSocketCollectionTests
 {
     private const string At = "2026-12-03T04:00:00.000Z";
     private const string StoredId = "5f0c00000000000000000001";
+
+    private static DocumentProcessingService Processing() =>
+        new(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance);
 
     private static JsonObject Doc(string json) => JsonNode.Parse(json)!.AsObject();
 
@@ -48,7 +53,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
                 created.AddRange(sent);
                 return new BulkWrite<DeviceStatus>(sent, 0);
             });
-        return (new DeviceStatusSocketCollection(service.Object), service, created);
+        return (new DeviceStatusSocketCollection(service.Object, Processing()), service, created);
     }
 
     [Fact]
@@ -104,16 +109,54 @@ public class DeviceStatusAndProfileSocketCollectionTests
         var profiles = new Mock<IProfileProjectionService>();
         var writes = new Mock<IProfileWriteService>();
         Profile? saved = null;
-        profiles.Setup(p => p.GetProfileByIdAsync(StoredId, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        profiles.Setup(p => p.GetStoredProfileByIdAsync(StoredId, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         writes
             .Setup(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
             .Callback((string _, Profile record, CancellationToken _) => saved = record)
-            .ReturnsAsync((string _, Profile record, CancellationToken _) => record);
+            .ReturnsAsync((string _, Profile record, CancellationToken _) => new ProfileUpdate(record, null));
 
-        await new ProfileSocketCollection(profiles.Object, writes.Object)
+        await new ProfileSocketCollection(profiles.Object, writes.Object, Processing())
             .ChangeAsync(StoredId, new JsonObject(), ["store"], CancellationToken.None);
 
         saved!.Store.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_profile_update_the_write_refused_is_answered_false()
+    {
+        var profiles = new Mock<IProfileProjectionService>();
+        var writes = new Mock<IProfileWriteService>();
+        profiles.Setup(p => p.GetStoredProfileByIdAsync(StoredId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Profile { Id = StoredId, Store = new() { ["Default"] = new ProfileData() } });
+        writes
+            .Setup(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProfileUpdate?)null);
+
+        var accepted = await new ProfileSocketCollection(profiles.Object, writes.Object, Processing())
+            .ChangeAsync(StoredId, new JsonObject { ["units"] = "mmol" }, [], CancellationToken.None);
+
+        accepted.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_profile_update_merges_into_the_document_as_stored_not_the_registration_a_read_serves_on_it()
+    {
+        var profiles = new Mock<IProfileProjectionService>();
+        var writes = new Mock<IProfileWriteService>();
+        Profile? saved = null;
+        profiles.Setup(p => p.GetProfileByIdAsync(StoredId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Profile { Id = StoredId, DeviceToken = "fake-token", Store = new() { ["Default"] = new ProfileData() } });
+        profiles.Setup(p => p.GetStoredProfileByIdAsync(StoredId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Profile { Id = StoredId, Store = new() { ["Default"] = new ProfileData() } });
+        writes
+            .Setup(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, Profile record, CancellationToken _) => saved = record)
+            .ReturnsAsync((string _, Profile record, CancellationToken _) => new ProfileUpdate(record, null));
+
+        await new ProfileSocketCollection(profiles.Object, writes.Object, Processing())
+            .ChangeAsync(StoredId, new JsonObject { ["units"] = "mmol" }, [], CancellationToken.None);
+
+        saved!.DeviceToken.Should().BeNull("a token copied into the rows would outlive the registration's delete");
     }
 
     [Fact]
@@ -203,16 +246,19 @@ public class DeviceStatusAndProfileSocketCollectionTests
     {
         var projection = new Mock<IProfileProjectionService>();
         projection
-            .Setup(p => p.GetProfilesAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.GetStoredProfilesAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
+        projection
+            .Setup(p => p.GetStoredProfileByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => stored.FirstOrDefault(p => p.Id == id));
         var writes = new Mock<IProfileWriteService>();
         writes
             .Setup(w => w.UpdateProfileAsync(It.IsAny<string>(), It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, Profile replaced, CancellationToken _) => replaced);
+            .ReturnsAsync((string _, Profile replaced, CancellationToken _) => new ProfileUpdate(replaced, null));
         writes
             .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Profile> sent, CancellationToken _) => new BulkWrite<Profile>(sent.ToList(), 0));
-        return (new ProfileSocketCollection(projection.Object, writes.Object), writes);
+        return (new ProfileSocketCollection(projection.Object, writes.Object, Processing()), writes);
     }
 
     [Fact]
@@ -279,5 +325,78 @@ public class DeviceStatusAndProfileSocketCollectionTests
 
         writes.Verify(w => w.UpdateProfileAsync(It.IsAny<string>(), It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Once);
         writes.Verify(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_profile_whose_id_names_a_stored_one_replaces_it_when_nothing_else_matches()
+    {
+        var (collection, writes) = Profiles(Profile(StoredId, "2025-01-01T00:00:00.000Z"));
+
+        var answer = await collection.AddAsync(
+            Doc($$"""{"_id":"{{StoredId}}","defaultProfile":"Default"}"""), CancellationToken.None);
+
+        writes.Verify(w => w.UpdateProfileAsync(
+            StoredId, It.Is<Profile>(p => p.Id == StoredId), It.IsAny<CancellationToken>()), Times.Once);
+        writes.Verify(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()), Times.Never);
+        answer.Should().ContainSingle().Which.Should().Match<LegacySocketStored>(stored =>
+            stored.Written && stored.Document["_id"]!.GetValue<string>() == StoredId);
+    }
+
+    [Fact]
+    public async Task A_profile_the_NSCLIENT_ID_or_startDate_matches_is_replaced_before_its_id_is_looked_at()
+    {
+        const string other = "5f0c00000000000000000009";
+        var (collection, writes) = Profiles(
+            Profile(StoredId, "2026-12-03T00:00:00.000Z"),
+            Profile(other, "2025-01-01T00:00:00.000Z"));
+
+        await collection.AddAsync(
+            Doc($$"""{"_id":"{{other}}","startDate":"2026-12-03T00:00:00.000Z","defaultProfile":"Default"}"""),
+            CancellationToken.None);
+
+        writes.Verify(w => w.UpdateProfileAsync(It.IsAny<string>(), It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Once);
+        writes.Verify(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_profile_whose_stored_id_replace_is_refused_is_answered_with_nothing()
+    {
+        var (collection, writes) = Profiles(Profile(StoredId, "2025-01-01T00:00:00.000Z"));
+        writes
+            .Setup(w => w.UpdateProfileAsync(It.IsAny<string>(), It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProfileUpdate?)null);
+
+        var answer = await collection.AddAsync(
+            Doc($$"""{"_id":"{{StoredId}}","defaultProfile":"Default"}"""), CancellationToken.None);
+
+        answer.Should().BeEmpty();
+        writes.Verify(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_profile_whose_id_names_none_stored_is_created()
+    {
+        var (collection, writes) = Profiles(Profile(StoredId, "2025-01-01T00:00:00.000Z"));
+
+        await collection.AddAsync(
+            Doc("""{"_id":"5f0c00000000000000000009","defaultProfile":"Default"}"""), CancellationToken.None);
+
+        writes.Verify(w => w.UpdateProfileAsync(It.IsAny<string>(), It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Never);
+        writes.Verify(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("""{"_id":"5f0c00000000000000000001","isValid":false,"defaultProfile":"Default"}""")]
+    [InlineData("""{"startDate":"2025-01-01T00:00:00.000Z","isValid":false,"defaultProfile":"Default"}""")]
+    [InlineData("""{"NSCLIENT_ID":"n1","isValid":false,"defaultProfile":"Default"}""")]
+    public async Task A_matched_profile_sent_with_isValid_false_is_created_under_the_matched_id_to_delete_it(string json)
+    {
+        var (collection, writes) = Profiles(Profile(StoredId, "2025-01-01T00:00:00.000Z", nsClientId: "n1"));
+
+        await collection.AddAsync(Doc(json), CancellationToken.None);
+
+        writes.Verify(w => w.CreateProfilesAsync(
+            It.Is<IEnumerable<Profile>>(sent => sent.Single().Id == StoredId), It.IsAny<CancellationToken>()), Times.Once);
+        writes.Verify(w => w.UpdateProfileAsync(It.IsAny<string>(), It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

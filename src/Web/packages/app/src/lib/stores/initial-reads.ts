@@ -8,10 +8,15 @@ export interface InitialReads {
 declare global {
   interface Window {
     __nocturneInitialReads?: InitialReads;
+    /** Set by the document on a share host, which may not read the current therapy state. */
+    __nocturneShareHost?: boolean;
   }
 }
 
-/** The age the prefetch is built for is the JS download wait; a wider bound only widens the gap between the reads' `to` and the socket connecting. */
+/**
+ * The age the prefetch is built for is the JS download wait; a wider bound only widens the gap
+ * between the reads' `to` and the socket connecting.
+ */
 const MAX_AGE_MS = 15_000;
 /** The span the store's starting reads cover, ending now. */
 export const DAY_MS = 24 * 60 * 60 * 1000;

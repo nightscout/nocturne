@@ -16,27 +16,21 @@ describe("classifyActivationError", () => {
   });
 
   it("treats an explicit 400 as a refused code", () => {
-    expect(classifyActivationError({ status: 400, message: "Bad Request" })).toBe(
-      "rejected"
-    );
+    expect(classifyActivationError({ status: 400, message: "Bad Request" })).toBe("rejected");
   });
 
   it("recognises the rate limiter", () => {
-    expect(
-      classifyActivationError({ status: 429, message: "Too Many Requests" })
-    ).toBe("rate-limited");
+    expect(classifyActivationError({ status: 429, message: "Too Many Requests" })).toBe(
+      "rate-limited"
+    );
   });
 
   it("reports a server fault as unavailable rather than a bad code", () => {
-    expect(classifyActivationError({ status: 500, message: "boom" })).toBe(
-      "unavailable"
-    );
+    expect(classifyActivationError({ status: 500, message: "boom" })).toBe("unavailable");
   });
 
   it("reports a transport failure as unavailable", () => {
-    expect(classifyActivationError(new Error("fetch failed"))).toBe(
-      "unavailable"
-    );
+    expect(classifyActivationError(new Error("fetch failed"))).toBe("unavailable");
     expect(classifyActivationError(null)).toBe("unavailable");
     expect(classifyActivationError("boom")).toBe("unavailable");
   });

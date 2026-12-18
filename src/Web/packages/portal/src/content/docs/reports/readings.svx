@@ -2,15 +2,21 @@
 title: Readings
 ---
 
+<script>
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
+</script>
+
 # Readings
 
-The Readings report (also called **Day-by-Day View**) answers the question
+The Readings report (also called **Day-by-day view**) answers the question
 "what happened, reading by reading?". It shows every glucose reading in the
 period on one chart, with your insulin and carbs.
 
+<Screenshot id="report-readings" />
+
 ## What it shows
 
-The **Blood Glucose** chart is the same chart as on your dashboard, for the
+The **Blood glucose** chart is the same chart as on your dashboard, for the
 period you choose.
 
 - **Glucose**: each dot is one reading. The color of the dot follows its
@@ -38,9 +44,9 @@ The report opens on the last 7 days. To look closer at a few days:
 
 1. At the top of the report, select the date range.
 2. Select **3 Days**.
-3. Select **Apply Filters**. The chart now shows only those 3 days.
+3. Select **Apply filters**. The chart now shows only those 3 days.
 4. Move the pointer over a meal to see the carbs, the bolus and the glucose
    after it.
 
 To see a single day in full detail, open
-[Day in Review](/docs/reports/day-in-review).
+[Day in review](/docs/reports/day-in-review).

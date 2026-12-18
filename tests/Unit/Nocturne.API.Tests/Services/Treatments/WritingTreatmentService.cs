@@ -2,6 +2,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Events;
@@ -34,22 +35,39 @@ internal static class WritingTreatmentService
         IDataEventSink<Treatment>? events = null)
     {
         IV4ToLegacyProjectionService projection = contexts is null
-            ? new Mock<IV4ToLegacyProjectionService>().AnswersSpanIdsPerId().AnswersProjectedSpansPerId().Object
+            ? new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups().AnswersSpanIdsPerId().AnswersProjectedSpansPerId().Object
             : new V4ToLegacyProjectionService(
-                boluses, carbs, bgChecks, notes, deviceEvents, tempBasals, calculations,
-                Mock.Of<IProfileActivationRepository>(), foods ?? Mock.Of<ITreatmentFoodService>(), contexts,
+                TestLegacyRepositories.Of(
+                    boluses: boluses,
+                    carbIntakes: carbs,
+                    bgChecks: bgChecks,
+                    notes: notes,
+                    deviceEvents: deviceEvents,
+                    tempBasals: tempBasals,
+                    bolusCalculations: calculations),
+                foods ?? Mock.Of<ITreatmentFoodService>(),
+                contexts,
                 NullLogger<V4ToLegacyProjectionService>.Instance);
 
         var store = new TreatmentReadService(
-            projection, decomposer,
-            tempBasals, boluses, carbs, bgChecks, notes, deviceEvents, calculations,
-            new Mock<IProfileActivationRepository>().AnswersServedIdsPerKey<IProfileActivationRepository, ProfileActivation>().Object,
+            projection,
+            decomposer,
+            TestLegacyRepositories.Of(
+                tempBasals: tempBasals,
+                boluses: boluses,
+                carbIntakes: carbs,
+                bgChecks: bgChecks,
+                notes: notes,
+                deviceEvents: deviceEvents,
+                bolusCalculations: calculations,
+                profileActivations: new Mock<IProfileActivationRepository>().AnswersServedIdsPerKey<IProfileActivationRepository, ProfileActivation>().Object),
             Mock.Of<IStateSpanService>(),
             new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);
 
         return new TreatmentService(
             store, decomposer, Mock.Of<ITreatmentCache>(), events ?? Mock.Of<IDataEventSink<Treatment>>(),
-            NullLogger<TreatmentService>.Instance);
+            NullLogger<TreatmentService>.Instance,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
     }
 }

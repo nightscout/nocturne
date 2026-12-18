@@ -60,6 +60,51 @@ public class DeduplicationControllerTests
     }
 
     [Fact]
+    public async Task CancelJob_Returns403WhenTheServiceRefusesAHistoryClampedCaller()
+    {
+        _deduplication
+            .Setup(s => s.CancelRunAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new UnauthorizedAccessException("history-limited"));
+
+        var result = await BuildController().CancelJob(Guid.CreateVersion7());
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(403);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Should().Match<ProblemDetails>(
+            p => p.Title == "Forbidden" && p.Detail == "history-limited");
+    }
+
+    [Fact]
+    public async Task CancelJob_ReturnsOkWhenTheRunIsCancelled()
+    {
+        var id = Guid.CreateVersion7();
+        _deduplication
+            .Setup(s => s.CancelRunAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var result = await BuildController().CancelJob(id);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should()
+            .BeOfType<CancelJobResponse>().Which.Should().Match<CancelJobResponse>(
+                r => r.Cancelled && r.JobId == id && r.Message == "Job cancellation requested");
+    }
+
+    [Fact]
+    public async Task CancelJob_Returns404WhenThereIsNoRunToCancel()
+    {
+        _deduplication
+            .Setup(s => s.CancelRunAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var result = await BuildController().CancelJob(Guid.CreateVersion7());
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(404);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Should().Match<ProblemDetails>(
+            p => p.Title == "Not Found" && p.Detail == "Job not found or already completed");
+    }
+
+    [Fact]
     public async Task GetJobStatus_ReturnsTheRunWhenItIsTheTenantsLatest()
     {
         var status = new DeduplicationJobStatus { JobId = Guid.CreateVersion7(), State = DeduplicationJobState.Running };

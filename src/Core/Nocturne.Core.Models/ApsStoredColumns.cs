@@ -173,7 +173,8 @@ public static class ApsStoredColumns
     /// <summary>
     /// The COB a snapshot reports and when its device computed it, as Nightscout reads a device
     /// status: Loop's <c>cob</c>, or the COB of the newer stored OpenAPS command that carries one,
-    /// <c>suggested</c> winning a tie. A command without a timestamp is dated by the status.
+    /// <c>suggested</c> winning a tie. A command without a timestamp is dated by the status, as
+    /// Nightscout 15.0.9 dates it, under the one rule <c>DeviceReportedValues</c> states for IOB and COB.
     /// Null where there is no COB to report.
     /// </summary>
     /// <param name="stored">The snapshot's <see cref="ApsSnapshot.Cob"/> column.</param>

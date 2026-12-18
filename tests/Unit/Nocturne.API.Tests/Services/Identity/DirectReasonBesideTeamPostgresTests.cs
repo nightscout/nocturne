@@ -1,18 +1,13 @@
 using System.Text.Json;
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
-using Nocturne.API.Configuration;
-using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
@@ -22,12 +17,10 @@ using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
-using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -61,9 +54,9 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
 
     private sealed record Seeded(Guid Tenant, Guid Manager, Guid Person, Guid ViewerRole, Guid CaretakerRole, Guid AdminRole);
 
-    private NocturneDbContext Context(Guid tenant, Guid? actor)
+    private NocturneDbContext Context(Guid tenant, Guid? actor, IInterceptor? interceptor = null)
     {
-        var context = TestContexts.Context(database.AppConnectionString)
+        var context = TestContexts.Context(database.AppConnectionString, interceptors: interceptor is null ? null : [interceptor])
             .ActingAs(actor is { } subject ? new TestAuditActor { SubjectId = subject } : null);
         context.TenantId = tenant;
         return context;
@@ -83,7 +76,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         var caretaker = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Caretaker, Ct))!.Value;
         var owner = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Owner, Ct))!.Value;
         var admin = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Admin, Ct))!.Value;
-        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         var manager = await subjects.CreateAsync(new NewSubject($"{slug}-manager"), Ct);
         var person = await subjects.CreateAsync(
             personPending
@@ -182,11 +175,10 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
     private static MemberInviteService InviteService(SuppliedContextFactory contexts) => new(
         new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
         new MemberInviteRepository(contexts),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off),
+        new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
         contexts,
-        Mock.Of<IJwtService>(),
-        Mock.Of<ITenantRoleService>(),
-        Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example" }),
+        Mock.Of<IJwtService>(j => j.GenerateRefreshToken() == "token"),
+        GrantsEverything(),
         new FakeTimeProvider(Now),
         NullLogger<MemberInviteService>.Instance,
         AccountLinkRoutes.Off,
@@ -200,7 +192,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
     private static MembershipRequestService RequestService(SuppliedContextFactory contexts) => new(
         new TenantRepository(contexts),
         new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off),
+        new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
         contexts,
         GrantsEverything(),
         Mock.Of<IInAppNotificationService>(),
@@ -210,26 +202,17 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         AccountLinkRoutes.Off,
         Revocation(), InertTeamStaff.Announcer());
 
-    private static TenantService TenantService(SuppliedContextFactory contexts, GuestSessionCacheService? sessions = null) => new(
+    private static TenantService TenantService(SuppliedContextFactory contexts, GuestSessionCacheService? sessions = null) => TestTenantService.Build(
         contexts,
-        new TenantRepository(contexts),
-        new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off),
-        new MemoryCache(new MemoryCacheOptions()),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        sessions is null ? Revocation() : new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions())),
-        new FakeTimeProvider(Now),
-        Mock.Of<ILogger<TenantService>>(),
-        AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+        revocation: sessions is null ? Revocation() : new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions())),
+        time: new FakeTimeProvider(Now));
 
     private Task<string> InviteAsync(Seeded s) => InviteByAsync(s, s.Manager);
 
     private async Task<string> InviteByAsync(Seeded s, Guid maker)
     {
         var token = $"token-{Guid.NewGuid():N}";
-        await new MemberInviteRepository(Contexts(s.Tenant)).CreateAsync(
+        await Contexts(s.Tenant).StoreMemberInviteAsync(
             new NewMemberInvite(
                 s.Tenant, maker, HashUtils.Sha256Hex(token), [s.ViewerRole], null, "Family", false,
                 Now.UtcDateTime.AddDays(7), null, Now.UtcDateTime, null),
@@ -247,7 +230,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
     /// <summary>A device credential and an alert channel <see cref="Seeded.Person"/> made, neither with an end.</summary>
     private async Task<(Guid Credential, Guid Channel)> MadeByPersonAsync(Seeded s)
     {
-        var device = await new SubjectRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).EnsureDeviceSubjectAsync(Ct);
+        var device = await new SubjectRepository(Contexts(s.Tenant), AccountLinkRoutes.Off, time: TimeProvider.System).EnsureDeviceSubjectAsync(Ct);
         var credential = await new OAuthGrantRepository(Contexts(s.Tenant)).CreateAsync(
             new NewOAuthGrant(
                 null, device, OAuthGrantTypes.Direct, [Scope.GlucoseRead], "uploader", Guid.NewGuid().ToString("N"), null, null, false,
@@ -435,7 +418,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         var s = await SeedAsync("access-staff", personPending: true);
         await TeamReasonAsync(s.Tenant, s.Person, s.CaretakerRole, "Clinic");
         var service = new AccessRequestService(
-            new SubjectRepository(Contexts(s.Tenant, s.Manager), AccountLinkRoutes.Off),
+            new SubjectRepository(Contexts(s.Tenant, s.Manager), AccountLinkRoutes.Off, time: TimeProvider.System),
             Contexts(s.Tenant, s.Manager),
             GrantsEverything(),
             new FakeTimeProvider(Now),
@@ -500,6 +483,69 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         (await RowsAsync(s.Tenant, s.Person))[^1].Should().Match<Row>(r => r.EventType == AuthAuditEventType.MemberRemoved && r.How == "removed");
     }
 
+    /// <summary>
+    /// The membership stays in force for the team, so only the direct reason says the maker may no longer invite.
+    /// </summary>
+    [Fact]
+    public async Task An_invite_that_waits_for_the_removal_of_its_makers_direct_reason_is_refused_though_the_teams_keeps_them_a_member()
+    {
+        var s = await SeedAsync("mixed-create-race");
+        (await TenantService(Contexts(s.Tenant, s.Manager)).AddMemberAsync(s.Tenant, s.Person, [s.CaretakerRole])).Should().BeTrue();
+        await TeamReasonAsync(s.Tenant, s.Person, s.ViewerRole, "Clinic");
+        Task<MemberInviteCreation>? creation = null;
+        var hook = new BeforeStatement(
+            command => command.CommandText.Contains("DELETE FROM tenant_member_reasons", StringComparison.Ordinal), 1,
+            async () =>
+            {
+                creation = Task.Run(() => CreateInviteAsync(s, s.Person));
+                await Task.WhenAny(creation, PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, creation));
+            },
+            readers: true);
+        var removing = new SuppliedContextFactory(() => Context(s.Tenant, s.Manager, hook));
+
+        (await TenantService(removing).RemoveMemberAsync(s.Tenant, s.Person, Ct)).Ok.Should().BeTrue();
+
+        (await creation!.WaitAsync(Eventually.DefaultPatience)).Should().Be(
+            new MemberInviteCreation(null, MemberInviteCreationRefusal.MakerAccessFromTeam));
+        (await KindsAsync(s.Tenant, s.Person)).Should().Equal(MembershipReasonKind.Team);
+        (await new MemberInviteRepository(Contexts(s.Tenant)).GetForTenantAsync(s.Tenant, Ct)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_invite_ends_with_its_makers_direct_reason_though_a_teams_never_ends()
+    {
+        var s = await SeedAsync("mixed-create-end");
+        var end = Now.UtcDateTime.AddDays(2);
+        (await new TenantMembershipRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).AddMemberAsync(
+            new NewTenantMember(s.Tenant, s.Person, [s.CaretakerRole], AccessEndsAt: end) { How = MembershipJoinHow.Direct, By = null }, Ct)).Should().BeTrue();
+        await TeamReasonAsync(s.Tenant, s.Person, s.ViewerRole, "Clinic");
+
+        (await CreateInviteAsync(s, s.Person)).Refusal.Should().BeNull();
+
+        (await new MemberInviteRepository(Contexts(s.Tenant)).GetForTenantAsync(s.Tenant, Ct))
+            .Should().ContainSingle().Which.AccessEndsAt.Should().Be(end);
+    }
+
+    [Fact]
+    public async Task A_maker_with_only_a_teams_access_is_told_so_and_gets_no_invite()
+    {
+        var s = await SeedAsync("team-only-create");
+        await TeamReasonAsync(s.Tenant, s.Person, s.AdminRole, "Clinic");
+
+        (await InviteService(Contexts(s.Tenant)).CreateInviteAsync(
+                s.Tenant, s.Person, RoleSeeds.Permissions[RoleSeeds.Admin], [s.ViewerRole], accessEndsAt: null, baseUrl: "https://example.test"))
+            .Should().Be(new MemberInviteOutcome(null, MemberInviteCreationRefusal.MakerAccessFromTeam));
+
+        (await new MemberInviteRepository(Contexts(s.Tenant)).GetForTenantAsync(s.Tenant, Ct)).Should().BeEmpty();
+    }
+
+    private Task<MemberInviteCreation> CreateInviteAsync(Seeded s, Guid maker) =>
+        new MemberInviteRepository(Contexts(s.Tenant)).CreateAsync(
+            new NewMemberInvite(
+                s.Tenant, maker, HashUtils.Sha256Hex($"token-{Guid.NewGuid():N}"), [s.ViewerRole], null, null, false,
+                Now.UtcDateTime.AddDays(7), null, Now.UtcDateTime, null),
+            Ct);
+
     [Fact]
     public async Task Removing_a_team_only_member_is_refused_as_access_from_a_team_and_writes_nothing()
     {
@@ -527,7 +573,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
     {
         var s = await SeedAsync("list");
         var service = TenantService(Contexts(s.Tenant, s.Manager));
-        var subjects = new SubjectRepository(Contexts(s.Tenant), AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(Contexts(s.Tenant), AccountLinkRoutes.Off, time: TimeProvider.System);
         var staff = await subjects.CreateAsync(new NewSubject("list-staff"), Ct);
         var foreign = await subjects.CreateAsync(new NewSubject("list-foreign"), Ct);
         var otherSite = (await SeedAsync("list-other")).Tenant;
@@ -752,7 +798,6 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
                 Label = "home",
                 DisplayName = "home",
                 IsDefault = true,
-                IsActive = true,
                 CreatedAt = Now.UtcDateTime,
             });
             await db.SaveChangesAsync(Ct);
@@ -767,7 +812,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
     }
 
     [Fact]
-    public async Task Removing_a_direct_reason_with_an_end_beside_a_later_teams_lets_what_the_person_made_last_to_the_teams_end()
+    public async Task Removing_a_direct_reason_with_an_end_beside_a_later_teams_caps_nothing_the_person_made()
     {
         var s = await SeedAsync("remove-ended-direct-kept");
         var directEnds = Now.UtcDateTime.AddDays(10);
@@ -785,8 +830,10 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
 
         (await AccessEndAsync(s)).Should().Be(teamEnds);
         (await LinkStateAsync(s, link)).Revoked.Should().BeTrue("a guest link made under the direct access goes with it");
-        (await MadeStateAsync(s, made)).Should().Be(((DateTime?)teamEnds, false, (DateTime?)teamEnds));
-        IsCached(sessions, s, made.Credential).Should().BeFalse();
+        (await MadeStateAsync(s, made)).Should().Be(
+            ((DateTime?)null, false, (DateTime?)null), "the removal left the end where it was, so it lowered nothing to cap at");
+        IsCached(sessions, s, link).Should().BeFalse();
+        IsCached(sessions, s, made.Credential).Should().BeTrue("nothing capped the credential");
         await RowIsTheSumAsync(s, s.Person);
     }
 

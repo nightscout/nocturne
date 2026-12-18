@@ -27,14 +27,13 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
   import { formatList } from "#lib/utils/formatting.js";
+  import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
 
   let { connectorId }: { connectorId: string } = $props();
 
   const FALLBACK_ERROR = "We could not start the re-download. Try again.";
 
-  const effectivePermissions: string[] = $derived(
-    page.data.effectivePermissions ?? []
-  );
+  const effectivePermissions: string[] = $derived(page.data.effectivePermissions ?? []);
   // The endpoint behind this card is [RequireAdmin]. Gating on the same permissions keeps an
   // ordinary member from being offered a button that can only 403.
   const canRepull = $derived(
@@ -42,21 +41,15 @@
   );
 
   const allDataTypes: SyncDataType[] = Object.values(SyncDataType);
-  const capabilities = $derived(
-    getConnectorCapabilities(connectorId).current ?? null
-  );
+  const capabilities = $derived(getConnectorCapabilities(connectorId).current ?? null);
   const supported = $derived(capabilities?.supportedDataTypes ?? []);
   const dataTypes = $derived<SyncDataType[]>(
-    supported.length > 0
-      ? allDataTypes.filter((type) => supported.includes(type))
-      : allDataTypes
+    supported.length > 0 ? allDataTypes.filter((type) => supported.includes(type)) : allDataTypes
   );
 
   let fromDate = $state("");
   const excludedTypes = new SvelteSet<string>();
-  const selectedDataTypes = $derived(
-    dataTypes.filter((type) => !excludedTypes.has(type))
-  );
+  const selectedDataTypes = $derived(dataTypes.filter((type) => !excludedTypes.has(type)));
 
   let confirmOpen = $state(false);
   let isRunning = $state(false);
@@ -64,9 +57,7 @@
   let result = $state<SyncResult | null>(null);
   let errorMessage = $state<string | null>(null);
 
-  const canSubmit = $derived(
-    fromDate !== "" && selectedDataTypes.length > 0 && !isRunning
-  );
+  const canSubmit = $derived(fromDate !== "" && selectedDataTypes.length > 0 && !isRunning);
 
   function countFor(type: SyncDataType): number {
     return result?.itemsSynced?.[type] ?? 0;
@@ -124,28 +115,25 @@
         Fill in missing history
       </CardTitle>
       <CardDescription>
-        Download past data again to fill a gap that a normal refresh cannot
-        reach
+        Download past data again to fill a gap that a normal refresh cannot reach
       </CardDescription>
     </CardHeader>
     <CardContent class="space-y-4">
       <p class="text-sm text-muted-foreground">
-        A refresh only looks for data newer than the most recent reading you
-        already have, so it can never fill a gap further back in your history.
-        This downloads everything from the day you choose up to now. Readings
-        you already have are matched and kept, so running it again will not
-        duplicate anything.
+        A refresh only looks for data newer than the most recent reading you already have, so it can
+        never fill a gap further back in your history. This downloads everything from the day you
+        choose up to now. Readings you already have are matched and kept, so running it again will
+        not duplicate anything.
       </p>
 
       <Alert.Root>
         <AlertTriangle class="h-4 w-4" />
         <Alert.Title>This runs while you wait</Alert.Title>
         <Alert.Description>
-          A long date range can take several minutes. Keep this tab open. If the
-          page stops waiting before it finishes, the download usually carries on
-          in the background. Check your data again in a few minutes
-          before starting another one. Choose the shortest range and the fewest
-          kinds of data that cover your gap.
+          A long date range can take several minutes. Keep this tab open. If the page stops waiting
+          before it finishes, the download usually carries on in the background. Check your data
+          again in a few minutes before starting another one. Choose the shortest range and the
+          fewest kinds of data that cover your gap.
         </Alert.Description>
       </Alert.Root>
 
@@ -158,9 +146,7 @@
           disabled={isRunning}
           class="w-full @md:w-64"
         />
-        <p class="text-xs text-muted-foreground">
-          Pick the day your data starts missing from.
-        </p>
+        <p class="text-xs text-muted-foreground">Pick the day your data starts missing from.</p>
       </div>
 
       <fieldset class="space-y-2" disabled={isRunning}>
@@ -172,9 +158,7 @@
                 id="repull-type-{type}"
                 checked={!excludedTypes.has(type)}
                 onCheckedChange={(checked: boolean) =>
-                  checked
-                    ? excludedTypes.delete(type)
-                    : excludedTypes.add(type)}
+                  checked ? excludedTypes.delete(type) : excludedTypes.add(type)}
                 data-testid="repull-type-{type}"
               />
               <Label for="repull-type-{type}" variant="option">
@@ -210,8 +194,8 @@
         <Alert.Root variant="destructive" data-testid="repull-error">
           <AlertTriangle class="h-4 w-4" />
           <Alert.Description>
-            {errorMessage} If it ran for a long time before this, it may still be
-            finishing on the server. Check your data before trying again.
+            {errorMessage} If it ran for a long time before this, it may still be finishing on the server.
+            Check your data before trying again.
           </Alert.Description>
         </Alert.Root>
       {:else if result}
@@ -230,7 +214,7 @@
                 Nothing new was found for that range.
               {/if}
             {:else}
-              {result.message ?? FALLBACK_ERROR}
+              {syncReasonText(result.reason)}
             {/if}
           </Alert.Description>
         </Alert.Root>
@@ -248,9 +232,8 @@
     {#snippet description()}
       This downloads {selectedDataTypes.length === dataTypes.length
         ? "every kind of data"
-        : `${selectedDataTypes.length} kind(s) of data`} from {fromDate} up to now.
-      It runs while you wait and can take several minutes, so keep this tab open until
-      it finishes.
+        : `${selectedDataTypes.length} kind(s) of data`} from {fromDate} up to now. It runs while you
+      wait and can take several minutes, so keep this tab open until it finishes.
     {/snippet}
   </ConfirmDialog>
 {/if}

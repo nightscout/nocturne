@@ -2,19 +2,16 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Controllers.V4.Platform;
 using Nocturne.API.Extensions;
 using Nocturne.API.Middleware;
-using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Services;
-using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Platform;
@@ -60,9 +57,7 @@ public class ServicesControllerDeviceCredentialTests
             _connections.Object,
             Mock.Of<IConnectorHealthService>(),
             Mock.Of<IConnectorSyncService>(),
-            Mock.Of<ILogger<ServicesController>>(),
-            new SettableTenantAccessor(),
-            Options.Create(new BaseDomainOptions()))
+            Mock.Of<ILogger<ServicesController>>())
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
@@ -105,6 +100,18 @@ public class ServicesControllerDeviceCredentialTests
         await Controller(null, Scope.MembersManage, Scope.DevicesRead).GetConnections();
 
         _connections.Verify(c => c.GetConnectionsAsync(Caller, false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("nightscout", true)]
+    [InlineData("Nightscout", true)]
+    [InlineData("dexcom", false)]
+    [InlineData("glooko", false)]
+    public async Task TheConnectorSaysWhetherItAdoptsASavedSecret(string connector, bool adopts)
+    {
+        var capabilities = await Capabilities(Controller(null, Scope.ConnectorsReadWrite), connector);
+
+        capabilities.AdoptsSecret.Should().Be(adopts);
     }
 
     [Theory]

@@ -5,13 +5,10 @@
     formatShortDate,
     relativeAge,
     time,
+    typedPercent,
   } from "#lib/utils/formatting.js";
   import StatusPill from "./StatusPill.svelte";
-  import type {
-    BasalPillData,
-    PillInfoItem,
-    AlertLevel,
-  } from "#lib/types/status-pills.js";
+  import type { BasalPillData, PillInfoItem, AlertLevel } from "#lib/types/status-pills.js";
 
   interface BasalPillProps {
     data: BasalPillData | null;
@@ -22,8 +19,7 @@
   const now = new Now();
 
   const doseTime = (mills: number | undefined) =>
-    mills != null &&
-    new Date(mills).toDateString() !== new Date(now.current).toDateString()
+    mills != null && new Date(mills).toDateString() !== new Date(now.current).toDateString()
       ? `${formatShortDate(mills)}, ${time(mills)}`
       : time(mills);
 
@@ -71,7 +67,7 @@
 
       const tempText =
         data.tempBasal.percent !== undefined
-          ? `${data.tempBasal.percent > 0 ? "+" : ""}${data.tempBasal.percent}%`
+          ? typedPercent(data.tempBasal.percent, true)
           : data.tempBasal.rate !== undefined
             ? `${data.tempBasal.rate}U/h`
             : "";

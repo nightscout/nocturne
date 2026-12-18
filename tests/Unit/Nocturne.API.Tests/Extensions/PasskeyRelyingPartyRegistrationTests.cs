@@ -49,6 +49,16 @@ public class PasskeyRelyingPartyRegistrationTests
 
     [Fact]
     [Trait("Category", "Unit")]
+    public void ABaseDomainWithAPort_KeepsThePortInTheOriginAndLeavesItOutOfTheRelyingPartyId()
+    {
+        var config = Resolve("cgm.example.com:8443");
+
+        config.RPID.Should().Be("cgm.example.com");
+        config.Origins.Should().BeEquivalentTo(["https://cgm.example.com:8443"]);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public void ConfiguredBaseDomain_BecomesTheRelyingPartyId()
     {
         var config = Resolve("cgm.example.com");

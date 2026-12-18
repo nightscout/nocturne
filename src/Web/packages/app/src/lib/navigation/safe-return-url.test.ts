@@ -57,9 +57,7 @@ describe("safeReturnUrl", () => {
   });
 
   it("uses the caller's fallback", () => {
-    expect(safeReturnUrl("https://evil.test", "/auth/login")).toBe(
-      "/auth/login"
-    );
+    expect(safeReturnUrl("https://evil.test", "/auth/login")).toBe("/auth/login");
   });
 
   it("falls back for mixed-case and backslash dot-segment variants", () => {

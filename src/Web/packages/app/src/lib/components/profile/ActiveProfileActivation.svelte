@@ -15,7 +15,7 @@
   import Repeat from "@lucide/svelte/icons/repeat";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { profileActivationSource } from "#lib/utils/profile-activation-label.js";
-  import { formatDateTimeCompact } from "#lib/utils/formatting.js";
+  import { formatDateTimeCompact, typedPercent } from "#lib/utils/formatting.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { describeSubmitError } from "#lib/forms/index.js";
 
@@ -30,9 +30,7 @@
 
   // Refetch when a shown activation reaches its end, so a lapsed switch does not stay on screen.
   $effect(() => {
-    const ends = [active?.endMills, recorded?.endMills].filter(
-      (end): end is number => end != null
-    );
+    const ends = [active?.endMills, recorded?.endMills].filter((end): end is number => end != null);
     const timers = ends.map((end) =>
       setTimeout(() => statusQuery.refresh(), Math.max(0, end - Date.now()) + 1000)
     );
@@ -55,7 +53,7 @@
 {#snippet badges(activation: ProfileActivationDto)}
   <span class="font-medium">{activation.baseProfileName}</span>
   {#if activation.percentage != null && activation.percentage !== 100}
-    <Badge variant="secondary">{activation.percentage}%</Badge>
+    <Badge variant="secondary">{typedPercent(activation.percentage)}</Badge>
   {/if}
   {#if activation.timeshiftHours}
     <Badge variant="secondary">
@@ -129,8 +127,8 @@
         {@const id = recorded.id}
         {#if status.recordedProfileChanged}
           <p class="text-sm text-muted-foreground">
-            {recorded.baseProfileName} has changed since this switch was recorded. The switch keeps
-            the schedules it was recorded with.
+            {recorded.baseProfileName} has changed since this switch was recorded. The switch keeps the
+            schedules it was recorded with.
           </p>
         {/if}
         <div class="flex flex-wrap gap-2">

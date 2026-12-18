@@ -23,22 +23,24 @@
   const defaultBound = $derived(options?.defaultGlucoseFreshnessMinutes);
   const shownChoice = $derived(editor.onUnknown ?? options?.defaultOnUnknown);
   const choices = $derived(
-    options?.onUnknownValues ?? (editor.onUnknown === undefined ? [] : [editor.onUnknown]),
+    options?.onUnknownValues ?? (editor.onUnknown === undefined ? [] : [editor.onUnknown])
   );
   const nonDefaultChoice = $derived(
     options !== undefined &&
       editor.onUnknown !== undefined &&
-      editor.onUnknown !== options.defaultOnUnknown,
+      editor.onUnknown !== options.defaultOnUnknown
   );
   const rangeIssue = $derived(freshnessIssue(editor, options));
   const canUseDefault = $derived(
     (editor.hasStoredFreshnessBound && !editor.clearGlucoseFreshness) ||
-      editor.glucoseFreshnessMinutes !== undefined,
+      editor.glucoseFreshnessMinutes !== undefined
   );
   const summary = $derived.by(() => {
     const parts: string[] = [];
-    if (nonDefaultChoice && editor.onUnknown !== undefined) parts.push(choiceLabel(editor.onUnknown));
-    if (editor.glucoseFreshnessMinutes !== undefined) parts.push(`${editor.glucoseFreshnessMinutes} min`);
+    if (nonDefaultChoice && editor.onUnknown !== undefined)
+      parts.push(choiceLabel(editor.onUnknown));
+    if (editor.glucoseFreshnessMinutes !== undefined)
+      parts.push(`${editor.glucoseFreshnessMinutes} min`);
     return formatList(parts, "unit");
   });
 
@@ -128,9 +130,9 @@
         <Alert.Root variant="warning" data-testid="alert-on-unknown-caution">
           <TriangleAlert class="size-4" aria-hidden="true" />
           <Alert.Description>
-            If your data source sends readings less often than every 5 minutes, set a bound for
-            this rule. Make it at least the time between two readings plus the time a reading can
-            be late. If you do not: with “Count the condition as true”, the rule can open an alert
+            If your data source sends readings less often than every 5 minutes, set a bound for this
+            rule. Make it at least the time between two readings plus the time a reading can be
+            late. If you do not: with “Count the condition as true”, the rule can open an alert
             between two readings that arrive on time. With “Count the condition as false”, it can
             close an open alert between them.
           </Alert.Description>
@@ -140,13 +142,15 @@
 
     <section class="space-y-3">
       <div class="space-y-1.5">
-        <Label for="alert-glucose-freshness">Minutes until a glucose reading counts as missing</Label>
+        <Label for="alert-glucose-freshness"
+          >Minutes until a glucose reading counts as missing</Label
+        >
         <p id="alert-glucose-freshness-help" class="text-sm text-muted-foreground">
-          The rule counts a glucose reading as missing when Nocturne received it more than this number of
-          minutes ago. This applies to conditions on the glucose value, rate of change, trend,
-          glucose range and time windows. It does not apply to signal loss, data age, predicted
-          glucose or Smart snooze conditions. In a time window, a gap in the readings that is
-          longer than this can leave the condition unknown.
+          The rule counts a glucose reading as missing when Nocturne received it more than this
+          number of minutes ago. This applies to conditions on the glucose value, rate of change,
+          trend, glucose range and time windows. It does not apply to signal loss, data age,
+          predicted glucose or Smart snooze conditions. In a time window, a gap in the readings that
+          is longer than this can leave the condition unknown.
           {#if defaultBound !== undefined}
             The default is {defaultBound} minutes. Leave the field empty to use the default.
           {/if}

@@ -7,7 +7,7 @@
 
 use std::f32::consts::TAU;
 
-use water_ui_core::domain::seed::hash2;
+use water_ui_core::domain::seed::{SeedStream, hash2};
 use water_ui_core::domain::{Point, Seed, SizeHint};
 
 #[derive(Debug, Clone, Copy)]
@@ -73,6 +73,11 @@ impl Frame {
     /// takes the pen a path long enough to pace. The stencil still owns the
     /// silhouette — `x0` and `x1` are meant to sit *outside* the mask so the
     /// turns are clipped away and no row ends inside the shape.
+    ///
+    /// A hatch fills from one side to the other, which is right for a band
+    /// that is swept by hand too: a horizon, a shore, a ridge, a sliver. A
+    /// shape with an interior is filled by [`Self::wash`] instead, from the
+    /// middle outward; `authoring::wash_stroke` chooses between the two.
     pub fn hatch(&self, x0: f32, x1: f32, y0: f32, y1: f32, rows: usize) -> Vec<Point> {
         let rows = rows.max(1);
         let mut path = Vec::with_capacity(rows * 2);
@@ -121,6 +126,268 @@ impl Frame {
         pts.push(self.pt(x1, base_y));
         pts.push(self.pt(x0, base_y));
         pts
+    }
+}
+
+/// A wash laid from the inside out: one stroke whose path starts in the
+/// interior of the shape and winds outward to its silhouette, with the brush
+/// largest where it is set down and tapering toward the edge. Built by
+/// [`Frame::wash`].
+#[derive(Debug, Clone)]
+pub(super) struct Wash {
+    pub path: Vec<Point>,
+    /// Brush radius at the start and the end of `path`.
+    pub radius: (f32, f32),
+}
+
+/// How far apart a [`Wash`]'s loops are, in brush radii, where the
+/// silhouette is furthest from the middle. They are closer everywhere else,
+/// by as much as the silhouette is nearer there, so over most of a shape
+/// this is the spacing [`Frame::hatch_radius`] gives a hatch's rows and the
+/// turns merge into one wash.
+const WASH_LOOP_PITCH: f32 = 1.1;
+
+/// How much closer than that the loops are wound where the brush lands, and
+/// how far out, as a share of the silhouette, before they open to the full
+/// pitch. The first touch of a loaded brush covers a brush-wide patch at
+/// once, so with evenly spaced loops a small shape is half there before a
+/// quarter of the stroke is drawn; the pen dwells in the middle instead and
+/// the wash gathers pace as it spreads. Winding closer is the costly way to
+/// take time (every turn in reach of a cell is weighed against it), so it
+/// is kept to the middle, where the loops are short.
+const WASH_DWELL: f32 = 1.6;
+const WASH_DWELL_REACH: f32 = 0.4;
+
+/// How far a loop of a [`Wash`] may cut inside the silhouette it is drawn
+/// from, in brush radii. Each loop is the outline with every point dropped
+/// that the brush would not miss, so a straight side is one chord however
+/// long it is and a corner is kept where it is. Chords are what keep a wash
+/// affordable: a stamp costs a brush-wide capsule per segment whatever its
+/// length, and a cell is weighed against every capsule that reaches it.
+const WASH_LOOP_TOLERANCE: f32 = 0.4;
+
+/// Fewest corners to a loop of a [`Wash`].
+const WASH_MIN_LOOP_POINTS: usize = 3;
+
+/// How much larger than the edge brush a [`Wash`] starts.
+const WASH_CORE_BRUSH: f32 = 1.25;
+
+/// How far a loop of a [`Wash`] sways in and out as it goes round, as a
+/// share of its size, before the sway dies away toward the rim.
+const WASH_SWAY: f32 = 0.05;
+
+fn outline_bounds(outline: &[(f32, f32)]) -> (f32, f32, f32, f32) {
+    outline.iter().fold(
+        (f32::MAX, f32::MIN, f32::MAX, f32::MIN),
+        |(x0, x1, y0, y1), (x, y)| (x0.min(*x), x1.max(*x), y0.min(*y), y1.max(*y)),
+    )
+}
+
+/// The interior point furthest from the outline (the pole of
+/// inaccessibility) and its distance from it, to the resolution of a 24 x 24
+/// search over the bounds: where a brush would be set down to fill the
+/// shape. The bounds' centre is outside a stepped or crescent shape; this
+/// never is. `None` for an outline with no interior.
+pub(super) fn interior_pole(outline: &[(f32, f32)]) -> Option<((f32, f32), f32)> {
+    const GRID: usize = 24;
+    let n = outline.len();
+    if n < 3 {
+        return None;
+    }
+    let (x0, x1, y0, y1) = outline_bounds(outline);
+    let mut best: Option<((f32, f32), f32)> = None;
+    for gy in 0..GRID {
+        for gx in 0..GRID {
+            let x = x0 + (x1 - x0) * (gx as f32 + 0.5) / GRID as f32;
+            let y = y0 + (y1 - y0) * (gy as f32 + 0.5) / GRID as f32;
+            let mut inside = false;
+            let mut clearance = f32::MAX;
+            for i in 0..n {
+                let (a, b) = (outline[i], outline[(i + 1) % n]);
+                if (a.1 > y) != (b.1 > y) && x < a.0 + (b.0 - a.0) * (y - a.1) / (b.1 - a.1) {
+                    inside = !inside;
+                }
+                let (ex, ey) = (b.0 - a.0, b.1 - a.1);
+                let len2 = ex * ex + ey * ey;
+                let t = if len2 > 0.0 {
+                    (((x - a.0) * ex + (y - a.1) * ey) / len2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let (dx, dy) = (x - a.0 - ex * t, y - a.1 - ey * t);
+                clearance = clearance.min(dx * dx + dy * dy);
+            }
+            if inside && best.is_none_or(|(_, c)| clearance > c) {
+                best = Some(((x, y), clearance));
+            }
+        }
+    }
+    best.map(|(p, c)| (p, c.sqrt()))
+}
+
+/// The closed outline as a ring walked once round from the point `start` of
+/// the way along it, backwards unless `forward`: that point first and last,
+/// the outline's own corners between.
+fn ring_from(outline: &[(f32, f32)], start: f32, forward: bool) -> Vec<(f32, f32)> {
+    let n = outline.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let side = |i: usize| {
+        let (a, b) = (outline[i], outline[(i + 1) % n]);
+        ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt()
+    };
+    let perimeter: f32 = (0..n).map(side).sum();
+    let target = perimeter * start.rem_euclid(1.0);
+    let (mut i, mut walked) = (0usize, 0.0f32);
+    while i + 1 < n && walked + side(i) < target {
+        walked += side(i);
+        i += 1;
+    }
+    let (a, b) = (outline[i], outline[(i + 1) % n]);
+    let t = ((target - walked) / side(i).max(1e-9)).clamp(0.0, 1.0);
+    let from = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+    let mut ring = Vec::with_capacity(n + 2);
+    ring.push(from);
+    ring.extend((1..=n).map(|k| outline[(i + k) % n]));
+    ring.push(from);
+    if !forward {
+        ring.reverse();
+    }
+    ring
+}
+
+/// Which points of `ring` (a closed walk, its first point repeated last)
+/// are needed to keep the walk within `tolerance` of itself: the first and
+/// last, and between them the furthest from each chord while any is further
+/// than that, or while there are fewer than `at_least`.
+fn simplify_ring(ring: &[(f32, f32)], tolerance: f32, at_least: usize) -> Vec<usize> {
+    let n = ring.len();
+    if n < 3 {
+        return (0..n).collect();
+    }
+    let off = |i: usize, a: usize, b: usize| {
+        let (p, a, b) = (ring[i], ring[a], ring[b]);
+        let (ex, ey) = (b.0 - a.0, b.1 - a.1);
+        let len2 = ex * ex + ey * ey;
+        let t = if len2 > 0.0 {
+            (((p.0 - a.0) * ex + (p.1 - a.1) * ey) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        ((p.0 - a.0 - ex * t).powi(2) + (p.1 - a.1 - ey * t).powi(2)).sqrt()
+    };
+    // The furthest point strictly inside each kept chord, and how far.
+    let furthest = |a: usize, b: usize| {
+        (a + 1..b)
+            .map(|i| (i, off(i, a, b)))
+            .fold(None, |best: Option<(usize, f32)>, c| match best {
+                Some(b) if b.1 >= c.1 => Some(b),
+                _ => Some(c),
+            })
+    };
+    let mut kept = vec![0, n - 1];
+    loop {
+        let worst = kept.windows(2).filter_map(|w| furthest(w[0], w[1])).fold(
+            None,
+            |best: Option<(usize, f32)>, c| match best {
+                Some(b) if b.1 >= c.1 => Some(b),
+                _ => Some(c),
+            },
+        );
+        match worst {
+            Some((i, d)) if d > tolerance || kept.len() <= at_least => {
+                let at = kept.partition_point(|&k| k < i);
+                kept.insert(at, i);
+            }
+            _ => return kept,
+        }
+    }
+}
+
+impl Frame {
+    /// The path a wash is laid along by hand: the loaded brush is set down in
+    /// the interior of the shape and worked outward in widening loops until
+    /// the last one runs round the silhouette, the brush getting smaller as
+    /// it nears the edge.
+    ///
+    /// `outline` is the shape in design space. Each loop is that outline
+    /// drawn in towards the shape's [`interior_pole`], where the brush
+    /// lands, so the wash grows in the shape of the silhouette itself
+    /// rather than of its bounds: corners stay corners at every size, the
+    /// last loop is the silhouette, and where a concave shape's loops stray
+    /// outside it the stencil clips them. The stencil still owns the
+    /// silhouette.
+    ///
+    /// `edge_radius` is the brush at the silhouette; it starts
+    /// [`WASH_CORE_BRUSH`] times that (less in a shape too narrow to take
+    /// it). Loops are never further apart than [`WASH_LOOP_PITCH`] brush
+    /// radii, so the turns merge into one wash and every cell inside is
+    /// reached, and they are wound closer where the brush lands; see
+    /// [`WASH_DWELL`]. A stamp is the strongest of the spans that reach a
+    /// cell, not their sum, so the overlap between loops adds nothing and
+    /// the load is the stroke's own concentration, as it is for a hatch.
+    ///
+    /// Each loop is cut into as few chords as follow the outline to within
+    /// [`WASH_LOOP_TOLERANCE`] of the brush; see there for why.
+    ///
+    /// Like the hatch this is one long path, so the reveal has something to
+    /// pace. `stream` picks where on the loop the brush sets off, which way
+    /// round it goes and how the loops sway, so two shapes are not filled
+    /// with the same gesture.
+    pub fn wash(&self, outline: &[(f32, f32)], edge_radius: f32, stream: &mut SeedStream) -> Wash {
+        let (x0, x1, y0, y1) = outline_bounds(outline);
+        let ((px, py), clearance) = interior_pole(outline).unwrap_or((
+            ((x0 + x1) * 0.5, (y0 + y1) * 0.5),
+            (x1 - x0).min(y1 - y0) * 0.5,
+        ));
+        // The furthest the silhouette is from the pole: two loops are never
+        // further apart than this times the step between them.
+        let far = outline
+            .iter()
+            .map(|&(x, y)| ((x - px).powi(2) + (y - py).powi(2)).sqrt())
+            .fold(1e-3f32, f32::max);
+        let edge = edge_radius.max(1e-3);
+        let core = (edge * WASH_CORE_BRUSH).min(clearance * 0.7).max(edge);
+        let forward = stream.next_u64() & 1 == 0;
+        let start = stream.next_f32();
+        let sway = (stream.next_f32() * TAU, 1.3 + stream.next_f32() * 0.9);
+        let ring = ring_from(outline, start, forward);
+        let brush_at = |rho: f32| core + (edge - core) * rho;
+        // How far out each loop is, as a share of the silhouette. The brush
+        // along the path tapers by length, and the outer loops are the
+        // longer, so it is never smaller at a loop than `brush_at` has it.
+        let mut scales = Vec::new();
+        let mut rho = 0.0f32;
+        while rho < 1.0 {
+            // Wound closer where the brush lands, opening out to the full
+            // pitch just past `WASH_DWELL_REACH`.
+            let opened = ((rho - WASH_DWELL_REACH) / (0.3 * WASH_DWELL_REACH)).clamp(0.0, 1.0);
+            let wound = WASH_DWELL + (1.0 - WASH_DWELL) * opened;
+            rho += WASH_LOOP_PITCH * brush_at(rho) / (far * wound);
+            scales.push(rho);
+        }
+        // The last loop is the silhouette; the rest close up to make room.
+        let outermost = scales.last().copied().unwrap_or(1.0);
+        let mut path = vec![(px, py)];
+        for (k, scale) in scales.iter().enumerate() {
+            let rho = scale / outermost;
+            let tolerance = WASH_LOOP_TOLERANCE * brush_at(rho) / rho.max(1e-3);
+            let corners = simplify_ring(&ring, tolerance, WASH_MIN_LOOP_POINTS);
+            let last = corners.len().saturating_sub(1).max(1);
+            for (j, &i) in corners.iter().enumerate() {
+                let turns = k as f32 + j as f32 / last as f32;
+                // The sway dies away toward the rim, which has to be
+                // reached.
+                let at =
+                    rho * (1.0 + WASH_SWAY * (turns * TAU * sway.1 + sway.0).sin() * (1.0 - rho));
+                path.push((px + (ring[i].0 - px) * at, py + (ring[i].1 - py) * at));
+            }
+        }
+        Wash {
+            path: path.into_iter().map(|(x, y)| self.pt(x, y)).collect(),
+            radius: (core, edge),
+        }
     }
 }
 

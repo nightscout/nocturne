@@ -25,7 +25,7 @@
   const MAX_NAME_LENGTH = 256;
 
   const canManageSettings = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "tenant.settings"),
+    satisfiesScope(page.data.effectivePermissions ?? [], "tenant.settings")
   );
 
   const settingsQuery = $derived(canManageSettings ? getTenantSettings() : null);
@@ -40,14 +40,11 @@
 
   const name = $derived(draft ?? settings?.displayName ?? "");
   const trimmed = $derived(name.trim());
-  const dirty = $derived(
-    draft !== null && trimmed !== (settings?.displayName ?? ""),
-  );
+  const dirty = $derived(draft !== null && trimmed !== (settings?.displayName ?? ""));
   // The demo's account holds tenant.settings, but the endpoint refuses it (DenyDemoSubject).
   const canRename = $derived(page.data.refusedAsDemoSubject !== true);
   const canSave = $derived(
-    canRename &&
-    dirty && trimmed.length > 0 && trimmed.length <= MAX_NAME_LENGTH && !saving,
+    canRename && dirty && trimmed.length > 0 && trimmed.length <= MAX_NAME_LENGTH && !saving
   );
 
   async function save() {
@@ -61,10 +58,7 @@
       saved = true;
       void invalidate(SHELL_DATA_KEY);
     } catch (err) {
-      saveError = describeSubmitError(
-        err,
-        "Could not save the site name. Try again.",
-      );
+      saveError = describeSubmitError(err, "Could not save the site name. Try again.");
     } finally {
       saving = false;
     }
@@ -77,16 +71,12 @@
 
 <div class="@container container mx-auto max-w-4xl p-3 @md:p-6 space-y-6">
   <div class="flex items-center gap-3">
-    <div
-      class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary/10"
-    >
+    <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary/10">
       <Globe class="h-6 w-6 text-primary" />
     </div>
     <div>
       <h1 class="text-2xl font-bold tracking-tight">Site details</h1>
-      <p class="text-muted-foreground">
-        The name and address of this Nocturne site
-      </p>
+      <p class="text-muted-foreground">The name and address of this Nocturne site</p>
     </div>
   </div>
 
@@ -114,9 +104,7 @@
     <Card.Root>
       <Card.Header>
         <Card.Title>Site name</Card.Title>
-        <Card.Description>
-          The name that Nocturne shows for this site.
-        </Card.Description>
+        <Card.Description>The name that Nocturne shows for this site.</Card.Description>
       </Card.Header>
       <Card.Content>
         <form
@@ -158,9 +146,7 @@
         {#if saveError}
           <p class="mt-2 text-sm text-destructive" role="alert">{saveError}</p>
         {:else if saved}
-          <p class="mt-2 text-sm text-muted-foreground" role="status">
-            Site name saved.
-          </p>
+          <p class="mt-2 text-sm text-muted-foreground" role="status">Site name saved.</p>
         {/if}
       </Card.Content>
     </Card.Root>

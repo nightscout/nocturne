@@ -1,11 +1,18 @@
 <script lang="ts">
-  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.js";
+  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { MissingTherapySetting } from "@nocturne/charts/core";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { BasalDeliveryOrigin } from "@nocturne/charts/core";
-  import { bg, bgDelta, bgLabel, formatList, formatLocale, time } from "#lib/utils/formatting.js";
-  import { getDataSourceDisplayName } from "#lib/utils/data-source-display.js";
+  import {
+    bgDelta,
+    bgLabel,
+    formatList,
+    formatLocale,
+    time,
+    bgText,
+  } from "#lib/utils/formatting.js";
+  import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { useApsPrediction } from "./aps-prediction.svelte";
   import InspectionChart from "./InspectionChart.svelte";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -78,7 +85,7 @@
 
   const aps = useApsPrediction(
     () => open,
-    () => timestamp,
+    () => timestamp
   );
 
   // Determine range status (at-threshold is "In range", matching getGlucoseColor)
@@ -90,14 +97,16 @@
 
   // eslint-disable-next-line shadcn/require-static-classes -- the only badge tinted by glucose range; a Badge variant per range would serve this one call site.
   const rangeBadgeClass = $derived.by(() => {
-    if (glucoseValue > highThreshold) return "bg-glucose-high/20 text-glucose-high border-glucose-high/30";
-    if (glucoseValue < lowThreshold) return "bg-glucose-very-low/20 text-glucose-very-low border-glucose-very-low/30";
+    if (glucoseValue > highThreshold)
+      return "bg-glucose-high/20 text-glucose-high border-glucose-high/30";
+    if (glucoseValue < lowThreshold)
+      return "bg-glucose-very-low/20 text-glucose-very-low border-glucose-very-low/30";
     return "bg-glucose-in-range/20 text-glucose-in-range border-glucose-in-range/30";
   });
 
   // Delta from previous reading
   const delta = $derived(
-    previousGlucoseValue != null && !invalid ? glucoseValue - previousGlucoseValue : null,
+    previousGlucoseValue != null && !invalid ? glucoseValue - previousGlucoseValue : null
   );
 
   // Format basal rate with origin context
@@ -116,12 +125,17 @@
     <Dialog.Header>
       <Dialog.Title class="flex items-center gap-3">
         {#if invalid}
-          <span class="text-3xl font-bold text-muted-foreground">{bg(glucoseValue, glucoseUnits)}</span>
+          <span class="text-3xl font-bold text-muted-foreground"
+            >{bgText(glucoseValue, glucoseUnits)}</span
+          >
           <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
           <Badge variant="outline">Sensor error</Badge>
         {:else}
-          <span class="text-3xl font-bold text-(--glucose-color)" style:--glucose-color={glucoseColor}>
-            {bg(glucoseValue, glucoseUnits)}
+          <span
+            class="text-3xl font-bold text-(--glucose-color)"
+            style:--glucose-color={glucoseColor}
+          >
+            {bgText(glucoseValue, glucoseUnits)}
           </span>
           <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
           <Badge variant="outline" class={rangeBadgeClass}>
@@ -146,7 +160,8 @@
     <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
       {#if delta != null}
         <span class="text-muted-foreground">Delta</span>
-        <span class="font-medium">{bgDelta(delta, true, glucoseUnits)} {bgLabel(glucoseUnits)}</span>
+        <span class="font-medium">{bgDelta(delta, true, glucoseUnits)} {bgLabel(glucoseUnits)}</span
+        >
       {/if}
 
       {#if iob != null}

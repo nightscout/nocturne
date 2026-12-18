@@ -84,7 +84,7 @@ public class GoogleHealthOAuthClientTests
             };
             response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(retryAfter);
             return response;
-        })));
+        })), timeProvider: TimeProvider.System);
 
         var exception = await Assert.ThrowsAsync<GoogleHealthException>(
             () => client.AccountKeyAsync("access-token", default));
@@ -122,7 +122,7 @@ public class GoogleHealthOAuthClientTests
         new(new HttpClient(new StubHandler(_ => new HttpResponseMessage(status)
         {
             Content = new StringContent(responseBody, Encoding.UTF8, "application/json")
-        })));
+        })), timeProvider: TimeProvider.System);
 
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)
         : HttpMessageHandler

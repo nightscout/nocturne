@@ -4,10 +4,20 @@ import { cardPassage } from "./public-text.svelte.js";
 describe("cardPassage", () => {
   it("reads the lead and the figures in the order the card sets them, each as a sentence", () => {
     expect(
-      cardPassage({ lead: "Your sensor kept count all year.", marks: [], figures: [{ value: "98,765", label: "glucose readings" }], figureFirst: false }),
+      cardPassage({
+        lead: "Your sensor kept count all year.",
+        marks: [],
+        figures: [{ value: "98,765", label: "glucose readings" }],
+        figureFirst: false,
+      })
     ).toBe("Your sensor kept count all year. 98,765 glucose readings.");
     expect(
-      cardPassage({ lead: "in range", marks: [], figures: [{ value: "82", unit: "%", over: "On average" }], figureFirst: true }),
+      cardPassage({
+        lead: "in range",
+        marks: [],
+        figures: [{ value: "82", unit: "%", over: "On average" }],
+        figureFirst: true,
+      })
     ).toBe("On average 82 %. in range.");
   });
 

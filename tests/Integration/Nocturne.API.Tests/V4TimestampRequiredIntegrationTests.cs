@@ -96,6 +96,7 @@ public class V4TimestampRequiredIntegrationTests(ApiIntegrationTestFixture fixtu
         ["POST api/v4/observations/notes/bulk"] = Shape.Problem,
         ["PUT api/v4/observations/notes/{id:guid}"] = Shape.Validation,
 
+        ["POST api/v4/profile/activations/uploads"] = Shape.Validation,
         ["POST api/v4/profile/basal"] = Shape.Validation,
         ["PUT api/v4/profile/basal/{id:guid}"] = Shape.Validation,
         ["POST api/v4/profile/carb-ratio"] = Shape.Validation,

@@ -369,7 +369,7 @@ public class TotpServiceTests : IDisposable
 
         var freshRow = await _dbContext.TotpStepUpTokens.AsNoTracking()
             .Where(t => t.SubjectId == subject.Id)
-            .OrderByDescending(t => t.Id)
+            .OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.Id)
             .FirstAsync();
         freshRow.ConsumedAt.Should().BeNull("the reused code is refused before the token is spent");
     }
@@ -758,7 +758,7 @@ public class TotpServiceTests : IDisposable
     private TotpService CreateService()
     {
         var contexts = _dbContext.AsFactory();
-        return new TotpService(contexts, new TotpCredentialRepository(contexts), new SubjectRepository(contexts, AccountLinkRoutes.Off), CreateTrustedDevices(), _attempts, _dataProtectionProvider, NullLogger<TotpService>.Instance);
+        return new TotpService(contexts, new TotpCredentialRepository(contexts), new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System), CreateTrustedDevices(), _attempts, _dataProtectionProvider, NullLogger<TotpService>.Instance);
     }
 
     private TrustedDeviceService CreateTrustedDevices() => new(

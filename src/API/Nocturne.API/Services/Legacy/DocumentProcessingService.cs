@@ -1,4 +1,4 @@
-using System.Globalization;
+using AngleSharp.Dom;
 using Ganss.Xss;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -13,6 +13,32 @@ namespace Nocturne.API.Services.Legacy;
 /// <seealso cref="IDocumentProcessingService"/>
 public class DocumentProcessingService : IDocumentProcessingService
 {
+    private static readonly string[] AllowedTags =
+    [
+        "address", "article", "aside", "footer", "header",
+        "h1", "h2", "h3", "h4", "h5", "h6", "hgroup",
+        "main", "nav", "section",
+        "blockquote", "dd", "div", "dl", "dt", "figcaption", "figure",
+        "hr", "li", "menu", "ol", "p", "pre", "ul",
+        "a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "data", "dfn",
+        "em", "i", "kbd", "mark", "q",
+        "rb", "rp", "rt", "rtc", "ruby",
+        "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u", "var", "wbr",
+        "caption", "col", "colgroup", "table", "tbody", "td", "tfoot", "th",
+        "thead", "tr",
+        "img",
+    ];
+
+    private static readonly Dictionary<string, string[]> AllowedAttributes = new()
+    {
+        ["a"] = ["href", "name", "target"],
+        ["img"] = ["src", "srcset", "alt", "title", "width", "height", "loading"],
+    };
+
+    private static readonly string[] AllowedSchemes = ["http", "https", "ftp", "mailto", "tel"];
+
+    private static readonly HashSet<string> DroppedWithContents = ["script", "style", "textarea", "option", "xmp"];
+
     private readonly HtmlSanitizer _htmlSanitizer;
     private readonly TimeProvider _time;
     private readonly ILogger<DocumentProcessingService> _logger;
@@ -21,34 +47,46 @@ public class DocumentProcessingService : IDocumentProcessingService
     {
         _time = timeProvider;
         _logger = logger;
-        _htmlSanitizer = new HtmlSanitizer();
+        _htmlSanitizer = new HtmlSanitizer { KeepChildNodes = true };
 
-        // Configure allowed tags and attributes - similar to legacy Nightscout purifier
         _htmlSanitizer.AllowedTags.Clear();
-        _htmlSanitizer.AllowedTags.Add("img");
-        _htmlSanitizer.AllowedTags.Add("b");
-        _htmlSanitizer.AllowedTags.Add("i");
-        _htmlSanitizer.AllowedTags.Add("u");
-        _htmlSanitizer.AllowedTags.Add("strong");
-        _htmlSanitizer.AllowedTags.Add("em");
-        _htmlSanitizer.AllowedTags.Add("a");
-        _htmlSanitizer.AllowedTags.Add("br");
-        _htmlSanitizer.AllowedTags.Add("p");
-        _htmlSanitizer.AllowedTags.Add("span");
-        _htmlSanitizer.AllowedTags.Add("div");
+        foreach (var tag in AllowedTags)
+        {
+            _htmlSanitizer.AllowedTags.Add(tag);
+        }
 
-        // Remove dangerous attributes
         _htmlSanitizer.AllowedAttributes.Clear();
-        _htmlSanitizer.AllowedAttributes.Add("class");
-        _htmlSanitizer.AllowedAttributes.Add("style");
-        _htmlSanitizer.AllowedAttributes.Add("title");
-        _htmlSanitizer.AllowedAttributes.Add("alt");
+        foreach (var attribute in AllowedAttributes.Values.SelectMany(names => names).Distinct())
+        {
+            _htmlSanitizer.AllowedAttributes.Add(attribute);
+        }
 
-        // Remove javascript: and other dangerous schemes
         _htmlSanitizer.AllowedSchemes.Clear();
-        _htmlSanitizer.AllowedSchemes.Add("http");
-        _htmlSanitizer.AllowedSchemes.Add("https");
-        _htmlSanitizer.AllowedSchemes.Add("mailto");
+        foreach (var scheme in AllowedSchemes)
+        {
+            _htmlSanitizer.AllowedSchemes.Add(scheme);
+        }
+
+        _htmlSanitizer.RemovingTag += (_, e) =>
+        {
+            if (DroppedWithContents.Contains(e.Tag.LocalName))
+            {
+                e.Tag.InnerHtml = string.Empty;
+            }
+        };
+        _htmlSanitizer.PostProcessNode += (_, e) =>
+        {
+            if (e.Node is not IElement element)
+            {
+                return;
+            }
+
+            var allowed = AllowedAttributes.TryGetValue(element.LocalName, out var names) ? names : [];
+            foreach (var attribute in element.Attributes.Where(a => !allowed.Contains(a.Name)).ToList())
+            {
+                element.RemoveAttribute(attribute.NamespaceUri, attribute.LocalName);
+            }
+        };
 
         _ = _htmlSanitizer.Sanitize("<b>warmup</b>");
     }
@@ -69,19 +107,9 @@ public class DocumentProcessingService : IDocumentProcessingService
 
         foreach (var document in documents)
         {
-            // Process timestamp and timezone
             ProcessTimestamp(document);
 
-            // Sanitize HTML content in all sanitizable fields
-            var sanitizableFields = document.GetSanitizableFields();
-            foreach (var field in sanitizableFields)
-            {
-                if (!string.IsNullOrWhiteSpace(field.Value))
-                {
-                    var sanitized = SanitizeHtml(field.Value);
-                    document.SetSanitizedField(field.Key, sanitized);
-                }
-            }
+            PurifyDocument(document);
 
             processedDocuments.Add(document);
         }
@@ -98,161 +126,93 @@ public class DocumentProcessingService : IDocumentProcessingService
     /// <inheritdoc />
     public string SanitizeHtml(string? htmlContent)
     {
-        if (string.IsNullOrWhiteSpace(htmlContent))
+        if (htmlContent is null)
         {
             return string.Empty;
+        }
+
+        if (!HoldsPossibleMarkup(htmlContent))
+        {
+            return htmlContent;
         }
 
         try
         {
             var sanitized = _htmlSanitizer.Sanitize(htmlContent);
-            if (_logger.IsEnabled(LogLevel.Debug))
-            {
-                _logger.LogDebug(
-                    "Sanitized HTML content: {Original} -> {Sanitized}",
-                    htmlContent.Substring(0, Math.Min(htmlContent.Length, 50)),
-                    sanitized.Substring(0, Math.Min(sanitized.Length, 50))
-                );
-            }
-            return sanitized;
+            return HtmlEntityDecoder.Decode(sanitized) == HtmlEntityDecoder.Decode(htmlContent) ? htmlContent : sanitized;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or DomException)
         {
             _logger.LogWarning(ex, "Failed to sanitize HTML content: {Content}", htmlContent);
             return string.Empty;
         }
     }
 
+    private static bool HoldsPossibleMarkup(string text)
+    {
+        for (var i = text.IndexOf('<'); i >= 0 && i + 1 < text.Length; i = text.IndexOf('<', i + 1))
+        {
+            var next = text[i + 1];
+            if (next is '!' or '/' or '?' || char.IsAsciiLetter(next))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 gives a document one 64 KiB budget for the length of every string
+    /// that holds markup and refuses the write past it, and refuses a document of over 10,240 objects or 51,200
+    /// properties. Nocturne has neither limit: it sanitizes every string, as request body limits already bound
+    /// the size. It refuses only a document nested deeper than 15.0.9's 1,024 levels.
+    /// </remarks>
+    public void PurifyDocument(object document) => StoredStrings.Rewrite(document, SanitizeHtml);
+
+    /// <inheritdoc />
+    public void PurifyDocuments(IEnumerable<object> documents)
+    {
+        foreach (var document in documents)
+            PurifyDocument(document);
+    }
+
+    /// <inheritdoc />
+    public void SanitizeNamed(object document, IReadOnlyCollection<string> named) =>
+        StoredStrings.RewriteNamed(document, named, SanitizeHtml);
+
     /// <inheritdoc />
     public void ProcessTimestamp(IProcessableDocument document)
     {
         try
         {
-            var hasExplicitCreatedAt = !string.IsNullOrWhiteSpace(document.CreatedAt);
             var hasExplicitMills = document.Mills > 0;
 
-            // Determine if CreatedAt looks like a default constructor value vs explicit input
-            var createdAtLooksLikeDefault =
-                hasExplicitCreatedAt
-                && (
-                    document.CreatedAt?.EndsWith("Z") == true
-                        && document.CreatedAt?.Contains('+') != true
-                        && document.CreatedAt?.Contains('-') != true
-                    || (
-                        document.CreatedAt?.Contains('-') == true
-                        && document.CreatedAt.LastIndexOf('-')
-                            <= document.CreatedAt.LastIndexOf('T')
-                    )
-                );
-
-            // Priority 1: If CreatedAt has timezone info (explicit offset), always process it to preserve timezone
-            if (
-                hasExplicitCreatedAt
-                && (
-                    document.CreatedAt?.Contains('+') == true
-                    || (
-                        document.CreatedAt?.Contains('-') == true
-                        && document.CreatedAt.LastIndexOf('-') > document.CreatedAt.LastIndexOf('T')
-                    )
-                )
-            )
+            if (string.IsNullOrWhiteSpace(document.CreatedAt))
             {
-                // CreatedAt has timezone information - process it to preserve timezone offset
-                if (UploaderTimestamp.TryParse(document.CreatedAt, out var parsedDate))
+                if (hasExplicitMills)
                 {
-                    // Convert to UTC and set the ISO string
-                    var utcDate = parsedDate.ToUniversalTime();
-                    document.CreatedAt = IsoTimestamp.Format(utcDate);
-
-                    // Set UTC offset in minutes (same as timezone offset)
-                    document.UtcOffset = (int)parsedDate.Offset.TotalMinutes;
-
-                    // Set mills timestamp
-                    document.Mills = utcDate.ToUnixTimeMilliseconds();
-
-                    _logger.LogDebug(
-                        "Processed timezone-aware timestamp: {Original} -> {UTC} (offset: {Offset})",
-                        parsedDate.ToString(),
-                        document.CreatedAt,
-                        document.UtcOffset
-                    );
-                }
-            }
-            // Priority 2: If Mills is explicitly set and CreatedAt looks like default constructor value, use Mills
-            else if (hasExplicitMills && createdAtLooksLikeDefault)
-            {
-                // Use existing Mills value to set CreatedAt
-                var dateFromMills = DateTimeOffset.FromUnixTimeMilliseconds(document.Mills);
-                document.CreatedAt = IsoTimestamp.Format(dateFromMills);
-                // The timestamp carried no zone; honor an offset the client sent directly
-                // (Nightscout entries may set utcOffset independently of date), else assume UTC.
-                document.UtcOffset ??= 0;
-
-                _logger.LogDebug(
-                    "Used explicit Mills timestamp: {Mills} -> {CreatedAt}",
-                    document.Mills,
-                    document.CreatedAt
-                );
-            }
-            // Priority 3: Process any other CreatedAt values (including UTC timestamps)
-            else if (hasExplicitCreatedAt)
-            {
-                if (
-                    IsZoneless(document.CreatedAt)
-                    && UploaderTimestamp.TryParse(document.CreatedAt, out var zonelessDate)
-                )
-                {
-                    document.CreatedAt = IsoTimestamp.Format(zonelessDate);
-                    document.Mills = zonelessDate.ToUnixTimeMilliseconds();
-                    // The timestamp string carried no zone; honor a client-supplied offset, else assume UTC.
-                    document.UtcOffset ??= 0;
-                }
-                else if (UploaderTimestamp.TryParse(document.CreatedAt, out var parsedDate))
-                {
-                    // Convert to UTC and set the ISO string
-                    var utcDate = parsedDate.ToUniversalTime();
-                    document.CreatedAt = IsoTimestamp.Format(utcDate);
-
-                    // Set UTC offset in minutes (same as timezone offset)
-                    document.UtcOffset = (int)parsedDate.Offset.TotalMinutes;
-
-                    // Set mills timestamp
-                    document.Mills = utcDate.ToUnixTimeMilliseconds();
-
-                    _logger.LogDebug(
-                        "Processed CreatedAt timestamp: {Original} -> {UTC} (offset: {Offset})",
-                        parsedDate.ToString(),
-                        document.CreatedAt,
-                        document.UtcOffset
-                    );
+                    UseOwnTime(document);
                 }
                 else
                 {
-                    _logger.LogWarning("Invalid timestamp format: {Timestamp}", document.CreatedAt);
-                    // Set to current UTC time as fallback
-                    var now = _time.GetUtcNow();
-                    document.CreatedAt = IsoTimestamp.Format(now);
-                    document.Mills = now.ToUnixTimeMilliseconds();
-                    document.UtcOffset = 0;
+                    SetToNow(document);
                 }
             }
-            // Priority 4: Use Mills if available
-            else if (hasExplicitMills)
+            else if (!UploaderTimestamp.TryParse(document.CreatedAt, out var parsed, out var zone))
             {
-                // Use existing Mills value to set CreatedAt
-                var dateFromMills = DateTimeOffset.FromUnixTimeMilliseconds(document.Mills);
-                document.CreatedAt = IsoTimestamp.Format(dateFromMills);
-                // mills fixes the instant (UTC); honor an independently-supplied utcOffset
-                // (e.g. AAPS/Loop send date + utcOffset with no created_at), else assume UTC.
-                document.UtcOffset ??= 0;
+                KeepOwnTimeOrNow(document, hasExplicitMills);
+            }
+            // A created_at that names no offset never moves a held time, and Nightscout 15.0.9 never
+            // reads created_at for an entry's time or offset at all.
+            else if (hasExplicitMills && (zone != TimestampZone.Offset || document is Entry))
+            {
+                UseOwnTime(document);
             }
             else
             {
-                // No timestamp provided at all, set to current UTC time
-                var now = _time.GetUtcNow();
-                document.CreatedAt = IsoTimestamp.Format(now);
-                document.Mills = now.ToUnixTimeMilliseconds();
-                document.UtcOffset = 0;
+                ApplyCreatedAt(document, parsed, zone);
             }
         }
         catch (Exception ex)
@@ -262,37 +222,68 @@ public class DocumentProcessingService : IDocumentProcessingService
                 "Error processing timestamp for document: {Timestamp}",
                 document.CreatedAt
             );
-            // Fallback to current UTC time
-            var now = _time.GetUtcNow();
-            document.CreatedAt = IsoTimestamp.Format(now);
-            document.Mills = now.ToUnixTimeMilliseconds();
-            document.UtcOffset = 0;
+            SetToNow(document);
         }
     }
 
-    private static bool IsZoneless(string? timestamp) =>
-        DateTime.TryParse(
-            timestamp,
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.RoundtripKind,
-            out var parsed
-        )
-        && parsed.Kind == DateTimeKind.Unspecified;
+    private static void ApplyCreatedAt(
+        IProcessableDocument document,
+        DateTimeOffset parsed,
+        TimestampZone zone
+    )
+    {
+        document.Mills = parsed.ToUnixTimeMilliseconds();
+        UseOwnTime(document);
+        if (zone != TimestampZone.None)
+        {
+            document.UtcOffset = (int)parsed.Offset.TotalMinutes;
+        }
+    }
+
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 dates a treatment whose <c>created_at</c> does not parse
+    /// now, whatever <c>mills</c> or <c>date</c> it holds. A re-sent dose dated now could count twice
+    /// in insulin on board, so a record that holds a time of its own keeps it, and only one with no
+    /// time is dated now.
+    /// </remarks>
+    private void KeepOwnTimeOrNow(IProcessableDocument document, bool hasExplicitMills)
+    {
+        _logger.LogWarning("Invalid timestamp format: {Timestamp}", document.CreatedAt);
+        if (hasExplicitMills)
+        {
+            UseOwnTime(document);
+        }
+        else
+        {
+            SetToNow(document);
+        }
+    }
+
+    /// <summary>
+    /// Mills fixes the instant, so it is read as UTC unless the client sent its own
+    /// <c>utcOffset</c> (AAPS and Loop send <c>date</c> and <c>utcOffset</c> with no <c>created_at</c>).
+    /// </summary>
+    private static void UseOwnTime(IProcessableDocument document)
+    {
+        document.CreatedAt = IsoTimestamp.Format(
+            DateTimeOffset.FromUnixTimeMilliseconds(document.Mills)
+        );
+        document.UtcOffset ??= 0;
+    }
+
+    private void SetToNow(IProcessableDocument document)
+    {
+        var now = _time.GetUtcNow();
+        document.CreatedAt = IsoTimestamp.Format(now);
+        document.Mills = now.ToUnixTimeMilliseconds();
+        document.UtcOffset = 0;
+    }
 
     /// <inheritdoc />
     public Entry ProcessEntry(Entry entry)
     {
         ProcessTimestamp(entry);
-
-        var sanitizableFields = entry.GetSanitizableFields();
-        foreach (var field in sanitizableFields)
-        {
-            if (!string.IsNullOrEmpty(field.Value))
-            {
-                entry.SetSanitizedField(field.Key, SanitizeHtml(field.Value));
-            }
-        }
-
+        PurifyDocument(entry);
         return entry;
     }
 
@@ -300,16 +291,7 @@ public class DocumentProcessingService : IDocumentProcessingService
     public Treatment ProcessTreatment(Treatment treatment)
     {
         ProcessTimestamp(treatment);
-
-        var sanitizableFields = treatment.GetSanitizableFields();
-        foreach (var field in sanitizableFields)
-        {
-            if (!string.IsNullOrEmpty(field.Value))
-            {
-                treatment.SetSanitizedField(field.Key, SanitizeHtml(field.Value));
-            }
-        }
-
+        PurifyDocument(treatment);
         return treatment;
     }
 }

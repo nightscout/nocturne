@@ -9,7 +9,9 @@ public interface IGuestLinkService
 {
     /// <param name="expiresNoLaterThan">
     /// The latest the link may expire: the creator's own access end, so a link cannot outlast the
-    /// membership of the person who made it. Null leaves the link its normal lifetime.
+    /// membership of the person who made it. The link is stored with the earlier of this and the
+    /// creator's access end read again under their lock (<see cref="IOAuthGrantRepository.CreateMadeAsync"/>),
+    /// so null leaves the link its normal lifetime only while the creator's access has no end.
     /// </param>
     Task<GuestLinkCreationResult> CreateGuestLinkAsync(
         Guid dataOwnerSubjectId,

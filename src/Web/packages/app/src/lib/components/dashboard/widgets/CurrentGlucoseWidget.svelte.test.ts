@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { GlucoseStatus } from "@nocturne/api-client";
 import { flushSync } from "svelte";
-import { releaseWatercolour, resetWatercolour } from "#lib/test-stubs/watercolour-deferral.svelte.js";
+import {
+  releaseWatercolour,
+  resetWatercolour,
+} from "#lib/test-stubs/watercolour-deferral.svelte.js";
 
 const now = Date.UTC(2026, 5, 14, 9, 30, 0);
 
@@ -37,7 +40,10 @@ vi.mock("water-ui", async (importOriginal) => {
   };
 });
 
-vi.mock("#lib/watercolour-deferral.svelte.js", () => import("#lib/test-stubs/watercolour-deferral.svelte.js"));
+vi.mock(
+  "#lib/watercolour-deferral.svelte.js",
+  () => import("#lib/test-stubs/watercolour-deferral.svelte.js")
+);
 
 const store = $state({
   currentBG: 123,
@@ -121,7 +127,8 @@ describe("CurrentGlucoseWidget", () => {
     await expect.element(page.getByTestId("glucose-tile-bloom")).toBeInTheDocument();
   });
 
-  it("shows the reading with its unit, trend, change and age", async () => {
+  it("shows the reading with its unit, trend, change and age, and no range text", async () => {
+    summary.current = { mills: store.currentEntry.mills, status: GlucoseStatus.Low };
     render(CurrentGlucoseWidget);
 
     await expect.element(tile()).toHaveTextContent(/^123\s*stable\s*mg\/dL$/);
@@ -215,7 +222,9 @@ describe("CurrentGlucoseWidget", () => {
 
     await expect.element(region).toHaveTextContent("190 mg/dL, trend stable, High");
     observer.disconnect();
-    expect(spoken.filter((text) => text.includes("190"))).toEqual(["190 mg/dL, trend stable, High"]);
+    expect(spoken.filter((text) => text.includes("190"))).toEqual([
+      "190 mg/dL, trend stable, High",
+    ]);
   });
 
   it("speaks the first reading once, when its range arrives, not before", async () => {
@@ -261,7 +270,9 @@ describe("CurrentGlucoseWidget", () => {
       container.style.width = `${width}px`;
       await expect.element(tile()).toBeVisible();
 
-      const value = tile().element().querySelector<HTMLElement>('[data-slot="glucose-value-indicator"] > div')!;
+      const value = tile()
+        .element()
+        .querySelector<HTMLElement>('[data-slot="glucose-value-indicator"] > div')!;
       const box = value.getBoundingClientRect();
       const cell = container.getBoundingClientRect();
       const label = `${units} ${width}px`;

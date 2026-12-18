@@ -8,16 +8,17 @@ const requested: Window[] = [];
 const urlParams: Record<string, unknown> = { update: vi.fn() };
 
 vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
-  getV4ApiLimits: () => ({ current: { maxDateSpanDays: 366 } }),
+  getV4ApiLimits: () => remoteQuery(() => ({ maxDateSpanDays: 366 })),
 }));
 
 vi.mock("#lib/api/reports.remote.js", () => ({
   getReportsToday: () => remoteQuery(() => "2000-01-02"),
+  getReportRange: vi.fn(),
 }));
 
-vi.mock("#lib/api/report-template-run.remote.js", () => ({
-  getTemplateRun: (input: { periods: { a: Window; b: Window } }) => {
-    requested.push({ from: input.periods.a.from, to: input.periods.a.to }, { from: input.periods.b.from, to: input.periods.b.to });
+vi.mock("#lib/api/generated/customReportTemplateRuns.generated.remote.js", () => ({
+  runCustomReportTemplate: (input: { aFrom: string; aTo: string; bFrom: string; bTo: string }) => {
+    requested.push({ from: input.aFrom, to: input.aTo }, { from: input.bFrom, to: input.bTo });
     return remoteQuery(() => ({ spec: { version: 1 }, errors: [], result: null }));
   },
 }));
@@ -33,7 +34,8 @@ function windows(): Window[] {
 describe("comparison preset windows", () => {
   beforeEach(() => {
     requested.length = 0;
-    for (const key of ["preset", "aFrom", "aTo", "aLabel", "bFrom", "bTo", "bLabel"]) urlParams[key] = null;
+    for (const key of ["preset", "aFrom", "aTo", "aLabel", "bFrom", "bTo", "bLabel"])
+      urlParams[key] = null;
   });
 
   it("run to the patient's today, not the browser's", async () => {

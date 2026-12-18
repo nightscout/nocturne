@@ -12,6 +12,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// neighbour. A new caller is added here deliberately or not at all.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ProvisionedTeamRemovalAllowlistTests
 {
     private const string Method = nameof(TeamRepository.LockProvisionedRemovalAsync);

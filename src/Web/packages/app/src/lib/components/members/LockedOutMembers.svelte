@@ -69,8 +69,8 @@
     <Card.Header>
       <Card.Title class="text-base">Members who cannot sign in</Card.Title>
       <Card.Description>
-        Send a member a one-time recovery link so they can register a new passkey. It works once
-        and expires after 24 hours.
+        Send a member a one-time recovery link so they can register a new passkey. It works once and
+        expires after 24 hours.
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-3">
@@ -105,8 +105,8 @@
           </div>
           {#if member.hasRecoveryCodes && member.refusal !== RecoveryIssueRefusal.OperatorOnly}
             <p class="text-xs text-muted-foreground">
-              They still have recovery codes of their own. If they lost them, a link cancels
-              those codes once it is used.
+              They still have recovery codes of their own. If they lost them, a link cancels those
+              codes once it is used.
             </p>
           {/if}
           {#if issuedFor === member.subjectId}

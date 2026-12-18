@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'src/Web/packages/portal/**'
+      # The agent skills the site publishes at /.well-known/agent-skills/.
+      - 'skills/**'
       - 'src/Web/packages/ui/**'
       - 'src/Web/packages/cms/**'
       - 'src/Web/packages/screenshots/**'
@@ -14,6 +16,10 @@ on:
       - 'src/Web/packages/app/src/lib/stores/**'
       - 'src/Web/packages/app/src/lib/constants/**'
       - 'src/Web/packages/app/src/lib/components/dashboard/top-widget-ids.ts'
+      # The API key guide's tables are the known clients' typical scopes.
+      - 'src/Core/Nocturne.Core.Models/Authorization/KnownOAuthClients.cs'
+      - 'src/API/Nocturne.API/OpenApi/KnownOAuthClientsDocumentProcessor.cs'
+      - 'src/Web/utils/generateKnownOAuthClients/**'
       # The alerts docs run the alert engine, compiled to WebAssembly at build time.
       - 'crates/**'
       - 'src/Web/pnpm-lock.yaml'
@@ -153,6 +159,9 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: src/Web/packages/portal/build
+          # The agent skills index is at /.well-known/agent-skills/, which the action leaves out
+          # by default with every other dot folder.
+          include-hidden-files: true
 
   deploy:
     environment:

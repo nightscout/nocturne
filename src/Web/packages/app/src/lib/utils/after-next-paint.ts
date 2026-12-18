@@ -1,6 +1,6 @@
 /**
- * Runs `callback` in a task after the next frame, so state set before the call can paint first.
- * A hidden document gets no frames, so there it runs in the next task instead. Returns a cancel.
+ * Runs `callback` in a task after the next frame, so state set before the call can paint first. A
+ * hidden document gets no frames, so there it runs in the next task instead. Returns a cancel.
  */
 export function afterNextPaint(callback: () => void): () => void {
   let timeout: ReturnType<typeof setTimeout> | undefined;

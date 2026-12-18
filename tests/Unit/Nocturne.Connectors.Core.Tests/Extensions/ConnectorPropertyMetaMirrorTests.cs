@@ -11,14 +11,15 @@ using Xunit;
 namespace Nocturne.Connectors.Core.Tests.Extensions;
 
 /// <summary>
-/// The frontend labels every connector property from a hand-written table, and derives its own key
+/// The frontend files every connector property in a hand-written table, and derives its own key
 /// type from that table's keys — so TypeScript cannot notice a key the backend has and the table
 /// does not. This reads both sides and fails on the difference; without it a new property key
 /// renders with no description under the wrong heading.
 /// </summary>
+[Trait("Category", "Guard")]
 public class ConnectorPropertyMetaMirrorTests
 {
-    private static readonly Regex MetaEntry = new(@"^  (\w+): \{$", RegexOptions.Compiled);
+    private static readonly Regex MetaEntry = new(@"^  (\w+): \{ category: ", RegexOptions.Compiled);
 
     [Fact]
     public void TypeScriptTableCoversExactlyTheConnectorPropertyKeys()

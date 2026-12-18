@@ -81,7 +81,7 @@ public class ConnectorCursorResetServiceTests
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 10, 29, 12, 0, 0, TimeSpan.Zero));
 
         var service = new ConnectorCursorResetService(
-            new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)), new TenantRepository(new TestNocturneDbContextFactory(db)), syncService.Object, tenantAccessor,
+            new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db), time: TimeProvider.System), new TenantRepository(new TestNocturneDbContextFactory(db)), syncService.Object, tenantAccessor,
             time,
             Mock.Of<ILogger<ConnectorCursorResetService>>());
 
@@ -111,7 +111,7 @@ public class ConnectorCursorResetServiceTests
         var db = CreateDb();
         var syncService = new Mock<IConnectorSyncService>();
         var service = new ConnectorCursorResetService(
-            new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)), new TenantRepository(new TestNocturneDbContextFactory(db)), syncService.Object, ScopeOn(Guid.CreateVersion7()),
+            new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db), time: TimeProvider.System), new TenantRepository(new TestNocturneDbContextFactory(db)), syncService.Object, ScopeOn(Guid.CreateVersion7()),
             TimeProvider.System,
             Mock.Of<ILogger<ConnectorCursorResetService>>());
 
@@ -133,7 +133,7 @@ public class ConnectorCursorResetServiceTests
         var db = CreateDb();
         var syncService = new Mock<IConnectorSyncService>();
         var service = new ConnectorCursorResetService(
-            new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)), new TenantRepository(new TestNocturneDbContextFactory(db)), syncService.Object, new SettableTenantAccessor(),
+            new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db), time: TimeProvider.System), new TenantRepository(new TestNocturneDbContextFactory(db)), syncService.Object, new SettableTenantAccessor(),
             TimeProvider.System,
             Mock.Of<ILogger<ConnectorCursorResetService>>());
 
@@ -207,7 +207,7 @@ public class ConnectorCursorResetServiceTests
     }
 
     private ConnectorCursorResetService NewService(NocturneDbContext db, IConnectorSyncService syncService) => new(
-        new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)),
+        new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db), time: TimeProvider.System),
         new TenantRepository(new TestNocturneDbContextFactory(db)),
         syncService,
         ScopeOn(_targetTenantId),
@@ -227,7 +227,7 @@ public class ConnectorCursorResetServiceTests
             .ThrowsAsync(new InvalidOperationException("nope"));
 
         var service = new ConnectorCursorResetService(
-            new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)), new TenantRepository(new TestNocturneDbContextFactory(db)), syncService.Object, ScopeOn(_targetTenantId),
+            new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db), time: TimeProvider.System), new TenantRepository(new TestNocturneDbContextFactory(db)), syncService.Object, ScopeOn(_targetTenantId),
             TimeProvider.System,
             Mock.Of<ILogger<ConnectorCursorResetService>>());
 

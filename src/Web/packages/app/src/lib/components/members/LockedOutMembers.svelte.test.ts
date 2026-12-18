@@ -56,7 +56,9 @@ describe("LockedOutMembers", () => {
       .element(page.getByText("Only the operator can recover this account"))
       .toBeInTheDocument();
     expect(page.getByRole("button", { name: "Create link" }).elements()).toHaveLength(0);
-    expect(page.getByText("They still have recovery codes", { exact: false }).elements()).toHaveLength(0);
+    expect(
+      page.getByText("They still have recovery codes", { exact: false }).elements()
+    ).toHaveLength(0);
   });
 
   it("tells the administrator a member still has recovery codes of their own", async () => {
@@ -97,16 +99,24 @@ describe("LockedOutMembers", () => {
   });
 
   it.each([
-    [RecoveryIssueRefusal.MissingPermissions, "This member holds permissions that you do not hold."],
+    [
+      RecoveryIssueRefusal.MissingPermissions,
+      "This member holds permissions that you do not hold.",
+    ],
     [RecoveryIssueRefusal.HistoryClamped, "You can see the last 24 hours only."],
     [RecoveryIssueRefusal.AccessOutlasts, "This member's access lasts longer than yours."],
-  ])("offers no Create link and says who can help when the server refuses with %s", async (refusal, reason) => {
-    members = [{ ...orphan, refusal }];
+  ])(
+    "offers no Create link and says who can help when the server refuses with %s",
+    async (refusal, reason) => {
+      members = [{ ...orphan, refusal }];
 
-    render(LockedOutMembers);
+      render(LockedOutMembers);
 
-    await expect.element(page.getByText(reason, { exact: false })).toBeVisible();
-    await expect.element(page.getByText("Ask an owner to create the link.", { exact: false })).toBeVisible();
-    expect(page.getByRole("button", { name: "Create link" }).elements()).toHaveLength(0);
-  });
+      await expect.element(page.getByText(reason, { exact: false })).toBeVisible();
+      await expect
+        .element(page.getByText("Ask an owner to create the link.", { exact: false }))
+        .toBeVisible();
+      expect(page.getByRole("button", { name: "Create link" }).elements()).toHaveLength(0);
+    }
+  );
 });

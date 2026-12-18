@@ -6,9 +6,8 @@ import IsoCalendarBox from "./IsoCalendar.test.svelte";
 
 vi.mock("svelte/motion", async (importOriginal) => ({
   ...(await importOriginal<typeof import("svelte/motion")>()),
-  prefersReducedMotion: (
-    await import("#lib/test-stubs/reduced-motion.svelte.js")
-  ).prefersReducedMotion,
+  prefersReducedMotion: (await import("#lib/test-stubs/reduced-motion.svelte.js"))
+    .prefersReducedMotion,
 }));
 
 const days: WrappedDay[] = Array.from({ length: 365 }, (_, day) => ({
@@ -33,9 +32,7 @@ afterEach(() => {
 
 const columnsHeight = (canvas: HTMLCanvasElement) => {
   const { width, height } = canvas;
-  const pixels = canvas
-    .getContext("2d")!
-    .getImageData(0, 0, width, height).data;
+  const pixels = canvas.getContext("2d")!.getImageData(0, 0, width, height).data;
   let top = height;
   let bottom = 0;
   for (let row = 0; row < height; row++) {

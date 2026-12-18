@@ -6,19 +6,13 @@ declare global {
     keys<T>(obj: T): KeysOf<T>[];
     values<T>(obj: T): T[keyof T][];
     entries<T>(obj: T): {
-      [K in keyof T]-?: [
-        K,
-        T[K] extends undefined ? undefined : Exclude<T[K], undefined>,
-      ];
+      [K in keyof T]-?: [K, T[K] extends undefined ? undefined : Exclude<T[K], undefined>];
     }[keyof T][];
   }
   function isNaN(value?: string | number): boolean;
 
   interface Array<T> {
-    map<U>(
-      cb: (value: T, i: number, self: T[]) => U,
-      thisArg?: unknown
-    ): { [K in keyof this]: U };
+    map<U>(cb: (value: T, i: number, self: T[]) => U, thisArg?: unknown): { [K in keyof this]: U };
   }
 
   interface String {

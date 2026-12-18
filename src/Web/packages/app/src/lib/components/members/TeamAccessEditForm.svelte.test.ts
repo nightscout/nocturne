@@ -50,7 +50,12 @@ const team: TenantTeamAccess = {
 };
 
 function show(
-  overrides: Partial<{ team: TenantTeamAccess; roles: TenantRoleDto[]; limitForced: boolean; callerAccessEndsAt: string }> = {},
+  overrides: Partial<{
+    team: TenantTeamAccess;
+    roles: TenantRoleDto[];
+    limitForced: boolean;
+    callerAccessEndsAt: string;
+  }> = {}
 ) {
   const onSave = vi.fn();
   render(TeamAccessEditForm, {
@@ -76,10 +81,22 @@ describe("TeamAccessEditForm roles", () => {
   });
 
   it("says which of the team's roles the caller cannot give, and that a save takes them away", async () => {
-    show({ team: { ...team, roles: [...(team.roles ?? []), { id: beyondCaller.id, name: "Night nurse", slug: "night-nurse" }] } });
+    show({
+      team: {
+        ...team,
+        roles: [
+          ...(team.roles ?? []),
+          { id: beyondCaller.id, name: "Night nurse", slug: "night-nurse" },
+        ],
+      },
+    });
 
     await expect
-      .element(page.getByText("The team has roles that you cannot give: Night nurse. If you save, the team loses them."))
+      .element(
+        page.getByText(
+          "The team has roles that you cannot give: Night nurse. If you save, the team loses them."
+        )
+      )
       .toBeVisible();
   });
 
@@ -87,7 +104,11 @@ describe("TeamAccessEditForm roles", () => {
     show({ roles: [owner, beyondCaller] });
 
     await expect
-      .element(page.getByText("You cannot give a team any role of this site, so you cannot change this access."))
+      .element(
+        page.getByText(
+          "You cannot give a team any role of this site, so you cannot change this access."
+        )
+      )
       .toBeVisible();
     expect(page.getByRole("button", { name: "Save" }).elements()).toHaveLength(0);
   });
@@ -107,8 +128,8 @@ describe("TeamAccessEditForm roles", () => {
     await expect
       .element(
         page.getByText(
-          "The change applies to all staff of the team at once. Less access stops at once, and more access never makes approved staff wait again.",
-        ),
+          "The change applies to all staff of the team at once. Less access stops at once, and more access never makes approved staff wait again."
+        )
       )
       .toBeVisible();
   });
@@ -124,7 +145,7 @@ describe("TeamAccessEditForm 24-hour limit", () => {
     await expect
       .element(limit)
       .toHaveAccessibleDescription(
-        "You can see only the last 24 hours, so the access that you give must keep this limit.",
+        "You can see only the last 24 hours, so the access that you give must keep this limit."
       );
 
     await page.getByRole("button", { name: "Save" }).click();
@@ -159,8 +180,8 @@ describe("TeamAccessEditForm end", () => {
     await expect
       .element(
         page.getByText(
-          `This access ended on ${formatMediumDate(accessEndDate(passed))}. A new end date, or no end date, starts the access again for the approved staff.`,
-        ),
+          `This access ended on ${formatMediumDate(accessEndDate(passed))}. A new end date, or no end date, starts the access again for the approved staff.`
+        )
       )
       .toBeVisible();
 
@@ -198,7 +219,9 @@ describe("TeamAccessEditForm sending", () => {
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await page.getByRole("button", { name: "Save" }).click();
 
-    const body = JSON.parse(JSON.stringify(EditTeamAccessRequestSchema.parse(onSave.mock.calls[0][0])));
+    const body = JSON.parse(
+      JSON.stringify(EditTeamAccessRequestSchema.parse(onSave.mock.calls[0][0]))
+    );
     expect(body).toEqual({ roleIds: [viewer.id, caretaker.id], limitTo24Hours: false });
   });
 
@@ -208,7 +231,9 @@ describe("TeamAccessEditForm sending", () => {
     await page.getByLabelText("Access ends (optional)").fill("2099-07-14");
     await page.getByRole("button", { name: "Save" }).click();
 
-    const body = JSON.parse(JSON.stringify(EditTeamAccessRequestSchema.parse(onSave.mock.calls[0][0])));
+    const body = JSON.parse(
+      JSON.stringify(EditTeamAccessRequestSchema.parse(onSave.mock.calls[0][0]))
+    );
     expect(body).toEqual({
       roleIds: [viewer.id],
       limitTo24Hours: false,

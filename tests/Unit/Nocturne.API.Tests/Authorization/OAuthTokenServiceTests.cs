@@ -355,7 +355,6 @@ public class OAuthTokenServiceTests : IDisposable
         var grantService = new OAuthGrantService(
             _db.ContextFactory.AsNocturneFactory(), new OAuthGrantRepository(_db.ContextFactory.AsNocturneFactory()),
             Mock.Of<IOAuthClientService>(),
-            guestSessionCache,
             new GrantRevocationService(guestSessionCache, new MemoryCache(new MemoryCacheOptions())),
             new GrantConsentService(Mock.Of<ILogger<GrantConsentService>>()),
             TimeProvider.System,
@@ -387,7 +386,6 @@ public class OAuthTokenServiceTests : IDisposable
         var grantService = new OAuthGrantService(
             _db.ContextFactory.AsNocturneFactory(), new OAuthGrantRepository(_db.ContextFactory.AsNocturneFactory()),
             Mock.Of<IOAuthClientService>(),
-            guestSessionCache,
             new GrantRevocationService(guestSessionCache, new MemoryCache(new MemoryCacheOptions())),
             new GrantConsentService(Mock.Of<ILogger<GrantConsentService>>()),
             TimeProvider.System,

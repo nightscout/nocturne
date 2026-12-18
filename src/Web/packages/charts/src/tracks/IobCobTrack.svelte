@@ -202,6 +202,7 @@
         {@const entry = bubbleFor(entryKey(marker.treatmentId, marker.time))}
         {#if yPos != null && (marker.insulin ?? 0) > 0}
           <BolusMarker
+            time={marker.time}
             xPos={chartCtx.xScale(marker.time)}
             {yPos}
             insulin={marker.insulin ?? 0}
@@ -222,6 +223,7 @@
         {@const entry = bubbleFor(entryKey(marker.treatmentId, marker.time))}
         {#if yPos != null && (marker.carbs ?? 0) > 0}
           <CarbMarker
+            time={marker.time}
             xPos={chartCtx.xScale(marker.time)}
             {yPos}
             carbs={marker.carbs ?? 0}
@@ -289,6 +291,7 @@
         {@const xPos = chartCtx.xScale(marker.time)}
         {@const yPos = markerBaselineY}
         <BolusMarker
+          time={marker.time}
           {xPos}
           {yPos}
           insulin={marker.insulin ?? 0}
@@ -308,6 +311,7 @@
         {@const xPos = chartCtx.xScale(marker.time)}
         {@const yPos = markerBaselineY}
         <CarbMarker
+          time={marker.time}
           {xPos}
           {yPos}
           carbs={marker.carbs ?? 0}

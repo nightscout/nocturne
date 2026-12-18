@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -24,25 +25,25 @@ internal sealed class InAppProvider(
     ILogger<InAppProvider> logger)
 {
     /// <summary>Every notification type an excursion or a notice can create.</summary>
-    public static readonly IReadOnlyList<string> AllNotificationTypes =
+    public static readonly IReadOnlyList<InAppNotificationType> AllNotificationTypes =
     [
-        InAppNotificationType.AlertFiring.ToWireString(),
-        InAppNotificationType.AlertUnevaluable.ToWireString(),
-        InAppNotificationType.AlertHeld.ToWireString(),
+        InAppNotificationType.AlertFiring,
+        InAppNotificationType.AlertUnevaluable,
+        InAppNotificationType.AlertHeld,
     ];
 
     /// <summary>The type of the notifications the excursion, or notice, of <paramref name="rule"/> created.</summary>
-    public static string NotificationTypeFor(ExcursionRuleSnapshot rule) =>
-        rule.IsUnevaluableNotice ? InAppNotificationType.AlertUnevaluable.ToWireString()
-        : rule.IsHeldNotice ? InAppNotificationType.AlertHeld.ToWireString()
-        : InAppNotificationType.AlertFiring.ToWireString();
+    public static InAppNotificationType NotificationTypeFor(ExcursionRuleSnapshot rule) =>
+        rule.IsUnevaluableNotice ? InAppNotificationType.AlertUnevaluable
+        : rule.IsHeldNotice ? InAppNotificationType.AlertHeld
+        : InAppNotificationType.AlertFiring;
 
-    private static string NotificationTypeFor(AlertPayloadKind kind) => kind switch
+    private static InAppNotificationType NotificationTypeFor(AlertPayloadKind kind) => kind switch
     {
         AlertPayloadKind.Unevaluable or AlertPayloadKind.PartlyUnevaluable or AlertPayloadKind.RepeatUnevaluable
-            or AlertPayloadKind.NoLevelZeroChannel => InAppNotificationType.AlertUnevaluable.ToWireString(),
-        AlertPayloadKind.Held or AlertPayloadKind.HeldClosed => InAppNotificationType.AlertHeld.ToWireString(),
-        _ => InAppNotificationType.AlertFiring.ToWireString(),
+            or AlertPayloadKind.NoLevelZeroChannel or AlertPayloadKind.ForecastOff => InAppNotificationType.AlertUnevaluable,
+        AlertPayloadKind.Held or AlertPayloadKind.HeldClosed => InAppNotificationType.AlertHeld,
+        _ => InAppNotificationType.AlertFiring,
     };
 
     private static string? NoticeSubtitle(AlertPayloadKind kind) => kind switch
@@ -53,16 +54,23 @@ internal sealed class InAppProvider(
         AlertPayloadKind.NoLevelZeroChannel => NotificationLabel.AlertNoLevelZeroChannelSubtitle.ToWireString(),
         AlertPayloadKind.Held => NotificationLabel.AlertHeldSubtitle.ToWireString(),
         AlertPayloadKind.HeldClosed => NotificationLabel.AlertHeldClosedSubtitle.ToWireString(),
+        AlertPayloadKind.ForecastOff => NotificationLabel.AlertForecastOffSubtitle.ToWireString(),
         _ => null,
     };
 
-    public const string AckActionId = "ack";
-    public const string DismissActionId = "dismiss";
+    /// <summary>The metadata key the web app reads to name the setting a <see cref="AlertPayloadKind.ForecastOff"/> notice is about.</summary>
+    internal const string MissingSettingMetadata = "missingSetting";
+
+    /// <summary>What a notice carries beyond its subtitle: the missing setting of a forecast notice, by its wire name.</summary>
+    private static Dictionary<string, object>? NoticeMetadata(AlertPayload payload) =>
+        payload.MissingSetting is { } missing
+            ? new Dictionary<string, object> { [MissingSettingMetadata] = EnumWireNames<MissingTherapySetting>.Of(missing) }
+            : null;
 
     private static readonly List<NotificationActionDto> AlertActions = new()
     {
-        new NotificationActionDto { ActionId = AckActionId, Label = "Acknowledge" },
-        new NotificationActionDto { ActionId = DismissActionId, Label = "Dismiss" },
+        new NotificationActionDto { ActionId = NotificationActionId.Ack.ToWireString(), Label = NotificationLabel.Acknowledge.ToWireString() },
+        new NotificationActionDto { ActionId = NotificationActionId.Dismiss.ToWireString(), Label = NotificationLabel.Dismiss.ToWireString() },
     };
 
     /// <summary>
@@ -80,7 +88,7 @@ internal sealed class InAppProvider(
         var userId = subjectId.ToString();
 
         var notice = payload.Kind.IsNotice();
-        var urgency = MapSeverity(payload);
+        var urgency = payload.Severity.ToUrgency();
 
         await notificationService.CreateNotificationAsync(
             userId: userId,
@@ -91,6 +99,7 @@ internal sealed class InAppProvider(
             subtitle: notice ? NoticeSubtitle(payload.Kind) : BuildSubtitle(payload),
             sourceId: payload.ExcursionId.ToString(),
             actions: notice ? null : AlertActions,
+            metadata: notice ? NoticeMetadata(payload) : null,
             cancellationToken: ct);
 
         logger.LogDebug(
@@ -98,14 +107,6 @@ internal sealed class InAppProvider(
             payload.InstanceId, userId, urgency);
         return true;
     }
-
-    private static NotificationUrgency MapSeverity(AlertPayload payload) => payload.Severity switch
-    {
-        AlertRuleSeverity.Critical => NotificationUrgency.Urgent,
-        AlertRuleSeverity.Warning => NotificationUrgency.Warn,
-        AlertRuleSeverity.Info => NotificationUrgency.Info,
-        _ => NotificationUrgency.Warn,
-    };
 
     private static string? BuildSubtitle(AlertPayload payload)
     {
@@ -116,15 +117,17 @@ internal sealed class InAppProvider(
             : $"{payload.GlucoseValue:0} {arrow}";
     }
 
-    private static string? TrendArrow(decimal? trendRate) => trendRate switch
-    {
-        null => null,
-        >= 3m => "↑↑",
-        >= 1m => "↑",
-        >= 0.5m => "↗",
-        > -0.5m => "→",
-        > -1m => "↘",
-        > -3m => "↓",
-        _ => "↓↓",
-    };
+    private static string? TrendArrow(decimal? trendRate) => trendRate is { } rate
+        ? DirectionExtensions.FromRate(rate) switch
+        {
+            Direction.DoubleUp => "↑↑",
+            Direction.SingleUp => "↑",
+            Direction.FortyFiveUp => "↗",
+            Direction.Flat => "→",
+            Direction.FortyFiveDown => "↘",
+            Direction.SingleDown => "↓",
+            Direction.DoubleDown => "↓↓",
+            _ => throw new UnreachableException(),
+        }
+        : null;
 }

@@ -1,17 +1,17 @@
 /**
  * Remote functions for the bot authorize flow.
  *
- * Only contains server-side logic that can't be covered by the generated
- * chatidentities remote functions (process.env access, apex detection).
- * For API calls, use #lib/api/generated/chatIdentities.generated.remote.ts.
+ * Only contains server-side logic that can't be covered by the generated chatidentities remote
+ * functions (process.env access, apex detection). For API calls, use
+ * #lib/api/generated/chatIdentities.generated.remote.ts.
  */
 import { getRequestEvent, query } from "$app/server";
 import { getOriginalHost } from "#lib/server/request-host.js";
 import { z } from "zod";
 
 /**
- * Get the bot authorize page context — detects whether we're on the apex
- * domain (slug-prompt mode) or a tenant subdomain.
+ * Get the bot authorize page context — detects whether we're on the apex domain (slug-prompt mode)
+ * or a tenant subdomain.
  */
 export const getBotAuthorizeContext = query(async () => {
   const { request, locals } = getRequestEvent();
@@ -37,8 +37,8 @@ export const getBotAuthorizeContext = query(async () => {
 });
 
 /**
- * Build the redirect URL for the slug-prompt flow.
- * Needs process.env.BASE_DOMAIN which is server-only.
+ * Build the redirect URL for the slug-prompt flow. Needs process.env.BASE_DOMAIN which is
+ * server-only.
  */
 export const buildTenantRedirectUrl = query(
   z.object({

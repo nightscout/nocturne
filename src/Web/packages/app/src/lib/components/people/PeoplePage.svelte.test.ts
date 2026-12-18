@@ -17,7 +17,10 @@ const groups = $state<{ list: { id: string; name: string }[] }>({ list: [] });
 
 const refresh = vi.hoisted(() => ({ run: async () => {} }));
 
-vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
+vi.mock(
+  "#lib/websocket/websocket-client.svelte.js",
+  () => import("./people-socket-fixture.svelte.js")
+);
 
 vi.mock(
   "#lib/api/generated/myTenants.generated.remote.js",
@@ -52,12 +55,8 @@ describe("PeoplePage", () => {
     overview.data = { tenants: [makePerson({ slug: "amy" })] };
     render(PeoplePage);
 
-    await expect
-      .element(page.getByRole("heading", { name: "People", level: 1 }))
-      .toBeVisible();
-    await expect
-      .element(page.getByText("1 person. Readings refresh every minute."))
-      .toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "People", level: 1 })).toBeVisible();
+    await expect.element(page.getByText("1 person. Readings refresh every minute.")).toBeVisible();
   });
 
   it("states the empty state when the person follows nobody", async () => {
@@ -66,11 +65,7 @@ describe("PeoplePage", () => {
 
     await expect.element(page.getByText("You follow no other people")).toBeVisible();
     await expect
-      .element(
-        page.getByText(
-          "When a person gives you access to their data, they show here."
-        )
-      )
+      .element(page.getByText("When a person gives you access to their data, they show here."))
       .toBeVisible();
   });
 
@@ -82,15 +77,11 @@ describe("PeoplePage", () => {
     };
     render(PeoplePage);
 
-    await expect
-      .element(page.getByText("The list of people did not load."))
-      .toBeVisible();
+    await expect.element(page.getByText("The list of people did not load.")).toBeVisible();
     await page.getByRole("button", { name: "Try again" }).click();
 
     await expect.element(page.getByText("Amy")).toBeVisible();
-    expect(
-      page.getByText("The list of people did not load.").elements()
-    ).toHaveLength(0);
+    expect(page.getByText("The list of people did not load.").elements()).toHaveLength(0);
   });
 
   it("shows everyone when the group's own read answers 404, with a plain error body as a query holds it", async () => {

@@ -4,9 +4,9 @@ import { patientVoice } from "./patient-voice.svelte";
 
 describe("patientVoice", () => {
   it("speaks to the patient when Nocturne is for the onboarder", () => {
-    expect(
-      patientVoice({ relationship: PatientRelationship.Self, patientName: "Sam" })
-    ).toEqual({ kind: "self" });
+    expect(patientVoice({ relationship: PatientRelationship.Self, patientName: "Sam" })).toEqual({
+      kind: "self",
+    });
   });
 
   it.each([PatientRelationship.Caregiver, PatientRelationship.Helper])(

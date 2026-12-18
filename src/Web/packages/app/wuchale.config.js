@@ -1,4 +1,4 @@
 // @ts-check
-import { wuchaleConfig } from "../../wuchale.shared.js"
+import { wuchaleConfig } from "../../wuchale.shared.js";
 
-export default wuchaleConfig()
+export default wuchaleConfig();

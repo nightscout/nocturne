@@ -4,7 +4,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { RenderPool, RenderPoolBusyError } from "./pool.js";
 
-/** A worker that answers each job after `job.ms` with the bytes of `job.text`, or stops when told to. */
+/**
+ * A worker that answers each job after `job.ms` with the bytes of `job.text`, or stops when told
+ * to. A job with `block` holds the worker's thread for that long first, so the worker answers
+ * nothing else meanwhile.
+ */
 const script = join(mkdtempSync(join(tmpdir(), "render-pool-")), "worker.mjs");
 writeFileSync(
   script,
@@ -12,11 +16,12 @@ writeFileSync(
    parentPort.on("message", ({ id, job }) => {
      if (job.exit) process.exit(1);
      if (job.fail) return parentPort.postMessage({ id, error: "drawing failed" });
+     for (const end = Date.now() + (job.block ?? 0); Date.now() < end; );
      setTimeout(() => parentPort.postMessage({ id, png: new TextEncoder().encode(job.text) }), job.ms ?? 0);
-   });`,
+   });`
 );
 
-type Job = { text?: string; ms?: number; fail?: boolean; exit?: boolean };
+type Job = { text?: string; ms?: number; block?: number; fail?: boolean; exit?: boolean };
 let pool: RenderPool<Job>;
 
 afterEach(async () => {
@@ -46,9 +51,9 @@ describe("the render pool", () => {
   });
 
   it("ends a job that takes too long and draws the next in a new worker", async () => {
-    pool = new RenderPool<Job>(script, { size: 1, queueLimit: 1, timeoutMs: 100 });
+    pool = new RenderPool<Job>(script, { size: 1, queueLimit: 1, timeoutMs: 1000 });
 
-    await expect(pool.run({ text: "slow", ms: 2000 })).rejects.toThrow("longer than 100 ms");
+    await expect(pool.run({ text: "slow", block: 30_000 })).rejects.toThrow("longer than 1000 ms");
     expect(text(await pool.run({ text: "next" }))).toBe("next");
   });
 

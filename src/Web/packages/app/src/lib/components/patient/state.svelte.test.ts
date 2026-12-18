@@ -8,27 +8,26 @@ import { flushSync } from "svelte";
 const create = vi.fn().mockResolvedValue({});
 let bodyWeightsCurrent: unknown[] | undefined;
 
-vi.mock("#lib/api/generated/bodyWeights.generated.remote.js", () => ({
-  getBodyWeights: () => ({
-    get current() {
-      return bodyWeightsCurrent;
-    },
-  }),
-  create: (...args: unknown[]) => create(...args),
-}));
+vi.mock("#lib/api/generated/bodyWeights.generated.remote.js", async () => {
+  const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getBodyWeights: () => remoteQuery(() => bodyWeightsCurrent),
+    create: remoteCommand((...args) => create(...args)),
+  };
+});
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({}));
-vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
-  getCatalog: () => ({ current: undefined }),
-}));
+vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return { getCatalog: () => remoteQuery(() => undefined) };
+});
 
 import { z } from "zod";
 import { FormGuard } from "#lib/forms/form-guard.svelte.js";
 import { WeightState } from "./state.svelte";
 
 /**
- * Instantiate WeightState inside an effect root (its constructor registers a
- * $effect) and flush so the loaded BodyWeight lands in the field before
- * assertions run.
+ * Instantiate WeightState inside an effect root (its constructor registers a $effect) and flush so
+ * the loaded BodyWeight lands in the field before assertions run.
  */
 function makeWeightState(): { w: WeightState; cleanup: () => void } {
   let w!: WeightState;

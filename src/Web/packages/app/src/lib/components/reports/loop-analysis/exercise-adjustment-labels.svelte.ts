@@ -3,7 +3,7 @@ import {
   type AppliedExerciseAdjustments,
   type ExerciseAdjustmentRow,
 } from "#lib/api/index.js";
-import { bgLabel, bgRange, bgText, formatList } from "#lib/utils/formatting.js";
+import { bgLabel, bgRange, bgText, formatList, typedPercent } from "#lib/utils/formatting.js";
 import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
 import { plural } from "#lib/utils/plural.js";
 
@@ -12,19 +12,14 @@ export function adjustmentKindLabel(kind: AdjustmentKind | undefined): string {
   return kind === AdjustmentKind.Override ? "Override" : "Temporary target";
 }
 
-/**
- * The target range and insulin percentage a row ran with, or null when it has
- * neither.
- */
+/** The target range and insulin percentage a row ran with, or null when it has neither. */
 export function adjustmentValues(row: ExerciseAdjustmentRow): string | null {
   const parts: string[] = [];
   const low = row.targetLowMgdl ?? row.targetHighMgdl;
   const high = row.targetHighMgdl ?? row.targetLowMgdl;
   if (low != null && high != null)
-    parts.push(
-      low === high ? `${bgText(low)} ${bgLabel()}` : bgRange(low, high)
-    );
-  if (row.insulinPercent != null) parts.push(`${row.insulinPercent}% insulin`);
+    parts.push(low === high ? `${bgText(low)} ${bgLabel()}` : bgRange(low, high));
+  if (row.insulinPercent != null) parts.push(`${typedPercent(row.insulinPercent)} insulin`);
   return parts.length > 0 ? parts.join(", ") : null;
 }
 
@@ -54,24 +49,13 @@ export function exerciseRecords(): string {
 }
 
 /** What a Loop Analysis request counted as exercise, as one fact line. */
-export function exerciseDefinition(
-  applied: AppliedExerciseAdjustments | null | undefined
-): string {
+export function exerciseDefinition(applied: AppliedExerciseAdjustments | null | undefined): string {
   const targets = applied?.markedTemporaryTargets ?? 0;
   const overrides = applied?.markedOverrides ?? 0;
-  const parts = [
-    exerciseRecords(),
-    "overrides with an exercise word in the name",
-  ];
+  const parts = [exerciseRecords(), "overrides with an exercise word in the name"];
   if (targets > 0)
-    parts.push(
-      plural(targets, [
-        "# marked temporary target",
-        "# marked temporary targets",
-      ])
-    );
-  if (overrides > 0)
-    parts.push(plural(overrides, ["# marked override", "# marked overrides"]));
+    parts.push(plural(targets, ["# marked temporary target", "# marked temporary targets"]));
+  if (overrides > 0) parts.push(plural(overrides, ["# marked override", "# marked overrides"]));
   const cleared = applied?.clearedOverrides ?? 0;
   const line = `Exercise is the time of ${formatList(parts)}.`;
   if (cleared === 0) return line;

@@ -8,145 +8,32 @@ namespace Nocturne.API.Services.Telemetry;
 /// beacon naming anything else is refused, so <c>page_view_counts</c> holds only these strings.
 /// </summary>
 /// <remarks>
-/// <c>PageRouteIdsTests</c> fails when a page is added, moved or removed without this list
-/// following.
+/// The API build lists the page folders in the <c>Nocturne.API.PageRouteIds.txt</c> resource (the
+/// <c>GeneratePageRouteIds</c> target in <c>Nocturne.API.csproj</c>), so a page added, moved or
+/// removed changes this set on the next build. The wrapped-link page is in it as every page is,
+/// though its viewers send no beacon: the root layout reports no view on the wrapped host, and that
+/// host refuses every remote call.
 /// </remarks>
 public static class PageRouteIds
 {
-    public static readonly FrozenSet<string> All = FrozenSet.ToFrozenSet(
-    [
-        "/(authenticated)",
-        "/(authenticated)/alerts",
-        "/(authenticated)/alerts/[id]",
-        "/(authenticated)/alerts/dnd",
-        "/(authenticated)/alerts/history",
-        "/(authenticated)/alerts/new",
-        "/(authenticated)/alerts/simulator",
-        "/(authenticated)/alerts/sounds",
-        "/(authenticated)/calendar",
-        "/(authenticated)/clock",
-        "/(authenticated)/clock/config/[id]",
-        "/(authenticated)/community",
-        "/(authenticated)/community/translations/[locale]",
-        "/(authenticated)/compatibility",
-        "/(authenticated)/compatibility/[id]",
-        "/(authenticated)/compatibility/test",
-        "/(authenticated)/food",
-        "/(authenticated)/goals",
-        "/(authenticated)/meals",
-        "/(authenticated)/notifications",
-        "/(authenticated)/oauth/consent",
-        "/(authenticated)/oauth/device",
-        "/(authenticated)/people",
-        "/(authenticated)/people/rules",
-        "/(authenticated)/people/teams/[teamId]",
-        "/(authenticated)/people/teams/[teamId]/groups",
-        "/(authenticated)/people/teams/[teamId]/groups/[groupId]",
-        "/(authenticated)/people/teams/[teamId]/people",
-        "/(authenticated)/people/wall",
-        "/(authenticated)/reports",
-        "/(authenticated)/reports/agp",
-        "/(authenticated)/reports/basal-analysis",
-        "/(authenticated)/reports/battery",
-        "/(authenticated)/reports/comparison",
-        "/(authenticated)/reports/custom",
-        "/(authenticated)/reports/custom/[id]",
-        "/(authenticated)/reports/custom/[id]/edit",
-        "/(authenticated)/reports/custom/new",
-        "/(authenticated)/reports/data-quality",
-        "/(authenticated)/reports/data-quality/cgm-comparison",
-        "/(authenticated)/reports/data-quality/compression-lows",
-        "/(authenticated)/reports/data-quality/erroneous-readings",
-        "/(authenticated)/reports/data-quality/rejected-uploads",
-        "/(authenticated)/reports/data-quality/sensor-integrity",
-        "/(authenticated)/reports/day-in-review",
-        "/(authenticated)/reports/ehba1c",
-        "/(authenticated)/reports/executive-summary",
-        "/(authenticated)/reports/glucose-distribution",
-        "/(authenticated)/reports/heart-rate",
-        "/(authenticated)/reports/hourly-stats",
-        "/(authenticated)/reports/idp",
-        "/(authenticated)/reports/insulin-delivery",
-        "/(authenticated)/reports/loop-analysis/daily-profile",
-        "/(authenticated)/reports/loop-analysis/loop-health",
-        "/(authenticated)/reports/loop-analysis/meals-and-events",
-        "/(authenticated)/reports/loop-analysis/prediction-accuracy",
-        "/(authenticated)/reports/loop-analysis/recurring-events",
-        "/(authenticated)/reports/loop-analysis/settings-evidence",
-        "/(authenticated)/reports/readings",
-        "/(authenticated)/reports/site-change-impact",
-        "/(authenticated)/reports/sleep",
-        "/(authenticated)/reports/sleep/[date]",
-        "/(authenticated)/reports/steps",
-        "/(authenticated)/reports/treatments",
-        "/(authenticated)/reports/week-to-week",
-        "/(authenticated)/reports/year-overview",
-        "/(authenticated)/settings",
-        "/(authenticated)/settings/access-requests",
-        "/(authenticated)/settings/account",
-        "/(authenticated)/settings/admin",
-        "/(authenticated)/settings/admin/connector-cursors",
-        "/(authenticated)/settings/admin/invites",
-        "/(authenticated)/settings/admin/tenants",
-        "/(authenticated)/settings/appearance",
-        "/(authenticated)/settings/audit",
-        "/(authenticated)/settings/connectors",
-        "/(authenticated)/settings/connectors/[connector]",
-        "/(authenticated)/settings/connectors/google-health",
-        "/(authenticated)/settings/data-quality",
-        "/(authenticated)/settings/integrations/discord",
-        "/(authenticated)/settings/members",
-        "/(authenticated)/settings/members/history",
-        "/(authenticated)/settings/migration",
-        "/(authenticated)/settings/patient",
-        "/(authenticated)/settings/profile",
-        "/(authenticated)/settings/site",
-        "/(authenticated)/settings/support",
-        "/(authenticated)/settings/teams",
-        "/(authenticated)/settings/timezone",
-        "/(authenticated)/settings/weight",
-        "/(authenticated)/teams/access",
-        "/(authenticated)/teams/join",
-        "/(authenticated)/teams/join-staff",
-        "/(authenticated)/time-spans",
-        "/(authenticated)/tools",
-        "/(authenticated)/tools/packing",
-        "/(authenticated)/tools/packing/list",
-        "/(authenticated)/trackers",
-        "/(authenticated)/trackers/new",
-        "/(authenticated)/wrapped",
-        "/(fullscreen)/connect/prelude",
-        "/(fullscreen)/connect/xdrip",
-        "/(legal)/privacy",
-        "/(legal)/terms",
-        "/(unauthenticated)/auth/bot/authorize",
-        "/(unauthenticated)/auth/bot/authorize/done",
-        "/(unauthenticated)/auth/bot/discord/finalize",
-        "/(unauthenticated)/auth/confirm-email",
-        "/(unauthenticated)/auth/error",
-        "/(unauthenticated)/auth/handoff",
-        "/(unauthenticated)/auth/help",
-        "/(unauthenticated)/auth/login",
-        "/(unauthenticated)/auth/recovery",
-        "/(unauthenticated)/auth/recovery/email",
-        "/(unauthenticated)/auth/recovery/passkey",
-        "/(unauthenticated)/clock/[id]",
-        "/(unauthenticated)/guest/[[code]]",
-        "/(unauthenticated)/join",
-        "/(unauthenticated)/join/recovery-email",
-        "/(unauthenticated)/setup",
-        "/(unauthenticated)/setup/(guided)/[item]",
-        "/(unauthenticated)/setup/(guided)/about",
-        "/(unauthenticated)/setup/(guided)/alerts",
-        "/(unauthenticated)/setup/(guided)/connect-data",
-        "/(unauthenticated)/setup/(guided)/devices",
-        "/(unauthenticated)/setup/(guided)/sharing",
-        "/(unauthenticated)/setup/(guided)/therapy",
-        "/(unauthenticated)/share/unavailable",
-        "/(unauthenticated)/start",
-        "/(unauthenticated)/tenant/inactive",
-        // Listed because every page is. Its viewers send no beacon: the root layout reports no view
-        // on the wrapped host, and that host refuses every remote call.
-        "/(wrapped-public)/wrapped-link/[token=wrappedToken]",
-    ], StringComparer.Ordinal);
+    private const string Resource = "Nocturne.API.PageRouteIds.txt";
+
+    public static readonly FrozenSet<string> All = Read();
+
+    /// <summary>Each line is <c>/</c> and a page's folder with a trailing slash, the root's bare.</summary>
+    private static FrozenSet<string> Read()
+    {
+        using var stream = typeof(PageRouteIds).Assembly.GetManifestResourceStream(Resource)
+            ?? throw new InvalidOperationException($"The API assembly holds no {Resource} resource.");
+        using var reader = new StreamReader(stream);
+
+        var ids = new List<string>();
+        while (reader.ReadLine() is { } line)
+        {
+            if (line.Length > 0)
+                ids.Add(line.Length > 1 ? line.TrimEnd('/') : line);
+        }
+
+        return ids.ToFrozenSet(StringComparer.Ordinal);
+    }
 }

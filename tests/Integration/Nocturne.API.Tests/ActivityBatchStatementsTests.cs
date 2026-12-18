@@ -1,6 +1,5 @@
 using System.Text.Json;
 using FluentAssertions;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.V4;
@@ -49,10 +48,7 @@ public class ActivityBatchStatementsTests(ApiIntegrationTestFixture fixture, ITe
         await conn.ExecuteAsync("SELECT set_config('app.is_share', 'false', false)");
 
         var recorder = new StatementRecorder();
-        await using var context = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(recorder)
-            .Options) { TenantId = Fixture.TenantId };
+        await using var context = TestContexts.ContextOver(conn, Fixture.TenantId, recorder);
         var decomposer = new ActivityDecomposer(
             new ActivityRecordRepository(new TestNocturneDbContextFactory(context), TimeProvider.System), Mock.Of<IStateSpanRepository>(), Mock.Of<ISleepService>(), TimeProvider.System,
             NullLogger<ActivityDecomposer>.Instance);

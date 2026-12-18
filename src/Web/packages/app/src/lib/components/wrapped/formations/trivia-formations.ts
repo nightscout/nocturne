@@ -31,7 +31,10 @@ export interface FineScale {
  * Readings per shown value over the whole year, as the favourite, never-seen and repeated-digits
  * payloads send them: `counts[k]` is for the value `histogramFrom + k * histogramStep`.
  */
-export type YearCounts = Pick<WrappedFavouritePayload, "histogramFrom" | "histogramStep" | "counts">;
+export type YearCounts = Pick<
+  WrappedFavouritePayload,
+  "histogramFrom" | "histogramStep" | "counts"
+>;
 
 /** The most columns a histogram draws: at a phone's width, each column still holds a 3 px dot. */
 export const MAX_COLUMNS = 40;
@@ -61,17 +64,27 @@ export function valueScale(year: YearCounts | undefined, steps: number): FineSca
  * {@link MAX_COLUMNS}, a column holds several, edge to edge on round values; `centre` puts a value
  * in the middle of its column instead.
  */
-export function countScale(year: YearCounts | undefined, steps: number, centre?: number): FineScale {
+export function countScale(
+  year: YearCounts | undefined,
+  steps: number,
+  centre?: number
+): FineScale {
   const scale = valueScale(year, steps);
   const first = Math.round(scale.lo * scale.steps);
   const last = Math.round(scale.hi * scale.steps);
   for (const fold of FOLDS) {
-    const anchor = centre === undefined ? 0 : Math.round(centre * scale.steps) - Math.floor(fold / 2);
+    const anchor =
+      centre === undefined ? 0 : Math.round(centre * scale.steps) - Math.floor(fold / 2);
     const start = anchor - fold * Math.ceil((anchor - first) / fold);
     const columns = Math.ceil((last - start + 1) / fold);
     if (columns <= MAX_COLUMNS || fold === FOLDS.at(-1)) {
       if (fold === 1) return scale;
-      return { lo: start / scale.steps, hi: (start + columns * fold - 1) / scale.steps, steps: scale.steps, fold };
+      return {
+        lo: start / scale.steps,
+        hi: (start + columns * fold - 1) / scale.steps,
+        steps: scale.steps,
+        fold,
+      };
     }
   }
   return scale;
@@ -81,11 +94,19 @@ export function countScale(year: YearCounts | undefined, steps: number, centre?:
  * One column per value for at most `columns` values around `centre`, inside the counts the API
  * sent: for a chart about one value, which a column of several would hide.
  */
-export function windowScale(year: YearCounts | undefined, steps: number, centre: number, columns = MAX_COLUMNS): FineScale {
+export function windowScale(
+  year: YearCounts | undefined,
+  steps: number,
+  centre: number,
+  columns = MAX_COLUMNS
+): FineScale {
   const scale = valueScale(year, steps);
   const count = valuesOf(scale);
   if (count <= columns) return scale;
-  const start = Math.min(Math.max(0, indexOf(scale, centre) - Math.floor(columns / 2)), count - columns);
+  const start = Math.min(
+    Math.max(0, indexOf(scale, centre) - Math.floor(columns / 2)),
+    count - columns
+  );
   const lo = onStep(valueAt(scale, start), scale.steps);
   return { lo, hi: onStep(lo + (columns - 1) / scale.steps, scale.steps), steps: scale.steps };
 }
@@ -97,7 +118,8 @@ export const ticksOn = (scale: FineScale, candidates: readonly number[]) =>
 /** The whole multiples of `every` on the scale. */
 export function ticksEvery(scale: FineScale, every: number): number[] {
   const out: number[] = [];
-  for (let k = Math.ceil(scale.lo / every - 1e-9); k * every <= scale.hi + 1e-9; k++) out.push(onStep(k * every, scale.steps));
+  for (let k = Math.ceil(scale.lo / every - 1e-9); k * every <= scale.hi + 1e-9; k++)
+    out.push(onStep(k * every, scale.steps));
   return out;
 }
 
@@ -109,7 +131,10 @@ function valueCounts(scale: FineScale, year: YearCounts | undefined): number[] {
   const from = year?.histogramFrom ?? scale.lo;
   const step = year?.histogramStep || 1 / scale.steps;
   const counts = year?.counts ?? [];
-  return Array.from({ length: valuesOf(scale) }, (_, k) => counts[Math.round((valueAt(scale, k) - from) / step)] ?? 0);
+  return Array.from(
+    { length: valuesOf(scale) },
+    (_, k) => counts[Math.round((valueAt(scale, k) - from) / step)] ?? 0
+  );
 }
 
 /** The readings each column of `scale` holds, from the API's counts. */
@@ -122,15 +147,16 @@ export function columnCounts(scale: FineScale, year: YearCounts | undefined): nu
 
 /**
  * Dots per column for `budget` dots, in proportion to the counts, with at least one for every
- * column with readings and never more dots than readings. With fewer dots than such columns,
- * the tallest get one.
+ * column with readings and never more dots than readings. With fewer dots than such columns, the
+ * tallest get one.
  */
 export function columnQuotas(counts: readonly number[], budget: number): number[] {
   const out = counts.map(() => 0);
   const seen = counts.flatMap((c, b) => (c > 0 ? [b] : []));
   if (seen.length === 0 || budget <= 0) return out;
   if (seen.length >= budget) {
-    for (const b of [...seen].sort((x, y) => counts[y]! - counts[x]! || x - y).slice(0, budget)) out[b] = 1;
+    for (const b of [...seen].sort((x, y) => counts[y]! - counts[x]! || x - y).slice(0, budget))
+      out[b] = 1;
     return out;
   }
   const total = seen.reduce((sum, b) => sum + counts[b]!, 0);
@@ -166,7 +192,7 @@ export const countHistogram =
     year: YearCounts | undefined,
     toMgdl: (value: number) => number,
     lit: readonly number[] = [],
-    lights: "column" | "readings" = "column",
+    lights: "column" | "readings" = "column"
   ): Build =>
   ({ w, h, dots, range }) => {
     const fold = foldOf(scale);
@@ -189,7 +215,9 @@ export const countHistogram =
     });
     const anyLit = litDots.some((m) => m > 0);
     const slots = quotas.flatMap((m, b) => Array.from({ length: m }, () => b));
-    const byValue = dots.map((d, i) => ({ mgdl: d.mgdl, i })).sort((a, b) => a.mgdl - b.mgdl || a.i - b.i);
+    const byValue = dots
+      .map((d, i) => ({ mgdl: d.mgdl, i }))
+      .sort((a, b) => a.mgdl - b.mgdl || a.i - b.i);
     const filled = new Array<number>(bins).fill(0);
     const out: (Target | null)[] = dots.map(() => null);
     slots.forEach((b, j) => {
@@ -322,7 +350,9 @@ export const noonMidnight =
     const left = (w - side) / 2;
     const top = (h - side) / 2;
     const match = new Set(matchedDays);
-    const items = dotItems(pairs.length, dots.length, undefined, (i) => match.has(pairs[i]!.day ?? -1));
+    const items = dotItems(pairs.length, dots.length, undefined, (i) =>
+      match.has(pairs[i]!.day ?? -1)
+    );
     return dots.map((_, k): Target | null => {
       const i = items[k];
       if (i === undefined) return null;

@@ -1,0 +1,10 @@
+[package]
+name = "nocturne-pebble-core"
+version = "0.1.0"
+description = "Watch-side logic for the Nocturne Pebble watchface: the phone's message, state, layout"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

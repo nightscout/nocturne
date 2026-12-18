@@ -16,7 +16,15 @@ function stored(markKey: string, status: MarkState["status"]): MarkState {
 
 async function started(gates: CoachGates, states: MarkState[] = []) {
   const adapter: CoachMarkAdapter = { fetchAll: async () => states, update: async () => {} };
-  const context = new CoachMarkContext(adapter, coachLabels(), sequences, SETTLE, 2000, () => gates, () => "member");
+  const context = new CoachMarkContext(
+    adapter,
+    coachLabels(),
+    sequences,
+    SETTLE,
+    2000,
+    () => gates,
+    () => "member"
+  );
   await context.initialize();
   return context;
 }
@@ -67,7 +75,7 @@ describe("a prerequisite that names nothing", () => {
       new Map(),
       [makeRegistration("tour.one")],
       { tour: { priority: 1, steps: ["tour.one"], prerequisite: "retired-sequence" } },
-      {},
+      {}
     );
     expect(result).toBeNull();
   });

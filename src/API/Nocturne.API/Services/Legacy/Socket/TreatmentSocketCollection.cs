@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
@@ -14,7 +15,8 @@ namespace Nocturne.API.Services.Legacy.Socket;
 /// time. Upstream finds an <c>NSCLIENT_ID</c> anywhere in the collection; a re-send carries the
 /// document it sent, so its time is the stored one's.
 /// </remarks>
-public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDocumentProcessingService processing)
+public sealed class TreatmentSocketCollection(
+    ITreatmentService treatments, IDocumentProcessingService processing, ILogger<TreatmentSocketCollection> logger)
     : LegacySocketCollection<Treatment>
 {
     /// <summary>How far apart upstream's similar match lets two treatments' times be.</summary>
@@ -30,28 +32,26 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
         treatment => treatment.Carbs,
         treatment => treatment.Percent,
         treatment => treatment.Absolute,
-        treatment => treatment.HasSetDuration ? treatment.DurationOnWire : null,
+        treatment => treatment.HasSetDuration ? treatment.Duration : null,
     ];
 
     public override string Name => LegacySocketConditions.Treatments;
 
     protected override Treatment Prepare(Treatment record) => processing.ProcessTreatment(record);
 
-    protected override void PrepareChange(Treatment record, IReadOnlyCollection<string> named, bool retimed)
+    /// <summary>
+    /// Moves the treatment as <see cref="LegacyRetime"/> does on every path. A change that leaves no time
+    /// is dated as <see cref="IDocumentProcessingService.ProcessTimestamp"/> dates it, as the v1 write does.
+    /// </summary>
+    protected override void Merge(
+        Treatment record, IReadOnlyCollection<string> named, IReadOnlyCollection<string> unset, Action merge)
     {
-        if (retimed)
-            processing.ProcessTimestamp(record);
-        SanitizeNamed(record, named, processing);
+        LegacyRetime.Change(record, [.. named, .. unset], merge, processing);
+        processing.SanitizeNamed(record, named);
     }
 
-    protected override void Retime(Treatment record)
-    {
-        record.Created_at = record.Created_at;
-        record.Mills = 0;
-    }
-
-    protected override Task<Treatment?> GetAsync(string id, CancellationToken cancellationToken) =>
-        treatments.GetTreatmentByIdAsync(id, cancellationToken);
+    protected override async Task<IReadOnlyList<Treatment>> GetAsync(string id, CancellationToken cancellationToken) =>
+        NoneOrOne(await treatments.GetTreatmentByIdAsync(id, cancellationToken));
 
     protected override async Task<IReadOnlyList<Treatment>> CreateAsync(
         Treatment record, CancellationToken cancellationToken)
@@ -64,8 +64,9 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
         {
             return [];
         }
-        catch (TreatmentBatchFailedException)
+        catch (TreatmentBatchFailedException ex)
         {
+            logger.LogError(ex, "Failed to store a batch of treatments");
             return [];
         }
     }

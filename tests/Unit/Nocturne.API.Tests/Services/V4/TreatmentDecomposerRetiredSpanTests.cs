@@ -26,6 +26,7 @@ public class TreatmentDecomposerRetiredSpanTests : IDisposable
     private const long At = 1_780_000_000_000;
     private const string Id = "tt-1";
     private const string ClientId = "B5E5A1C2-0000-4000-8000-000000000001";
+    private const string StoredClientId = "b5e5a1c2-0000-4000-8000-000000000001";
     private const string Source = "AAPS";
 
     private readonly SqliteTestDatabase _db;
@@ -123,8 +124,8 @@ public class TreatmentDecomposerRetiredSpanTests : IDisposable
         ]);
 
         rekeyed.Should().Be(0);
-        (await _context.CarbIntakes.IgnoreQueryFilters().AsNoTracking().SingleAsync()).LegacyId.Should().Be(ClientId);
-        (await _context.StateSpans.IgnoreQueryFilters().AsNoTracking().SingleAsync()).LegacyId.Should().Be(ClientId);
+        (await _context.CarbIntakes.IgnoreQueryFilters().AsNoTracking().SingleAsync()).LegacyId.Should().Be(StoredClientId);
+        (await _context.StateSpans.IgnoreQueryFilters().AsNoTracking().SingleAsync()).LegacyId.Should().Be(StoredClientId);
     }
 
     private async Task<Guid> AddOtherTenantAsync()

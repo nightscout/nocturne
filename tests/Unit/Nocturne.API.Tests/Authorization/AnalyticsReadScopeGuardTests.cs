@@ -232,6 +232,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         data.GlucoseData.Should().BeEmpty();
         data.InvalidGlucoseData.Should().BeEmpty();
+        data.GlucoseMax.Should().BeNull("the highest reading is a reading");
         data.DataExclusionSpans.Should().BeEmpty();
         data.IobSeries.Should().BeEmpty();
         data.DeviceEventMarkers.Should().BeEmpty();
@@ -296,6 +297,7 @@ public partial class AnalyticsReadScopeGuardTests
             Scope.HeartRateRead,
             Scope.StepCountRead,
             Scope.SleepRead,
+            Scope.FoodRead,
         });
     }
 
@@ -610,6 +612,7 @@ public partial class AnalyticsReadScopeGuardTests
             NullLogger<PredictionController>.Instance,
             configuration,
             Mock.Of<IProfileSnapshotService>(),
+            Mock.Of<ICategoryReadContext>(),
             predictions.Object)
         {
             ControllerContext = ContextWith(Granted(Scope.GlucoseRead)),
@@ -679,6 +682,7 @@ public partial class AnalyticsReadScopeGuardTests
         CobKnown = true,
         Alarm = new V4AlarmState(),
         Predictions = new V4Predictions(),
+        Thresholds = new V4GlucoseThresholds { UrgentLow = 55, Low = 70, High = 180, UrgentHigh = 250 },
         BasalInjection = new V4BasalInjectionStatus { Units = 18, EstimatedRate = 0.75 },
         Trackers = [new V4TrackerStatus()],
     };
@@ -691,6 +695,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.Current.Should().NotBeNull();
         data.History.Should().HaveCount(1);
         data.Predictions.Should().NotBeNull();
+        data.Thresholds.Should().NotBeNull();
         data.Iob.Should().Be(0);
         data.Cob.Should().Be(0);
         data.IobKnown.Should().BeFalse();
@@ -708,6 +713,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.Current.Should().BeNull();
         data.History.Should().BeEmpty();
         data.Predictions.Should().BeNull();
+        data.Thresholds.Should().BeNull("the threshold band belongs to the glucose category");
         data.Iob.Should().Be(0);
         data.BasalInjection.Should().BeNull();
     }
@@ -987,7 +993,6 @@ public partial class AnalyticsReadScopeGuardTests
 
         var data = result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<CurrentTherapyStateResponse>().Subject;
-        data.Thresholds.GlucoseYMax.Should().BeGreaterThan(0);
         data.Thresholds.Should().NotBe(new ChartThresholdsDto());
         data.CurrentPumpMode.Should().BeNull();
         data.SensitivityPercent.Should().BeNull();

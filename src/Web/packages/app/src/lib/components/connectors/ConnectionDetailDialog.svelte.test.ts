@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { error } from "@sveltejs/kit";
 import {
   ConnectionDirection,
@@ -13,6 +13,9 @@ import {
 let deleteArgs: unknown[];
 let deleteImpl: () => Promise<unknown>;
 const keepDeviceCredential = vi.hoisted(() => vi.fn(() => Promise.resolve({ success: true })));
+const revokeAppGrant = vi.hoisted(() =>
+  vi.fn((_grantId: string): Promise<unknown> => Promise.resolve())
+);
 
 vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
   deleteConnectionRecords: (args: unknown) => {
@@ -21,7 +24,7 @@ vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
   },
 }));
 vi.mock("#lib/api/generated/connectedApps.generated.remote.js", () => ({
-  revoke: vi.fn(),
+  revoke: revokeAppGrant,
 }));
 vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
   revoke: vi.fn(),
@@ -32,6 +35,7 @@ const toastSuccess = vi.hoisted(() => vi.fn());
 vi.mock("svelte-sonner", () => ({ toast: { success: toastSuccess } }));
 
 import ConnectionDetailDialog from "./ConnectionDetailDialog.svelte";
+import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
 
 const ownGrant = "11111111-1111-1111-1111-111111111111";
 const otherGrant = "22222222-2222-2222-2222-222222222222";
@@ -53,7 +57,11 @@ const SETTINGS = { canManage: true, canSetUp: true };
 const CARETAKER = { canManage: false, canSetUp: true };
 const VIEWER = { canManage: false, canSetUp: false };
 
-function renderDialog(connection: Connection, access: { canManage: boolean; canSetUp: boolean }) {
+function renderDialog(
+  connection: Connection,
+  access: { canManage: boolean; canSetUp: boolean },
+  signInRequired = false
+) {
   return render(ConnectionDetailDialog, {
     props: {
       open: true,
@@ -61,9 +69,17 @@ function renderDialog(connection: Connection, access: { canManage: boolean; canS
       windowDays: 30,
       activeWithinMinutes: 15,
       ...access,
+      signInRequired,
       onQuickSync: () => {},
       onDeleteStream: () => {},
     },
+  });
+}
+
+function signInRefusal() {
+  return Object.assign(new Error("http"), {
+    status: 403,
+    body: { message: "Sign in to do this.", code: "sign_in_required" },
   });
 }
 
@@ -83,9 +99,7 @@ describe("ConnectionDetailDialog", () => {
     await page.getByRole("textbox").fill("DELETE");
     await confirm.click();
 
-    await expect
-      .poll(() => deleteArgs)
-      .toEqual([{ grantIds: [ownGrant], allowReimport: false }]);
+    await expect.poll(() => deleteArgs).toEqual([{ grantIds: [ownGrant], allowReimport: false }]);
     await expect
       .poll(() => toastSuccess.mock.calls)
       .toEqual([["Deleted 3 records from Phone uploader"]]);
@@ -99,21 +113,20 @@ describe("ConnectionDetailDialog", () => {
     await page.getByRole("textbox").fill("DELETE");
     await page.getByRole("button", { name: "Delete and allow re-import" }).click();
 
-    await expect
-      .poll(() => deleteArgs)
-      .toEqual([{ grantIds: [ownGrant], allowReimport: true }]);
+    await expect.poll(() => deleteArgs).toEqual([{ grantIds: [ownGrant], allowReimport: true }]);
   });
 
   it("offers the delete for an own connection with no records in the window", async () => {
-    renderDialog({
-      ...token,
-      direction: ConnectionDirection.NoRecords,
-      recordCounts: {},
-    }, SETTINGS);
+    renderDialog(
+      {
+        ...token,
+        direction: ConnectionDirection.NoRecords,
+        recordCounts: {},
+      },
+      SETTINGS
+    );
 
-    await expect
-      .element(page.getByRole("button", { name: "Delete data..." }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Delete data..." })).toBeVisible();
   });
 
   it("says a refused delete is about the credential, not about missing records", async () => {
@@ -124,13 +137,9 @@ describe("ConnectionDetailDialog", () => {
     await page.getByRole("textbox").fill("DELETE");
     await page.getByRole("button", { name: "Delete all data" }).click();
 
+    await expect.element(page.getByText("You cannot delete this data")).toBeInTheDocument();
     await expect
-      .element(page.getByText("You cannot delete this data"))
-      .toBeInTheDocument();
-    await expect
-      .element(
-        page.getByText("A credential of this connection is not yours, or it was removed.")
-      )
+      .element(page.getByText("A credential of this connection is not yours, or it was removed."))
       .toBeInTheDocument();
     expect(toastSuccess).not.toHaveBeenCalled();
   });
@@ -139,53 +148,51 @@ describe("ConnectionDetailDialog", () => {
     renderDialog({ ...token, canDeleteRecords: false }, SETTINGS);
 
     await expect.element(page.getByText("Phone uploader").first()).toBeVisible();
-    expect(
-      page.getByRole("button", { name: "Delete data..." }).elements()
-    ).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Delete data..." }).elements()).toHaveLength(0);
   });
 
   it("offers no delete for a connection with another member's credential", async () => {
-    renderDialog({
-      ...token,
-      canDeleteRecords: false,
-      credentials: [
-        ...token.credentials!,
-        { grantId: otherGrant, label: "Theirs", isOwn: false },
-      ],
-    }, SETTINGS);
+    renderDialog(
+      {
+        ...token,
+        canDeleteRecords: false,
+        credentials: [
+          ...token.credentials!,
+          { grantId: otherGrant, label: "Theirs", isOwn: false },
+        ],
+      },
+      SETTINGS
+    );
 
     await expect.element(page.getByText("Belongs to another member")).toBeVisible();
-    expect(
-      page.getByRole("button", { name: "Delete data..." }).elements()
-    ).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Delete data..." }).elements()).toHaveLength(0);
   });
 
   it("offers no delete to a viewer who cannot manage connections", async () => {
     renderDialog(token, VIEWER);
 
     await expect.element(page.getByText("Phone uploader").first()).toBeVisible();
-    expect(
-      page.getByRole("button", { name: "Delete data..." }).elements()
-    ).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Delete data..." }).elements()).toHaveLength(0);
   });
 
   it("offers no connection delete for a connector, whose records go by data source", async () => {
-    renderDialog({
-      id: "connector:dexcom",
-      kind: ConnectionKind.Connector,
-      direction: ConnectionDirection.Fetches,
-      status: ConnectionStatus.Active,
-      name: "Dexcom",
-      connectorId: "dexcom",
-      recordCounts: { Glucose: 10 },
-      credentials: [],
-      streams: [],
-    }, SETTINGS);
+    renderDialog(
+      {
+        id: "connector:dexcom",
+        kind: ConnectionKind.Connector,
+        direction: ConnectionDirection.Fetches,
+        status: ConnectionStatus.Active,
+        name: "Dexcom",
+        connectorId: "dexcom",
+        recordCounts: { Glucose: 10 },
+        credentials: [],
+        streams: [],
+      },
+      SETTINGS
+    );
 
     await expect.element(page.getByText("Dexcom").first()).toBeVisible();
-    expect(
-      page.getByRole("button", { name: "Delete data..." }).elements()
-    ).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Delete data..." }).elements()).toHaveLength(0);
   });
 
   const dexcom: Connection = {
@@ -222,7 +229,11 @@ describe("ConnectionDetailDialog", () => {
     renderDialog({ ...dexcom, status: ConnectionStatus.Stopped }, SETTINGS);
 
     await expect
-      .element(page.getByText("The sync works, but the source sends no glucose readings.", { exact: false }))
+      .element(
+        page.getByText("The sync works, but the source sends no glucose readings.", {
+          exact: false,
+        })
+      )
       .toBeVisible();
   });
 
@@ -238,7 +249,10 @@ describe("ConnectionDetailDialog", () => {
 
   it("says when the time zone came from the time zone history", async () => {
     renderDialog(
-      { ...dexcom, timeZone: { id: "America/Los_Angeles", source: ConnectorTimeZoneSource.TenantTimeline } },
+      {
+        ...dexcom,
+        timeZone: { id: "America/Los_Angeles", source: ConnectorTimeZoneSource.TenantTimeline },
+      },
       SETTINGS
     );
 
@@ -267,7 +281,9 @@ describe("ConnectionDetailDialog", () => {
 
     await expect
       .element(page.getByTestId("connection-delete-reason"))
-      .toHaveTextContent("Only members who can manage this site's settings can delete synced data.");
+      .toHaveTextContent(
+        "Only members who can manage this site's settings can delete synced data."
+      );
     expect(page.getByRole("button", { name: "Delete data..." }).elements()).toHaveLength(0);
   });
 
@@ -306,6 +322,11 @@ describe("ConnectionDetailDialog", () => {
 
     beforeEach(() => keepDeviceCredential.mockClear());
 
+    afterEach(() => {
+      vi.restoreAllMocks();
+      confirmIdentity.settle(false);
+    });
+
     it("says when it stops and who set it up", async () => {
       renderDialog(camp({ hasStopped: false }), SETTINGS);
 
@@ -331,6 +352,27 @@ describe("ConnectionDetailDialog", () => {
       expect(toastSuccess).toHaveBeenCalledWith("Connection kept.");
     });
 
+    it("asks a session opened from a sign-in link to sign in, and does not offer the keep", async () => {
+      renderDialog(camp({ canKeep: true }), SETTINGS, true);
+
+      await expect.element(page.getByText("Sign in again to change this access.")).toBeVisible();
+      await expect
+        .element(page.getByRole("button", { name: "Keep this connection" }))
+        .toBeDisabled();
+    });
+
+    it("opens the sign-in prompt when the server refuses the keep for that reason", async () => {
+      const prompt = vi.spyOn(confirmIdentity, "request").mockResolvedValue(false);
+      keepDeviceCredential.mockRejectedValueOnce(signInRefusal());
+      renderDialog(camp({ canKeep: true }), SETTINGS);
+
+      await page.getByRole("button", { name: "Keep this connection" }).click();
+
+      await expect.poll(() => keepDeviceCredential.mock.calls).toEqual([[campGrant]]);
+      await expect.poll(() => prompt.mock.calls.length).toBe(1);
+      expect(toastSuccess).not.toHaveBeenCalled();
+    });
+
     it("shows no keep control when the API says the viewer may not", async () => {
       renderDialog(camp({ canKeep: false }), SETTINGS);
 
@@ -338,6 +380,57 @@ describe("ConnectionDetailDialog", () => {
       await expect
         .element(page.getByRole("button", { name: "Keep this connection" }))
         .not.toBeInTheDocument();
+    });
+  });
+
+  describe("revoking an app's access", () => {
+    const appGrant = "44444444-4444-4444-4444-444444444444";
+    const app: Connection = {
+      id: `app:${appGrant}`,
+      kind: ConnectionKind.App,
+      direction: ConnectionDirection.Sends,
+      status: ConnectionStatus.Active,
+      name: "Prelude",
+      recordCounts: { Glucose: 2 },
+      credentials: [{ grantId: appGrant, label: "Phone", isOwn: true }],
+      streams: [],
+    };
+
+    beforeEach(() => {
+      revokeAppGrant.mockReset();
+      revokeAppGrant.mockResolvedValue(undefined);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      confirmIdentity.settle(false);
+    });
+
+    it("asks a session opened from a sign-in link to sign in, and does not offer the revoke", async () => {
+      renderDialog(app, SETTINGS, true);
+
+      await expect.element(page.getByText("Sign in again to change this access.")).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Revoke" })).toBeDisabled();
+    });
+
+    it("offers the revoke to the person's own sign-in", async () => {
+      renderDialog(app, SETTINGS);
+
+      await expect.element(page.getByRole("button", { name: "Revoke" })).toBeEnabled();
+      expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+    });
+
+    it("opens the sign-in prompt when the server refuses the revoke for that reason", async () => {
+      const prompt = vi.spyOn(confirmIdentity, "request").mockResolvedValue(false);
+      revokeAppGrant.mockRejectedValue(signInRefusal());
+      renderDialog(app, SETTINGS);
+
+      await page.getByRole("button", { name: "Revoke" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Revoke" }).click();
+
+      await expect.poll(() => revokeAppGrant.mock.calls).toEqual([[appGrant]]);
+      await expect.poll(() => prompt.mock.calls.length).toBe(1);
+      expect(toastSuccess).not.toHaveBeenCalled();
     });
   });
 });

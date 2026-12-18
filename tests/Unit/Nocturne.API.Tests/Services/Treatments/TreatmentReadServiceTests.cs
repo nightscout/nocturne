@@ -21,7 +21,9 @@ namespace Nocturne.API.Tests.Services.Treatments;
 
 public class TreatmentReadServiceTests
 {
-    private readonly Mock<IV4ToLegacyProjectionService> _projection = new();
+    private const string StoredLoopId = "69f15fd2-8075-4deb-aea3-4352f455840d";
+
+    private readonly Mock<IV4ToLegacyProjectionService> _projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
     private readonly Mock<IPerTreatmentDecomposer> _decomposer = new Mock<IPerTreatmentDecomposer>().AnswersBatchPerTreatment();
     private readonly Mock<ITempBasalRepository> _tempBasalRepo = new();
     private readonly Mock<IBolusRepository> _bolusRepo = new();
@@ -41,14 +43,15 @@ public class TreatmentReadServiceTests
         _service = new TreatmentReadService(
             _projection.Object,
             _decomposer.Object,
-            _tempBasalRepo.Object,
-            _bolusRepo.Object,
-            _carbIntakeRepo.Object,
-            _bgCheckRepo.Object,
-            _noteRepo.Object,
-            _deviceEventRepo.Object,
-            _bolusCalcRepo.Object,
-            new Mock<IProfileActivationRepository>().AnswersServedIdsPerKey<IProfileActivationRepository, ProfileActivation>().Object,
+            TestLegacyRepositories.Of(
+                tempBasals: _tempBasalRepo.Object,
+                boluses: _bolusRepo.Object,
+                carbIntakes: _carbIntakeRepo.Object,
+                bgChecks: _bgCheckRepo.Object,
+                notes: _noteRepo.Object,
+                deviceEvents: _deviceEventRepo.Object,
+                bolusCalculations: _bolusCalcRepo.Object,
+                profileActivations: new Mock<IProfileActivationRepository>().AnswersServedIdsPerKey<IProfileActivationRepository, ProfileActivation>().Object),
             Mock.Of<IStateSpanService>(),
             new NeverSentUpstream(),
             _logs);
@@ -561,6 +564,7 @@ public class TreatmentReadServiceTests
         failed.Written.Select(t => t.Id).Should().Equal("t1", "t2");
         failed.Message.Should().Contain("was stored but could not be read back");
         failed.FailedIndex.Should().Be(1);
+        _logs.Errors.Should().BeEmpty();
     }
 
     [Fact]
@@ -678,34 +682,6 @@ public class TreatmentReadServiceTests
         (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
     }
 
-    [Theory]
-    [MemberData(nameof(DefectsInABatch))]
-    public async Task CreateAsync_WhenReportingWhatCommittedHitsADefect_PropagatesTheBatchsDefectAndLogsBoth(Exception defect)
-    {
-        var span = new Treatment { Id = "t1", Mills = 1000, EventType = "Temporary Target" };
-        var bad = new Treatment { Id = "t2", Mills = 2000, EventType = "Note" };
-        DecomposeAll();
-        var spanResult = new DecompositionResult { CorrelationId = Guid.NewGuid() };
-        spanResult.CreatedRecords.Add(new StateSpan { OriginalId = "t1", Category = StateSpanCategory.TemporaryTarget });
-        _decomposer
-            .Setup(d => d.DecomposeAsync(span, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(spanResult);
-        var batchDefect = new NotSupportedException();
-        FailOn(bad, batchDefect);
-        _projection
-            .Setup(p => p.GetProjectedStateSpanTreatmentAsync("t1", It.IsAny<CancellationToken>()))
-            .ThrowsAsync(defect);
-        _projection
-            .Setup(p => p.GetProjectedStateSpanTreatmentsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(defect);
-
-        var act = () => _service.CreateAsync([span, bad], WriteOrigin.Live, CancellationToken.None, []);
-
-        (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(batchDefect);
-        _logs.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Exception)
-            .Should().Equal(batchDefect, defect);
-    }
-
     [Fact]
     public async Task CreateAsync_WhenTheCallerCancelsTheReadBack_EndsTheBatchCarryingWhatWasStored()
     {
@@ -735,6 +711,18 @@ public class TreatmentReadServiceTests
     [Fact]
     public async Task CreateAsync_WhenReportingWhatCommittedHitsAStoreFailure_ReportsTheTreatmentUnderItsSentId()
     {
+        var (span, bad, unexpected) = ABatchFailingAfterASpanWasWritten();
+        ReportingFailsWith(new NpgsqlException("connection broken"));
+        var stored = new List<StoredTreatment>();
+
+        var act = () => _service.CreateAsync([span, bad], WriteOrigin.Live, CancellationToken.None, stored);
+
+        (await act.Should().ThrowAsync<NotSupportedException>()).Which.Should().BeSameAs(unexpected);
+        stored.Should().ContainSingle().Which.Should().BeOfType<StoredTreatment.Unnamed>();
+    }
+
+    private (Treatment Span, Treatment Bad, NotSupportedException Unexpected) ABatchFailingAfterASpanWasWritten()
+    {
         var span = new Treatment { Id = "t1", Mills = 1000, EventType = "Temporary Target" };
         var bad = new Treatment { Id = "t2", Mills = 2000, EventType = "Note" };
         DecomposeAll();
@@ -745,19 +733,69 @@ public class TreatmentReadServiceTests
             .ReturnsAsync(spanResult);
         var unexpected = new NotSupportedException();
         FailOn(bad, unexpected);
-        var failure = new NpgsqlException("connection broken");
+        return (span, bad, unexpected);
+    }
+
+    private void ReportingFailsWith(Exception failure)
+    {
         _projection
             .Setup(p => p.GetProjectedStateSpanTreatmentAsync("t1", It.IsAny<CancellationToken>()))
             .ThrowsAsync(failure);
         _projection
             .Setup(p => p.GetProjectedStateSpanTreatmentsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(failure);
-        var stored = new List<StoredTreatment>();
+    }
 
-        var act = () => _service.CreateAsync([span, bad], WriteOrigin.Live, CancellationToken.None, stored);
+    public static TheoryData<Exception> ReportFailuresThatAreNotTheStores
+    {
+        get
+        {
+            var failures = new TheoryData<Exception> { new OperationCanceledException() };
+            failures.Add(new InvalidOperationException("a second operation was started on this context"));
+            failures.Add(new NullReferenceException());
+            return failures;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(ReportFailuresThatAreNotTheStores))]
+    public async Task CreateAsync_WhenReportingWhatCommittedFailsOtherwise_SurfacesBothFailures(Exception reportFailure)
+    {
+        var (span, bad, unexpected) = ABatchFailingAfterASpanWasWritten();
+        ReportingFailsWith(reportFailure);
+
+        var act = () => _service.CreateAsync([span, bad], WriteOrigin.Live, CancellationToken.None, new List<StoredTreatment>());
+
+        var failed = (await act.Should().ThrowAsync<AggregateException>()).Which;
+        failed.Message.Should().StartWith("A failed batch of treatments could not report what it committed.");
+        failed.InnerExceptions.Should().HaveCount(2);
+        failed.InnerExceptions[0].Should().BeSameAs(unexpected);
+        failed.InnerExceptions[1].Should().BeSameAs(reportFailure);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenTheBatchFails_DoesNotLogItBeforeRethrowingIt()
+    {
+        var (span, bad, unexpected) = ABatchFailingAfterASpanWasWritten();
+
+        var act = () => _service.CreateAsync([span, bad], WriteOrigin.Live, CancellationToken.None, new List<StoredTreatment>());
 
         (await act.Should().ThrowAsync<NotSupportedException>()).Which.Should().BeSameAs(unexpected);
-        stored.Should().ContainSingle().Which.Should().BeOfType<StoredTreatment.Unnamed>();
+        _logs.Errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenAStoreFailureStopsTheBatch_DoesNotLogItItself()
+    {
+        var first = new Treatment { Id = "t1", Mills = 1000, EventType = "Note" };
+        var failing = new Treatment { Id = "t2", Mills = 2000, EventType = "Note" };
+        DecomposeAll(writes: true);
+        FailOn(failing, new NpgsqlException("connection broken"));
+
+        var act = () => _service.CreateAsync([first, failing], WriteOrigin.Live);
+
+        await act.Should().ThrowAsync<TreatmentBatchFailedException>();
+        _logs.Errors.Should().BeEmpty();
     }
 
     /// <param name="writes">Whether each treatment writes a record, so a batch that fails after it carries it as stored.</param>
@@ -973,13 +1011,14 @@ public class TreatmentReadServiceTests
     [Fact]
     public async Task DeleteAsync_IdAnOlderCreateEchoed_DeletesTheRecordStoredUnderTheClientId()
     {
-        var syncIdentifier = Guid.NewGuid().ToString().ToUpperInvariant();
+        var storedId = Guid.NewGuid().ToString();
+        var syncIdentifier = storedId.ToUpperInvariant();
         var echoed = MongoObjectId.Coerce(syncIdentifier)!;
         _carbIntakeRepo
             .Setup(r => r.GetByLegacyIdUuidPrefixAsync(echoed, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CarbIntake { Id = Guid.CreateVersion7(), LegacyId = syncIdentifier });
         _decomposer
-            .Setup(p => p.DeleteByLegacyIdAsync(syncIdentifier, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.DeleteByLegacyIdAsync(storedId, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
 
         var result = await _service.DeleteAsync(echoed, findUpstreamCopies: false);
@@ -1125,11 +1164,12 @@ public class TreatmentReadServiceTests
     [Fact]
     public async Task UpdateAsync_ByAnEchoedId_ReadsTheResultBackByTheUpsertKey()
     {
-        var syncIdentifier = Guid.NewGuid().ToString().ToUpperInvariant();
+        var storedId = Guid.NewGuid().ToString();
+        var syncIdentifier = storedId.ToUpperInvariant();
         var echoed = MongoObjectId.Coerce(syncIdentifier)!;
         var carb = new CarbIntake { Id = Guid.CreateVersion7(), LegacyId = syncIdentifier };
         _carbIntakeRepo.Setup(r => r.GetByLegacyIdUuidPrefixAsync(echoed, It.IsAny<CancellationToken>())).ReturnsAsync(carb);
-        _carbIntakeRepo.Setup(r => r.GetByLegacyIdAsync(syncIdentifier, It.IsAny<CancellationToken>())).ReturnsAsync(carb);
+        _carbIntakeRepo.Setup(r => r.GetByLegacyIdAsync(storedId, It.IsAny<CancellationToken>())).ReturnsAsync(carb);
         ProjectAs(carb.Id);
         _decomposer
             .Setup(d => d.DecomposeAsync(It.IsAny<Treatment>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
@@ -1139,7 +1179,7 @@ public class TreatmentReadServiceTests
 
         updated!.Id.Should().Be(carb.Id.ToString());
         _decomposer.Verify(d => d.DecomposeAsync(
-            It.Is<Treatment>(t => t.Id == syncIdentifier && t.Carbs == 25),
+            It.Is<Treatment>(t => t.Id == storedId && t.Carbs == 25),
             It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
         _carbIntakeRepo.Verify(r => r.GetByLegacyIdUuidPrefixAsync(echoed, It.IsAny<CancellationToken>()), Times.Once);
         _carbIntakeRepo.Verify(r => r.GetByLegacyIdHashAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -1163,7 +1203,7 @@ public class TreatmentReadServiceTests
         else
         {
             var carb = new CarbIntake { Id = Guid.CreateVersion7(), LegacyId = id };
-            _carbIntakeRepo.Setup(r => r.GetByLegacyIdAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(carb);
+            _carbIntakeRepo.Setup(r => r.GetByLegacyIdAsync(StoredLoopId, It.IsAny<CancellationToken>())).ReturnsAsync(carb);
             ProjectAs(carb.Id);
         }
 
@@ -1181,7 +1221,7 @@ public class TreatmentReadServiceTests
     {
         const string id = "69F15FD2-8075-4DEB-AEA3-4352F455840D";
         var carb = new CarbIntake { Id = Guid.CreateVersion7(), LegacyId = id };
-        _carbIntakeRepo.Setup(r => r.GetByLegacyIdAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(carb);
+        _carbIntakeRepo.Setup(r => r.GetByLegacyIdAsync(StoredLoopId, It.IsAny<CancellationToken>())).ReturnsAsync(carb);
         ProjectAs(carb.Id);
         _decomposer
             .Setup(d => d.DecomposeAsync(It.IsAny<Treatment>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))

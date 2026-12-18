@@ -80,7 +80,8 @@ public class GlookoNullRecordTests
         var tempBasals = new GlookoTempBasalMapper(Source, _timeMapper, NullLogger.Instance)
             .TransformV2ToTempBasals(batch);
 
-        tempBasals.Should().ContainSingle().Which.Rate.Should().Be(0.5);
+        tempBasals.Spans.Should().ContainSingle().Which.Rate.Should().Be(0.5);
+        tempBasals.SkippedRecords.Should().Be(1);
     }
 
     [Fact]

@@ -1,7 +1,7 @@
 import Root from "./confirm-dialog.svelte";
 
 export {
-	Root,
-	//
-	Root as ConfirmDialog,
+  Root,
+  //
+  Root as ConfirmDialog,
 };

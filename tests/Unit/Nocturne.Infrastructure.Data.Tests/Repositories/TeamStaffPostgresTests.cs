@@ -49,7 +49,7 @@ public class TeamStaffPostgresTests(TeamStaffPostgresTests.Database database)
 
     private TenantMembershipRepository Members() => new(Contexts(), AccountLinkRoutes.Off);
 
-    private SubjectRepository Subjects() => new(Contexts(), AccountLinkRoutes.Off);
+    private SubjectRepository Subjects() => new(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System);
 
     private Task<SubjectChange> DeleteSubjectAsync(Guid subjectId) =>
         SubjectDeletions.DeleteAsync(Contexts(), AccountLinkRoutes.Off, subjectId, default);
@@ -618,6 +618,122 @@ public class TeamStaffPostgresTests(TeamStaffPostgresTests.Database database)
 
         (await join.WaitAsync(Eventually.DefaultPatience)).Refusal.Should().BeNull();
         (await SiteStaffAsync(team)).Should().Equal((kept.Id, staff, TeamSiteStaffStatus.Approved));
+    }
+
+    private Task<bool> DeleteSiteAsync(Site site) => new TenantRepository(Contexts()).DeleteAsync(site.Id, default);
+
+    [Fact]
+    public async Task A_site_deleted_on_a_unit_takes_its_team_access_lock_in_the_owners_transaction_only()
+    {
+        var site = await NewSiteAsync();
+        await using var unit = DbUnitOfWork.Own(Context(retry: false));
+
+        await new TenantRepository(unit).Invoking(t => t.DeleteAsync(site.Id, default))
+            .Should().ThrowAsync<InvalidOperationException>();
+
+        await using var held = await unit.Context.Database.BeginTransactionAsync();
+        (await new TenantRepository(unit).DeleteAsync(site.Id, default)).Should().BeTrue();
+        (await unit.Context.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM pg_locks
+             WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND classid = {(long)TeamAccessLock.Class}
+            """).SingleAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_site_deleted_while_a_staff_member_joins_waits_for_the_join_and_takes_its_rows()
+    {
+        var (team, manager) = await TeamAsync();
+        var (site, _) = await FollowAsync(team, manager);
+        var (token, _) = await StaffInviteAsync(team, manager);
+        var staff = await NewSubjectAsync("staff");
+        await using var holder = Context(retry: false);
+        await using var held = await holder.Database.BeginTransactionAsync();
+        await holder.Database.ExecuteSqlAsync($"SELECT 1 FROM teams WHERE id = {team} FOR UPDATE");
+
+        var join = TeamWrites.JoinStaffAsync(Contexts(staff), token, staff, Now);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, join);
+        var deletion = DeleteSiteAsync(site);
+        await UntilWaitingAsync(2, join, deletion);
+        await held.RollbackAsync();
+
+        (await join.WaitAsync(Eventually.DefaultPatience)).Refusal.Should().BeNull();
+        (await deletion.WaitAsync(Eventually.DefaultPatience)).Should().BeTrue();
+        (await SiteStaffAsync(team)).Should().BeEmpty();
+        (await AccessIdsAsync(team)).Should().BeEmpty();
+        (await RowsOfSubjectAsync(site.Id, staff)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_staff_member_joining_while_a_site_is_deleted_gets_rows_only_for_the_sites_left()
+    {
+        var (team, manager) = await TeamAsync();
+        var (deleted, _) = await FollowAsync(team, manager);
+        var (kept, _) = await FollowAsync(team, manager);
+        var (token, _) = await StaffInviteAsync(team, manager);
+        var staff = await NewSubjectAsync("staff");
+        await using var holder = Context(retry: false);
+        await using var held = await holder.Database.BeginTransactionAsync();
+        await holder.Database.ExecuteSqlAsync($"SELECT 1 FROM tenants WHERE id = {deleted.Id} FOR KEY SHARE");
+
+        var deletion = DeleteSiteAsync(deleted);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, deletion);
+        var join = TeamWrites.JoinStaffAsync(Contexts(staff), token, staff, Now);
+        await UntilWaitingAsync(2, deletion, join);
+        await held.RollbackAsync();
+
+        (await deletion.WaitAsync(Eventually.DefaultPatience)).Should().BeTrue();
+        (await join.WaitAsync(Eventually.DefaultPatience)).Refusal.Should().BeNull();
+        (await SiteStaffAsync(team)).Should().Equal((kept.Id, staff, TeamSiteStaffStatus.Approved));
+    }
+
+    [Fact]
+    public async Task A_site_deleted_while_its_owner_approves_a_team_waits_for_the_approval_and_takes_its_rows()
+    {
+        var (team, manager) = await TeamAsync();
+        await JoinStaffAsync(team, manager);
+        var site = await NewSiteAsync();
+        var owner = await NewSubjectAsync("owner");
+        await OwnerOfAsync(site, owner);
+        var link = await AccessLinkAsync(team, manager);
+        await using var holder = Context(retry: false);
+        await using var held = await holder.Database.BeginTransactionAsync();
+        await holder.Database.ExecuteSqlAsync($"SELECT 1 FROM team_access_links WHERE token_hash = {link} FOR UPDATE");
+
+        var approval = TeamWrites.ApproveAccessAsync(Contexts(owner), link, Credential(owner), Grant(site, TeamStaffRule.TeamDecides), Now);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, approval);
+        var deletion = DeleteSiteAsync(site);
+        await UntilWaitingAsync(2, approval, deletion);
+        await held.RollbackAsync();
+
+        (await approval.WaitAsync(Eventually.DefaultPatience)).Refusal.Should().BeNull();
+        (await deletion.WaitAsync(Eventually.DefaultPatience)).Should().BeTrue();
+        (await AccessIdsAsync(team)).Should().BeEmpty();
+        (await SiteStaffAsync(team)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_owner_approving_a_team_while_their_site_is_deleted_is_refused_and_writes_nothing()
+    {
+        var (team, manager) = await TeamAsync();
+        await JoinStaffAsync(team, manager);
+        var site = await NewSiteAsync();
+        var owner = await NewSubjectAsync("owner");
+        await OwnerOfAsync(site, owner);
+        var link = await AccessLinkAsync(team, manager);
+        await using var holder = Context(retry: false);
+        await using var held = await holder.Database.BeginTransactionAsync();
+        await holder.Database.ExecuteSqlAsync($"SELECT 1 FROM tenants WHERE id = {site.Id} FOR KEY SHARE");
+
+        var deletion = DeleteSiteAsync(site);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, deletion);
+        var approval = TeamWrites.ApproveAccessAsync(Contexts(owner), link, Credential(owner), Grant(site, TeamStaffRule.TeamDecides), Now);
+        await UntilWaitingAsync(2, deletion, approval);
+        await held.RollbackAsync();
+
+        (await deletion.WaitAsync(Eventually.DefaultPatience)).Should().BeTrue();
+        (await approval.WaitAsync(Eventually.DefaultPatience)).Refusal.Should().Be(TeamAccessRefusal.NotOwner);
+        (await AccessIdsAsync(team)).Should().BeEmpty();
+        (await SiteStaffAsync(team)).Should().BeEmpty();
     }
 
     [Fact]

@@ -54,9 +54,7 @@ describe("FormField", () => {
     const el = inputLabelled("Username");
     const describedBy = el.getAttribute("aria-describedby");
     expect(describedBy).not.toBeNull();
-    expect(document.getElementById(describedBy!)?.textContent).toContain(
-      "3-32 characters."
-    );
+    expect(document.getElementById(describedBy!)?.textContent).toContain("3-32 characters.");
     expect(el.getAttribute("aria-invalid")).toBeNull();
   });
 

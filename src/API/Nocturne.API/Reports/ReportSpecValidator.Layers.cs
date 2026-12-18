@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nocturne.API.Helpers;
 using Nocturne.API.Reports.Derived;
 using Nocturne.Core.Models;
 
@@ -72,7 +73,7 @@ internal sealed partial class ReportSpecValidator
         if (!spec.TryGetProperty("version", out var version) || version.ValueKind == JsonValueKind.Null)
             Error("version", $"Missing. Send \"version\": {ReportSpec.CurrentVersion}.");
         else if (version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var v) || v != ReportSpec.CurrentVersion)
-            Error("version", $"{Shorten(version.GetRawText())} is not a supported version. Send the number {ReportSpec.CurrentVersion}.");
+            Error("version", $"{LogText.Quote(version.GetRawText())} is not a supported version. Send the number {ReportSpec.CurrentVersion}.");
 
         var title = OptionalString(spec, "title", "title", ReportSpec.MaxTitleLength, Error);
         var reportRange = spec.TryGetProperty("range", out var r) ? ReadRange(r, "range", now, Error) : null;
@@ -195,7 +196,7 @@ internal sealed partial class ReportSpecValidator
         if (!panel.TryGetProperty("kind", out var k) || k.ValueKind != JsonValueKind.String)
             Error($"{at}.kind", $"Missing. Send one of: {EnumWireNames<ReportPanelKind>.Join(Enum.GetValues<ReportPanelKind>())}.");
         else if (EnumWireNames<ReportPanelKind>.Parse(k.GetString()) is not { } parsed)
-            Error($"{at}.kind", $"'{Shorten(k.GetString()!)}' is not a kind of panel. Send one of: {EnumWireNames<ReportPanelKind>.Join(Enum.GetValues<ReportPanelKind>())}.");
+            Error($"{at}.kind", $"'{LogText.Quote(k.GetString()!)}' is not a kind of panel. Send one of: {EnumWireNames<ReportPanelKind>.Join(Enum.GetValues<ReportPanelKind>())}.");
         else
             kind = parsed;
 
@@ -307,7 +308,7 @@ internal sealed partial class ReportSpecValidator
         foreach (var name in columns.Where(n => fields.All(f => f.Name != n)))
             error($"{at}.columns", dataset.FieldsFor(ReportPanelKind.Table).Any(f => f.Name == name && f.Companion)
                 ? $"'{name}' comes with every row and cannot be shown on its own. Fields: {names}."
-                : $"'{Shorten(name)}' is not a field of {dataset.Name}. Fields: {names}.");
+                : $"'{LogText.Quote(name)}' is not a field of {dataset.Name}. Fields: {names}.");
         return columns;
     }
 
@@ -562,7 +563,7 @@ internal sealed partial class ReportSpecValidator
                     + $"{string.Join(" or ", dataset.PanelKinds.Select(PanelKindWords))}.");
                 return null;
             }
-            fields = [.. dataset.FieldsFor(ReportPanelKind.Chart).Where(f => !f.Companion).Select(f => f.ResolveUnit(useMmol))];
+            fields = [.. dataset.FieldsFor(ReportPanelKind.Chart).Where(f => !f.Companion).Select(f => f.ResolveUnit(useMmol, a1cMmolMol))];
             marks = dataset.Marks;
             var layerParameters = parameters;
             defaults = m => dataset.DefaultBindings(m, layerParameters);
@@ -716,7 +717,7 @@ internal sealed partial class ReportSpecValidator
         }
         if (ReportDerivedOps.Find(opElement.GetString()!) is not { } op)
         {
-            error($"{at}.op", $"'{Shorten(opElement.GetString()!)}' is not a derived series. Send one of: {names}.");
+            error($"{at}.op", $"'{LogText.Quote(opElement.GetString()!)}' is not a derived series. Send one of: {names}.");
             return null;
         }
 
@@ -804,7 +805,7 @@ internal sealed partial class ReportSpecValidator
                 var setting = fields.FirstOrDefault(x => x.Name == fieldName && x.Setting != ReportSetting.None);
                 error($"{path}.field", setting is not null
                     ? $"{NotDataWords(setting)} A derived series uses the data only. Send a field of the data: {string.Join(", ", usable.Select(x => x.Name))}."
-                    : (fieldName is null ? "Missing. " : $"'{Shorten(fieldName)}' cannot be a source. ")
+                    : (fieldName is null ? "Missing. " : $"'{LogText.Quote(fieldName)}' cannot be a source. ")
                       + $"Send a number field of {dataset.Label}: {string.Join(", ", usable.Select(x => x.Name))}.");
                 return null;
             }
@@ -831,7 +832,7 @@ internal sealed partial class ReportSpecValidator
             }
             var sourceSpec = new ReportSourceSpec { Dataset = parameters, Field = field.Name, Series = series };
             reads.Add(new LayerRead(dataset, parameters, axis.Name, ReportSpecRunner.SourceShape(sourceSpec)));
-            var resolved = field.ResolveUnit(useMmol);
+            var resolved = field.ResolveUnit(useMmol, a1cMmolMol);
             return (sourceSpec,
                 new ReportSourceInfo(resolved, axis.AxisKind!.Value, resolved.Label));
         }
@@ -854,7 +855,7 @@ internal sealed partial class ReportSpecValidator
         var chosen = output.FirstOrDefault(x => x.Name == fieldName);
         if (chosen is null)
         {
-            error($"{path}.field", (fieldName is null ? "Missing. " : $"'{Shorten(fieldName)}' is not a field of this series. ")
+            error($"{path}.field", (fieldName is null ? "Missing. " : $"'{LogText.Quote(fieldName)}' is not a field of this series. ")
                 + $"Send one of: {string.Join(", ", output.Select(x => x.Name))}.");
             return null;
         }
@@ -928,7 +929,7 @@ internal sealed partial class ReportSpecValidator
             if (field is null && companions.Contains(name))
                 Error($"{at}.{key}", $"'{name}' comes with every row and cannot be drawn on its own. Fields: {names}.");
             else if (field is null)
-                Error($"{at}.{key}", $"'{Shorten(name)}' is not a field here. Fields: {names}.");
+                Error($"{at}.{key}", $"'{LogText.Quote(name)}' is not a field here. Fields: {names}.");
             return field;
         }
 
@@ -970,12 +971,15 @@ internal sealed partial class ReportSpecValidator
         }
 
         var ySlot = SlotOf("y");
-        IReadOnlyList<string>? fallbackY = defaults?.Y
+        var edges = mark == ReportMark.Band ? List("edges", defaults?.Edges) : null;
+        // The default middle line belongs with the default edges: a band of other edges, such as a target range, draws a
+        // middle line only when it names one, or it would draw the dataset's middle a second time.
+        var defaultY = edges is not null && defaults?.Edges is { } defaultEdges && !edges.SequenceEqual(defaultEdges) ? null : defaults?.Y;
+        IReadOnlyList<string>? fallbackY = defaultY
             ?? (mark == ReportMark.Markers ? [.. fields.Where(f => f.Marker is not null).Select(f => f.Name)]
                 : mark == ReportMark.Band ? null
                 : First(ySlot) is { } firstNumber ? [firstNumber.Name] : null);
         var y = List("y", fallbackY) ?? [];
-        var edges = mark == ReportMark.Band ? List("edges", defaults?.Edges) : null;
         var series = slots.Any(s => s.Key == "series") ? Text("series", defaults?.Series) : null;
         // The default line belongs with the default points on the default axis: a layer that draws other points, or lays
         // them along another axis, draws a line only when it names one.

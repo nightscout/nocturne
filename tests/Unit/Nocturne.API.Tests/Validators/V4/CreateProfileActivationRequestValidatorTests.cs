@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using FluentValidation.TestHelper;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Validators.V4;
@@ -63,5 +64,29 @@ public class CreateProfileActivationRequestValidatorTests
         var request = Valid();
         request.DurationMinutes = minutes;
         _validator.TestValidate(request).ShouldHaveValidationErrorFor(x => x.DurationMinutes);
+    }
+
+    [Theory]
+    [InlineData(nameof(CreateProfileActivationRequest.Percentage))]
+    [InlineData(nameof(CreateProfileActivationRequest.TimeshiftHours))]
+    [InlineData(nameof(CreateProfileActivationRequest.DurationMinutes))]
+    public void The_range_the_schema_publishes_is_the_range_the_validator_enforces(string property)
+    {
+        var range = typeof(CreateProfileActivationRequest).GetProperty(property)!
+            .GetCustomAttributes(typeof(RangeAttribute), false).Cast<RangeAttribute>().Single();
+        var min = (int)range.Minimum;
+        var max = (int)range.Maximum;
+
+        bool Accepts(int value)
+        {
+            var request = Valid();
+            typeof(CreateProfileActivationRequest).GetProperty(property)!.SetValue(request, value);
+            return !_validator.TestValidate(request).Errors.Any(e => e.PropertyName == property);
+        }
+
+        Accepts(min).Should().BeTrue();
+        Accepts(max).Should().BeTrue();
+        Accepts(min - 1).Should().BeFalse();
+        Accepts(max + 1).Should().BeFalse();
     }
 }

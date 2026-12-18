@@ -339,6 +339,27 @@ public class JobSchedulerTests
     }
 
     [Fact]
+    public async Task A_failure_whose_error_is_cut_at_a_surrogate_pair_keeps_no_half_of_it()
+    {
+        const string Prefix = "InvalidOperationException: ";
+        var scheduler = Scheduler(new ProbeJob("probe")
+        {
+            Throw = new InvalidOperationException(new string('x', 2000 - Prefix.Length - 1) + "\U0001F600tail"),
+        });
+        var lease = Lease("probe", attempts: 2);
+        Claims(lease);
+
+        await scheduler.PollAsync(default);
+        await scheduler.DrainAsync();
+
+        _ledger.Verify(l => l.FailAsync(
+            lease,
+            Prefix + new string('x', 2000 - Prefix.Length - 1),
+            Now.AddMinutes(4),
+            It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
     public async Task A_failure_with_attempts_left_backs_off()
     {
         var scheduler = Scheduler(new ProbeJob("probe") { Throw = new InvalidOperationException("boom"), MaxAttempts = 3 });

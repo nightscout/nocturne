@@ -8,29 +8,30 @@ export interface OnboardingResult {
 }
 
 /**
- * Whether an API failure is the "no tenant exists yet" 503 the tenant-resolution middleware
- * serves on a host that names no tenant. It is the one API failure that positively identifies a
- * fresh install: every other host with no resolved tenant (a multi-tenant apex, a reserved
- * dashboard slug, an unknown subdomain) gets a 404 instead.
+ * Whether an API failure is the "no tenant exists yet" 503 the tenant-resolution middleware serves
+ * on a host that names no tenant. It is the one API failure that positively identifies a fresh
+ * install: every other host with no resolved tenant (a multi-tenant apex, a reserved dashboard
+ * slug, an unknown subdomain) gets a 404 instead.
  *
- * Only sound for an endpoint marked [AllowDuringSetup]. TenantSetupMiddleware serves its own 503
- * to every other endpoint while an instance awaits first-run setup, which this would read as the
- * tenant-resolution 503 and so as a fresh install. GET /api/auth/passkey/status, the caller
- * below, is [AllowDuringSetup] and short-circuits that middleware.
+ * Only sound for an endpoint marked [AllowDuringSetup]. TenantSetupMiddleware serves its own 503 to
+ * every other endpoint while an instance awaits first-run setup, which this would read as the
+ * tenant-resolution 503 and so as a fresh install. GET /api/auth/passkey/status, the caller below,
+ * is [AllowDuringSetup] and short-circuits that middleware.
  */
 export function isFreshInstallError(err: unknown): boolean {
   return !!err && typeof err === "object" && "status" in err && err.status === 503;
 }
 
 /**
- * Check if onboarding has been completed.
- * Fast path: cookie check (no API call).
- * Slow path: if cookie missing, query the API and re-set the cookie if complete.
+ * Check if onboarding has been completed. Fast path: cookie check (no API call). Slow path: if
+ * cookie missing, query the API and re-set the cookie if complete.
  */
 export async function checkOnboarding(
   cookies: Cookies,
-  apiClient: { passkey: { getAuthStatus(signal?: AbortSignal): Promise<{ onboardingCompleted?: boolean }> } },
-  isSecure: boolean,
+  apiClient: {
+    passkey: { getAuthStatus(signal?: AbortSignal): Promise<{ onboardingCompleted?: boolean }> };
+  },
+  isSecure: boolean
 ): Promise<OnboardingResult> {
   // Fast path — cookie present
   if (cookies.get(COOKIE_NAME) === "true") {
@@ -70,9 +71,7 @@ export async function checkOnboarding(
   }
 }
 
-/**
- * Clear the onboarding cookie so the next navigation re-evaluates.
- */
+/** Clear the onboarding cookie so the next navigation re-evaluates. */
 export function invalidateOnboardingCache(cookies: Cookies): void {
   cookies.delete(COOKIE_NAME, { path: "/" });
 }
