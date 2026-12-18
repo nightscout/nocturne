@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Attributes;
 using Nocturne.Core.Models.Serializers;
 using Nocturne.Core.Models.V4;
@@ -201,6 +202,11 @@ public class Treatment : ProcessableDocumentBase
 
         return 0;
     }
+
+    /// <summary>Trio uploads overrides as Exercise treatments with the preset name in notes.</summary>
+    public bool IsTrioExercise() =>
+        string.Equals(EventType?.Trim(), TreatmentTypes.Exercise, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(EnteredBy, "Trio", StringComparison.OrdinalIgnoreCase);
 
     private static bool TryParseIsoMills(string? iso, out long mills)
     {
