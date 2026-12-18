@@ -1,9 +1,11 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -25,13 +27,13 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
     public ConnectorFoodEntryRepository(
         INocturneDbContextFactory contexts,
         ILogger<ConnectorFoodEntryRepository> logger,
-        IRecordChangePublisher? changes = null,
-        TimeProvider? time = null)
+        TimeProvider time,
+        IRecordChangePublisher? changes = null)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _changes = changes;
-        _time = time ?? TimeProvider.System;
+        _time = time;
     }
 
     /// <inheritdoc />
@@ -186,6 +188,16 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         var batchFoodCache = new Dictionary<string, FoodEntity>(StringComparer.OrdinalIgnoreCase);
         var batchEntryKeys = new HashSet<(string ConnectorSource, string ExternalEntryId)>();
 
+        // A purge that keeps a source's entries out leaves a block for each, which a resync must not undo.
+        var heldEntryKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var bySource in imports
+                     .Where(i => !string.IsNullOrWhiteSpace(i.ConnectorSource) && !string.IsNullOrWhiteSpace(i.ExternalEntryId))
+                     .GroupBy(i => i.ConnectorSource.Trim(), StringComparer.Ordinal))
+            heldEntryKeys.UnionWith(await db.HeldKeysFromAsync<ConnectorFoodEntryEntity>(
+                RecreationBlockKind.ExternalKey,
+                bySource.Select(i => ExternalKey(bySource.Key, i.ExternalEntryId.Trim())),
+                bySource.Key, ct));
+
         foreach (var import in imports)
         {
             if (string.IsNullOrWhiteSpace(import.ConnectorSource))
@@ -207,7 +219,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             // The lookup below cannot see an entry this batch has added but not saved, so a second
             // import of one key would insert a second row. The first import's values stand, as a
             // caller that keys its own records by entry id keeps the first it sees.
-            if (!batchEntryKeys.Add((connectorSource, externalEntryId)))
+            if (!batchEntryKeys.Add((connectorSource, externalEntryId))
+                || heldEntryKeys.Contains(ExternalKey(connectorSource, externalEntryId)))
             {
                 continue;
             }
@@ -295,6 +308,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                     Protein = import.Protein,
                     Fat = import.Fat,
                     Energy = import.Energy,
+                    Fiber = import.Fiber,
+                    Nutrients = SerializeNutrients(import.Nutrients),
                     Servings = import.Servings,
                     ServingDescription = import.ServingDescription,
                     Status = ConnectorFoodEntryStatus.Pending,
@@ -352,6 +367,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                 entryEntity.Protein = import.Protein;
                 entryEntity.Fat = import.Fat;
                 entryEntity.Energy = import.Energy;
+                entryEntity.Fiber = import.Fiber;
+                entryEntity.Nutrients = SerializeNutrients(import.Nutrients);
                 entryEntity.Servings = import.Servings;
                 entryEntity.ServingDescription = import.ServingDescription;
             }
@@ -444,7 +461,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             Category = food.BrandName ?? string.Empty,
             Subcategory = string.Empty,
             Portion = (double)food.Portion,
-            Unit = string.IsNullOrWhiteSpace(food.Unit) ? "g" : TruncateUnit(food.Unit),
+            Unit = string.IsNullOrWhiteSpace(food.Unit) ? "g" : ColumnText.Fit(food.Unit, ColumnLengths.Food.Unit),
             Carbs = (double)food.Carbs,
             Protein = (double)food.Protein,
             Fat = (double)food.Fat,
@@ -460,15 +477,12 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         entity.Name = food.Name;
         entity.Category = food.BrandName ?? string.Empty;
         entity.Portion = (double)food.Portion;
-        entity.Unit = string.IsNullOrWhiteSpace(food.Unit) ? entity.Unit : TruncateUnit(food.Unit);
+        entity.Unit = string.IsNullOrWhiteSpace(food.Unit) ? entity.Unit : ColumnText.Fit(food.Unit, ColumnLengths.Food.Unit);
         entity.Carbs = (double)food.Carbs;
         entity.Protein = (double)food.Protein;
         entity.Fat = (double)food.Fat;
         entity.Energy = (double)food.Energy;
     }
-
-    private static string TruncateUnit(string unit) =>
-        unit.Length <= ColumnLengths.Food.Unit ? unit : unit[..ColumnLengths.Food.Unit];
 
     private static ConnectorFoodEntry MapToDomain(ConnectorFoodEntryEntity entity) =>
         MapToDomain(entity, entity.Food);
@@ -490,10 +504,149 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             Protein = entity.Protein,
             Fat = entity.Fat,
             Energy = entity.Energy,
+            Fiber = entity.Fiber,
+            Nutrients = DeserializeNutrients(entity.Nutrients),
             Servings = entity.Servings,
             ServingDescription = entity.ServingDescription,
             Status = entity.Status,
+            MatchedCarbIntakeId = entity.MatchedCarbIntakeId,
             ResolvedAt = entity.ResolvedAt,
         };
     }
+
+    private static string? SerializeNutrients(List<FoodNutrient>? nutrients) =>
+        nutrients is { Count: > 0 } ? JsonSerializer.Serialize(nutrients) : null;
+
+    private static List<FoodNutrient>? DeserializeNutrients(string? json) =>
+        string.IsNullOrEmpty(json) ? null : JsonSerializer.Deserialize<List<FoodNutrient>>(json);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ConnectorFoodEntry>> GetBySourceConsumedInAsync(
+        string connectorSource, DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var entities = await db.ConnectorFoodEntries
+            .AsNoTracking()
+            .Include(e => e.Food)
+            .Where(e => e.ConnectorSource == connectorSource
+                        && e.Status != ConnectorFoodEntryStatus.Deleted
+                        && e.ConsumedAt >= from
+                        && e.ConsumedAt < to)
+            .ToListAsync(ct);
+        return entities.Select(MapToDomain).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ConnectorFoodEntry>> GetBySourceExternalIdsAsync(
+        string connectorSource, IReadOnlyCollection<string> externalEntryIds, CancellationToken ct = default)
+    {
+        if (externalEntryIds.Count == 0) return [];
+        await using var db = await _contexts.CreateAsync(ct);
+        var entities = await db.ConnectorFoodEntries
+            .AsNoTracking()
+            .Include(e => e.Food)
+            .Where(e => e.ConnectorSource == connectorSource && externalEntryIds.Contains(e.ExternalEntryId))
+            .ToListAsync(ct);
+        return entities.Select(MapToDomain).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ConnectorFoodEntry>> GetMatchedToAsync(
+        IReadOnlyCollection<Guid> carbIntakeIds, CancellationToken ct = default)
+    {
+        if (carbIntakeIds.Count == 0) return [];
+        await using var db = await _contexts.CreateAsync(ct);
+        var entities = await db.ConnectorFoodEntries
+            .AsNoTracking()
+            .Include(e => e.Food)
+            .Where(e => e.Status == ConnectorFoodEntryStatus.Matched
+                        && e.MatchedCarbIntakeId != null
+                        && carbIntakeIds.Contains(e.MatchedCarbIntakeId.Value))
+            .ToListAsync(ct);
+        return entities.OrderBy(e => e.ConsumedAt).Select(MapToDomain).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task SetResolutionAsync(
+        IReadOnlyCollection<Guid> ids,
+        ConnectorFoodEntryStatus status,
+        Guid? matchedCarbIntakeId,
+        CancellationToken ct = default)
+    {
+        if (ids.Count == 0) return;
+        await using var db = await _contexts.CreateAsync(ct);
+        var now = _time.GetUtcNow();
+        var entities = await db.ConnectorFoodEntries.Where(e => ids.Contains(e.Id)).ToListAsync(ct);
+        foreach (var entity in entities)
+        {
+            entity.Status = status;
+            entity.MatchedCarbIntakeId = status == ConnectorFoodEntryStatus.Matched ? matchedCarbIntakeId : null;
+            entity.ResolvedAt = status == ConnectorFoodEntryStatus.Pending ? null : now;
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<ConnectorFoodEntryStats?> DescribeSourceAsync(
+        string connectorSource, DateTime? since, DateTime last24Hours, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var entries = db.ConnectorFoodEntries.AsNoTracking()
+            .Where(e => e.ConnectorSource == connectorSource && e.Status != ConnectorFoodEntryStatus.Deleted);
+        if (since is { } from)
+        {
+            var fromOffset = new DateTimeOffset(DateTime.SpecifyKind(from, DateTimeKind.Utc));
+            entries = entries.Where(e => e.ConsumedAt >= fromOffset);
+        }
+        var last24 = new DateTimeOffset(DateTime.SpecifyKind(last24Hours, DateTimeKind.Utc));
+        var stats = await entries
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Count = g.LongCount(),
+                CountLast24Hours = g.Count(e => e.ConsumedAt >= last24),
+                Latest = g.Max(e => e.ConsumedAt),
+                Oldest = g.Min(e => e.ConsumedAt),
+            })
+            .FirstOrDefaultAsync(ct);
+        return stats is null
+            ? null
+            : new ConnectorFoodEntryStats(stats.Count, stats.CountLast24Hours, stats.Latest.UtcDateTime, stats.Oldest.UtcDateTime);
+    }
+
+    /// <inheritdoc />
+    public async Task<int> PurgeSourceAsync(string connectorSource, bool keepOut, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var entries = await db.ConnectorFoodEntries
+            .Where(e => e.ConnectorSource == connectorSource)
+            .ToListAsync(ct);
+        var deletedAt = _time.GetUtcNow().UtcDateTime;
+        if (keepOut)
+        {
+            var held = await db.HeldKeysFromAsync<ConnectorFoodEntryEntity>(
+                RecreationBlockKind.ExternalKey, entries.Select(e => ExternalKey(e.ConnectorSource, e.ExternalEntryId)),
+                connectorSource, ct);
+            foreach (var entry in entries.Where(e => !held.Contains(ExternalKey(e.ConnectorSource, e.ExternalEntryId))))
+                db.RecreationBlocks.Add(new RecreationBlockEntity
+                {
+                    TenantId = db.TenantId,
+                    RecordTable = "connector_food_entries",
+                    KeyKind = RecreationBlockKind.ExternalKey,
+                    Key = ExternalKey(entry.ConnectorSource, entry.ExternalEntryId),
+                    DataSource = connectorSource,
+                    DeletedAt = deletedAt,
+                });
+        }
+        else
+        {
+            await db.ReleaseAsync<ConnectorFoodEntryEntity>(new RecordSelector.BySource(connectorSource), ct);
+        }
+        db.ConnectorFoodEntries.RemoveRange(entries);
+        await db.SaveChangesAsync(ct);
+        return entries.Count;
+    }
+
+    private static string ExternalKey(string connectorSource, string externalEntryId) =>
+        $"{connectorSource}|{externalEntryId}";
 }

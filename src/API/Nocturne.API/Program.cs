@@ -21,6 +21,7 @@ using Nocturne.API.Services.Docs;
 using Nocturne.API.Services.Health.GoogleHealth;
 using Nocturne.API.Services.Health.Oura;
 using Nocturne.API.Services.Peers;
+using Nocturne.API.Services.Relay;
 using Nocturne.API.Services.Seeding;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Models.Authorization;
@@ -174,6 +175,8 @@ builder.Services.AddScoped<GoogleHealthService>();
 builder.Services.AddScoped<IGoogleHealthService>(provider => provider.GetRequiredService<GoogleHealthService>());
 builder.Services.AddScoped<IConnectorDataPurge>(provider => provider.GetRequiredService<GoogleHealthService>());
 builder.Services.AddGoogleHealthPlatform();
+builder.Services.AddScoped<GoogleHealthNutritionWriter>();
+builder.Services.AddScoped<Nocturne.API.Services.V4.FoodLogCarbHolds>();
 builder.Services.AddScoped<IGoogleHealthReadingWriter, GoogleHealthReadingWriter>();
 builder.Services.AddHostedService<GoogleHealthWorker>();
 builder.Services.AddScoped<OuraImportService>();
@@ -202,6 +205,7 @@ builder.Services.AddControllers(options =>
     options.Filters.Add<RecreationBlockedFilter>();
     options.Filters.Add<RefusalFilter>();
     options.Filters.Add<RemoteAccountAccessFilter>();
+    options.Filters.Add<RelayOnlyOwnerFilter>();
     options.Filters.AddService<ReadAccessAuditFilter>();
     options.AddNocturneBindingConventions();
 })
@@ -245,6 +249,7 @@ builder.Services.AddConnectorInfrastructure(builder.Configuration);
 builder.Services.AddMigrationServices();
 builder.Services.AddCustomReports();
 builder.Services.AddPeers(builder.Configuration);
+builder.Services.AddRelay(builder.Configuration, builder.Environment);
 
 
 // Configure JWT authentication - derive signing key from instance key

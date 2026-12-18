@@ -113,6 +113,7 @@ public static class ScenarioConversions
             TargetLow = ctx.TargetLow,
             TargetHigh = ctx.TargetHigh,
             LastCarbAt = Utc(ctx.LastCarbAt),
+            LastFluidAt = Utc(ctx.LastFluidAt),
             LastBolusAt = Utc(ctx.LastBolusAt),
             TenantTimeZoneId = ctx.TenantTimeZoneId,
             ActivePumpModes = ctx.ActivePumpModes?

@@ -10,6 +10,7 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.SetupHub;
@@ -86,7 +87,7 @@ public class SetupAlertsControllerTests
         return new AlertSetupService(
             contexts.Object, Mock.Of<ITenantRepository>(), Mock.Of<ITenantGlucoseUnits>(), Mock.Of<ITenantMembershipRepository>(),
             Mock.Of<ISubjectRepository>(), rules.Object, Mock.Of<IRuleScopeClassifier>(), Mock.Of<ISecretEncryptionService>(),
-            Mock.Of<IAlertDeliveryService>(), null!, null!, TimeProvider.System);
+            Mock.Of<IAlertDeliveryService>(), null!, null!, TimeProvider.System, TestRelayGate.Off);
     }
 
     private static SetupAlertsController Controller(AlertSetupService service) => new(service)

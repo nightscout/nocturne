@@ -212,6 +212,25 @@ public class CanonicalGlucoseStreamTests
         result.Should().ContainSingle(r => r.DataSource == relay, "the relay still fills a bucket the device missed");
     }
 
+    [Theory]
+    [InlineData("dexcom-connector")]
+    [InlineData("xdrip")]
+    public void TheTwiistPseudoDevice_LosesEveryBucketToTheCgmsOwnStream_WhicheverKeySortsFirst(string cgm)
+    {
+        var readings = new List<SensorGlucose>
+        {
+            Reading(0, source: DataSources.TwiistConnector, device: "relayed-cgm"),
+            Reading(1, source: cgm, device: "own"),
+            Reading(5, source: DataSources.TwiistConnector, device: "relayed-cgm"),
+        };
+
+        var result = CanonicalGlucoseStream.Select(readings, []);
+
+        result.Should().HaveCount(2);
+        result.Should().ContainSingle(r => r.DataSource == cgm);
+        result.Should().ContainSingle(r => r.DataSource == DataSources.TwiistConnector);
+    }
+
     [Fact]
     public void TwoPseudoDevices_StitchDeterministically_NotBlended()
     {

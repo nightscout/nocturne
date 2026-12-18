@@ -178,7 +178,7 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
     {
         var activations = Table<IProfileActivationRepository, V4Models.ProfileActivation>();
         activations.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string>());
+            .ReturnsAsync(HeldLegacyIds.None);
         activations.Setup(r => r.GetOverlappingAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         activations.Setup(r => r.GetStartingAfterAsync(It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))

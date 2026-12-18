@@ -524,8 +524,8 @@ public class NightscoutRealtimeListenerTests
 
         using var context = db.CreateContext(tenantId);
         var stored = new ConnectorConfigurationService(
-            new ConnectorConfigurationRepository(context.AsFactory()),
-            new SubjectRepository(context.AsFactory(), AccountLinkRoutes.Off),
+            new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
+            new SubjectRepository(context.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new OAuthGrantRepository(context.AsFactory()),
             new MarkingSecrets(),
             Mock.Of<ISignalRBroadcastService>(),
@@ -573,8 +573,8 @@ public class NightscoutRealtimeListenerTests
 
         using var context = db.CreateContext(tenantId);
         var stored = new ConnectorConfigurationService(
-            new ConnectorConfigurationRepository(context.AsFactory()),
-            new SubjectRepository(context.AsFactory(), AccountLinkRoutes.Off),
+            new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
+            new SubjectRepository(context.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new OAuthGrantRepository(context.AsFactory()),
             new MarkingSecrets(),
             Mock.Of<ISignalRBroadcastService>(),

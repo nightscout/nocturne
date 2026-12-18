@@ -74,6 +74,14 @@ describe("Authentication error page", () => {
     await expect.element(page.getByText("INJECTED")).not.toBeInTheDocument();
   });
 
+  it("words a Nocturne Relay error itself", async () => {
+    visit("relay_plan_ended");
+
+    await expect
+      .element(page.getByText("The Nocturne Relay plan of this server has ended.", { exact: true }))
+      .toBeInTheDocument();
+  });
+
   it("answers a code it does not know with a generic sentence", async () => {
     visit("a_code_only_the_provider_knows");
 
@@ -109,5 +117,15 @@ describe("Authentication error page", () => {
     await expect
       .element(page.getByRole("link", { name: "Request a new link" }))
       .toHaveAttribute("href", "/auth/recovery/email");
+  });
+
+  it("says that new relay links wait for the plan to be paid, not to link the relay", async () => {
+    visit("relay_not_linked");
+
+    await expect.element(page.getByText("New sign-ins paused")).toBeVisible();
+    await expect.element(page.getByText(/grace period/)).toBeVisible();
+    await expect
+      .element(page.getByText(/You cannot link it until the plan is paid again/))
+      .toBeVisible();
   });
 });

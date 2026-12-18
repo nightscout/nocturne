@@ -282,8 +282,12 @@ public sealed record PlatformAdminDirectory(IReadOnlyList<PlatformAdminMembershi
 /// <summary>What removing a membership's direct reason did.</summary>
 /// <param name="Outcome">Whether it was removed, or why not.</param>
 /// <param name="MembershipKept">Whether the membership stays for another reason; false when it went with the direct reason.</param>
-/// <param name="KeptAccessEndsAt">The end of the membership that stays; null when it has none or did not stay.</param>
-public sealed record DirectReasonRemoval(OwnerGuardedChange Outcome, bool MembershipKept, DateTime? KeptAccessEndsAt);
+/// <param name="AccessEndLoweredTo">
+/// The end the membership that stays now has when that is earlier than the one it had, or it had none; null
+/// when the end was left as it was or the membership did not stay. What the member made outlives that end
+/// until it is capped there.
+/// </param>
+public sealed record DirectReasonRemoval(OwnerGuardedChange Outcome, bool MembershipKept, DateTime? AccessEndLoweredTo);
 
 /// <summary>What setting a membership's access end did.</summary>
 /// <param name="Outcome">Whether it was set, or why not.</param>

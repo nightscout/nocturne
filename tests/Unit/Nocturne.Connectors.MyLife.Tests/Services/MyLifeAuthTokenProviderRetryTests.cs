@@ -179,13 +179,13 @@ public class MyLifeAuthTokenProviderRetryTests
 
         return new MyLifeAuthTokenProvider(
             httpClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<MyLifeConnectorConfiguration>(null, null, null),
             tenantAccessor,
             new MyLifeSoapClient(httpClient, NullLogger<MyLifeSoapClient>.Instance),
             new MyLifeSessionCache(),
             logger ?? NullLogger<MyLifeAuthTokenProvider>.Instance,
-            retryDelay.Object);
+            retryDelay.Object, timeProvider: TimeProvider.System);
     }
 
     /// <summary>Answers the three SOAP calls of a MyLife login, with per-test failure injection.</summary>

@@ -51,13 +51,13 @@ public class DeviceSetupServiceTests
         var factory = new TestNocturneDbContextFactory(_db);
         _service = new DeviceSetupService(
             factory,
-            new ConnectorConfigurationRepository(factory),
-            new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance),
-            new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance),
+            new ConnectorConfigurationRepository(factory, time: TimeProvider.System),
+            new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System),
+            new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance, time: TimeProvider.System),
             new PatientRecordRepository(factory, NullLogger<PatientRecordRepository>.Instance),
             _reattribution.Object,
-            new TrackerRepository(factory),
-            new TrackerRepository(factory),
+            new TrackerRepository(factory, timeProvider: TimeProvider.System),
+            new TrackerRepository(factory, timeProvider: TimeProvider.System),
             _ruleSync.Object,
             _therapySettings.Object,
             new ConsumableTrackerWriter(

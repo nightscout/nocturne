@@ -1355,7 +1355,7 @@ public class CareLinkConnectorServiceTests
 
             TokenProvider = new HandlerBackedTokenProvider(
                 new HttpClient(handler),
-                new ConnectorTokenCache(),
+                new ConnectorTokenCache(TimeProvider.System),
                 serverResolver,
                 ResolvedTenant.Accessor(),
                 NullLogger<CareLinkAuthTokenProvider>.Instance,
@@ -1417,6 +1417,7 @@ public class CareLinkConnectorServiceTests
                 configService.Object,
                 logger ?? NullLogger<CareLinkConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
+                TimeProvider.System,
                 publisher,
                 timezoneTimeline,
                 therapySettings: therapySettings);

@@ -27,7 +27,7 @@ public class SupportedDataTypesFromRegistrationTests
 
     private class Service<TConfig>(ConnectorServerResolver<TConfig> resolver)
         : BaseConnectorService<TConfig>(
-            new HttpClient(), resolver, NullLogger.Instance, new RecordingRetryDelayStrategy())
+            new HttpClient(), resolver, NullLogger.Instance, new RecordingRetryDelayStrategy(), timeProvider: TimeProvider.System)
         where TConfig : BaseConnectorConfiguration
     {
         protected override string ConnectorSource => "test";

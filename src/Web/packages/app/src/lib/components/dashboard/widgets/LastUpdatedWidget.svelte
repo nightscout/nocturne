@@ -6,7 +6,7 @@
   import BatteryMedium from "@lucide/svelte/icons/battery-medium";
   import BatteryWarning from "@lucide/svelte/icons/battery-warning";
   import { onMount } from "svelte";
-  import { relativeAge, time } from "#lib/utils/formatting.js";
+  import { relativeAge, time, typedPercent } from "#lib/utils/formatting.js";
   import { Now } from "#lib/hooks/now.svelte.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { getCurrentBatteryStatus } from "#lib/api/generated/batteries.generated.remote.js";
@@ -98,7 +98,7 @@
               <IconComponent class="h-3 w-3" />
             {/if}
             {currentStatus.min.battery != null
-              ? `${currentStatus.min.battery}%`
+              ? typedPercent(currentStatus.min.battery)
               : currentStatus.display}
           </span>
         </div>

@@ -34,7 +34,7 @@ public class ClockFaceServiceAuditTests : IDisposable
         _db.TenantId = Guid.CreateVersion7();
         _service = new ClockFaceService(
             _db.AsFactory(),
-            new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             TimeProvider.System,
             NullLogger<ClockFaceService>.Instance);
     }

@@ -253,6 +253,112 @@ public class GoogleHealthConnectorServiceTests
     }
 
     [Fact]
+    public async Task Sync_imports_meals_and_fluid_intake_under_the_nutrition_scope()
+    {
+        var eaten = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var scopes = $"{GoogleHealthClient.MetricsScope} {GoogleHealthClient.NutritionScope}";
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{scopes}}"}"""),
+            var path when path.Contains("/nutrition-log/") => Json(
+                """{"dataPoints":[{"name":"users/me/dataTypes/nutrition-log/dataPoints/a","nutritionLog":{"interval":{"startTime":"TIME","startUtcOffset":"0s","endTime":"TIME"},"foodDisplayName":"Oatmeal","mealType":"BREAKFAST","totalCarbohydrate":{"grams":27}}}]}"""
+                    .Replace("TIME", eaten.ToString("O"))),
+            var path when path.Contains("/hydration-log/") => Json(
+                """{"dataPoints":[{"name":"users/me/dataTypes/hydration-log/dataPoints/b","hydrationLog":{"interval":{"startTime":"TIME","startUtcOffset":"0s","endTime":"TIME"},"amountConsumed":{"milliliters":250}}}]}"""
+                    .Replace("TIME", eaten.ToString("O"))),
+            _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
+        });
+        fixture.SetSession("refresh", scopes);
+        var config = fixture.Configuration();
+        config.SyncBodyWeight = false;
+        config.SyncFood = true;
+        config.SyncHydration = true;
+        config.NutritionAsCarbs = true;
+        config.NutritionToLoops = true;
+
+        var result = await fixture.Service.SyncDataAsync(new SyncRequest(), config, CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal(1, result.ItemsSynced[SyncDataType.Food]);
+        Assert.Equal(1, result.ItemsSynced[SyncDataType.Hydration]);
+        fixture.Writer.Verify(value => value.WriteNutritionAsync(
+            It.Is<IReadOnlyCollection<GoogleHealthNutritionLog>>(logs =>
+                logs.Count == 1 && logs.Single().FoodName == "Oatmeal" && logs.Single().CarbsGrams == 27m),
+            true, true, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
+        fixture.Writer.Verify(value => value.WriteAsync(
+            It.Is<IReadOnlyCollection<GoogleHealthReading>>(items =>
+                items.Count == 1 && items.Single().DataType == "hydration-log" && items.Single().Value == 250m),
+            It.IsAny<IReadOnlyCollection<Nocturne.Core.Models.SleepSession>>(),
+            It.IsAny<int>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>A save in another process turns meals to the loop off while this sync runs.</summary>
+    [Fact]
+    public async Task Sync_writes_each_page_of_meals_in_the_form_saved_then_and_ends_by_enforcing_it()
+    {
+        var eaten = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var scopes = $"{GoogleHealthClient.MetricsScope} {GoogleHealthClient.NutritionScope}";
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{scopes}}"}"""),
+            var path when path.Contains("/nutrition-log/") => Json(
+                """{"dataPoints":[{"name":"users/me/dataTypes/nutrition-log/dataPoints/a","nutritionLog":{"interval":{"startTime":"TIME","startUtcOffset":"0s","endTime":"TIME"},"foodDisplayName":"Oatmeal","mealType":"BREAKFAST","totalCarbohydrate":{"grams":27}}}]}"""
+                    .Replace("TIME", eaten.ToString("O"))),
+            _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
+        });
+        fixture.SetSession("refresh", scopes);
+        var config = fixture.Configuration();
+        config.SyncBodyWeight = false;
+        config.SyncFood = true;
+        config.NutritionAsCarbs = true;
+        config.NutritionToLoops = true;
+        fixture.Writer.Setup(value => value.BeginReconciliationAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTimeOffset>(),
+                It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .Callback(() => config.NutritionToLoops = false)
+            .ReturnsAsync(() => Guid.NewGuid());
+
+        var result = await fixture.Service.SyncDataAsync(new SyncRequest(), config, CancellationToken.None);
+
+        Assert.True(result.Success);
+        fixture.Writer.Verify(value => value.WriteNutritionAsync(
+            It.IsAny<IReadOnlyCollection<GoogleHealthNutritionLog>>(), true, true,
+            It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+        fixture.Writer.Verify(value => value.WriteNutritionAsync(
+            It.Is<IReadOnlyCollection<GoogleHealthNutritionLog>>(logs => logs.Count == 1), true, false,
+            WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+        fixture.Writer.Verify(value => value.EnforceNutritionFormAsync(true, true, It.IsAny<CancellationToken>()), Times.Never);
+        fixture.Writer.Verify(value => value.EnforceNutritionFormAsync(true, false, It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+    }
+
+    [Fact]
+    public async Task A_live_sync_reads_food_and_fluid_logs_again_from_the_previous_local_day()
+    {
+        var scopes = $"{GoogleHealthClient.MetricsScope} {GoogleHealthClient.NutritionScope}";
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{scopes}}"}"""),
+            _ => Json("{\"dataPoints\":[]}")
+        }, new FixedTimeProvider(Now));
+        fixture.SetSession("refresh", scopes);
+        fixture.State.Resume[GoogleHealthState.LastSyncedTo] = Now.AddMinutes(-15).UtcDateTime;
+        var config = fixture.Configuration();
+        config.SyncFood = true;
+        config.SyncHydration = true;
+
+        var result = await fixture.Service.SyncDataAsync(new SyncRequest(), config, CancellationToken.None);
+
+        Assert.True(result.Success);
+        var twoDaysBack = new DateTimeOffset(2026, 10, 19, 0, 0, 0, TimeSpan.Zero);
+        var liveFrom = new DateTimeOffset(2026, 10, 21, 4, 4, 0, TimeSpan.Zero);
+        foreach (var log in new[] { "nutrition-log", "hydration-log" })
+            fixture.Writer.Verify(writer => writer.BeginReconciliationAsync(
+                It.Is<IReadOnlyCollection<string>>(types => types.Single() == log), twoDaysBack, Now, It.IsAny<CancellationToken>()), Times.Once);
+        fixture.Writer.Verify(writer => writer.BeginReconciliationAsync(
+            It.Is<IReadOnlyCollection<string>>(types => types.Single() == "weight"), liveFrom, Now, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task Successful_sync_persists_its_own_resume_watermark()
     {
         var sampleTime = DateTimeOffset.UtcNow.AddMinutes(-10);
@@ -383,7 +489,7 @@ public class GoogleHealthConnectorServiceTests
     }
 
     [Fact]
-    public async Task Partial_consent_does_not_advance_the_shared_watermark_or_consume_history()
+    public async Task Partial_consent_reads_the_granted_types_and_advances_their_progress()
     {
         var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
         {
@@ -400,11 +506,8 @@ public class GoogleHealthConnectorServiceTests
         Assert.True(result.Success);
         Assert.StartsWith("partial_consent", result.Message);
         Assert.Equal(ConnectorSyncReason.GoogleHealthPartialConsent, result.Reason);
-        Assert.False(fixture.ImportFromWasConsumed);
-        using var stored = JsonDocument.Parse(fixture.StoredConfiguration);
-        Assert.True(stored.RootElement.TryGetProperty("importFrom", out var importFrom));
-        Assert.Equal(JsonValueKind.String, importFrom.ValueKind);
-        Assert.False(fixture.State.Resume.ContainsKey(GoogleHealthState.LastSyncedTo));
+        Assert.True(fixture.State.Resume.ContainsKey(GoogleHealthState.LastSyncedTo));
+        Assert.True(fixture.State.Resume.ContainsKey(GoogleHealthState.BackfillCursor));
     }
 
     [Theory]
@@ -1431,16 +1534,16 @@ public class GoogleHealthConnectorServiceTests
             });
             var oauth = new GoogleHealthAuthTokenProvider(
                 new HttpClient(handler, false),
-                new ConnectorTokenCache(),
+                new ConnectorTokenCache(TimeProvider.System),
                 new ConnectorServerResolver<GoogleHealthConnectorConfiguration>(null, null, null),
                 tenant,
                 TestPlatform.Options(),
                 NullLogger<GoogleHealthAuthTokenProvider>.Instance,
-                Mock.Of<IRetryDelayStrategy>());
+                Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
             Service = new GoogleHealthConnectorService(
                 new HttpClient(),
                 new ConnectorServerResolver<GoogleHealthConnectorConfiguration>(null, null, null),
-                new GoogleHealthClient(new HttpClient(handler, false)),
+                new GoogleHealthClient(new HttpClient(handler, false), timeProvider: TimeProvider.System),
                 new GoogleHealthSessionStore(configurations.Object, oauth,
                     Mock.Of<IGoogleHealthGrantHolders>(), tenant, TestPlatform.Options(),
                     NullLogger<GoogleHealthSessionStore>.Instance, TimeProvider.System),
@@ -1452,7 +1555,7 @@ public class GoogleHealthConnectorServiceTests
                 Log,
                 Mock.Of<IRetryDelayStrategy>(),
                 publisher: new StoringConnectorPublisher(State),
-                timeProvider: timeProvider);
+                timeProvider: timeProvider ?? TimeProvider.System);
         }
 
         public GoogleHealthConnectorService Service { get; }

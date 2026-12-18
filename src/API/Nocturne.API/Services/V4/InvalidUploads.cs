@@ -11,7 +11,9 @@ namespace Nocturne.API.Services.V4;
 /// re-send of it. Both deletes are the system's, so a later upload of the id without <c>isValid</c>
 /// writes it again (<see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>). The
 /// earlier versions of a client's id in the batch take the validity of the last, so each is answered
-/// as what is stored; the versions of a synthetic id are different records.
+/// as what is stored; the versions of a synthetic id are different records. Versions are grouped by
+/// the rule's <see cref="InvalidUploadRule{TUpload}.Key"/>, so spellings of one id the store keys as
+/// one row are versions of one record.
 /// </summary>
 internal sealed class InvalidUploads<TUpload>
 {
@@ -34,12 +36,12 @@ internal sealed class InvalidUploads<TUpload>
     {
         var versions = batch
             .Where(b => rule.Id(b) is { } id && !rule.IsSynthetic(id))
-            .ToLookup(b => rule.Id(b)!, StringComparer.Ordinal);
+            .ToLookup(b => rule.KeyOf(rule.Id(b)!), StringComparer.Ordinal);
         foreach (var upload in writing)
         {
             if (rule.Id(upload) is not { } id)
                 continue;
-            foreach (var earlier in versions[id].Where(v => rule.Index(v) < rule.Index(upload)))
+            foreach (var earlier in versions[rule.KeyOf(id)].Where(v => rule.Index(v) < rule.Index(upload)))
                 rule.SetValid(earlier, rule.IsValid(upload));
         }
 
@@ -59,10 +61,11 @@ internal sealed class InvalidUploads<TUpload>
 
         if (unstored.Count > 0)
         {
-            var deleted = await rule.DeletedIds([.. unstored.Select(u => rule.Id(u)!).Distinct(StringComparer.Ordinal)], ct);
+            var deleted = await rule.DeletedIds([.. unstored.Select(u => rule.Id(u)!).DistinctBy(rule.KeyOf, StringComparer.Ordinal)], ct);
+            var deletedKeys = deleted.Select(rule.KeyOf).ToHashSet(StringComparer.Ordinal);
             sorted.StoredDeleted.AddRange(unstored
-                .Where(u => !deleted.Contains(rule.Id(u)!))
-                .GroupBy(u => rule.Id(u)!, StringComparer.Ordinal)
+                .Where(u => !deletedKeys.Contains(rule.KeyOf(rule.Id(u)!)))
+                .GroupBy(u => rule.KeyOf(rule.Id(u)!), StringComparer.Ordinal)
                 .Select(versionsOfId => versionsOfId.Last()));
         }
 
@@ -79,6 +82,7 @@ internal sealed class InvalidUploads<TUpload>
 /// <param name="NamesStored">Whether the upload's id is its client's name for the live record that holds it.</param>
 /// <param name="DeletedIds">The ids among those given that a deleted row holds.</param>
 /// <param name="Synthetic">Whether an id was derived from content rather than sent by its client; none by default.</param>
+/// <param name="Key">The key the store holds a row under for an id; the id itself by default.</param>
 internal sealed record InvalidUploadRule<TUpload>(
     Func<TUpload, string?> Id,
     Func<TUpload, int> Index,
@@ -87,7 +91,10 @@ internal sealed record InvalidUploadRule<TUpload>(
     Func<TUpload, bool> HoldsLive,
     Func<TUpload, bool> NamesStored,
     Func<IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlySet<string>>> DeletedIds,
-    Func<string, bool>? Synthetic = null)
+    Func<string, bool>? Synthetic = null,
+    Func<string, string>? Key = null)
 {
+    public string KeyOf(string id) => Key?.Invoke(id) ?? id;
+
     public bool IsSynthetic(string id) => Synthetic?.Invoke(id) ?? false;
 }

@@ -22,11 +22,11 @@ and when it started.
 
 ## Starting a tracker
 
-Use **Start Tracker** on the Active tab, **Start** on a row of the Definitions
+Use **Start tracker** on the Active tab, **Start** on a row of the Definitions
 tab, or one of your [presets](/docs/trackers/setting-up#presets). The Start box
 has these fields:
 
-- **Start Time**: defaults to now. Set it earlier if you changed your sensor
+- **Start time**: defaults to now. Set it earlier if you changed your sensor
   this morning and are only logging it now. The tracker counts from this time,
   not from when you pressed the button.
 - **Notes**: optional. A site, a lot number, anything you might want to look
@@ -40,12 +40,12 @@ already past when you start the tracker does not send an alert for that run.
 The pill still shows the step. Each step that comes after it sends its alert at
 the usual time.
 
-An event tracker has **Scheduled For** instead: the date and time of the
+An event tracker has **Scheduled for** instead: the date and time of the
 appointment or refill it counts down to.
 
 Starting a duration tracker ends the one already running, so you never have
 two copies each sending their own reminders. The old one is completed at the
-new start time, as **Replaced Early**, or as **Expired** if it had reached its
+new start time, as **Replaced early**, or as **Expired** if it had reached its
 lifespan. If you want to record a different reason, complete it yourself
 first.
 
@@ -56,18 +56,20 @@ have several booked at once, such as two appointments.
 
 ## Completing a tracker
 
-Press **Complete** on the tracker's row, or **Complete Tracker** in the panel
+Press **Complete** on the tracker's row, or **Complete tracker** in the panel
 that opens when you select its pill on the home screen.
 
 <Screenshot id="tracker-complete-dialog" />
 
-- **Completed At**: when the change actually happened.
-- **Completion Reason**: why it ended. The choices depend on the category.
+The Complete box has these fields:
+
+- **Completed at**: when the change actually happened.
+- **Completion reason**: why it ended. The choices depend on the category.
 
   | Category | Reasons offered |
   |----------|-----------------|
-  | Sensor, Cannula, Consumable | Fell Off, Replaced Early, plus the general ones |
-  | Pod | Fell Off, Replaced Early, Empty, plus the general ones |
+  | Sensor, Cannula, Consumable | Fell off, Replaced early, plus the general ones |
+  | Pod | Fell off, Replaced early, Empty, plus the general ones |
   | Reservoir | Empty, Refilled, plus the general ones |
   | Appointment | Attended, Rescheduled, Canceled, Missed, plus the general ones |
   | Battery, Reminder, Custom | The general ones: Completed, Failed, Expired, Other |
@@ -83,7 +85,7 @@ this is when that event is created. If the same tracker also
 from it, just as if your pump had reported the change.
 
 Picking an honest reason is what makes the history useful. "Failed" and "Fell
-Off" are worth recording even when they are annoying. Over a few months they
+off" are worth recording even when they are annoying. Over a few months they
 show whether a particular sensor batch or wear site is giving you trouble,
 which is useful to take to your care team.
 
@@ -97,7 +99,7 @@ those events and restart on its own.
 When a matching event arrives, Nocturne:
 
 1. Completes the running tracker at the time of the event. The reason is
-   **Expired** if it reached its lifespan, **Replaced Early** if it did not, and
+   **Expired** if it reached its lifespan, **Replaced early** if it did not, and
    **Completed** if it has no lifespan. The note says which event did it.
 2. Starts a new run from the same moment.
 
@@ -137,7 +139,7 @@ which trackers appear here, and when.
 <Screenshot id="tracker-pill-bar" />
 
 Select a pill for the details: running time, expected lifespan, time remaining,
-your start notes and when it started. **Complete Tracker** at the bottom opens
+your start notes and when it started. **Complete tracker** at the bottom opens
 the same Complete box as the trackers page.
 
 <Screenshot id="tracker-pill-popover" />

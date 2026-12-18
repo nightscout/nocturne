@@ -29,15 +29,16 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// The member invites they made are not capped: a membership's end is read at accept
 /// (<see cref="MemberInviteRepository.TryClaimUseAsync"/>), and only removal revokes them, with an
 /// unstage when the removal is refused, so removal does that itself. Removal deletes the live alert
-/// invites they made (<see cref="AlertInviteRepository.StageRevokeLiveMadeByAsync"/>), as the invite's own revoke does.
+/// invites they made (<see cref="AlertInviteRepository.DeleteLiveMadeByAsync"/>), as the invite's own revoke does.
 /// </remarks>
 public static class MemberCreations
 {
     /// <summary>
     /// Stages on <paramref name="unit"/>, without saving, the cap at <paramref name="end"/> of
     /// everything <paramref name="subjectId"/> made: the grants and public links live at <paramref name="now"/>,
-    /// every alert channel that stops later or never, and every live import they started. The unit
-    /// must be pinned to the membership's tenant, and a revocation already staged on it is respected.
+    /// every alert channel that stops later or never, every live import they started, and the alert invites
+    /// they made, whose expiry is lowered at once on the unit's transaction. The unit must be pinned to the
+    /// membership's tenant, and a revocation already staged on it is respected.
     /// </summary>
     /// <returns>What it lowered, for the caller to evict once the unit commits.</returns>
     public static async Task<MemberCreationsCap> CapAsync(
@@ -155,6 +156,21 @@ public static class MemberCreations
     {
         await db.LockSubjectRowSharedAsync(subjectId, ct);
         await db.LockMembershipAsync(tenantId, subjectId, ct);
+    }
+
+    /// <summary>
+    /// Holds the locks of <paramref name="subjectId"/>, the maker of an invite about to be stored on the context's
+    /// tenant (<see cref="LockMemberAsync"/>), to the commit, and says whether they are a member in force there at
+    /// <paramref name="now"/>. An accept or a redeem claims an invite by the same test
+    /// (<see cref="MembershipLiveness.MadeByMemberInForce{T}"/>), so one stored without it works again once its maker
+    /// rejoins.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
+    internal static async Task<bool> LockMakerInForceAsync(
+        NocturneDbContext db, Guid subjectId, DateTime now, CancellationToken ct)
+    {
+        await LockMemberAsync(db, db.TenantId, subjectId, ct);
+        return await db.TenantMembers.IsMemberInForceAsync(db.TenantId, subjectId, now, ct);
     }
 
     private static async Task CapImportsAsync(NocturneDbContext db, Guid subjectId, DateTime end, CancellationToken ct)

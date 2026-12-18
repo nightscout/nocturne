@@ -204,7 +204,7 @@ public class AlertDeliveryServiceMuteTests
         NotificationFor(Guid subjectId) =>
         n => n.CreateNotificationAsync(
             subjectId.ToString(),
-            InAppNotificationType.AlertFiring.ToWireString(),
+            InAppNotificationType.AlertFiring,
             It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(),
             It.IsAny<NotificationUrgency?>(),

@@ -23,7 +23,7 @@ public class NotificationsControllerMarkAllReadTests
         httpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, SubjectId = subjectId };
         return new NotificationsController(
             _service.Object,
-            new NotificationActionAccess([], Mock.Of<IAlertAcknowledgementService>(), Mock.Of<ITenantAccessor>()),
+            new NotificationActionAccess(new NotificationActionHandlerTable([]), Mock.Of<IAlertAcknowledgementService>(), Mock.Of<ITenantAccessor>()),
             Mock.Of<INotificationBell>(),
             Mock.Of<ILogger<NotificationsController>>())
         {

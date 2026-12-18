@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Health.GoogleHealth;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Infrastructure.Data;
@@ -152,7 +153,7 @@ public class PlatformSettingsService
         var redirectUri = GoogleHealthPlatformSettings.DefaultRedirectUri(_baseDomain.Value);
         if (_encryption.IsConfigured && entity is not null)
         {
-            var encrypted = JsonSerializer.Deserialize<Dictionary<string, string>>(entity.EncryptedJson, JsonOptions) ?? [];
+            var encrypted = SecretMap.Parse(entity.EncryptedJson);
             redirectUri = _encryption.DecryptSecrets(encrypted).GetValueOrDefault("redirectUri")?.Trim() is { Length: > 0 } stored
                 ? stored
                 : redirectUri;
@@ -200,7 +201,7 @@ public class PlatformSettingsService
         await using var db = await _contexts.CreatePlatformAsync(ct);
         var entity = await db.PlatformSettings.AsNoTracking().SingleOrDefaultAsync(e => e.Category == category, ct);
         if (entity is null) return null;
-        var encrypted = JsonSerializer.Deserialize<Dictionary<string, string>>(entity.EncryptedJson, JsonOptions) ?? [];
+        var encrypted = SecretMap.Parse(entity.EncryptedJson);
         return new PlatformCredentials
         {
             Category = category,
@@ -220,22 +221,16 @@ public class PlatformSettingsService
             return [];
 
         var entities = await db.PlatformSettings.AsNoTracking()
-            .Where(e => e.Category != GoogleHealthPlatformSettings.Category).ToListAsync();
+            .Where(e => e.Category != GoogleHealthPlatformSettings.Category && e.Category != RelaySignInSwitch.Category)
+            .ToListAsync();
         var results = new List<PlatformCredentials>();
         foreach (var entity in entities)
         {
-            var decrypted = new Dictionary<string, string>();
-            if (entity.EncryptedJson != "{}")
-            {
-                var encrypted = JsonSerializer.Deserialize<Dictionary<string, string>>(
-                    entity.EncryptedJson, JsonOptions) ?? [];
-                decrypted = _encryption.DecryptSecrets(encrypted);
-            }
             results.Add(new PlatformCredentials
             {
                 Category = entity.Category,
                 Enabled = entity.Enabled,
-                Fields = decrypted,
+                Fields = _encryption.DecryptSecrets(SecretMap.Parse(entity.EncryptedJson)),
             });
         }
         return results;
@@ -258,13 +253,9 @@ public class PlatformSettingsService
             .FirstOrDefaultAsync(e => e.Category == category);
 
         // Merge: non-empty incoming fields overwrite, empty fields preserve existing
-        var existing = new Dictionary<string, string>();
-        if (entity is not null && entity.EncryptedJson != "{}")
-        {
-            var enc = JsonSerializer.Deserialize<Dictionary<string, string>>(
-                entity.EncryptedJson, JsonOptions) ?? [];
-            existing = _encryption.DecryptSecrets(enc);
-        }
+        var existing = entity is null
+            ? new Dictionary<string, string>()
+            : _encryption.DecryptSecrets(SecretMap.Parse(entity.EncryptedJson));
 
         var merged = new Dictionary<string, string>(existing);
         foreach (var (key, value) in fields)

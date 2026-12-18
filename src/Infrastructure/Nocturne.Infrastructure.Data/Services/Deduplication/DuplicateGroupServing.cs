@@ -18,7 +18,7 @@ public sealed record ServedRecord<TModel>(TModel Record, Guid RecordId, Guid Id,
     public bool ServedAsAnother => Id != RecordId;
 }
 
-/// <summary>When a member of a duplicate group was stored, and whether it is live.</summary>
+/// <summary>When a member of a duplicate group was stored, and whether it is live and may be served.</summary>
 internal readonly record struct GroupArrival(DateTime Arrived, bool Live);
 
 /// <summary>
@@ -408,7 +408,8 @@ public static class DuplicateGroupServing
 
     /// <summary>
     /// The live members of the duplicate group of each of <paramref name="ids"/> that has two or more, with
-    /// the identity it is served under and its primary when that is live, keyed by every live member.
+    /// the identity it is served under and its primary when that is live, keyed by every live member. A row
+    /// v1 and v3 never serve (<see cref="DeduplicatedTable{T}.NeverServed"/>) is not a member here.
     /// </summary>
     private static async Task<Dictionary<Guid, LiveMembers<TEntity>>> LiveMembersAsync<TEntity>(
         NocturneDbContext ctx, DeduplicatedTable<TEntity> table, Guid[] ids, CancellationToken ct)
@@ -424,6 +425,8 @@ public static class DuplicateGroupServing
         var live = await ctx.Set<TEntity>().AsNoTracking()
             .Where(e => memberIds.Contains(e.Id))
             .ToDictionaryAsync(e => e.Id, ct);
+        if (table.NeverServed is { } neverServed)
+            live = live.Where(row => !neverServed(row.Value)).ToDictionary();
 
         foreach (var group in groups)
         {

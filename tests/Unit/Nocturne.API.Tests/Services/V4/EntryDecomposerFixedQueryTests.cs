@@ -4,6 +4,7 @@ using Moq;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -86,7 +87,7 @@ public class EntryDecomposerFixedQueryTests
             .ReturnsAsync([]);
         mock.As<ILegacyKeyedRepository<TRecord>>()
             .Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string>());
+            .ReturnsAsync(HeldLegacyIds.None);
         mock.As<IBulkUpsertRepository<TRecord>>()
             .Setup(r => r.BulkUpsertAsync(It.IsAny<IEnumerable<TRecord>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<TRecord> records, WriteOrigin _, CancellationToken _) => new BulkWrite<TRecord>([.. records], 0));

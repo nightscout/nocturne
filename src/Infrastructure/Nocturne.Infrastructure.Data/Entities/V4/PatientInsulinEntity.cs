@@ -72,6 +72,12 @@ public class PatientInsulinEntity : ITenantScoped, IAuditable, ISoftDeletable, I
     public string? FormulationId { get; set; }
 
     /// <summary>
+    /// Whether this is the person's own insulin, not a catalogue one; name matching skips it
+    /// </summary>
+    [Column("is_own_insulin")]
+    public bool IsOwnInsulin { get; set; }
+
+    /// <summary>
     /// Duration of insulin action in hours
     /// </summary>
     [Column("dia")]

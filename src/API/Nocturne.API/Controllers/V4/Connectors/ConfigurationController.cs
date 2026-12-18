@@ -7,6 +7,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Utilities;
 using OpenApi.Remote.Attributes;
@@ -91,7 +92,7 @@ public class ConfigurationController : ControllerBase
         var stored = await _configService.GetStoredAsync(connectorName, ct);
         if (stored is not { Response: var config })
         {
-            return Problem(detail: $"No configuration found for connector '{connectorName}'", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
+            return Problem(detail: $"No configuration found for connector '{LogText.Quote(connectorName)}'", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
 
         var lockedKeys = LockedKeys(connectorName, stored);
@@ -150,7 +151,7 @@ public class ConfigurationController : ControllerBase
         var names = string.Join(", ", Enum.GetNames(enumType));
         var sent = root.EnumerateObject().First(p => (ConnectorEnabledKey.Matches(p.Name) ? "enabled" : p.Name) == key).Value;
         return sent.ValueKind == JsonValueKind.String
-            ? $"Field '{key}' value '{sent.GetString()}' is not one of: {names}"
+            ? $"Field '{key}' value '{LogText.Quote(sent.GetString())}' is not one of: {names}"
             : $"Field '{key}' must be one of: {names}";
     }
 
@@ -205,7 +206,7 @@ public class ConfigurationController : ControllerBase
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new
             {
-                message = $"Connector '{connectorName}' is not available or not running"
+                message = $"Connector '{LogText.Quote(connectorName)}' is not available or not running"
             });
         }
 
@@ -257,7 +258,7 @@ public class ConfigurationController : ControllerBase
 
         if (await _configService.GetBoundKeysAsync(connectorName, ct) is null)
         {
-            return Problem(detail: $"'{connectorName}' is not a connector", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
+            return Problem(detail: $"'{LogText.Quote(connectorName)}' is not a connector", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
 
         var addresses = await AddressesAsync(connectorName, ct);
@@ -416,7 +417,7 @@ public class ConfigurationController : ControllerBase
         {
             errors.AddRange(configuration.RootElement.EnumerateObject()
                 .Where(property => IsUnknownKey(property.Name, known))
-                .Select(property => (property.Name, $"Unknown field '{property.Name}'")));
+                .Select(property => (LogText.Quote(property.Name), $"Unknown field '{LogText.Quote(property.Name)}'")));
             errors.AddRange(ConnectorConfigurationBinder.UnbindableKeys(known, configuration.RootElement)
                 .Select(key => (key, UnbindableMessage(key, known[key], configuration.RootElement))));
             errors.AddRange(HeaderRefusals(connectorName, configuration.RootElement.EnumerateObject()
@@ -491,7 +492,7 @@ public class ConfigurationController : ControllerBase
                     .ToHashSet();
                 if (validValues.Count > 0 && !validValues.Contains(actualValue))
                 {
-                    errors.Add((configProp.Name, $"Field '{configProp.Name}' value '{actualValue}' is not one of: {string.Join(", ", validValues)}"));
+                    errors.Add((configProp.Name, $"Field '{configProp.Name}' value '{LogText.Quote(actualValue)}' is not one of: {string.Join(", ", validValues)}"));
                 }
             }
 
@@ -761,7 +762,7 @@ public class ConfigurationController : ControllerBase
         var deleted = await _configService.DeleteConfigurationAsync(connectorName, ct);
         if (!deleted)
         {
-            return Problem(detail: $"No configuration found for connector '{connectorName}'", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
+            return Problem(detail: $"No configuration found for connector '{LogText.Quote(connectorName)}'", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
 
         return NoContent();

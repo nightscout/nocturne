@@ -128,7 +128,7 @@ internal sealed class ExcursionResolutionHandler(
 
         // A rule that could not be read leaves the kind of excursion unknown, so both kinds of
         // notification it may have made are archived.
-        IReadOnlyList<string> notificationTypes = rule is null
+        IReadOnlyList<InAppNotificationType> notificationTypes = rule is null
             ? InAppProvider.AllNotificationTypes
             : [InAppProvider.NotificationTypeFor(rule)];
         await ArchiveInAppNotificationsAsync(excursionId, notificationTypes, ct);
@@ -147,7 +147,7 @@ internal sealed class ExcursionResolutionHandler(
     /// Iterates the unique InApp recipient userIds — one notification can exist per user.
     /// </summary>
     private async Task ArchiveInAppNotificationsAsync(
-        Guid excursionId, IReadOnlyList<string> notificationTypes, CancellationToken ct)
+        Guid excursionId, IReadOnlyList<InAppNotificationType> notificationTypes, CancellationToken ct)
     {
         IReadOnlyList<string> destinations;
         try

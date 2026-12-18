@@ -419,6 +419,7 @@ public class NightscoutConnectorServiceCatchUpBoundsTests
             registration.Object,
             new NightscoutLookups(),
             SettableTenantAccessor.Resolved(),
+            TimeProvider.System,
             publisher.Object);
     }
 

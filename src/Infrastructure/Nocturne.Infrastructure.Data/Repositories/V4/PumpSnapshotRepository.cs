@@ -106,17 +106,19 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
         var entities = await ctx.ExecuteInTransactionAsync(async token =>
         {
             await ctx.PlanForEachArrayAsync(Math.Max(times.Length, excluded.Length), token);
-            return await ctx.PumpSnapshots.FromSql($"""
+            return await ctx.PumpSnapshots.FromSql(LiveRows.Apply(tenant, $"""
                 SELECT * FROM pump_snapshots WHERE id IN (
                     SELECT f.id FROM unnest({times}::timestamptz[]) a(at)
                     CROSS JOIN LATERAL (
                         SELECT p.id FROM pump_snapshots p
-                        WHERE p.tenant_id = {tenant} AND p.deleted_at IS NULL AND p."timestamp" > a.at
+                        WHERE LIVE_ROWS(p) AND p."timestamp" > a.at
                           AND p.suspended IS DISTINCT FROM true AND NOT (p.id = ANY({excluded}))
                           AND ({storedBy}::timestamptz IS NULL OR p.sys_created_at <= {storedBy}::timestamptz)
                         ORDER BY p."timestamp", p.id
                         LIMIT 1) f)
-                """).AsNoTracking().ToListAsync(token);
+                """,
+                // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                "p")).AsNoTracking().ToListAsync(token);
         }, ct: ct);
         return [.. entities.Select(PumpSnapshotMapper.ToDomainModel)];
     }

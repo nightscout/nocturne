@@ -35,7 +35,7 @@ import os from 'node:os';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkgDir = resolve(here, '..');
-const require = createRequire(join(pkgDir, '../app/package.json'));
+const require = createRequire(join(pkgDir, 'package.json'));
 const { chromium } = require('@playwright/test');
 
 const PROFILES = {
@@ -317,6 +317,7 @@ function summarize(r) {
   const perFrame = (fs) => ({
     frames: fs.length,
     passesMean: mean(fs.map((f) => f.passes)), passesMax: max(fs.map((f) => f.passes)),
+    dispatchesMean: mean(fs.map((f) => f.dispatches ?? 0)), dispatchesMax: max(fs.map((f) => f.dispatches ?? 0)),
     copiesMean: mean(fs.map((f) => f.copies)), copiesMax: max(fs.map((f) => f.copies)),
     submitsMean: mean(fs.map((f) => f.submits)), writesMean: mean(fs.map((f) => f.writes)),
   });
@@ -412,12 +413,12 @@ function markdown(groups, meta) {
     L.push(`| ${g.scenario} | ${g.profile} | ${g.webgpu ? 'on' : 'off'}${g.timedOut ? ' TIMEOUT' : ''} | ${g.expected ? f0(m['timing.readyMs']) : '-'} | ${g.expected ? f0(m['timing.firstArtworkMs']) : '-'} | ${f0(m['load.longtasks.count'])} / ${f0(m['load.longtasks.tbt'])} / ${f0(m['load.longtasks.max'])} | ${f0(m['interact.latencyMs.median'])} / ${f0(m['interact.latencyMs.max'])} | ${f1(m['idle.rafPerSec'])} | ${f1(m['heap.usedAfterGcMB'])} | ${kb((m['net.wasm.encoded'] ?? 0) + (m['net.glue.encoded'] ?? 0))} wasm+glue / ${kb(m['net.js.encoded'])} / ${kb(m['net.image.encoded'])} |`);
   }
   L.push('', '## WebGPU work (load to settle)', '');
-  L.push('| scenario | profile | gpu | encoders | passes (c+r) | copies | submits | writeBuffer KB | createBuffer MB | pipelines | peak live MB (gc-adj / destroy-only) | canvases | passes/frame mean / max | copies/frame max | submit drain ms (approx med / p95) |');
+  L.push('| scenario | profile | gpu | encoders | passes (c+r) | copies | submits | writeBuffer KB | createBuffer MB | pipelines | peak live MB (gc-adj / destroy-only) | canvases | passes/frame mean / max | dispatches total | dispatches/frame mean / max | copies/frame max | submit drain ms (approx med / p95) |');
   L.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
   for (const g of groups) {
     const m = g.median;
     const p = (k) => m[`gpu.atSettle.${k}`];
-    L.push(`| ${g.scenario} | ${g.profile} | ${g.webgpu ? 'on' : 'off'} | ${f0(p('encoders'))} | ${f0(p('computePasses') + p('renderPasses'))} | ${f0(p('copyBufferToBuffer') + p('copyBufferToTexture') + p('copyTextureToTexture'))} | ${f0(p('submits'))} | ${kb(p('writeBufferBytes'))} | ${mbs(p('createBufferBytes'))} | ${f0(p('computePipelines') + p('renderPipelines'))} | ${mbs(m['gpu.peakLiveBytesGc'])} / ${mbs(m['gpu.peakLiveBytes'])} | ${f0(m['gpu.canvasesLiveAtSettle'])} | ${f1(m['gpu.perFrameLoad.passesMean'])} / ${f0(m['gpu.perFrameLoad.passesMax'])} | ${f0(m['gpu.perFrameLoad.copiesMax'])} | ${f1(m['gpu.submitDrainMsApprox.median'])} / ${f1(m['gpu.submitDrainMsApprox.p95'])} |`);
+    L.push(`| ${g.scenario} | ${g.profile} | ${g.webgpu ? 'on' : 'off'} | ${f0(p('encoders'))} | ${f0(p('computePasses') + p('renderPasses'))} | ${f0(p('copyBufferToBuffer') + p('copyBufferToTexture') + p('copyTextureToTexture'))} | ${f0(p('submits'))} | ${kb(p('writeBufferBytes'))} | ${mbs(p('createBufferBytes'))} | ${f0(p('computePipelines') + p('renderPipelines'))} | ${mbs(m['gpu.peakLiveBytesGc'])} / ${mbs(m['gpu.peakLiveBytes'])} | ${f0(m['gpu.canvasesLiveAtSettle'])} | ${f1(m['gpu.perFrameLoad.passesMean'])} / ${f0(m['gpu.perFrameLoad.passesMax'])} | ${f0(p('dispatches'))} | ${f1(m['gpu.perFrameLoad.dispatchesMean'])} / ${f0(m['gpu.perFrameLoad.dispatchesMax'])} | ${f0(m['gpu.perFrameLoad.copiesMax'])} | ${f1(m['gpu.submitDrainMsApprox.median'])} / ${f1(m['gpu.submitDrainMsApprox.p95'])} |`);
   }
   L.push('', '## Interaction phase (tabs, edge, drops, mixed)', '');
   L.push('| scenario | profile | gpu | steps | latency ms (med / p95 / max) | event timing max ms | long tasks (n / TBT / max ms) | passes | copies | submits | writeBuffer KB | createBuffer MB | pipelines |');

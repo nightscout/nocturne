@@ -29,18 +29,18 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
 
     /// <summary>A repository whose calls each open their own context.</summary>
     public TrackerRepository(
-        INocturneDbContextFactory contexts, TimeProvider? timeProvider = null, IRecordChangePublisher? changes = null)
+        INocturneDbContextFactory contexts, TimeProvider timeProvider, IRecordChangePublisher? changes = null)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
-        _time = timeProvider ?? TimeProvider.System;
+        _time = timeProvider;
         _changes = changes;
     }
 
     /// <summary>A repository whose calls run on <paramref name="unit"/>, which the caller owns.</summary>
-    public TrackerRepository(DbUnitOfWork unit, TimeProvider? timeProvider = null)
+    public TrackerRepository(DbUnitOfWork unit, TimeProvider timeProvider)
     {
         _unit = unit;
-        _time = timeProvider ?? TimeProvider.System;
+        _time = timeProvider;
     }
 
     private ValueTask<DbContextLease> OpenAsync(CancellationToken ct) => DbContextLease.OpenAsync(_unit, _contexts, ct);

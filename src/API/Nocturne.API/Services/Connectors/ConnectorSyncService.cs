@@ -30,6 +30,12 @@ public interface IConnectorSyncService
         SyncRequest request,
         CancellationToken ct
     );
+
+    /// <summary>
+    /// Whether this instance can run a sync of the connector: its executor is registered, which an
+    /// instance setting that turns the connector off prevents whatever the tenant stored.
+    /// </summary>
+    bool CanSync(string connectorId);
 }
 
 /// <summary>
@@ -88,6 +94,10 @@ public class ConnectorSyncService : IConnectorSyncService
         _ledger = ledger;
         _timeProvider = timeProvider;
     }
+
+    public bool CanSync(string connectorId) =>
+        _serviceProvider.GetServices<IConnectorSyncExecutor>()
+            .Any(e => e.ConnectorId.Equals(connectorId, StringComparison.OrdinalIgnoreCase));
 
     public async Task<SyncResult> TriggerSyncAsync(
         string connectorId,

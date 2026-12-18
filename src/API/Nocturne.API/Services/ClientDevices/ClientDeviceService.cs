@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.ClientDevices;
 using Nocturne.Core.Models;
@@ -57,7 +58,7 @@ public class ClientDeviceService : IClientDeviceService
 
         if (!DeviceKinds.IsValid(request.Kind))
         {
-            throw new InputRefusedException($"Unknown device kind '{request.Kind}'.");
+            throw new InputRefusedException($"Unknown device kind '{LogText.Quote(request.Kind)}'.");
         }
 
         var accepted = DeviceCapabilities

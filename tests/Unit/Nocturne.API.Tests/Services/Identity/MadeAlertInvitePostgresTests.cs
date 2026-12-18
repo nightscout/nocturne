@@ -1,14 +1,13 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using Nocturne.API.Configuration;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
@@ -37,15 +36,50 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
 
     private sealed record Seeded(Guid Tenant, Guid Owner, Guid Maker, Guid Other, Guid Channel);
 
-    private NocturneDbContext Context(Guid tenant, Guid? actor = null)
+    private NocturneDbContext Context(Guid tenant, Guid? actor = null, IInterceptor? interceptor = null)
     {
-        var context = TestContexts.Context(database.AppConnectionString)
+        var context = TestContexts.Context(database.AppConnectionString, interceptors: interceptor is null ? null : [interceptor])
             .ActingAs(actor is { } subject ? new TestAuditActor { SubjectId = subject } : null);
         context.TenantId = tenant;
         return context;
     }
 
     private SuppliedContextFactory Contexts(Guid tenant, Guid? actor = null) => new(() => Context(tenant, actor));
+
+    /// <summary>
+    /// Contexts that run <paramref name="first"/> to its commit, once, just before the first of their commands
+    /// that writes <c>alert_invites</c>, as a write on another connection that commits between this caller's
+    /// reads and its write does.
+    /// </summary>
+    private SuppliedContextFactory Racing(Guid tenant, Func<Task> first, Guid? actor = null)
+    {
+        var hook = new BeforeStatement(BeforeStatement.WriteOf("alert_invites"), 1, first, readers: true);
+        return new(() => Context(tenant, actor, hook));
+    }
+
+    /// <summary>
+    /// Contexts that run <paramref name="first"/> just before their insert of an alert invite, as a write on another
+    /// connection that starts between a create's check and its insert does. <paramref name="first"/> gives it
+    /// <see cref="LockWait"/> to commit, and it may still be waiting on the create's lock when the create goes on.
+    /// </summary>
+    private SuppliedContextFactory Creating(Guid tenant, Func<Task> first)
+    {
+        var hook = new BeforeStatement(
+            command => command.CommandText.Contains("INSERT INTO", StringComparison.OrdinalIgnoreCase)
+                && command.CommandText.Contains("alert_invites", StringComparison.Ordinal),
+            1, first, readers: true);
+        return new(() => Context(tenant, interceptor: hook));
+    }
+
+    private static readonly TimeSpan LockWait = TimeSpan.FromSeconds(2);
+
+    private static string TokenOf(Guid invite) => $"token-{invite:N}";
+
+    private async Task<AlertInviteEntity?> StoredAsync(Seeded s, Guid invite)
+    {
+        await using var db = Context(s.Tenant);
+        return await db.AlertInvites.AsNoTracking().SingleOrDefaultAsync(i => i.Id == invite, Ct);
+    }
 
     private async Task<Seeded> SeedAsync(string slug)
     {
@@ -61,7 +95,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
         await members.SeedRolesAsync(tenant, Ct);
         var caretaker = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Caretaker, Ct))!.Value;
         var owner = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Owner, Ct))!.Value;
-        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         var ownerSubject = await subjects.CreateAsync(new NewSubject($"{slug}-owner"), Ct);
         var maker = await subjects.CreateAsync(new NewSubject($"{slug}-maker"), Ct);
         var other = await subjects.CreateAsync(new NewSubject($"{slug}-other"), Ct);
@@ -98,7 +132,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
             Id = id,
             TenantId = s.Tenant,
             CreatedBy = maker,
-            Token = $"token-{id:N}",
+            Token = TokenOf(id),
             AlertRuleChannelId = s.Channel,
             IsUsed = used,
             UsedBy = used ? s.Other : null,
@@ -118,19 +152,10 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
     private static GrantRevocationService Revocation(GuestSessionCacheService? cache = null) =>
         new(cache ?? new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions()));
 
-    private TenantService TenantService(SuppliedContextFactory contexts) => new(
+    private TenantService TenantService(SuppliedContextFactory contexts) => TestTenantService.Build(
         contexts,
-        new TenantRepository(contexts),
-        new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off),
-        new MemoryCache(new MemoryCacheOptions()),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        Revocation(),
-        new FakeTimeProvider(Now),
-        Mock.Of<ILogger<TenantService>>(),
-        AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+        revocation: Revocation(),
+        time: new FakeTimeProvider(Now));
 
     private SubjectDeletion Deletion(GuestSessionCacheService cache, Guid actor)
     {
@@ -149,7 +174,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
             NullLogger<AuthAuditService>.Instance);
         return new SubjectDeletion(
             contexts,
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             AccountLinkRoutes.Off,
             Revocation(cache),
             audit,
@@ -221,6 +246,123 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
         expiries[soonerAnyway].Should().Be(Now.UtcDateTime.AddHours(1), "a cap only lowers");
         expiries[redeemed].Should().Be(Now.UtcDateTime.AddDays(7));
         expiries[others].Should().Be(Now.UtcDateTime.AddDays(7));
+    }
+
+    [Fact]
+    public async Task OfTwoRedeemsOfOneInviteOneIsRedeemedAndTheOtherAnswersAsAlreadyRedeemed()
+    {
+        var s = await SeedAsync("redeem-race");
+        var invite = await AlertInviteAsync(s, s.Maker);
+        AlertInviteRedemption? first = null;
+        var racing = new AlertInviteRepository(Racing(s.Tenant, async () =>
+            first = await new AlertInviteRepository(Contexts(s.Tenant)).RedeemAsync(TokenOf(invite), s.Other, Now.UtcDateTime, Ct)));
+
+        var second = await racing.RedeemAsync(TokenOf(invite), s.Owner, Now.UtcDateTime, Ct);
+
+        first.Should().Be(AlertInviteRedemption.Redeemed);
+        second.Should().Be(AlertInviteRedemption.AlreadyRedeemed);
+        (await StoredAsync(s, invite))!.UsedBy.Should().Be(s.Other, "the redeem that lost the race records nothing");
+    }
+
+    [Fact]
+    public async Task ARevokeThatMeetsARedeemCommittedAfterItsReadLeavesTheRedeemedInviteAndAnswersAsRedeemed()
+    {
+        var s = await SeedAsync("revoke-race");
+        var invite = await AlertInviteAsync(s, s.Maker);
+        var racing = new AlertInviteRepository(Racing(s.Tenant, async () =>
+            (await new AlertInviteRepository(Contexts(s.Tenant)).RedeemAsync(TokenOf(invite), s.Other, Now.UtcDateTime, Ct))
+                .Should().Be(AlertInviteRedemption.Redeemed)));
+
+        (await racing.RevokeAsync(invite, Ct)).Should().Be(AlertInviteRevocation.AlreadyRedeemed);
+
+        (await StoredAsync(s, invite)).Should().BeEquivalentTo(new { IsUsed = true, UsedBy = (Guid?)s.Other });
+    }
+
+    [Fact]
+    public async Task ARemovalWhoseAlertInviteIsRevokedBeforeItsDeleteStillRemovesTheMember()
+    {
+        var s = await SeedAsync("removal-revoke-race");
+        var invite = await AlertInviteAsync(s, s.Maker);
+        var racing = Racing(s.Tenant, async () =>
+            (await new AlertInviteRepository(Contexts(s.Tenant)).RevokeAsync(invite, Ct)).Should().Be(AlertInviteRevocation.Revoked),
+            s.Owner);
+
+        (await TenantService(racing).RemoveMemberAsync(s.Tenant, s.Maker)).Ok.Should().BeTrue();
+
+        (await StoredAsync(s, invite)).Should().BeNull();
+        (await new TenantMembershipRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).FindMemberAsync(s.Tenant, s.Maker, Ct)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AnAccessEndWhoseAlertInviteIsRevokedBeforeItsCapIsStillSet()
+    {
+        var s = await SeedAsync("cap-revoke-race");
+        var invite = await AlertInviteAsync(s, s.Maker);
+        var memberId = (await new TenantMembershipRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).FindMemberAsync(s.Tenant, s.Maker, Ct))!.Id;
+        var end = Now.UtcDateTime.AddDays(2);
+        var racing = Racing(s.Tenant, async () =>
+            (await new AlertInviteRepository(Contexts(s.Tenant)).RevokeAsync(invite, Ct)).Should().Be(AlertInviteRevocation.Revoked),
+            s.Owner);
+
+        (await TenantService(racing).SetMemberAccessEndAsync(s.Tenant, memberId, end, Now.UtcDateTime)).Should().Be(OwnerGuardedChange.Changed);
+
+        (await StoredAsync(s, invite)).Should().BeNull();
+        (await new TenantMembershipRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).FindMemberAsync(s.Tenant, s.Maker, Ct))!
+            .AccessEndsAt.Should().Be(end);
+    }
+
+    [Fact]
+    public async Task ARemovalKeepsAnAlertInviteRedeemedBeforeItsDeleteRuns()
+    {
+        var s = await SeedAsync("removal-redeem-race");
+        var invite = await AlertInviteAsync(s, s.Maker);
+        var racing = Racing(s.Tenant, async () =>
+            (await new AlertInviteRepository(Contexts(s.Tenant)).RedeemAsync(TokenOf(invite), s.Other, Now.UtcDateTime, Ct))
+                .Should().Be(AlertInviteRedemption.Redeemed),
+            s.Owner);
+
+        (await TenantService(racing).RemoveMemberAsync(s.Tenant, s.Maker)).Ok.Should().BeTrue();
+
+        (await StoredAsync(s, invite)).Should().BeEquivalentTo(
+            new { IsUsed = true, UsedBy = (Guid?)s.Other }, "a redeemed invite has done its work, whenever its redeem committed");
+    }
+
+    [Fact]
+    public async Task ACreateThatMeetsARemovalBetweenItsCheckAndItsInsertLeavesNoLiveInvite()
+    {
+        var s = await SeedAsync("create-removal-race");
+        Task<MemberRemovalResult>? removal = null;
+        var creating = new AlertInviteRepository(Creating(s.Tenant, async () =>
+        {
+            removal = Task.Run(() => TenantService(Contexts(s.Tenant, s.Owner)).RemoveMemberAsync(s.Tenant, s.Maker, Ct));
+            await Task.WhenAny(removal, Task.Delay(LockWait));
+        }));
+
+        await creating.CreateAsync(new NewAlertInvite(s.Maker, s.Channel, "view_acknowledge", Now.UtcDateTime), Ct);
+
+        (await removal!.WaitAsync(Eventually.DefaultPatience)).Ok.Should().BeTrue();
+        (await StoredInvitesAsync(s)).Should().BeEmpty(
+            "a removal either commits before the create's check, which refuses it, or waits and stops the invite");
+    }
+
+    [Fact]
+    public async Task ACreateThatMeetsALoweredEndBetweenItsCheckAndItsInsertExpiresByTheNewEnd()
+    {
+        var s = await SeedAsync("create-cap-race");
+        var memberId = (await new TenantMembershipRepository(Contexts(s.Tenant), AccountLinkRoutes.Off).FindMemberAsync(s.Tenant, s.Maker, Ct))!.Id;
+        var end = Now.UtcDateTime.AddDays(2);
+        Task<OwnerGuardedChange>? lowering = null;
+        var creating = new AlertInviteRepository(Creating(s.Tenant, async () =>
+        {
+            lowering = Task.Run(() => TenantService(Contexts(s.Tenant, s.Owner)).SetMemberAccessEndAsync(s.Tenant, memberId, end, Now.UtcDateTime));
+            await Task.WhenAny(lowering, Task.Delay(LockWait));
+        }));
+
+        var created = await creating.CreateAsync(new NewAlertInvite(s.Maker, s.Channel, "view_acknowledge", Now.UtcDateTime), Ct);
+
+        (await lowering!.WaitAsync(Eventually.DefaultPatience)).Should().Be(OwnerGuardedChange.Changed);
+        created.Should().NotBeNull("the maker is still a member in force until the new end");
+        (await StoredAsync(s, created!.Id))!.ExpiresAt.Should().BeOnOrBefore(end, "an invite lasts no longer than its maker's access");
     }
 
     private async Task<Dictionary<Guid, DateTime>> ExpiriesAsync(Seeded s)

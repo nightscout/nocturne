@@ -9,10 +9,18 @@
     unsupported?: number;
     /** Records with a value Nocturne could not store, kept as rejected uploads. */
     refused?: number;
+    /** Records the source holds in a form Nocturne could not read. */
+    unreadable?: number;
     class?: string;
   }
 
-  const { deleted = 0, unsupported = 0, refused = 0, class: className = "" }: Props = $props();
+  const {
+    deleted = 0,
+    unsupported = 0,
+    refused = 0,
+    unreadable = 0,
+    class: className = "",
+  }: Props = $props();
 </script>
 
 {#if deleted > 0}
@@ -28,6 +36,14 @@
     {plural(unsupported, [
       "# record was not added because Nocturne does not store that kind of record.",
       "# records were not added because Nocturne does not store that kind of record.",
+    ])}
+  </p>
+{/if}
+{#if unreadable > 0}
+  <p class={className}>
+    {plural(unreadable, [
+      "# record was not added because Nocturne could not read it. A copy from an earlier sync stays.",
+      "# records were not added because Nocturne could not read them. Copies from earlier syncs stay.",
     ])}
   </p>
 {/if}

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
@@ -22,6 +23,7 @@ public class OidcProviderService : IOidcProviderService
     private readonly IDataProtector _clientSecretProtector;
     private readonly OidcOptions _oidcOptions;
     private readonly ConfiguredOidcProviderIds _configuredIds;
+    private readonly IRelaySignIn _relaySignIn;
 
     /// <summary>
     /// Initialises a new <see cref="OidcProviderService"/>.
@@ -34,13 +36,15 @@ public class OidcProviderService : IOidcProviderService
     /// </param>
     /// <param name="oidcOptions">Config-file OIDC provider definitions for config-managed mode.</param>
     /// <param name="configuredIds">The ids the startup sync gave the configured providers' rows.</param>
+    /// <param name="relaySignIn">Whether sign-in through Nocturne Relay is offered, which serves its row.</param>
     public OidcProviderService(
         IOidcProviderRepository providers,
         IHttpClientFactory httpClientFactory,
         ILogger<OidcProviderService> logger,
         IDataProtectionProvider dataProtectionProvider,
         IOptions<OidcOptions> oidcOptions,
-        ConfiguredOidcProviderIds configuredIds
+        ConfiguredOidcProviderIds configuredIds,
+        IRelaySignIn relaySignIn
     )
     {
         _providers = providers ?? throw new ArgumentNullException(nameof(providers));
@@ -51,6 +55,7 @@ public class OidcProviderService : IOidcProviderService
         );
         _oidcOptions = oidcOptions.Value;
         _configuredIds = configuredIds;
+        _relaySignIn = relaySignIn;
     }
 
     /// <inheritdoc />
@@ -84,42 +89,84 @@ public class OidcProviderService : IOidcProviderService
             IsEnabled: config.IsEnabled,
             DisplayOrder: config.DisplayOrder,
             Icon: config.Icon,
-            ButtonColor: config.ButtonColor)).ToList();
+            ButtonColor: config.ButtonColor,
+            TrustEmailForAccountMatching: config.TrustEmailForAccountMatching)).ToList();
 
         var ids = await providers.SyncConfiguredAsync(configured, DateTime.UtcNow, CancellationToken.None);
-        scope.ServiceProvider.GetRequiredService<ConfiguredOidcProviderIds>().Replace(ids);
+        scope.ServiceProvider.GetRequiredService<ConfiguredOidcProviderIds>()
+            .Replace(configured.Select(provider => provider.IssuerUrl), ids);
         logger.LogInformation("Synced {Count} config-managed OIDC providers to database", options.Providers.Count);
     }
 
     /// <inheritdoc />
+    /// <remarks>Nocturne Relay comes last while sign-in through it is offered (<see cref="RelayProviderAsync"/>).</remarks>
     public async Task<List<OidcProvider>> GetEnabledProvidersAsync()
     {
-        if (IsConfigManaged)
-            return ServedConfigProviders(enabledOnly: true).ToList();
+        var providers = IsConfigManaged
+            ? ServedConfigProviders(enabledOnly: true).ToList()
+            : (await _providers.ListAsync(enabledOnly: true, CancellationToken.None))
+                .Where(record => !IsRelayRow(record))
+                .Select(MapToModel)
+                .ToList();
 
-        var records = await _providers.ListAsync(enabledOnly: true, CancellationToken.None);
-        return records.Select(MapToModel).ToList();
+        if (await RelayProviderAsync() is { } relay)
+            providers.Add(relay);
+        return providers;
     }
 
     /// <inheritdoc />
+    /// <remarks>Never Nocturne Relay, which no administrator configures.</remarks>
     public async Task<List<OidcProvider>> GetAllProvidersAsync()
     {
         if (IsConfigManaged)
             return ServedConfigProviders(enabledOnly: false).ToList();
 
         var records = await _providers.ListAsync(enabledOnly: false, CancellationToken.None);
-        return records.Select(MapToModel).ToList();
+        return records.Where(record => !IsRelayRow(record)).Select(MapToModel).ToList();
     }
 
     /// <inheritdoc />
+    /// <remarks>Nocturne Relay only while sign-in through it is offered.</remarks>
     public async Task<OidcProvider?> GetProviderByIdAsync(Guid providerId)
     {
         if (IsConfigManaged)
-            return ServedConfigProviders(enabledOnly: false).FirstOrDefault(p => p.Id == providerId);
+        {
+            if (ServedConfigProviders(enabledOnly: false).FirstOrDefault(p => p.Id == providerId) is { } configured)
+                return configured;
+        }
+        else
+        {
+            var record = await _providers.GetAsync(providerId, CancellationToken.None);
+            if (record is null)
+                return null;
+            if (!IsRelayRow(record))
+                return MapToModel(record);
+        }
 
-        var record = await _providers.GetAsync(providerId, CancellationToken.None);
-        return record != null ? MapToModel(record) : null;
+        return await RelayProviderAsync() is { } relay && relay.Id == providerId ? relay : null;
     }
+
+    /// <summary>
+    /// Nocturne Relay as a provider, while this instance offers sign-in through it and its row is
+    /// enabled for the client id it signs in as now. Reads only this database, so listing providers
+    /// never waits on the relay.
+    /// </summary>
+    private async Task<OidcProvider?> RelayProviderAsync()
+    {
+        if (await _relaySignIn.OfferAsync(CancellationToken.None) is not { } offer)
+            return null;
+
+        var record = await _providers.FindNocturneRelayAsync(offer.Issuer, CancellationToken.None);
+        return record is { IsEnabled: true } && record.ClientId == offer.ClientId
+            ? MapToModel(record)
+            : null;
+    }
+
+    private static bool IsRelayRow(OidcProviderRecord record) => record.ProviderType == OidcProvider.NocturneRelayType;
+
+    /// <summary>Whether <paramref name="providerId"/> is the relay row, which only the relay's reconcile writes.</summary>
+    private async Task<bool> IsRelayRowAsync(Guid providerId) =>
+        await _providers.GetAsync(providerId, CancellationToken.None) is { } record && IsRelayRow(record);
 
     /// <inheritdoc />
     public async Task<OidcProvider> CreateProviderAsync(OidcProvider provider)
@@ -137,7 +184,8 @@ public class OidcProviderService : IOidcProviderService
                 ClaimMappingsJson: JsonSerializer.Serialize(provider.ClaimMappings),
                 DefaultRoles: provider.DefaultRoles,
                 IsEnabled: provider.IsEnabled,
-                DisplayOrder: provider.DisplayOrder),
+                DisplayOrder: provider.DisplayOrder,
+                TrustEmailForAccountMatching: provider.TrustEmailForAccountMatching),
             CancellationToken.None);
         return provider;
     }
@@ -146,6 +194,8 @@ public class OidcProviderService : IOidcProviderService
     public async Task<OidcProvider?> UpdateProviderAsync(OidcProvider provider)
     {
         RefuseWhileConfigManaged();
+        if (await IsRelayRowAsync(provider.Id))
+            return null;
         var updated = await _providers.UpdateAsync(
             provider.Id,
             new OidcProviderEdit(
@@ -159,30 +209,31 @@ public class OidcProviderService : IOidcProviderService
                 JsonSerializer.Serialize(provider.ClaimMappings),
                 provider.DefaultRoles,
                 provider.IsEnabled,
-                provider.DisplayOrder),
+                provider.DisplayOrder,
+                provider.TrustEmailForAccountMatching),
             CancellationToken.None);
         return updated == null ? null : MapToModel(updated);
     }
 
     /// <inheritdoc />
-    public Task<bool> DeleteProviderAsync(Guid providerId)
+    public async Task<bool> DeleteProviderAsync(Guid providerId)
     {
         RefuseWhileConfigManaged();
-        return _providers.DeleteAsync(providerId, CancellationToken.None);
+        return !await IsRelayRowAsync(providerId) && await _providers.DeleteAsync(providerId, CancellationToken.None);
     }
 
     /// <inheritdoc />
-    public Task<bool> EnableProviderAsync(Guid providerId)
+    public async Task<bool> EnableProviderAsync(Guid providerId)
     {
         RefuseWhileConfigManaged();
-        return _providers.SetEnabledAsync(providerId, true, CancellationToken.None);
+        return !await IsRelayRowAsync(providerId) && await _providers.SetEnabledAsync(providerId, true, CancellationToken.None);
     }
 
     /// <inheritdoc />
-    public Task<bool> DisableProviderAsync(Guid providerId)
+    public async Task<bool> DisableProviderAsync(Guid providerId)
     {
         RefuseWhileConfigManaged();
-        return _providers.SetEnabledAsync(providerId, false, CancellationToken.None);
+        return !await IsRelayRowAsync(providerId) && await _providers.SetEnabledAsync(providerId, false, CancellationToken.None);
     }
 
     /// <exception cref="InvalidOperationException">The providers come from configuration, whose sync owns their rows.</exception>
@@ -198,12 +249,9 @@ public class OidcProviderService : IOidcProviderService
         bool forceRefresh = false
     )
     {
-        if (IsConfigManaged)
+        if (IsConfigManaged
+            && ServedConfigProviders(enabledOnly: false).FirstOrDefault(p => p.Id == providerId) is { } configProvider)
         {
-            var configProvider = ServedConfigProviders(enabledOnly: false).FirstOrDefault(p => p.Id == providerId);
-            if (configProvider == null)
-                return null;
-
             // OAuth2 providers publish no discovery document; endpoints come from configuration.
             if (configProvider.ProviderType == OidcProviderType.OAuth2)
                 return DiscoveryFromOAuth2Settings(configProvider.OAuth2);
@@ -211,8 +259,9 @@ public class OidcProviderService : IOidcProviderService
             return await FetchDiscoveryDocumentAsync(configProvider.IssuerUrl);
         }
 
+        // In config-managed mode only the relay row is read from the table.
         var record = await _providers.GetAsync(providerId, CancellationToken.None);
-        if (record == null)
+        if (record == null || IsConfigManaged && !IsRelayRow(record))
             return null;
 
         // OAuth2 providers publish no discovery document; endpoints come from configuration.
@@ -484,6 +533,7 @@ public class OidcProviderService : IOidcProviderService
         DisplayOrder = config.DisplayOrder,
         Icon = config.Icon,
         ButtonColor = config.ButtonColor,
+        TrustEmailForAccountMatching = OidcEmailTrust.Resolve(config.TrustEmailForAccountMatching, config.IssuerUrl),
     };
 
     private OidcProvider MapToModel(OidcProviderRecord entity)
@@ -533,9 +583,11 @@ public class OidcProviderService : IOidcProviderService
             ClaimMappings = claimMappings ?? new Dictionary<string, string>(),
             DefaultRoles = [.. entity.DefaultRoles],
             IsEnabled = entity.IsEnabled,
+            IsNocturneRelay = IsRelayRow(entity),
             DisplayOrder = entity.DisplayOrder,
             DiscoveryDocument = discoveryDoc,
             DiscoveryCachedAt = entity.DiscoveryCachedAt,
+            TrustEmailForAccountMatching = OidcEmailTrust.Resolve(entity.TrustEmailForAccountMatching, entity.IssuerUrl),
         };
     }
 

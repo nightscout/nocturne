@@ -5,7 +5,6 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
-using V4Models = Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Profiles;
 
@@ -55,11 +54,14 @@ public class ProfileWriteService : IProfileWriteService
     }
 
     /// <inheritdoc />
+    // NIGHTSCOUT-COMPAT: Nightscout 15.0.9 refuses a profile whose _id is stored (lib/server/profile.js create,
+    // lib/server/websocket.js storeIdAsObjectId). A create here replaces that profile, since a client
+    // that sends its document back under its _id means the document it sends to be the stored one.
     public Task<BulkWrite<Profile>> CreateProfilesAsync(
         IEnumerable<Profile> profiles,
         CancellationToken cancellationToken = default
     ) =>
-        WriteAsync(profiles, RemoteControlStamp.Received, _decomposer.DecomposeBatchAsync, cancellationToken);
+        WriteAsync(profiles, RemoteControlStamp.Received, resolveServedIds: true, cancellationToken);
 
     /// <inheritdoc />
     public Task<BulkWrite<Profile>> ReplaceProfilesAsync(
@@ -67,20 +69,25 @@ public class ProfileWriteService : IProfileWriteService
         RemoteControlStamp stamp,
         CancellationToken cancellationToken = default
     ) =>
-        WriteAsync(profiles, stamp, _decomposer.ReplaceBatchAsync, cancellationToken);
+        WriteAsync(profiles, stamp, resolveServedIds: false, cancellationToken);
 
-    private delegate Task<V4Models.InvalidatingDecomposition<Profile>> Decompose(
-        IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp, CancellationToken cancellationToken);
-
+    /// <summary>
+    /// Replaces the stored document of each profile's id (<see cref="IProfileDecomposer.ReplaceBatchAsync"/>).
+    /// A caller sending documents read from the API names them by the id they were served under, so
+    /// <paramref name="resolveServedIds"/> resolves each id as an update does (<see cref="ResolveIdsAsync"/>).
+    /// </summary>
     private async Task<BulkWrite<Profile>> WriteAsync(
         IEnumerable<Profile> profiles,
         RemoteControlStamp stamp,
-        Decompose decompose,
+        bool resolveServedIds,
         CancellationToken cancellationToken
     )
     {
         var profileList = profiles.ToList();
         _processing.PurifyDocuments(profileList);
+
+        if (resolveServedIds)
+            await ResolveIdsAsync(profileList, cancellationToken);
 
         foreach (var profile in profileList)
         {
@@ -93,9 +100,9 @@ public class ProfileWriteService : IProfileWriteService
         var named = await ReadNamedAsync(
             profileList.Where(p => p.IsValid == false).Select(p => p.Id!), cancellationToken);
 
-        var result = await decompose(profileList, WriteOrigin.Live, stamp, cancellationToken);
+        var result = await _decomposer.ReplaceBatchAsync(profileList, WriteOrigin.Live, stamp, cancellationToken);
 
-        var written = profileList.Where(p => p.IsValid != false).ToList();
+        var written = profileList.Where(p => p.IsValid != false && !result.Refused.Contains(p) && !result.Superseded.Contains(p)).ToList();
         var invalidated = profileList.Where(result.Invalidated.Contains).ToList();
 
         await PublishAsync(
@@ -108,29 +115,31 @@ public class ProfileWriteService : IProfileWriteService
         if (invalidated.Count > 0)
             await _events.OnDeletedAsync(null, cancellationToken);
 
-        return new BulkWrite<Profile>(profileList, 0)
+        return new BulkWrite<Profile>(profileList, result.Refused.Count)
         {
             Invalidated = invalidated,
         };
     }
 
     /// <inheritdoc />
-    public async Task<Profile?> UpdateProfileAsync(
+    public async Task<ProfileUpdate?> UpdateProfileAsync(
         string id,
         Profile profile,
         CancellationToken cancellationToken = default
     )
     {
-        profile.Id = await _projection.ResolveDocumentIdAsync(id, cancellationToken) ?? id;
+        profile.Id = id;
+        await ResolveIdsAsync([profile], cancellationToken);
 
         if (!await _decomposer.ReplaceDocumentAsync(profile, WriteOrigin.Live, cancellationToken))
             return null;
 
-        await PublishAsync(updated: await ReadBackAsync([profile]));
+        var readBack = await ReadBackAsync([profile]);
+        await PublishAsync(updated: readBack);
 
         await _events.OnUpdatedAsync(profile, cancellationToken);
 
-        return profile;
+        return new ProfileUpdate(profile, readBack.FirstOrDefault());
     }
 
     /// <inheritdoc />
@@ -139,7 +148,7 @@ public class ProfileWriteService : IProfileWriteService
         CancellationToken cancellationToken = default
     )
     {
-        var documentId = await _projection.ResolveDocumentIdAsync(id, cancellationToken) ?? id;
+        var documentId = (await _projection.ResolveDocumentIdsAsync([id], cancellationToken)).GetValueOrDefault(id, id);
         var stored = await _projection.GetStoredProfileByIdAsync(documentId, cancellationToken);
         var deleted = await _decomposer.DeleteDocumentAsync(documentId, WriteOrigin.Live, cancellationToken) > 0;
 
@@ -184,6 +193,25 @@ public class ProfileWriteService : IProfileWriteService
         }
 
         return count;
+    }
+
+    /// <summary>
+    /// Gives each of <paramref name="profiles"/> that names a document the id of that document
+    /// (<see cref="IProfileProjectionService.ResolveDocumentIdsAsync"/>), so documents that resolve to one
+    /// are versions of it, and one that names none keeps the id it was sent with.
+    /// </summary>
+    private async Task ResolveIdsAsync(IReadOnlyList<Profile> profiles, CancellationToken cancellationToken)
+    {
+        var named = profiles.Select(p => p.Id).Where(id => !string.IsNullOrEmpty(id)).Select(id => id!).ToList();
+        if (named.Count == 0)
+            return;
+
+        var resolved = await _projection.ResolveDocumentIdsAsync(named, cancellationToken);
+        foreach (var profile in profiles)
+        {
+            if (profile.Id is { Length: > 0 } id && resolved.TryGetValue(id, out var documentId))
+                profile.Id = documentId;
+        }
     }
 
     /// <summary>The stored documents <paramref name="ids"/> name, read before a write deletes them.</summary>

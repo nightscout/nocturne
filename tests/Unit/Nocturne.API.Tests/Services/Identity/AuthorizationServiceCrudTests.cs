@@ -79,7 +79,7 @@ public class AuthorizationServiceCrudTests : IDisposable
             _mockDirectGrantService.Object,
             new OAuthGrantRepository(_dbContext.AsFactory()),
             _mockJwtService.Object,
-            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             _categoryReadContext,
             TimeProvider.System
         );

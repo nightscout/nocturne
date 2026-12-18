@@ -1,5 +1,5 @@
 ---
-title: Executive Summary
+title: Executive summary
 ---
 
 <script>
@@ -7,9 +7,9 @@ title: Executive Summary
   import Cite from '#lib/components/docs/Cite.svelte';
 </script>
 
-# Executive Summary
+# Executive summary
 
-The Executive Summary answers the question "how did I do in this period?". It
+The Executive summary answers the question "how did I do in this period?". It
 puts your most important numbers on one page, each with its target.
 
 <Video id="executive-summary" />
@@ -31,21 +31,21 @@ from <Cite id="battelino2019" />:
 | **CV** | Coefficient of variation: how much your glucose goes up and down | 36% or less |
 | **Average** | Your average glucose | None |
 
-### Time in Range
+### Time in range
 
 The bar shows how your time divides across five ranges: very low, low, in
 range, high and very high. Move the pointer over the bar to see the percentage
 for each range. If the bar shows a narrower inset inside the in-range part,
 that is the tight range, 70 to 140 mg/dL.
 
-**Time Breakdown (per day avg)** turns the percentages into time on an average
+**Time breakdown (per day avg)** turns the percentages into time on an average
 day: how long you were in range, low and high.
 
-### eHbA1c and Glucose Stability
+### eHbA1c and Glucose stability
 
 - **eHbA1c** estimates what your lab HbA1c would be, from your average glucose.
   Your care team sets your own target. **Clinical details** shows the formula.
-- **Glucose Stability** shows the **Standard deviation** and **MAGE** (mean
+- **Glucose stability** shows the **Standard deviation** and **MAGE** (mean
   amplitude of glycemic excursions). Lower values mean steadier glucose.
 
 ### Low and high events
@@ -56,17 +56,17 @@ day: how long you were in range, low and high.
 - **High glucose events** splits your time above 180 mg/dL into
   180-250 mg/dL and above 250 mg/dL.
 
-### What Your Data is Telling Us
+### What your data is telling us
 
 This card shows up to three findings from your data, such as strengths or
 areas to look at. Some findings have a short clinical note that you can expand.
 
-### Glucose Statistics and Data Quality
+### Glucose statistics and data quality
 
-- **Glucose Statistics** gives the average, median, lowest and highest glucose.
-  Under **Glucose Distribution**, it gives the 10th, 25th, 75th and 90th
+- **Glucose statistics** gives the average, median, lowest and highest glucose.
+  Under **Glucose distribution**, it gives the 10th, 25th, 75th and 90th
   percentiles.
-- **Data Quality** shows **CGM Active Time**: the part of the period that your
+- **Data quality** shows **CGM active time**: the part of the period that your
   CGM sent readings. The target is at least 70% over 14 days, from
   <Cite id="battelino2019" />. The figures on the page are most reliable at
   90% or more.
@@ -79,11 +79,11 @@ To see the summary for a longer period:
 
 1. At the top of the report, select the date range.
 2. Select **30 Days**.
-3. Select **Apply Filters**. All the figures on the page now cover 30 days.
+3. Select **Apply filters**. All the figures on the page now cover 30 days.
 
 Use the buttons at the bottom of the page to open the
 [AGP](/docs/reports/agp), the [Readings](/docs/reports/readings) or the
-[Treatment Log](/docs/reports/treatments). To prepare for a clinic visit,
+[Treatment log](/docs/reports/treatments). To prepare for a clinic visit,
 select **Print**.
 
 ## Good to know
@@ -91,5 +91,5 @@ select **Print**.
 - If the period has too few days with readings, a badge in the **eHbA1c**
   card shows how many days the estimate uses. See
   [Good to know](/docs/reports#good-to-know) on the reports overview.
-- If your CGM active time is below 70%, the **Data Quality** card shows the
-  warning "Limited data may affect report accuracy."
+- If your CGM active time is below 70%, the **Data quality** card shows the
+  warning "Limited data can affect report accuracy."

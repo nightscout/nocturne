@@ -30,10 +30,10 @@ public class EversenseConnectorService
         ILogger<EversenseConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         EversenseAuthTokenProvider tokenProvider,
-        IConnectorPublisher? publisher = null,
-        TimeProvider? timeProvider = null
+        TimeProvider timeProvider,
+        IConnectorPublisher? publisher = null
     )
-        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, publisher, timeProvider)
+        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, timeProvider, publisher)
     {
         _mapper = new EversenseSensorGlucoseMapper(logger);
     }

@@ -47,7 +47,7 @@ public sealed class OidcProviderAdminLockoutTests : IDisposable
             .ReturnsAsync((OidcProvider p) => p);
 
         _controller = new OidcProviderAdminController(
-            _providers.Object, new SubjectRepository(_context.AsFactory(), AccountLinkRoutes.Off), Mock.Of<IHttpClientFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.API.Controllers.V4.TenantAdmin.OidcProviderAdminController>.Instance)
+            _providers.Object, new SubjectRepository(_context.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System), Mock.Of<IHttpClientFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.API.Controllers.V4.TenantAdmin.OidcProviderAdminController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

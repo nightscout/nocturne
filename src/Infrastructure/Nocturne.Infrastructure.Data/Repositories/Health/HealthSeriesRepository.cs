@@ -161,7 +161,7 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
             {
                 if (existing.DeletedAt == null)
                 {
-                    Apply(existing, ToDomain(entity));
+                    existing.UpsertKeepingSyncKey(() => Apply(existing, ToDomain(entity)));
                     stored.Add((existing, entity));
                 }
 
@@ -213,7 +213,7 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
             if (existing.DeletedAt != null && db.BlocksRecreation(existing))
                 continue;
 
-            Apply(existing, ToDomain(entity));
+            existing.UpsertKeepingSyncKey(() => Apply(existing, ToDomain(entity)));
             existing.DeletedAt = null;
             stored.Add((existing, entity));
         }

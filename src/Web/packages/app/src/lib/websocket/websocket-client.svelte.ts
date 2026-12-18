@@ -142,7 +142,7 @@ export class WebSocketClient {
       return;
     }
 
-    if (this.config.disabled) {
+    if (this.config.shareHost) {
       this.connectionStatus = "unauthorized";
       return;
     }
@@ -211,7 +211,7 @@ export class WebSocketClient {
    * does before `connect()`.
    */
   prefetchTicket(): void {
-    if (!this.config.url || this.config.disabled || this.socket || this.prefetchedTicket) return;
+    if (!this.config.url || this.config.shareHost || this.socket || this.prefetchedTicket) return;
     const requestedAt = Date.now();
     this.prefetchedTicket = { result: this.fetchTicket(), requestedAt };
   }

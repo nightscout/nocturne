@@ -5,7 +5,7 @@
   import SensorErrorSwatch from "./legend/SensorErrorSwatch.svelte";
   import type { Snippet } from "svelte";
   import { cn } from "@nocturne/ui/utils";
-  import { glucoseEdges, glucoseValue, type GlucoseUnits } from "./format.js";
+  import { glucoseEdges, glucoseText, type GlucoseUnits } from "./format.js";
   import type { ChartLabels } from "./labels.js";
   import type { LegendToggle } from "./options.js";
   import SystemEventIcon from "./icons/SystemEventIcon.svelte";
@@ -162,7 +162,7 @@
 
   // Event icons in their own colours print grey; on paper their shape carries them.
   const ink = (color: string) => (printing ? "var(--foreground)" : color);
-  const bg = (mgdl: number) => glucoseValue(mgdl, glucoseUnits);
+  const glucose = (mgdl: number) => glucoseText(mgdl, glucoseUnits, locale);
   const pumpModeName = (state: string) =>
     state === PumpModeState.Automatic ? labels.automatic : state;
 
@@ -170,7 +170,7 @@
     targetLow == null
       ? null
       : targetHigh == null || targetHigh === targetLow
-        ? String(bg(targetLow))
+        ? glucose(targetLow)
         : glucoseEdges(targetLow, targetHigh, glucoseUnits, locale)
   );
 </script>
@@ -278,18 +278,18 @@
   <!-- Glucose range indicators -->
   {@render glucoseRangeIndicator("bg-glucose-in-range", labels.inRange, glucoseEdges(lowThreshold, highThreshold, glucoseUnits, locale))}
   {#if glucoseData.some((d) => d.sgv > veryHighThreshold)}
-    {@render glucoseRangeIndicator("bg-glucose-very-high", labels.veryHigh, `>${bg(veryHighThreshold)}`)}
+    {@render glucoseRangeIndicator("bg-glucose-very-high", labels.veryHigh, `>${glucose(veryHighThreshold)}`)}
   {/if}
   {#if glucoseData.some((d) => d.sgv > highThreshold && d.sgv <= veryHighThreshold)}
-    {@render glucoseRangeIndicator("bg-glucose-high", labels.high, `>${bg(highThreshold)}`)}
+    {@render glucoseRangeIndicator("bg-glucose-high", labels.high, `>${glucose(highThreshold)}`)}
   {/if}
   {#if glucoseData.some((d) => d.sgv < lowThreshold && d.sgv >= veryLowThreshold)}
-    {@render glucoseRangeIndicator("bg-glucose-low", labels.low, `<${bg(lowThreshold)}`)}
+    {@render glucoseRangeIndicator("bg-glucose-low", labels.low, `<${glucose(lowThreshold)}`)}
   {/if}
   {#if glucoseData.some((d) => d.sgv < veryLowThreshold)}
-    {@render glucoseRangeIndicator("bg-glucose-very-low", labels.veryLow, `<${bg(veryLowThreshold)}`)}
+    {@render glucoseRangeIndicator("bg-glucose-very-low", labels.veryLow, `<${glucose(veryLowThreshold)}`)}
   {/if}
-  {@render printKey(rangeLimitSwatch, labels.rangeLimits(String(bg(lowThreshold)), String(bg(highThreshold))))}
+  {@render printKey(rangeLimitSwatch, labels.rangeLimits(glucose(lowThreshold), glucose(highThreshold)))}
   {#if targetLabel}
     {@render printKey(targetSwatch, labels.target(targetLabel))}
   {/if}

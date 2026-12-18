@@ -63,7 +63,7 @@ pub(crate) fn age_in(unit: i64) -> BoxedStrategy<i64> {
         6 => (0..=10i64).prop_map(move |n| n * half),
         3 => ((1..=5i64), select(vec![-1i64, 1])).prop_map(move |(n, d)| n * unit + d),
         3 => (0..=50i64).prop_map(move |n| n * unit / 10),
-        1 => select(vec![-1i64, -299, -300, -301, -3600]),
+        1 => select(vec![-1i64, -299, -300, -301, -3600, -7200]),
     ]
     .boxed()
 }
@@ -308,6 +308,7 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
         half_present(temp_basal()),
         half_present(at(60)),
         half_present(at(60)),
+        half_present(at(60)),
     );
     let devices = (
         half_present(at(60)),
@@ -357,7 +358,7 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
         .prop_map(
             |(
                 (value, timestamp, received, rate, last_reading, trend, bucket, predictions),
-                (iob, cob, reservoir, lower_bound, upper_bound, floor, temp, carb, bolus),
+                (iob, cob, reservoir, lower_bound, upper_bound, floor, temp, carb, bolus, fluid),
                 (site, sensor, cycle, enacted, pump_battery, uploader_battery, sensitivity),
                 (voltage_a, voltage_b, resistance, days),
                 (suspension, override_, dnd, pump_modes, state_spans, alerts, trackers),
@@ -411,6 +412,7 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                     ("target_high", target_high),
                     ("last_carb_at", carb),
                     ("last_bolus_at", bolus),
+                    ("last_fluid_at", fluid),
                     ("tenant_time_zone_id", zone.map(Value::from)),
                     ("active_pump_modes", pump_modes),
                     ("active_state_spans", state_spans),

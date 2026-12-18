@@ -29,6 +29,7 @@ pub fn is_wall_clock(kind: ConditionKind) -> bool {
         | ConditionKind::DoNotDisturb
         | ConditionKind::TimeSinceLastCarb
         | ConditionKind::TimeSinceLastBolus
+        | ConditionKind::TimeSinceLastFluid
         | ConditionKind::PumpState
         | ConditionKind::StateSpanActive
         | ConditionKind::SensorState
@@ -122,6 +123,7 @@ mod tests {
                 "state_span_active",
                 "time_since_last_bolus",
                 "time_since_last_carb",
+                "time_since_last_fluid",
                 "tracker_age",
             ]
         );

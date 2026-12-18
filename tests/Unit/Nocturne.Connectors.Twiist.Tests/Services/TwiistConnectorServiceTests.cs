@@ -265,12 +265,12 @@ public class TwiistConnectorServiceTests
 
     private sealed class FakeTwiistAuthTokenProvider(string? token) : TwiistAuthTokenProvider(
         new HttpClient(),
-        new ConnectorTokenCache(),
+        new ConnectorTokenCache(TimeProvider.System),
         new ConnectorServerResolver<TwiistConnectorConfiguration>(null, null, null),
         ResolvedTenant.Accessor(),
         NullLogger<TwiistAuthTokenProvider>.Instance,
         Mock.Of<IRetryDelayStrategy>(),
-        Mock.Of<IConnectorConfigurationService>())
+        Mock.Of<IConnectorConfigurationService>(), timeProvider: TimeProvider.System)
     {
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
             TwiistConnectorConfiguration config, CancellationToken cancellationToken) =>
@@ -325,6 +325,7 @@ public class TwiistConnectorServiceTests
                 Mock.Of<IRetryDelayStrategy>(),
                 new FakeTwiistAuthTokenProvider(token),
                 Mock.Of<IConnectorConfigurationService>(),
+                TimeProvider.System,
                 publisher);
         }
     }

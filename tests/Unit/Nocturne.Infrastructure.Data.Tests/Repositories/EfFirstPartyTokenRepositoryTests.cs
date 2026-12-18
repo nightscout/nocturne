@@ -336,6 +336,16 @@ public class EfFirstPartyTokenRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task A_session_whose_token_expires_at_this_instant_is_not_live()
+    {
+        var now = DateTime.UtcNow;
+        AddToken(_subjectId, "edge", expiresAt: now);
+
+        (await _repository.HasLiveSessionAsync(_subjectId, "edge", now)).Should().BeFalse();
+        (await _repository.HasLiveSessionAsync(_subjectId, "edge", now.AddTicks(-1))).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task A_rotated_session_is_live_through_its_successor()
     {
         AddToken(_subjectId, "rotated", revokedAt: DateTime.UtcNow);

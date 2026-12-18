@@ -1,7 +1,5 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import { ArtworkHero } from "water-ui";
-  import { DOCS_HERO } from "#lib/data/docs-artwork.js";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import SystemRequirements from "#lib/components/docs/SystemRequirements.svelte";
   import { track } from "#lib/analytics.js";
@@ -65,19 +63,9 @@
       desc: "Terminate TLS with nginx, Traefik, or an existing edge instead of the bundled Caddy. Covers the forwarded headers Nocturne requires.",
     },
   ];
-
-    const hero = DOCS_HERO["installation"];
 </script>
 
 <div class="max-w-3xl">
-  <ArtworkHero
-        artwork={hero.artwork}
-        palette={hero.palette}
-        motion="auto"
-        autoplay="once"
-        size={400}
-        wrap={hero.wrap ?? true}
-    />
   <h1 class="text-4xl font-bold tracking-tight mb-4">Installation guide</h1>
   <p class="text-lg text-muted-foreground mb-8">
     These guides are for when you run Nocturne on your own server. If you have a

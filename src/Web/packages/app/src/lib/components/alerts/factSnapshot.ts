@@ -1,7 +1,7 @@
 import type { FactSnapshotPoint } from "@nocturne/api-client";
 import type { ConditionNode } from "./types";
 import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
-import { bg, bgLabel } from "#lib/utils/formatting.js";
+import { bgLabel, bgText, wholePercent } from "#lib/utils/formatting.js";
 import { ratePerMinuteText } from "./summarizeCondition.svelte";
 import {
   boundedReservoirText,
@@ -75,7 +75,7 @@ export function leafFactBinding(node: ConditionNode): LeafFactBinding | null {
     case "threshold":
       return {
         factKey: "latest_glucose",
-        format: (v) => `${bg(v)} ${bgLabel()}`,
+        format: (v) => `${bgText(v)} ${bgLabel()}`,
       };
     case "rate_of_change":
       return {
@@ -106,12 +106,12 @@ export function leafFactBinding(node: ConditionNode): LeafFactBinding | null {
     case "pump_battery":
       return {
         factKey: "pump_battery_percent",
-        format: (v) => `${Math.round(v)}%`,
+        format: (v) => wholePercent(v),
       };
     case "uploader_battery":
       return {
         factKey: "uploader_battery_percent",
-        format: (v) => `${Math.round(v)}%`,
+        format: (v) => wholePercent(v),
       };
     case "transmitter_battery": {
       const metric = node.transmitter_battery?.metric;
@@ -136,6 +136,11 @@ export function leafFactBinding(node: ConditionNode): LeafFactBinding | null {
     case "time_since_last_bolus":
       return {
         factKey: "time_since_last_bolus_minutes",
+        format: formatMinutesDuration,
+      };
+    case "time_since_last_fluid":
+      return {
+        factKey: "time_since_last_fluid_minutes",
         format: formatMinutesDuration,
       };
     default:

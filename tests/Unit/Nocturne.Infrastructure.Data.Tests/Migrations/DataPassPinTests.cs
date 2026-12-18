@@ -106,6 +106,7 @@ public class DataPassPinTests
         discrepancy_details: c839543e8502bb44
         dnd_windows: 37a3021c2233a7f5
         exercise_adjustment_settings: 15ccb14a3b8b3d3c
+        fluid_intakes: 27c248f1eb883197
         foods: 708577cb71efc241
         goal_events: 5c409dde2f8f5382
         goals: cb9de038495d2732

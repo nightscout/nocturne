@@ -34,11 +34,11 @@ public class TidepoolAuthTokenProviderTests
 
         var provider = new TidepoolAuthTokenProvider(
             httpClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<TidepoolConnectorConfiguration>(null, null, "api.tidepool.org"),
             tenantAccessor,
             NullLogger<TidepoolAuthTokenProvider>.Instance,
-            retryDelay.Object);
+            retryDelay.Object, timeProvider: TimeProvider.System);
 
         var config = new TidepoolConnectorConfiguration { Username = "wrong@example.com", Password = "nope" };
 

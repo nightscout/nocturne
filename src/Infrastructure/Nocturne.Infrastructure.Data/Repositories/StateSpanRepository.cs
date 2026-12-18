@@ -331,7 +331,7 @@ public class StateSpanRepository : IStateSpanRepository
             if (stateSpan.EndTimestamp != entity.EndTimestamp)
                 mapped.Add((entity, stateSpan, StateSpanSupersessionExtensions.SupersededEnd(entity, superseders)));
             vacated.AddRange(VacatedBy(entity, stateSpan.Category));
-            StateSpanMapper.UpdateEntity(entity, stateSpan);
+            entity.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(entity, stateSpan));
         }
 
         // Ends are decided once every span is mapped, so a superseder the fold moves is judged where it now starts.
@@ -400,7 +400,7 @@ public class StateSpanRepository : IStateSpanRepository
             foreach (var row in rows)
             {
                 vacated.AddRange(VacatedBy(row, sent[row.LegacyId!].Category));
-                StateSpanMapper.UpdateEntity(row, sent[row.LegacyId!]);
+                row.UpsertKeepingSyncKey(() => StateSpanMapper.UpdateEntity(row, sent[row.LegacyId!]));
             }
 
             var byId = rows.ToDictionary(r => r.Id);
@@ -489,11 +489,11 @@ public class StateSpanRepository : IStateSpanRepository
         var after = firstSuspensionAfter.Distinct().ToArray();
         var tenant = db.TenantId;
         var categoryName = category.ToString();
-        var chain = db.StateSpans.FromSql($"""
+        var chain = db.StateSpans.FromSql(LiveRows.Apply(tenant, $"""
             SELECT * FROM state_spans WHERE id IN (
                 WITH RECURSIVE seed AS (
                     SELECT s.id, s.start_timestamp FROM state_spans s
-                    WHERE s.tenant_id = {tenant} AND s.category = {categoryName} AND s.deleted_at IS NULL
+                    WHERE LIVE_ROWS(s) AND s.category = {categoryName}
                       AND (s.original_id = ANY({keys})
                         OR (s.end_timestamp = ANY({ends})
                           AND s.start_timestamp >= {first}::timestamptz AND s.start_timestamp <= {last}::timestamptz))
@@ -501,7 +501,7 @@ public class StateSpanRepository : IStateSpanRepository
                     SELECT f.id, f.start_timestamp FROM unnest({after}::timestamptz[]) a(at)
                     CROSS JOIN LATERAL (
                         SELECT s.id, s.start_timestamp FROM state_spans s
-                        WHERE s.tenant_id = {tenant} AND s.deleted_at IS NULL AND NOT s.is_duplicate
+                        WHERE LIVE_ROWS(s) AND NOT s.is_duplicate
                           AND s.start_timestamp > a.at AND s.category = {categoryName} AND lower(s.state) = {PumpModeLines.Suspended}
                         ORDER BY s.start_timestamp, s.id
                         LIMIT 1) f),
@@ -510,11 +510,13 @@ public class StateSpanRepository : IStateSpanRepository
                     UNION
                     SELECT s.id, s.start_timestamp FROM chain c
                     JOIN state_spans x ON x.tenant_id = {tenant} AND x.start_timestamp = c.start_timestamp
-                    JOIN state_spans s ON s.tenant_id = {tenant} AND s.superseded_by_id = x.id AND s.end_timestamp = c.start_timestamp
-                    WHERE s.category = {categoryName} AND s.deleted_at IS NULL
+                    JOIN state_spans s ON LIVE_ROWS(s) AND s.superseded_by_id = x.id AND s.end_timestamp = c.start_timestamp
+                    WHERE s.category = {categoryName}
                       AND s.start_timestamp >= {from}::timestamptz)
                 SELECT id FROM chain)
-            """);
+            """,
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "s"));
         var rows = await FoldRows(db, category, chain).ToListAsync(cancellationToken);
         return [.. rows.Select(StateSpanMapper.ToDomainModel)];
     }
@@ -641,7 +643,7 @@ public class StateSpanRepository : IStateSpanRepository
                 var supersededEnd = StateSpanSupersessionExtensions.SupersededEnd(governing, storedSuperseder);
                 var endedNothing = StateSpanSuccession.EndsNothing(governing);
                 vacated.AddRange(VacatedBy(governing, stateSpan.Category));
-                StateSpanMapper.UpdateEntity(governing, stateSpan);
+                governing.UpsertKeepingSyncKey(() => StateSpanMapper.UpdateEntity(governing, stateSpan));
                 (governing.EndTimestamp, governing.SupersededById) = StateSpanSupersessionExtensions.UploadedEnd(
                     governing, stateSpan, supersededEnd,
                     by is { } pointer ? tracked.GetValueOrDefault(pointer) ?? storedSuperseder : null);
@@ -882,11 +884,10 @@ public class StateSpanRepository : IStateSpanRepository
         if (entity == null)
             return null;
 
-        var (source, legacyId) = (entity.Source, entity.LegacyId);
+        var legacyId = entity.LegacyId;
         var vacated = VacatedBy(entity, stateSpan.Category);
-        StateSpanMapper.UpdateEntity(entity, stateSpan);
+        entity.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(entity, stateSpan));
         TakeEditedEnd(entity, stateSpan);
-        entity.Source = source;
         if (keepRecordId)
             entity.LegacyId = legacyId;
         var changed = ChangedOf(db, [entity]);
@@ -993,7 +994,7 @@ public class StateSpanRepository : IStateSpanRepository
         const string category = nameof(StateSpanCategory.PumpMode);
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var tenant = db.TenantId;
-        var overlapping = db.StateSpans.FromSql($"""
+        var overlapping = db.StateSpans.FromSql(LiveRows.Apply(tenant, $"""
             SELECT * FROM state_spans WHERE id IN (
                 SELECT id FROM (
                     SELECT s.id, s.start_timestamp, s.end_timestamp,
@@ -1001,12 +1002,14 @@ public class StateSpanRepository : IStateSpanRepository
                             ORDER BY s.start_timestamp, s.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS reached,
                         lead(s.start_timestamp) OVER (ORDER BY s.start_timestamp, s.id) AS next_start
                     FROM state_spans s
-                    WHERE s.tenant_id = {tenant} AND s.category = {category} AND s.deleted_at IS NULL
+                    WHERE LIVE_ROWS(s) AND s.category = {category}
                       AND NOT s.is_duplicate AND lower(s.state) = {PumpModeLines.Suspended}
                       AND (s.end_timestamp IS NULL OR s.end_timestamp > s.start_timestamp)) line
                 WHERE line.start_timestamp < line.reached
                    OR line.next_start < coalesce(line.end_timestamp, 'infinity'))
-            """);
+            """,
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "s"));
         return await PumpSuspensions(overlapping.AsNoTracking())
             .OrderBy(s => s.StartTimestamp)
             .ThenBy(s => s.Id)
@@ -1690,11 +1693,19 @@ public class StateSpanRepository : IStateSpanRepository
         var origin = activities ? $"AND {StateSpanOrigin.NotWrittenFromTreatmentSql(3)}" : "";
         var arms = categories.Select((_, i) => $$"""
             SELECT max(s.start_timestamp) AS v FROM state_spans s
-            WHERE s.tenant_id = {0} AND s.deleted_at IS NULL
+            WHERE LIVE_ROWS(s)
               AND s.source = {1} AND s.start_timestamp <= {2} AND s.category = {{{i + firstCategory}}}
               {{origin}}
             """);
-        var sql = $"SELECT max(p.v) AS \"Value\" FROM ({string.Join(" UNION ALL ", arms)}) p";
+        // Stryker disable once String : the join text is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        var union = string.Join(" UNION ALL ", arms);
+        var sql = LiveRows.Expand(
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            $"SELECT max(p.v) AS \"Value\" FROM ({union}) p",
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "{0}",
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "s");
         object[] parameters = activities
             ? [ctx.TenantId, source, notAfter, StateSpanMetadataExtensions.TreatmentsCollectionJson, .. categories]
             : [ctx.TenantId, source, notAfter, .. categories];

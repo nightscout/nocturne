@@ -26,6 +26,7 @@ let settingOptions = ALERT_SETTING_OPTIONS;
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getRules: () => remoteQuery(() => []),
   classifyForecastUse: remoteCommand(() => Promise.resolve({ forecastUse: "none" })),
+  classifyRelayChannelRequirement: remoteCommand(() => Promise.resolve({ requirement: "none" })),
   getPresets: () => remoteQuery(() => ALERT_PRESETS),
   getSettingOptions: () => remoteQuery(() => settingOptions),
   suggestAutoResolve: remoteCommand((request: unknown) => {

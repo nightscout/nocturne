@@ -176,6 +176,7 @@ public class TokenConnectorServiceTests
             NullLogger<ProbeService>.Instance,
             new RecordingRetryDelayStrategy(),
             provider,
+            TimeProvider.System,
             publisher)
     {
         private readonly TestConnectorConfig _config = new();
@@ -222,7 +223,7 @@ public class TokenConnectorServiceTests
     private sealed class ScriptedTokenProvider(bool refuse, string?[] tokens)
         : AuthTokenProviderBase<TestConnectorConfig>(
             new HttpClient(),
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<TestConnectorConfig>(null, null, null),
             ResolvedTenant.Accessor(),
             NullLogger<ScriptedTokenProvider>.Instance,

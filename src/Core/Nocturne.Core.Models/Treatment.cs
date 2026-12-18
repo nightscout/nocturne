@@ -750,7 +750,7 @@ public class Treatment : ProcessableDocumentBase
     /// Use constants from <see cref="Core.Constants.DataSources"/> for consistent values.
     /// </summary>
     /// <example>
-    /// Common values: "demo-service", "dexcom-connector", "manual", "mongodb-import"
+    /// Common values: "demo-service", "dexcom-connector", "manual", "mongodb-import", "nightscout-api-import"
     /// </example>
     [JsonPropertyName("data_source")]
     [NocturneOnly]

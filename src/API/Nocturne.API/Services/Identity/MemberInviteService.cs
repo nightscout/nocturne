@@ -96,7 +96,7 @@ public class MemberInviteService : IMemberInviteService
     }
 
     /// <inheritdoc cref="IMemberInviteService.CreateInviteAsync"/>
-    public async Task<MemberInviteResult> CreateInviteAsync(
+    public async Task<MemberInviteOutcome> CreateInviteAsync(
         Guid tenantId,
         Guid createdBySubjectId,
         IEnumerable<string> granterPermissions,
@@ -127,18 +127,13 @@ public class MemberInviteService : IMemberInviteService
         if (!roleGrant.Ok)
             throw new InputRefusedException(roleGrant.ErrorDescription);
 
-        if (accessEndsAt is not null
-            && await _members.FindRoleIdBySlugAsync(tenantId, RoleSeeds.Owner, CancellationToken.None) is { } ownerRole
-            && roleIds.Contains(ownerRole))
-            throw new InputRefusedException(AccessEndRequest.OwnerDetail);
-
         // Generate token
         var token = _jwtService.GenerateRefreshToken();
         var tokenHash = HashUtils.Sha256Hex(token);
 
         var now = _time.GetUtcNow().UtcDateTime;
         var expiresAt = now.AddDays(expiresInDays);
-        var inviteId = await _invites.CreateAsync(
+        var created = await _invites.CreateAsync(
             new NewMemberInvite(
                 tenantId,
                 createdBySubjectId,
@@ -152,6 +147,10 @@ public class MemberInviteService : IMemberInviteService
                 now,
                 accessEndsAt),
             CancellationToken.None);
+        if (created.Refusal == MemberInviteCreationRefusal.OwnerAccessEnds)
+            throw new InputRefusedException(AccessEndRequest.OwnerDetail);
+        if (created.Id is not { } inviteId)
+            return new MemberInviteOutcome(null, created.Refusal);
 
         _logger.LogInformation(
             "MemberInviteAudit: {Event} invite_id={InviteId} tenant_id={TenantId} role_count={RoleCount} expires_at={ExpiresAt}",
@@ -162,12 +161,13 @@ public class MemberInviteService : IMemberInviteService
 
         var createdBy = (await _subjects.GetManyAsync([createdBySubjectId], CancellationToken.None)).SingleOrDefault();
 
-        return new MemberInviteResult(
+        var made = new MemberInviteResult(
             inviteId,
             token,
             inviteUrl,
             expiresAt,
             createdBy?.Name ?? "");
+        return new MemberInviteOutcome(made, Refusal: null);
     }
 
     /// <inheritdoc />

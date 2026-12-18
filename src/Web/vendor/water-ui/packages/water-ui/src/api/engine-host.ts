@@ -1,4 +1,4 @@
-import { type Capabilities, detectCapabilities, takeProbedAdapter } from './capabilities';
+import { type Capabilities, detectCapabilities, hasEarlyDevice, takeEarlyDevice, takeProbedAdapter } from './capabilities';
 import { getPresentation } from './presentation';
 import { WatercolourError, toWatercolourError } from './errors';
 import type { EngineStats, WasmEngine, WasmModule } from './wasm-types';
@@ -19,6 +19,13 @@ export interface EngineHostOptions {
   capabilities?: () => Promise<Capabilities>;
   /** Test seam: the adapter the probe was handed, taken once. */
   probedAdapter?: () => unknown;
+  /**
+   * Test seam: whether `navigator.gpu` exists, read synchronously. When it
+   * does, the module is fetched while the adapter is being asked for.
+   * Defaults to the browser's answer, or to `false` when `capabilities` is
+   * supplied.
+   */
+  webgpuPresent?: () => boolean;
 }
 
 /** How long {@link EngineHost.warmWhenIdle} waits for an idle period before warming anyway. */
@@ -68,6 +75,7 @@ export class EngineHost {
   private readonly loadModule: () => Promise<WasmModule>;
   private readonly capabilities: () => Promise<Capabilities>;
   private readonly probedAdapter: () => unknown;
+  private readonly webgpuPresent: () => boolean;
   /** Marks for `performance.getEntriesByName`, so hosts can time first paint against init. */
   readonly marks = { moduleLoaded: 'watercolour:module-loaded', engineReady: 'watercolour:engine-ready' };
 
@@ -76,6 +84,7 @@ export class EngineHost {
     this.loadModule = options.loadModule ?? importBindings;
     this.capabilities = options.capabilities ?? detectCapabilities;
     this.probedAdapter = options.probedAdapter ?? (options.capabilities ? () => undefined : takeProbedAdapter);
+    this.webgpuPresent = options.webgpuPresent ?? (options.capabilities ? () => false : browserHasWebgpu);
   }
 
   get lost(): boolean {
@@ -189,8 +198,14 @@ export class EngineHost {
    *
    * Resolves `false` when there is no usable GPU. That is not an error: the
    * baked and static paths cover it, and they are what would have been chosen.
-   * The adapter is asked for before the module is fetched, so a machine
-   * without one downloads and compiles nothing.
+   * A browser without `navigator.gpu` downloads and compiles nothing. One
+   * that has it is asked for an adapter while the module is fetched, so the
+   * rare machine with WebGPU and no adapter fetches a module it will not use.
+   *
+   * Safe to call before hydration, as early as a script can run: see
+   * `prewarmEngine` in `water-ui/prewarm`. The boot's stages overlap (the
+   * adapter with the module, the device with whichever of them is slower),
+   * so the earlier it starts the less of it is left when artwork mounts.
    *
    * Does nothing unless the presentation is `animated`: `off` draws nothing,
    * and `still` draws assets, booting the engine only for a generated scene
@@ -250,17 +265,32 @@ export class EngineHost {
     }
   }
 
+  /**
+   * Module, adapter and device are asked for together where they can be: the
+   * module as soon as `navigator.gpu` is seen, the device as soon as the
+   * probe's adapter is in hand, and the engine is created over both.
+   */
   private async create(): Promise<EngineLease> {
+    let loading: Promise<WasmModule> | undefined;
+    if (!this.module && this.webgpuPresent()) {
+      loading = this.loadModule();
+      // Awaited below; a rejection must not surface as unhandled if the probe fails first.
+      loading.catch(() => {});
+    }
     if (!this.module) {
       const capabilities = await this.capabilities();
       if (!capabilities.webgpu || !capabilities.adapter) {
         throw new WatercolourError('WebGpuUnavailable', capabilities.reason ?? 'no WebGPU adapter');
       }
-      this.module = await this.loadModule();
+    }
+    const adapter = this.probedAdapter();
+    const device = requestDeviceEarly(adapter);
+    if (!this.module) {
+      this.module = await (loading ?? this.loadModule());
       performance.mark?.(this.marks.moduleLoaded);
     }
     const module = this.module;
-    const engine = await answeringAdapterRequest(this.probedAdapter(), () => module.WatercolourEngine.create());
+    const engine = await answeringAdapterRequest(adapter, () => module.WatercolourEngine.create(), device);
     engine.maxLiveInstances = this.maxLive;
     engine.onDeviceLost((message: string) => this.handleLost(message));
     this.engine = engine;
@@ -277,13 +307,52 @@ export class EngineHost {
   }
 }
 
+function browserHasWebgpu(): boolean {
+  return typeof navigator !== 'undefined' && !!(navigator as unknown as { gpu?: unknown }).gpu;
+}
+
+interface AdapterLike {
+  requestDevice?: (descriptor?: object) => Promise<unknown>;
+  features?: { has(name: string): boolean };
+}
+
+/**
+ * Asks `adapter` for the engine's device now, so the request runs while the
+ * module is still loading; `undefined` when there is no adapter to ask.
+ *
+ * The engine asks for `timestamp-query` where the adapter has it and for
+ * wgpu's default limits, which are WebGPU's defaults, so no limits are named
+ * here. It reads the limits and features back from the device it is given.
+ */
+export function requestDeviceEarly(adapter: unknown): Promise<unknown> | undefined {
+  const source = adapter as AdapterLike | undefined;
+  if (!source || typeof source.requestDevice !== 'function') return undefined;
+  const ask = () => {
+    const requiredFeatures = source.features?.has('timestamp-query') ? ['timestamp-query'] : [];
+    return source.requestDevice!({ label: 'water-ui', requiredFeatures });
+  };
+  try {
+    // An adapter hands out one device: the early script's, if it asked.
+    const device = hasEarlyDevice() ? takeEarlyDevice(adapter).then((early) => early ?? ask()) : ask();
+    // The engine awaits it; a rejection is reported there.
+    device.catch(() => {});
+    return device;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Runs `create` with `navigator.gpu.requestAdapter` answering its first call
  * with `adapter`: the engine asks WebGPU for an adapter of its own, and a
  * second request is another round trip to the GPU process for the one the
  * probe already holds. Only that first call is answered.
+ *
+ * With `device` (see {@link requestDeviceEarly}), that adapter's first
+ * `requestDevice` is answered the same way, with the device already asked
+ * for.
  */
-export async function answeringAdapterRequest<T>(adapter: unknown, create: () => Promise<T>): Promise<T> {
+export async function answeringAdapterRequest<T>(adapter: unknown, create: () => Promise<T>, device?: Promise<unknown>): Promise<T> {
   const gpu = typeof navigator === 'undefined' ? undefined : (navigator as unknown as { gpu?: Record<string, unknown> }).gpu;
   if (!adapter || !gpu) return create();
   const own = Object.prototype.hasOwnProperty.call(gpu, 'requestAdapter');
@@ -296,10 +365,25 @@ export async function answeringAdapterRequest<T>(adapter: unknown, create: () =>
     restore();
     return Promise.resolve(adapter);
   };
+  const target = adapter as Record<string, unknown>;
+  const ownDevice = Object.prototype.hasOwnProperty.call(target, 'requestDevice');
+  const previousDevice = target.requestDevice;
+  const restoreDevice = () => {
+    if (!device) return;
+    if (ownDevice) target.requestDevice = previousDevice;
+    else delete target.requestDevice;
+  };
+  if (device) {
+    target.requestDevice = () => {
+      restoreDevice();
+      return device;
+    };
+  }
   try {
     return await create();
   } finally {
     restore();
+    restoreDevice();
   }
 }
 

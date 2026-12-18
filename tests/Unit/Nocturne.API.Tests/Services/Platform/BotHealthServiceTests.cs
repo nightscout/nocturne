@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Models.Relay;
 using Nocturne.API.Services.Platform;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.API.Tests.Services.Platform;
@@ -163,5 +165,56 @@ public class BotHealthServiceTests
         var statuses = _sut.GetChannelStatuses();
         statuses.First(s => s.ChannelType == ChannelType.DiscordDm).RequiresLink.Should().BeTrue();
         statuses.First(s => s.ChannelType == ChannelType.WebPush).RequiresLink.Should().BeFalse();
+    }
+
+    private static RelayHealth Health(RelayHold hold, params string[] relayPlatforms) =>
+        new(hold == RelayHold.None ? RelayHealthState.Up : RelayHealthState.Down, hold, null,
+            new Dictionary<string, RelayTransportStatus>())
+        {
+            RelayPlatforms = relayPlatforms.ToHashSet(),
+        };
+
+    [Fact]
+    public void A_platform_the_relay_carries_is_named_so()
+    {
+        _sut.Record(["discord", "slack"]);
+
+        var statuses = _sut.GetChannelStatuses(Health(RelayHold.None, "discord"));
+
+        statuses.First(s => s.ChannelType == ChannelType.DiscordChannel).ViaRelay.Should().BeTrue();
+        statuses.First(s => s.ChannelType == ChannelType.DiscordDm).ViaRelay.Should().BeTrue();
+        statuses.First(s => s.ChannelType == ChannelType.SlackChannel).ViaRelay.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_relayed_channel_is_unavailable_while_the_relay_does_not_deliver()
+    {
+        _sut.Record(["discord", "slack"]);
+
+        var statuses = _sut.GetChannelStatuses(Health(RelayHold.NotReachable, "discord"));
+
+        var discord = statuses.First(s => s.ChannelType == ChannelType.DiscordChannel);
+        discord.Status.Should().Be(ChannelStatus.Unavailable);
+        discord.Reason.Should().Be(ChannelUnavailableReason.RelayUnavailable);
+        statuses.First(s => s.ChannelType == ChannelType.SlackChannel).Status.Should().Be(ChannelStatus.Available);
+    }
+
+    [Fact]
+    public void A_relayed_channel_is_unavailable_while_the_relay_reports_its_platform_failing()
+    {
+        _sut.Record(["discord", "telegram"]);
+        var health = Health(RelayHold.None, "discord", "telegram") with
+        {
+            Transports = new Dictionary<string, RelayTransportStatus>
+            {
+                ["discord"] = new() { Name = "discord", Ok = false, Reason = "rate_limited" },
+                ["telegram"] = new() { Name = "telegram", Ok = true },
+            },
+        };
+
+        var statuses = _sut.GetChannelStatuses(health);
+
+        statuses.First(s => s.ChannelType == ChannelType.DiscordDm).Status.Should().Be(ChannelStatus.Unavailable);
+        statuses.First(s => s.ChannelType == ChannelType.TelegramDm).Status.Should().Be(ChannelStatus.Available);
     }
 }

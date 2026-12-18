@@ -266,6 +266,19 @@ public class InAppNotificationRepository : IInAppNotificationRepository
     }
 
     /// <inheritdoc />
+    public virtual async Task<IReadOnlyList<InAppNotification>> GetEveryonesActiveBySourceAsync(
+        string source, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var rows = await db.InAppNotifications
+            .Where(n => n.Source == source && !n.IsArchived)
+            .OrderBy(n => n.CreatedAt)
+            .ThenBy(n => n.Id)
+            .ToListAsync(cancellationToken);
+        return [.. rows.Select(InAppNotificationMapper.ToDomain)];
+    }
+
+    /// <inheritdoc />
     public async Task<int> DeleteArchivedBeforeAsync(
         DateTime cutoff, CancellationToken cancellationToken = default)
     {

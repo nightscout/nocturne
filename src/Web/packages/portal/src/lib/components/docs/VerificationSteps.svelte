@@ -39,7 +39,7 @@
 
     <div>
         <p class="text-muted-foreground mb-2">
-            <strong class="text-foreground">Test the API is responding:</strong>
+            <strong class="text-foreground">Test that the API is responding:</strong>
         </p>
         <ApiCheck />
         <p class="text-muted-foreground mt-3 mb-2">Or test it from a terminal:</p>

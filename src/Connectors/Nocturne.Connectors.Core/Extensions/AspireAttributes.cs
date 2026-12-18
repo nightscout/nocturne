@@ -129,6 +129,13 @@ public class ConnectorRegistrationAttribute(
     public required bool Relay { get; init; }
 
     /// <summary>
+    ///     Whether the connector relays the person's CGM readings while its other records are its own
+    ///     (<see cref="Nocturne.Core.Constants.DataSources.GlucoseOnlyRelayConnectors"/>). Never set with
+    ///     <see cref="Relay"/>, which already covers glucose.
+    /// </summary>
+    public bool RelaysGlucoseOnly { get; init; }
+
+    /// <summary>
     ///     Icon identifier for the connector in the UI (e.g., "libre", "dexcom", "glooko")
     /// </summary>
     public string Icon { get; } = icon;

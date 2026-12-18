@@ -1,5 +1,6 @@
 <!-- Sunrise: the year's card, with the archetype and the story's headline numbers. -->
 <script lang="ts">
+  import { wholePercent } from "#lib/utils/formatting.js";
   import type { WrappedCodaPayload, WrappedSlide, WrappedStory } from "@nocturne/api-client";
   import type { Snippet } from "svelte";
   import CodaLayout from "../engine/CodaLayout.svelte";
@@ -46,7 +47,7 @@
     </div>
     <div>
       <dt>Time in range</dt>
-      <dd>{numberText(coda.tirPercent ?? 0)}%</dd>
+      <dd>{wholePercent(coda.tirPercent ?? 0)}</dd>
     </div>
     {#each facts as fact (fact.kind)}
       <div>

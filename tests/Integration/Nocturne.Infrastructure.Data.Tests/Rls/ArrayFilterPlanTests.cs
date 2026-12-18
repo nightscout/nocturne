@@ -3,9 +3,11 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -403,6 +405,45 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
 
         await DeduplicationModules.Reconciler(ctx.AsFactory()).MergeAllAsync(recordType, default);
         return recorder.All.ToList();
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.HashedArrayLength, true)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength - 1, false)]
+    public async Task ReadingTheAbsentSpansOfASource_PlansForAHashedArrayOfKeptIds(int kept, bool planned)
+    {
+        var tenant = Guid.NewGuid();
+        await NpgsqlTestCommands.SeedTenantAsync(db.MigratorConnectionString, tenant);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        var start = DateTime.UtcNow.Date;
+        await using (var seed = TestContexts.ContextOver(conn, tenant))
+        {
+            seed.TempBasals.AddRange(Enumerable.Range(0, kept + 1).Select(i => new TempBasalEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Timestamp = start.AddMinutes(i),
+                Origin = nameof(TempBasalOrigin.Manual),
+                DataSource = "source-a",
+                LegacyId = $"span-{i}",
+            }));
+            await seed.SaveChangesAsync();
+        }
+
+        var recorder = new StatementRecorder();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
+        var repository = new TempBasalRepository(
+            ctx.AsFactory(), DeduplicationModules.Linker(ctx.AsFactory()), SystemAuditContext.ForService("test"),
+            NullLogger<TempBasalRepository>.Instance);
+
+        var absent = await repository.GetAbsentLegacyIdsAsync(
+            "source-a", start, start.AddDays(1), Enumerable.Range(0, kept).Select(i => $"span-{i}").ToHashSet());
+
+        absent.Should().Equal($"span-{kept}");
+        var statements = recorder.All.ToList();
+        var read = statements.FindIndex(IsArrayFilter);
+        read.Should().BeGreaterThan(-1);
+        statements.FindIndex(IsPlanSetting).Should().Match(plan => planned ? plan >= 0 && plan < read : plan == -1);
     }
 
     private static bool IsPlanSetting(string statement) =>

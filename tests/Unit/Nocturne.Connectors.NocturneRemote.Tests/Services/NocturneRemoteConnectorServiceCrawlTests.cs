@@ -363,6 +363,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
             NullLogger<NocturneRemoteConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
+            TimeProvider.System,
             publisher.Object);
         var config = NewConfig();
         var request = new SyncRequest { DataTypes = [SyncDataType.TempBasals, SyncDataType.BasalInjections] };
@@ -478,6 +479,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
             NullLogger<NocturneRemoteConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
+            TimeProvider.System,
             publisher.Object);
 
         var result = await service.SyncDataAsync(
@@ -525,6 +527,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
         NullLogger<NocturneRemoteConnectorService>.Instance,
         Mock.Of<IRetryDelayStrategy>(),
+        TimeProvider.System,
         new StoringConnectorPublisher())
     {
         public override List<SyncDataType> SupportedDataTypes => [.. base.SupportedDataTypes, SyncDataType.Calibrations];
@@ -2084,9 +2087,10 @@ public class NocturneRemoteConnectorServiceCrawlTests
             treatments
                 .Setup(p => p.PublishTempBasalsAsync(
                     It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(),
-                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>()))
-                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?>(
-                    (batch, _, _, _, _) => PublishedTempBasals.AddRange(batch))
+                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(),
+                    It.IsAny<Func<string, SourcePosition?>?>()))
+                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?, bool, Func<string, SourcePosition?>?>(
+                    (batch, _, _, _, _, _, _) => PublishedTempBasals.AddRange(batch))
                 .ReturnsAsync(true);
             treatments
                 .Setup(p => p.PublishBasalInjectionsAsync(
@@ -2109,8 +2113,8 @@ public class NocturneRemoteConnectorServiceCrawlTests
                 Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
                 NullLogger<NocturneRemoteConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
-                publisher.Object,
-                time);
+                time ?? TimeProvider.System,
+                publisher.Object);
         }
     }
 

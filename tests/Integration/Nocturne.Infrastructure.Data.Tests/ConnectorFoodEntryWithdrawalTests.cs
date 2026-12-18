@@ -148,7 +148,7 @@ public class ConnectorFoodEntryWithdrawalTests
         await using var retrying = new NocturneDbContext(options) { TenantId = tenant };
         var repository = new ConnectorFoodEntryRepository(
             new TestNocturneDbContextFactory(retrying),
-            NullLogger<ConnectorFoodEntryRepository>.Instance);
+            NullLogger<ConnectorFoodEntryRepository>.Instance, time: TimeProvider.System);
         return await repository.MarkMissingAsDeletedAsync(
             Connector, Now.AddDays(-1), Now.AddDays(1), new HashSet<string>(), Now.AddTicks(7));
     }

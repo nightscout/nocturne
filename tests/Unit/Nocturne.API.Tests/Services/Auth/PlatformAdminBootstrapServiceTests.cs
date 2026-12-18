@@ -266,7 +266,7 @@ public class PlatformAdminBootstrapServiceTests : IDisposable
         new(
             new TenantRepository(_sqlite.ContextFactory.AsNocturneFactory()),
             new TenantMembershipRepository(_sqlite.ContextFactory.AsNocturneFactory(), linkRoute),
-            new SubjectRepository(_sqlite.ContextFactory.AsNocturneFactory(), linkRoute),
+            new SubjectRepository(_sqlite.ContextFactory.AsNocturneFactory(), linkRoute, time: TimeProvider.System),
             Options.Create(new PlatformOptions { AdminSubjectIds = adminSubjectIds }),
             NullLogger<PlatformAdminBootstrapService>.Instance);
 

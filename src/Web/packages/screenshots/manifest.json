@@ -1,6 +1,7 @@
 {
 	"alert-rule-add-picker": {
 		"alt": "The list that opens from Add condition, grouped under headings. The top of it shows the glucose conditions: Glucose, Glucose bucket, Predicted glucose, Rate of change, Trend and Sensor stale, each with a coloured icon and a line saying what it checks, with the insulin group starting below.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/alert-rule-add-picker.light.webp",
@@ -16,36 +17,39 @@
 	},
 	"alert-rule-auto-resolve": {
 		"alt": "The Auto-resolve card switched on, with a Suggest button beside the switch. Its condition reads Notify when all of these are true, with one line: rate of change falling at least 1 mg/dL a minute, for at least 15 minutes.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/alert-rule-auto-resolve.light.webp",
-				"width": 1632,
-				"height": 528
+				"width": 1584,
+				"height": 660
 			},
 			"dark": {
 				"file": "images/alert-rule-auto-resolve.dark.webp",
-				"width": 1632,
-				"height": 528
+				"width": 1584,
+				"height": 660
 			}
 		}
 	},
 	"alert-rule-channels": {
-		"alt": "The Channels card of an alert rule, listing where the alert is sent. An In-App entry shows the member it is sent to, a Webhook entry shows its web address, and an Add channel button sits underneath.",
+		"alt": "The Channels card of an alert rule, listing where the alert is sent. An In-app entry shows the member it is sent to, a Webhook entry shows its web address, and an Add channel button sits underneath.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/alert-rule-channels.light.webp",
-				"width": 1632,
+				"width": 1584,
 				"height": 1192
 			},
 			"dark": {
 				"file": "images/alert-rule-channels.dark.webp",
-				"width": 1632,
+				"width": 1584,
 				"height": 1192
 			}
 		}
 	},
 	"alert-rule-editor": {
 		"alt": "The page for editing one alert rule, here the Low rule. The main column starts with a Name and severity card for its name, description and how serious it is, then a Condition card that reads Notify when all of these are true, with one line saying glucose below 70. Down the right side, a Check the alert panel says how many times the rule would have gone off in the last 14 days and offers Send a test alert and Replay a past day, and under it a list of the times this rule has actually gone off.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/alert-rule-editor.light.webp",
@@ -61,16 +65,17 @@
 	},
 	"alert-rule-identity": {
 		"alt": "The Name and severity card of an alert rule. It holds boxes for the name of the rule and an optional description, a Severity menu set to Warning, an Enabled switch in the top corner, and a tick box for Also alert during Do Not Disturb.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/alert-rule-identity.light.webp",
-				"width": 1632,
-				"height": 896
+				"width": 1584,
+				"height": 864
 			},
 			"dark": {
 				"file": "images/alert-rule-identity.dark.webp",
-				"width": 1632,
-				"height": 896
+				"width": 1584,
+				"height": 864
 			}
 		},
 		"anchors": {
@@ -82,12 +87,12 @@
 			},
 			"allow-dnd": {
 				"x": 50,
-				"y": 718,
-				"width": 1532,
-				"height": 128
+				"y": 774,
+				"width": 1484,
+				"height": 40
 			},
 			"enabled": {
-				"x": 1518,
+				"x": 1470,
 				"y": 52,
 				"width": 64,
 				"height": 37
@@ -96,88 +101,93 @@
 	},
 	"alert-rule-nested-group": {
 		"alt": "The Condition card of a rule called Falling toward low. It reads Notify when any of these are true, then a line for glucose below 70, then an indented group box matching all of two lines inside it: glucose below 100, and a rate of change falling at least 2 mg/dL a minute.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/alert-rule-nested-group.light.webp",
-				"width": 1632,
-				"height": 856
+				"width": 1584,
+				"height": 1068
 			},
 			"dark": {
 				"file": "images/alert-rule-nested-group.dark.webp",
-				"width": 1632,
-				"height": 856
+				"width": 1584,
+				"height": 1068
 			}
 		},
 		"anchors": {
 			"group": {
 				"x": 50,
-				"y": 358,
-				"width": 1532,
-				"height": 372
+				"y": 374,
+				"width": 1484,
+				"height": 568
 			}
 		}
 	},
 	"alert-rule-row-actions": {
 		"alt": "The actions menu opened from the three-dot button at the end of a condition line. It offers Add “for at least”, Make it the opposite (NOT), Put in an “all of” group, Put in an “any of” group, Move up, Move down, and Remove.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/alert-rule-row-actions.light.webp",
-				"width": 1632,
-				"height": 856
+				"width": 1584,
+				"height": 1068
 			},
 			"dark": {
 				"file": "images/alert-rule-row-actions.dark.webp",
-				"width": 1632,
-				"height": 856
+				"width": 1584,
+				"height": 1068
 			}
 		}
 	},
 	"alert-rule-smart-snooze": {
 		"alt": "The Smart snooze card switched on. It extends a snooze by 15 minutes at a time while its condition holds, here glucose trending upward, and explains which alerts are extended when no condition is set.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/alert-rule-smart-snooze.light.webp",
-				"width": 1632,
-				"height": 912
+				"width": 1584,
+				"height": 872
 			},
 			"dark": {
 				"file": "images/alert-rule-smart-snooze.dark.webp",
-				"width": 1632,
-				"height": 912
+				"width": 1584,
+				"height": 872
 			}
 		}
 	},
 	"alert-rule-sustained-low": {
 		"alt": "The Condition card of a rule called Low overnight. It reads Notify when all of these are true, then two lines: glucose below 70 for at least 20 minutes, and a time of day from 10:00 PM to 07:00 AM in the time zone on the patient record.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/alert-rule-sustained-low.light.webp",
-				"width": 1632,
-				"height": 584
+				"width": 1584,
+				"height": 680
 			},
 			"dark": {
 				"file": "images/alert-rule-sustained-low.dark.webp",
-				"width": 1632,
-				"height": 584
+				"width": 1584,
+				"height": 680
 			}
 		},
 		"anchors": {
 			"operator": {
 				"x": 211,
 				"y": 182,
-				"width": 186,
-				"height": 64
+				"width": 190,
+				"height": 72
 			},
 			"sustained": {
-				"x": 950,
-				"y": 276,
+				"x": 68,
+				"y": 364,
 				"width": 128,
-				"height": 56
+				"height": 64
 			}
 		}
 	},
 	"alerts-configuration": {
 		"alt": "The Alerts page. Three tiles across the top count how many rules are switched on, how many alerts are sounding right now, and how many fired this week. Below them sits the list of rules: an urgent low, a low, a high, and one for the sensor going quiet, each showing the reading it watches for, a switch to turn it off, and a button to send a test alert. A New alert button sits in the top corner.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/alerts-configuration.light.webp",
@@ -192,7 +202,8 @@
 		}
 	},
 	"alerts-dnd": {
-		"alt": "The Do Not Disturb page. The Manual card has its switch on, with an optional box for when it should switch itself off. The Schedule card has quiet hours switched on from 10:00 PM to 07:00 AM, with a note that the times follow the time zone on your patient record.",
+		"alt": "The Do not disturb page. The Manual card has its switch on, with an optional box for when it should switch itself off. The Schedule card has quiet hours switched on from 10:00 PM to 07:00 AM, with a note that the times follow the time zone on your patient record.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/alerts-dnd.light.webp",
@@ -208,6 +219,7 @@
 	},
 	"alerts-history": {
 		"alt": "The Alert history page. Under Recent fires, each row names the rule that went off with a coloured dot and a label for how serious it was, marks the ones someone acknowledged, and gives when the alert started and ended and how long it lasted.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/alerts-history.light.webp",
@@ -223,6 +235,7 @@
 	},
 	"alerts-simulator": {
 		"alt": "The Simulator page after a replay of the last 24 hours. A glucose graph fills the top with a marker wherever an alert would have gone off, a playback strip under it shows each event as a tick, a list names every alert and the time it would have fired, and a panel beside them lists your rules.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/alerts-simulator.light.webp",
@@ -238,6 +251,7 @@
 	},
 	"carb-entry-edit": {
 		"alt": "The Edit Record box for a carb entry. A line across the top gives when it was recorded and which app and device sent it; under that are the date and time, the grams of carbohydrate, and boxes for absorption time and carb time, both left empty by a source that reported neither. A Linked Records list at the bottom shows the other records written as part of the same event.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/carb-entry-edit.light.webp",
@@ -253,6 +267,7 @@
 	},
 	"clock-builder": {
 		"alt": "The clock face editor. The face fills the canvas showing the reading it will display, with a plus button above and below it for adding another row of information, and a toolbar across the top to undo, save and preview.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/clock-builder.light.webp",
@@ -268,21 +283,23 @@
 	},
 	"clock-example": {
 		"alt": "A clock face as it looks on a phone or tablet left by the bed: the latest glucose reading in large digits, an arrow for which way it is heading, and the change since the reading before it underneath.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/clock-example.light.webp",
-				"width": 480,
+				"width": 448,
 				"height": 172
 			},
 			"dark": {
 				"file": "images/clock-example.dark.webp",
-				"width": 480,
+				"width": 448,
 				"height": 172
 			}
 		}
 	},
 	"clock-list": {
-		"alt": "The Clock page, listing the clock faces saved on this instance. One called Bedside Clock is shown as a card: a small live copy of the face on top, then the date it was last changed and buttons to edit it or open it full screen. A New Clock button sits in the page header.",
+		"alt": "The Clock page, listing the clock faces saved on this instance: one called Bedside Clock and one called Kitchen display. Each is a card with a small live copy of the face on top, then the date it was last changed and buttons to edit it or open it full screen. A New Clock button sits in the page header.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/clock-list.light.webp",
@@ -298,6 +315,7 @@
 	},
 	"connect-data-source": {
 		"alt": "The Connect a Data Source step of setup. Each service Nocturne can collect readings from, and each phone app that can send readings to it, is listed as a tile you pick from.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/connect-data-source.light.webp",
@@ -311,17 +329,34 @@
 			}
 		}
 	},
+	"connections-list": {
+		"alt": "The Connectors and Apps page. Each app, API token and connector that sends data to this site is one row, with its name, its status and how many records it sent in the last 30 days.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/connections-list.light.webp",
+				"width": 2880,
+				"height": 1800
+			},
+			"dark": {
+				"file": "images/connections-list.dark.webp",
+				"width": 2880,
+				"height": 1800
+			}
+		}
+	},
 	"connector-dexcom-credentials": {
 		"alt": "The Credentials panel of the Dexcom connection page, holding the boxes for the Dexcom Share username and password that Nocturne signs in with.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/connector-dexcom-credentials.light.webp",
-				"width": 1488,
+				"width": 1440,
 				"height": 670
 			},
 			"dark": {
 				"file": "images/connector-dexcom-credentials.dark.webp",
-				"width": 1488,
+				"width": 1440,
 				"height": 670
 			}
 		},
@@ -329,34 +364,82 @@
 			"username": {
 				"x": 50,
 				"y": 242,
-				"width": 1388,
+				"width": 1340,
 				"height": 72
 			},
 			"password": {
 				"x": 50,
 				"y": 492,
-				"width": 1300,
+				"width": 1252,
 				"height": 72
 			}
 		}
 	},
 	"connector-dexcom-enable": {
 		"alt": "The Enable Connector card of the Dexcom connection page, with a switch that turns collection on or off.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/connector-dexcom-enable.light.webp",
-				"width": 1488,
+				"width": 1440,
 				"height": 256
 			},
 			"dark": {
 				"file": "images/connector-dexcom-enable.dark.webp",
-				"width": 1488,
+				"width": 1440,
 				"height": 256
+			}
+		}
+	},
+	"custom-report-starters": {
+		"alt": "The New custom report page. Under the heading Start with a question, the questions are in groups, starting with Glucose and then Lows and highs. Each question has a line under it that tells what its chart shows, and an arrow to open it.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/custom-report-starters.light.webp",
+				"width": 2880,
+				"height": 1800
+			},
+			"dark": {
+				"file": "images/custom-report-starters.dark.webp",
+				"width": 2880,
+				"height": 1800
+			}
+		}
+	},
+	"custom-report-workspace": {
+		"alt": "A custom report started from the question Is there a dawn rise?. Above the chart, one sentence says what it shows. The chart draws glucose over a typical day as a middle line with shaded bands for the 10 to 90 and 25 to 75 percent ranges, over the target range. At the side, the list On this chart names its three signals, with Add a signal under them, then the settings for grouping the days.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/custom-report-workspace.light.webp",
+				"width": 2880,
+				"height": 1800
+			},
+			"dark": {
+				"file": "images/custom-report-workspace.dark.webp",
+				"width": 2880,
+				"height": 1800
+			}
+		},
+		"anchors": {
+			"caption": {
+				"x": 594,
+				"y": 574,
+				"width": 1516,
+				"height": 40
+			},
+			"signals": {
+				"x": 2158,
+				"y": 470,
+				"width": 640,
+				"height": 352
 			}
 		}
 	},
 	"dashboard-overview": {
 		"alt": "The Nocturne home screen. A large number shows the most recent glucose reading with an arrow for which way it is heading, and a graph underneath plots the readings from the last few hours alongside markers for insulin doses and meals.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/dashboard-overview.light.webp",
@@ -372,21 +455,23 @@
 	},
 	"deduplication-card": {
 		"alt": "The Deduplicate Records tool, under Data Maintenance on the Data Quality settings page. It explains that it links records from different data sources that describe the same event, and offers a Run Deduplication button.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/deduplication-card.light.webp",
-				"width": 1644,
+				"width": 1596,
 				"height": 292
 			},
 			"dark": {
 				"file": "images/deduplication-card.dark.webp",
-				"width": 1644,
+				"width": 1596,
 				"height": 292
 			}
 		}
 	},
 	"first-run": {
 		"alt": "The Nocturne home screen on a brand new site, before any device or app has sent readings. The graph is empty and every panel reads zero or \"No data available\".",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/first-run.light.webp",
@@ -402,6 +487,7 @@
 	},
 	"food-catalog": {
 		"alt": "The Food Editor page, listing the foods saved on this instance. A search box, a Favorites filter and a sort control sit across the top, with chips underneath for filtering by category and by glycaemic index, and then one row per food showing its name, its carbs and the portion those carbs are for.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/food-catalog.light.webp",
@@ -417,19 +503,19 @@
 		"anchors": {
 			"search": {
 				"x": 586,
-				"y": 368,
+				"y": 210,
 				"width": 1740,
 				"height": 72
 			},
 			"favorites": {
 				"x": 2346,
-				"y": 372,
+				"y": 214,
 				"width": 182,
 				"height": 64
 			},
 			"sort": {
 				"x": 2571,
-				"y": 372,
+				"y": 214,
 				"width": 235,
 				"height": 64
 			}
@@ -437,6 +523,7 @@
 	},
 	"food-composer": {
 		"alt": "The Add food form, expanded. The top row takes the name, the carbs, the portion those carbs are for, the unit that portion is measured in, and whether the food is low, medium or high GI. Underneath it, a second row adds fat, protein, energy in kilocalories, and a category and subcategory to group the food under.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/food-composer.light.webp",
@@ -452,6 +539,7 @@
 	},
 	"guest-code-entry": {
 		"alt": "The guest code page. Someone you have sent a code to types it into a single box and presses Access Data; the page explains the code works once and keeps that device signed in for 48 hours.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/guest-code-entry.light.webp",
@@ -467,6 +555,7 @@
 	},
 	"loop-analysis-daily-glucose": {
 		"alt": "The glucose chart of the Daily profile page, with the carbs chart under it. The carbs chart is the last chart on the page. Its axis shows the time of day for all the charts. On the glucose chart, a line shows the median glucose at each time of day. Two shaded bands around the line show the middle half and most of the readings. The target range is behind them. A key under the glucose chart gives the name of each band.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/loop-analysis-daily-glucose.light.webp",
@@ -482,6 +571,7 @@
 	},
 	"loop-analysis-daily-profile": {
 		"alt": "The row of tiles at the top of the Daily profile page. The tiles show the days with data, the total insulin each day, the basal and bolus split, automatic and manual boluses, delivered and scheduled basal, and the net loop correction each day. A link under the tiles opens the Insulin Delivery report.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/loop-analysis-daily-profile.light.webp",
@@ -497,51 +587,55 @@
 	},
 	"loop-analysis-event-glucose-change": {
 		"alt": "The change in glucose chart of the Meals and events page, with the carbs on board chart under it. The carbs on board chart is the last chart on the page. Its axis shows the hours before and after the event for all the charts. Above the charts, a key gives the colour of the meals and the number of meals. All meals are aligned at zero, the time of the meal. A line shows the median change in glucose from the start, with shaded bands for the spread, from one hour before to five hours after. A note under the charts gives the meaning of the bands.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/loop-analysis-event-glucose-change.light.webp",
 				"width": 2272,
-				"height": 1124
+				"height": 1328
 			},
 			"dark": {
 				"file": "images/loop-analysis-event-glucose-change.dark.webp",
 				"width": 2272,
-				"height": 1124
+				"height": 1328
 			}
 		}
 	},
 	"loop-analysis-event-metrics": {
 		"alt": "The table of what happened after each event, with one column for meals and one column for correction boluses. Each cell shows the median and the middle half. The meals column shows the rise figures. The corrections column shows the fall figures: the drop to the window end, the lowest glucose, the time to the lowest glucose, the drop for each unit above schedule, and how many events went below range.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/loop-analysis-event-metrics.light.webp",
 				"width": 2272,
-				"height": 2116
+				"height": 2010
 			},
 			"dark": {
 				"file": "images/loop-analysis-event-metrics.dark.webp",
 				"width": 2272,
-				"height": 2116
+				"height": 2010
 			}
 		}
 	},
 	"loop-analysis-filter-bar": {
 		"alt": "The Loop Analysis filters, under the date range in the reports Filters panel. They hold a choice of period to compare with, a profile picker, buttons for the days of the week to include, and tick boxes that leave out the time of overrides, temporary targets, exercise, illness and time not in closed loop.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/loop-analysis-filter-bar.light.webp",
 				"width": 670,
-				"height": 1078
+				"height": 1190
 			},
 			"dark": {
 				"file": "images/loop-analysis-filter-bar.dark.webp",
 				"width": 670,
-				"height": 1078
+				"height": 1190
 			}
 		}
 	},
 	"loop-analysis-loop-health": {
 		"alt": "The hourly charts of the Loop health page. Bar charts show the share of each hour of the day with the loop closed, the CGM active and the pump active. More bar charts show the algorithm zero temps and the time at max basal by hour. The last chart shows the sensitivity ratio of the loop by hour, with a line at 1.0.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/loop-analysis-loop-health.light.webp",
@@ -557,21 +651,23 @@
 	},
 	"loop-analysis-meals-events": {
 		"alt": "The Events to align box on the Meals and events page. Each row is one kind of event. A row has a kind of event, here meals, a start time and an end time of day, and a range of grams for meals. Under the rows are the time to show before and after each event, and a tick box for isolated events only.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/loop-analysis-meals-events.light.webp",
 				"width": 2272,
-				"height": 488
+				"height": 648
 			},
 			"dark": {
 				"file": "images/loop-analysis-meals-events.dark.webp",
 				"width": 2272,
-				"height": 488
+				"height": 648
 			}
 		}
 	},
 	"loop-analysis-net-correction": {
 		"alt": "The net loop correction chart of the Daily profile page, with the carbs chart under it. The carbs chart is the last chart on the page. Its axis shows the time of day for all the charts. A line shows the mean insulin that the loop added or removed at each time of day, above or below zero. A band shows the middle half of the temp basal change. Under the net loop correction chart, switches add manual temps, suspends and inferred delivery as separate lines.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/loop-analysis-net-correction.light.webp",
@@ -587,21 +683,23 @@
 	},
 	"loop-analysis-prediction-detail": {
 		"alt": "The By hour and context box of the Prediction accuracy page. If there is more than one curve, buttons at the top select one. A heat map shows the bias of that curve at each hour of the day. A table under it shows the bias, the MAE and the number of predictions in each context, for example after a meal or fasting.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/loop-analysis-prediction-detail.light.webp",
 				"width": 2272,
-				"height": 2106
+				"height": 2154
 			},
 			"dark": {
 				"file": "images/loop-analysis-prediction-detail.dark.webp",
 				"width": 2272,
-				"height": 2106
+				"height": 2154
 			}
 		}
 	},
 	"loop-analysis-predictions": {
 		"alt": "The Error by horizon chart of the Prediction accuracy page. There is one chart for each prediction curve of the loop. Each chart shows the spread of the prediction minus the reading at 30, 60, 90 and 120 minutes ahead. A bold line shows the bias. The MAE and the number of predictions are above each horizon.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/loop-analysis-predictions.light.webp",
@@ -617,21 +715,23 @@
 	},
 	"loop-analysis-recurring-events": {
 		"alt": "The first card of the Recurring events page. It shows the name of the event, how many times it occurred and the number for each week. Lines under the name tell when the events occurred most, or their cause. A bar chart shows the events at each hour of the day. Under the chart is a list of the most recent events, with the date, the time and the values of each.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/loop-analysis-recurring-events.light.webp",
 				"width": 2272,
-				"height": 726
+				"height": 1392
 			},
 			"dark": {
 				"file": "images/loop-analysis-recurring-events.dark.webp",
 				"width": 2272,
-				"height": 726
+				"height": 1392
 			}
 		}
 	},
 	"loop-analysis-settings-evidence": {
 		"alt": "The insulin sensitivity (ISF) box of the Settings evidence page. A chart shows the ISF of the profile as a line. Each block of the day with enough episodes has a dot for the observed figure, with its spread. A hollow dot is a figure with low confidence. Under the chart is one row for each block, with the figure, the number of episodes and the confidence.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/loop-analysis-settings-evidence.light.webp",
@@ -645,8 +745,41 @@
 			}
 		}
 	},
+	"meals-list": {
+		"alt": "The Meals page. A toolbar across the top holds the date range, a search box, a filter by food and an unattributed only filter. Under it the meals are grouped by day, newest first, with each row giving the time, the meal name, the carbs and the insulin given for it.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/meals-list.light.webp",
+				"width": 2880,
+				"height": 1800
+			},
+			"dark": {
+				"file": "images/meals-list.dark.webp",
+				"width": 2880,
+				"height": 1800
+			}
+		}
+	},
+	"oauth-consent": {
+		"alt": "The consent screen Nocturne shows when an app asks for access. GlucoTracker wants to access your Nocturne data. A warning says the app is not in the known app directory, a line gives the address that approving sends access to, and a list gives what the app asks to do: view glucose readings and view treatments. A note says the app cannot delete your data. A box offers to share only the last 24 hours of data, and Deny and Approve buttons are at the bottom.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/oauth-consent.light.webp",
+				"width": 896,
+				"height": 1422
+			},
+			"dark": {
+				"file": "images/oauth-consent.dark.webp",
+				"width": 896,
+				"height": 1422
+			}
+		}
+	},
 	"report-agp": {
 		"alt": "The Ambulatory Glucose Profile report. It stacks every day of the chosen date range onto one 24-hour graph, drawing a middle line with shaded bands around it, and lists the share of time spent in each glucose range beside it.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/report-agp.light.webp",
@@ -660,23 +793,137 @@
 			}
 		}
 	},
+	"report-readings": {
+		"alt": "The Readings report for the last 7 days. One long chart plots every glucose reading as a dot, with markers for boluses and carb entries and tracks for basal, insulin on board and carbs on board underneath. A smaller chart of the whole period sits under it for zooming in.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/report-readings.light.webp",
+				"width": 2880,
+				"height": 1800
+			},
+			"dark": {
+				"file": "images/report-readings.dark.webp",
+				"width": 2880,
+				"height": 1800
+			}
+		}
+	},
+	"report-site-change-impact": {
+		"alt": "The Site Change Impact report. A chart lays the glucose around every site change on top of each other, from 12 hours before the change to 24 hours after it, as a middle line with shaded bands. Figures under it compare the average glucose and the time in range before and after the change.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/report-site-change-impact.light.webp",
+				"width": 2880,
+				"height": 1800
+			},
+			"dark": {
+				"file": "images/report-site-change-impact.dark.webp",
+				"width": 2880,
+				"height": 1800
+			}
+		}
+	},
+	"report-sleep": {
+		"alt": "The Sleep and Overnight report. Two strips of figures across the top give the average sleep, the nights tracked, the sleep score and heart rate variability, then the overnight time in range, the dawn rise and the overnight lows. Charts of each night's sleep and glucose follow.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/report-sleep.light.webp",
+				"width": 2880,
+				"height": 1800
+			},
+			"dark": {
+				"file": "images/report-sleep.dark.webp",
+				"width": 2880,
+				"height": 1800
+			}
+		}
+	},
+	"report-steps": {
+		"alt": "The Step Count report. Figures across the top give the total steps, the daily average and the length of the period. Under them, the actogram has one row for each day, with bars for the steps and a line of glucose readings on the same row.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/report-steps.light.webp",
+				"width": 2880,
+				"height": 1800
+			},
+			"dark": {
+				"file": "images/report-steps.dark.webp",
+				"width": 2880,
+				"height": 1800
+			}
+		}
+	},
+	"report-treatments": {
+		"alt": "The Treatment Log for the last 7 days. A strip across the top gives the number of records, the total bolus insulin and the total carbs. Tiles under it filter by type: insulin, carbs, BG checks, notes and device events. The table below lists each record with its time, type and amounts.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/report-treatments.light.webp",
+				"width": 2880,
+				"height": 1800
+			},
+			"dark": {
+				"file": "images/report-treatments.dark.webp",
+				"width": 2880,
+				"height": 1800
+			}
+		}
+	},
+	"report-week-to-week": {
+		"alt": "The Week to Week report. Seven coloured lines, one for each day of the week, are drawn on one 24-hour chart of glucose, with arrows above it to move back or forward a week.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/report-week-to-week.light.webp",
+				"width": 2880,
+				"height": 1800
+			},
+			"dark": {
+				"file": "images/report-week-to-week.dark.webp",
+				"width": 2880,
+				"height": 1800
+			}
+		}
+	},
+	"report-year-overview": {
+		"alt": "The Year Overview report. A calendar of the year has one small square for each day, coloured by that day's average glucose, with a menu above it to colour the days by another figure and a colour scale beside the menu.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/report-year-overview.light.webp",
+				"width": 2880,
+				"height": 1800
+			},
+			"dark": {
+				"file": "images/report-year-overview.dark.webp",
+				"width": 2880,
+				"height": 1800
+			}
+		}
+	},
 	"request-membership-dialog": {
-		"alt": "The Request Membership box. You write a short note introducing yourself to the site owner, up to 500 characters, then press Continue to Sign Up.",
+		"alt": "The Request Membership box. You type your name and a short note to the site owner, up to 500 characters, then press Send request and make a passkey.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/request-membership-dialog.light.webp",
 				"width": 1024,
-				"height": 584
+				"height": 776
 			},
 			"dark": {
 				"file": "images/request-membership-dialog.dark.webp",
 				"width": 1024,
-				"height": 584
+				"height": 776
 			}
 		}
 	},
 	"settings-overview": {
 		"alt": "The main Settings page, a grid of cards linking to each group of settings: your account, your data sources, sharing, alerts, appearance and more.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/settings-overview.light.webp",
@@ -692,6 +939,7 @@
 	},
 	"share-anonymous-view": {
 		"alt": "What someone who opens your public link sees without signing in: the same home screen with the latest reading, the graph and the summary panels, and a Sign in button where your own account menu would be.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/share-anonymous-view.light.webp",
@@ -707,65 +955,69 @@
 	},
 	"sharing-guest-links": {
 		"alt": "The Temporary Guest Links section, with one link made for a school nurse. It is marked Pending because nobody has used the code yet, and shows when it was created, when it expires, and a Revoke button.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/sharing-guest-links.light.webp",
-				"width": 1744,
-				"height": 364
+				"width": 1696,
+				"height": 436
 			},
 			"dark": {
 				"file": "images/sharing-guest-links.dark.webp",
-				"width": 1744,
-				"height": 364
+				"width": 1696,
+				"height": 436
 			}
 		}
 	},
 	"sharing-invite-card": {
 		"alt": "The Create Invite Link card. You can name the invite, tick the roles the person should have, choose how long the link stays usable, and limit them to the last 24 hours of data before pressing Create Link.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/sharing-invite-card.light.webp",
-				"width": 1744,
-				"height": 1354
+				"width": 1696,
+				"height": 1562
 			},
 			"dark": {
 				"file": "images/sharing-invite-card.dark.webp",
-				"width": 1744,
-				"height": 1354
+				"width": 1696,
+				"height": 1562
 			}
 		}
 	},
 	"sharing-public-link": {
 		"alt": "The Public access card, switched on. The address is hidden behind dots, with buttons to show it, copy it, and regenerate it beside them, then a tile for each kind of data you can share or keep back, a choice between all history and the last 24 hours, and a sentence spelling out what a viewer would see.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/sharing-public-link.light.webp",
-				"width": 1744,
+				"width": 1696,
 				"height": 1584
 			},
 			"dark": {
 				"file": "images/sharing-public-link.dark.webp",
-				"width": 1744,
+				"width": 1696,
 				"height": 1584
 			}
 		},
 		"anchors": {
 			"enable": {
-				"x": 1630,
+				"x": 1582,
 				"y": 98,
 				"width": 64,
 				"height": 37
 			},
 			"time-window": {
-				"x": 1335,
+				"x": 1286,
 				"y": 1220,
-				"width": 359,
+				"width": 360,
 				"height": 64
 			}
 		}
 	},
 	"sharing-settings": {
 		"alt": "The top of the Sharing and Privacy settings page. The Public access card fills the screen: a switch for whether anyone with the link can view your data, a tile for each kind of data, and a choice of how far back. Invites, guest links and your list of members follow further down the page.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/sharing-settings.light.webp",
@@ -781,28 +1033,29 @@
 	},
 	"sign-in": {
 		"alt": "The Nocturne sign-in card. Sign in with passkey is the main button, with a username option and a recovery code link under it, and a Request membership link at the bottom for someone who has not been given access yet.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/sign-in.light.webp",
 				"width": 896,
-				"height": 876
+				"height": 1216
 			},
 			"dark": {
 				"file": "images/sign-in.dark.webp",
 				"width": 896,
-				"height": 876
+				"height": 1216
 			}
 		},
 		"anchors": {
 			"passkey": {
 				"x": 50,
-				"y": 362,
+				"y": 702,
 				"width": 796,
 				"height": 80
 			},
 			"request-membership": {
 				"x": 288,
-				"y": 658,
+				"y": 998,
 				"width": 319,
 				"height": 72
 			}
@@ -810,21 +1063,23 @@
 	},
 	"totp-challenge": {
 		"alt": "The second step of signing in on an account that uses an authenticator app. After the passkey, Nocturne asks for the current six-digit code from the authenticator app before it will finish signing you in.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/totp-challenge.light.webp",
 				"width": 896,
-				"height": 1044
+				"height": 1520
 			},
 			"dark": {
 				"file": "images/totp-challenge.dark.webp",
 				"width": 896,
-				"height": 1044
+				"height": 1520
 			}
 		}
 	},
 	"totp-setup": {
 		"alt": "The Set up authenticator app box. It shows a QR code to scan with an authenticator app, the same secret written out for typing in by hand, a place to name the app, and six boxes for the code it gives back.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/totp-setup.light.webp",
@@ -840,6 +1095,7 @@
 	},
 	"tracker-complete-dialog": {
 		"alt": "The Complete box for a tracker. It asks when the change happened, the reason it ended, and optional notes, with a tick box to start a fresh one straight away.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/tracker-complete-dialog.light.webp",
@@ -855,6 +1111,7 @@
 	},
 	"tracker-editor": {
 		"alt": "The Edit Definition box for a tracker. It asks for a name and a category, an optional description, whether the tracker runs for a length of time or is booked for a date, and the expected lifespan, here 240 hours. Under that is the list of device events that restart the tracker automatically, with Sensor Start ticked.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/tracker-editor.light.webp",
@@ -870,21 +1127,22 @@
 	},
 	"tracker-pill-bar": {
 		"alt": "The row of status pills beside the current reading on the home screen. After the pills your pump and loop report comes one pill per running tracker, each giving its name and how long it has been running, with a thin line underneath showing how much of its expected life is used up.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/tracker-pill-bar.light.webp",
-				"width": 1700,
+				"width": 1826,
 				"height": 184
 			},
 			"dark": {
 				"file": "images/tracker-pill-bar.dark.webp",
-				"width": 1700,
+				"width": 1826,
 				"height": 184
 			}
 		},
 		"anchors": {
 			"trackers": {
-				"x": 1028,
+				"x": 1070,
 				"y": 0,
 				"width": 206,
 				"height": 88
@@ -893,6 +1151,7 @@
 	},
 	"tracker-pill-popover": {
 		"alt": "The panel that opens when you tap a tracker pill. It shows how long the tracker has been running, its expected lifespan, the time remaining and when it was started, with a Complete Tracker button at the bottom.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/tracker-pill-popover.light.webp",
@@ -907,46 +1166,49 @@
 		}
 	},
 	"tracker-thresholds": {
-		"alt": "The Notification Thresholds list inside the tracker editor, with three steps: an Info notice a day before the sensor ends, a Warning two hours before, and an Urgent alert once it has run its full ten days. Each step has a level, a number of hours, a Channels button for choosing where it is delivered, and a message on the line below.",
+		"alt": "The Notification thresholds list inside the tracker editor, with three steps: an Info notice 1 day before the sensor ends, a Warning 2 hours before it ends, and an Urgent alert 10 days after it starts. Each step has a level, a time made of a number, a unit and before it ends or after it starts, a Channels button for choosing where it is delivered, and a message.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/tracker-thresholds.light.webp",
 				"width": 924,
-				"height": 1156
+				"height": 1772
 			},
 			"dark": {
 				"file": "images/tracker-thresholds.dark.webp",
 				"width": 924,
-				"height": 1156
+				"height": 1772
 			}
 		}
 	},
 	"tracker-triggers": {
 		"alt": "The Restart automatically on section of the tracker editor. It lists the device events a tracker can restart on, from Sensor Start to Pump Battery Change, each with a tick box; Sensor Start is ticked. Under the list is an optional box for words the event notes must contain.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/tracker-triggers.light.webp",
 				"width": 924,
-				"height": 616
+				"height": 448
 			},
 			"dark": {
 				"file": "images/tracker-triggers.dark.webp",
 				"width": 924,
-				"height": 616
+				"height": 448
 			}
 		}
 	},
 	"trackers-active": {
 		"alt": "The Active tab of the trackers page. Each running tracker is a row: a CGM sensor, an infusion site, an insulin reservoir and a pump battery, each with the time left before it is due in large type, how old it is and when it was started. Every row has a Complete button and a delete button, the reservoir row also has Record Level, and a Start Tracker menu sits in the top corner.",
+		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/trackers-active.light.webp",
-				"width": 1744,
+				"width": 1696,
 				"height": 916
 			},
 			"dark": {
 				"file": "images/trackers-active.dark.webp",
-				"width": 1744,
+				"width": 1696,
 				"height": 916
 			}
 		}

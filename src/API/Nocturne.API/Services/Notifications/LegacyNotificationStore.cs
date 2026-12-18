@@ -27,8 +27,8 @@ public sealed class LegacyNotificationStore(TimeProvider timeProvider)
     public int AddAdminNotification(Guid tenantId, AdminNotification notification)
     {
         var nowMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
-        var title = Cut(notification.Title, MaxTextLength);
-        var message = Cut(notification.Message, MaxTextLength);
+        var title = ColumnText.Fit(notification.Title, MaxTextLength);
+        var message = ColumnText.Fit(notification.Message, MaxTextLength);
         lock (_gate)
         {
             RemoveExpiredAdminNotifications(tenantId, nowMs);
@@ -83,9 +83,6 @@ public sealed class LegacyNotificationStore(TimeProvider timeProvider)
                 _adminNotifications.Remove(key);
         }
     }
-
-    private static string Cut(string value, int length) =>
-        value.Length > length ? value[..length] : value;
 
     private void RemoveExpiredAdminNotifications(Guid tenantId, long nowMs)
     {

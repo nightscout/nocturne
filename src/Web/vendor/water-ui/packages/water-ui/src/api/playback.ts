@@ -106,6 +106,12 @@ export interface PlayerOptions extends ArtworkOptions, AssetOptions {
    * whose seed differs.
    */
   stillUntilReady?: boolean;
+  /**
+   * The finished still is already on screen beneath the canvas, as an element
+   * the caller rendered (the components' server-rendered `<img>`); see
+   * {@link PaintedStill}.
+   */
+  paintedStill?: PaintedStill;
   /** Skips the reveal: finishes on first appearance whatever the motion, as a repaint of a finished artwork does. */
   startFinished?: boolean;
   /**
@@ -120,6 +126,30 @@ export interface PlayerOptions extends ArtworkOptions, AssetOptions {
   engineHost?: EngineHost;
   capabilities?: () => Promise<Capabilities>;
   onProgress?: PlayerProgressCallback;
+}
+
+/**
+ * A finished still the caller has already put on screen beneath the canvas,
+ * which the player takes as its static rung instead of drawing one.
+ *
+ * Where the player would draw the still (the `still` presentation,
+ * `mode: 'static'`, or still-first), it draws nothing: no asset lookup, no
+ * fetch, no decode and no canvas context, and its state reads `static` and
+ * finished. With `mode: 'auto'` it is still-first whether or not the engine
+ * host is ready, since a reveal would have to blank a picture already shown;
+ * a player its host drives goes live on the finished frame as
+ * `stillUntilReady` describes. `release` is called once, in the task that
+ * puts a frame of the canvas's own on screen, and the caller hides the
+ * element in it, so the two never show together.
+ */
+export interface PaintedStill {
+  /**
+   * `still`: the artwork's baked final, which a live frame on the same seed
+   * can replace. `glyph`: the plain Lucide SVG of an icon with no baked
+   * final, which nothing replaces, as the canvas-drawn glyph is not.
+   */
+  kind: 'still' | 'glyph';
+  release(): void;
 }
 
 export interface ArtworkPlayer {
@@ -1070,6 +1100,41 @@ class StaticBackend implements Backend {
   }
 }
 
+/** The static rung of a player whose still the caller already painted: see {@link PaintedStill}. */
+class PaintedStillBackend implements Backend {
+  readonly mode = 'static' as const;
+  readonly playing = false;
+  readonly seeking = false;
+  readonly finished = true;
+  readonly progress = 1;
+  readonly easedProgress = 1;
+
+  static create(canvas: HTMLCanvasElement, painted: PaintedStill, callbacks: BackendCallbacks): PaintedStillBackend {
+    const backend = new PaintedStillBackend(canvas, painted);
+    queueMicrotask(() => callbacks.onFinished());
+    return backend;
+  }
+
+  private constructor(
+    readonly canvas: HTMLCanvasElement,
+    readonly painted: PaintedStill,
+  ) {}
+
+  play(): void {}
+  pause(): void {}
+  reset(): void {}
+  seek(): void {}
+  seekTo(): void {}
+  finish(): void {}
+  resize(): void {}
+  dispose(): void {}
+}
+
+/** A still a live frame on the same seed can replace: the drawn final, or a painted one that is not a glyph. */
+function upgradableStill(backend: Backend | undefined): backend is StaticBackend | PaintedStillBackend {
+  return backend instanceof StaticBackend || (backend instanceof PaintedStillBackend && backend.painted.kind === 'still');
+}
+
 /**
  * The plain-Lucide-SVG fallback for icon sources: draws the element list as
  * an inline SVG image when no GPU is available. It always resolves, so an
@@ -1189,6 +1254,8 @@ class Player implements ArtworkPlayer {
   private currentCanvas: HTMLCanvasElement;
   private viewportWait: ViewportWait | undefined;
   private upgrade: { cancel: () => void; backend?: LiveBackend; canvas?: HTMLCanvasElement } | undefined;
+  /** The caller's still, until the canvas shows a frame of its own. */
+  private painted: PaintedStill | undefined;
   private readonly listeners = new Map<PlayerEvent, Set<Listener>>();
   private readonly durationMs: number;
   private readonly host: EngineHost;
@@ -1211,6 +1278,7 @@ class Player implements ArtworkPlayer {
       }
     }
     this.currentCanvas = canvas;
+    this.painted = options.paintedStill;
     this.source = typeof source === 'string' ? { sceneJson: source } : source;
     this.ref = isArtworkRef(this.source) ? this.source : undefined;
     this.icon = isIconRef(this.source) ? this.source : undefined;
@@ -1350,9 +1418,21 @@ class Player implements ArtworkPlayer {
     // else reads it only when the mode depends on it (see `resolveFirst`).
     const engineReady = this.host.ready && !this.host.booting;
     const driven = !this.options.releaseAfterFinish;
+    // A still already painted is not blanked for a reveal, so the engine being ready does not make this player live.
     const stillFirst =
-      !still && !engineReady && (this.options.mode ?? 'auto') === 'auto' && this.options.stillUntilReady !== false && !(driven && this.customised());
-    let assets = still || stillFirst ? await this.availability() : undefined;
+      !still &&
+      (!engineReady || this.painted !== undefined) &&
+      (this.options.mode ?? 'auto') === 'auto' &&
+      this.options.stillUntilReady !== false &&
+      !(driven && this.customised());
+    // The painted still is the static asset, so there is nothing to look up
+    // and the bundled-asset map stays unloaded.
+    const paintedStatic = this.painted !== undefined && (still || stillFirst || this.options.mode === 'static');
+    let assets: Availability | undefined = paintedStatic
+      ? { hasBaked: false, hasStatic: true }
+      : still || stillFirst
+        ? await this.availability()
+        : undefined;
     if (this.disposed) return;
     // A still that will not run live never asks for an adapter: the probe is
     // a round trip to the GPU process that an asset, or nothing, does not need.
@@ -1406,7 +1486,9 @@ class Player implements ArtworkPlayer {
         const reason = still
           ? 'still presentation'
           : drawsAsset
-            ? 'engine not ready'
+            ? engineReady
+              ? 'still already painted'
+              : 'engine not ready'
             : !capabilities.webgpu || !capabilities.adapter
             ? 'no WebGPU adapter'
             : this.host.capReached
@@ -1419,7 +1501,7 @@ class Player implements ArtworkPlayer {
     }
     const known = assets;
     await this.start([first], async () => fallbackOrder(first, known ?? (await this.availability())));
-    if (stillFirst && driven && this.backend instanceof StaticBackend) this.upgradeWhenReady(known!);
+    if (stillFirst && driven && upgradableStill(this.backend)) this.upgradeWhenReady(known!);
   }
 
   /** See `PlayerOptions.stillUntilReady`. */
@@ -1437,7 +1519,7 @@ class Player implements ArtworkPlayer {
     const capabilities = await (this.options.capabilities ?? detectCapabilities)();
     const still = this.backend;
     const upgrade = this.upgrade;
-    if (this.disposed || !upgrade || !(still instanceof StaticBackend)) return;
+    if (this.disposed || !upgrade || !upgradableStill(still)) return;
     const motionRequest = this.options.motion ?? 'auto';
     const resolved = resolveMode({ requested: 'auto', motion: motionRequest, capabilities, capReached: this.host.capReached, ...assets });
     if (resolved !== 'live') {
@@ -1455,6 +1537,7 @@ class Player implements ArtworkPlayer {
       canvas.style.cssText = still.canvas.style.cssText;
       still.canvas.remove();
       still.dispose();
+      this.releasePainted();
       live.observe();
       this.backend = live;
       this.currentCanvas = canvas;
@@ -1571,6 +1654,8 @@ class Player implements ArtworkPlayer {
           return;
         }
         this.currentCanvas = this.backend.canvas;
+        // Any other backend draws to the canvas, over the painted still.
+        if (!(this.backend instanceof PaintedStillBackend)) this.releasePainted();
         this.mode = mode;
         this.error = undefined;
         this.emit('ready');
@@ -1636,6 +1721,7 @@ class Player implements ArtworkPlayer {
           BakedBackend.create(this.currentCanvas, { manifest, strip }, this.durationMs, this.size, this.scheduler, callbacks, this.options),
         );
       case 'static':
+        if (this.painted) return Promise.resolve(PaintedStillBackend.create(this.currentCanvas, this.painted, callbacks));
         return this.assetOk('final').then((hasFinal): Promise<Backend> =>
           iconStaticBackend(this.icon, hasFinal) === 'svg'
             ? IconSvgBackend.create(this.currentCanvas, this.icon!, this.size, callbacks)
@@ -1675,6 +1761,12 @@ class Player implements ArtworkPlayer {
     void Promise.all([this.assetOk('strip'), this.assetOk('manifest'), this.assetOk('final')]).then(([strip, manifest, final]) =>
       this.start(fallbackOrder(from, { hasBaked: strip && manifest, hasStatic: final })),
     );
+  }
+
+  private releasePainted(): void {
+    const painted = this.painted;
+    this.painted = undefined;
+    painted?.release();
   }
 
   private fail(error: WatercolourError): void {

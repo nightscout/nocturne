@@ -19,10 +19,12 @@
 #   NOCTURNE_NO_PROMPT 1: ask nothing, even with a terminal
 #   BASE_DOMAIN        the domain Nocturne answers on
 #   EDGE               caddy: the bundled HTTPS, with ports 80 and 443 forwarded to the container
-#                      proxy: your own reverse proxy forwards to port @@PROXY_PORT@@ of the container
+#                      proxy: your own reverse proxy forwards to the proxy port (PROXY_PORT) of the container
 #   DUCKDNS_TOKEN      DuckDNS account token, for a BASE_DOMAIN under duckdns.org with EDGE=caddy
-#   PROXY_BIND         with EDGE=proxy, the address port @@PROXY_PORT@@ listens on in the container
+#   PROXY_BIND         with EDGE=proxy, the address the proxy port listens on in the container
 #                      (default 0.0.0.0: the proxy is on another machine of your network)
+#   PROXY_PORT         with EDGE=proxy, the port your reverse proxy forwards to in the container
+#                      (remembered; default @@PROXY_PORT@@)
 #   CTID               container ID (default: the next free one; an existing ID must carry the tag)
 #   CT_HOSTNAME        container hostname (default nocturne)
 #   CT_CORES           CPU cores (default 2)
@@ -70,6 +72,8 @@ NOCTURNE_INSTALL_LIB=1 . "$WORK/install.sh"
 REQUESTED_PROXY_BIND="${PROXY_BIND:-}"
 NEW_CONTAINER_PROXY_BIND=0.0.0.0
 INSTALL_PROXY_BIND=""
+# Unset stays unset, so the installer keeps the port it remembers.
+REQUESTED_PROXY_PORT="${PROXY_PORT:-}"
 
 # ── Asking ───────────────────────────────────────────────────────────────────
 # whiptail is part of every Proxmox VE install. Without a terminal nothing is
@@ -557,7 +561,7 @@ ensure_packages() {
 INSTALLER_SETTINGS=(BASE_DOMAIN EDGE DUCKDNS_TOKEN NOCTURNE_VERSION DNS_WAIT_MINUTES PUBLIC_IP)
 
 # The installer reads its settings one per line, so a line break would start another setting.
-# PROXY_BIND needs no check here: main takes only an address for it.
+# PROXY_BIND and PROXY_PORT need no check here: main takes only an address and a port number.
 require_one_line_settings() {
   local name
   for name in "${INSTALLER_SETTINGS[@]}"; do
@@ -572,6 +576,7 @@ installer_env() {
     [[ -z "${!name:-}" ]] || printf '%s=%s\n' "$name" "${!name}"
   done
   [[ -z "$INSTALL_PROXY_BIND" ]] || printf 'PROXY_BIND=%s\n' "$INSTALL_PROXY_BIND"
+  [[ -z "$REQUESTED_PROXY_PORT" ]] || printf 'PROXY_PORT=%s\n' "$REQUESTED_PROXY_PORT"
 }
 
 # The settings travel as a file and are exported by a builtin, never as arguments, which any
@@ -644,6 +649,7 @@ main() {
   normalise_version
   require_one_line_settings
   [[ -z "$REQUESTED_PROXY_BIND" ]] || require_bind_address "$REQUESTED_PROXY_BIND"
+  [[ -z "$REQUESTED_PROXY_PORT" ]] || require_proxy_port "$REQUESTED_PROXY_PORT"
 
   local found=()
   mapfile -t found < <(tagged_containers)

@@ -20,13 +20,10 @@ import Harness from "./ClockFaceRendererHarness.test.svelte";
 
 const served = vi.hoisted(() => ({ options: undefined as ChartOptionsDto | undefined }));
 
-vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
-  getChartOptions: () => ({
-    get current() {
-      return served.options;
-    },
-  }),
-}));
+vi.mock("#lib/api/generated/metadatas.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return { getChartOptions: () => remoteQuery(() => served.options) };
+});
 
 /** Defaults no web constant holds, so a face that reads them read them from the API. */
 const SERVED_HOURS = 5;
@@ -57,7 +54,12 @@ const values: ClockFaceData = {
   ],
 };
 
-const withValues: ClockFaceDataSource = { data: values, chart: null, predictions: null };
+const withValues: ClockFaceDataSource = {
+  data: values,
+  chart: null,
+  predictions: null,
+  chartError: null,
+};
 
 /** A chart window with the last hour of readings, as the chart endpoint serves it. */
 const withChart: ClockFaceDataSource = {
@@ -67,13 +69,13 @@ const withChart: ClockFaceDataSource = {
     maxIob: 0,
     minIob: 0,
     maxCob: 0,
-    thresholds: { glucoseYMax: 400 },
     glucoseData: Array.from({ length: 12 }, (_, i) => ({
       time: Date.now() - (12 - i) * 5 * 60_000,
       sgv: 100 + i * 5,
     })),
   }),
   predictions: null,
+  chartError: null,
 };
 
 const sevenMinutesAgo = new Intl.RelativeTimeFormat(formatLocale(), {
@@ -228,6 +230,132 @@ describe("ClockFaceRenderer", () => {
     });
   });
 
+  describe("a chart whose read failed", () => {
+    const FAILED = "The chart data could not be loaded.";
+    const chartFace: ClockFaceConfig = {
+      rows: [{ elements: [{ type: "chart", hours: 3, width: 400, height: 200 }] }],
+    };
+
+    function chartOver(overrides: Partial<ClockFaceDataSource>) {
+      const source = $state<{ -readonly [K in keyof ClockFaceDataSource]: ClockFaceDataSource[K] }>(
+        {
+          data: null,
+          chart: null,
+          predictions: null,
+          chartError: null,
+          ...overrides,
+        }
+      );
+      const { container } = render(Harness, {
+        config: chartFace,
+        glucose: reading,
+        faceData: source,
+        showCharts: true,
+      });
+      return { source, container };
+    }
+
+    it("shows the error when there is nothing to draw, and clears it on the next good read", async () => {
+      const { source, container } = chartOver({ chartError: FAILED });
+
+      await expect.element(page.getByRole("alert")).toHaveTextContent(FAILED);
+
+      source.chart = withChart.chart;
+      source.chartError = null;
+      await vi.waitFor(() => {
+        expect(container.querySelector("[role='alert']")).toBeNull();
+        expect(container.querySelectorAll(".lc-axis-tick-label").length).toBeGreaterThan(0);
+      });
+    });
+
+    describe("on a background chart", () => {
+      const row = (size: number) => ({ elements: [{ type: "sg", size }] });
+      const behind = { elements: [{ type: "chart", chartConfig: { asBackground: true } }] };
+
+      async function faceOf(rows: object[], width: number, screensaver = false) {
+        const { container } = render(Harness, {
+          config: { rows: [...rows, behind] } as ClockFaceConfig,
+          glucose: reading,
+          faceData: {
+            data: null,
+            chart: null,
+            predictions: null,
+            chartError: FAILED,
+          },
+          showCharts: true,
+          screensaver,
+          faceClass: width === 800 ? "h-[480px] w-[800px]" : "h-[480px] w-[320px]",
+        });
+        const alert = await vi.waitFor(() => {
+          const found = container.querySelector<HTMLElement>("[role='alert']");
+          expect(found).not.toBeNull();
+          return found!;
+        });
+        const elements = [...container.querySelectorAll("[data-testid='clock-face-rows'] span")];
+        return { alert, elements };
+      }
+
+      const overlaps = (a: DOMRect, b: DOMRect) =>
+        a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+      it.each([
+        ["one reading at 800 px", [row(40)], 800],
+        ["one reading at 320 px", [row(40)], 320],
+        ["three large rows", [row(135), row(135), row(135)], 800],
+      ])("keeps the error off every element of a face with %s", async (_name, rows, width) => {
+        const { alert, elements } = await faceOf(rows, width);
+
+        expect(elements.length).toBeGreaterThan(0);
+        for (const element of elements) {
+          expect(overlaps(alert.getBoundingClientRect(), element.getBoundingClientRect())).toBe(
+            false
+          );
+        }
+      });
+
+      it.each([
+        ["when they overflow the face", [row(120), row(120), row(120), row(120)], false],
+        ["on a screensaver face, which shrinks to its rows", [row(60)], true],
+      ])("draws the rows over the error %s", async (_name, rows, screensaver) => {
+        const { alert, elements } = await faceOf(rows, 800, screensaver);
+        const last = elements.at(-1)!.getBoundingClientRect();
+        const box = alert.getBoundingClientRect();
+        expect(overlaps(box, last)).toBe(true);
+
+        // A point where both boxes lie. The error ignores the pointer, so it is made to take
+        // it for this read of what is on top.
+        alert.style.pointerEvents = "auto";
+        const top = document.elementFromPoint(
+          (Math.max(box.left, last.left) + Math.min(box.right, last.right)) / 2,
+          (Math.max(box.top, last.top) + Math.min(box.bottom, last.bottom)) / 2
+        );
+
+        expect(top).not.toBeNull();
+        expect(alert.contains(top)).toBe(false);
+        expect(top!.closest("[data-testid='clock-face-rows']")).not.toBeNull();
+      });
+    });
+
+    it("shows no forecast error on a face whose forecast is missing", async () => {
+      const { container } = chartOver({ chart: withChart.chart });
+
+      await vi.waitFor(() =>
+        expect(container.querySelectorAll(".lc-axis-tick-label").length).toBeGreaterThan(0)
+      );
+      expect(container.querySelector("[role='alert']")).toBeNull();
+      expect(container.querySelector(".fill-destructive")).toBeNull();
+    });
+
+    it("keeps drawing what it has when a later read fails", async () => {
+      const { container } = chartOver({ chart: withChart.chart, chartError: FAILED });
+
+      await vi.waitFor(() =>
+        expect(container.querySelectorAll(".lc-axis-tick-label").length).toBeGreaterThan(0)
+      );
+      expect(container.querySelector("[role='alert']")).toBeNull();
+    });
+  });
+
   it("draws a background chart's axis ticks in the face's units, not the viewer's", async () => {
     glucoseUnits.current = "mg/dl";
     const backgroundFace: ClockFaceConfig = {
@@ -378,7 +506,7 @@ describe("ClockFaceRenderer", () => {
       const { text } = face(
         reading,
         { rows, settings: {} },
-        { data, chart: null, predictions: null }
+        { data, chart: null, predictions: null, chartError: null }
       );
 
       expect(text).toContain(shown);
@@ -393,7 +521,7 @@ describe("ClockFaceRenderer", () => {
       const { text } = face(
         reading,
         { rows, settings: {} },
-        { data, chart: null, predictions: null }
+        { data, chart: null, predictions: null, chartError: null }
       );
 
       expect(text).not.toMatch(/\d+% in range|160|150/);
@@ -557,6 +685,7 @@ describe("ClockFaceRenderer time", () => {
       },
       chart: null,
       predictions: null,
+      chartError: null,
     };
     const { container } = render(Harness, {
       config: trackerFace,

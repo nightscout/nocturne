@@ -24,7 +24,7 @@ public class Phase6ReviewTests
             new GlucosePointDto { Time = From.ToUnixTimeMilliseconds(), Sgv = 100 },
             new GlucosePointDto { Time = From.AddMinutes(5).ToUnixTimeMilliseconds(), Sgv = 120 },
         ],
-        Thresholds = new ChartThresholdsDto { Low = 70, High = 180, VeryLow = 54, VeryHigh = 250, GlucoseYMax = 300 },
+        Thresholds = new ChartThresholdsDto { Low = 70, High = 180, VeryLow = 54, VeryHigh = 250 },
     };
 
     [Fact]

@@ -30,11 +30,12 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
     public SubjectServiceEmailConfirmationTests()
     {
         _service = new SubjectService(
-            new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             Mock.Of<IAuthAuditService>(),
             Mock.Of<IRecoveryCodeService>(),
             NullLogger<SubjectService>.Instance,
-            TimeProvider.System, _notifier.Object);
+            TimeProvider.System,
+            _notifier.Object);
     }
 
     public void Dispose() => _db.Dispose();
@@ -366,7 +367,8 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
         var service = new SubjectService(
             repository.Object, Mock.Of<IAuthAuditService>(), Mock.Of<IRecoveryCodeService>(),
             NullLogger<SubjectService>.Instance,
-            TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>());
+            TimeProvider.System,
+            Mock.Of<IEmailConfirmedNotifier>());
 
         await service.FindOrCreateFromOidcAsync(Guid.NewGuid(), "ext-1", Issuer, "a@example.test", emailVerified: true);
 

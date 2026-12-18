@@ -47,7 +47,7 @@ public class RemoteAccountRulesTests
 
     [Fact]
     public void ARemoteSession_IsNoUnscopedCredential() =>
-        MemberScopeResolver.UnscopedCredentialTypes.Should().NotContain(AuthType.RemoteSession);
+        SessionCredentials.SignIn.Should().NotContain(AuthType.RemoteSession);
 
     [Fact]
     public void ARemoteSession_OnAMembershipThatHoldsEverything_ResolvesToNoPermissionThatRunsTheSite()

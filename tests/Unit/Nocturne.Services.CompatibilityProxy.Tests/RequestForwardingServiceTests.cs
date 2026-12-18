@@ -29,7 +29,7 @@ public class RequestForwardingServiceTests
     {
         _httpClientFactoryMock = new Mock<IHttpClientFactory>();
         _correlationServiceMock = new Mock<ICorrelationService>();
-        _circuitBreaker = new NightscoutCircuitBreaker();
+        _circuitBreaker = new NightscoutCircuitBreaker(TimeProvider.System);
         _logger = new LoggerFactory().CreateLogger<RequestForwardingService>();
     }
 
@@ -578,6 +578,22 @@ public class RequestForwardingServiceTests
         Assert.Contains("Content-Type", result.Headers.Keys);
         Assert.Equal("body", System.Text.Encoding.UTF8.GetString(result.Body!));
         Assert.True(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task ForwardToNightscoutAsync_ListsItsOwnCorrelationIdBeforeTheCallers()
+    {
+        _correlationServiceMock.Setup(c => c.GetCurrentCorrelationId()).Returns("cid-1");
+        var handler = new ScriptedHandler(Ok);
+
+        await ConfiguredService(handler).ForwardToNightscoutAsync(new ClonedRequest
+        {
+            Method = "GET",
+            Path = "/api/v1/status",
+            Headers = { ["X-Correlation-ID"] = ["caller-cid"] },
+        });
+
+        Assert.Equal(["cid-1", "caller-cid"], handler.Request!.Headers.GetValues("X-Correlation-ID"));
     }
 
     [Fact]

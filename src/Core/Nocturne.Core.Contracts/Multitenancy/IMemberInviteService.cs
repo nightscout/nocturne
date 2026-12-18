@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Identity;
+
 namespace Nocturne.Core.Contracts.Multitenancy;
 
 /// <summary>
@@ -35,11 +37,16 @@ public interface IMemberInviteService
     /// <param name="baseUrl">
     /// Origin the invite URL is built on: the site origin the API's <c>PublicSiteOriginExtensions.PublicSiteOrigin</c> names for the request.
     /// </param>
+    /// <returns>
+    /// The invite, or with nothing stored, <see cref="MemberInviteCreationRefusal.MakerNotInForce"/> or
+    /// <see cref="MemberInviteCreationRefusal.MakerAccessFromTeam"/>.
+    /// </returns>
     /// <exception cref="ArgumentException">
-    /// Thrown when no roles or permissions are supplied, a role does not belong to the tenant, or
-    /// the grant exceeds <paramref name="granterPermissions"/>.
+    /// Thrown when no roles or permissions are supplied, a role does not belong to the tenant,
+    /// the grant exceeds <paramref name="granterPermissions"/>, or an invite that gives the owner role
+    /// would end.
     /// </exception>
-    Task<MemberInviteResult> CreateInviteAsync(
+    Task<MemberInviteOutcome> CreateInviteAsync(
         Guid tenantId,
         Guid createdBySubjectId,
         IEnumerable<string> granterPermissions,
@@ -96,6 +103,9 @@ public interface IMemberInviteService
     /// <summary>Revokes an invite so it can no longer be accepted.</summary>
     Task<bool> RevokeInviteAsync(Guid inviteId, Guid tenantId);
 }
+
+/// <summary>What creating an invite did: the invite and its link, or why there is none.</summary>
+public record MemberInviteOutcome(MemberInviteResult? Invite, MemberInviteCreationRefusal? Refusal);
 
 /// <summary>
 /// Result returned when a new invite link is created via <see cref="IMemberInviteService.CreateInviteAsync"/>.

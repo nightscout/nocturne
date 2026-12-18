@@ -3,7 +3,7 @@
   import * as Card from "#lib/components/ui/card/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { formatClock, formatGlucoseValue, getUnitLabel } from "#lib/utils/formatting.js";
+  import { formatClock, getUnitLabel, bgText, wholePercent } from "#lib/utils/formatting.js";
   import Brain from "@lucide/svelte/icons/brain";
   import Syringe from "@lucide/svelte/icons/syringe";
   import Apple from "@lucide/svelte/icons/apple";
@@ -81,7 +81,7 @@
           <div class="text-muted-foreground">Current BG</div>
           <div class="font-medium tabular-nums">
             {#if snapshot.currentBg}
-              {formatGlucoseValue(snapshot.currentBg, units)} {unitLabel}
+              {bgText(snapshot.currentBg, units)} {unitLabel}
             {:else}
               <Minus class="h-4 w-4 text-muted-foreground" />
             {/if}
@@ -96,7 +96,7 @@
           </div>
           <div class="font-medium tabular-nums">
             {#if snapshot.eventualBg}
-              {formatGlucoseValue(snapshot.eventualBg, units)} {unitLabel}
+              {bgText(snapshot.eventualBg, units)} {unitLabel}
             {:else}
               <Minus class="h-4 w-4 text-muted-foreground" />
             {/if}
@@ -108,7 +108,7 @@
           <div class="text-muted-foreground">Target</div>
           <div class="font-medium tabular-nums">
             {#if snapshot.targetBg}
-              {formatGlucoseValue(snapshot.targetBg, units)} {unitLabel}
+              {bgText(snapshot.targetBg, units)} {unitLabel}
             {:else}
               <Minus class="h-4 w-4 text-muted-foreground" />
             {/if}
@@ -120,7 +120,7 @@
           <div class="text-muted-foreground">Sensitivity</div>
           <div class="font-medium tabular-nums">
             {#if snapshot.sensitivityRatio}
-              {(snapshot.sensitivityRatio * 100).toFixed(0)}%
+              {wholePercent(snapshot.sensitivityRatio * 100)}
             {:else}
               <Minus class="h-4 w-4 text-muted-foreground" />
             {/if}

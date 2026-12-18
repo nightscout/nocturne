@@ -114,7 +114,7 @@ public class MealMatchingService : IMealMatchingService
     {
         await _notificationService.ArchiveBySourceAsync(
             userId,
-            InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(),
+            InAppNotificationType.MealMatchingSuggestedMatch,
             foodEntryId.ToString(),
             NotificationArchiveReason.ConditionMet,
             ct);
@@ -334,7 +334,7 @@ public class MealMatchingService : IMealMatchingService
 
         await _notificationService.CreateNotificationAsync(
             userId,
-            InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(),
+            InAppNotificationType.MealMatchingSuggestedMatch,
             title,
             subtitle: subtitle,
             sourceId: entry.Id.ToString(),

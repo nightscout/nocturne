@@ -114,6 +114,7 @@ public sealed record ChartDataContext
     public IReadOnlyList<TrackerInstance> RunningTrackers { get; init; } = [];
     public IReadOnlyList<HeartRate> HeartRateList { get; init; } = [];
     public IReadOnlyList<StepCount> StepCountList { get; init; } = [];
+    public IReadOnlyList<FluidIntake> FluidIntakeList { get; init; } = [];
     public IReadOnlyList<SleepSession> SleepSessions { get; init; } = [];
 
     // === Computed series (set by computation stages) ===
@@ -128,7 +129,6 @@ public sealed record ChartDataContext
     public double MaxBasalRate { get; init; }
     public List<GlucosePointDto> GlucoseData { get; init; } = [];
     public List<GlucosePointDto> InvalidGlucoseData { get; init; } = [];
-    public double GlucoseYMax { get; init; }
     public double GlucoseGapLimitMinutes { get; init; }
 
     // === Markers (set by DtoMappingStage) ===
@@ -162,4 +162,5 @@ public sealed record ChartDataContext
 
     public List<HeartRatePointDto> HeartRateSeries { get; init; } = [];
     public List<StepBubbleDto> StepSeries { get; init; } = [];
+    public List<FluidMarkerDto> FluidMarkers { get; init; } = [];
 }

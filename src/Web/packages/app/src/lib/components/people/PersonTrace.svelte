@@ -14,7 +14,7 @@
   const WINDOW_MS = 3 * 60 * 60 * 1000;
 
   const entries = $derived(tracePoints(person.recentReadings));
-  const thresholds = $derived(traceThresholds(person.thresholds, entries));
+  const thresholds = $derived(traceThresholds(person.thresholds));
   const traceWindow = $derived.by(() => {
     const endMills = Math.max(...entries.map((entry) => entry.mills), Date.now());
     return { startMills: endMills - WINDOW_MS, endMills };

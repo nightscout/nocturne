@@ -108,6 +108,22 @@ public class UserPreferencesControllerTests
     }
 
     [Fact]
+    public async Task UpdatePreferences_quotesALongLanguageWithinTheBound()
+    {
+        var (controller, _) = NewController();
+
+        var result = await controller.UpdatePreferences(new UpdateUserPreferencesRequest
+        {
+            PreferredLanguage = new string('x', 500),
+        });
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>()
+            .Which.Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Status.Should().Be(400);
+        problem.Detail.Should().StartWith($"Language '{new string('x', 61)}...' is not supported. Supported languages: ").And.Contain(", ");
+    }
+
+    [Fact]
     public async Task UpdatePreferences_acceptsCzechLanguage()
     {
         var (controller, _) = NewController();
@@ -274,7 +290,7 @@ public class UserPreferencesControllerTests
         }
 
         var dbContext = new NocturneDbContext(options);
-        var controller = new UserPreferencesController(new SubjectRepository(dbContext.AsFactory(), AccountLinkRoutes.Off), NullLogger<UserPreferencesController>.Instance)
+        var controller = new UserPreferencesController(new SubjectRepository(dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System), NullLogger<UserPreferencesController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = HttpContextWith(authenticated) },
         };

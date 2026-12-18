@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Models.OAuth;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
@@ -145,7 +146,7 @@ public class OAuthController : ControllerBase
             return BadRequest(new OAuthError
             {
                 Error = "invalid_scope",
-                ErrorDescription = $"Invalid scope(s): {string.Join(", ", invalidScopes)}",
+                ErrorDescription = $"Invalid scope(s): {LogText.QuoteList(invalidScopes)}",
             });
         }
 
@@ -414,7 +415,7 @@ public class OAuthController : ControllerBase
                 return BadRequest(new OAuthError
                 {
                     Error = "unsupported_grant_type",
-                    ErrorDescription = $"Unsupported grant_type: {request.GrantType}",
+                    ErrorDescription = $"Unsupported grant_type: {LogText.Quote(request.GrantType)}",
                 });
         }
 
@@ -462,7 +463,7 @@ public class OAuthController : ControllerBase
             return BadRequest(new OAuthError
             {
                 Error = "invalid_scope",
-                ErrorDescription = $"Invalid scope(s): {string.Join(", ", invalidScopes)}",
+                ErrorDescription = $"Invalid scope(s): {LogText.QuoteList(invalidScopes)}",
             });
         }
 
@@ -1045,7 +1046,7 @@ public class OAuthController : ControllerBase
                 {
                     Error = "invalid_redirect_uri",
                     ErrorDescription =
-                        $"The following redirect_uris are not allowed: {string.Join(", ", invalidUris)}.",
+                        $"The following redirect_uris are not allowed: {LogText.QuoteList(invalidUris)}.",
                 });
             }
         }
@@ -1058,7 +1059,7 @@ public class OAuthController : ControllerBase
             {
                 Error = "invalid_client_metadata",
                 ErrorDescription =
-                    $"Unknown scopes: {string.Join(", ", unknownScopes)}.",
+                    $"Unknown scopes: {LogText.QuoteList(unknownScopes)}.",
             });
         }
 

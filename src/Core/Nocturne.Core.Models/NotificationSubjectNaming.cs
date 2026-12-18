@@ -49,6 +49,9 @@ public static class NotificationSubjectNaming
     /// against their deletion.
     /// </summary>
     /// <exception cref="ArgumentException">The type is in <see cref="Pointers"/>.</exception>
+    public static void RequireTypeNamesNoOne(InAppNotificationType type) => RequireTypeNamesNoOne(type.ToWireString());
+
+    /// <inheritdoc cref="RequireTypeNamesNoOne(InAppNotificationType)"/>
     public static void RequireTypeNamesNoOne(string type)
     {
         if (Pointers.ContainsKey(type))

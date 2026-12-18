@@ -1,4 +1,4 @@
-//! Wall-clock leaves: time_of_day, day_of_week, time_since_last_carb/bolus.
+//! Wall-clock leaves: time_of_day, day_of_week, time_since_last_carb/bolus/fluid.
 
 use chrono::{DateTime, Datelike, NaiveDateTime, Utc, Weekday};
 use chrono_tz::Tz;
