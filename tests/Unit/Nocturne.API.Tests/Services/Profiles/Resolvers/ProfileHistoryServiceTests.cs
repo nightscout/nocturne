@@ -212,9 +212,12 @@ public sealed class ProfileHistoryServiceTests : IDisposable
 
         version.Percentage.Should().Be(100);
         version.TimeshiftHours.Should().Be(2);
-        version.Basal.Select(e => (e.TimeAsSeconds, e.Value)).Should().Equal((0, 0.8), (4 * 3600, 1.0), (22 * 3600, 0.8));
+        version.Basal.Select(e => (e.TimeAsSeconds, e.Value)).Should().Equal((0, 1.0), (2 * 3600, 0.8), (8 * 3600, 1.0));
         lanes.Basal.Select(s => (s.StartMills, s.EndMills, s.Value))
-            .Should().Equal((From, From + 4 * Hour, 0.8), (From + 4 * Hour, From + 22 * Hour, 1.0), (From + 22 * Hour, To, 0.8));
+            .Should().Equal(
+                (From, From + 2 * Hour - HalfMinute, 1.0),
+                (From + 2 * Hour - HalfMinute, From + 8 * Hour - HalfMinute, 0.8),
+                (From + 8 * Hour - HalfMinute, To, 1.0));
     }
 
     [Theory]

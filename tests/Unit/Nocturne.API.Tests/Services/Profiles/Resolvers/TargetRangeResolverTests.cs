@@ -275,8 +275,8 @@ public class TargetRangeResolverTests : IDisposable
 
         var entry = await _sut.FindBGTargetEntryAsync(NoonMills);
 
-        entry!.Low.Should().Be(90.0, "12:00 shifted by eight hours is 20:00");
-        entry.High.Should().Be(130.0);
+        entry!.Low.Should().Be(80.0, "a shift of eight hours starts each entry eight hours later, so 12:00 reads 04:00");
+        entry.High.Should().Be(120.0);
     }
 
     [Fact]
