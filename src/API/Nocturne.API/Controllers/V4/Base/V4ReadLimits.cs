@@ -243,9 +243,20 @@ public static class V4ReadLimits
 /// </remarks>
 public static class V4Problems
 {
-    /// <summary>The 400 problem a V4 action answers a refused request with.</summary>
-    public static ObjectResult BadRequestProblem(this ControllerBase controller, string? detail) =>
-        controller.Problem(detail: detail, statusCode: 400, title: "Bad Request");
+    /// <summary>
+    /// The 400 problem a V4 action answers a refused request with. A client that reads the title or an
+    /// extension, such as <c>error</c>, keeps it by naming it here.
+    /// </summary>
+    public static ObjectResult BadRequestProblem(
+        this ControllerBase controller,
+        string? detail,
+        string? title = "Bad Request",
+        IReadOnlyDictionary<string, object?>? extensions = null) =>
+        controller.Problem(
+            detail: detail,
+            statusCode: StatusCodes.Status400BadRequest,
+            title: title,
+            extensions: extensions?.ToDictionary());
 
     /// <summary>The 400 problem an enrolment answers with when a member of the tenant holds its username.</summary>
     public static ObjectResult UsernameTaken(this ControllerBase controller) =>
@@ -272,14 +283,6 @@ public static class V4Problems
     /// <summary>The <see cref="ProblemCodeExtensions.CodeExtension"/> a client tells this refusal apart by, whatever the detail says.</summary>
     public const string SecretEncryptionNotConfiguredCode = "secret_encryption_not_configured";
 
-    /// <summary>
-    /// The 400 a V4 action answers a <see cref="SecretEncryptionNotConfiguredException"/> with. The
-    /// detail is fixed, since the exception's message is written for the operator.
-    /// </summary>
-    public static ObjectResult SecretEncryptionNotConfiguredProblem(this ControllerBase controller) =>
-        controller.ProblemWithCode(
-            SecretEncryptionNotConfiguredCode,
-            "Secrets cannot be saved until secret encryption is configured.",
-            StatusCodes.Status400BadRequest,
-            "Bad Request");
+    /// <summary>The fixed detail of the 400 answered for a <see cref="SecretEncryptionNotConfiguredException"/>, whose own message is written for the operator.</summary>
+    public const string SecretEncryptionNotConfiguredDetail = "Secret encryption is not set up on this server.";
 }

@@ -4,6 +4,10 @@ using System.Text;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Authorization;
+using Nocturne.API.Extensions;
+using Nocturne.API.Middleware;
 using Nocturne.API.RateLimiting;
 using Nocturne.Core.Constants;
 using Xunit;
@@ -165,6 +169,36 @@ public class ClientRateLimitKeyTests
         key.Resolve(Request("fe80::1%3", signed: true)).Should().Be(key.Resolve(Request("fe80::2", signed: true)));
     }
 
+    [Fact]
+    public void TheAddressTheMiddlewareStored_IsThePartition_NotTheHeaderAgain()
+    {
+        var context = Context("203.0.113.4");
+        context.RequestServices = Services();
+        context.SetClientAddress(IPAddress.Parse("198.51.100.9"));
+
+        ClientRateLimitKey.Resolve(context).Should().Be("198.51.100.9",
+            "the limiter counts the verdict the request holds rather than verifying the header a second time");
+    }
+
+    [Theory]
+    [InlineData("203.0.113.4", InstanceKey)]
+    [InlineData("203.0.113.4", "not-the-instance-key")]
+    [InlineData("2001:db8:aa:bb::1", InstanceKey)]
+    public void WithNoAddressStored_TheRegisteredResolverSettlesIt(string clientAddress, string signWith)
+    {
+        var bare = Context(clientAddress, signWith);
+        bare.RequestServices = Services();
+
+        ClientRateLimitKey.Resolve(bare).Should().Be(KeyFor().Resolve(Context(clientAddress, signWith)),
+            "a request that skipped the middleware keeps the partition the middleware would have given it");
+    }
+
+    [Fact]
+    public void WithNoAddressStoredAndNoResolverRegistered_ThePartitionIsTheConnection()
+    {
+        ClientRateLimitKey.Resolve(Context("203.0.113.4")).Should().Be(GatewayAddress);
+    }
+
     private static HttpContext Request(string clientAddress, bool signed)
     {
         if (signed)
@@ -175,13 +209,29 @@ public class ClientRateLimitKeyTests
         return context;
     }
 
-    private static ClientRateLimitKey KeyFor(string? instanceKey = InstanceKey) =>
-        new(new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                [ServiceNames.ConfigKeys.InstanceKey] = instanceKey,
-            })
-            .Build());
+    private static KeyAfterTheMiddleware KeyFor(string? instanceKey = InstanceKey) =>
+        new(Services(instanceKey).GetRequiredService<ClientAddressResolver>());
+
+    private static ServiceProvider Services(string? instanceKey = InstanceKey) =>
+        new ServiceCollection()
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    [ServiceNames.ConfigKeys.InstanceKey] = instanceKey,
+                })
+                .Build())
+            .AddSingleton<ClientAddressResolver>()
+            .BuildServiceProvider();
+
+    /// <summary>The key as the pipeline reaches it: after <see cref="ClientAddressMiddleware"/> has stored the address.</summary>
+    private sealed class KeyAfterTheMiddleware(ClientAddressResolver resolver)
+    {
+        public string Resolve(HttpContext context)
+        {
+            new ClientAddressMiddleware(_ => Task.CompletedTask, resolver).InvokeAsync(context).GetAwaiter().GetResult();
+            return ClientRateLimitKey.Resolve(context);
+        }
+    }
 
     /// <summary>A request as the SSR server makes it: the gateway's peer address plus a signed client.</summary>
     private static HttpContext Context(string clientAddress, string signWith = InstanceKey)

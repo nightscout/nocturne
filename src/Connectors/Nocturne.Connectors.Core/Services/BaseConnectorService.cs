@@ -44,8 +44,10 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     // like the timestamp memo above.
     private ISyncProgressReporter? _progressReporter;
 
-    /// <param name="httpClient">Owned by IHttpClientFactory; never disposed here.</param>
-    /// <param name="publisher"><c>null</c> when running detached, e.g. dry-run tooling.</param>
+    /// <remarks>
+    ///     <paramref name="httpClient"/> is owned by IHttpClientFactory and never disposed here.
+    ///     <paramref name="publisher"/> is <c>null</c> when running detached, e.g. dry-run tooling.
+    /// </remarks>
     protected BaseConnectorService(
         HttpClient httpClient,
         IConnectorServerResolver<TConfig> serverResolver,
@@ -148,25 +150,29 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     <see cref="SyncResult.Errors"/> and the summary in <see cref="SyncResult.Message"/>
     ///     because the terminal progress message reads the former and the tenant's sync card the latter.
     /// </summary>
-    /// <remarks>
-    ///     A reason recorded through <see cref="TrackFailedAuthentication"/>, or else a refused
-    ///     request (<see cref="TrackRefusedRequest"/>), names the failure instead. A connector that
-    ///     never reached its source has no credential to fix; telling that person their secret was
-    ///     rejected sends them after the wrong thing.
-    /// </remarks>
     protected SyncResult AuthenticationFailedResult()
     {
-        var reason = _authenticationFailureReason ?? _requestRefusal;
+        var detail = _authenticationFailureDetail ?? _requestRefusal
+                     ?? $"Sign-in failed: {SignInFailure}";
         return new SyncResult
         {
             Success = false,
-            Reason = _authenticationFailureReason is null && _requestRefusal is not null
-                ? ConnectorSyncReason.RequestRefused
-                : ConnectorSyncReason.SignInFailed,
-            Message = reason ?? "Authentication failed",
-            Errors = { reason ?? $"Authentication failed for {ConnectorSource}" },
+            Reason = SignInFailure,
+            Message = detail,
+            Errors = { detail },
         };
     }
+
+    /// <summary>
+    ///     Why the run's sign-in failed: the reason recorded through
+    ///     <see cref="TrackFailedAuthentication"/>, or else a refused request
+    ///     (<see cref="TrackRefusedRequest"/>), or else <see cref="ConnectorSyncReason.SignInUnavailable"/>.
+    ///     A connector that never reached its source has no credential to fix; telling that person
+    ///     their secret was rejected sends them after the wrong thing.
+    /// </summary>
+    protected ConnectorSyncReason SignInFailure =>
+        _authenticationFailureReason
+        ?? (_requestRefusal is not null ? ConnectorSyncReason.RequestRefused : ConnectorSyncReason.SignInUnavailable);
 
     /// <summary>
     ///     Runs one sync for the lifetime of <paramref name="progressReporter"/> and emits the
@@ -745,6 +751,11 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     Publishes one record type's batch through its <see cref="PublishRoutes"/> entry when the
     ///     type is active, reporting progress and recording the outcome through <see cref="RecordPublishOutcome"/>.
     /// </summary>
+    /// <param name="result">The run's result, which the count and any failure are recorded on.</param>
+    /// <param name="activeTypes">The types the tenant enabled; an inactive type publishes nothing.</param>
+    /// <param name="records">The batch to publish.</param>
+    /// <param name="config">The configuration the route's preparation step reads.</param>
+    /// <param name="cancellationToken">Cancels the publish.</param>
     /// <param name="dataType">The type to gate and count under when more than one governs the record type.</param>
     /// <param name="context">
     ///     Detail about this batch — where it came from, or what it held — appended to the success log
@@ -856,7 +867,11 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     <see cref="ConnectorRecordIdentity"/>, the route's preparation step is run and its origin
     ///     family is resolved. Every record of one dispatch is stamped with one instant.
     /// </summary>
+    /// <param name="route">The record type's route: its preparation step and origin family.</param>
+    /// <param name="records">The batch, stamped before it is written.</param>
+    /// <param name="config">The configuration the route's preparation step reads.</param>
     /// <param name="unavailable">What a caller gets when the publisher is unavailable.</param>
+    /// <param name="publish">Writes the batch under the origin resolved for it.</param>
     /// <param name="originOverride">The origin to write with in place of the route's family.</param>
     /// <param name="redate">Moves the stored rows first, when the run re-corrects (<see cref="RedateFor{T}"/>); a failure is a failed publish.</param>
     private async Task<TOut> DispatchAsync<T, TOut>(
@@ -930,6 +945,10 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     the batch it handed over — the count is what reached the publisher, not what the publisher
     ///     accepted. What it withheld as deleted is <see cref="SyncResult.ItemsSkipped"/>.
     /// </remarks>
+    /// <param name="result">The run's result, which the count and any failure are recorded on.</param>
+    /// <param name="dataType">The type the count is recorded under.</param>
+    /// <param name="count">The records handed to the publisher.</param>
+    /// <param name="success">Whether the publisher reported success; a failure fails the run.</param>
     /// <param name="context">
     ///     Detail about this batch — where it came from, or what it held — appended to the success log
     ///     in parentheses.
@@ -968,6 +987,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     nothing else. The failure is sticky rather than fatal: whatever the run already fetched
     ///     still publishes.
     /// </remarks>
+    /// <param name="result">The run's result, which the failure is recorded on.</param>
+    /// <param name="dataType">The type whose fetch failed.</param>
+    /// <param name="activeTypes">The types the tenant enabled; the failure of any other is only logged.</param>
     /// <param name="error">
     ///     What the source said, in place of "Failed to fetch {type}". The same error from several
     ///     types is recorded once.
@@ -1001,6 +1023,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     that was never read, so the gap outlives the failure instead of being repaired. A source
     ///     with nothing left to give answers with an empty payload; that is what ends a crawl.
     /// </remarks>
+    /// <param name="operationName">What was fetched, as the message names it.</param>
     /// <param name="detail">
     ///     What the source did, when the caller knows it and the reader would otherwise have to read
     ///     the connector logs to find out — which a hosted tenant cannot do.
@@ -1326,21 +1349,19 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         // HttpClient is managed by IHttpClientFactory - do not dispose
     }
 
-    private string? _authenticationFailureReason;
+    private ConnectorSyncReason? _authenticationFailureReason;
+    private string? _authenticationFailureDetail;
 
     /// <summary>
-    ///     Records a failed authentication along with what the tenant has to fix, for
-    ///     <see cref="AuthenticationFailedResult"/> to report in place of the generic wording.
+    ///     Records a failed authentication and why, for <see cref="AuthenticationFailedResult"/> to
+    ///     report. <paramref name="detail"/> goes to the log and to the stored error message, which the
+    ///     web never shows: a person reads only the sentence for <paramref name="reason"/>.
     /// </summary>
-    /// <remarks>
-    ///     Separate from <see cref="TrackFailedRequest"/>: most reasons recorded there are written
-    ///     for the log — "HTTP Unauthorized", "JSON parsing error". Those must not become what a
-    ///     tenant is told to go and do, so only a reason passed here is user-facing.
-    /// </remarks>
-    protected void TrackFailedAuthentication(string reason)
+    protected void TrackFailedAuthentication(ConnectorSyncReason reason, string? detail = null)
     {
         _authenticationFailureReason = reason;
-        TrackFailedRequest(reason);
+        _authenticationFailureDetail = detail;
+        TrackFailedRequest(detail is null ? reason.ToString() : $"{reason}: {detail}");
     }
 
     protected void TrackFailedRequest(string? reason = null)
@@ -1359,6 +1380,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     protected void TrackSuccessfulRequest()
     {
         _authenticationFailureReason = null;
+        _authenticationFailureDetail = null;
     }
 
     /// <summary>
@@ -1366,10 +1388,13 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     failure. See <see cref="ConnectorRetryLoop.RunAsync{T}"/> for the attempt-budget and
     ///     delay contract.
     /// </summary>
+    /// <param name="operation">One attempt. Its result is returned as it is; a failure is an exception it throws.</param>
     /// <param name="reAuthenticateOnUnauthorized">
     ///     Called on a 401, or on a refusal <see cref="RefusesSession"/> recognises; <c>true</c> retries at once.
     /// </param>
     /// <param name="maxRetries">Total attempts, not retries on top of a first try; clamped to a floor of one.</param>
+    /// <param name="operationName">Names the operation in log messages; "operation" when null.</param>
+    /// <param name="cancellationToken">Cancels the attempts and the delays between them.</param>
     /// <returns><c>default</c> when the operation failed.</returns>
     /// <exception cref="SourceRefusedAccessException">
     ///     A refusal <see cref="RefusesSession"/> recognises came back again on the session the

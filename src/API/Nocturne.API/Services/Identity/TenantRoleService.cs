@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.API.Services.Auth;
@@ -115,7 +116,7 @@ public partial class TenantRoleService(
             return null;
 
         if (existing.Slug == RoleSeeds.Owner)
-            throw new InvalidOperationException("Cannot modify the owner role.");
+            throw new InputRefusedException("Cannot modify the owner role.");
 
         var slug = existing.IsSystem ? existing.Slug : GenerateSlug(name);
         if (slug != existing.Slug && await RefuseSlugAsync(tenantId, slug, roleId, ct) is { } refusal)

@@ -124,7 +124,7 @@ public sealed class TenantServiceProvisionOwnerTests : IDisposable
             "alpha", "Alpha", "alpha-owner", "owner@example.com",
             Passkey(existing), oidcIdentity: null);
 
-        await act.Should().ThrowAsync<ProvisionConflictException>();
+        (await act.Should().ThrowAsync<ProvisionConflictException>()).Which.Message.Should().NotContain(existing.ToString());
         await using var db = _db.CreateContext();
         (await db.Tenants.AnyAsync(t => t.Slug == "alpha")).Should().BeFalse();
         (await db.PasskeyCredentials.AnyAsync()).Should().BeFalse();

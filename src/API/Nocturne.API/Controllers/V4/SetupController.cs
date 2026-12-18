@@ -612,7 +612,7 @@ public partial class SetupController : ControllerBase
     private ObjectResult RegistrationFailed(Exception ex)
     {
         _logger.LogWarning(ex, "Setup owner passkey registration failed");
-        return Problem(detail: "Passkey registration failed during setup", statusCode: 400, title: "Registration Failed");
+        return this.BadRequestProblem("Passkey registration failed during setup", "Registration Failed");
     }
 
     private ObjectResult SetupAlreadyComplete() =>

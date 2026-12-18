@@ -88,6 +88,26 @@ public sealed class ActiveProfileSchedulesServiceTests : IDisposable
         profiles[1].AdjustmentApplied.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(0, 0, null, null)]
+    [InlineData(-10, 0, null, null)]
+    [InlineData(0, 2 * Hour, 100.0, 2.0)]
+    [InlineData(-10, 2 * Hour, 100.0, 2.0)]
+    public async Task AStoredPercentageAtOrBelowZero_IsReportedAsNoAdjustment(
+        int percentage, long timeshiftMs, double? reportedPercentage, double? reportedShift)
+    {
+        Spans(new ProfileSpan(
+            "Default", From, To,
+            CircadianAdjustment.Of(new ProfileActivation { Percentage = percentage, TimeshiftMs = timeshiftMs })));
+        BasalVersions("Default", Version("Default", From - 24 * Hour, 0.8));
+
+        var only = (await Service().GetForRangeAsync(From, To)).Single();
+
+        only.Percentage.Should().Be(reportedPercentage);
+        only.TimeshiftHours.Should().Be(reportedShift);
+        only.Basal.Single().Value.Should().Be(0.8);
+    }
+
     [Fact]
     public async Task AnEditAfterTheWindow_LeavesTheVersionInForce()
     {

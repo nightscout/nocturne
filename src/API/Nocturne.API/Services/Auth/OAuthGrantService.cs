@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -183,7 +184,7 @@ public class OAuthGrantService : IOAuthGrantService
         // to mark them as delegated.
         if (validatedScopes is { Count: 0 })
         {
-            throw new ArgumentException("A grant needs at least one scope.");
+            throw new InputRefusedException("A grant needs at least one scope.");
         }
 
         var updated = await _grants.UpdateAsync(grant.Id, new OAuthGrantEdit(label, validatedScopes), ct)

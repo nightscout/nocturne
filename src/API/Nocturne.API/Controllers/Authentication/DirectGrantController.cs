@@ -92,7 +92,7 @@ public class DirectGrantController : ControllerBase
             limitTo24Hours,
             HttpContext.GetClientAddress(),
             Request.Headers.UserAgent.ToString(),
-            createdBySubjectId: null,
+            maker: null,
             ct: HttpContext.RequestAborted);
 
         if (result.Error != null)
@@ -266,7 +266,18 @@ public class DirectGrantController : ControllerBase
                 : Problem(detail: HttpContextExtensions.KeepDeviceCredentialEndDateDetail, statusCode: 403, title: "Forbidden");
         }
 
-        return await _directGrantService.KeepDeviceCredentialAsync(id, HttpContext.RequestAborted)
+        bool kept;
+        try
+        {
+            kept = await _directGrantService.KeepDeviceCredentialAsync(
+                id, HttpContext.GetSubjectId()!.Value, HttpContext.IsCallerMember(), HttpContext.RequestAborted);
+        }
+        catch (MemberAccessChangedException)
+        {
+            return this.CallerAccessChangedProblem();
+        }
+
+        return kept
             ? NoContent()
             : Problem(detail: "No device credential has this id.", statusCode: 404, title: "Not Found");
     }

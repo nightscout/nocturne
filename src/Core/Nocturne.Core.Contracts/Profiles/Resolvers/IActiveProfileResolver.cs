@@ -71,10 +71,30 @@ public sealed record ActiveProfileAt(string ProfileName, ResolvedProfileActivati
 /// <summary>
 /// A percentage and timeshift to apply to a profile's schedules.
 /// </summary>
-/// <param name="Percentage">Basal rate percentage (100 = no change).</param>
+/// <remarks>
+/// <para>
+/// A stored percentage at or below 0 means no adjustment (100%) in every reader, so no reader
+/// multiplies a basal by it or divides a sensitivity or carb ratio by it. The v4 API refuses a
+/// percentage outside 30 to 250; only a v1 or v3 upload or a connector stores one at or below 0.
+/// </para>
+/// <para>
+/// NIGHTSCOUT-COMPAT: v1, v2 and v3 output reads the same rule. Nightscout 15.0.9 agrees for a
+/// switch that is not a <c>CircadianPercentageProfile</c>, whose percentage it ignores. For a
+/// <c>CircadianPercentageProfile</c> switch it multiplies the basal by the percentage and divides the
+/// sensitivity and carb ratio by it, so 0 gives a basal of 0 and an infinite sensitivity and carb
+/// ratio. Nocturne's <c>/api/v1/properties</c>, Pebble, bolus wizard preview and the stored rate of a
+/// percent temp basal read these resolvers, System.Text.Json cannot write an infinite value, a basal
+/// of 0 from a stored 0 is not what the pump runs, and Trio's onboarding import of
+/// <c>/api/v1/profile.json</c> aborts on a basal, sensitivity or carb ratio at or below 0, or a null one.
+/// </para>
+/// </remarks>
+/// <param name="Percentage">Basal rate percentage (100 = no change), as stored.</param>
 /// <param name="TimeshiftMs">Time shift in milliseconds applied to the schedule.</param>
 public record CircadianAdjustment(double Percentage, long TimeshiftMs)
 {
+    /// <summary>The basal rate percentage to scale by: the stored one, or 100 when it is at or below 0.</summary>
+    public double Percentage { get; } = Percentage > 0 ? Percentage : 100;
+
     /// <summary>The percentage and timeshift <paramref name="activation"/> names, the shift within one day.</summary>
     public static CircadianAdjustment Of(ProfileActivation activation) =>
         new(activation.Percentage, activation.TimeshiftMs % TimeSpan.MillisecondsPerDay);

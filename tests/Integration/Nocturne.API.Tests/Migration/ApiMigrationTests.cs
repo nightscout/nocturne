@@ -229,7 +229,7 @@ public class ApiMigrationTests : ApiIntegrationTestBase, IClassFixture<Migration
             jobId, s => s.State is MigrationJobState.Completed or MigrationJobState.Failed);
         if (status.State == MigrationJobState.Failed)
         {
-            Log($"Migration failed: {status.ErrorMessage}");
+            Log($"Migration failed: {status.State}");
         }
 
         return status;

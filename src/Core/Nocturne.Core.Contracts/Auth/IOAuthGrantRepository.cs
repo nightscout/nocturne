@@ -154,24 +154,30 @@ public interface IOAuthGrantRepository
     Task<Guid> CreateAsync(NewOAuthGrant grant, CancellationToken ct);
 
     /// <summary>
-    /// Stores a grant a member made as <see cref="CreateAsync"/> does, holding the row and the membership lock of
-    /// its <see cref="NewOAuthGrant.CreatedBySubjectId"/> to the commit, and ending it no later than that member's
-    /// access end read under them, as <see cref="AdoptMadeCredentialAsync"/> does.
+    /// Stores a grant <paramref name="maker"/> made as <see cref="CreateAsync"/> does, stamped with the maker,
+    /// holding their row and membership lock to the commit, and ending it no later than their access end read
+    /// under them, as <see cref="AdoptMadeCredentialAsync"/> does.
     /// </summary>
     /// <exception cref="InvalidOperationException">On a unit of work, no transaction is open.</exception>
-    Task<Guid> CreateMadeAsync(NewOAuthGrant grant, CancellationToken ct);
+    /// <exception cref="MemberAccessChangedException">
+    /// The maker was read as a member and was removed before the lock was taken; nothing is stored.
+    /// </exception>
+    Task<Guid> CreateMadeAsync(NewOAuthGrant grant, CredentialMaker maker, CancellationToken ct);
 
     /// <summary>Stores an adopted credential as a migrated direct grant and returns its id.</summary>
     Task<Guid> AdoptLegacyCredentialAsync(AdoptedLegacyCredential credential, CancellationToken ct);
 
     /// <summary>
-    /// Stores a credential a member made as <see cref="AdoptLegacyCredentialAsync"/> does, holding the row and
-    /// the membership lock of its <see cref="AdoptedLegacyCredential.CreatedBySubjectId"/> to the commit, and
-    /// ending it no later than that member's access end read under them. A cap of the member then either
-    /// commits first and its end is stamped, or waits and caps the credential.
+    /// Stores a credential <paramref name="maker"/> made as <see cref="AdoptLegacyCredentialAsync"/> does, stamped
+    /// with the maker, holding their row and membership lock to the commit, and ending it no later than their
+    /// access end read under them. A cap of the member then either commits first and its end is stamped, or waits
+    /// and caps the credential.
     /// </summary>
     /// <exception cref="InvalidOperationException">On a unit of work, no transaction is open.</exception>
-    Task<Guid> AdoptMadeCredentialAsync(AdoptedLegacyCredential credential, CancellationToken ct);
+    /// <exception cref="MemberAccessChangedException">
+    /// The maker was read as a member and was removed before the lock was taken; nothing is stored.
+    /// </exception>
+    Task<Guid> AdoptMadeCredentialAsync(AdoptedLegacyCredential credential, CredentialMaker maker, CancellationToken ct);
 
     /// <summary>Applies <paramref name="edit"/> to grant <paramref name="grantId"/> and returns it as edited, with its client.</summary>
     Task<OAuthGrantRecord?> UpdateAsync(Guid grantId, OAuthGrantEdit edit, CancellationToken ct);

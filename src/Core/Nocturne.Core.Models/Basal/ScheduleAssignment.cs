@@ -16,7 +16,7 @@ namespace Nocturne.Core.Models.Basal;
 /// <param name="EndMills">Exclusive end of the assignment, Unix ms (or <c>long.MaxValue</c> for open-ended).</param>
 /// <param name="ProfileName">Profile name in effect.</param>
 /// <param name="Entries">Schedule entries (HH:mm + U/hr) for this profile, sorted by <c>TimeAsSeconds</c> ascending.</param>
-/// <param name="Percentage">CCP percentage scaling (100 = unchanged).</param>
+/// <param name="Percentage">CCP percentage scaling (100 = unchanged) as <c>CircadianAdjustment.Percentage</c> reads it, never at or below 0.</param>
 /// <param name="TimeshiftMs">CCP timeshift applied to the schedule lookup, in ms (0 = unshifted).</param>
 /// <param name="TimeZoneId">IANA or Windows timezone ID for resolving local time-of-day boundaries.</param>
 public readonly record struct ScheduleAssignment(

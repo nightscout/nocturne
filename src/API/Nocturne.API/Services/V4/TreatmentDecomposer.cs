@@ -403,7 +403,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Write<V4Models.Note>();
             isAnnouncement = true;
         }
-        else if (IsTrioExercise(treatment))
+        else if (treatment.IsTrioExercise())
         {
             isOverride = true;
             delegateToStateSpan = true;
@@ -651,14 +651,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     };
 
     private const string ExerciseState = "exercise";
-
-    /// <summary>
-    /// Trio uploads each override it runs as an <c>Exercise</c> treatment named by its <c>notes</c>
-    /// (NightscoutExercise.swift, OverrideStorage.swift), so it is stored as the override it is.
-    /// </summary>
-    private static bool IsTrioExercise(Treatment treatment) =>
-        string.Equals(treatment.EventType?.Trim(), TreatmentTypes.Exercise, StringComparison.OrdinalIgnoreCase)
-        && string.Equals(treatment.EnteredBy, "Trio", StringComparison.OrdinalIgnoreCase);
 
     private static StateSpan BuildTemporaryTargetSpan(Treatment treatment)
     {
@@ -1429,7 +1421,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         metadata.KeepUploadedDuration(treatment);
 
-        if (IsTrioExercise(treatment))
+        if (treatment.IsTrioExercise())
         {
             metadata[LegacyTreatmentTables.UploadedEventTypeKey] = TreatmentTypes.Exercise;
             if (!string.IsNullOrWhiteSpace(treatment.Notes))
@@ -3007,7 +2999,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         string source, StoredTreatmentKey? after, int limit, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var open = LegacyTreatmentTables.OpenStateSpansFromSource(db, source).AsNoTracking();
+        var open = LegacyTreatmentTables.OpenStateSpansFromSource(db, source, _time.GetUtcNow().UtcDateTime).AsNoTracking();
         // The key reads in lower case (LegacyIdCase.Stored) where a row not yet backfilled holds it in another.
         if (after is { } last)
             open = open.Where(s => s.StartTimestamp > last.At
@@ -3016,11 +3008,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var rows = await open
             .OrderBy(s => s.StartTimestamp)
             .ThenBy(s => s.LegacyId!.ToLower())
-            .Select(s => new { Id = s.LegacyId!, At = s.StartTimestamp, Running = s.EndTimestamp == null })
+            .Select(s => new
+            {
+                Id = s.LegacyId!, At = s.StartTimestamp, s.EndTimestamp,
+                Trio = s.Category == nameof(StateSpanCategory.Override) && s.MetadataJson != null
+                    && EF.Functions.JsonContains(s.MetadataJson, LegacyTreatmentTables.TrioExerciseJson),
+            })
             .Take(limit)
             .ToListAsync(ct);
 
-        return rows.Select(r => new StoredTreatmentKey(r.Id, r.At, r.Running)).ToList();
+        return rows.Select(r => new StoredTreatmentKey(r.Id, r.At, r.EndTimestamp == null, r.Trio, r.EndTimestamp)).ToList();
     }
 
     /// <inheritdoc />

@@ -537,4 +537,11 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         DateTime notAfter,
         CancellationToken cancellationToken = default)
         => _stateSpanService.GetLatestNonActivityTimestampAsync(source, notAfter, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, DateTime>> GetOpenStateSpansAsync(
+        string source,
+        StateSpanCategory category,
+        CancellationToken cancellationToken = default)
+        => _stateSpanService.GetOpenFromSourceAsync(source, category, cancellationToken);
 }

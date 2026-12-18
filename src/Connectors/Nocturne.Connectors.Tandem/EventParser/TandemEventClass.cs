@@ -43,6 +43,12 @@ public static class TandemEventClasses
     public static TandemEventClass? ForEvent(TandemPumpEvent ev) =>
         ByName.TryGetValue(ev.Name, out var clazz) ? clazz : null;
 
+    /// <summary>The ids of the events of <paramref name="eventClass"/> in the pump-event schema.</summary>
+    public static int[] IdsOf(TandemEventClass eventClass) =>
+        [.. TandemEventCatalog.Definitions.Values
+            .Where(definition => ByName.TryGetValue(definition.Name, out var clazz) && clazz == eventClass)
+            .Select(definition => definition.Id)];
+
     private static IReadOnlyDictionary<string, TandemEventClass> BuildLookup()
     {
         var map = new Dictionary<string, TandemEventClass>
