@@ -6,7 +6,6 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Analytics;
 
@@ -46,7 +45,8 @@ public sealed class AidSystemMetricsReader(
     ITargetRangeResolver targetRanges,
     IStatisticsService statisticsService,
     IAidMetricsService aidMetricsService,
-    DeviceDateClockResolver deviceDates)
+    DeviceDateClockResolver deviceDates,
+    ILogger<AidSystemMetricsReader> logger)
 {
     /// <summary>
     /// Every collection is read uncapped, for the reason given on
@@ -85,19 +85,13 @@ public sealed class AidSystemMetricsReader(
 
         await Task.WhenAll(apsTask, basalTask, eventTask, glucoseTask);
 
+        var activeSchedule = await RangeAnalyticsReader.ReadScheduleFromAsync(targetRanges, logger, end, ct);
         double? targetLow = null;
         double? targetHigh = null;
-        try
+        if (activeSchedule?.Entries.Count > 0)
         {
-            var activeSchedule = await targetRanges.FindPermanentScheduleAsync(end.AsUtc().ToMills(), ct);
-            if (activeSchedule?.Entries.Count > 0)
-            {
-                targetLow = activeSchedule.Entries.Min(e => e.Low);
-                targetHigh = activeSchedule.Entries.Max(e => e.High);
-            }
-        }
-        catch (Exception ex) when (StoreFailure.Is(ex))
-        {
+            targetLow = activeSchedule.Entries.Min(e => e.Low);
+            targetHigh = activeSchedule.Entries.Max(e => e.High);
         }
 
         return (

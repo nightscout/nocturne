@@ -1,9 +1,9 @@
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
@@ -47,15 +47,22 @@ internal static class AnalyticsReaderServices
 
 internal static class TargetRangeResolvers
 {
-    /// <summary>The target range resolver reading its schedules through <paramref name="ranges"/> and the activations <paramref name="active"/> names.</summary>
-    public static ITargetRangeResolver Over(IActiveProfileResolver active, ITargetRangeScheduleRepository ranges) =>
-        new TargetRangeResolver(
+    /// <summary>
+    /// The target range resolver reading its schedules through <paramref name="ranges"/> and the activations <paramref name="active"/> names.
+    /// Its versions are read from the repository, never from a cache.
+    /// </summary>
+    public static ITargetRangeResolver Over(IActiveProfileResolver active, ITargetRangeScheduleRepository ranges)
+    {
+        var versions = new ProfileVersionCache(Mock.Of<ITenantCache>());
+        versions.ReadUncached();
+        return new TargetRangeResolver(
             ranges,
             Mock.Of<ITherapySettingsRepository>(),
             Mock.Of<IPatientRecordRepository>(),
             active,
-            new ProfileVersionCache(TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions()))),
+            versions,
             NullLogger<TargetRangeResolver>.Instance);
+    }
 }
 
 internal static class PatientRecords

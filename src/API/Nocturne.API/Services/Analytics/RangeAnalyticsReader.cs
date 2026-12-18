@@ -163,11 +163,19 @@ public sealed class RangeAnalyticsReader(
     /// or null when none is set or the store could not be read: the personal range is an extra of the report, so a failed read leaves it
     /// out rather than failing the analysis.
     /// </summary>
-    public async Task<TargetRangeSchedule?> ReadScheduleAsync(DateTime at, CancellationToken ct)
+    public Task<TargetRangeSchedule?> ReadScheduleAsync(DateTime at, CancellationToken ct) =>
+        ReadScheduleFromAsync(targetRanges, logger, at, ct);
+
+    /// <summary>
+    /// <see cref="ReadScheduleAsync"/> through <paramref name="targetRanges"/>, for the readers that
+    /// leave the target range out of their figures when the store fails.
+    /// </summary>
+    internal static async Task<TargetRangeSchedule?> ReadScheduleFromAsync(
+        ITargetRangeResolver targetRanges, ILogger logger, DateTime at, CancellationToken ct)
     {
         try
         {
-            return await targetRanges.FindPermanentScheduleAsync(at.ToMills(), ct);
+            return await targetRanges.FindPermanentScheduleAsync(at.AsUtc().ToMills(), ct);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {

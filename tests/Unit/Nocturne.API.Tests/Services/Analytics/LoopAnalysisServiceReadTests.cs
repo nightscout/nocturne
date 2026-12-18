@@ -143,7 +143,8 @@ public class LoopAnalysisServiceReadTests
             Mock.Of<ITargetRangeResolver>(),
             _statistics.Object,
             aid.Object,
-            DeviceDateClockDoubles.Utc());
+            DeviceDateClockDoubles.Utc(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AidSystemMetricsReader>.Instance);
     }
 
     [Fact]

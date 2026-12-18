@@ -69,6 +69,20 @@ public class AidSystemMetricsReaderTests
     }
 
     [Fact]
+    public async Task ReadRecordsAsync_WithAScheduleOfNoEntries_LeavesTheTargetRangeOut()
+    {
+        var targets = new Mock<ITargetRangeResolver>();
+        targets
+            .Setup(r => r.FindPermanentScheduleAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TargetRangeSchedule());
+
+        var (records, _) = await Reader(targets.Object).ReadRecordsAsync(WindowStart, WindowEnd, aidUseOnly: false, CancellationToken.None);
+
+        records.TargetLow.Should().BeNull();
+        records.TargetHigh.Should().BeNull();
+    }
+
+    [Fact]
     public async Task ReadRecordsAsync_WhenTheStoreFails_LeavesTheTargetRangeOut()
     {
         var targets = new Mock<ITargetRangeResolver>();
@@ -129,7 +143,7 @@ public class AidSystemMetricsReaderTests
 
         return new AidSystemMetricsReader(
             patientDevices.Object, snapshots.Object, tempBasals.Object, events.Object, glucose.Object, targets,
-            Mock.Of<IStatisticsService>(), new AidMetricsService([new TbrBasedStrategy()]), DeviceDateClockDoubles.Utc());
+            Mock.Of<IStatisticsService>(), new AidMetricsService([new TbrBasedStrategy()]), DeviceDateClockDoubles.Utc(), Microsoft.Extensions.Logging.Abstractions.NullLogger<AidSystemMetricsReader>.Instance);
     }
 
     private static async Task<AidSystemMetrics> ReadAsync(IReadOnlyList<TempBasal> stored)
@@ -181,6 +195,6 @@ public class AidSystemMetricsReaderTests
             Mock.Of<ITargetRangeResolver>(),
             Mock.Of<IStatisticsService>(),
             new AidMetricsService([new TbrBasedStrategy()]),
-            DeviceDateClockDoubles.Utc()).ReadAsync(WindowStart, WindowEnd, CancellationToken.None);
+            DeviceDateClockDoubles.Utc(), Microsoft.Extensions.Logging.Abstractions.NullLogger<AidSystemMetricsReader>.Instance).ReadAsync(WindowStart, WindowEnd, CancellationToken.None);
     }
 }

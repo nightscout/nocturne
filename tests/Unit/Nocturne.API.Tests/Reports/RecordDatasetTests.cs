@@ -168,7 +168,6 @@ public class RecordDatasetTests
         /// <summary>The active profile's target range schedule: one entry per (time, low, high), in mg/dL.</summary>
         public void WithTargetRange(params (string Time, double Low, double High)[] entries)
         {
-            Profiles.Setup(p => p.GetProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync("Default");
             TargetRanges.Setup(t => t.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
                 .ReturnsAsync([new TargetRangeSchedule
                 {
@@ -945,7 +944,6 @@ public class RecordDatasetTests
     public async Task A_failed_target_range_read_empties_only_the_own_range_fields()
     {
         var harness = new Harness();
-        harness.Profiles.Setup(p => p.GetProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync("Default");
         harness.TargetRanges.Setup(t => t.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NpgsqlException("connection refused"));
         var (runner, context, readLog) = harness.Arrange(Scope.GlucoseRead, Scope.TherapyRead);
@@ -981,7 +979,6 @@ public class RecordDatasetTests
     public async Task A_defect_reading_the_target_range_fails_the_panel_rather_than_emptying_the_own_range_fields()
     {
         var harness = new Harness();
-        harness.Profiles.Setup(p => p.GetProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync("Default");
         harness.TargetRanges.Setup(t => t.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("defect"));
         var (runner, context, _) = harness.Arrange(Scope.GlucoseRead, Scope.TherapyRead);

@@ -72,7 +72,7 @@ public class AidUseDatasetTests
             Mock.Of<ITargetRangeResolver>(),
             Mock.Of<IStatisticsService>(),
             new AidMetricsService([new TbrBasedStrategy(), new ApsSnapshotStrategy()]),
-            DeviceDateClockDoubles.Utc());
+            DeviceDateClockDoubles.Utc(), Microsoft.Extensions.Logging.Abstractions.NullLogger<AidSystemMetricsReader>.Instance);
     }
 
     private static ReportDatasetRequest Request(Store store, ReportReadLog log, params string[] granted) =>

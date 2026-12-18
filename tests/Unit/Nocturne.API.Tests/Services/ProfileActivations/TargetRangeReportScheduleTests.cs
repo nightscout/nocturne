@@ -144,19 +144,51 @@ public sealed class TargetRangeReportScheduleTests : IDisposable
     }
 
     [Theory]
-    [InlineData(3 * Hour)]
-    [InlineData(-5 * Hour - Hour / 2)]
-    [InlineData(25 * Hour)]
-    [InlineData(0)]
-    public async Task AScheduleMovedByTheTimeshiftReadsAsTheResolverReadsIt(long timeshiftMs)
+    [InlineData(3 * Hour, 0)]
+    [InlineData(-5 * Hour - Hour / 2, 0)]
+    [InlineData(25 * Hour, 0)]
+    [InlineData(0, 0)]
+    [InlineData(-1500, 0)]
+    [InlineData(3 * Hour, 6)]
+    [InlineData(-5 * Hour - Hour / 2, 6)]
+    [InlineData(25 * Hour, 6)]
+    [InlineData(0, 6)]
+    [InlineData(-1500, 6)]
+    public async Task AScheduleMovedByTheTimeshiftReadsAsTheResolverReadsIt(long timeshiftMs, int firstEntryHour)
     {
-        Stored("Rhys", -48 * Hour, Targets((0, 80, 120), (6, 90, 130), (18, 70, 100)));
+        Stored("Rhys", -48 * Hour, firstEntryHour == 0
+            ? Targets((0, 80, 120), (6, 90, 130), (18, 70, 100))
+            : Targets((firstEntryHour, 100, 140), (18, 80, 120)));
         Activation(-24 * Hour, timeshiftMs: timeshiftMs);
 
         var schedule = await _sut.FindPermanentScheduleAsync(Noon);
 
         ScheduleRanges(schedule, 900).Should().Equal(await PointRangesAsync(900));
-        schedule!.Entries.Select(e => e.TimeAsSeconds).Should().OnlyHaveUniqueItems().And.BeInAscendingOrder().And.Contain(0);
+        if (timeshiftMs != 0)
+            schedule!.Entries.Select(e => e.TimeAsSeconds).Should().OnlyHaveUniqueItems().And.BeInAscendingOrder().And.Contain(0);
+    }
+
+    [Fact]
+    public async Task AScheduleStartingAfterMidnightReadsTheFirstEntryWhereTheShiftedTimeWraps()
+    {
+        Stored("Rhys", -48 * Hour, Targets((6, 100, 140), (18, 80, 120)));
+        Activation(-24 * Hour, timeshiftMs: 3 * Hour);
+
+        var schedule = await _sut.FindPermanentScheduleAsync(Noon);
+
+        ScheduleResolution.FindRangeAtTime(schedule!.Entries, 22 * 3600).Should().Be((100d, 140d));
+    }
+
+    [Fact]
+    public async Task ASnapshotWithoutTargets_OfAProfileTheStoreHolds_ReadsTheStoredTargetsAsTheResolverDoes()
+    {
+        Stored("Rhys", -48 * Hour, Targets((0, 80, 120), (9, 90, 130)));
+        Activation(-24 * Hour, snapshotWithoutTargets: true);
+
+        var schedule = await _sut.FindPermanentScheduleAsync(Noon);
+
+        schedule!.Entries.Select(e => e.Low).Should().Equal(80, 90);
+        ScheduleRanges(schedule, 900).Should().Equal(await PointRangesAsync(900));
     }
 
     [Fact]

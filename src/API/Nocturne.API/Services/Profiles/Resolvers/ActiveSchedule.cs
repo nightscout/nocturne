@@ -86,7 +86,7 @@ internal static class ActiveSchedule
         if (entries is null)
             return null;
 
-        var shiftedMills = timeMills + (adjustment?.TimeshiftMs ?? 0);
+        var shiftedMills = ShiftedMills(timeMills, adjustment);
         var timezone = ScheduleTimeHelper.TimezoneOf(
             patientTimezone,
             snapshot?.Timezone,
@@ -120,17 +120,18 @@ internal static class ActiveSchedule
     /// <summary>
     /// <paramref name="entries"/> as a schedule in local time: the entries a lookup reads at the time of day plus
     /// the <paramref name="adjustment"/>'s timeshift, as <c>ResolveAsync</c> looks them up, starting at midnight and
-    /// wherever the shifted schedule changes.
+    /// wherever the shifted schedule changes, including where the shifted time of day wraps past midnight.
     /// </summary>
     public static List<TargetRangeEntry> Shifted(List<TargetRangeEntry> entries, CircadianAdjustment? adjustment)
     {
-        var shiftSeconds = (int)(((adjustment?.TimeshiftMs ?? 0) / 1000 % SecondsPerDay + SecondsPerDay) % SecondsPerDay);
+        var shiftSeconds = ScheduleEntryTime.SecondsOfDay(ShiftedMills(0, adjustment), null);
         if (shiftSeconds == 0)
             return entries;
 
         int StartOf(TargetRangeEntry e) => ScheduleEntryTime.SecondsOf(e.TimeAsSeconds, e.Time);
         var starts = entries.Select(e => (StartOf(e) - shiftSeconds + SecondsPerDay) % SecondsPerDay).ToHashSet();
         starts.Add(0);
+        starts.Add((SecondsPerDay - shiftSeconds) % SecondsPerDay);
         return [.. starts
             .Order()
             .Select(start =>
@@ -149,6 +150,9 @@ internal static class ActiveSchedule
                 };
             })];
     }
+
+    /// <summary>The instant a schedule is looked up at for <paramref name="mills"/>: moved by the adjustment's timeshift.</summary>
+    private static long ShiftedMills(long mills, CircadianAdjustment? adjustment) => mills + (adjustment?.TimeshiftMs ?? 0);
 
     private const int SecondsPerDay = 86_400;
 }
