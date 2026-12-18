@@ -14,7 +14,8 @@ namespace Nocturne.API.Tests.TestDoubles;
 /// <paramref name="refuseWebSockets"/>, as by a proxy that does not pass <c>Upgrade</c> on; otherwise
 /// the upgrade, or a namespace connect sent over the socket, is answered with the namespace connect and
 /// a <c>dataUpdate</c>, which the site sends only over a WebSocket. <see cref="Restart"/> forgets
-/// every open session, as a site does when it restarts.
+/// every open session and drops every open WebSocket, as a site does when it restarts, and
+/// <see cref="ServeAPage"/> answers every polling request with an HTML page, as a parking page does.
 /// </summary>
 internal sealed class EngineIoSite(bool refuseWebSockets = false)
 {
@@ -22,6 +23,7 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
     private readonly ConcurrentDictionary<string, byte> _openSessions = new();
     private CancellationTokenSource _running = new();
     private volatile bool _refuseHandshakes;
+    private volatile bool _servingAPage;
     private int _webSocketRequests;
     private int _sessions;
 
@@ -51,6 +53,16 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
         stopped.Cancel();
     }
 
+    /// <summary>
+    /// Answers each held poll, and every later polling request, 200 with an HTML page at once, as a
+    /// parking or maintenance page put in front of the site does.
+    /// </summary>
+    public void ServeAPage()
+    {
+        _servingAPage = true;
+        Restart();
+    }
+
     /// <summary>Starts the site on a loopback port of its own.</summary>
     public async Task<WebApplication> StartAsync()
     {
@@ -77,11 +89,21 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
                 return;
             }
 
-            await AnswerWebSocketAsync(await context.WebSockets.AcceptWebSocketAsync(), context.RequestAborted);
+            using var open = CancellationTokenSource.CreateLinkedTokenSource(
+                context.RequestAborted, Volatile.Read(ref _running).Token);
+            await AnswerWebSocketAsync(await context.WebSockets.AcceptWebSocketAsync(), open.Token);
+            if (!context.RequestAborted.IsCancellationRequested)
+                context.Abort();
             return;
         }
 
         PollingUserAgent = context.Request.Headers.UserAgent;
+        if (_servingAPage)
+        {
+            await ServePageAsync(context);
+            return;
+        }
+
         context.Response.ContentType = "text/plain; charset=UTF-8";
         if (context.Request.Query["sid"].ToString() is { Length: > 0 } session && !_openSessions.ContainsKey(session))
         {
@@ -120,6 +142,10 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
             await ConnectsToAnswer(context).WaitAsync(held.Token);
             await context.Response.WriteAsync("40{\"sid\":\"namespace\"}");
         }
+        catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested && _servingAPage)
+        {
+            await ServePageAsync(context);
+        }
         catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
         {
             await RefuseAsync(context, "{\"code\":1,\"message\":\"Session ID unknown\"}");
@@ -134,6 +160,12 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
         context.Response.StatusCode = StatusCodes.Status400BadRequest;
         context.Response.ContentType = "application/json";
         return context.Response.WriteAsync(error);
+    }
+
+    private static Task ServePageAsync(HttpContext context)
+    {
+        context.Response.ContentType = "text/html; charset=UTF-8";
+        return context.Response.WriteAsync("<html><body>This domain is parked.</body></html>");
     }
 
     private SemaphoreSlim ConnectsToAnswer(HttpContext context) =>

@@ -738,7 +738,8 @@ public class NightscoutRealtimeListenerTests
         await using var app = await site.StartAsync();
         var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
         var clock = new FakeTimeProvider();
-        var sut = NewRefusedUpgradeService(db, config, clock);
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var sut = NewRefusedUpgradeService(db, config, clock, logger);
 
         try
         {
@@ -748,15 +749,201 @@ public class NightscoutRealtimeListenerTests
 
             site.Restart();
             var lostAt = clock.GetUtcNow();
-            await Eventually.UntilAsync("the listener to see the session is gone", () => !lost.Connected);
-            await Eventually.UntilAsync("the listener to connect again", () =>
-            {
-                clock.Advance(TimeSpan.FromSeconds(1));
-                return SocketClients(sut).TryGetValue(tenantId, out var client) && client != lost && client.Connected;
-            });
+            await PassQuickRetryAsync(logger, clock, attempt: 0);
+            var client = await ConnectedAgainAsync(sut, tenantId, lost);
 
+            client.Options.Transport.Should().Be(TransportProtocol.Polling);
             (clock.GetUtcNow() - lostAt).Should().BeLessThan(ConnectorRealtimeSupervisor.SupervisionInterval / 2);
             site.WebSocketRequests.Should().Be(1, "the site's upgrade is known to fail");
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// A site that is still starting when the first retry comes is asked again on a short escalating
+    /// schedule, so a restart that takes a minute costs a minute of live data, not a hold of several.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_SiteSlowToRestart_IsConnectedWhenItIsBack()
+    {
+        var tenantId = Guid.NewGuid();
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(tenantId, "test-tenant");
+        var site = new EngineIoSite(refuseWebSockets: true);
+        await using var app = await site.StartAsync();
+        var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
+        var clock = new FakeTimeProvider();
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var sut = NewRefusedUpgradeService(db, config, clock, logger);
+
+        try
+        {
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            var lost = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            clock.Advance(RealtimeReconnectBackoff.StableConnection);
+
+            site.Restart(refuseHandshakes: true);
+            var lostAt = clock.GetUtcNow();
+            var before = site.Requests.Count;
+            await PassQuickRetryAsync(logger, clock, attempt: 0);
+            await PassQuickRetryAsync(logger, clock, attempt: 1);
+
+            // Retry 3 is scheduled only once retry 2 was refused, so the site comes back after both.
+            await QuickRetryScheduledAsync(logger, attempt: 2);
+            site.Requests.Count.Should().BeGreaterThanOrEqualTo(before + 2, "each retry was a refused handshake");
+            site.Restart();
+            clock.Advance(RealtimeReconnectBackoff.QuickRetryWait(2, jitter: 1));
+            await ConnectedAgainAsync(sut, tenantId, lost);
+
+            (clock.GetUtcNow() - lostAt).Should().BeLessThan(TimeSpan.FromMinutes(2));
+            logger.Messages.Should().NotContain(m => m.Contains("again before"), "no retry was held");
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// A site still down after every quick retry is held as a failed connect, so the supervision pass
+    /// that follows does not dial it.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_SiteStillDownAfterTheQuickRetries_IsHeld()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var site = new EngineIoSite(refuseWebSockets: true);
+        await using var app = await site.StartAsync();
+        var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
+        var clock = new FakeTimeProvider();
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var sut = NewRefusedUpgradeService(db, config, clock, logger);
+
+        try
+        {
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            clock.Advance(RealtimeReconnectBackoff.StableConnection);
+
+            site.Restart(refuseHandshakes: true);
+            for (var attempt = 0; attempt < RealtimeReconnectBackoff.QuickRetries.Length; attempt++)
+                await PassQuickRetryAsync(logger, clock, attempt);
+            await Eventually.UntilAsync(
+                "the listener to be held", () => logger.Messages.Any(m => m.Contains("again before")));
+
+            var before = site.Requests.Count;
+            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+            site.Requests.Count.Should().Be(before);
+            SocketClients(sut).Should().BeEmpty();
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// Some hosts end every connection at 300 s. Each such loss is an ordinary one, reconnected within
+    /// seconds, and never puts the tenant into a hold.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_HostEndingEveryConnectionAt300Seconds_IsNeverHeld()
+    {
+        var tenantId = Guid.NewGuid();
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(tenantId, "test-tenant");
+        var site = new EngineIoSite(refuseWebSockets: true);
+        await using var app = await site.StartAsync();
+        var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
+        var clock = new FakeTimeProvider();
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var sut = NewRefusedUpgradeService(db, config, clock, logger);
+
+        try
+        {
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            var current = SocketClients(sut).Values.Should().ContainSingle().Subject;
+
+            for (var cut = 0; cut < 3; cut++)
+            {
+                clock.Advance(TimeSpan.FromSeconds(299));
+                site.Restart();
+                await PassQuickRetryAsync(logger, clock, attempt: 0, cut + 1);
+                current = await ConnectedAgainAsync(sut, tenantId, current);
+            }
+
+            logger.Messages.Should().NotContain(m => m.Contains("soon after it connected"));
+            logger.Messages.Should().NotContain(m => m.Contains("again before"));
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// A site on a WebSocket that drops it, as when it restarts, is connected again by the service now
+    /// that the library does not reconnect by itself.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_WebSocketThatLastedIsDropped_ConnectsAgainOnAWebSocket()
+    {
+        var tenantId = Guid.NewGuid();
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(tenantId, "test-tenant");
+        var site = new EngineIoSite();
+        await using var app = await site.StartAsync();
+        var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
+        var clock = new FakeTimeProvider();
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var sut = NewRefusedUpgradeService(db, config, clock, logger);
+
+        try
+        {
+            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+            var lost = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            lost.Options.Transport.Should().Be(TransportProtocol.WebSocket);
+            clock.Advance(RealtimeReconnectBackoff.StableConnection);
+
+            site.Restart();
+            await PassQuickRetryAsync(logger, clock, attempt: 0);
+            var client = await ConnectedAgainAsync(sut, tenantId, lost);
+
+            client.Options.Transport.Should().Be(TransportProtocol.WebSocket);
+            site.WebSocketRequests.Should().Be(2);
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// A parking or maintenance page put in front of the site answers each poll 200 with HTML at once.
+    /// The listener must give the session up rather than poll the page as fast as it answers.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_SiteAnswersPollsWithAPage_StopsPollingIt()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var site = new EngineIoSite(refuseWebSockets: true);
+        await using var app = await site.StartAsync();
+        var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
+        var clock = new FakeTimeProvider();
+        var sut = NewRefusedUpgradeService(db, config, clock);
+
+        try
+        {
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            var client = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            client.Connected.Should().BeTrue();
+
+            var before = site.Requests.Count;
+            site.ServeAPage();
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            var sent = site.Requests.Count - before;
+
+            sent.Should().BeLessThanOrEqualTo(3, $"the site was sent {sent} requests in two seconds");
+            client.Connected.Should().BeFalse();
         }
         finally
         {
@@ -1158,13 +1345,46 @@ public class NightscoutRealtimeListenerTests
     private static NightscoutConnectorBackgroundService NewRefusedUpgradeService(
         SqliteTestDatabase db,
         NightscoutConnectorConfiguration config,
-        FakeTimeProvider clock)
+        FakeTimeProvider clock,
+        ListLogger<NightscoutConnectorBackgroundService>? logger = null)
     {
         var serviceProvider = BuildServiceProvider(db, config);
-        return new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), new ListLogger<NightscoutConnectorBackgroundService>(), clock)
+        return new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), logger ?? new ListLogger<NightscoutConnectorBackgroundService>(), clock)
         {
             ConnectTimeout = TimeSpan.FromHours(1),
         };
+    }
+
+    /// <summary>
+    /// Waits until the listener has scheduled quick retry <paramref name="attempt"/> (from 0) for the
+    /// <paramref name="occurrence"/>th time, which it logs once the wait is on the clock, then moves the
+    /// clock past that wait's longest. The clock moves only once the wait is set, so no connect is
+    /// timed against a clock that runs on its own.
+    /// </summary>
+    private static async Task PassQuickRetryAsync(
+        ListLogger logger, FakeTimeProvider clock, int attempt, int occurrence = 1)
+    {
+        await QuickRetryScheduledAsync(logger, attempt, occurrence);
+        clock.Advance(RealtimeReconnectBackoff.QuickRetryWait(attempt, jitter: 1));
+    }
+
+    /// <summary>
+    /// Waits until the listener has scheduled quick retry <paramref name="attempt"/> (from 0) for the
+    /// <paramref name="occurrence"/>th time.
+    /// </summary>
+    private static Task QuickRetryScheduledAsync(ListLogger logger, int attempt, int occurrence = 1) =>
+        Eventually.UntilAsync(
+            $"retry {attempt + 1} to be scheduled",
+            () => logger.Messages.Count(m => m.Contains("again in") && m.Contains($"(attempt {attempt + 1})")) >= occurrence);
+
+    /// <summary>The tenant's listener once a client other than <paramref name="lost"/> is connected.</summary>
+    private static async Task<SocketIO> ConnectedAgainAsync(
+        NightscoutConnectorBackgroundService sut, Guid tenantId, SocketIO lost)
+    {
+        SocketIO? connected = null;
+        await Eventually.UntilAsync("the listener to connect again", () =>
+            SocketClients(sut).TryGetValue(tenantId, out connected) && connected != lost && connected.Connected);
+        return connected!;
     }
 
     /// <summary>

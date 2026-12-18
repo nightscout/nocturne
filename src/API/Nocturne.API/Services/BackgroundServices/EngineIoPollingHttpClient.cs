@@ -6,14 +6,15 @@ namespace Nocturne.API.Services.BackgroundServices;
 
 /// <summary>
 /// SocketIOClient's polling transport, sending through <paramref name="http"/>, with an answer that is
-/// not a success failing the request.
+/// not a success, or a poll answered with something other than Engine.IO packets, failing the request.
 /// </summary>
 /// <remarks>
 /// The library's own client hands every answer to the Engine.IO parser whatever its status, and its
 /// polling loop polls again as soon as an answer arrives. A site that has forgotten the session, as
 /// after a restart, answers each poll of it 400, so the loop polls as fast as the site answers and
-/// the client still reads as connected. A failed poll ends the loop and disconnects the client, and a
-/// failed handshake fails the connect at once.
+/// the client still reads as connected. A parking or maintenance page served with 200, or a proxy that
+/// answers 204, does the same. A failed poll ends the loop and disconnects the client, and a failed
+/// handshake fails the connect at once.
 /// </remarks>
 internal sealed class EngineIoPollingHttpClient(HttpClient http) : IHttpClient
 {
@@ -52,6 +53,33 @@ internal sealed class EngineIoPollingHttpClient(HttpClient http) : IHttpClient
                 $"The Socket.IO endpoint answered {(int)status}.", inner: null, statusCode: status);
         }
 
+        if (req.Method == RequestMethod.Get && !await CarriesPacketsAsync(response, cancellationToken).ConfigureAwait(false))
+        {
+            var mediaType = response.Content.Headers.ContentType?.MediaType;
+            response.Dispose();
+            throw new HttpRequestException(
+                $"The Socket.IO endpoint answered a poll with {mediaType ?? "no media type"} that is not Engine.IO.");
+        }
+
         return new SystemHttpResponse(response);
+    }
+
+    /// <summary>
+    /// Whether the answer to a GET (a handshake or a poll) reads as Engine.IO packets: a body that is
+    /// not empty, of the media types Engine.IO answers a GET with, and as text starting with a packet
+    /// type (a digit, or <c>b</c> for a binary packet in base64). An answer to a POST is not read:
+    /// Engine.IO answers one <c>ok</c> as <c>text/html</c>, and the library does not poll on it.
+    /// The body is buffered, so the library reads it again.
+    /// </summary>
+    private static async Task<bool> CarriesPacketsAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        var binary = string.Equals(mediaType, "application/octet-stream", StringComparison.OrdinalIgnoreCase);
+        if (!binary && mediaType is not null && !string.Equals(mediaType, "text/plain", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        await response.Content.LoadIntoBufferAsync(cancellationToken).ConfigureAwait(false);
+        var body = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+        return body.Length > 0 && (binary || char.IsAsciiDigit((char)body[0]) || body[0] == (byte)'b');
     }
 }
