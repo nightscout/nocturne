@@ -650,10 +650,8 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         V4Models.RemoteControlRegistration? registration = null,
         IReadOnlyCollection<V4Models.RemoteControlEcho>? servedBefore = null)
     {
-        return new V4Models.TherapySettings
+        return Anchored(profile, legacyId, correlationId, new V4Models.TherapySettings
         {
-            LegacyId = legacyId,
-            Timestamp = VersionStart(profile),
             ProfileName = storeName,
             Timezone = profileData.Timezone,
             Units = profileData.Units ?? profile.Units,
@@ -677,9 +675,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             EnteredBy = profile.EnteredBy,
             IsExternallyManaged = profile.IsExternallyManaged,
             StartDate = profile.StartDate,
-            Device = profile.EnteredBy,
-            CorrelationId = correlationId,
-        };
+        });
     }
 
     internal static V4Models.BasalSchedule MapToBasalSchedule(
@@ -689,15 +685,11 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         string legacyId,
         Guid? correlationId)
     {
-        return new V4Models.BasalSchedule
+        return Anchored(profile, legacyId, correlationId, new V4Models.BasalSchedule
         {
-            LegacyId = legacyId,
-            Timestamp = VersionStart(profile),
             ProfileName = storeName,
             Entries = ConvertTimeValues(profileData.Basal),
-            Device = profile.EnteredBy,
-            CorrelationId = correlationId,
-        };
+        });
     }
 
     internal static V4Models.CarbRatioSchedule MapToCarbRatioSchedule(
@@ -707,15 +699,11 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         string legacyId,
         Guid? correlationId)
     {
-        return new V4Models.CarbRatioSchedule
+        return Anchored(profile, legacyId, correlationId, new V4Models.CarbRatioSchedule
         {
-            LegacyId = legacyId,
-            Timestamp = VersionStart(profile),
             ProfileName = storeName,
             Entries = ConvertTimeValues(profileData.CarbRatio),
-            Device = profile.EnteredBy,
-            CorrelationId = correlationId,
-        };
+        });
     }
 
     internal static V4Models.SensitivitySchedule MapToSensitivitySchedule(
@@ -725,15 +713,11 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         string legacyId,
         Guid? correlationId)
     {
-        return new V4Models.SensitivitySchedule
+        return Anchored(profile, legacyId, correlationId, new V4Models.SensitivitySchedule
         {
-            LegacyId = legacyId,
-            Timestamp = VersionStart(profile),
             ProfileName = storeName,
             Entries = ConvertSensitivityValues(profileData.Sens, profileData.Units ?? profile.Units),
-            Device = profile.EnteredBy,
-            CorrelationId = correlationId,
-        };
+        });
     }
 
     internal static V4Models.TargetRangeSchedule MapToTargetRangeSchedule(
@@ -754,15 +738,26 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
                 legacyId);
         }
 
-        return new V4Models.TargetRangeSchedule
+        return Anchored(profile, legacyId, correlationId, new V4Models.TargetRangeSchedule
         {
-            LegacyId = legacyId,
-            Timestamp = VersionStart(profile),
             ProfileName = storeName,
             Entries = entries,
-            Device = profile.EnteredBy,
-            CorrelationId = correlationId,
-        };
+        });
+    }
+
+    /// <summary>
+    /// The fields the five records of a store share; <c>DataSource</c> is the connector that published the
+    /// profile (<see cref="Profile.DataSource"/>), and <c>Device</c> stays the uploader's own name.
+    /// </summary>
+    private static TRecord Anchored<TRecord>(Profile profile, string legacyId, Guid? correlationId, TRecord record)
+        where TRecord : V4Models.V4RecordBase
+    {
+        record.LegacyId = legacyId;
+        record.Timestamp = VersionStart(profile);
+        record.Device = profile.EnteredBy;
+        record.DataSource = profile.DataSource;
+        record.CorrelationId = correlationId;
+        return record;
     }
 
     #endregion
