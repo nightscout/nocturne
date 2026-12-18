@@ -180,6 +180,95 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
             $"find[_id]={recent}", $"find[_id]={goneId}", $"find[id]={goneId}", $"find[identifier][$in][0]={goneId}");
     }
 
+    private string AddTrioOverride(DateTimeOffset start, int duration)
+    {
+        var id = MongoObjectId.NewObjectId();
+        _upstream.Add(id, start, t =>
+        {
+            t["eventType"] = "Exercise";
+            t["enteredBy"] = "Trio";
+            t["notes"] = "Walk";
+            t["duration"] = duration;
+        });
+        return id;
+    }
+
+    [Theory]
+    [InlineData(43200)]
+    [InlineData(4315)]
+    [Trait("Compatibility", "TrioSync")]
+    public async Task Trio_replaces_an_override_under_a_new_id_at_the_original_start(int duration)
+    {
+        var start = DateTimeOffset.UtcNow.AddHours(-72);
+        var id = AddTrioOverride(start, duration);
+        AddRecentCarbs();
+        await ImportAsync();
+        (await ServedNearAsync(start)).Should().ContainSingle().Which["duration"]!.GetValue<double>().Should().Be(duration);
+
+        await CatchUpAsync();
+        _upstream.Remove(id);
+        AddTrioOverride(start, 4290);
+        await CatchUpAsync();
+
+        (await ServedNearAsync(start)).Should().ContainSingle().Which["duration"]!.GetValue<double>().Should().Be(4290);
+        _upstream.Writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    [Trait("Compatibility", "TrioSync")]
+    public async Task An_unreliable_lookup_leaves_the_original_until_the_replacement_is_confirmed()
+    {
+        const int duration = 4315;
+        var start = DateTimeOffset.UtcNow.AddHours(-72);
+        var id = AddTrioOverride(start, duration);
+        var canary = AddRecentCarbs();
+        await ImportAsync();
+        _upstream.Remove(id);
+        AddTrioOverride(start, 4200);
+        _upstream.FindsNothing = query => query.Contains(canary);
+        await CatchUpAsync();
+        (await ServedNearAsync(start)).Should().ContainSingle().Which["duration"]!.GetValue<double>().Should().Be(duration);
+
+        _upstream.FindsNothing = null;
+        await CatchUpAsync();
+        (await ServedNearAsync(start)).Should().ContainSingle().Which["duration"]!.GetValue<double>().Should().Be(4200);
+        _upstream.Writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    [Trait("Compatibility", "TrioSync")]
+    public async Task A_sync_between_Trio_delete_and_repost_checks_the_original_start_again()
+    {
+        var id = AddTrioOverride(_started, 43200);
+        AddRecentCarbs();
+        await ImportAsync();
+        await CatchUpAsync();
+        _upstream.Remove(id);
+        AddCarbs(_started);
+        AddTrioOverride(_started.AddSeconds(1), 60);
+        await CatchUpAsync();
+        (await ServedAtStartAsync()).Should().BeEmpty();
+
+        AddTrioOverride(_started, 4200);
+        await CatchUpAsync();
+        (await ServedAtStartAsync()).Should().ContainSingle().Which["duration"]!.GetValue<double>().Should().Be(4200);
+        _upstream.Writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    [Trait("Compatibility", "TrioSync")]
+    public async Task A_ranged_reimport_repairs_a_Trio_override_stored_without_duration()
+    {
+        var id = AddTrioOverride(_started, 0);
+        AddRecentCarbs();
+        await ImportAsync();
+        (await ServedAtStartAsync()).Should().ContainSingle().Which["duration"]!.GetValue<double>().Should().Be(0);
+
+        _upstream.Edit(id, t => t["duration"] = 45);
+        await ImportAsync();
+        (await ServedAtStartAsync()).Should().ContainSingle().Which["duration"]!.GetValue<double>().Should().Be(45);
+    }
+
     [Fact]
     public async Task An_override_ended_upstream_days_after_it_began_is_served_with_its_duration()
     {

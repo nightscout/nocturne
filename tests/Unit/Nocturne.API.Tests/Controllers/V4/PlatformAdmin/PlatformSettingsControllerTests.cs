@@ -7,6 +7,8 @@ using Microsoft.Extensions.Options;
 using Nocturne.API.Controllers.V4.PlatformAdmin;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services;
+using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Shared.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -63,5 +65,20 @@ public sealed class PlatformSettingsControllerTests : IDisposable
         result.ShouldBeProblem(StatusCodes.Status400BadRequest)
             .Should().BeOfType<ValidationProblemDetails>().Subject
             .Errors["redirectUri"].Should().Equal("invalid_redirect_uri");
+    }
+
+    [Fact]
+    public async Task Saving_credentials_without_an_instance_key_throws_the_secret_encryption_refusal()
+    {
+        var controller = new PlatformSettingsController(new PlatformSettingsService(
+            new TestNocturneDbContextFactory(_db),
+            new MarkingSecrets(configured: false),
+            Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example" })));
+
+        var upsert = () => controller.Upsert("google-health", new UpsertPlatformSettingsRequest(
+            true, new() { ["clientId"] = "test.apps.googleusercontent.com", ["clientSecret"] = "test-client-secret" }));
+
+        await upsert.Should().ThrowAsync<SecretEncryptionNotConfiguredException>();
+        (await _db.PlatformSettings.ToListAsync()).Should().BeEmpty();
     }
 }

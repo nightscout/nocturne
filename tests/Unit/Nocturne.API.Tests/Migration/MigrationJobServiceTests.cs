@@ -147,6 +147,25 @@ public class MigrationJobServiceTests
     }
 
     [Fact]
+    public async Task A_source_description_cut_to_the_column_never_ends_on_half_a_surrogate_pair()
+    {
+        var (service, _) = CreateService();
+        var tenant = Tenant(Guid.NewGuid());
+        const string Prefix = "MongoDB: ";
+        var request = new StartMigrationRequest
+        {
+            Mode = MigrationMode.MongoDb,
+            MongoDatabaseName = new string('d', 512 - Prefix.Length - 1) + "\U0001F600tail",
+        };
+
+        var job = await service.StartMigrationAsync(request, tenant, starter: null);
+
+        var history = await service.GetHistoryAsync(tenant.TenantId);
+        history.Should().ContainSingle(h => h.Id == job.Id).Which.SourceDescription
+            .Should().Be(Prefix + new string('d', 512 - Prefix.Length - 1));
+    }
+
+    [Fact]
     public async Task GetSourcesAsync_only_returns_the_calling_tenants_sources()
     {
         // A source URL frequently identifies a person; one tenant must never see another
@@ -256,12 +275,12 @@ public class MigrationJobServiceTests
     {
         var job = CreateJob();
         job.UpdateCollectionProgress("entries", 10, 4, 0, false);
-        job.RecordCollectionFailure("entries", "the source stopped answering");
+        job.RecordCollectionFailure("entries", MigrationFailureCause.Unreachable);
 
         job.UpdateCollectionProgress("entries", 10, 5, 1, true);
 
         var progress = job.GetStatus().CollectionProgress["entries"];
-        progress.FailureReason.Should().Be("the source stopped answering");
+        progress.FailureCause.Should().Be(MigrationFailureCause.Unreachable);
         progress.DocumentsMigrated.Should().Be(5);
         progress.DocumentsFailed.Should().Be(1);
     }
@@ -270,11 +289,11 @@ public class MigrationJobServiceTests
     public void UpdateCollectionProgress_keeps_a_recorded_skip_reason()
     {
         var job = CreateJob();
-        job.RecordCollectionSkipped("profile", "no profile endpoint");
+        job.RecordCollectionSkipped("profile", MigrationSkipCause.NoProfileEndpoint);
 
         job.UpdateCollectionProgress("profile", 3, 3, 0, true);
 
-        job.GetStatus().CollectionProgress["profile"].SkippedReason.Should().Be("no profile endpoint");
+        job.GetStatus().CollectionProgress["profile"].SkipCause.Should().Be(MigrationSkipCause.NoProfileEndpoint);
     }
 
     /// <summary>Never answers, and says when a request has arrived.</summary>

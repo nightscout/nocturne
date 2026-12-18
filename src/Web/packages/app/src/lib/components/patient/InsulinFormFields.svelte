@@ -1,11 +1,14 @@
 <script lang="ts">
   import { labelFor } from "#lib/components/ui/enum-value.js";
+  import { Debounced } from "runed";
+  import { Button } from "#lib/components/ui/button/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { type InsulinFormulation } from "#lib/api/index.js";
+  import { getNameMatch } from "#lib/api/generated/insulinCatalogs.generated.remote.js";
   import type {
     createInsulin,
     updateInsulin,
@@ -85,7 +88,29 @@
     }))
   );
 
+  const NAME_MATCH_DEBOUNCE_MS = 300;
+
   let ownChosen = $state(false);
+  let typedName = $state("");
+  let declinedName = $state<string | null>(null);
+
+  const settledName = new Debounced(() => typedName.trim(), NAME_MATCH_DEBOUNCE_MS);
+  const lookupName = $derived(isOwnInsulin && !formulationId ? settledName.current : "");
+  const nameMatch = $derived(lookupName ? getNameMatch({ name: lookupName }) : null);
+  const offered = $derived(
+    lookupName === name.trim() && lookupName !== declinedName
+      ? (nameMatch?.current?.formulation ?? null)
+      : null
+  );
+
+  function useOffered(formulation: InsulinFormulation) {
+    if (formulation.category && formulation.category !== category) {
+      category = formulation.category;
+      handleCategoryChange();
+    }
+    formulationId = formulation.id ?? "";
+    handleFormulationChange();
+  }
 
   function handleCategoryChange() {
     onCategoryChange?.();
@@ -103,6 +128,7 @@
   }
 
   function handleNameInput() {
+    typedName = name;
     if (isNew && !ownChosen && !formulationId && name.trim()) isOwnInsulin = true;
   }
 </script>
@@ -182,6 +208,24 @@
         placeholder="e.g. Humalog, Lantus, Fiasp"
         readonly={!!formulationId && !isOwnInsulin}
       />
+      {#if offered}
+        <div class="space-y-2 text-sm">
+          <p>This name is in the catalog as {offered.name}.</p>
+          <div class="flex flex-wrap gap-2">
+            <Button type="button" size="sm" onclick={() => useOffered(offered)}>
+              Use {offered.name}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onclick={() => (declinedName = lookupName)}
+            >
+              Keep as my own
+            </Button>
+          </div>
+        </div>
+      {/if}
     </div>
 
     <div class="space-y-2">

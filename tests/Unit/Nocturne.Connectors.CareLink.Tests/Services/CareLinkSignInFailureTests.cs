@@ -11,6 +11,7 @@ using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.CareLink.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 
@@ -29,10 +30,7 @@ public class CareLinkSignInFailureTests
         var result = await SyncAgainst(new CareLinkLoginHandler { Unreachable = true });
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("usually temporary")
-            .And.NotContain("password")
-            .And.NotBe("Authentication failed");
-        result.Errors.Should().ContainSingle().Which.Should().Be(result.Message);
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     [Fact]
@@ -42,12 +40,11 @@ public class CareLinkSignInFailureTests
         var result = await SyncAgainst(new CareLinkLoginHandler());
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("did not accept this sign-in");
-        result.Errors.Should().ContainSingle().Which.Should().Be(result.Message);
+        result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
     [Fact]
-    public async Task Sync_WhenTheRefreshTokenIsRevokedAndNoPasswordIsSet_SendsTheTenantToTheirCredentials()
+    public async Task Sync_WhenTheRefreshTokenIsRevokedAndNoPasswordIsSet_AsksTheTenantToConnectAgain()
     {
         // Only re-authorizing clears a refresh token Auth0 answered invalid_grant, and CareLink's
         // CAPTCHA leaves many members with no password configured to fall back on.
@@ -59,8 +56,7 @@ public class CareLinkSignInFailureTests
             });
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("did not accept this sign-in");
-        result.Errors.Should().ContainSingle().Which.Should().Be(result.Message);
+        result.Reason.Should().Be(ConnectorSyncReason.SignInReconnectRequired);
     }
 
     private static async Task<SyncResult> SyncAgainst(

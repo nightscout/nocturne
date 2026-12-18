@@ -14,7 +14,6 @@ using Nocturne.API.Services.Relay;
 using Nocturne.Core.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Authorization;
 
@@ -536,7 +535,7 @@ public class OidcAuthService : IOidcAuthService
             new SecondFactorProof.Primary(trustedDeviceToken),
             new SessionContext(
                 OidcSessionId: idTokenClaims.SessionId,
-                DeviceDescription: ParseUserAgentShort(userAgent),
+                DeviceDescription: DeviceLabel.FromUserAgent(userAgent),
                 IpAddress: ipAddress,
                 UserAgent: userAgent),
             provider.Id,
@@ -1674,33 +1673,6 @@ public class OidcAuthService : IOidcAuthService
     }
 
     private sealed record ProviderUser(string State, string Name);
-
-    /// <summary>
-    /// Extracts a short human-readable device description from a user-agent string.
-    /// </summary>
-    /// <param name="userAgent">The raw HTTP user-agent header value, or <see langword="null"/>.</param>
-    /// <returns>A brief platform label (e.g. <c>Windows</c>, <c>iPhone</c>), a truncated user-agent, or <see langword="null"/>.</returns>
-    internal static string? ParseUserAgentShort(string? userAgent)
-    {
-        if (string.IsNullOrEmpty(userAgent))
-            return null;
-
-        // Simple parsing - in production you might use a library like UAParser
-        if (userAgent.Contains("Windows"))
-            return "Windows";
-        if (userAgent.Contains("Macintosh"))
-            return "Mac";
-        if (userAgent.Contains("Linux"))
-            return "Linux";
-        if (userAgent.Contains("iPhone"))
-            return "iPhone";
-        if (userAgent.Contains("iPad"))
-            return "iPad";
-        if (userAgent.Contains("Android"))
-            return "Android";
-
-        return ColumnText.Cut(userAgent, 50);
-    }
 
     #endregion
 

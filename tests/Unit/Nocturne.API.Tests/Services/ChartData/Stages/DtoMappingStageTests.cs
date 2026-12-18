@@ -267,6 +267,65 @@ public class DtoMappingStageTests
         result.DataExclusionSpans.Select(s => s.Id).Should().Equal("closed", "open");
     }
 
+    private async Task<List<ChartStateSpanDto>> ShadedAsync(params StateSpan[] spans)
+    {
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                StateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+                {
+                    [StateSpanCategory.DataExclusion] = spans,
+                },
+            },
+            CancellationToken.None);
+        return result.DataExclusionSpans;
+    }
+
+    private static StateSpan Unnamed(string kind, int startMinute, int? endMinute)
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        return new()
+        {
+            Category = StateSpanCategory.DataExclusion,
+            State = kind,
+            StartTimestamp = start.AddMinutes(startMinute),
+            EndTimestamp = endMinute is { } end ? start.AddMinutes(end) : null,
+        };
+    }
+
+    [Theory]
+    [InlineData(120)]
+    [InlineData(null)]
+    public async Task ExecuteAsync_ADataExclusionWithoutAnId_KeepsItsKeyWhenOnlyItsStartMoves(int? end)
+    {
+        var first = (await ShadedAsync(Unnamed("UserMarked", 0, end))).Should().ContainSingle().Subject;
+        var later = (await ShadedAsync(Unnamed("UserMarked", 5, end))).Should().ContainSingle().Subject;
+
+        later.Id.Should().NotBeEmpty().And.Be(first.Id);
+        later.StartMills.Should().Be(StartTime + 5 * 60_000);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DataExclusionsWithoutAnId_HaveAKeyEach()
+    {
+        var shaded = await ShadedAsync(
+            Unnamed("UserMarked", 0, 60), Unnamed("SensorError", 0, 60), Unnamed("UserMarked", 90, 120),
+            Unnamed("UserMarked", 100, null));
+
+        shaded.Select(s => s.Id).Should().HaveCount(4).And.OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DataExclusionsAlikeInKindAndEnd_DrawTheLongest()
+    {
+        var shaded = await ShadedAsync(
+            Unnamed("UserMarked", 30, 60), Unnamed("UserMarked", 10, 60), Unnamed("UserMarked", 20, 60));
+
+        shaded.Should().ContainSingle().Which.StartMills.Should().Be(StartTime + 10 * 60_000);
+    }
+
     [Fact]
     public async Task ExecuteAsync_TemporaryTargets_InMgdlWithoutCancelledOnes()
     {

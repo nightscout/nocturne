@@ -13,6 +13,31 @@ describe("connector sync reasons", () => {
     expect(syncReasonText(reason)).toBe(generic);
   });
 
+  it.each([
+    ConnectorSyncReason.SignInUnavailable,
+    ConnectorSyncReason.SignInBlocked,
+    ConnectorSyncReason.RequestRefused,
+  ])("does not send a person to their credentials for %s", (reason) => {
+    expect(syncReasonText(reason)).not.toMatch(/sign-in details|password|secret|token/i);
+  });
+
+  it("does not tell a person to wait out a request that Nocturne did not send", () => {
+    expect(syncReasonText(ConnectorSyncReason.RequestRefused)).not.toMatch(/try again|later/i);
+  });
+
+  it.each([ConnectorSyncReason.SignInCredentialsRefused, ConnectorSyncReason.SignInWrongServer])(
+    "sends a person to the sign-in details for %s",
+    (reason) => {
+      expect(syncReasonText(reason)).toContain("sign-in details");
+    }
+  );
+
+  it("names the API secret or token, not a password, for a refused secret", () => {
+    const text = syncReasonText(ConnectorSyncReason.SignInSecretRefused);
+    expect(text).toContain("API secret or token");
+    expect(text).not.toMatch(/password/i);
+  });
+
   it("does not echo text the server did not tag as a reason", () => {
     expect(syncReasonText("The Dexcom password was refused.")).toBe(generic);
   });

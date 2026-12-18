@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -366,10 +367,10 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     }
 
     /// <inheritdoc/>
-    public virtual Task<Guid> CreateMadeAsync(NewOAuthGrant grant, CancellationToken ct) =>
+    public virtual Task<Guid> CreateMadeAsync(NewOAuthGrant grant, CredentialMaker maker, CancellationToken ct) =>
         InsertMadeAsync(
-            grant.CreatedBySubjectId, grant.ExpiresAt,
-            (db, end, token) => InsertAsync(db, grant with { ExpiresAt = end }, token), ct);
+            maker, grant.ExpiresAt,
+            (db, end, token) => InsertAsync(db, grant with { CreatedBySubjectId = maker.SubjectId, ExpiresAt = end }, token), ct);
 
     private async Task<Guid> InsertAsync(NocturneDbContext db, NewOAuthGrant grant, CancellationToken ct)
     {
@@ -401,29 +402,26 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     }
 
     /// <inheritdoc/>
-    public virtual Task<Guid> AdoptMadeCredentialAsync(AdoptedLegacyCredential credential, CancellationToken ct) =>
+    public virtual Task<Guid> AdoptMadeCredentialAsync(AdoptedLegacyCredential credential, CredentialMaker maker, CancellationToken ct) =>
         InsertMadeAsync(
-            credential.CreatedBySubjectId, credential.ExpiresAt,
-            (db, end, token) => AdoptAsync(db, credential with { ExpiresAt = end }, token), ct);
+            maker, credential.ExpiresAt,
+            (db, end, token) => AdoptAsync(db, credential with { CreatedBySubjectId = maker.SubjectId, ExpiresAt = end }, token), ct);
 
     /// <summary>
-    /// Runs <paramref name="insert"/> with the end it stamps re-read under the maker's lock
-    /// (<see cref="MemberCreations.LockMakerAsync(DbUnitOfWork, CredentialMaker, CancellationToken)"/>), or with
-    /// <paramref name="expiresAt"/> when there is no maker. On its own context it commits, and a commit that
-    /// reports failure is judged by whether the grant landed.
+    /// Runs <paramref name="insert"/> with the earlier of <paramref name="expiresAt"/> and the maker's end re-read
+    /// under their lock (<see cref="MemberCreations.LockMakerAsync(DbUnitOfWork, CredentialMaker, CancellationToken)"/>).
+    /// On its own context it commits, and a commit that reports failure is judged by whether the grant landed.
     /// </summary>
     private async Task<Guid> InsertMadeAsync(
-        Guid? makerSubjectId, DateTime? expiresAt,
+        CredentialMaker maker, DateTime? expiresAt,
         Func<NocturneDbContext, DateTime?, CancellationToken, Task<Guid>> insert, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
         async Task<Guid> Work(CancellationToken token)
         {
-            var end = makerSubjectId is { } maker
-                ? (await MemberCreations.LockMakerAsync(db, new CredentialMaker(maker, expiresAt), token)).AccessEndsAt
-                : expiresAt;
-            return await insert(db, end, token);
+            var locked = await MemberCreations.LockMakerAsync(db, maker, token);
+            return await insert(db, TimeBounds.Earlier(expiresAt, locked.AccessEndsAt), token);
         }
 
         return _unit is null

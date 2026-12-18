@@ -484,7 +484,7 @@ public class MongoMigrationTests : ApiIntegrationTestBase, IClassFixture<Migrati
             step: TimeSpan.FromMilliseconds(250));
         if (status.State == MigrationJobState.Failed)
         {
-            Log($"Migration failed: {status.ErrorMessage}");
+            Log($"Migration failed: {status.State}");
         }
 
         return status;

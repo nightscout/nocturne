@@ -378,7 +378,7 @@ public class OidcProviderService : IOidcProviderService
         {
             stopwatch.Stop();
             result.Success = false;
-            result.Error = $"Error testing provider: {ex.Message}";
+            result.Error = "The provider could not be reached.";
             result.ResponseTime = stopwatch.Elapsed;
             _logger.LogWarning(ex, "Error testing OIDC provider {ProviderId}", providerId);
         }

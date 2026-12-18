@@ -15,6 +15,7 @@ using Nocturne.Connectors.MyFitnessPal.Models;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.MyFitnessPal.Services;
@@ -169,16 +170,13 @@ public class MyFitnessPalConnectorService
             config.RefreshToken = refreshToken;
 
         // The token answer names no account on a refresh, and the provider then gives the stored ID.
-        var refusal = string.IsNullOrEmpty(_userId)
-            ? "MyFitnessPal accepted the sign-in but did not say which account it belongs to. "
-              + "The next sync will try again."
+        (ConnectorSyncReason Reason, string Detail)? refusal = string.IsNullOrEmpty(_userId)
+            ? (ConnectorSyncReason.SignInUnavailable, "MyFitnessPal did not say which account the sign-in belongs to")
             : ConnectorHeaderValue.Carries(_userId)
                 ? null
                 : _userId == config.UserId
-                    ? "MyFitnessPal accepted the sign-in, but the saved account ID has a character that "
-                      + "Nocturne cannot send. Delete the configuration of this connector and set it up again."
-                    : "MyFitnessPal accepted the sign-in but gave an account ID that Nocturne cannot send. "
-                      + "The next sync will try again.";
+                    ? (ConnectorSyncReason.SignInSavedAccountUnusable, "the saved account ID cannot be sent in a header")
+                    : (ConnectorSyncReason.SignInUnavailable, "MyFitnessPal gave an account ID that cannot be sent in a header");
 
         if (refusal is null)
             config.UserId = _userId;
@@ -193,7 +191,7 @@ public class MyFitnessPalConnectorService
         {
             // The cached session holds the refused ID, so the next sync signs in again.
             TokenProvider.InvalidateToken();
-            TrackFailedAuthentication(refusal);
+            TrackFailedAuthentication(refusal.Value.Reason, refusal.Value.Detail);
             return false;
         }
 

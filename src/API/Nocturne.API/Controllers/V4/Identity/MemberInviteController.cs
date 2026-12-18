@@ -108,34 +108,27 @@ public class MemberInviteController : ControllerBase
                 return this.BadRequestProblem(MemberScopeResolver.ExemptFromHistoryClampDetail);
         }
 
-        try
+        var created = await _memberInviteService.CreateInviteAsync(
+            _tenantAccessor.TenantId,
+            subjectId.Value,
+            ceiling.Scopes,
+            request.RoleIds,
+            accessEndsAt,
+            HttpContext.PublicSiteOrigin(),
+            request.DirectPermissions,
+            request.Label,
+            request.ExpiresInDays,
+            request.MaxUses,
+            limitTo24Hours);
+        return created.Refusal switch
         {
-            var created = await _memberInviteService.CreateInviteAsync(
-                _tenantAccessor.TenantId,
-                subjectId.Value,
-                ceiling.Scopes,
-                request.RoleIds,
-                accessEndsAt,
-                HttpContext.PublicSiteOrigin(),
-                request.DirectPermissions,
-                request.Label,
-                request.ExpiresInDays,
-                request.MaxUses,
-                limitTo24Hours);
-            return created.Refusal switch
-            {
-                null => StatusCode(StatusCodes.Status201Created, created.Invite),
-                MemberInviteCreationRefusal.MakerAccessFromTeam => this.CallerAccessFromTeamProblem(),
-                _ => this.ProblemWithCode(
-                    MemberInviteProblemCodes.MakerNotInForce,
-                    "Only a member with current access to this site can make an invite.",
-                    StatusCodes.Status403Forbidden),
-            };
-        }
-        catch (ArgumentException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
+            null => StatusCode(StatusCodes.Status201Created, created.Invite),
+            MemberInviteCreationRefusal.MakerAccessFromTeam => this.CallerAccessFromTeamProblem(),
+            _ => this.ProblemWithCode(
+                MemberInviteProblemCodes.MakerNotInForce,
+                "Only a member with current access to this site can make an invite.",
+                StatusCodes.Status403Forbidden),
+        };
     }
 
     /// <inheritdoc cref="IMemberInviteService.GetInvitesForTenantAsync"/>

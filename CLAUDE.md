@@ -509,6 +509,11 @@ therapy resolvers on the default profile. A hidden table whose rows are parts of
 in `ShareDataCategories.HiddenParentRecency` (`treatment_foods`, `sleep_stages`,
 `sleep_biometric_samples`, `alert_excursion_mutes`, `alert_deliveries`), is shown exactly
 while the clamp shows its parent, by an `EXISTS` on the parent.
+A hidden table in `ShareDataCategories.PartlySharedTables` is the exception: a share reads the rows
+of one category of it under a scope and its window, and no other row. `state_spans` is the only one,
+for its `DataExclusion` periods under `glucose.read`, so that a share's statistics are the owner's.
+The policy hides rows, not columns, so `StateSpanRepository` serves a share each period's kind and
+clipped bounds only, and a read of the table outside it must serve no more.
 `ShareDataCategoriesGuardTests` fails on a tenant-scoped table that is neither
 shareable, clamped, nor listed as deliberately unclamped.
 `IS [NOT] DISTINCT FROM` keeps the clamp test non-null when a GUC is unset.)

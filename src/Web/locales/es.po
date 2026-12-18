@@ -1000,7 +1000,6 @@ msgstr "Conexión correcta{0}. <0/>"
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/routes/(authenticated)/settings/migration/+page.svelte
-#: src/routes/(authenticated)/settings/migration/+page.svelte
 msgid "Connection test failed"
 msgstr "La prueba de conexión ha fallado"
 
@@ -13265,9 +13264,8 @@ msgstr "<0/> Descargar xDrip+"
 #~ msgid "Connect a Data Source - Setup - Nocturne"
 #~ msgstr "Conectar una fuente de datos - Configuración - Nocturne"
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "An authentication error occurred"
-msgstr "Se produjo un error de autenticación"
+#~ msgid "An authentication error occurred"
+#~ msgstr "Se produjo un error de autenticación"
 
 #~ msgid "Session Expired"
 #~ msgstr "Sesión caducada"
@@ -31522,7 +31520,7 @@ msgstr "No hemos podido guardar tu respuesta."
 msgid "We could not save your units and timezone."
 msgstr "No hemos podido guardar tus unidades y zona horaria."
 
-#: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+#: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Your Nightscout connection is not saved yet."
 msgstr "Tu conexión con Nightscout todavía no se ha guardado."
 
@@ -40273,9 +40271,8 @@ msgstr "Se ha cancelado la importación."
 msgid "The import stopped because the server restarted. Start it again from Settings."
 msgstr "La importación se ha detenido porque se ha reiniciado el servidor. Vuelve a iniciarla desde Ajustes."
 
-#: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
-msgid "The import stopped because of an error."
-msgstr "La importación se ha detenido debido a un error."
+#~ msgid "The import stopped because of an error."
+#~ msgstr "La importación se ha detenido debido a un error."
 
 #: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
 msgid "Nocturne is copying entries, treatments, and profiles from Nightscout. The import continues on the server if you close this page."
@@ -44090,7 +44087,9 @@ msgstr "Buscar variables"
 #~ msgid "{0} signals need"
 #~ msgstr "Requisitos de {0} variables"
 
+#. 0: offered.name
 #. 0: rangeLabel(need.preset.id)
+#: src/lib/components/patient/InsulinFormFields.svelte
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
 msgid "Use {0}"
 msgstr "Usar {0}"
@@ -46347,6 +46346,7 @@ msgstr "<0/> Enviar enlace"
 msgid "An administrator of this site can also issue a recovery code. <0>Enter a recovery code</0>"
 msgstr "Un administrador de este sitio también puede emitir un código de recuperación. <0>Introduce un código de recuperación</0>"
 
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
 #: src/routes/(unauthenticated)/auth/recovery/passkey/+page.svelte
 msgid "The recovery session has ended."
 msgstr "La sesión de recuperación ha terminado."
@@ -60076,10 +60076,8 @@ msgid_plural "# parts of the period have readings that a person or the sensor ma
 msgstr[0] "Una parte del periodo contiene lecturas que una persona o el sensor han marcado como inexactas."
 msgstr[1] "# partes del periodo contienen lecturas que una persona o el sensor han marcado como inexactas."
 
-#. 0: plural(excluded.periods ?? 0, [ "One part of the period has readings that a person or the sensor marked as not accurate.", "# parts of the period have readings that a person or the sensor marked as not accurate.", ])
-#: src/lib/components/reports/ExcludedTimeNotice.svelte
-msgid "{0} The figures in this report do not use these readings. Nocturne keeps them. <0>See data quality</0>"
-msgstr "{0} Las cifras de este informe no utilizan estas lecturas. Nocturne las conserva. <0>Ver calidad de los datos</0>"
+#~ msgid "{0} The figures in this report do not use these readings. Nocturne keeps them. <0>See data quality</0>"
+#~ msgstr "{0} Las cifras de este informe no utilizan estas lecturas. Nocturne las conserva. <0>Ver calidad de los datos</0>"
 
 #. 0: duration
 #: src/lib/components/reports/ExcludedTimeNotice.svelte
@@ -62418,9 +62416,8 @@ msgstr "Nocturne no ha podido obtener datos del servicio. Inténtalo más tarde.
 msgid "Nocturne could not save the data it fetched. Try again later."
 msgstr "Nocturne no ha podido guardar los datos obtenidos. Inténtalo más tarde."
 
-#: src/lib/connectors/connector-sync-reason.svelte.ts
-msgid "The service refused the request. Try again later."
-msgstr "El servicio ha rechazado la solicitud. Inténtalo más tarde."
+#~ msgid "The service refused the request. Try again later."
+#~ msgstr "El servicio ha rechazado la solicitud. Inténtalo más tarde."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The sync took too long and was stopped. It will try again."
@@ -64693,6 +64690,7 @@ msgid "Nocturne Relay cannot deliver to this chat service now."
 msgstr "Nocturne Relay no puede enviar mensajes a este servicio de chat en este momento."
 
 #: src/lib/components/alerts/relayText.svelte.ts
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "The Nocturne Relay plan of this server has ended."
 msgstr "El plan de Nocturne Relay de este servidor ha caducado."
 
@@ -65008,3 +65006,285 @@ msgstr "Nocturne Relay ha añadido el bot de Nocturne a tu servidor de Discord. 
 #: src/lib/components/members/CreateInviteCard.svelte
 msgid "Your own access to this site ended, so you cannot create an invite. Ask an owner of the site for access."
 msgstr "Tu acceso a este sitio ha caducado, por lo que no puedes crear una invitación. Pide acceso al propietario del sitio."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not accept the sign-in. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not accept the API secret or token. Enter the correct value in the connector settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service locked the account after too many failed sign-ins. Wait, then sign in on the website of the service to unlock the account."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The saved sign-in is not valid now. Sign in again in the connector settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The account needs your action before Nocturne can sign in. Sign in on the app or website of the service and do the steps that it shows."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not accept the sign-in on the selected server. Set the server to Automatic, or check the sign-in details."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service, or a firewall in front of it, blocked Nocturne. Make sure that it accepts connections from Nocturne."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not answer at the saved address. Check the address in the connector settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne cannot use the saved account. Remove the connector and configure it again."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne could not sign in to the service. This problem is usually temporary. The next sync will try again."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne did not send the request to the service. Check the connector settings."
+msgstr ""
+
+#: src/lib/components/patient/InsulinFormFields.svelte
+msgid "Keep as my own"
+msgstr ""
+
+#. 0: offered.name
+#: src/lib/components/patient/InsulinFormFields.svelte
+msgid "This name is in the catalog as {0}."
+msgstr ""
+
+#: src/lib/components/reports/ExcludedTimeNotice.svelte
+msgid "See data quality"
+msgstr ""
+
+#. 0: plural(excluded.periods ?? 0, [ "One part of the period has readings that a person or the sensor marked as not accurate.", "# parts of the period have readings that a person or the sensor marked as not accurate.", ])
+#: src/lib/components/reports/ExcludedTimeNotice.svelte
+msgid "{0} The figures in this report do not use these readings. Nocturne keeps them. <0/>"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in request is not valid or has expired."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "This provider account is linked to another Nocturne user."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in was not allowed."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in request is not valid."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in request is not allowed."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in provider is not configured correctly."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in requested a permission that is not valid."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The server could not finish the sign-in."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in service is not available now."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in did not finish."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in provider returned an error."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Sign-in with a provider is turned off."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in through Nocturne Relay was stopped on the consent page."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "This server does not accept new Nocturne Relay sign-ins now."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Nocturne Relay cannot sign you in now."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The account provider refused the sign-in."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "An owner must add a passkey before they link Nocturne Relay sign-in."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Nocturne Relay refused the sign-in."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "The connection test failed. Check the details and try again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Enter the Nightscout URL."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The Nightscout URL must start with http:// or https://."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Enter the MongoDB connection string."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Enter the MongoDB database name."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout did not accept the API secret. Check the secret and try again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Enter the API secret."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout refused the request. A firewall, a proxy or the API secret can cause this."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne could not reach Nightscout. Check the URL and that the site is online."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne did not send the request because the address is not allowed. Check the URL."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout answered with an error. Check that the URL is a Nightscout site."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout refused access to this data. Check the API secret and start the import again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne could not reach Nightscout. Start the import again later."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout answered with an error for this data. Start the import again later."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne could not save this data. Start the import again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout did not allow this API secret to read this data."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "This data was not imported. Start the import again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "This data was skipped."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Skipped. To import access tokens, use an admin API secret."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Skipped. This Nightscout has no profile to import."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Skipped. This data cannot be imported from MongoDB."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Your Nightscout connection has no URL. Enter it in the connection settings."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "An import is already running. Wait for it to finish."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "The import failed. Check the source details, then start it again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "The import stopped because the server restarted. Start it again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Some collections were not imported. Start the import again to retry them."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Some collections were skipped."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The request to Nightscout failed. Check the Nightscout URL and try again."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "No Nightscout URL is set. Enter the URL."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "This path holds a Nocturne credential. Nocturne never sends it to another host."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The path must stay under the Nightscout URL."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "Nightscout did not answer in time. Try again later."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "Enter the path to test."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The request to Nocturne failed. Try again."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The comparison failed."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
+msgid "The import failed. Check the source details, then start it again from Settings."
+msgstr ""

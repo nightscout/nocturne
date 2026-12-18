@@ -528,28 +528,25 @@ public sealed class MemberInviteControllerAuthorizationTests : IDisposable
     }
 
     /// <summary>
-    /// The service reports a refused grant — and an out-of-range expiry — as
-    /// <see cref="ArgumentException"/>, and the reason has to reach the creator rather than a bare
-    /// failure message.
+    /// The service reports a refused grant, and an out-of-range expiry, as an
+    /// <see cref="InputRefusedException"/>, which the refusal filter answers with its own text.
     /// </summary>
     [Fact]
-    public async Task CreateInvite_surfacesTheServiceRefusalReason()
+    public async Task CreateInvite_leavesTheServiceRefusalToTheRefusalFilter()
     {
         _inviteService
             .Setup(s => s.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
                 It.IsAny<DateTime?>(), It.IsAny<string?>(),
                 It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<bool>()))
-            .ThrowsAsync(new ArgumentException("One or more role IDs do not belong to this tenant."));
+            .ThrowsAsync(new InputRefusedException("One or more role IDs do not belong to this tenant."));
 
         var controller = BuildController(Scope.MembersInvite);
 
-        var result = await controller.CreateInvite(ClinicianInvite(Guid.CreateVersion7()), TimeProvider.System);
+        var create = () => controller.CreateInvite(ClinicianInvite(Guid.CreateVersion7()), TimeProvider.System);
 
-        var problem = result.Should().BeOfType<ObjectResult>().Subject;
-        problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
-        var details = problem.Value.Should().BeOfType<ProblemDetails>().Subject;
-        details.Detail.Should().Be("One or more role IDs do not belong to this tenant.");
+        await create.Should().ThrowAsync<InputRefusedException>()
+            .WithMessage("One or more role IDs do not belong to this tenant.");
     }
 
     [Fact]

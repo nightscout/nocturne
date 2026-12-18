@@ -381,8 +381,7 @@ public static class ServiceRegistrationExtensions
     /// The limiter runs before <c>AuthenticationMiddleware</c>, so a key that reads the auth
     /// context sees nothing and collapses into one shared bucket.
     /// </remarks>
-    internal static IReadOnlyDictionary<string, Func<HttpContext, string>> RateLimitPartitionKeys(
-        ClientRateLimitKey clientRateLimitKey)
+    internal static IReadOnlyDictionary<string, Func<HttpContext, string>> RateLimitPartitionKeys()
     {
         var keys = new Dictionary<string, Func<HttpContext, string>>
         {
@@ -394,7 +393,7 @@ public static class ServiceRegistrationExtensions
             [ClockAlertActionsRateLimitPolicy] = ClockAlertActionsPartitionKey,
         };
         foreach (var (policy, _, _) in ClientAddressPolicies)
-            keys[policy] = clientRateLimitKey.Resolve;
+            keys[policy] = ClientRateLimitKey.Resolve;
         return keys;
     }
 
@@ -543,12 +542,9 @@ public static class ServiceRegistrationExtensions
     /// <summary>
     /// Registers every rate-limit policy, each partitioned by its entry in <see cref="RateLimitPartitionKeys"/>.
     /// </summary>
-    internal static IServiceCollection AddApiRateLimiting(
-        this IServiceCollection services,
-        IConfiguration configuration
-    )
+    internal static IServiceCollection AddApiRateLimiting(this IServiceCollection services)
     {
-        var partitionKeys = RateLimitPartitionKeys(new ClientRateLimitKey(configuration));
+        var partitionKeys = RateLimitPartitionKeys();
 
         services.AddRateLimiter(options =>
         {
@@ -901,7 +897,7 @@ public static class ServiceRegistrationExtensions
         });
 
         services.AddSingleton<ClientAddressResolver>();
-        services.AddApiRateLimiting(configuration);
+        services.AddApiRateLimiting();
 
         return services;
     }
