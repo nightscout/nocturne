@@ -431,7 +431,7 @@ public class AuthorizationServiceCrudTests : IDisposable
             .Setup(d => d.CreateAsync(
                 It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
                 It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(),
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid?>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
                 It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DirectGrantCreationResult.Invalid("That label is taken."));
 
