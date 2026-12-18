@@ -28,8 +28,8 @@ public class ResumePointsTests
             new ConnectorServerResolver<TestConfig>(null, null, null),
             NullLogger<ProbeConnector>.Instance,
             new RecordingRetryDelayStrategy(),
-            publisher,
-            new FakeTimeProvider(Now))
+            new FakeTimeProvider(Now),
+            publisher)
     {
         public Dictionary<ResumeFamily, DateTime?> Starts { get; } = [];
         public Dictionary<ResumeFamily, DateTime?> Points { get; } = [];

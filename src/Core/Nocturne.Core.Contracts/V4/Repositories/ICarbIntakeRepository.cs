@@ -1,5 +1,6 @@
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Core.Contracts.V4.Repositories;
@@ -99,7 +100,8 @@ public interface ICarbIntakeRepository
     /// <summary>
     /// The intakes of more than zero carbs timestamped in [<paramref name="from"/>, <paramref name="to"/>],
     /// newest first, from the demo source only when <paramref name="demo"/> is set and from every other
-    /// source otherwise. Rows flagged as duplicates are included.
+    /// source otherwise. Rows flagged as duplicates are included; an intake a connector wrote for one of its
+    /// own food logs (<see cref="Nocturne.Core.Constants.FoodLogCarbs"/>) is not.
     /// </summary>
     Task<IReadOnlyList<CarbIntake>> GetMealCandidatesAsync(
         DateTime from,
@@ -107,6 +109,56 @@ public interface ICarbIntakeRepository
         bool demo,
         CancellationToken ct = default
     );
+
+    /// <summary>
+    /// The window read of <see cref="ILegacyKeyedRepository{T}.GetIncludingDeletedAsync"/>, without the rows
+    /// stored deleted unless <paramref name="includeDeleted"/>, over the intakes a loop may read: every intake
+    /// but a food log's that <see cref="Nocturne.Core.Constants.FoodLogCarbs"/> holds back.
+    /// </summary>
+    Task<IReadOnlyList<HistoryRecord<CarbIntake>>> GetServedToLoopsAsync(
+        DateTime? from, DateTime? to, int limit, bool descending, bool includeDeleted, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live intakes of <paramref name="dataSource"/> whose sync identifier starts with
+    /// <paramref name="syncIdentifierPrefix"/>, oldest first, at most <paramref name="limit"/>. Rows flagged
+    /// as duplicates are included, so a writer removing what it wrote finds the copies a duplicate group hides.
+    /// </summary>
+    Task<IReadOnlyList<CarbIntake>> GetWrittenByAsync(
+        string dataSource,
+        string syncIdentifierPrefix,
+        int limit,
+        CancellationToken ct = default
+    );
+
+    /// <summary>
+    /// As <see cref="GetWrittenByAsync(string, string, int, CancellationToken)"/>, for the intakes whose sync
+    /// identifier also ends with <paramref name="syncIdentifierSuffix"/>.
+    /// </summary>
+    Task<IReadOnlyList<CarbIntake>> GetWrittenByAsync(
+        string dataSource,
+        string syncIdentifierPrefix,
+        string syncIdentifierSuffix,
+        int limit,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Deletes the live intakes of <paramref name="dataSource"/> among <paramref name="ids"/>, for the writer
+    /// that stored them, and broadcasts their delete. Another source's intake is never deleted: a copy
+    /// deduplication linked to a deleted intake is promoted in its place.
+    /// </summary>
+    /// <returns>Number of intakes deleted.</returns>
+    Task<int> DeleteWrittenAsync(
+        string dataSource,
+        IReadOnlyCollection<Guid> ids,
+        WriteOrigin origin,
+        CancellationToken ct = default
+    );
+
+    /// <summary>
+    /// Records, for the caller's actor, that a removal they asked for deleted <paramref name="count"/>
+    /// intakes under <paramref name="scope"/>, when <see cref="DeleteWrittenAsync"/> ran system-attributed.
+    /// </summary>
+    Task RecordRemovalAsync(int count, string scope, CancellationToken ct = default);
 }
 
 /// <summary>A stored carb intake, and whether the caller's history clamp hides it.</summary>

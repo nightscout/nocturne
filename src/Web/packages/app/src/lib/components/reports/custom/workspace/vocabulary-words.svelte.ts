@@ -39,6 +39,7 @@ export function signalLabels(): Record<string, string> {
     totalBasal: "Total basal",
     cob: "Carbs on board",
     carbs: "Carbs",
+    fluid: "Fluid intake",
     reservoir: "Reservoir",
     pumpBattery: "Pump battery",
     uploaderBattery: "Uploader battery",
@@ -140,6 +141,8 @@ export function signalPhrases(): Record<string, string> {
     // @wc-include
     carbs: "carbs",
     // @wc-include
+    fluid: "fluid intake",
+    // @wc-include
     reservoir: "reservoir",
     // @wc-include
     pumpBattery: "pump battery",
@@ -175,6 +178,8 @@ export function signalPhrases(): Record<string, string> {
     trendRate: "glucose rate of change",
     // @wc-include
     glucoseEpisodes: "lows and highs",
+    // @wc-include
+    eHbA1c: "estimated HbA1c",
     // @wc-include
     labHbA1c: "lab HbA1c",
     // @wc-include
@@ -267,6 +272,7 @@ export function signalDescriptions(): Record<string, string> {
     totalBasal: "All basal insulin given in the day.",
     cob: "The carbs that are not yet absorbed.",
     carbs: "Each entry of carbs and its grams.",
+    fluid: "The fluid you drank, in milliliters.",
     reservoir: "The units of insulin left in the pump.",
     pumpBattery: "The charge of the pump battery.",
     uploaderBattery: "The charge of the phone or device that uploads the data.",
@@ -357,6 +363,7 @@ export function signalGroupLabels(): Record<string, string> {
     basal: "Basal",
     totals: "Totals",
     carbs: "Carbs",
+    fluids: "Fluids",
     corrections: "Insulin changes",
     modes: "Modes",
     pump: "Pump",
@@ -455,6 +462,9 @@ const ENGLISH_SEARCH_TERMS: Record<string, string[]> = {
   breathing: ["breathing", "respiration"],
   score: ["score"],
   episode: ["episode", "hypo", "hyper"],
+  water: ["water"],
+  drink: ["drink", "beverage"],
+  hydration: ["hydration"],
 };
 
 /**
@@ -606,6 +616,12 @@ export function searchTermWords(): Record<string, string[]> {
     score: ["score"],
     // @wc-include
     episode: ["episode", "hypo", "hyper"],
+    // @wc-include
+    water: ["water"],
+    // @wc-include
+    drink: ["drink", "beverage"],
+    // @wc-include
+    hydration: ["hydration"],
   };
 }
 
@@ -994,6 +1010,8 @@ export function sourceLabels(): Record<string, string> {
     aid_use: "AID use",
     system_events: "Device alarms",
     steps: "Steps",
+    fluid_intake: "Fluid intake",
+    fluid_days: "Fluid each day",
     sleep: "Sleep",
     meter_glucose: "Meter readings",
     alert_instances: "Nocturne alerts",
@@ -1009,6 +1027,7 @@ export function sourceLabels(): Record<string, string> {
     glucose_distribution_by_hour: "Each hour of the day",
     daily_profile: "Each 5 minutes of a typical day",
     settings_evidence: "Settings against the data",
+    period_comparison: "Two periods compared",
   };
 }
 

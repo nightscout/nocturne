@@ -157,8 +157,8 @@ const dataTypeLabels: Record<string, string> = {
   exercise: "Workouts",
   bodyfat: "Body fat",
   height: "Height",
-  nutritionlog: "Nutrition log",
-  hydrationlog: "Hydration",
+  nutritionlog: "Meals and nutrition",
+  hydrationlog: "Fluid intake",
   bloodglucose: "Blood glucose",
   oxygensaturation: "Oxygen saturation",
   heartratevariability: "Heart rate variability",
@@ -187,6 +187,8 @@ const destinationLabels: Record<string, string> = {
   heartrates: "Heart-rate history",
   bodyweights: "Weight history",
   sleepsessions: "Sleep history",
+  meals: "Meals",
+  fluidintakes: "Fluid intake history",
 };
 
 export function destinationLabel(destination: string | null | undefined): string {

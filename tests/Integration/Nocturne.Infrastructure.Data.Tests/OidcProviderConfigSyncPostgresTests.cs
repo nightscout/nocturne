@@ -361,4 +361,51 @@ public class OidcProviderConfigSyncPostgresTests
         log.Properties.Select(p => $"{p["Issuer"]} on {p["KeptId"]} held by {p["HolderId"]}").Should().BeEquivalentTo(
             $"{issuerA} on {idA} held by {idC}", $"{issuerB} on {idB} held by {idA}", $"{issuerC} on {idC} held by {idB}");
     }
+
+    private async Task<List<OidcProviderEntity>> RelayRowsAsync()
+    {
+        await using var db = Context();
+        return await db.OidcProviders.AsNoTracking().Where(p => p.ProviderType == OidcProvider.NocturneRelayType).ToListAsync();
+    }
+
+    private async Task SaveRelayAsync(string issuer, string? clientId, bool enabled)
+    {
+        await using var db = Context();
+        await Repository(db).SaveNocturneRelayAsync(issuer, clientId, enabled, Now, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task The_relay_row_is_one_row_that_follows_the_issuer_the_client_id_and_the_offer()
+    {
+        var (issuerA, issuerB) = (NewIssuer(), NewIssuer());
+        var (clientA, clientB) = (Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D"));
+        try
+        {
+            await SaveRelayAsync(issuerA, clientA, enabled: true);
+            var first = (await RelayRowsAsync()).Should().ContainSingle().Subject;
+            first.Should().BeEquivalentTo(new { IssuerUrl = issuerA, ClientId = clientA, IsEnabled = true, ClientSecretEncrypted = (string?)null });
+
+            await SaveRelayAsync(issuerB, clientB, enabled: true);
+            var moved = (await RelayRowsAsync()).Should().ContainSingle().Subject;
+            moved.Should().BeEquivalentTo(new { first.Id, IssuerUrl = issuerB, ClientId = clientB, IsEnabled = true });
+
+            await SaveRelayAsync(issuerB, clientId: null, enabled: false);
+            var off = (await RelayRowsAsync()).Should().ContainSingle().Subject;
+            off.Should().BeEquivalentTo(new { first.Id, ClientId = clientB, IsEnabled = false },
+                "a disconnected instance keeps the row and the identities on it");
+        }
+        finally
+        {
+            await using var db = Context();
+            await db.OidcProviders.Where(p => p.ProviderType == OidcProvider.NocturneRelayType).ExecuteDeleteAsync();
+        }
+    }
+
+    [Fact]
+    public async Task No_relay_row_is_written_for_an_instance_that_never_offered_sign_in()
+    {
+        await SaveRelayAsync(NewIssuer(), clientId: null, enabled: false);
+
+        (await RelayRowsAsync()).Should().BeEmpty();
+    }
 }

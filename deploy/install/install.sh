@@ -20,10 +20,12 @@
 #                        caddy  the bundled Caddy, on ports 80 and 443, with Let's Encrypt
 #                               certificates; the DNS records must point at this server
 #                        proxy  your own reverse proxy (nginx, Traefik, a Cloudflare Tunnel),
-#                               which forwards to plain HTTP on port 8080 here
-#   PROXY_BIND         with EDGE=proxy, the address port 8080 listens on (remembered; default
-#                      127.0.0.1). Port 8080 skips the proxy: for a proxy on another machine,
+#                               which forwards to plain HTTP on the proxy port (PROXY_PORT) here
+#   PROXY_BIND         with EDGE=proxy, the address the proxy port listens on (remembered; default
+#                      127.0.0.1). The proxy port skips the proxy: for a proxy on another machine,
 #                      give the LAN address of this server
+#   PROXY_PORT         with EDGE=proxy, the port the proxy forwards to (remembered; default 8080).
+#                      Set it when another program on this server holds port 8080
 #   DUCKDNS_TOKEN      DuckDNS account token, for a BASE_DOMAIN under duckdns.org; the record
 #                      is then set for you (asked for, hidden, when unset and run interactively)
 #   PUBLIC_IP          this server's public IPv4 address (default: detected)
@@ -54,16 +56,20 @@ RELEASES=https://github.com/nightscout/nocturne/releases
 SCRIPT_FILE="${BASH_SOURCE[0]:-}"
 # The oldest Docker Compose that reads the release bundle.
 MIN_COMPOSE=2.23.1
-PROXY_PORT=8080
+DEFAULT_PROXY_PORT=8080
 # The exit status of a run that stopped only to wait for DNS, which the systemd unit carries on with.
 DNS_PENDING=3
+# The exit status of a run the bundle check refused, so the install keeps the settings it had.
+SETTINGS_REFUSED=4
+LOCK_FILE=/var/lock/nocturne-up.lock
 
 # The secret parameters of the Aspire AppHost that a deployment form shows.
 GENERATED_SECRETS=(DATA_PROTECTION_KEY INSTANCE_KEY POSTGRES_APP_PASSWORD POSTGRES_MIGRATOR_PASSWORD POSTGRES_PASSWORD POSTGRES_WEB_PASSWORD WATCHTOWER_API_TOKEN)
 
 log()  { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
 info() { printf '    %s\n' "$*"; }
-die()  { printf '\n\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+fail() { local status="$1"; shift; printf '\n\033[1;31merror:\033[0m %s\n' "$*" >&2; exit "$status"; }
+die()  { fail 1 "$@"; }
 warn() { printf '\n\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
 
 # ── Asking
@@ -136,6 +142,13 @@ normalise_edge() {
   # The proxy port skips the proxy, so it listens only where the proxy is unless told otherwise.
   PROXY_BIND="${PROXY_BIND:-127.0.0.1}"
   require_bind_address "$PROXY_BIND"
+  PROXY_PORT="${PROXY_PORT:-$DEFAULT_PROXY_PORT}"
+  require_proxy_port "$PROXY_PORT"
+}
+
+require_proxy_port() {
+  [[ "$1" =~ ^[1-9][0-9]{0,4}$ && "$1" -le 65535 ]] \
+    || die "PROXY_PORT must be a port number from 1 to 65535, such as $DEFAULT_PROXY_PORT, not $1"
 }
 
 gateway_host() { [[ "$PROXY_BIND" == 0.0.0.0 ]] && printf '127.0.0.1' || printf '%s' "$PROXY_BIND"; }
@@ -150,7 +163,7 @@ lan_ip() { hostname -I 2>/dev/null | awk '{print $1}'; }
 latest_version() {
   # The redirect target of /releases/latest names the tag without touching the rate-limited API.
   local version
-  version=$(curl -fsS -o /dev/null -w '%{redirect_url}' "$RELEASES/latest" | sed 's|.*/tag/||')
+  version=$(curl -fsS -o /dev/null -w '%{redirect_url}' "$RELEASES/latest" | sed 's|.*/tag/||') || version=""
   [[ "$version" == v* ]] || die "could not look up the latest Nocturne release; set NOCTURNE_VERSION"
   printf '%s' "$version"
 }
@@ -278,8 +291,8 @@ setup_dns() {
 # ── Settings kept on the server
 
 install_env() {
-  printf 'BASE_DOMAIN=%s\nPUBLIC_IP=%s\nNOCTURNE_VERSION=%s\nEDGE=%s\nPROXY_BIND=%s\n' \
-    "$BASE_DOMAIN" "${PUBLIC_IP:-}" "$NOCTURNE_VERSION" "$EDGE" "$PROXY_BIND"
+  printf 'BASE_DOMAIN=%s\nPUBLIC_IP=%s\nNOCTURNE_VERSION=%s\nEDGE=%s\nPROXY_BIND=%s\nPROXY_PORT=%s\n' \
+    "$BASE_DOMAIN" "${PUBLIC_IP:-}" "$NOCTURNE_VERSION" "$EDGE" "$PROXY_BIND" "$PROXY_PORT"
 }
 
 # Read as text, never run as shell. With "unset", a value the caller set wins
@@ -297,10 +310,35 @@ load_install_env() {
 # Keeps the settings another installer wrote there, e.g. Oracle Cloud's.
 save_install_env() {
   local kept=""
-  [[ -f "$INSTALL_ENV" ]] && kept=$(grep -vE '^(BASE_DOMAIN|PUBLIC_IP|NOCTURNE_VERSION|EDGE|PROXY_BIND)=' "$INSTALL_ENV" || true)
+  [[ -f "$INSTALL_ENV" ]] && kept=$(grep -vE '^(BASE_DOMAIN|PUBLIC_IP|NOCTURNE_VERSION|EDGE|PROXY_BIND|PROXY_PORT)=' "$INSTALL_ENV" || true)
   { install_env; [[ -z "$kept" ]] || printf '%s\n' "$kept"; } > "$INSTALL_ENV.new"
   chmod 600 "$INSTALL_ENV.new"
   mv "$INSTALL_ENV.new" "$INSTALL_ENV"
+}
+
+# Puts back the install.env a run saved over, from the copy it kept beside it: an empty copy
+# says the run made the first, so none is put back and no boot should try to converge. Without
+# a copy the refused settings are the ones a converge passed before, and they stay.
+restore_install_env() {
+  local earlier="$INSTALL_ENV.earlier"
+  [[ -e "$earlier" ]] || return 0
+  if [[ -s "$earlier" ]]; then
+    mv "$earlier" "$INSTALL_ENV"
+  else
+    rm -f "$INSTALL_ENV" "$earlier"
+    systemctl disable nocturne.service >/dev/null 2>&1 || true
+  fi
+}
+
+# Only this script ends a run with DNS_PENDING or SETTINGS_REFUSED, by exit. Any other failure
+# ends it with 1, since a stray 3 or 4 from a command would be read as one of them.
+reserve_exit_statuses() {
+  set -E
+  trap 'exit 1' ERR
+}
+
+restore_when_refused() {
+  [[ "$1" != "$SETTINGS_REFUSED" ]] || restore_install_env
 }
 
 # No Requires=docker.service: docker.service does not exist until this script
@@ -325,11 +363,12 @@ WantedBy=multi-user.target
 UNIT_EOF
 }
 
-# The settings this script remembers that the script $1 never names, and so would ignore.
+# The settings this script remembers that the script $1 does not remember, and so would ignore.
+# A name used only as a constant or in a message does not count.
 settings_unknown_to() {
   local key
   while IFS= read -r key; do
-    grep -qw -- "$key" "$1" || printf ' %s' "$key"
+    grep -qF -- "$key=%s" "$1" || printf ' %s' "$key"
   done < <(install_env | cut -d= -f1)
 }
 
@@ -479,15 +518,19 @@ download_files() {
   done
 }
 
-# An older release's override publishes the proxy port on every address, past the proxy. Checked
-# before the bundle or .env changes, so a refused release leaves the installation as it was.
-require_proxy_bind() {
-  [[ "$EDGE" != proxy ]] || grep -q NOCTURNE_PROXY_BIND "$1" \
-    || die "the $NOCTURNE_VERSION bundle cannot keep port $PROXY_PORT to PROXY_BIND. Use EDGE=proxy with a newer release."
+# An older release's override publishes the proxy port on every address, past the proxy, and
+# only on the default port. Checked before the bundle or .env changes, and a refusal ends the
+# run with SETTINGS_REFUSED, so run_install puts back the settings it saved.
+require_proxy_settings() {
+  [[ "$EDGE" == proxy ]] || return 0
+  grep -q NOCTURNE_PROXY_BIND "$1" \
+    || fail "$SETTINGS_REFUSED" "the $NOCTURNE_VERSION bundle cannot keep port $PROXY_PORT to PROXY_BIND. Use EDGE=proxy with a newer release."
+  [[ "$PROXY_PORT" == "$DEFAULT_PROXY_PORT" ]] || grep -q NOCTURNE_PROXY_PORT "$1" \
+    || fail "$SETTINGS_REFUSED" "the $NOCTURNE_VERSION bundle cannot publish port $PROXY_PORT. Use the default PROXY_PORT of $DEFAULT_PROXY_PORT, or a newer release."
 }
 
 ensure_bundle() {
-  local want="$NOCTURNE_VERSION" have="" try file missing="" files
+  local want="$NOCTURNE_VERSION" have="" try file missing="" files refused
   mapfile -t files < <(compose_files)
   files+=(default.env.example)
   [[ -f .bundle-version ]] && have=$(cat .bundle-version)
@@ -495,17 +538,19 @@ ensure_bundle() {
     [[ -f "$file" ]] || missing=1
   done
   if [[ -z "$missing" && "$have" == "$want" ]]; then
-    require_proxy_bind docker-compose.byo-proxy.yaml
+    require_proxy_settings docker-compose.byo-proxy.yaml
     return 0
   fi
   info "downloading Nocturne $want"
   for try in $(seq 1 20); do
     if download_files "$RELEASES/download/$want" "${files[@]}"; then
-      if ! (require_proxy_bind docker-compose.byo-proxy.yaml.new); then
+      refused=0
+      (require_proxy_settings docker-compose.byo-proxy.yaml.new) || refused=$?
+      if (( refused )); then
         for file in "${files[@]}"; do
           rm -f "$file.new"
         done
-        exit 1
+        exit "$refused"
       fi
       for file in "${files[@]}"; do
         mv "$file.new" "$file"
@@ -574,6 +619,8 @@ ensure_env() {
     else
       set_env NOCTURNE_PROXY_BIND "$PROXY_BIND"
     fi
+    grep -q '^NOCTURNE_PROXY_PORT=' .env || printf 'NOCTURNE_PROXY_PORT=\n' >> .env
+    set_env NOCTURNE_PROXY_PORT "$PROXY_PORT"
   fi
 
   # Only fill in a blank: Postgres keeps the password it was initialised with.
@@ -608,19 +655,24 @@ wait_for_dns() {
 # Brings this server to the state described by install.env. Safe to run at any
 # time, as often as you like.
 converge() {
+  reserve_exit_statuses
+
+  # Serialise against the boot-time run of this same script, and read the settings once it is done:
+  # a run can save new ones, or take its refused ones away, during the wait.
+  exec 9>"$LOCK_FILE"
+  flock -w 600 9 || die "another nocturne-up is already running"
   [[ -f "$INSTALL_ENV" ]] || die "$INSTALL_ENV does not exist. Run this script without --converge first."
+  cd "$INSTALL_DIR"
   load_install_env
   normalise_edge
-  cd "$INSTALL_DIR"
-
-  # Serialise against the boot-time run of this same script.
-  exec 9>/var/lock/nocturne-up.lock
-  flock -w 600 9 || die "another nocturne-up is already running"
 
   ensure_firewall
   ensure_docker
   ensure_compose
+  trap 'restore_when_refused $?' EXIT
   ensure_bundle
+  trap - EXIT
+  rm -f "$INSTALL_ENV.earlier"
   ensure_env
   [[ "$EDGE" == proxy ]] || wait_for_dns || exit "$DNS_PENDING"
 
@@ -663,6 +715,7 @@ require_server() {
 }
 
 run_install() {
+  reserve_exit_statuses
   require_server
   require_dns_wait
   require_public_ip
@@ -710,9 +763,21 @@ run_install() {
   systemctl stop nocturne.service >/dev/null 2>&1 || true
   # --no-block, because the unit's own run has no DNS deadline: a blocking start
   # could sit here for ever. On exit, so an interrupted run leaves it waiting too.
-  trap 'systemctl start --no-block nocturne.service >/dev/null 2>&1 || true' EXIT
+  # Without install.env the unit's converge would only fail on the missing file.
+  trap '[[ ! -f "$INSTALL_ENV" ]] || systemctl start --no-block nocturne.service >/dev/null 2>&1 || true' EXIT
   # Saved once the script that reads them is in place: the trap starts the unit with it.
   install_self
+  # Kept until a converge passes the bundle check, so a run that failed before it leaves the
+  # settings from before the first of them to come back.
+  local earlier="$INSTALL_ENV.earlier"
+  if [[ ! -f "$INSTALL_ENV" ]]; then
+    : > "$earlier"
+  elif [[ ! -e "$earlier" ]]; then
+    cp -p "$INSTALL_ENV" "$earlier.new"
+    # An empty copy means there was none, which a rename that reaches the disk before its data would leave.
+    sync -f "$earlier.new"
+    mv "$earlier.new" "$earlier"
+  fi
   save_install_env
   info "installed $SELF_PATH and the nocturne systemd unit"
 
@@ -729,12 +794,16 @@ run_install() {
         summary "Installed, not answering yet"
       fi
       ;;
+    "$SETTINGS_REFUSED")
+      info "install.env is as it was before this run. The settings this run was given are not kept."
+      return 1
+      ;;
     "$DNS_PENDING")
       summary "Waiting for DNS"
       printf '\n'
       info "The server carries on by itself: it starts Nocturne once $BASE_DOMAIN and *.$BASE_DOMAIN"
       info "point at $PUBLIC_IP. Follow it with: sudo journalctl -fu nocturne"
-      return "$DNS_PENDING"
+      exit "$DNS_PENDING"
       ;;
     *)
       summary "Not finished"

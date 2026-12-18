@@ -53,8 +53,7 @@ public class DashboardChartDataAssemblerTests
             MaxCob = 60.0,
 
             GlucoseData = new List<GlucosePointDto> { new() { Time = 1700000000000L, Sgv = 120.0, Direction = "Flat", DataSource = "dexcom" } },
-            GlucoseYMax = 300.0,
-            Thresholds = new ChartThresholdsDto { Low = 70, High = 180, VeryLow = 54, VeryHigh = 250, GlucoseYMax = 0 },
+            Thresholds = new ChartThresholdsDto { Low = 70, High = 180, VeryLow = 54, VeryHigh = 250 },
 
             BolusMarkers = new List<BolusMarkerDto> { new() { Time = 1700000000000L, Insulin = 2.0, TreatmentId = "t1", BolusType = BolusType.MealBolus, IsOverride = false, DataSource = "loop" } },
             CarbMarkers = new List<CarbMarkerDto> { new() { Time = 1700000000000L, Carbs = 45.0, MealPeriod = MealPeriod.Lunch, TreatmentId = "t2", IsOffset = false, DataSource = "loop" } },
@@ -102,13 +101,10 @@ public class DashboardChartDataAssemblerTests
         result.MaxIob.Should().Be(context.MaxIob);
         result.MaxCob.Should().Be(context.MaxCob);
 
-        // Assert — Thresholds with expression: GlucoseYMax comes from context.GlucoseYMax, not context.Thresholds.GlucoseYMax
         result.Thresholds.Low.Should().Be(context.Thresholds.Low);
         result.Thresholds.High.Should().Be(context.Thresholds.High);
         result.Thresholds.VeryLow.Should().Be(context.Thresholds.VeryLow);
         result.Thresholds.VeryHigh.Should().Be(context.Thresholds.VeryHigh);
-        result.Thresholds.GlucoseYMax.Should().Be(context.GlucoseYMax);
-        result.Thresholds.GlucoseYMax.Should().NotBe(context.Thresholds.GlucoseYMax, "the with expression should override the stale value from context.Thresholds");
 
         // Assert — collection reference identity (same list instances passed through)
         result.IobSeries.Should().BeSameAs(context.IobSeries);

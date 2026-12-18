@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import type { ExtendedTimeInRangePercentages, GlycemicThresholds } from "#lib/api/index.js";
-  import { bgLabel } from "#lib/utils/formatting.js";
+  import { bgLabel, wholePercent } from "#lib/utils/formatting.js";
   import { hourlyBandSeries } from "../hourly-bands";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
 
@@ -28,7 +28,7 @@
   const shares = $derived(
     segments
       .filter((segment) => segment.share > 0 && segment.label)
-      .map((segment) => `${segment.label} ${Math.round(segment.share)}%`)
+      .map((segment) => `${segment.label} ${wholePercent(segment.share)}`)
       .join(", ")
   );
 </script>

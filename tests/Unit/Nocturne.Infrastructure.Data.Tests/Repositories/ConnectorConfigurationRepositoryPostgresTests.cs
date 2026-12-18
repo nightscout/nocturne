@@ -27,7 +27,7 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
     private NocturneDbContext Context(Guid tenant) =>
         TestContexts.Context(database.AppConnectionString, tenant);
 
-    private ConnectorConfigurationRepository Configurations(Guid scope) => new(new SuppliedContextFactory(() => Context(scope)));
+    private ConnectorConfigurationRepository Configurations(Guid scope) => new(new SuppliedContextFactory(() => Context(scope)), time: TimeProvider.System);
 
     private async Task<Guid> SeedTenantAsync()
     {

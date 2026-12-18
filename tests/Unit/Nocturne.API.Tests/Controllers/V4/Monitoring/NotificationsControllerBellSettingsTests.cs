@@ -32,7 +32,7 @@ public class NotificationsControllerBellSettingsTests
 
         return new NotificationsController(
             Mock.Of<IInAppNotificationService>(),
-            new NotificationActionAccess([], Mock.Of<IAlertAcknowledgementService>(), Mock.Of<ITenantAccessor>()),
+            new NotificationActionAccess(new NotificationActionHandlerTable([]), Mock.Of<IAlertAcknowledgementService>(), Mock.Of<ITenantAccessor>()),
             new NotificationBell(
                 _mutes.Object,
                 new NotificationTemplateRegistry().AddBuiltInTemplates(),

@@ -59,7 +59,8 @@ public static class TenantOwnerFilter
     /// <summary>
     /// Whether the member holds the owner role and stopping would leave the tenant with no active
     /// owner, or, when the member can sign in (<see cref="OrphanedSubjectFilter"/>), with no other
-    /// owner who can.
+    /// owner who can. An owner whose only way in is Nocturne Relay counts as one who cannot
+    /// (<see cref="OrphanedSubjectFilter.OrphanedWithoutRelayOf"/>): the relay stops when its plan ends.
     /// </summary>
     /// <remarks>
     /// An owner holds <see cref="Scope.FullAccess"/>, so an owner who can sign in is a member
@@ -80,7 +81,7 @@ public static class TenantOwnerFilter
         IAccountLinkRoute linkRoute,
         CancellationToken ct = default)
     {
-        var stuck = db.OrphanedSubjectsOf(tenantId, linkRoute);
+        var stuck = db.OrphanedWithoutRelayOf(tenantId, linkRoute);
         var member = await db.TenantMembers.AsNoTracking()
             .Owning()
             .Where(m => m.Id == memberId && m.TenantId == tenantId)

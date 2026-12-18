@@ -119,7 +119,7 @@ describe('createRefInstance', () => {
     createRefInstance(engine, documents, { id: 'avatar-wash', seed: 3 }, { detail: 'small', simResolution: 0 }, instanceArgs);
     createRefInstance(engine, documents, { icon: clock, name: 'clock' }, {}, instanceArgs);
     expect(calls[0]).toEqual(['catalogue', 'avatar-wash', 3, 'water', 0.7, 'small', 'light', 0, 4000, 0, 0.8, 1]);
-    expect(calls[1]).toEqual(['icon', JSON.stringify(clock), 'clock', undefined, 'moonlight', 0.7, 'large', 'light', 0, '{"markRadius":1.4}', 4000, 0, 0.8, 1]);
+    expect(calls[1]).toEqual(['icon', JSON.stringify(clock), 'clock', undefined, 'moonlight', 0.7, 'large', 'light', 0, '', 4000, 0, 0.8, 1]);
   });
 
   it('goes through the scene document on a build without the direct constructors', () => {
@@ -161,7 +161,7 @@ describe('resolveSceneJson with an icon source', () => {
       'small',
       'dark',
       0,
-      '{"markRadius":1.4}',
+      '',
     ]);
     expect(calls[1]).toEqual([
       JSON.stringify(clock),
@@ -172,7 +172,7 @@ describe('resolveSceneJson with an icon source', () => {
       'large',
       'light',
       0,
-      '{"markRadius":1.4}',
+      '',
     ]);
   });
 
@@ -185,10 +185,14 @@ describe('resolveSceneJson with an icon source', () => {
         return '{"version":1}';
       },
     };
+    resolveSceneJson(module, { icon: clock, name: 'key' });
+    resolveSceneJson(module, { icon: clock, name: 'key', hints: { holes: [] } });
+    resolveSceneJson(module, { icon: clock, name: 'key', hints: { smallMarks: 1 } });
     resolveSceneJson(module, { icon: clock, name: 'clock', hints: { markRadius: 2 } });
-    resolveSceneJson(module, { icon: clock, name: 'clock', hints: { smallMarks: 1 } });
-    expect(calls[0][8]).toBe('{"markRadius":2}');
-    expect(calls[1][8]).toBe('{"markRadius":1.4,"smallMarks":1}');
+    expect(calls[0][8]).toBe('{"holes":[[7.5,15.5,2.2]]}');
+    expect(calls[1][8]).toBe('{"holes":[]}');
+    expect(calls[2][8]).toBe('{"holes":[[7.5,15.5,2.2]],"smallMarks":1}');
+    expect(calls[3][8]).toBe('{"markRadius":2}');
   });
 
   it('sends an empty hints string for names without built-in tuning', () => {
@@ -205,13 +209,29 @@ describe('resolveSceneJson with an icon source', () => {
   });
 
   it('merges only defined caller fields and leaves the table readable', () => {
-    expect(mergeIconHints('database')).toEqual({ fill: [1] });
-    expect(mergeIconHints('database', { fill: [2] })).toEqual({ fill: [2] });
-    expect(mergeIconHints('battery', {})).toEqual({ markRadius: 1.6 });
+    expect(mergeIconHints('key')).toEqual({ holes: [[7.5, 15.5, 2.2]] });
+    expect(mergeIconHints('key', { holes: [[1, 2, 3]] })).toEqual({ holes: [[1, 2, 3]] });
+    expect(mergeIconHints('key', {})).toEqual({ holes: [[7.5, 15.5, 2.2]] });
+    expect(mergeIconHints('key', { wash: undefined, washScale: 0.8 })).toEqual({ holes: [[7.5, 15.5, 2.2]], washScale: 0.8 });
     expect(mergeIconHints('unknown')).toBeUndefined();
     expect(mergeIconHints('unknown', { smallMarks: 2 })).toEqual({ smallMarks: 2 });
     expect(ICON_HINTS['key']).toEqual({ holes: [[7.5, 15.5, 2.2]] });
-    const typed: IconHints = { fill: [1], markRadius: 1.4, smallMarks: 4, holes: [[0, 0, 1]], bodyRole: 'accent', markRole: 'glow' };
+    // The ink-and-wash mapping needs no per-icon rescue for silhouettes or mark counts.
+    expect(ICON_HINTS['database']).toBeUndefined();
+    expect(ICON_HINTS['cpu']).toBeUndefined();
+    const typed: IconHints = {
+      fill: [1],
+      markRadius: 1.4,
+      smallMarks: 4,
+      holes: [[0, 0, 1]],
+      bodyRole: 'accent',
+      markRole: 'glow',
+      tintRole: 'base_wash',
+      wash: false,
+      washScale: 0.9,
+      tint: false,
+      inkFirst: true,
+    };
     expect(typed.fill).toEqual([1]);
   });
 

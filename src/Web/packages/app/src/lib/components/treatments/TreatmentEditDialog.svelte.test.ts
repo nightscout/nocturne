@@ -201,6 +201,20 @@ describe("TreatmentEditDialog", () => {
       expect(sent.curve).toBeUndefined();
     });
 
+    it("sends the own-insulin flag for a typed insulin with no formulation", async () => {
+      createInsulin.mockClear();
+      await openAddInsulin();
+
+      await page.getByLabelText("Brand / name").fill("Custom insulin");
+      await expect
+        .element(page.getByRole("checkbox", { name: "This is my own insulin, not a catalog one" }))
+        .toBeChecked();
+      await page.getByRole("button", { name: "Add insulin" }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      expect(createInsulin.mock.calls[0][0].isOwnInsulin).toBe(true);
+    });
+
     it("starts the concentration empty and sends none for an insulin with no formulation", async () => {
       createInsulin.mockClear();
       await openAddInsulin();

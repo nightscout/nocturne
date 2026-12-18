@@ -173,6 +173,27 @@ describe("Login page", () => {
     await expect.element(page.getByTestId("request-membership-link")).toBeInTheDocument();
   });
 
+  it("tells a person whose provider email is an account's to sign in the usual way one time", async () => {
+    state.url = new URL("http://sam.localhost/auth/login?returnUrl=%2Fcalendar");
+    render(LoginPage, { data: { identityOffer: { providerName: "GitHub" } } } as never);
+
+    const notice = page.getByTestId("sign-in-account-match");
+    await expect.element(notice).toHaveTextContent("You already have an account");
+    await expect
+      .element(notice)
+      .toHaveTextContent(
+        "Sign in one time with your usual method. Then Nocturne asks if you want to add GitHub as a sign-in method."
+      );
+    await expect.element(page.getByTestId("sign-in-refused")).not.toBeInTheDocument();
+  });
+
+  it("shows no account notice from the address alone", async () => {
+    refusedWith("account_match");
+
+    await expect.element(page.getByTestId("sign-in-card")).toBeVisible();
+    await expect.element(page.getByTestId("sign-in-account-match")).not.toBeInTheDocument();
+  });
+
   it("shows no refusal for a reason it does not know, and never prints the reason", async () => {
     refusedWith("<b>boom</b>");
 

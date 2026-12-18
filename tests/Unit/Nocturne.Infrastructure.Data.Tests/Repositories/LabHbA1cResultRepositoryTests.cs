@@ -18,7 +18,7 @@ public class LabHbA1cResultRepositoryTests : IDisposable
     {
         _context = TestDbContextFactory.CreateInMemoryContext();
         _context.TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
-        _repository = new LabHbA1cResultRepository(new TestNocturneDbContextFactory(_context));
+        _repository = new LabHbA1cResultRepository(new TestNocturneDbContextFactory(_context), time: TimeProvider.System);
     }
 
     public void Dispose()

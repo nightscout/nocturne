@@ -16,7 +16,6 @@ public interface IInAppNotificationService
         CancellationToken cancellationToken = default
     );
 
-    /// <param name="type">The notification type string (e.g., "alert.firing", "meal_matching.suggested_match")</param>
     /// <param name="category">Optional category override (falls back to template default)</param>
     /// <param name="urgency">Optional urgency override (falls back to template default)</param>
     /// <param name="icon">Optional icon override (falls back to template default)</param>
@@ -31,7 +30,7 @@ public interface IInAppNotificationService
     /// </exception>
     Task<InAppNotificationDto> CreateNotificationAsync(
         string userId,
-        string type,
+        InAppNotificationType type,
         string title,
         NotificationCategory? category = null,
         NotificationUrgency? urgency = null,
@@ -52,7 +51,7 @@ public interface IInAppNotificationService
     /// <returns>Whether a notification was created: not when one stood, nor when a person it names is gone.</returns>
     Task<bool> CreateNotificationUnlessActiveAsync(
         string userId,
-        string type,
+        InAppNotificationType type,
         string title,
         string sourceId,
         NotificationCategory? category = null,
@@ -69,7 +68,7 @@ public interface IInAppNotificationService
     /// <returns>Whether an active notification was found.</returns>
     Task<bool> ReplaceMetadataBySourceAsync(
         string userId,
-        string type,
+        InAppNotificationType type,
         string sourceId,
         Dictionary<string, object> metadata,
         CancellationToken cancellationToken = default
@@ -138,7 +137,7 @@ public interface IInAppNotificationService
     /// <returns>True if a notification was found and archived, false otherwise</returns>
     Task<bool> ArchiveBySourceAsync(
         string userId,
-        string type,
+        InAppNotificationType type,
         string sourceId,
         NotificationArchiveReason reason,
         CancellationToken cancellationToken = default

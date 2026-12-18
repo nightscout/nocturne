@@ -1,7 +1,5 @@
 <script lang="ts">
-    import { ArtworkHero } from "water-ui";
     import { resolve } from "$app/paths";
-    import { DOCS_HERO } from "#lib/data/docs-artwork.js";
     import Callout from "@nocturne/cms/components/Callout.svelte";
     import CodeBlock from "#lib/components/docs/CodeBlock.svelte";
     import SupportNocturne from "#lib/components/docs/SupportNocturne.svelte";
@@ -13,7 +11,6 @@
     import ApiCheck from "#lib/components/docs/site/ApiCheck.svelte";
     import { createInstallGuide } from "#lib/components/docs/install/guide.svelte.js";
 
-    const hero = DOCS_HERO["installation/move-server"];
 
     const guide = createInstallGuide({ id: "move-server" });
     const install = $derived(guide.choice("install", "install-script"));
@@ -175,16 +172,6 @@
 </script>
 
 <div class="max-w-3xl">
-    {#if hero}
-        <ArtworkHero
-            artwork={hero.artwork}
-            palette={hero.palette}
-            motion="auto"
-            autoplay="once"
-            size={400}
-            wrap={hero.wrap ?? true}
-        />
-    {/if}
     <h1 class="text-4xl font-bold tracking-tight mb-4">Move to another server</h1>
     <p class="text-lg text-muted-foreground mb-8">
         Move Nocturne to new hardware with all of its data. You copy the stopped PostgreSQL data to
@@ -264,7 +251,8 @@
                 In Portainer on the old server, go to your <strong class="text-foreground">nocturne</strong>
                 stack and select <strong class="text-foreground">Editor</strong>. Copy the
                 <strong class="text-foreground">Environment variables</strong> to a file and keep it
-                safe. They include <code class={CODE}>INSTANCE_KEY</code> and the database passwords.
+                safe. They include <code class={CODE}>INSTANCE_KEY</code>,
+                <code class={CODE}>DATA_PROTECTION_KEY</code> and the database passwords.
                 The database does not hold them. Also note the name of the stack. If you edited the
                 stack file, copy it too.
             </li>
@@ -352,8 +340,8 @@
         <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
             <li><code class={CODE}>{ARCHIVE_FILE}</code>, your whole database.</li>
             <li>
-                <code class={CODE}>.env</code>. It holds <code class={CODE}>INSTANCE_KEY</code> and the
-                database passwords. The database does not hold them. If you lost it, see
+                <code class={CODE}>.env</code>. It holds <code class={CODE}>INSTANCE_KEY</code>,
+                <code class={CODE}>DATA_PROTECTION_KEY</code> and the database passwords. The database does not hold them. If you lost it, see
                 <a href={resolve("/docs/installation/lost-env-file")} class="text-primary hover:underline">Lost the .env file</a>.
             </li>
             {#if !installScript}
@@ -471,8 +459,8 @@
                 Run the installer on the new server. It finds the <code class={CODE}>.env</code> file
                 and the restored database, keeps their keys and passwords, and starts Nocturne. It also
                 starts Nocturne again when the server restarts. If you ran the installer on the old
-                server with <code class={CODE}>EDGE=proxy</code> or <code class={CODE}>PROXY_BIND</code>,
-                add the same values to the command.
+                server with <code class={CODE}>EDGE=proxy</code>, <code class={CODE}>PROXY_BIND</code> or
+                <code class={CODE}>PROXY_PORT</code>, add the same values to the command.
             {:else}
                 Start the stack:
             {/if}

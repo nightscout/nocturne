@@ -109,5 +109,8 @@ public enum ConnectorPropertyKey
     SyncHeartRate,
     SyncBodyWeight,
     SyncSleep,
+    SyncHydration,
+    NutritionAsCarbs,
+    NutritionToLoops,
 
 }

@@ -79,7 +79,7 @@ public class DirectGrantControllerTests : IDisposable
             TimeProvider.System,
             new Mock<ILogger<DirectGrantService>>().Object);
 
-        _controller = new DirectGrantController(new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), directGrantService);
+        _controller = new DirectGrantController(new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System), directGrantService);
         _controller.ControllerContext = new ControllerContext
         {
             HttpContext = httpContext,

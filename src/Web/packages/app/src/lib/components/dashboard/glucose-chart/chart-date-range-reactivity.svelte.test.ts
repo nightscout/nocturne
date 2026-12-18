@@ -43,21 +43,13 @@ function requestedStarts(): number[] {
   return getChartData.mock.calls.map(([window]) => window.startTime);
 }
 
-/**
- * Each component builds its own engine, so each has to keep its `dateRange` prop reactive
- * independently — see `ChartDataEngineOptions.dateRange`.
- */
-describe.each([
-  ["GlucoseChart", "chart"],
-  ["GlucoseChartCard", "card"],
-] as const)("%s date range", (_name, component) => {
+describe("GlucoseChartCard date range", () => {
   it("refetches when the range prop changes", async () => {
     getChartData.mockClear();
 
     let setRange!: (range: { from: Date; to: Date }) => void;
     render(Harness, {
       props: {
-        component,
         initialRange: day(0),
         onready: (set) => (setRange = set),
       },

@@ -180,6 +180,7 @@ public static class ConfigurationExtensions
         ///     connector shares (<c>Connectors:Settings</c>), the connector's own section, then
         ///     environment variables.
         /// </summary>
+        /// <param name="config">The configuration the sections are bound onto.</param>
         /// <param name="connectorName">The connector name (e.g., "Glooko", "Dexcom")</param>
         public void BindConnectorConfiguration<T>(T config, string connectorName)
             where T : BaseConnectorConfiguration

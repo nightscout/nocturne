@@ -170,10 +170,10 @@ public sealed class GoogleHealthGrantHoldersTests(GoogleHealthPostgresFixture fi
         });
         var http = new HttpClient(new RevokeRecorder(revoked));
         disposables.Add(http);
-        var oauth = new GoogleHealthAuthTokenProvider(http, new ConnectorTokenCache(),
+        var oauth = new GoogleHealthAuthTokenProvider(http, new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<GoogleHealthConnectorConfiguration>(null, null, null),
             accessor, platform.Object, NullLogger<GoogleHealthAuthTokenProvider>.Instance,
-            Mock.Of<IRetryDelayStrategy>());
+            Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
         return new GoogleHealthSessionStore(SecretsOf(tenant), oauth, holders, accessor, platform.Object,
             NullLogger<GoogleHealthSessionStore>.Instance, TimeProvider.System);
     }

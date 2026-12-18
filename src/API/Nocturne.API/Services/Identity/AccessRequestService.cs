@@ -58,7 +58,7 @@ public class AccessRequestService(
             await using var unit = await DbUnitOfWork.OpenForTenantAsync(contexts, tenant, ct);
             var tenantMembers = new TenantMembershipRepository(unit, linkRoute);
             var username = await AccessRequestUsername.ChooseAsync(tenantMembers, tenant, subject, ct);
-            if (await new SubjectRepository(unit, linkRoute).UpdateAsync(
+            if (await new SubjectRepository(unit, linkRoute, time).UpdateAsync(
                     subjectId, SubjectEdit.AccessApproved with { Username = username }, ct) is SubjectChange.NotFound)
                 return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.NotFound);
 

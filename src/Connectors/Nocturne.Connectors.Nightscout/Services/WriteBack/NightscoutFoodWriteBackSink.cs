@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 
@@ -21,6 +20,5 @@ public class NightscoutFoodWriteBackSink(
 {
     protected override string Endpoint => "/api/v1/food";
 
-    protected override bool ShouldSkip(Food item)
-        => DataSources.IsNightscoutConnector(item.DataSource);
+    protected override string? DataSourceOf(Food item) => item.DataSource;
 }

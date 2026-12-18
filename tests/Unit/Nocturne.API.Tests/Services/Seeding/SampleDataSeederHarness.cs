@@ -82,7 +82,7 @@ internal sealed class SampleDataSeederHarness : IDisposable
         return new SampleDataSeeder(
             tenant,
             contexts,
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             entries.Object,
             treatments.Object,
             sleep.Object,

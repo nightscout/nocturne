@@ -266,8 +266,7 @@ public class DevAdminController : ControllerBase
                     Dictionary<string, string>? plaintext = null;
                     try
                     {
-                        var encrypted = JsonSerializer.Deserialize<Dictionary<string, string>>(
-                            c.SecretsJson, JsonOptions) ?? [];
+                        var encrypted = SecretMap.Parse(c.SecretsJson);
                         if (encrypted.Count > 0 && _encryption.IsConfigured)
                             plaintext = _encryption.DecryptSecrets(encrypted);
                         else if (encrypted.Count > 0)
@@ -275,10 +274,10 @@ public class DevAdminController : ControllerBase
                                 "Encryption not configured; skipping secret decryption for connector {Id}",
                                 c.Id);
                     }
-                    catch (Exception ex)
+                    catch (JsonException ex)
                     {
                         _logger.LogWarning(ex,
-                            "Failed to decrypt secrets for connector config {Id}", c.Id);
+                            "Stored secrets for connector config {Id} are not valid JSON", c.Id);
                     }
 
                     return new ConnectorConfigSnapshotDto
@@ -1098,14 +1097,8 @@ public class DevAdminController : ControllerBase
         var tokens = await sessionService.IssueSessionAsync(
             subjectResult.Subject.Id, sessionContext, ct);
 
-        var baseDomain = baseDomainOptions.Value.BaseDomain;
-        string? url = null;
-        string? loginLink = null;
-        if (!string.IsNullOrEmpty(baseDomain))
-        {
-            url = $"https://{tenant.Slug}.{baseDomain}";
-            loginLink = $"{url}/api/v4/dev-only/auth/login?redirect=%2F";
-        }
+        var url = baseDomainOptions.Value.TenantOrigin(tenant.Slug);
+        var loginLink = LoginLink(url);
 
         return Ok(new DevSeedTenantResponse(
             tenant.Id,
@@ -1120,6 +1113,9 @@ public class DevAdminController : ControllerBase
             seeded?.SleepSessions ?? 0,
             seeded));
     }
+
+    internal static string? LoginLink(string? tenantOrigin) =>
+        tenantOrigin is null ? null : $"{tenantOrigin}/api/v4/dev-only/auth/login?redirect=%2F";
 
     // ── Sample data ─────────────────────────────────────────────────────────
 

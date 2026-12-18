@@ -133,7 +133,6 @@ public class CurrentTherapyStateControllerTests
         response.Thresholds.Low.Should().Be(70);
         response.Thresholds.High.Should().Be(180);
         response.Thresholds.VeryHigh.Should().Be(250);
-        response.Thresholds.GlucoseYMax.Should().Be(400);
         response.Thresholds.TargetLow.Should().Be(80.0);
         response.Thresholds.TargetHigh.Should().Be(160.0);
     }
@@ -161,7 +160,6 @@ public class CurrentTherapyStateControllerTests
         var response = Assert.IsType<CurrentTherapyStateResponse>(
             Assert.IsType<OkObjectResult>(result.Result).Value);
         response.Thresholds.Low.Should().Be(70);
-        response.Thresholds.GlucoseYMax.Should().Be(400);
         response.Thresholds.TargetLow.Should().BeNull();
         response.Thresholds.TargetHigh.Should().BeNull();
     }

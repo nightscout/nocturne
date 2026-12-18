@@ -11,9 +11,13 @@ vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
 
 import UploaderSetupDialog from "./UploaderSetupDialog.svelte";
 
-const AAPS: UploaderApp = { id: "aaps", platform: UploaderPlatform.Android };
-const JUGGLUCO: UploaderApp = { id: "juggluco", platform: UploaderPlatform.Android };
-const ROCKIT: UploaderApp = { id: "rockit", platform: UploaderPlatform.Mobile };
+const AAPS: UploaderApp = { id: "aaps", name: "AndroidAPS", platform: UploaderPlatform.Android };
+const JUGGLUCO: UploaderApp = {
+  id: "juggluco",
+  name: "Juggluco",
+  platform: UploaderPlatform.Android,
+};
+const ROCKIT: UploaderApp = { id: "rockit", name: "Rockit", platform: UploaderPlatform.Mobile };
 
 describe("UploaderSetupDialog API key", () => {
   beforeEach(() => {

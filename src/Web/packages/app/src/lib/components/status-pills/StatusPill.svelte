@@ -4,6 +4,7 @@
   import type { AlertLevel, PillInfoItem } from "#lib/types/status-pills.js";
   import { cn } from "#lib/utils/index.js";
   import { SEVERITY_STYLES } from "#lib/utils/severity-style.js";
+  import type { Icon } from "@lucide/svelte";
   import PlusCircle from "@lucide/svelte/icons/circle-plus";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import History from "@lucide/svelte/icons/history";
@@ -13,6 +14,8 @@
     value: string;
     /** Label for the pill */
     label: string;
+    /** Icon shown after the label */
+    labelIcon?: typeof Icon;
     /** Array of info items for popover */
     info?: PillInfoItem[];
     /** Alert level for styling */
@@ -32,6 +35,7 @@
   let {
     value,
     label,
+    labelIcon: LabelIcon,
     info = [],
     level = "none",
     isStale = false,
@@ -56,7 +60,9 @@
 </script>
 
 {#snippet item()}
-  <span class={labelClasses} data-pill-label>{label}</span>
+  <span class="{labelClasses} inline-flex items-center gap-1" data-pill-label
+    >{label}{#if LabelIcon}<LabelIcon class="size-3" aria-hidden="true" />{/if}</span
+  >
   <span
     class="flex items-center gap-1 text-sm font-medium tabular-nums {SEVERITY_STYLES[level].text}"
     data-pill-value
@@ -80,7 +86,9 @@
     </Popover.Trigger>
     <Popover.Content class="w-80 p-0" align="center" side="bottom">
       <div class="px-4 py-3 border-b border-border">
-        <h4 class="font-semibold text-sm">{label}</h4>
+        <h4 class="flex items-center gap-1 font-semibold text-sm">
+          {label}{#if LabelIcon}<LabelIcon class="size-3.5" aria-hidden="true" />{/if}
+        </h4>
         <p class="text-xs text-muted-foreground">{value}</p>
       </div>
       <div class="px-4 py-3 space-y-2 max-h-80 overflow-y-auto">

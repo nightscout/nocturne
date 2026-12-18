@@ -78,7 +78,7 @@ public class OwnerNotices(
 
             await notifications.CreateNotificationAsync(
                 userId: ownerId,
-                type: notice.Type.ToWireString(),
+                type: notice.Type,
                 title: notice.Title.ToWireString(),
                 subtitle: notice.Subtitle?.ToWireString(),
                 urgency: notice.Urgency,

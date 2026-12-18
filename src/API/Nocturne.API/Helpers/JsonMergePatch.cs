@@ -89,7 +89,7 @@ internal static class JsonMergePatch
                     {
                         var at = Join(path, prop.Name);
                         var known = info.Properties.FirstOrDefault(p => p.Name == prop.Name)
-                            ?? throw new ArgumentException($"{at} is not a property of {type.Name}", nameof(patch));
+                            ?? throw new ArgumentException($"{LogText.Quote(at)} is not a property of {type.Name}", nameof(patch));
                         EnsureNamesOf(known.PropertyType, prop.Value, options, at);
                     }
                 }

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Treatments;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
@@ -24,9 +25,7 @@ public class V4ToLegacyProjectionServiceTombstonePostgresTests(V4ToLegacyProject
     private NocturneDbContext Context(Guid tenant) => TestContexts.Context(database.AppConnectionString, tenant);
 
     private V4ToLegacyProjectionService Projection(Guid tenant) => new(
-        Mock.Of<IBolusRepository>(), Mock.Of<ICarbIntakeRepository>(), Mock.Of<IBGCheckRepository>(),
-        Mock.Of<INoteRepository>(), Mock.Of<IDeviceEventRepository>(), Mock.Of<ITempBasalRepository>(),
-        Mock.Of<IBolusCalculationRepository>(), Mock.Of<IProfileActivationRepository>(),
+        TestLegacyRepositories.Of(),
         Mock.Of<ITreatmentFoodService>(), new SuppliedContextFactory(() => Context(tenant)),
         NullLogger<V4ToLegacyProjectionService>.Instance);
 

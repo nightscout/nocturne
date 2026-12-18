@@ -39,6 +39,7 @@
   import {
     GROUP_LETTERS,
     boundsText,
+    glucoseBoundsText,
     fromDisplay,
     toDisplay,
     sinceMealHeading,
@@ -281,7 +282,10 @@
       case "minutesSinceMeal":
         return sinceMealHeading(moment.minutesSinceMeal) ?? "Time since the last carbs: not set";
       case "startGlucose": {
-        const text = boundsText(toDisplay(moment.startGlucose, ws.glucoseUnits), ws.glucoseUnit);
+        const text = glucoseBoundsText(
+          toDisplay(moment.startGlucose, ws.glucoseUnits),
+          ws.glucoseUnits
+        );
         return text ? `Glucose ${text}` : "Glucose at the event: not set";
       }
       case "insulinOnBoard": {

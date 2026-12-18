@@ -43,14 +43,14 @@ public class GlookoConnectorService
         ILogger<GlookoConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         GlookoAuthTokenProvider tokenProvider,
+        TimeProvider timeProvider,
         IConnectorPublisher? publisher = null,
         IMealMatchLinker? mealMatchLinker = null,
         ITimezoneTimelineService? timezoneTimelineService = null,
         IDeviceClockService? deviceClockService = null,
-        TimeProvider? timeProvider = null,
         TimeSpan? endpointPause = null
     )
-        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, publisher, timeProvider)
+        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, timeProvider, publisher)
     {
         _mealMatchLinker = mealMatchLinker;
         _timezoneTimelineService = timezoneTimelineService;
@@ -256,15 +256,17 @@ public class GlookoConnectorService
         GlookoSyncContext context, string endpoint, DateTime startDate, DateTime endDate)
     {
         var patientCode = context.PatientCode;
-        var maxCount = Math.Max(1, (int)Math.Ceiling((endDate - startDate).TotalMinutes / 5));
 
         return $"{endpoint}?patient={patientCode}"
              + $"&startDate={IsoTimestamp.Format(startDate)}"
              + $"&endDate={IsoTimestamp.Format(endDate)}"
              + $"&lastGuid={GlookoConstants.LegacyLastGuid}"
              + $"&lastUpdatedAt={IsoTimestamp.Format(startDate)}"
-             + $"&limit={maxCount}";
+             + $"&limit={V2RecordLimit(startDate, endDate)}";
     }
+
+    private static int V2RecordLimit(DateTime startDate, DateTime endDate) =>
+        Math.Max(1, (int)Math.Ceiling((endDate - startDate).TotalMinutes / 5));
 
     private static string ConstructV3GraphUrl(GlookoSyncContext context, DateTime startDate, DateTime endDate)
     {
@@ -393,7 +395,7 @@ public class GlookoConnectorService
                     // A request carrying an explicit end is a reset/backfill: it rescans its window
                     // from the start. An open-ended background sync resumes incrementally.
                     await RunSyncPassAsync(
-                        context, from, !request.To.HasValue, chunks, activeTypes, result, cancellationToken);
+                        context, from, to, !request.To.HasValue, chunks, activeTypes, result, cancellationToken);
                     break;
                 }
                 catch (GlookoSessionRejectedException ex) when (attempt == 0)
@@ -585,6 +587,7 @@ public class GlookoConnectorService
     private async Task RunSyncPassAsync(
         GlookoSyncContext context,
         DateTime? from,
+        DateTime to,
         bool incremental,
         List<(DateTime From, DateTime To)> chunks,
         HashSet<SyncDataType> activeTypes,
@@ -595,7 +598,7 @@ public class GlookoConnectorService
         // once for the whole pass instead of per chunk, and brings its own profile source.
         if (context.Config.UseSsv2Sync)
         {
-            await FetchAndMapViaSsv2Async(context, from, incremental, activeTypes, result, cancellationToken);
+            await FetchAndMapViaSsv2Async(context, from, to, incremental, activeTypes, result, cancellationToken);
             return;
         }
 
@@ -687,7 +690,8 @@ public class GlookoConnectorService
         var batchData = await FetchBatchDataAsync(context, fromDate, toDate, activeTypes, result);
         if (batchData == null) return false;
 
-        await MapAndPublishV2BatchAsync(context, batchData, activeTypes, result, cancellationToken);
+        await MapAndPublishV2BatchAsync(context, batchData, new GlookoBasalRead((fromDate, toDate), ShortBasalFeeds(context), []),
+            activeTypes, result, cancellationToken);
         return true;
     }
 
@@ -700,6 +704,7 @@ public class GlookoConnectorService
     private async Task<bool> MapAndPublishV2BatchAsync(
         GlookoSyncContext context,
         GlookoBatchData batchData,
+        GlookoBasalRead basalRead,
         HashSet<SyncDataType> activeTypes,
         SyncResult result,
         CancellationToken cancellationToken)
@@ -740,11 +745,67 @@ public class GlookoConnectorService
                 stateSpans, config, cancellationToken));
 
         var tempBasals = context.TempBasalMapper.TransformV2ToTempBasals(batchData);
-        landed &= Landed(activeTypes, SyncDataType.TempBasals, tempBasals,
-            await PublishRecordTypeAsync(result, activeTypes,
-                tempBasals, config, cancellationToken));
+        landed &= Landed(activeTypes, SyncDataType.TempBasals, tempBasals.Spans,
+            await PublishTempBasalsAsync(context, result, activeTypes, tempBasals, basalRead, cancellationToken));
 
         return landed;
+    }
+
+    /// <summary>
+    ///     Publishes temp basals with the reader of their raw start, so a span stored under an earlier time zone
+    ///     history is not taken for one Glooko removed. A re-correction keeps the route's publish, which moves
+    ///     the stored spans and deletes none. So does a batch that may hold less than Glooko has in its window
+    ///     (<see cref="KeepsEveryStoredSpan"/>). A span Glooko sent from outside the window is stored by a
+    ///     publish of its own that deletes none, so it never widens the range the batch counts as read.
+    /// </summary>
+    private Task<bool> PublishTempBasalsAsync(
+        GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes, GlookoTempBasals tempBasals,
+        GlookoBasalRead basalRead, CancellationToken cancellationToken) =>
+        PublishRecordTypeAsync(result, activeTypes, tempBasals.Spans, context.Config, cancellationToken,
+            publish: Recorrecting
+                ? null
+                : async (publisher, spans, source, origin, token) =>
+                {
+                    var asked = spans.ToLookup(span => basalRead.Window is not { } window
+                        || GlookoTempBasalId.PositionOf(span.LegacyId!) is { At: var at }
+                        && at >= window.From.Ticks && at <= window.To.Ticks);
+                    var deletes = !KeepsEveryStoredSpan(context, tempBasals, basalRead, asked[true].Any());
+                    var landed = await PublishAsync(asked[true], deletes);
+                    return await PublishAsync(asked[false], reconcile: false) && landed;
+
+                    async Task<bool> PublishAsync(IEnumerable<TempBasal> part, bool reconcile) =>
+                        !part.Any() || await publisher.Treatments.PublishTempBasalsAsync(
+                            part, source, origin, token, reconcile: reconcile, positionOf: GlookoTempBasalId.PositionOf);
+                });
+
+    /// <summary>
+    ///     Whether the batch may hold less than Glooko has in its window, so that a stored span absent from it may
+    ///     still be at Glooko. Logs why: a missing V3 series once per sync as a warning, any other reason once per
+    ///     publish that has a span inside the window, since only that part could delete.
+    /// </summary>
+    private bool KeepsEveryStoredSpan(
+        GlookoSyncContext context, GlookoTempBasals tempBasals, GlookoBasalRead basalRead, bool reconcilesAny)
+    {
+        var newlyMissing = basalRead.MissingSeries.Where(context.MissingSeriesWarned.Add).ToList();
+        if (newlyMissing.Count > 0)
+            _logger.LogWarning(
+                "[{ConnectorSource}] The Glooko graph answer is missing the series {MissingSeries}, so temp basals "
+                + "Glooko removes stay stored until they come back",
+                ConnectorSource, string.Join(", ", newlyMissing));
+
+        List<string> reasons = [];
+        if (basalRead.Window is null)
+            reasons.Add("an incremental pass reads only the records changed since its cursors");
+        if (basalRead.ShortFeeds.Count > 0)
+            reasons.Add($"not read to the end: {string.Join(", ", basalRead.ShortFeeds)}");
+        if (tempBasals.SkippedRecords > 0)
+            reasons.Add($"basal records the mapper could not read: {tempBasals.SkippedRecords}");
+        if (reasons.Count > 0 && reconcilesAny)
+            _logger.LogInformation(
+                "[{ConnectorSource}] The temp basal publish deletes no stored span: {Reason}",
+                ConnectorSource, string.Join("; ", reasons));
+
+        return reasons.Count > 0 || basalRead.MissingSeries.Count > 0;
     }
 
     /// <summary>
@@ -841,9 +902,10 @@ public class GlookoConnectorService
             context.StateSpanMapper.TransformV3ToProfileActivations(v3Data),
             config, cancellationToken, "profile changes");
 
-        await PublishRecordTypeAsync(result, activeTypes,
+        await PublishTempBasalsAsync(context, result, activeTypes,
             context.TempBasalMapper.TransformV3ToTempBasals(v3Data),
-            config, cancellationToken);
+            new GlookoBasalRead((fromDate, toDate), [], MissingBasalSeries(v3Data)),
+            cancellationToken);
 
         // Device events and system events share one ItemsSynced entry: system events count under DeviceEvents.
         await PublishRecordTypeAsync(result, activeTypes,
@@ -856,6 +918,23 @@ public class GlookoConnectorService
 
         return true;
     }
+
+    /// <summary>
+    ///     The series the temp basals come from that the graph answer left out. Glooko sends a series that has
+    ///     no points as an empty one, so a missing one was not read.
+    /// </summary>
+    private static List<string> MissingBasalSeries(GlookoV3GraphResponse graph) =>
+    [
+        .. new (string Name, object? Points)[]
+            {
+                ("scheduledBasal", graph.Series?.ScheduledBasal),
+                ("temporaryBasal", graph.Series?.TemporaryBasal),
+                ("suspendBasal", graph.Series?.SuspendBasal),
+                ("lgsPlgs", graph.Series?.LgsPlgs),
+            }
+            .Where(series => series.Points is null)
+            .Select(series => series.Name),
+    ];
 
     /// <summary>
     ///     Publishes food catalog entries and attributes them to the carb intakes the store holds under
@@ -973,6 +1052,7 @@ public class GlookoConnectorService
         var patientCode = EnsureAuthenticatedAndGetCode(context);
         if (patientCode == null) return null;
 
+        context.FeedsReadInFull.Clear();
         _logger.LogInformation("Fetching comprehensive Glooko data from {From:yyyy-MM-dd} to {To:yyyy-MM-dd}", fromDate, toDate);
 
         var batchData = new GlookoBatchData();
@@ -981,48 +1061,27 @@ public class GlookoConnectorService
         // what the endpoint is named: foods become carb intakes as well as catalog entries, a bolus
         // carries its own wizard carbs, and all three basal endpoints map to temp basals (suspends
         // additionally to a pump-mode span).
-        var endpointDefinitions = new (string Endpoint, SyncDataType[] Types, Action<JsonElement> Handler)[]
+        var endpointDefinitions = new (string Endpoint, string Property, SyncDataType[] Types, Action<JsonElement> Keep)[]
         {
-            (GlookoConstants.FoodsPath, [SyncDataType.CarbIntake, SyncDataType.Food], json =>
-            {
-                if (json.TryGetProperty("foods", out var el))
-                    batchData.Foods = JsonSerializer.Deserialize<GlookoFood[]>(el.GetRawText()) ?? [];
-            }),
-            (GlookoConstants.ScheduledBasalsPath, [SyncDataType.TempBasals], json =>
-            {
-                if (json.TryGetProperty("scheduledBasals", out var el))
-                    batchData.ScheduledBasals = JsonSerializer.Deserialize<GlookoBasal[]>(el.GetRawText()) ?? [];
-            }),
-            (GlookoConstants.NormalBolusesPath, [SyncDataType.Boluses, SyncDataType.CarbIntake], json =>
-            {
-                if (json.TryGetProperty("normalBoluses", out var el))
-                    batchData.NormalBoluses = JsonSerializer.Deserialize<GlookoBolus[]>(el.GetRawText()) ?? [];
-            }),
-            (GlookoConstants.CgmReadingsPath, [SyncDataType.Glucose], json =>
-            {
-                if (json.TryGetProperty("readings", out var el))
-                    batchData.Readings = JsonSerializer.Deserialize<GlookoCgmReading[]>(el.GetRawText()) ?? [];
-            }),
-            (GlookoConstants.MeterReadingsPath, [SyncDataType.ManualBG], json =>
-            {
-                if (json.TryGetProperty("readings", out var el))
-                    batchData.MeterReadings = JsonSerializer.Deserialize<GlookoMeterReading[]>(el.GetRawText()) ?? [];
-            }),
-            (GlookoConstants.SuspendBasalsPath, [SyncDataType.StateSpans, SyncDataType.TempBasals], json =>
-            {
-                if (json.TryGetProperty("suspendBasals", out var el))
-                    batchData.SuspendBasals = JsonSerializer.Deserialize<GlookoSuspendBasal[]>(el.GetRawText()) ?? [];
-            }),
-            (GlookoConstants.TemporaryBasalsPath, [SyncDataType.TempBasals], json =>
-            {
-                if (json.TryGetProperty("temporaryBasals", out var el))
-                    batchData.TempBasals = JsonSerializer.Deserialize<GlookoTempBasal[]>(el.GetRawText()) ?? [];
-            }),
+            (GlookoConstants.FoodsPath, "foods", [SyncDataType.CarbIntake, SyncDataType.Food],
+                records => batchData.Foods = records.Deserialize<GlookoFood[]>()),
+            (GlookoConstants.ScheduledBasalsPath, "scheduledBasals", [SyncDataType.TempBasals],
+                records => batchData.ScheduledBasals = records.Deserialize<GlookoBasal[]>()),
+            (GlookoConstants.NormalBolusesPath, "normalBoluses", [SyncDataType.Boluses, SyncDataType.CarbIntake],
+                records => batchData.NormalBoluses = records.Deserialize<GlookoBolus[]>()),
+            (GlookoConstants.CgmReadingsPath, "readings", [SyncDataType.Glucose],
+                records => batchData.Readings = records.Deserialize<GlookoCgmReading[]>()),
+            (GlookoConstants.MeterReadingsPath, "readings", [SyncDataType.ManualBG],
+                records => batchData.MeterReadings = records.Deserialize<GlookoMeterReading[]>()),
+            (GlookoConstants.SuspendBasalsPath, "suspendBasals", [SyncDataType.StateSpans, SyncDataType.TempBasals],
+                records => batchData.SuspendBasals = records.Deserialize<GlookoSuspendBasal[]>()),
+            (GlookoConstants.TemporaryBasalsPath, "temporaryBasals", [SyncDataType.TempBasals],
+                records => batchData.TempBasals = records.Deserialize<GlookoTempBasal[]>()),
         };
 
         for (var i = 0; i < endpointDefinitions.Length; i++)
         {
-            var (endpoint, types, handler) = endpointDefinitions[i];
+            var (endpoint, property, types, keep) = endpointDefinitions[i];
             var url = ConstructV2Url(context, endpoint, fromDate, toDate);
 
             if (i > 0)
@@ -1031,8 +1090,12 @@ public class GlookoConnectorService
             try
             {
                 var fetchResult = await FetchFromGlookoEndpointWithRetry(context, url);
-                if (fetchResult.HasValue)
-                    handler(fetchResult.Value);
+                if (fetchResult is { } answer && answer.TryGetProperty(property, out var records))
+                {
+                    keep(records);
+                    if (HoldsEveryRecord(answer, records, V2RecordLimit(fromDate, toDate)))
+                        context.FeedsReadInFull.Add(endpoint);
+                }
             }
             catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, context.CancellationToken))
             {
@@ -1062,6 +1125,22 @@ public class GlookoConnectorService
 
         return batchData;
     }
+
+    /// <summary>
+    ///     Whether a V2 answer holds all its window was asked for: Glooko says so, or it says nothing of pages
+    ///     and sent fewer records than the limit that would have cut it short.
+    /// </summary>
+    private static bool HoldsEveryRecord(JsonElement answer, JsonElement records, int limit) =>
+        records.ValueKind == JsonValueKind.Array
+        && (answer.TryGetProperty("lastPage", out var lastPage)
+            ? lastPage.ValueKind == JsonValueKind.True
+            : records.GetArrayLength() < limit);
+
+    private static List<string> ShortBasalFeeds(GlookoSyncContext context) =>
+    [
+        .. new[] { GlookoConstants.ScheduledBasalsPath, GlookoConstants.TemporaryBasalsPath, GlookoConstants.SuspendBasalsPath }
+            .Where(path => !context.FeedsReadInFull.Contains(path)),
+    ];
 
     /// <summary>
     ///     Fetches only the V2 foods endpoint. Used by the V3 sync path to get
@@ -1141,6 +1220,9 @@ public class GlookoConnectorService
             if (batch is { Length: > 0 })
                 all.AddRange(batch);
 
+            if (pageData is { LastPage: true } && batch is not null)
+                context.FeedsReadInFull.Add(resource);
+
             // Stop on a null/empty page.
             if (pageData == null || batch is not { Length: > 0 })
                 break;
@@ -1211,6 +1293,7 @@ public class GlookoConnectorService
     private async Task FetchAndMapViaSsv2Async(
         GlookoSyncContext context,
         DateTime? from,
+        DateTime to,
         bool incremental,
         HashSet<SyncDataType> activeTypes,
         SyncResult result,
@@ -1218,6 +1301,7 @@ public class GlookoConnectorService
     {
         var config = context.Config;
         context.PendingSsv2Cursors.Clear();
+        context.FeedsReadInFull.Clear();
 
         // Incremental syncs resume purely from each resource's stored cursor; an explicit-range backfill
         // passes the clinical floor when it has one. egvs ignores startDate server-side, since its cursor
@@ -1282,9 +1366,11 @@ public class GlookoConnectorService
                 [SyncDataType.CarbIntake, SyncDataType.Food],
                 GlookoConstants.FoodsPath, p => p.Foods, incremental, batchStart),
         };
+        var basalRead = new GlookoBasalRead(
+            incremental ? null : (from ?? DateTime.MinValue, to), ShortBasalFeeds(context), []);
 
         await CommitSsv2CursorsAsync(context,
-            await MapAndPublishV2BatchAsync(context, batchData, activeTypes, result, cancellationToken),
+            await MapAndPublishV2BatchAsync(context, batchData, basalRead, activeTypes, result, cancellationToken),
             GlookoConstants.NormalBolusesPath, GlookoConstants.ScheduledBasalsPath,
             GlookoConstants.TemporaryBasalsPath, GlookoConstants.SuspendBasalsPath,
             GlookoConstants.MeterReadingsPath, GlookoConstants.FoodsPath);
@@ -1747,10 +1833,10 @@ public class GlookoConnectorService
     private static string ConstructSsv2Url(string resource, DateTime? startDate, string lastUpdatedAt, string lastGuid)
     {
         // sendSoftDeleted=false by design: downstream deletion propagation isn't built, so we neither
-        // page through tombstones nor act on them. Consequence (same as the windowed path): a record
-        // deleted at the source *after* it was already ingested is never removed here. Flipping this to
-        // true is only safe once tombstone ingest + downstream soft-delete exists — tracked as a
-        // separate SSV2 follow-up.
+        // page through tombstones nor act on them. A record deleted at the source after it was ingested
+        // is removed only by the temp basal reconcile, and only on a complete ranged read (see
+        // PublishTempBasalsAsync); no other record type is removed. Flipping this to true is only safe
+        // once tombstone ingest and downstream soft-delete exist, tracked as a separate SSV2 follow-up.
         var url = $"{resource}?lastUpdatedAt={lastUpdatedAt}"
                 + $"&lastGuid={lastGuid}"
                 + $"&limit={GlookoConstants.Ssv2PageSize}"

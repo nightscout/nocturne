@@ -2,8 +2,8 @@
   import {
     a1cDisplayValue,
     a1cLabel,
-    a1cUnitLabel,
-    formatA1cValue,
+    a1cFigureUnit,
+    formatA1cFigure,
     formatA1c,
   } from "#lib/utils/a1c-formatting.js";
   import {
@@ -36,18 +36,23 @@
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { rangeSummaryResources } from "#lib/hooks/range-summary-resources.js";
   import {
-    bg,
     bgEdges,
     bgLabel,
     bgRange,
     formatMediumDateTime,
     formatNumber,
+    typedPercent,
+    wholePercent,
+    onePlacePercent,
+    bgText,
+    percentFigure,
+    percentOrDash,
   } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
 
   // Format a nullable mg/dL value in the user's preferred units, or em dash if absent.
-  const bgOr = (mgdl: number | undefined | null) => (mgdl != null ? bg(mgdl) : "–");
+  const bgOr = (mgdl: number | undefined | null) => (mgdl != null ? bgText(mgdl) : "–");
 
   const bgEdgesOr = (low: number | undefined | null, high: number | undefined | null) =>
     low != null && high != null ? bgEdges(low, high) : "–";
@@ -114,63 +119,57 @@
         figures={[
           {
             label: "Time in range",
-            value: tir?.target?.toFixed(0) ?? "–",
-            unit: "%",
+            value: percentOrDash(tir?.target, 0),
             note: goals.note(
               STRIP_FACTS.timeInRange,
               analysisResource.date,
-              targets?.targetTIR != null
-                ? `Target: ≥${formatNumber(targets.targetTIR)}%`
-                : undefined
+              targets?.targetTIR != null ? `Target: ≥${typedPercent(targets.targetTIR)}` : undefined
             ),
             pin: goals.pin(STRIP_FACTS.timeInRange, tir?.target),
           },
           {
             label: "Below range",
-            value: (tir?.belowRange ?? 0).toFixed(1),
-            unit: "%",
+            value: percentFigure(tir?.belowRange ?? 0, 1),
             note: goals.note(
               STRIP_FACTS.timeBelow,
               analysisResource.date,
-              targets?.maxTBR != null ? `Target: <${formatNumber(targets.maxTBR)}%` : undefined
+              targets?.maxTBR != null ? `Target: <${typedPercent(targets.maxTBR)}` : undefined
             ),
             pin: goals.pin(STRIP_FACTS.timeBelow, tir?.belowRange),
           },
           {
             label: "Above range",
-            value: (tir?.aboveRange ?? 0).toFixed(1),
-            unit: "%",
+            value: percentFigure(tir?.aboveRange ?? 0, 1),
             note: goals.note(
               STRIP_FACTS.timeAbove,
               analysisResource.date,
-              targets?.maxTAR != null ? `Target: <${formatNumber(targets.maxTAR)}%` : undefined
+              targets?.maxTAR != null ? `Target: <${typedPercent(targets.maxTAR)}` : undefined
             ),
             pin: goals.pin(STRIP_FACTS.timeAbove, tir?.aboveRange),
           },
           {
             label: a1cLabel(true),
-            value: formatA1cValue(variability?.estimatedA1cDisplay),
-            unit: a1cUnitLabel(),
+            value: formatA1cFigure(variability?.estimatedA1cDisplay),
+            unit: a1cFigureUnit(),
             note: variability?.a1cTarget
               ? `Target: <${formatA1c(variability.a1cTarget)}`
               : undefined,
           },
           {
             label: "CV",
-            value: variability?.coefficientOfVariation?.toFixed(0) ?? "–",
-            unit: "%",
+            value: percentOrDash(variability?.coefficientOfVariation, 0),
             note: goals.note(
               STRIP_FACTS.cv,
               analysisResource.date,
               variability?.coefficientOfVariationTarget != null
-                ? `Target: ≤${variability.coefficientOfVariationTarget}%`
+                ? `Target: ≤${typedPercent(variability.coefficientOfVariationTarget)}`
                 : undefined
             ),
             pin: goals.pin(STRIP_FACTS.cv, variability?.coefficientOfVariation),
           },
           {
             label: "Average",
-            value: String(bgOr(stats?.mean)),
+            value: bgOr(stats?.mean),
             unit: bgLabel(),
             note: goals.note(
               STRIP_FACTS.mean,
@@ -303,12 +302,14 @@
             {:else}
               <div class="text-xs text-muted-foreground">Coefficient of variation</div>
               <div class="text-4xl font-semibold tabular-nums">
-                {variability.coefficientOfVariation.toFixed(0)}%
+                {wholePercent(variability.coefficientOfVariation)}
               </div>
-              {@render targetState(
-                `Target: ≤${variability.coefficientOfVariationTarget}%`,
-                cvMeetsTarget
-              )}
+              {#if variability.coefficientOfVariationTarget != null}
+                {@render targetState(
+                  `Target: ≤${typedPercent(variability.coefficientOfVariationTarget)}`,
+                  cvMeetsTarget
+                )}
+              {/if}
             {/if}
 
             <p class="text-sm text-muted-foreground">
@@ -348,7 +349,7 @@
             <CardDescription>
               Time spent below {bgOr(edges?.low)}
               {bgLabel()}
-              {#if targets?.maxTBR != null}(target: &lt;{formatNumber(targets.maxTBR)}%){/if}
+              {#if targets?.maxTBR != null}(target: &lt;{typedPercent(targets.maxTBR)}){/if}
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-4">
@@ -356,12 +357,12 @@
               <div class="space-y-1 text-sm tabular-nums">
                 <div class="flex items-center gap-2">
                   <TextureSwatch texture="very-low" />
-                  <span>&lt;{bgOr(edges?.veryLow)}: {tir?.veryLow?.toFixed(1) ?? 0}%</span>
+                  <span>&lt;{bgOr(edges?.veryLow)}: {onePlacePercent(tir?.veryLow ?? 0)}</span>
                 </div>
                 <div class="flex items-center gap-2">
                   <TextureSwatch texture="low" />
                   <span>
-                    {bgEdgesOr(edges?.veryLow, edges?.low)}: {tir?.low?.toFixed(1) ?? 0}%
+                    {bgEdgesOr(edges?.veryLow, edges?.low)}: {onePlacePercent(tir?.low ?? 0)}
                   </span>
                 </div>
               </div>
@@ -382,7 +383,7 @@
             {#if targets?.maxTBR != null}
               <div class="text-sm text-muted-foreground">
                 Target for time below {bgOr(edges?.low)}
-                {bgLabel()} is under {formatNumber(targets.maxTBR)}%.
+                {bgLabel()} is under {typedPercent(targets.maxTBR)}.
               </div>
             {/if}
           </CardContent>
@@ -398,7 +399,7 @@
             <CardDescription>
               Time spent above {bgOr(edges?.high)}
               {bgLabel()}
-              {#if targets?.maxTAR != null}(target: &lt;{formatNumber(targets.maxTAR)}%){/if}
+              {#if targets?.maxTAR != null}(target: &lt;{typedPercent(targets.maxTAR)}){/if}
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-4">
@@ -407,12 +408,12 @@
                 <div class="flex items-center gap-2">
                   <TextureSwatch texture="high" />
                   <span>
-                    {bgEdgesOr(edges?.high, edges?.veryHigh)}: {tir?.high?.toFixed(1) ?? 0}%
+                    {bgEdgesOr(edges?.high, edges?.veryHigh)}: {onePlacePercent(tir?.high ?? 0)}
                   </span>
                 </div>
                 <div class="flex items-center gap-2">
                   <TextureSwatch texture="very-high" />
-                  <span>&gt;{bgOr(edges?.veryHigh)}: {tir?.veryHigh?.toFixed(1) ?? 0}%</span>
+                  <span>&gt;{bgOr(edges?.veryHigh)}: {onePlacePercent(tir?.veryHigh ?? 0)}</span>
                 </div>
               </div>
             </div>
@@ -420,7 +421,7 @@
             <div class="text-sm text-muted-foreground">
               {#if targets?.maxTAR != null}
                 Target for time above {bgOr(edges?.high)}
-                {bgLabel()} is under {formatNumber(targets.maxTAR)}%.
+                {bgLabel()} is under {typedPercent(targets.maxTAR)}.
               {/if}
               The AGP report shows the times of day when highs occur most.
             </div>
@@ -500,7 +501,7 @@
             <div class="flex items-center justify-between">
               <span class="text-sm">CGM active time</span>
               <span class="font-bold">
-                {quality?.cgmActivePercent?.toFixed(0) ?? "–"}%
+                {quality?.cgmActivePercent == null ? "–" : wholePercent(quality.cgmActivePercent)}
               </span>
             </div>
             <Progress value={quality?.cgmActivePercent ?? 0} max={100} class="h-2" />

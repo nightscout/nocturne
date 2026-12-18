@@ -353,7 +353,7 @@ public sealed class ConnectorPollerPostgresTests(ConnectorPollerPostgresTests.Da
         services.AddTransient<IJobLedger, JobLedgerRepository>();
         services.AddScoped<IAuditContext, AuditContext>();
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
-        services.AddSingleton<IConnectorTokenCache>(new ConnectorTokenCache());
+        services.AddSingleton<IConnectorTokenCache>(new ConnectorTokenCache(TimeProvider.System));
         services.AddScoped(_ => Mock.Of<IConnectorConfigurationService>());
         services.AddScoped<IConnectorConfigurationLoader<PollerConfig>>(_ => new SwitchedLoader(() => _configured));
         var provider = services.BuildServiceProvider();

@@ -51,7 +51,7 @@ public class RemoteAccountPostgresTests(RemoteAccountPostgresTests.Database data
         await NpgsqlTestCommands.SeedTenantAsync(database.MigratorConnectionString, tenant, $"{slug}-{tenant:N}", "remote-accounts");
         var factory = new SuppliedContextFactory(() => Context(tenant));
         var members = new TenantMembershipRepository(factory, AccountLinkRoutes.Off);
-        var owner = await new SubjectRepository(factory, AccountLinkRoutes.Off).CreateAsync(new NewSubject($"{slug}-owner"), Ct);
+        var owner = await new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject($"{slug}-owner"), Ct);
         await new PasskeyCredentialRepository(factory).CreateAsync(
             new NewPasskeyCredential(owner, Guid.NewGuid().ToByteArray(), [1], 0, [], null, null, Now), Ct);
         await members.SeedRolesAsync(tenant, Ct);
@@ -170,7 +170,7 @@ public class RemoteAccountPostgresTests(RemoteAccountPostgresTests.Database data
     public async Task ARemoteAccount_IsNeverUnclaimed()
     {
         var remote = await Accounts().FindOrCreateAsync(await SeedPeerAsync("unclaimed"), Guid.CreateVersion7(), "Remote", Ct);
-        var local = await new SubjectRepository(new SuppliedContextFactory(() => Context(Guid.Empty)), AccountLinkRoutes.Off)
+        var local = await new SubjectRepository(new SuppliedContextFactory(() => Context(Guid.Empty)), AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject("Unclaimed local"), Ct);
 
         await using var db = Context(Guid.Empty);
@@ -203,7 +203,7 @@ public class RemoteAccountPostgresTests(RemoteAccountPostgresTests.Database data
     {
         var site = await SeedSiteAsync("standing");
         var remote = await Accounts().FindOrCreateAsync(await SeedPeerAsync("standing"), Guid.CreateVersion7(), "Follower", Ct);
-        var locked = await new SubjectRepository(site.Factory, AccountLinkRoutes.Off).CreateAsync(new NewSubject("locked-out"), Ct);
+        var locked = await new SubjectRepository(site.Factory, AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject("locked-out"), Ct);
         (await site.Members.AddMemberAsync(Member(site, remote, [site.CaretakerRole]), Ct)).Should().BeTrue();
         (await site.Members.AddMemberAsync(Member(site, locked, [site.ViewerRole]), Ct)).Should().BeTrue();
 
@@ -258,7 +258,7 @@ public class RemoteAccountPostgresTests(RemoteAccountPostgresTests.Database data
         var read = await site.Members.ReadSubjectMembershipAsync(remote, site.Tenant, Now, Ct);
         read!.Kind.Should().Be(SubjectKind.Remote);
         read.IsPlatformAdmin.Should().BeFalse();
-        var subjects = new SubjectRepository(site.Factory, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(site.Factory, AccountLinkRoutes.Off, time: TimeProvider.System);
         (await subjects.IsPlatformAdminAsync(remote, Ct)).Should().BeFalse();
         (await subjects.GetSignInStateAsync(remote, Ct)).Should().BeEquivalentTo(
             new SubjectSignInState(IsActive: true, IsPlatformAdmin: true, SubjectKind.Remote),
@@ -306,7 +306,7 @@ public class RemoteAccountPostgresTests(RemoteAccountPostgresTests.Database data
     public async Task AMembershipWrite_GivesALocalAccountWhatItIsAsked()
     {
         var site = await SeedSiteAsync("localwrites");
-        var local = await new SubjectRepository(site.Factory, AccountLinkRoutes.Off).CreateAsync(new NewSubject("local"), Ct);
+        var local = await new SubjectRepository(site.Factory, AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject("local"), Ct);
 
         (await site.Members.AddMemberAsync(Member(site, local, [site.AdminRole], [Scope.MembersManage]), Ct)).Should().BeTrue();
 
@@ -355,7 +355,7 @@ public class RemoteAccountPostgresTests(RemoteAccountPostgresTests.Database data
     {
         var site = await SeedSiteAsync("sqlowner");
         var peer = await SeedPeerAsync("sqlowner");
-        var subjects = new SubjectRepository(site.Factory, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(site.Factory, AccountLinkRoutes.Off, time: TimeProvider.System);
         var localViewer = await subjects.CreateAsync(new NewSubject("local-viewer"), Ct);
         (await site.Members.AddMemberAsync(Member(site, localViewer, [site.ViewerRole]), Ct)).Should().BeTrue();
         var remoteOwner = await Accounts().FindOrCreateAsync(peer, Guid.CreateVersion7(), "Owning Follower", Ct);
@@ -508,7 +508,7 @@ public class RemoteAccountPostgresTests(RemoteAccountPostgresTests.Database data
     public async Task AGrantToALocalAccount_DoesNotWaitForARoleEdit()
     {
         var (site, _, readers) = await SeedRoleRaceAsync("localgrant");
-        var local = await new SubjectRepository(site.Factory, AccountLinkRoutes.Off).CreateAsync(new NewSubject("local"), Ct);
+        var local = await new SubjectRepository(site.Factory, AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject("local"), Ct);
         var release = new TaskCompletionSource();
         var (held, edit) = HoldOpen(
             site, (unit, ct) => TenantMembershipRepository.LockRoleEditAsync(unit, site.Tenant, readers, RunsTheSite, site.Owner, Now, ct),
@@ -553,7 +553,7 @@ public class RemoteAccountPostgresTests(RemoteAccountPostgresTests.Database data
     public async Task ARoleOnlyAccountsOfThisServerHold_MayBeMadeToRunTheSite()
     {
         var site = await SeedSiteAsync("localroleedit");
-        var local = await new SubjectRepository(site.Factory, AccountLinkRoutes.Off).CreateAsync(new NewSubject("local"), Ct);
+        var local = await new SubjectRepository(site.Factory, AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject("local"), Ct);
         var readers = await site.Members.CreateRoleAsync(
             new NewTenantRole(site.Tenant, "Readers", "readers", null, [Scope.GlucoseRead], IsSystem: false), Ct);
         (await site.Members.AddMemberAsync(Member(site, local, [readers.Id]), Ct)).Should().BeTrue();
@@ -570,7 +570,7 @@ public class RemoteAccountPostgresTests(RemoteAccountPostgresTests.Database data
     {
         var accounts = Accounts();
         var remote = await accounts.FindOrCreateAsync(await SeedPeerAsync("flagged"), Guid.CreateVersion7(), "Flagged Follower", Ct);
-        var subjects = new SubjectRepository(new SuppliedContextFactory(() => Context(Guid.Empty)), AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(new SuppliedContextFactory(() => Context(Guid.Empty)), AccountLinkRoutes.Off, time: TimeProvider.System);
         var before = await CountActivePlatformAdminsAsync();
 
         await using (var conn = await NpgsqlTestCommands.OpenAsync(database.MigratorConnectionString))

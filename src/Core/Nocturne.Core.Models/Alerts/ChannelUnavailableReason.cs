@@ -22,4 +22,8 @@ public enum ChannelUnavailableReason
     /// </summary>
     [EnumMember(Value = "heartbeat_stale"), JsonStringEnumMemberName("heartbeat_stale")]
     HeartbeatStale,
+
+    /// <summary>The channel sends through Nocturne Relay, which does not deliver now.</summary>
+    [EnumMember(Value = "relay_unavailable"), JsonStringEnumMemberName("relay_unavailable")]
+    RelayUnavailable,
 }

@@ -257,8 +257,7 @@ internal sealed class SystemEventsDataset : LaneDataset<SystemEventsParameters>
             SystemEventType.Warning => "Warning",
             _ => "Notice",
         };
-        return string.IsNullOrWhiteSpace(what) ? type
-            : what.Length > TreatmentsDataset.MaxDetailLength ? $"{type}: {what[..TreatmentsDataset.MaxDetailLength]}..." : $"{type}: {what}";
+        return string.IsNullOrWhiteSpace(what) ? type : $"{type}: {TreatmentsDataset.Cut(what)}";
     }
 
     internal static string CategoryWords(SystemEventCategory category) => category switch

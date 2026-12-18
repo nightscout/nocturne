@@ -52,6 +52,10 @@ internal enum ReportRollingSource
     [Description("Meal habits")]
     [EnumMember(Value = MealHabitsParameters.Name), JsonStringEnumMemberName(MealHabitsParameters.Name)]
     MealHabits,
+
+    [Description("Fluid intake")]
+    [EnumMember(Value = FluidIntakeParameters.Name), JsonStringEnumMemberName(FluidIntakeParameters.Name)]
+    FluidIntake,
 }
 
 /// <summary>How far apart the steps of a <c>rolling_figures</c> series are, on the tenant's local calendar.</summary>
@@ -168,6 +172,7 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
         [ReportRollingSource.CompressionLows] = Unshared(new CompressionLowsDataset(), new CompressionLowsParameters()),
         [ReportRollingSource.HeartRate] = Unshared(new HeartRateDataset(), new HeartRateParameters()),
         [ReportRollingSource.MealHabits] = MealHabits,
+        [ReportRollingSource.FluidIntake] = Unshared(new FluidIntakeDataset(), new FluidIntakeParameters()),
     };
 
     /// <summary>The datasets a series can follow, in the order of <see cref="ReportRollingSource"/>: those with period facts.</summary>

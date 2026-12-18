@@ -88,11 +88,11 @@ public class MyFitnessPalSyncRequestTests
         var tenant = new SettableTenantAccessor();
         var tokenProvider = new MyFitnessPalAuthTokenProvider(
             http,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             resolver,
             tenant,
             NullLogger<MyFitnessPalAuthTokenProvider>.Instance,
-            Mock.Of<IRetryDelayStrategy>());
+            Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
 
         return new MyFitnessPalConnectorService(
             http,
@@ -101,8 +101,8 @@ public class MyFitnessPalSyncRequestTests
             Mock.Of<IRetryDelayStrategy>(),
             tokenProvider,
             Mock.Of<IConnectorConfigurationService>(),
-            publisher.Object,
-            new FakeTimeProvider(now));
+            new FakeTimeProvider(now),
+            publisher.Object);
     }
 
     [Fact]

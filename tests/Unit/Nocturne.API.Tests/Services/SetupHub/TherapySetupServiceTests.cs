@@ -84,6 +84,7 @@ public class TherapySetupServiceTests : IDisposable
         new TargetRangeScheduleRepository(_factory, _audit, NullLogger<TargetRangeScheduleRepository>.Instance),
         TempBasalTestDeps.NoReresolution(),
         Moq.Mock.Of<ILoopClosedLoopStamper>(),
+        MoveStamperTestDeps.Inert().Object,
         Moq.Mock.Of<IProfileProjectionService>(),
         _audit,
         NullLogger<ProfileDecomposer>.Instance,

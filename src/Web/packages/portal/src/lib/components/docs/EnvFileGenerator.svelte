@@ -5,6 +5,7 @@
     import { Label } from "@nocturne/ui/ui/label";
     import Callout from "@nocturne/cms/components/Callout.svelte";
     import { getInstallGuide } from "./install/guide.svelte.js";
+    import CodeBlock from "./CodeBlock.svelte";
 
     interface Props {
         /** The file replaces a lost one, and the page then sets its passwords in the database. */
@@ -39,11 +40,11 @@
             <summary class="text-sm font-medium text-muted-foreground cursor-pointer hover:text-foreground">
                 Show the file
             </summary>
-            <div class="mt-2 rounded-lg border border-border/60 bg-muted/50">
-                <pre class="max-h-96 overflow-auto p-3 text-sm"><code
-                        >{guide.envFile ?? "Your browser makes the values when the page loads."}</code
-                    ></pre>
-            </div>
+            {#if guide.envFile}
+                <CodeBlock code={guide.envFile} maxHeight="24rem" class="mt-2" />
+            {:else}
+                <p class="mt-2 text-sm text-muted-foreground">Your browser makes the values when the page loads.</p>
+            {/if}
         </details>
 
         <Callout type="warning" title="Keep a copy of this file">

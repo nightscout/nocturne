@@ -54,6 +54,7 @@ public class PublishRecordTypePathTests
                 new ConnectorServerResolver<TestConfig>(null, null, null),
                 logger ?? NullLogger<TestConnectorService>.Instance,
                 new RecordingRetryDelayStrategy(),
+                TimeProvider.System,
                 PublisherAnswering(behaviour))
         {
             _syncBody = syncBody;

@@ -95,7 +95,7 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         return new SampleDataSeeder(
             tenant,
             contexts,
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             entries.Object,
             treatments.Object,
             sleep.Object,
@@ -133,7 +133,7 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
     {
         var seeded = await InsertTenantAsync();
         var other = await InsertTenantAsync();
-        var otherTrackers = new TrackerRepository(Contexts(other));
+        var otherTrackers = new TrackerRepository(Contexts(other), timeProvider: TimeProvider.System);
         var otherDefinition = await otherTrackers.CreateDefinitionAsync(
             TrackerDefinition.Create(
                 new TrackerDefinitionDraft

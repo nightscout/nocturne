@@ -31,7 +31,7 @@ public class NotificationActionLabelGuardTests
         class Request { public string Title = ""; public string Body = ""; }
         static class Ext
         {
-            public static void Log(this IInAppNotificationService n, string u, string t, string text, string? subtitle = null) { }
+            public static void Log(this IInAppNotificationService n, string u, InAppNotificationType t, string text, string? subtitle = null) { }
             public static void Create(this IInAppNotificationService n, List<NotificationActionDto>? actions = null) { }
         }
         """;
@@ -214,7 +214,7 @@ public class NotificationActionLabelGuardTests
     private static Scan Of(string statements, string members = "")
     {
         var compilation = RepoCompilation.OfSnippet(
-            $"class A {{ {members} string Name() => \"\"; void M(IInAppNotificationService n, string u, string t, string s, string key, string name, string message, bool ok, Request request, NotificationActionDto link) {{ {statements}; }} }}",
+            $"class A {{ {members} string Name() => \"\"; void M(IInAppNotificationService n, string u, InAppNotificationType t, string s, string key, string name, string message, bool ok, Request request, NotificationActionDto link) {{ {statements}; }} }}",
             Support);
         return ScanOf(compilation, RepoCompilation.SnippetTree(compilation));
     }

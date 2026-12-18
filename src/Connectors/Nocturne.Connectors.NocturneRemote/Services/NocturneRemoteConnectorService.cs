@@ -26,10 +26,10 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         IConnectorServerResolver<NocturneRemoteConnectorConfiguration> serverResolver,
         ILogger<NocturneRemoteConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
-        IConnectorPublisher? publisher = null,
-        TimeProvider? timeProvider = null
+        TimeProvider timeProvider,
+        IConnectorPublisher? publisher = null
     )
-        : base(httpClient, serverResolver, logger, retryDelayStrategy, publisher, timeProvider)
+        : base(httpClient, serverResolver, logger, retryDelayStrategy, timeProvider, publisher)
     {
     }
 
@@ -689,10 +689,10 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
     private static string DescribeTransportFailure(Exception ex)
         => DescribeFailure(ex);
 
-    private static string DescribeFailure(Exception ex)
+    internal static string DescribeFailure(Exception ex)
     {
         var detail = ex.GetBaseException().Message.Trim();
-        return detail.Length <= 200 ? detail : detail[..200] + "...";
+        return ColumnText.Cut(detail, 200);
     }
 
     /// <summary>
@@ -704,7 +704,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
     ///     otherwise put the bearer token there. The token is removed and the rest is clamped, since
     ///     what identifies the failure is at the front of the body.
     /// </remarks>
-    private static async Task<string> ReadFailureBodyAsync(
+    internal static async Task<string> ReadFailureBodyAsync(
         HttpResponseMessage response,
         NocturneRemoteConnectorConfiguration config,
         CancellationToken ct)
@@ -716,7 +716,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         if (!string.IsNullOrEmpty(config.AccessToken))
             body = body.Replace(config.AccessToken, "[redacted]", StringComparison.Ordinal);
 
-        return body.Length <= maxQuotedBody ? body : body[..maxQuotedBody] + "...";
+        return ColumnText.Cut(body, maxQuotedBody);
     }
 
     /// <summary>

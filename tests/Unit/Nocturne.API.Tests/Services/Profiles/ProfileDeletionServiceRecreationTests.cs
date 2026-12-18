@@ -251,6 +251,7 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
         new TargetRangeScheduleRepository(_factory, audit, NullLogger<TargetRangeScheduleRepository>.Instance),
         TempBasalTestDeps.NoReresolution(),
         Moq.Mock.Of<ILoopClosedLoopStamper>(),
+        MoveStamperTestDeps.Inert().Object,
         Moq.Mock.Of<IProfileProjectionService>(),
         audit,
         NullLogger<ProfileDecomposer>.Instance,

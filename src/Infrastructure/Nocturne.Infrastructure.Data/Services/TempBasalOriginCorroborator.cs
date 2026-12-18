@@ -44,19 +44,22 @@ public static class TempBasalOriginCorroborator
     /// </summary>
     private static readonly TimeSpan RepeatedEnactment = TimeSpan.FromMinutes(10);
 
-    private const string PageSql = """
+    private static readonly string PageSql = LiveRows.Expand("""
         SELECT id, start_timestamp, rate, device, app, data_source, origin, origin_evidence,
                additional_properties ->> 'automatic', aps_snapshot_id, sys_updated_at, legacy_id
-        FROM temp_basals
-        WHERE tenant_id = @tenant
-          AND deleted_at IS NULL AND (origin_evidence IS NULL OR origin_evidence = 'Uploader')
+        FROM temp_basals b
+        WHERE LIVE_ROWS(b)
+          AND (origin_evidence IS NULL OR origin_evidence = 'Uploader')
           AND sys_updated_at < @settled
           AND (start_timestamp, id) > (@after_at, @after_id)
         ORDER BY start_timestamp, id
         LIMIT @size
-        """;
+        """,
+        // Stryker disable once String : the tenant parameter name is read only by Postgres, which the integration tests exercise and Stryker.NET does not run
+        "@tenant",
+        "b");
 
-    private const string ProposalSql = """
+    private static readonly string ProposalSql = LiveRows.Expand("""
         SELECT DISTINCT ON (a.id) a.id, a.device, a.timestamp,
                COALESCE(a.enacted_json ->> 'timestamp', a.loop_json #>> '{enacted,timestamp}'),
                CASE WHEN a.enacted THEN a.enacted_rate END,
@@ -66,34 +69,43 @@ public static class TempBasalOriginCorroborator
         FROM unnest(@starts) AS w(start)
         JOIN aps_snapshots a
           ON a.timestamp >= w.start - @before AND a.timestamp <= w.start + @after
-        WHERE a.tenant_id = @tenant AND a.deleted_at IS NULL
+        WHERE LIVE_ROWS(a)
           AND a.timestamp >= @from AND a.timestamp <= @to
         ORDER BY a.id
-        """;
+        """,
+        // Stryker disable once String : the tenant parameter name is read only by Postgres, which the integration tests exercise and Stryker.NET does not run
+        "@tenant",
+        "a");
 
-    private const string WriteSql = """
+    private static readonly string WriteSql = LiveRows.Expand("""
         UPDATE temp_basals t
         SET origin = u.origin, origin_evidence = u.evidence, aps_snapshot_id = u.snapshot
         FROM unnest(@ids, @origins, @evidences, @snapshots, @read_at, @read_evidence)
             AS u(id, origin, evidence, snapshot, read_at, read_evidence)
-        WHERE t.id = u.id AND t.tenant_id = @tenant AND t.deleted_at IS NULL
+        WHERE t.id = u.id AND LIVE_ROWS(t)
           AND t.sys_updated_at = u.read_at
           AND t.origin_evidence IS NOT DISTINCT FROM u.read_evidence
-        """;
+        """,
+        // Stryker disable once String : the tenant parameter name is read only by Postgres, which the integration tests exercise and Stryker.NET does not run
+        "@tenant",
+        "t");
 
-    private const string FreshSnapshotsSql = """
+    private static readonly string FreshSnapshotsSql = LiveRows.Expand("""
         SELECT date_bin('1 hour', timestamp, 'epoch'::timestamptz) AS hour, max(sys_updated_at)
-        FROM aps_snapshots
-        WHERE tenant_id = @tenant AND sys_updated_at > @after AND deleted_at IS NULL
+        FROM aps_snapshots a
+        WHERE LIVE_ROWS(a) AND sys_updated_at > @after
         GROUP BY 1
         ORDER BY 1
-        """;
+        """,
+        // Stryker disable once String : the tenant parameter name is read only by Postgres, which the integration tests exercise and Stryker.NET does not run
+        "@tenant",
+        "a");
 
-    private const string ReopenSql = """
+    private static readonly string ReopenSql = LiveRows.Expand("""
         WITH page AS (
             SELECT id, start_timestamp
-            FROM temp_basals
-            WHERE tenant_id = @tenant AND deleted_at IS NULL AND origin_evidence = 'Uncorroborated'
+            FROM temp_basals b
+            WHERE LIVE_ROWS(b) AND origin_evidence = 'Uncorroborated'
               AND start_timestamp >= @from AND start_timestamp <= @to
               AND (start_timestamp, id) > (@after_at, @after_id)
             ORDER BY start_timestamp, id
@@ -105,7 +117,10 @@ public static class TempBasalOriginCorroborator
             RETURNING 1)
         SELECT (SELECT count(*) FROM reopened), last.start_timestamp, last.id
         FROM (SELECT start_timestamp, id FROM page ORDER BY start_timestamp DESC, id DESC LIMIT 1) last
-        """;
+        """,
+        // Stryker disable once String : the tenant parameter name is read only by Postgres, which the integration tests exercise and Stryker.NET does not run
+        "@tenant",
+        "b");
 
     /// <summary>What a snapshot proposed, and when.</summary>
     /// <param name="SnapshotId">The snapshot.</param>

@@ -63,14 +63,6 @@ internal static class RepoCompilation
     public static CSharpCompilation Under(string root) =>
         Roots.GetOrAdd(root, key => new Lazy<CSharpCompilation>(() => Compile(key), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
 
-    /// <summary>
-    /// A compilation of <paramref name="trees"/> against everything the API project compiles
-    /// against. A test assembly name sees <c>Nocturne.Infrastructure.Data</c>'s internals, as the
-    /// API's own does not.
-    /// </summary>
-    public static CSharpCompilation Of(string assemblyName, IEnumerable<SyntaxTree> trees) =>
-        Of(assemblyName, trees, [ApiAssembly]);
-
     private static CSharpCompilation Of(string assemblyName, IEnumerable<SyntaxTree> trees, IReadOnlyCollection<string> own) =>
         CSharpCompilation.Create(
             assemblyName,
@@ -83,7 +75,18 @@ internal static class RepoCompilation
     /// that holds the usings and declarations the snippets of a guard share.
     /// </summary>
     public static CSharpCompilation OfSnippet(string source, string support = "") =>
-        Of(TestAssembly, [CSharpSyntaxTree.ParseText(BaseImplicitUsings + WebImplicitUsings), CSharpSyntaxTree.ParseText(support), CSharpSyntaxTree.ParseText(source)]);
+        OfSnippets(("", support), ("", source));
+
+    /// <summary>
+    /// A compilation of inline sources, each parsed with its repository-relative path, for a guard
+    /// whose rule depends on the file a node is in. The sources are the compilation's last trees, in order.
+    /// </summary>
+    public static CSharpCompilation OfSnippets(params (string Path, string Source)[] files) =>
+        Of(
+            TestAssembly,
+            files.Select(file => CSharpSyntaxTree.ParseText(file.Source, path: file.Path))
+                .Prepend(CSharpSyntaxTree.ParseText(BaseImplicitUsings + WebImplicitUsings)),
+            [ApiAssembly]);
 
     /// <summary>The syntax tree of the one inline source of an <see cref="OfSnippet"/> compilation.</summary>
     public static SyntaxTree SnippetTree(CSharpCompilation snippet) => snippet.SyntaxTrees[^1];

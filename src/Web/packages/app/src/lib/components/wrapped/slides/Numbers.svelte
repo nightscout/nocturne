@@ -1,5 +1,6 @@
 <!-- The year in numbers: the readings ring, the kit, the choices, the loop and the shared work. -->
 <script lang="ts">
+  import { wholePercent } from "#lib/utils/formatting.js";
   import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
   import { countUp } from "../engine/count-up.js";
   import { plot } from "../engine/dot-field.svelte.js";
@@ -226,9 +227,9 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="1800ms"
     >
-      At night, your loop gave <strong>{numberText(work.nightLoopPercent ?? 0)}%</strong> of the
+      At night, your loop gave <strong>{wholePercent(work.nightLoopPercent ?? 0)}</strong> of the
       insulin. In the day, you gave
-      <strong>{numberText(work.dayYouPercent ?? 0)}%</strong>. Each column is one hour of the day,
+      <strong>{wholePercent(work.dayYouPercent ?? 0)}</strong>. Each column is one hour of the day,
       split by who gave the insulin.
     </p>
   </SlideBody>

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -47,10 +48,15 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     /// </summary>
     protected abstract string Endpoint { get; }
 
+    /// <summary>The data source of the record <paramref name="item"/> announces.</summary>
+    protected abstract string? DataSourceOf(T item);
+
     /// <summary>
-    /// Override to filter items that should not be written back (e.g. loop prevention).
+    /// Whether <paramref name="item"/> came from the upstream: a record the Nightscout connector stored, or one
+    /// it pulled onto another uploader's record (<see cref="ProcessableDocumentBase.PulledFromNightscout"/>).
     /// </summary>
-    protected virtual bool ShouldSkip(T item) => false;
+    protected bool ShouldSkip(T item) =>
+        item is ProcessableDocumentBase { PulledFromNightscout: true } || DataSources.IsNightscoutConnector(DataSourceOf(item));
 
     /// <summary>
     /// Options the payload is serialized with; null keeps <see cref="JsonContent"/>'s web defaults.

@@ -77,7 +77,7 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
         "member of a tenant", "passkey", "authenticator");
 
     private SubjectRepository Subjects() =>
-        new(new TestNocturneDbContextFactory(_db.CreateContext()), AccountLinkRoutes.Off);
+        new(new TestNocturneDbContextFactory(_db.CreateContext()), AccountLinkRoutes.Off, time: TimeProvider.System);
 
     private Guid NewSubject(string name, Action<SubjectEntity>? edit = null)
     {

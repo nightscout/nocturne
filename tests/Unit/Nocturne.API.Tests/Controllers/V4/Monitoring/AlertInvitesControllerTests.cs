@@ -80,20 +80,48 @@ public class AlertInvitesControllerTests
     }
 
     [Fact]
-    public async Task ValidateInvite_answersByTheStateOfTheInvite()
+    public async Task CreateInvite_refusesACallerWhoIsNotAMemberInForceWithACode()
     {
-        _invites.Setup(i => i.FindByTokenAsync("none", It.IsAny<CancellationToken>())).ReturnsAsync((AlertInviteRecord?)null);
-        _invites.Setup(i => i.FindByTokenAsync("used", It.IsAny<CancellationToken>())).ReturnsAsync(Record(used: true));
-        _invites.Setup(i => i.FindByTokenAsync("old", It.IsAny<CancellationToken>())).ReturnsAsync(Record(expires: Now.UtcDateTime.AddSeconds(-1)));
-        _invites.Setup(i => i.FindByTokenAsync("edge", It.IsAny<CancellationToken>())).ReturnsAsync(Record(expires: Now.UtcDateTime));
-        _invites.Setup(i => i.FindByTokenAsync("live", It.IsAny<CancellationToken>())).ReturnsAsync(Record());
-        var controller = Controller();
+        _rules.Setup(r => r.ChannelExistsAsync(Channel, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _invites.Setup(i => i.CreateAsync(It.IsAny<NewAlertInvite>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((AlertInviteRecord?)null);
 
-        (await controller.ValidateInvite("none", CancellationToken.None)).Result.Should().BeOfType<NotFoundResult>();
-        (await controller.ValidateInvite("used", CancellationToken.None)).Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(410);
-        (await controller.ValidateInvite("old", CancellationToken.None)).Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(410);
-        (await controller.ValidateInvite("edge", CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
-        (await controller.ValidateInvite("live", CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
+        var result = await Controller(Caller).CreateInvite(new CreateAlertInviteRequest { AlertRuleChannelId = Channel }, CancellationToken.None);
+
+        var refused = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        refused.StatusCode.Should().Be(403);
+        var problem = refused.Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Extensions["code"].Should().Be(AlertInviteProblemCodes.MakerNotInForce);
+        problem.Detail.Should().Be("Only a member with current access to this site can make an invite.");
+    }
+
+    [Fact]
+    public async Task ValidateInvite_answersTheStoredInviteWhenARedeemWouldClaimIt()
+    {
+        var invite = Record();
+        _invites.Setup(i => i.ValidateAsync("live", Now.UtcDateTime, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AlertInviteValidity(invite, null));
+
+        var result = await Controller().ValidateInvite("live", CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value
+            .Should().BeOfType<AlertInviteResponse>().Which.Id.Should().Be(invite.Id);
+    }
+
+    [Theory]
+    [InlineData(AlertInviteRedemption.NotFound)]
+    [InlineData(AlertInviteRedemption.AlreadyRedeemed)]
+    [InlineData(AlertInviteRedemption.Expired)]
+    public async Task ValidateInvite_refusesAnInviteAsARedeemAtThatMomentWould(AlertInviteRedemption refusal)
+    {
+        _invites.Setup(i => i.ValidateAsync("tok", Now.UtcDateTime, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AlertInviteValidity(refusal == AlertInviteRedemption.NotFound ? null : Record(), refusal));
+        _invites.Setup(i => i.RedeemAsync("tok", Caller, Now.UtcDateTime, It.IsAny<CancellationToken>())).ReturnsAsync(refusal);
+
+        var validated = (await Controller().ValidateInvite("tok", CancellationToken.None)).Result;
+        var redeemed = await Controller(Caller).RedeemInvite("tok", CancellationToken.None);
+
+        AnswerShape.Of(validated!).Should().Be(AnswerShape.Of(redeemed));
     }
 
     [Theory]

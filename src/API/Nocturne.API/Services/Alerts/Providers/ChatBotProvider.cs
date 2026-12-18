@@ -183,7 +183,7 @@ internal sealed class ChatBotProvider(
     {
         var status = (int)response.StatusCode;
         return ReasonIn(await response.Content.ReadAsStringAsync(ct)) is { } reason
-            ? $"{status}: {(reason.Length > RefusalReasonLimit ? reason[..RefusalReasonLimit] : reason)}"
+            ? $"{status}: {ColumnText.Fit(reason, RefusalReasonLimit)}"
             : $"{status} ({response.ReasonPhrase})";
     }
 

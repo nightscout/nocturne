@@ -122,6 +122,7 @@ public class NightscoutBackfillResumeTests
             new ConnectorRegistration<NightscoutConnectorConfiguration>(config, "Nightscout"),
             new NightscoutLookups(),
             SettableTenantAccessor.Resolved(),
+            TimeProvider.System,
             publisherMock.Object);
 
         return (service, handler, marks, glucoseMock);

@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { ArtworkHero } from "water-ui";
     import { resolve } from "$app/paths";
     import NextSteps from "#lib/components/docs/NextSteps.svelte";
     import SupportNocturne from "#lib/components/docs/SupportNocturne.svelte";
@@ -14,11 +13,8 @@
     import CopyKeysFile from "#lib/components/docs/install/CopyKeysFile.svelte";
     import { createInstallGuide } from "#lib/components/docs/install/guide.svelte.js";
     import { RESET_KEY_RING_SQL } from "#lib/components/docs/install/key-ring-reset.js";
-    import { DOCS_HERO } from "#lib/data/docs-artwork.js";
     import envExample from "#lib/release/portainer/default.env.example?raw";
     import stackFile from "#lib/release/portainer/docker-compose.yaml?raw";
-
-    const hero = DOCS_HERO["installation/portainer"];
 
     const templateUrl = "https://raw.githubusercontent.com/nightscout/nocturne/main/deploy/portainer/templates.json";
 
@@ -57,18 +53,15 @@
     ];
 
     // @wc-ignore
+    const resetKeyRingSql = `psql -U nocturne -d nocturne -c '${RESET_KEY_RING_SQL}'`;
+
+    // @wc-ignore
     const SUMMARY = "text-sm font-medium text-muted-foreground cursor-pointer hover:text-foreground";
+    // @wc-ignore
+    const CODE = "text-xs bg-muted/50 px-1.5 py-0.5 rounded";
 </script>
 
 <div class="max-w-3xl">
-    <ArtworkHero
-        artwork={hero.artwork}
-        palette={hero.palette}
-        motion="auto"
-        autoplay="once"
-        size={400}
-        wrap={hero.wrap ?? true}
-    />
     <div class="flex items-center gap-4 mb-4">
         <img
             src="/logos/portainer.jpg"
@@ -82,12 +75,13 @@
     </p>
 
     <h2 class="text-2xl font-bold mt-8 mb-4">Before you start</h2>
+    <p class="text-muted-foreground mb-2">You need:</p>
     <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-8">
         <li>A running Portainer instance (Community or Business Edition)</li>
         <li>Docker Engine 24+ and Docker Compose 2.23.1+</li>
         <li>
             A domain with a DNS <strong>A</strong> record for <Domain /> that points at your
-            server. To run more than one tenant, add a wildcard <strong>A</strong> record for
+            server. To run more than one site, add a wildcard <strong>A</strong> record for
             <Domain prefix="*." /> also.
         </li>
         <li>Ports <strong>80</strong> and <strong>443</strong> open to the internet for automatic TLS certificates.</li>
@@ -134,8 +128,8 @@
                 <KeyFields fields={TEMPLATE_FIELDS} keysStep="keys" />
             </li>
             <li>
-                Leave the other fields as they are. If you do not need Discord, Telegram, Slack,
-                or WhatsApp, leave their fields blank. You can configure them later.
+                Leave the other fields as they are. The form has no fields for Discord, Telegram,
+                Slack or WhatsApp. You can configure them later.
             </li>
             <li>
                 Select <strong class="text-foreground">Deploy the stack</strong>.
@@ -179,7 +173,7 @@
     </p>
     <p class="text-muted-foreground mb-8">
         Then open <SiteLink />. The bundled Caddy proxy obtains Let's Encrypt TLS certificates
-        automatically, with no certificate files to manage. Each tenant subdomain gets its own
+        automatically, with no certificate files to manage. Each site's subdomain gets its own
         certificate on demand the first time it is visited.
     </p>
 

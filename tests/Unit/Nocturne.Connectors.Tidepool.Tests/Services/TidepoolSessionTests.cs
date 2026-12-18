@@ -112,17 +112,17 @@ public class TidepoolSessionTests
         var resolver = new ConnectorServerResolver<TidepoolConnectorConfiguration>(null, null, FakeTidepool.Host);
         var tokens = new TidepoolAuthTokenProvider(
             new HttpClient(tidepool),
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             resolver,
             ResolvedTenant.Accessor(),
             NullLogger<TidepoolAuthTokenProvider>.Instance,
-            Mock.Of<IRetryDelayStrategy>());
+            Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
         var service = new TidepoolConnectorService(
             new HttpClient(tidepool),
             resolver,
             NullLogger<TidepoolConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            tokens);
+            tokens, timeProvider: TimeProvider.System);
         return (service, config);
     }
 

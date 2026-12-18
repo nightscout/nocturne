@@ -484,8 +484,8 @@ public class NocturneRemoteHeartRateSleepTests
                 Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
                 NullLogger<NocturneRemoteConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
-                publisher.Object,
-                Time);
+                Time,
+                publisher.Object);
         }
 
         internal Task<SyncResult> SyncAsync(params SyncDataType[] types) =>

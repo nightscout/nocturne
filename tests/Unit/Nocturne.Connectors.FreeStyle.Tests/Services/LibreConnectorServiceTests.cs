@@ -355,11 +355,11 @@ public class LibreConnectorServiceTests
 
     private sealed class FakeLibreAuthTokenProvider(string? tokenToReturn) : LibreLinkAuthTokenProvider(
         new HttpClient(),
-        new ConnectorTokenCache(),
+        new ConnectorTokenCache(TimeProvider.System),
         new ConnectorServerResolver<LibreLinkUpConnectorConfiguration>(null, null, null),
         ResolvedTenant.Accessor(),
         NullLogger<LibreLinkAuthTokenProvider>.Instance,
-        Mock.Of<IRetryDelayStrategy>())
+        Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System)
     {
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
             LibreLinkUpConnectorConfiguration config, CancellationToken cancellationToken) =>
@@ -422,8 +422,8 @@ public class LibreConnectorServiceTests
                 logger ?? NullLogger<LibreConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
                 tokenProvider,
-                publisher ?? Publisher.Object,
-                clock);
+                clock ?? TimeProvider.System,
+                publisher ?? Publisher.Object);
         }
     }
 }

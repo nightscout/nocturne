@@ -27,6 +27,7 @@ function dataTypeLabels(): Record<DataTypeKey, string> {
     [SyncDataType.HeartRate]: "Heart rate",
     [SyncDataType.BodyWeight]: "Body weight",
     [SyncDataType.Sleep]: "Sleep",
+    [SyncDataType.Hydration]: "Fluid intake",
     Entries: "Entries (Legacy)",
     Treatments: "Treatments (Legacy)",
   };
@@ -75,6 +76,7 @@ function dataTypePhrases(): Record<DataTypeKey, string> {
     [SyncDataType.BodyWeight]: "body weights",
     // @wc-include
     [SyncDataType.Sleep]: "sleep sessions",
+    [SyncDataType.Hydration]: "fluid intake records",
     // @wc-include
     Entries: "legacy entries",
     // @wc-include
@@ -110,6 +112,7 @@ function dataTypeCounts(): Record<DataTypeKey, (count: number) => string> {
     [SyncDataType.HeartRate]: (n) => plural(n, ["# heart rate reading", "# heart rate readings"]),
     [SyncDataType.BodyWeight]: (n) => plural(n, ["# body weight", "# body weights"]),
     [SyncDataType.Sleep]: (n) => plural(n, ["# sleep session", "# sleep sessions"]),
+    [SyncDataType.Hydration]: (n) => plural(n, ["# fluid intake record", "# fluid intake records"]),
     Entries: (n) => plural(n, ["# legacy entry", "# legacy entries"]),
     Treatments: (n) => plural(n, ["# legacy treatment", "# legacy treatments"]),
   };

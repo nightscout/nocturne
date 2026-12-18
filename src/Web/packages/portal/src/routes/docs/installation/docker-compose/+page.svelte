@@ -1,6 +1,4 @@
 <script lang="ts">
-    import { ArtworkHero } from "water-ui";
-    import { DOCS_HERO } from "#lib/data/docs-artwork.js";
     import { resolve } from "$app/paths";
     import SystemRequirements from "#lib/components/docs/SystemRequirements.svelte";
     import VerificationSteps from "#lib/components/docs/VerificationSteps.svelte";
@@ -19,8 +17,6 @@
     import envExample from "#lib/release/docker-compose/default.env.example?raw";
     import dockerCompose from "#lib/release/docker-compose/docker-compose.yaml?raw";
     import bindDataCompose from "#lib/release/docker-compose/docker-compose.bind-data.yaml?raw";
-
-    const hero = DOCS_HERO["installation/docker-compose"];
 
     const guide = createInstallGuide({ id: "docker-compose", envTemplate: envExample });
     const ownProxy = $derived(guide.choice("proxy", "bundled") === "own");
@@ -115,20 +111,22 @@
     const resetCommand = $derived(`${compose} down -v`);
 
     // @wc-ignore
+    const resetKeyRingCommand = $derived(
+        [
+            `${compose} stop nocturne-api`,
+            `${compose} exec nocturne-postgres-server psql -U nocturne -d nocturne \\`,
+            `  -c '${RESET_KEY_RING_SQL}'`,
+            `${compose} up -d`,
+        ].join("\n"),
+    );
+
+    // @wc-ignore
     const SUMMARY = "text-sm font-medium text-muted-foreground cursor-pointer hover:text-foreground";
     // @wc-ignore
     const CODE = "text-xs bg-muted/50 px-1.5 py-0.5 rounded";
 </script>
 
 <div class="max-w-3xl">
-    <ArtworkHero
-        artwork={hero.artwork}
-        palette={hero.palette}
-        motion="auto"
-        autoplay="once"
-        size={400}
-        wrap={hero.wrap ?? true}
-    />
     <h1 class="text-4xl font-bold tracking-tight mb-4">Docker Compose</h1>
     <p class="text-lg text-muted-foreground mb-8">
         Deploy Nocturne on any server with Docker Compose from the command line.
@@ -146,13 +144,14 @@
     </Callout>
 
     <h2 class="text-2xl font-bold mt-8 mb-4">Before you start</h2>
+    <p class="text-muted-foreground mb-2">You need:</p>
     <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-8">
         <li>A Linux server, VPS, or Raspberry Pi with SSH access</li>
         <li>Docker Engine 24+ and Docker Compose 2.23.1+ installed</li>
         <li>
             A domain with a DNS <strong>A</strong> record for <Domain /> that points at your
-            server. To run more than one tenant, add a wildcard <strong>A</strong> record for
-            <Domain prefix="*." /> also, so each tenant subdomain resolves.
+            server. To run more than one site, add a wildcard <strong>A</strong> record for
+            <Domain prefix="*." /> also, so each site's subdomain resolves.
         </li>
         {#if !ownProxy}
             <li>Ports <strong>80</strong> and <strong>443</strong> open to the internet. The bundled proxy uses them to obtain and serve TLS certificates.</li>
@@ -314,7 +313,7 @@
         <p class="text-muted-foreground mb-8">
             HTTPS is automatic. The bundled Caddy reverse proxy obtains and renews Let's Encrypt
             TLS certificates, with no API keys or certificate files to manage. The certificate
-            for <Domain /> is issued on first start, and each tenant subdomain gets one on demand
+            for <Domain /> is issued on first start, and each site's subdomain gets one on demand
             the first time it is visited.
         </p>
     {/if}
@@ -333,7 +332,7 @@
         </p>
         <CodeBlock code={updateCommand} class="mb-4" />
         <p class="text-muted-foreground mb-4">
-            When a new release is available, each tenant owner gets a notification with the release notes.
+            When a new release is available, each site owner gets a notification with the release notes.
             To show the time that Watchtower installs the release, set
             <code class={CODE}>WATCHTOWER_API_TOKEN</code> in your
             <code class={CODE}>.env</code> file to a value from the generator. Then run
@@ -405,6 +404,62 @@
                 moves Nocturne to new hardware with all of its data.
             </li>
         </ul>
+    </details>
+    <details class="mb-3">
+        <summary class={SUMMARY}>If you lose DATA_PROTECTION_KEY</summary>
+        <p id="lose-data-protection-key" class="text-muted-foreground mt-2 mb-4">
+            Nocturne does not start until you set the original value of
+            <code class={CODE}>DATA_PROTECTION_KEY</code> again. You cannot recover it from the
+            database.
+        </p>
+        <p class="text-muted-foreground mb-4">
+            If you cannot find the original value, you can delete the encrypted keys as a last
+            resort. Do these steps in the directory with the Compose files and
+            <code class={CODE}>.env</code>.
+        </p>
+        <ol class="list-decimal list-inside space-y-3 text-muted-foreground mb-4">
+            <li>
+                Put a new value in <code class={CODE}>DATA_PROTECTION_KEY</code> in
+                <code class={CODE}>.env</code>. Use a value from
+                <code class={CODE}>openssl rand -hex 32</code>.
+            </li>
+            <li>
+                Stop the API, delete the encrypted keys and the data that only they can read, and
+                start Nocturne again. <code class={CODE}>psql</code> needs a password: type
+                the value of <code class={CODE}>POSTGRES_PASSWORD</code> from
+                <code class={CODE}>.env</code>. If you changed
+                <code class={CODE}>POSTGRES_USERNAME</code>, use that name in place of
+                <code class={CODE}>nocturne</code> after <code class={CODE}>-U</code>.
+                <CodeBlock code={resetKeyRingCommand} class="mt-2" />
+            </li>
+        </ol>
+        <p class="text-muted-foreground mb-2">
+            Nocturne makes new keys and encrypts them with the new value. This loses:
+        </p>
+        <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
+            <li>
+                Authenticator app setups. Each person who used an authenticator app signs in
+                without a code until they set it up again. Trusted devices are removed.
+            </li>
+            <li>
+                The client secrets of sign-in providers (OIDC) that Nocturne stores. The providers
+                stay on, but sign-in through such a provider fails until its client secret is
+                entered again. A platform administrator who can still sign in, for example with a
+                passkey, enters each secret again. In Nocturne, go to Settings, Administration,
+                Identity providers, and edit each provider. If no platform administrator can sign
+                in, use the instance key. The steps are in "Sign in again after a key reset" in the
+                <a href="{resolve('/scalar')}#nocturne/tag/guide-operator-usage" class="text-primary hover:underline">operator guide</a>.
+                Providers that you set in the configuration are not changed.
+            </li>
+            <li>
+                The identity of this server to other servers that link to it. Nocturne makes a new
+                identity, and each of those servers must approve it again.
+            </li>
+            <li>Guest-link sessions. Each guest needs a new guest link.</li>
+        </ul>
+        <p class="text-muted-foreground mb-4">
+            Your glucose data, treatments and settings stay in the database.
+        </p>
     </details>
     <details class="mb-8">
         <summary class={SUMMARY}>Troubleshooting</summary>

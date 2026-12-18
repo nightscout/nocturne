@@ -1,8 +1,8 @@
-using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Treatments;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -27,14 +27,7 @@ public class TreatmentReadServiceFindFilterTests
         _service = new TreatmentReadService(
             _projection.Object,
             new Mock<ITreatmentDecomposer>().Object,
-            new Mock<ITempBasalRepository>().Object,
-            new Mock<IBolusRepository>().Object,
-            new Mock<ICarbIntakeRepository>().Object,
-            new Mock<IBGCheckRepository>().Object,
-            new Mock<INoteRepository>().Object,
-            new Mock<IDeviceEventRepository>().Object,
-            new Mock<IBolusCalculationRepository>().Object,
-            Mock.Of<IProfileActivationRepository>(),
+            TestLegacyRepositories.Of(),
             Mock.Of<IStateSpanService>(),
             new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);

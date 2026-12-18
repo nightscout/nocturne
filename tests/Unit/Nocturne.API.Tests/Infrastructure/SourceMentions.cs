@@ -7,6 +7,12 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// The members of a source that name a method or construct a type, each written
 /// <c>path: Type.Member</c> (<see cref="EnclosingMember"/>), for the guards that pin who may do a thing.
 /// </summary>
+/// <remarks>
+/// Name matching only, so an alias, <c>using static</c> or a member of the same name on another type fools it. Only the
+/// auth and tenant-isolation guards awaiting their owner's review still read it; a new guard binds through
+/// <see cref="SymbolMatching.MembersUsing(Microsoft.CodeAnalysis.CSharp.CSharpCompilation, SourceFile, IReadOnlyCollection{string}, Func{ISymbol, bool})"/>
+/// or <see cref="SymbolMatching.MembersConstructing"/>.
+/// </remarks>
 internal static class SourceMentions
 {
     /// <summary>

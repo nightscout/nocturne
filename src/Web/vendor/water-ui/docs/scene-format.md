@@ -138,21 +138,32 @@ through the document.
 `[tag, attrs]` pair per element in a 24-grid stroke-drawn icon. The authoring
 layer parses `path`, `circle`, `rect`, `line`, `ellipse`, `polyline` and
 `polygon` (the path grammar `M L H V C S Q T A Z` absolute and relative),
-flattens them to subpaths tagged closed or open, and paints closed subpaths as
-stencil-and-fill bodies, open ones as wet-on-dry marks. The 24 grid maps to
-`0.1..0.9` of the square frame.
+flattens them to subpaths tagged closed or open, and paints the icon as ink and
+wash: every subpath - closed or open alike - as a brush line along its path at
+about the Lucide stroke width (a translucent line that pools darker and wider
+where the brush lands, turns and lifts), dried, then one loose, pale underwash
+flooded over it (a seeded blob that follows the icon's silhouette and
+deliberately misses the lines a little). A closed subpath is an outline, never
+a fill; only a small closed shape wholly inside a larger closed one takes a
+second tint. The 24 grid maps to `0.1..0.9` of the square frame. Arc flags
+packed without a separator (`a2 2 0 00-2-2`) are read as SVG defines them.
 
-**The hints JSON** tunes that generic mapping per icon. Every field is optional
-and an absent one keeps the default:
+**The hints JSON** tunes that mapping per icon. Every field is optional and an
+absent one keeps the default:
 
 | Field | Default | Meaning |
 |---|---|---|
-| `fill` | `[]` | Indices of open subpaths (flattened order) to close and paint as bodies |
-| `markRadius` | `1.0` | Multiplier on the Lucide stroke half-width for marks |
-| `smallMarks` | `4` | Marks kept at `small` detail (longest first) |
-| `holes` | `[]` | Circles lifted out of the wet body before it glazes, in 24-grid units: `[cx, cy, r]` |
-| `bodyRole` | `"base_wash"` | Pigment role for bodies |
-| `markRole` | `"shadow"` | Pigment role for marks |
+| `fill` | `[]` | Indices of subpaths (flattened order) to tint: each is closed if open and takes a stencilled second tint in `tintRole` under its line. Before the ink-and-wash mapping this made a solid `bodyRole` body |
+| `markRadius` | `1.0` | Multiplier on the Lucide stroke half-width for the lines; `1.0` dries to about the Lucide weight |
+| `smallMarks` | all | Lines kept at `small` detail (longest first). Was `4` |
+| `holes` | `[]` | Circles lifted out of the wet underwash, in 24-grid units: `[cx, cy, r]` |
+| `bodyRole` | `"base_wash"` | Pigment role of the underwash |
+| `markRole` | `"shadow"` | Pigment role of the lines |
+| `tintRole` | `"accent"` | Pigment role of the second tint |
+| `wash` | `true` | Whether the underwash is laid |
+| `washScale` | `1.0` | Multiplier on the underwash's size about the icon's centre |
+| `tint` | `true` | Whether small closed shapes enclosed by a larger one are tinted automatically |
+| `inkFirst` | `true` | Lay the lines first and flood the wash over them once dry: the icon is legible from the start of the reveal and the sheet keeps settling to the end. `false` lays the wash first and dries it before the lines; much the same finished picture, but the sheet is dry soon after the last line |
 
 The library ships a built-in table for the icons that need it (`ICON_HINTS` in
 `src/api/icon-hints.ts`, mirrored by `scripts/icon-hints.json`); the caller's
@@ -248,6 +259,11 @@ a test asserts they stay in sync) is the source of truth. Icons resolve through
 the same rule: `iconAssetKey(name)` produces the `lucide-<name>` key and a
 missing palette falls back to the icon's default. The fallback applies to the
 bundled set only - an `assetBaseUrl` is served exactly as requested.
+
+An artwork's first manifest entry sets its default palette. A later entry for
+the same id bakes an extra palette, served when a host asks for that palette by
+name. `tab-underline` also ships in water, which is the palette a host paints
+navigation in.
 
 | Artwork | Default palette |
 |---|---|

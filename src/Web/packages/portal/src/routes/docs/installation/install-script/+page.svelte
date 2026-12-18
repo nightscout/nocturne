@@ -1,7 +1,5 @@
 <script lang="ts">
-    import { ArtworkHero } from "water-ui";
     import { resolve } from "$app/paths";
-    import { DOCS_HERO } from "#lib/data/docs-artwork.js";
     import Callout from "@nocturne/cms/components/Callout.svelte";
     import SystemRequirements from "#lib/components/docs/SystemRequirements.svelte";
     import NextSteps from "#lib/components/docs/NextSteps.svelte";
@@ -14,8 +12,6 @@
     import DuckDnsSteps from "#lib/components/docs/install/DuckDnsSteps.svelte";
     import { createInstallGuide } from "#lib/components/docs/install/guide.svelte.js";
     import installScript from "#lib/release/install/install.sh?raw";
-
-    const hero = DOCS_HERO["installation/install-script"];
 
     const guide = createInstallGuide({ id: "install-script" });
     // The installer sets the DNS record of a name under duckdns.org itself.
@@ -58,14 +54,6 @@
 </script>
 
 <div class="max-w-3xl">
-    <ArtworkHero
-        artwork={hero.artwork}
-        palette={hero.palette}
-        motion="auto"
-        autoplay="once"
-        size={400}
-        wrap={hero.wrap ?? true}
-    />
     <h1 class="text-4xl font-bold tracking-tight mb-4">Install script</h1>
     <p class="text-lg text-muted-foreground mb-8">
         One script installs Nocturne on a Linux server. It installs Docker, makes the keys
@@ -74,6 +62,7 @@
     </p>
 
     <h2 class="text-2xl font-bold mt-8 mb-4">Before you start</h2>
+    <p class="text-muted-foreground mb-2">You need:</p>
     <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
         <li>
             A Linux server where you can run commands as root. A VPS, a home server, or a
@@ -260,18 +249,19 @@
         <p class="text-muted-foreground mt-2 mb-4">
             If you already operate a reverse proxy, such as nginx, Traefik or Caddy, it can serve
             HTTPS for Nocturne. Add <code class={CODE}>EDGE=proxy</code> to the command in Step 2.
-            The installer then does not start its own HTTPS server and does not wait for DNS.
-            Nocturne answers on port 8080 of the server:
+            The installer then does not start its own HTTPS server and does not wait for DNS:
         </p>
         <CodeBlock code={proxyCommand} class="mb-4" />
         <p class="text-muted-foreground mb-4">
-            Port 8080 does not go through your proxy, so it listens only on
+            Nocturne answers on port 8080 of the server. To use another port, also add
+            <code class={CODE}>PROXY_PORT=</code> with that port.
+            This port does not go through your proxy, so it listens only on
             <code class={CODE}>127.0.0.1</code>, for a proxy on the same server. For a proxy on
             another computer, also add <code class={CODE}>PROXY_BIND=</code> with the LAN address of
-            the server. Do not forward port 8080 from the internet.
+            the server. Do not forward this port from the internet.
         </p>
         <p class="text-muted-foreground mb-4">
-            Point your proxy at port 8080 of the server.
+            Point your proxy at this port of the server.
             <a href={resolve("/docs/[...slug]", { slug: "installation/reverse-proxy" })} class="text-primary hover:underline">Bring your own reverse proxy</a>
             has the headers that your proxy must send, and configurations for nginx, Traefik and
             Caddy.

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { wholePercent } from "#lib/utils/formatting.js";
   import { oneOfOr } from "#lib/utils/type-guards.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -144,7 +145,7 @@
 
   <div class="space-y-2">
     <Label>
-      Opacity: {Math.round((element.style?.opacity ?? 1.0) * 100)}%
+      Opacity: {wholePercent((element.style?.opacity ?? 1.0) * 100)}
     </Label>
     <Slider
       type="single"

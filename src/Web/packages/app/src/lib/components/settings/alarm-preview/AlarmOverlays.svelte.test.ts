@@ -21,19 +21,19 @@ vi.mock("#lib/audio/alarm-sounds.js", async () => {
     },
   };
 });
-vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
-  getEffectiveAlarm: () => {
-    let current: unknown;
-    return {
-      refresh: async () => {
-        current = await mocks.read();
-      },
-      get current() {
-        return current;
-      },
-    };
-  },
-}));
+vi.mock("#lib/api/generated/uiSettings.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getEffectiveAlarm: () => {
+      let current: unknown;
+      return remoteQuery(() => current, {
+        refresh: async () => {
+          current = await mocks.read();
+        },
+      });
+    },
+  };
+});
 
 import * as alarmState from "#lib/stores/alarm-state.svelte.js";
 import AlarmOverlays from "./AlarmOverlays.svelte";

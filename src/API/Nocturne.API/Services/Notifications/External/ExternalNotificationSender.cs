@@ -54,8 +54,8 @@ public sealed record ExternalNotificationSender(
     public string KindName => Kind == ExternalSenderKind.Operator ? "operator" : "app";
 
     /// <summary>The in-app notification type of this sender's notices.</summary>
-    public string NotificationType =>
-        (Kind == ExternalSenderKind.Operator ? InAppNotificationType.ExternalOperator : InAppNotificationType.ExternalApp).ToWireString();
+    public InAppNotificationType NotificationType =>
+        Kind == ExternalSenderKind.Operator ? InAppNotificationType.ExternalOperator : InAppNotificationType.ExternalApp;
 
     /// <summary>
     /// The in-app notification source of this sender's notices, so the per-source cap of active

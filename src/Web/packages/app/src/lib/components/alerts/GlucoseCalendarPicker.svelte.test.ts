@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CalendarDate } from "@internationalized/date";
 import { TimeZoneUnavailableReason } from "#lib/api/index.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
@@ -11,6 +12,7 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
 }));
 
 import GlucoseCalendarPicker from "./GlucoseCalendarPicker.svelte";
+import { CALM_AND_PEAK, expectOneGlucoseAxis } from "#lib/test-stubs/glucose-picker.js";
 
 const NOTE = /cannot show each day's glucose trace/;
 
@@ -35,6 +37,16 @@ describe("GlucoseCalendarPicker", () => {
 
     await expect.element(page.getByLabelText("Next month")).toBeVisible();
     await expect.element(page.getByText(NOTE)).not.toBeInTheDocument();
+  });
+
+  it("draws every day against one glucose axis", async () => {
+    punchCard.response = CALM_AND_PEAK;
+    const { container } = render(GlucoseCalendarPicker, {
+      value: new CalendarDate(2000, 1, 10),
+      locale: "en-US",
+    });
+
+    await expectOneGlucoseAxis(container);
   });
 
   it("fits a 360px viewport", async () => {

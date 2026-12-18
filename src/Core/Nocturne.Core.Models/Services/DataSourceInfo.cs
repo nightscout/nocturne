@@ -1,5 +1,7 @@
+using System.ComponentModel.DataAnnotations;
 using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Core.Models.Services;
 
@@ -41,8 +43,16 @@ public class DataSourceInfo
     [JsonPropertyName("id")]
     public string Id { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The brand of the connector or app, or, when <see cref="Kind"/> is set, the cleaned identifier
+    /// the client shows only if it cannot word the kind.
+    /// </summary>
     [JsonPropertyName("name")]
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>What a source with no brand is, which the client words; null for a branded or unrecognized source.</summary>
+    [JsonPropertyName("kind")]
+    public DataSourceKind? Kind { get; set; }
 
     /// <summary>
     /// The raw device identifier string from entries
@@ -262,9 +272,8 @@ public enum UploaderCategory
 }
 
 /// <summary>
-/// Uploader application that can push data to Nocturne.
-/// Display strings (name, description, setup instructions) live on the frontend,
-/// keyed by <see cref="Id"/>.
+/// Uploader application that can push data to Nocturne. Its description and setup instructions live
+/// on the frontend, keyed by <see cref="Id"/>.
 /// </summary>
 public class UploaderApp
 {
@@ -273,6 +282,11 @@ public class UploaderApp
     /// </summary>
     [JsonPropertyName("id")]
     public string Id { get; set; } = string.Empty;
+
+    /// <summary>The app's brand name: its <see cref="DataSourceNames.Brands"/> entry under <see cref="Id"/>.</summary>
+    [Required]
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
 
     [JsonPropertyName("platform")]
     public UploaderPlatform Platform { get; set; }

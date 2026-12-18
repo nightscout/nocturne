@@ -17,7 +17,7 @@ connect to your Oura account.
 1. Sign in at [membership.ouraring.com/data-export](https://membership.ouraring.com/data-export)
    and request a data export. Oura can take some hours to prepare it.
 2. When the export is ready, download the ZIP file. Do not unpack it.
-3. In Nocturne, open **Site settings > Connectors & Apps** and choose **Oura**.
+3. In Nocturne, open **Site settings > Connectors & apps** and choose **Oura**.
 4. Select the ZIP file and select **Import**.
 
 Nocturne shows how many sleep sessions, heart rate readings and days of steps it imported.
@@ -47,5 +47,5 @@ The largest file that Nocturne accepts is 40 MB.
 
 ## Deleting imported data
 
-Open **Oura** in **Connectors & Apps** and use the delete option at the bottom of the page. This
+Open **Oura** in **Connectors & apps** and use the delete option at the bottom of the page. This
 removes the data that came from Oura exports. Your data at Oura does not change.

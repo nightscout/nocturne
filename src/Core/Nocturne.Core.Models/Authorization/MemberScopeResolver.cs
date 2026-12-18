@@ -13,46 +13,6 @@ namespace Nocturne.Core.Models.Authorization;
 public static class MemberScopeResolver
 {
     /// <summary>
-    /// Credential types that carry no scope grant of their own — the authenticated human's own
-    /// interactive login. Tenant membership is the only authority for these, so a <c>"*"</c>
-    /// membership widens to superuser. Every other credential presents scopes that bound what it
-    /// may do (an OAuth access token's consented scopes, a direct grant's scopes, an API key's
-    /// grant scopes, a guest link's scopes) and is intersected with membership instead. Membership
-    /// resolution must never widen a scoped credential, or the consent decision is erased. Keyed on
-    /// the credential type rather than on "the scope list is empty", so a scoped credential granted
-    /// no scopes is not read as unscoped. Types absent from this set are treated as scoped (fail
-    /// closed).
-    /// </summary>
-    /// <remarks>
-    /// Per-type basis for membership:
-    /// <list type="bullet">
-    /// <item><see cref="AuthType.SessionCookie"/> — <c>SessionCookieHandler</c> never sets
-    /// <c>Scopes</c>; the session JWT's permission claims are the subject's global
-    /// <c>SubjectRoles</c>, which are unrelated to this tenant.</item>
-    /// <item><see cref="AuthType.LegacyJwt"/> — structurally unscoped:
-    /// <c>OAuthAccessTokenHandler</c> runs first and claims every JWT bearing a <c>scope</c> or
-    /// <c>client_id</c> claim, so a JWT that reaches <c>SessionBearerHandler</c> has neither.
-    /// <c>SessionService</c> mints session tokens through the same <c>IJwtService</c>, so this is
-    /// the same credential as a session cookie presented on a different transport.</item>
-    /// </list>
-    /// <see cref="AuthType.Guest"/>, <see cref="AuthType.InstanceKey"/> and
-    /// <see cref="AuthType.PlatformAccess"/> are absent because <c>MemberScopeMiddleware</c>
-    /// resolves them before reaching membership at all; <see cref="AuthType.OAuthAccessToken"/>,
-    /// <see cref="AuthType.DirectGrant"/> and <see cref="AuthType.ApiKey"/> are absent because
-    /// their scopes are a consent boundary. A direct grant row carries both a <c>TokenHash</c>
-    /// (<c>Authorization: Bearer</c> / <c>?token=</c>) and a <c>LegacySecretHash</c> (the SHA-1
-    /// api-secret header), so one credential arrives as either <see cref="AuthType.DirectGrant"/>
-    /// or <see cref="AuthType.ApiKey"/>; both must resolve here, or the presentation format picks
-    /// the privilege level. <see cref="AuthType.RemoteSession"/> is absent because its account is
-    /// another server's: its membership counts only as <see cref="CountedPermissions"/> says.
-    /// </remarks>
-    public static readonly IReadOnlySet<AuthType> UnscopedCredentialTypes = new HashSet<AuthType>
-    {
-        AuthType.SessionCookie,
-        AuthType.LegacyJwt,
-    };
-
-    /// <summary>
     /// What a membership's effective permissions count as on <paramref name="authType"/>: a remote
     /// person's session (<see cref="AuthType.RemoteSession"/>) is a remote account's, and counts as
     /// <see cref="MemberPermissions.CountedFor"/> says; every other credential takes them as read,
@@ -136,7 +96,7 @@ public static class MemberScopeResolver
     /// <see cref="Scope.NormalizeMemberPermissions"/> rather than
     /// <see cref="Scope.Normalize(IEnumerable{string})"/>.
     /// </param>
-    /// <param name="authType">The credential type, matched against <see cref="UnscopedCredentialTypes"/>.</param>
+    /// <param name="authType">The credential type, matched against <see cref="SessionCredentials.SignIn"/>.</param>
     /// <param name="credentialScopes">
     /// The scopes the credential presents. Ignored for an unscoped credential, which has none, and
     /// for a remote person's session, which has none either and is bounded by
@@ -148,7 +108,7 @@ public static class MemberScopeResolver
         AuthType authType,
         IReadOnlySet<string> credentialScopes)
     {
-        var isUnscoped = UnscopedCredentialTypes.Contains(authType);
+        var isUnscoped = SessionCredentials.SignIn.Contains(authType);
         if (authType == AuthType.RemoteSession)
         {
             // Its token carries nothing of its own, so the counted membership is the whole ceiling.

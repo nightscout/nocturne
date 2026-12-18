@@ -37,6 +37,7 @@ export { default as TrackerMarkers } from "./markers/TrackerMarkers.svelte";
 export { default as BasalInjectionMarker } from "./markers/BasalInjectionMarker.svelte";
 export { default as BasalInjectionMarkers } from "./markers/BasalInjectionMarkers.svelte";
 export { default as BgCheckMarkers } from "./markers/BgCheckMarkers.svelte";
+export { default as FluidMarkers } from "./markers/FluidMarkers.svelte";
 
 export * from "./print/index.js";
 export * from "./icons/index.js";

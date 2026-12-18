@@ -22,7 +22,7 @@ public class SubjectAbandonedEnrolmentPostgresTests(SubjectAbandonedEnrolmentPos
         TestContexts.Context(database.AppConnectionString, tenant, npgsql: TestContexts.RetryingBriefly);
 
     private SubjectRepository Subjects() =>
-        new(new SuppliedContextFactory(() => Context(Guid.Empty)), AccountLinkRoutes.Off);
+        new(new SuppliedContextFactory(() => Context(Guid.Empty)), AccountLinkRoutes.Off, time: TimeProvider.System);
 
     /// <summary>An enrolment subject holding the passkey its ceremony stored, a live session and recovery codes.</summary>
     private async Task<(Guid Subject, Guid Passkey)> EnrolmentAsync(string username)

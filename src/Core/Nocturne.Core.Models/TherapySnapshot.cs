@@ -70,7 +70,10 @@ public sealed class TherapySnapshot
     /// <summary>Resolved IANA timezone for time-of-day lookup, or <c>null</c> for UTC.</summary>
     public TimeZoneInfo? Timezone { get; }
 
-    /// <summary>CCP percentage (100 = neutral). <c>null</c> means no CCP is active for this segment.</summary>
+    /// <summary>
+    /// CCP percentage (100 = neutral) as <c>CircadianAdjustment.Percentage</c> reads it, never at or below 0.
+    /// <c>null</c> means no CCP is active for this segment.
+    /// </summary>
     public double? CcpPercentage { get; }
 
     /// <summary>CCP time shift (ms). 0 when no shift, or no CCP.</summary>
@@ -135,7 +138,7 @@ public sealed class TherapySnapshot
     }
 
     private double ApplyInverseCcp(double value) =>
-        CcpPercentage is { } pct && pct > 0 ? value * 100.0 / pct : value;
+        CcpPercentage is { } pct ? value * 100.0 / pct : value;
 }
 
 /// <summary>

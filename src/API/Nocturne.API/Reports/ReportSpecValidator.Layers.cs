@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nocturne.API.Helpers;
 using Nocturne.API.Reports.Derived;
 using Nocturne.Core.Models;
 
@@ -72,7 +73,7 @@ internal sealed partial class ReportSpecValidator
         if (!spec.TryGetProperty("version", out var version) || version.ValueKind == JsonValueKind.Null)
             Error("version", $"Missing. Send \"version\": {ReportSpec.CurrentVersion}.");
         else if (version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var v) || v != ReportSpec.CurrentVersion)
-            Error("version", $"{Shorten(version.GetRawText())} is not a supported version. Send the number {ReportSpec.CurrentVersion}.");
+            Error("version", $"{LogText.Quote(version.GetRawText())} is not a supported version. Send the number {ReportSpec.CurrentVersion}.");
 
         var title = OptionalString(spec, "title", "title", ReportSpec.MaxTitleLength, Error);
         var reportRange = spec.TryGetProperty("range", out var r) ? ReadRange(r, "range", now, Error) : null;
@@ -195,7 +196,7 @@ internal sealed partial class ReportSpecValidator
         if (!panel.TryGetProperty("kind", out var k) || k.ValueKind != JsonValueKind.String)
             Error($"{at}.kind", $"Missing. Send one of: {EnumWireNames<ReportPanelKind>.Join(Enum.GetValues<ReportPanelKind>())}.");
         else if (EnumWireNames<ReportPanelKind>.Parse(k.GetString()) is not { } parsed)
-            Error($"{at}.kind", $"'{Shorten(k.GetString()!)}' is not a kind of panel. Send one of: {EnumWireNames<ReportPanelKind>.Join(Enum.GetValues<ReportPanelKind>())}.");
+            Error($"{at}.kind", $"'{LogText.Quote(k.GetString()!)}' is not a kind of panel. Send one of: {EnumWireNames<ReportPanelKind>.Join(Enum.GetValues<ReportPanelKind>())}.");
         else
             kind = parsed;
 
@@ -307,7 +308,7 @@ internal sealed partial class ReportSpecValidator
         foreach (var name in columns.Where(n => fields.All(f => f.Name != n)))
             error($"{at}.columns", dataset.FieldsFor(ReportPanelKind.Table).Any(f => f.Name == name && f.Companion)
                 ? $"'{name}' comes with every row and cannot be shown on its own. Fields: {names}."
-                : $"'{Shorten(name)}' is not a field of {dataset.Name}. Fields: {names}.");
+                : $"'{LogText.Quote(name)}' is not a field of {dataset.Name}. Fields: {names}.");
         return columns;
     }
 
@@ -716,7 +717,7 @@ internal sealed partial class ReportSpecValidator
         }
         if (ReportDerivedOps.Find(opElement.GetString()!) is not { } op)
         {
-            error($"{at}.op", $"'{Shorten(opElement.GetString()!)}' is not a derived series. Send one of: {names}.");
+            error($"{at}.op", $"'{LogText.Quote(opElement.GetString()!)}' is not a derived series. Send one of: {names}.");
             return null;
         }
 
@@ -804,7 +805,7 @@ internal sealed partial class ReportSpecValidator
                 var setting = fields.FirstOrDefault(x => x.Name == fieldName && x.Setting != ReportSetting.None);
                 error($"{path}.field", setting is not null
                     ? $"{NotDataWords(setting)} A derived series uses the data only. Send a field of the data: {string.Join(", ", usable.Select(x => x.Name))}."
-                    : (fieldName is null ? "Missing. " : $"'{Shorten(fieldName)}' cannot be a source. ")
+                    : (fieldName is null ? "Missing. " : $"'{LogText.Quote(fieldName)}' cannot be a source. ")
                       + $"Send a number field of {dataset.Label}: {string.Join(", ", usable.Select(x => x.Name))}.");
                 return null;
             }
@@ -854,7 +855,7 @@ internal sealed partial class ReportSpecValidator
         var chosen = output.FirstOrDefault(x => x.Name == fieldName);
         if (chosen is null)
         {
-            error($"{path}.field", (fieldName is null ? "Missing. " : $"'{Shorten(fieldName)}' is not a field of this series. ")
+            error($"{path}.field", (fieldName is null ? "Missing. " : $"'{LogText.Quote(fieldName)}' is not a field of this series. ")
                 + $"Send one of: {string.Join(", ", output.Select(x => x.Name))}.");
             return null;
         }
@@ -928,7 +929,7 @@ internal sealed partial class ReportSpecValidator
             if (field is null && companions.Contains(name))
                 Error($"{at}.{key}", $"'{name}' comes with every row and cannot be drawn on its own. Fields: {names}.");
             else if (field is null)
-                Error($"{at}.{key}", $"'{Shorten(name)}' is not a field here. Fields: {names}.");
+                Error($"{at}.{key}", $"'{LogText.Quote(name)}' is not a field here. Fields: {names}.");
             return field;
         }
 

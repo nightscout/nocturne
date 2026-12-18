@@ -1,5 +1,6 @@
 <!-- Nights: the compression lows slept through, the best night, sleep and the loop's busiest night. -->
 <script lang="ts">
+  import { wholePercent } from "#lib/utils/formatting.js";
   import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
   import { countUp } from "../engine/count-up.js";
   import { plot } from "../engine/dot-field.svelte.js";
@@ -108,7 +109,7 @@
       style:--d="1900ms"
     >
       From {hourText(22, view.hour12)} to {hourText(7, view.hour12)}, glucose was in range
-      {numberText(night.tirPercent ?? 0)}% of the time.
+      {wholePercent(night.tirPercent ?? 0)} of the time.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.SleptSteady && slide.sleptSteady}
