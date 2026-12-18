@@ -12,6 +12,7 @@ namespace Nocturne.Aspire.Host.Tests.Publishing;
 /// <c>scripts/publish-release.cs</c> generates next to them, and the names they share with the
 /// setup service.
 /// </summary>
+[Trait("Category", "Guard")]
 public class VmBundleTests
 {
     private const string Compose = "deploy/vm/bundle/docker-compose.yaml";
