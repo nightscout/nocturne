@@ -13,11 +13,15 @@ namespace Nocturne.API.Tests.TestDoubles;
 /// session, which the poll then answers. A WebSocket request is refused with a 400 when
 /// <paramref name="refuseWebSockets"/>, as by a proxy that does not pass <c>Upgrade</c> on; otherwise
 /// the upgrade, or a namespace connect sent over the socket, is answered with the namespace connect and
-/// a <c>dataUpdate</c>, which the site sends only over a WebSocket.
+/// a <c>dataUpdate</c>, which the site sends only over a WebSocket. <see cref="Restart"/> forgets
+/// every open session, as a site does when it restarts.
 /// </summary>
 internal sealed class EngineIoSite(bool refuseWebSockets = false)
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _connectsToAnswer = new();
+    private readonly ConcurrentDictionary<string, byte> _openSessions = new();
+    private CancellationTokenSource _running = new();
+    private volatile bool _refuseHandshakes;
     private int _webSocketRequests;
     private int _sessions;
 
@@ -31,6 +35,19 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
 
     /// <summary>The <c>User-Agent</c> of the last WebSocket request, or null before one.</summary>
     public string? WebSocketUserAgent { get; private set; }
+
+    /// <summary>
+    /// Forgets every open session and answers each held poll, and every later request of a session
+    /// opened before, with the 400 Engine.IO sends for a session it does not know. With
+    /// <paramref name="refuseHandshakes"/> it answers a new handshake 400 too, as a site that refuses
+    /// every request.
+    /// </summary>
+    public void Restart(bool refuseHandshakes = false)
+    {
+        _refuseHandshakes = refuseHandshakes;
+        _openSessions.Clear();
+        Interlocked.Exchange(ref _running, new CancellationTokenSource()).Cancel();
+    }
 
     /// <summary>Starts the site on a loopback port of its own.</summary>
     public async Task<WebApplication> StartAsync()
@@ -64,6 +81,12 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
 
         PollingUserAgent = context.Request.Headers.UserAgent;
         context.Response.ContentType = "text/plain; charset=UTF-8";
+        if (context.Request.Query["sid"].ToString() is { Length: > 0 } session && !_openSessions.ContainsKey(session))
+        {
+            await RefuseAsync(context, "{\"code\":1,\"message\":\"Session ID unknown\"}");
+            return;
+        }
+
         if (HttpMethods.IsPost(context.Request.Method))
         {
             using var body = new StreamReader(context.Request.Body);
@@ -75,19 +98,40 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
 
         if (!context.Request.Query.ContainsKey("sid"))
         {
+            if (_refuseHandshakes)
+            {
+                await RefuseAsync(context, "{\"code\":3,\"message\":\"Bad request\"}");
+                return;
+            }
+
+            var sid = $"session-{Interlocked.Increment(ref _sessions)}";
+            _openSessions[sid] = 0;
             await context.Response.WriteAsync(
-                $"0{{\"sid\":\"session-{Interlocked.Increment(ref _sessions)}\",\"upgrades\":[\"websocket\"],\"pingInterval\":25000,\"pingTimeout\":20000,\"maxPayload\":1000000}}");
+                $"0{{\"sid\":\"{sid}\",\"upgrades\":[\"websocket\"],\"pingInterval\":25000,\"pingTimeout\":20000,\"maxPayload\":1000000}}");
             return;
         }
 
+        using var held = CancellationTokenSource.CreateLinkedTokenSource(
+            context.RequestAborted, Volatile.Read(ref _running).Token);
         try
         {
-            await ConnectsToAnswer(context).WaitAsync(context.RequestAborted);
+            await ConnectsToAnswer(context).WaitAsync(held.Token);
             await context.Response.WriteAsync("40{\"sid\":\"namespace\"}");
+        }
+        catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+        {
+            await RefuseAsync(context, "{\"code\":1,\"message\":\"Session ID unknown\"}");
         }
         catch (OperationCanceledException)
         {
         }
+    }
+
+    private static Task RefuseAsync(HttpContext context, string error)
+    {
+        context.Response.StatusCode = StatusCodes.Status400BadRequest;
+        context.Response.ContentType = "application/json";
+        return context.Response.WriteAsync(error);
     }
 
     private SemaphoreSlim ConnectsToAnswer(HttpContext context) =>
