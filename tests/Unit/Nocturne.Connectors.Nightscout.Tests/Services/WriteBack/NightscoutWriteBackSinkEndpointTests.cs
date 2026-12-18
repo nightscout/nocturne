@@ -260,7 +260,7 @@ public class NightscoutWriteBackSinkEndpointTests
             "entries" => Through(EntrySink(handler), new Entry { Id = "1", Sgv = 120, DataSource = dataSource }),
             "treatments" => Through(TreatmentSink(handler), new Treatment { Id = "1", EventType = "Note", DataSource = dataSource }),
             "devicestatus" => Through(DeviceStatusSink(handler), new DeviceStatus { Id = "1", Device = "pump" }),
-            "profile" => Through(ProfileSink(handler), new Profile { Id = "1", DefaultProfile = "Default", DataSource = dataSource }),
+            "profile" => Through(ProfileSink(handler), PublishedProfile("1", "Default", dataSource)),
             "food" => Through(FoodSink(handler), new Food { Id = "1", Name = "Apple", DataSource = dataSource }),
             _ => Through(ActivitySink(handler), new Activity { Id = "1", Type = "Exercise", DataSource = dataSource }),
         });
@@ -289,6 +289,13 @@ public class NightscoutWriteBackSinkEndpointTests
         await AnnounceEachWayAsync(kind, handler, DataSources.NightscoutConnector);
 
         handler.Methods.Count(m => m == HttpMethod.Post || m == HttpMethod.Put).Should().Be(3);
+    }
+
+    private static Profile PublishedProfile(string id, string name, string? source)
+    {
+        var profile = new Profile { Id = id, DefaultProfile = name };
+        profile.PublishedBy(source);
+        return profile;
     }
 
     private static HttpResponseMessage EmptyList() => new(HttpStatusCode.OK) { Content = new StringContent("[]") };

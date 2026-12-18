@@ -12816,7 +12816,7 @@ msgstr "Vyberte profil pro zobrazení jeho nastavení."
 msgid "External"
 msgstr "Externí"
 
-#. 0: therapy.enteredBy ?? "an external source"
+#. 0: relayedBy ?? "an external source"
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "Managed by {0}"
 msgstr "Spravuje: {0}"
@@ -36438,7 +36438,7 @@ msgstr "Toto je váš jediný profil. Pokud jej smažete, nebude mít nastavení
 msgid "This is your default profile. Make another profile the default first, then delete this one."
 msgstr "Toto je váš výchozí profil. Než jej smažete, nastavte jiný profil jako výchozí."
 
-#. 0: therapy.dataSource
+#. 0: sourceName
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "· Synced from {0}"
 msgstr "· Synchronizováno z {0}"

@@ -12819,7 +12819,7 @@ msgstr "Sélectionnez un profil pour afficher ses paramètres."
 msgid "External"
 msgstr "Externe"
 
-#. 0: therapy.enteredBy ?? "an external source"
+#. 0: relayedBy ?? "an external source"
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "Managed by {0}"
 msgstr "Géré par {0}"
@@ -36406,7 +36406,7 @@ msgstr "Il s'agit de votre seul profil. Le supprimer laisserait vos paramètres 
 msgid "This is your default profile. Make another profile the default first, then delete this one."
 msgstr "Il s'agit de votre profil par défaut. Définissez d'abord un autre profil par défaut, puis supprimez celui-ci."
 
-#. 0: therapy.dataSource
+#. 0: sourceName
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "· Synced from {0}"
 msgstr "· Synchronisé depuis {0}"

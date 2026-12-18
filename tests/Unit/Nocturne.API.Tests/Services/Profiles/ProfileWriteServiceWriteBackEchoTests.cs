@@ -64,13 +64,17 @@ public class ProfileWriteServiceWriteBackEchoTests
             NullLogger<ProfileWriteService>.Instance);
     }
 
-    private static Profile Document(string name, string? dataSource) => new()
+    private static Profile Document(string name, string? dataSource)
     {
-        Id = Guid.CreateVersion7().ToString(),
-        DefaultProfile = name,
-        DataSource = dataSource,
-        Store = new Dictionary<string, ProfileData> { [name] = new() },
-    };
+        var profile = new Profile
+        {
+            Id = Guid.CreateVersion7().ToString(),
+            DefaultProfile = name,
+            Store = new Dictionary<string, ProfileData> { [name] = new() },
+        };
+        profile.PublishedBy(dataSource);
+        return profile;
+    }
 
     [Fact]
     public async Task AProfileTheNightscoutConnectorPulled_IsNotPostedBackToNightscout()

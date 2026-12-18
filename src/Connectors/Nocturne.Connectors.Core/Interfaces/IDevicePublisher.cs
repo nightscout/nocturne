@@ -63,7 +63,9 @@ public interface IDevicePublisher
     /// used by connectors to resume catch-up from where they left off, or <c>null</c> if none is at
     /// or before <paramref name="notAfter"/>.
     /// </summary>
+    /// <param name="source">The connector data source the records were written under.</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     Task<DateTime?> GetLatestDeviceStatusTimestampAsync(
         string source,
         DateTime notAfter,
