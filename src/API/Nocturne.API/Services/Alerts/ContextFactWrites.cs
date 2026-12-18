@@ -126,8 +126,8 @@ internal static class ContextFactWrites
         [typeof(UploaderSnapshot)] = [Uploader, Transmitter],
         [typeof(SensorStateReport)] = [SensorState],
         [typeof(DeviceEvent)] = [DeviceAges, Pump],
-        [typeof(ProfileActivation)] = [StateSpans, TimeZone, Glucose, Insulin, Carbs, Pump, Predictions, TargetRange],
-        [typeof(TherapySettings)] = [TimeZone, Insulin, Carbs, Predictions, TargetRange],
+        [typeof(ProfileActivation)] = [StateSpans, TimeZone, Glucose, Insulin, Carbs, Pump, Predictions, TargetRange, DoNotDisturb],
+        [typeof(TherapySettings)] = [TimeZone, Insulin, Carbs, Predictions, TargetRange, DoNotDisturb],
         [typeof(BasalSchedule)] = [Insulin, Pump, Predictions],
         [typeof(CarbRatioSchedule)] = [Carbs, Predictions],
         [typeof(SensitivitySchedule)] = [Insulin, Carbs, Predictions],
@@ -140,7 +140,7 @@ internal static class ContextFactWrites
         [typeof(AlertExcursion)] = [ActiveAlerts],
         [typeof(DndWindowRecord)] = [DoNotDisturb],
         [typeof(TenantAlertSettingsSnapshot)] = [DoNotDisturb],
-        [typeof(PatientRecord)] = [TimeZone, TargetRange],
+        [typeof(PatientRecord)] = [TimeZone, TargetRange, DoNotDisturb],
     };
 
     /// <summary>

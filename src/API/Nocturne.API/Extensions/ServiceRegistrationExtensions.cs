@@ -934,7 +934,6 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IRecordChangeSubscriber, LegacyReadCacheSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, GlucoseFirstArrivalsInvalidation>();
         services.AddScoped<IRecordChangeSubscriber, DataExclusionRecordChangeSubscriber>();
-        // Stryker disable once Statement : only ServiceProviderValidationTests resolves the registrations, an integration test Stryker.NET does not run
         services.AddScoped<IRecordChangeSubscriber, PatientTimezoneChangeSubscriber>();
 
         // Stryker disable once Statement : only ServiceProviderValidationTests resolves the registrations, an integration test Stryker.NET does not run

@@ -104,9 +104,17 @@ public class ContextFactWritesTests
             .Should().Contain(ContextFactWrites.TargetRange);
 
     [Fact]
-    public void APatientRecordWriteMovesTheTimeZoneAndTheTargetRangeEntryReadInIt() =>
+    public void APatientRecordWriteMovesTheTimeZoneTheTargetRangeEntryAndTheDoNotDisturbScheduleReadInIt() =>
         ContextFactWrites.MovedIn(RecordsChanged.Written([typeof(PatientRecord)])).Facts
-            .Should().BeEquivalentTo([ContextFactWrites.TimeZone, ContextFactWrites.TargetRange]);
+            .Should().BeEquivalentTo([ContextFactWrites.TimeZone, ContextFactWrites.TargetRange, ContextFactWrites.DoNotDisturb]);
+
+    [Theory]
+    [InlineData(typeof(ProfileActivation))]
+    [InlineData(typeof(TherapySettings))]
+    [InlineData(typeof(PatientRecord))]
+    public void EachWriteThatMovesTheTimeZoneMovesTheDoNotDisturbScheduleReadInIt(Type recordType) =>
+        ContextFactWrites.MovedIn(RecordsChanged.Written([recordType])).Facts
+            .Should().Contain([ContextFactWrites.TimeZone, ContextFactWrites.DoNotDisturb]);
 
     [Fact]
     public void ASensorStateReportWriteMovesOnlyTheSensorState() =>

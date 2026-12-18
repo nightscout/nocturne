@@ -1,14 +1,17 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.Health;
+using Nocturne.API.Extensions;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Migration;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Devices;
@@ -21,10 +24,11 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Cache.Abstractions;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
-namespace Nocturne.API.Tests.Services.Identity;
+namespace Nocturne.API.Tests.Services.Caching;
 
 /// <summary>
 /// A change of the patient's timezone is announced once by the repository, whichever save path made it, and the
@@ -170,21 +174,50 @@ public sealed class PatientTimezoneChangeTests : IDisposable
     }
 
     [Fact]
-    public void TheSubscriberReactsToABatchThatHoldsAPatientRecordAmongOtherTypes()
+    public async Task TheSubscriberReactsToABatchThatHoldsAPatientRecordAmongOtherTypes()
     {
-        new PatientTimezoneChangeSubscriber(_tenantCache.Object, _reresolver.Object)
-            .OnChangedAsync(RecordsChanged.Written([typeof(TherapySettings), typeof(PatientRecord)]), CancellationToken.None).Wait();
+        await new PatientTimezoneChangeSubscriber(_tenantCache.Object, _reresolver.Object)
+            .OnChangedAsync(RecordsChanged.Written([typeof(TherapySettings), typeof(PatientRecord)]), CancellationToken.None);
 
         VerifyReacted(1);
     }
 
     [Fact]
-    public void TheSubscriberReactsToNoOtherRecordType()
+    public async Task TheSubscriberReactsToNoOtherRecordType()
     {
-        new PatientTimezoneChangeSubscriber(_tenantCache.Object, _reresolver.Object)
-            .OnChangedAsync(RecordsChanged.Written([typeof(TherapySettings)]), CancellationToken.None).Wait();
+        await new PatientTimezoneChangeSubscriber(_tenantCache.Object, _reresolver.Object)
+            .OnChangedAsync(RecordsChanged.Written([typeof(TherapySettings)]), CancellationToken.None);
 
         VerifyReacted(0);
+    }
+
+    /// <summary>
+    /// The repository takes its publisher as optional, so without the API's registrations a timezone change
+    /// would announce nothing and every other test here would still pass.
+    /// </summary>
+    [Fact]
+    public async Task TheApiRegistrationsGiveTheRepositoryAPublisherThatRunsTheReaction()
+    {
+        var services = new ServiceCollection().AddDomainServices().AddV4Infrastructure();
+        Nocturne.Infrastructure.Data.Extensions.ServiceCollectionExtensions.AddV4Repositories(services);
+        services
+            .AddLogging()
+            .AddSingleton<INocturneDbContextFactory>(new TestNocturneDbContextFactory(_context))
+            .AddSingleton(Mock.Of<IDuplicateLinker>())
+            .AddScoped<IRecordChangePublisher, RecordChangePublisher>()
+            .AddSingleton<IAuditContext>(new SystemAuditContext())
+            .AddSingleton(TimeProvider.System)
+            .AddSingleton(_tenantCache.Object)
+            .AddSingleton(_reresolver.Object);
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var repo = scope.ServiceProvider.GetRequiredService<IPatientRecordRepository>();
+        var record = await repo.GetOrCreateAsync();
+        record.Timezone = "Australia/Sydney";
+
+        await repo.UpdateAsync(record, WriteOrigin.Live);
+
+        VerifyReacted(1);
     }
 
     private async Task StoreAsync(string? timezone)

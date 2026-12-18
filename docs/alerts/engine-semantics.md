@@ -1399,7 +1399,8 @@ Every other wall-clock rule keeps the 30 s cadence:
   activation, a therapy settings write and a change of the patient's timezone (a patient record save
   that leaves it as it was announces nothing) each announce a move of `time_zone`.
 - `target_range` is moved by a target-range schedule, a profile activation, a therapy settings
-  write or a change of the patient's timezone, each of which announces itself, and with the clock at each schedule boundary. The engine
+  write or a change of the patient's timezone, each of which announces itself, and with the clock at
+  each schedule boundary. The engine
   knows no boundary and reports none, so a rule whose limit names `target_low` or `target_high`
   never waits; only such rules lose the wait, and a rule whose limit is a number or names
   `latest_glucose` reads only `glucose` and `sensor_state` for it. A target rule that is not
@@ -1408,6 +1409,8 @@ Every other wall-clock rule keeps the 30 s cadence:
 - `state_spans`, `trackers`, `sleep` and `do_not_disturb` announce every write (§5.2) and move with
   the clock: a span, a run, a session or a window ends, and one recorded ahead starts, at an instant
   the context does not carry, so the engine reports no next change for it.
+  A window's schedule is read in the tenant's zone, so a profile activation, a therapy settings write
+  and a change of the patient's timezone announce a move of `do_not_disturb` too.
 - `active_alerts` has writes that do not announce, and the ones that do evaluate nothing (§5.2).
 
 A held evaluation (§6.4) records its next change like any other: the value is read from the
