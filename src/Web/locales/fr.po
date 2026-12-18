@@ -949,6 +949,7 @@ msgstr "ID client"
 #~ msgstr ""
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
+#: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "Leave blank to keep existing"
 msgstr "Laissez vide pour conserver la valeur actuelle"
 
@@ -37730,8 +37731,10 @@ msgstr "Les intégrations de bots facultatives sont commentées. Pour en utilise
 #~ msgid "<0/>: you cannot recover it. With a new key:"
 #~ msgstr ""
 
-#~ msgid "Your glucose data, treatments and settings stay in the database."
-#~ msgstr ""
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Your glucose data, treatments and settings stay in the database."
+msgstr ""
 
 #~ msgid "The database passwords: you can set new ones. Put new values in <0/>, then do these steps to set the same values in the database."
 #~ msgstr ""
@@ -39974,9 +39977,8 @@ msgstr "Watchtower met à jour les images, pas le fichier Compose. Pour obtenir 
 msgid "Files, logs and restarts"
 msgstr "Fichiers, journaux et redémarrages"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "Everything is in <0/>. The keys and passwords are in <1/> there. Keep a copy of that file in a location that is not this server. Nocturne starts again by itself when the server restarts. To see the logs:"
-msgstr "Tout se trouve dans <0/>. Les clés et mots de passe y sont enregistrés dans <1/>. Conservez une copie de ce fichier en dehors de ce serveur. Nocturne redémarre automatiquement lorsque le serveur redémarre. Pour consulter les journaux :"
+#~ msgid "Everything is in <0/>. The keys and passwords are in <1/> there. Keep a copy of that file in a location that is not this server. Nocturne starts again by itself when the server restarts. To see the logs:"
+#~ msgstr "Tout se trouve dans <0/>. Les clés et mots de passe y sont enregistrés dans <1/>. Conservez une copie de ce fichier en dehors de ce serveur. Nocturne redémarre automatiquement lorsque le serveur redémarre. Pour consulter les journaux :"
 
 #~ msgid "The <0>Docker Compose guide</0> has the procedures for a lost <1/> file and for troubleshooting. Run its commands in <2/>."
 #~ msgstr ""
@@ -61909,9 +61911,8 @@ msgstr "Conservez le fichier de l'étape 1 avec les sauvegardes de votre base de
 msgid "Lost the .env file"
 msgstr "Fichier .env perdu"
 
-#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
-msgid "The <0/> file holds the instance key and the database passwords of your server. The database does not hold them, so a database backup cannot give them back. This guide makes new values and sets them in your database."
-msgstr "Le fichier <0/> contient la clé de l'instance et les mots de passe de la base de données de votre serveur. La base de données ne les conserve pas, donc une sauvegarde de celle-ci ne permet pas de les récupérer. Ce guide génère de nouvelles valeurs et les définit dans votre base de données."
+#~ msgid "The <0/> file holds the instance key and the database passwords of your server. The database does not hold them, so a database backup cannot give them back. This guide makes new values and sets them in your database."
+#~ msgstr "Le fichier <0/> contient la clé de l'instance et les mots de passe de la base de données de votre serveur. La base de données ne les conserve pas, donc une sauvegarde de celle-ci ne permet pas de les récupérer. Ce guide génère de nouvelles valeurs et les définit dans votre base de données."
 
 #: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 msgid "You cannot recover <0/>. With a new key:"
@@ -62057,9 +62058,8 @@ msgstr "guide de Portainer"
 msgid "Docker Compose guide"
 msgstr "guide de Docker Compose"
 
-#: ../portal/src/routes/docs/installation/move-server/+page.svelte
-msgid "In Portainer on the old server, go to your <0>nocturne</0> stack and select <1>Editor</1>. Copy the <2>Environment variables</2> to a file and keep it safe. They include <3/> and the database passwords. The database does not hold them. Also note the name of the stack. If you edited the stack file, copy it too."
-msgstr "Dans Portainer sur l'ancien serveur, accédez à votre pile <0>nocturne</0> et sélectionnez <1>Éditeur</1>. Copiez les <2>Variables d'environnement</2> dans un fichier et conservez-le en lieu sûr. Elles incluent <3/> et les mots de passe de la base de données. La base de données ne les contient pas. Notez également le nom de la pile. Si vous avez modifié le fichier de la pile, copiez-le aussi."
+#~ msgid "In Portainer on the old server, go to your <0>nocturne</0> stack and select <1>Editor</1>. Copy the <2>Environment variables</2> to a file and keep it safe. They include <3/> and the database passwords. The database does not hold them. Also note the name of the stack. If you edited the stack file, copy it too."
+#~ msgstr "Dans Portainer sur l'ancien serveur, accédez à votre pile <0>nocturne</0> et sélectionnez <1>Éditeur</1>. Copiez les <2>Variables d'environnement</2> dans un fichier et conservez-le en lieu sûr. Elles incluent <3/> et les mots de passe de la base de données. La base de données ne les contient pas. Notez également le nom de la pile. Si vous avez modifié le fichier de la pile, copiez-le aussi."
 
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "On the new server, install Docker and Portainer."
@@ -62113,9 +62113,8 @@ msgstr "<0/>, uniquement si les étiquettes des images ne sont pas identiques."
 msgid "<0/>, your whole database."
 msgstr "<0/>, l'ensemble de votre base de données."
 
-#: ../portal/src/routes/docs/installation/move-server/+page.svelte
-msgid "<0/>. It holds <1/> and the database passwords. The database does not hold them. If you lost it, see <2>Lost the .env file</2>."
-msgstr "<0/>. Il contient <1/> et les mots de passe de la base de données. La base de données ne les contient pas. Si vous l'avez perdu, consultez <2>Fichier .env perdu</2>."
+#~ msgid "<0/>. It holds <1/> and the database passwords. The database does not hold them. If you lost it, see <2>Lost the .env file</2>."
+#~ msgstr "<0/>. Il contient <1/> et les mots de passe de la base de données. La base de données ne les contient pas. Si vous l'avez perdu, consultez <2>Fichier .env perdu</2>."
 
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "On the new server, put the files in place:"
@@ -64351,4 +64350,217 @@ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
 msgid "The import failed. Check the source details, then start it again from Settings."
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Sign in with Apple"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "On the Services ID, the Return URL: <0/>"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "On the primary App ID, the server-to-server notification endpoint: <0/>"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "In your Apple Developer account, add these URLs:"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Apple accepts only HTTPS domains. It does not accept localhost."
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Services ID"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Team ID"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Key ID"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "The ID of the Sign in with Apple private key."
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Primary App ID"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "The bundle ID of the App ID that has the notification endpoint. Apple sends notifications to this ID."
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Private key"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Paste all of the .p8 file that you downloaded from Apple."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/EnvFileGenerator.svelte
+msgid "WARNING: Keep <0/> in a different location from your database backups. Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and its server signing key. If you lose it, Nocturne does not start until you set the original value again. A person who has this file and a database backup can read those secrets."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Server keys not encrypted"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "The keys that protect secrets on this server are not encrypted in the database."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "If you installed before <0/> was added, run <1/> one time. It adds the key to <2/>. When Nocturne starts, it uses the key to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Data that these keys protect stays readable. Until you run it, Nocturne writes a warning to the log, and each platform administrator gets a notification."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "Everything is in <0/>. The keys and passwords are in <1/> there. Keep a copy of that file in a location that is not this server, and not with your database backups. A person who has a database backup and the <2/> value from that file can read authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. If you lose the value, Nocturne does not start until you set the original value again. As a last resort only, you can delete the encrypted keys. That loses every authenticator app setup, the stored client secrets of sign-in providers, the identity of this server to other servers, and guest-link sessions. Sign-in through a provider with a stored client secret fails until the secret is entered again. The steps are in <3>\"If you lose DATA_PROTECTION_KEY\"</3> in the Docker Compose guide. Run them in <4/>, and put <5/> in front of each <6/> command. Nocturne starts again by itself when the server restarts. To see the logs:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Authenticator app setups. Each person who used an authenticator app signs in without a code until they set it up again. Trusted devices are removed."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "The client secrets of sign-in providers (OIDC) that Nocturne stores. Sign-in through such a provider fails until its client secret is entered again."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "The identity of this server to other servers that link to it. Each of those servers must approve the new identity."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Guest-link sessions. Each guest needs a new guest link."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Delete the keys that the old <0/> encrypted, and the data that only they can read: <1/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "<0>Sign-in providers.</0> A platform administrator enters the client secret of each sign-in provider (OIDC) again. In Nocturne, go to Settings, Administration, Identity providers, and edit each provider."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "The <0/> file holds the instance key, the data protection key and the database passwords of your server. The database does not hold them, so a database backup cannot give them back. This guide makes new values and sets them in your database."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "You cannot recover <0/>. Nocturne does not start with a new value until you delete the keys that the old value encrypted. This guide does that. This loses:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "In Portainer on the old server, go to your <0>nocturne</0> stack and select <1>Editor</1>. Copy the <2>Environment variables</2> to a file and keep it safe. They include <3/>, <4/> and the database passwords. The database does not hold them. Also note the name of the stack. If you edited the stack file, copy it too."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "<0/>. It holds <1/>, <2/> and the database passwords. The database does not hold them. If you lost it, see <3>Lost the .env file</3>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+msgid "The script writes <0/> to <1/>. Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Keep a copy of that file in a different location from your database backups. If you lose the value, Nocturne does not start until you set the original value again. As a last resort only, you can delete the encrypted keys. That loses every authenticator app setup, the stored client secrets of sign-in providers, the identity of this server to other servers, and guest-link sessions. Sign-in through a provider with a stored client secret fails until the secret is entered again. The steps are in <2>\"If you lose DATA_PROTECTION_KEY\"</2> in the Docker Compose guide. Run them on the server in <3/>, and put <4/> in front of each <5/> command. A boot volume backup holds the database and the file together, so keep each boot volume backup as safe as the server."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+msgid "If you installed before <0/> was added, run <1/> on the server one time. It adds the key, and Nocturne then encrypts the stored keys. Data that these keys protect stays readable."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Data protection key"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Copy the <0/> value from the file in Step 1. Do not change the other variables of your stack."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "In your <0>nocturne</0> stack, add the variable <1/> with that value."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "If you used the stack editor, paste the <0/> of this release into the editor."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Update the stack."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Add DATA_PROTECTION_KEY to an existing installation"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Nocturne encrypts the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and its server signing key with <0/>. If your stack does not have this variable, these keys are not encrypted in the database. Nocturne then writes a warning to the log, and each platform administrator gets a notification."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "When Nocturne starts, it encrypts the stored keys. Data that these keys protect stays readable. Keep a copy of the value in a different location from your database backups. If you lose it, see \"If you lose DATA_PROTECTION_KEY\"."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "In Portainer, open <0>Containers</0>. Stop the container of the <1/> service. Do not stop the stack: the next step needs the PostgreSQL container."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Open the console of the container of the <0/> service, and run this command. It deletes the encrypted keys and the data that only they can read. <1/> needs a password: type the value of <2/> from the variables of your stack. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "In your <0>nocturne</0> stack, put a new value in <1/>. Use a value from <2/>. Then update the stack. This starts the API again."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "The client secrets of sign-in providers (OIDC) that Nocturne stores. The providers stay on, but sign-in through such a provider fails until its client secret is entered again. A platform administrator who can still sign in, for example with a passkey, enters each secret again. In Nocturne, go to Settings, Administration, Identity providers, and edit each provider. If no platform administrator can sign in, use the instance key. The steps are in \"Sign in again after a key reset\" in the <0>operator guide</0>. Providers that you set in the configuration are not changed."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "The identity of this server to other servers that link to it. Nocturne makes a new identity, and each of those servers must approve it again."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "If you lose DATA_PROTECTION_KEY"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Nocturne does not start until you set the original value of <0/> again. You cannot recover it from the database. If you cannot find the original value, you can delete the encrypted keys as a last resort:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Nocturne makes new keys and encrypts them with the new value. This loses:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "If your <0/> file does not have <1/>, Nocturne does not encrypt some keys in the database. These keys protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Nocturne then writes a warning to the log, and each platform administrator gets a notification. To encrypt them, download the new bundle. Then add <2/> to <3/>. Use a value from <4/>. Then run <5/>. When Nocturne starts, it encrypts the stored keys. Data that these keys protect stays readable. Keep a copy of the value in a different location from your database backups."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "Put a new value in <0/> in <1/>. Use a value from <2/>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "Stop the API, delete the encrypted keys and the data that only they can read, and start Nocturne again. <0/> needs a password: type the value of <1/> from <2/>. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "Nocturne does not start until you set the original value of <0/> again. You cannot recover it from the database."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "If you cannot find the original value, you can delete the encrypted keys as a last resort. Do these steps in the directory with the Compose files and <0/>."
 msgstr ""
