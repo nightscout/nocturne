@@ -784,11 +784,16 @@ public partial class TandemE2eSyncTests
     }
 
     /// <summary>
-    /// A run whose own events stop the exercise the last run read running no longer holds it, though it did
-    /// not read the held days.
+    /// An exercise a run withheld, whose stop comes in a run that did not read its held days, is one finished
+    /// row after the run after that: the stop alone does not end what the position holds, so that run reads the
+    /// start again and pairs it with the stop. Here the held day is not answered, or the run does not follow
+    /// exercises.
     /// </summary>
-    [Fact]
-    public async Task A_run_whose_own_events_stop_the_running_exercise_does_not_keep_it_without_the_held_days()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_exercise_whose_stop_comes_in_a_run_that_did_not_read_its_held_days_is_published_finished_by_the_next_run(
+        bool followsExercises)
     {
         var store = new StoringConnectorPublisher { Watermark = Utc(2026, 4, 1, 0, 0, 0) };
         string[] before =
@@ -798,6 +803,7 @@ public partial class TandemE2eSyncTests
             Logs.Basal(1150, "2026-05-16T00:30:00"),
         ];
         string[] after = [StopExercise(1300, "2026-05-16T01:00:00"), Logs.Basal(1350, "2026-05-16T01:30:00")];
+        string[] later = [Logs.Basal(1400, "2026-05-16T03:00:00")];
 
         await new Fixture(
             PumperUpTo("2026-05-16T00:30:00", first: "2026-04-01T00:00:00"), PumpLogsOf(before), clock: At(5, 16, 5),
@@ -806,10 +812,55 @@ public partial class TandemE2eSyncTests
         store.Watermark = Utc(2026, 5, 16, 4, 30, 0);
         (await new Fixture(
             PumperUpTo("2026-05-16T01:30:00", first: "2026-04-01T00:00:00"), PumpLogsOf([.. before, .. after]),
-            clock: At(5, 16, 6), publisher: store, leavesUnanswered: "startDate=2026-05-15").RunAsync()).Success.Should().BeTrue();
+            clock: At(5, 16, 6), publisher: store, leavesUnanswered: followsExercises ? "startDate=2026-05-15" : null)
+            .RunAsync(followsExercises ? null : new SyncRequest { DataTypes = [SyncDataType.Boluses] })).Success.Should().BeTrue();
 
-        VendorOf(store)[PositionKey].Deserialize<TandemPosition>()
-            .Should().Be(new TandemPosition(0, 1350, Utc(2026, 5, 16, 5, 30, 0)));
+        StoredExercises(store).Should().BeEmpty();
+        VendorOf(store)[PositionKey].Deserialize<TandemPosition>().Should().Be(new TandemPosition(
+            0, 1350, Utc(2026, 5, 16, 5, 30, 0), new TandemRunningExercise("tandem_usermode_1100", Utc(2026, 5, 16, 0, 0, 0))));
+
+        store.Watermark = Utc(2026, 5, 16, 5, 30, 0);
+        (await new Fixture(
+            PumperUpTo("2026-05-16T03:00:00", first: "2026-04-01T00:00:00"), PumpLogsOf([.. before, .. after, .. later]),
+            clock: At(5, 16, 8), publisher: store).RunAsync()).Success.Should().BeTrue();
+
+        StoredExercises(store).Select(span => (span.OriginalId, span.StartTimestamp, span.EndTimestamp)).Should().Equal(
+            ("tandem_usermode_1100", Utc(2026, 5, 16, 0, 0, 0), (DateTime?)Utc(2026, 5, 16, 5, 0, 0)));
+    }
+
+    /// <summary>
+    /// A run keeps the exercise the last run read running only while it is held: up to
+    /// <see cref="TandemConnectorService.ExerciseHoldLimit"/> after its start, and not after.
+    /// </summary>
+    [Theory]
+    [InlineData(24, true)]
+    [InlineData(32, false)]
+    public async Task A_run_keeps_a_running_exercise_only_while_it_is_held(int hoursAfterStart, bool kept)
+    {
+        var store = new StoringConnectorPublisher { Watermark = Utc(2026, 4, 1, 0, 0, 0) };
+        var start = Utc(2026, 5, 16, 0, 0, 0);
+        var now = start.AddHours(hoursAfterStart);
+        var newest = now.AddHours(-1);
+        string[] before =
+        [
+            Logs.Basal(1000, "2026-04-02T08:00:00"),
+            StartExercise(1100, "2026-05-15T20:00:00"),
+            Logs.Basal(1150, "2026-05-16T00:30:00"),
+        ];
+        var pumpNewest = newest.AddHours(TimezoneOffsetHours).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+        string[] later = [Logs.Basal(1200, pumpNewest)];
+
+        await new Fixture(
+            PumperUpTo("2026-05-16T00:30:00", first: "2026-04-01T00:00:00"), PumpLogsOf(before), clock: At(5, 16, 5),
+            publisher: store, leavesUnanswered: "startDate=2026-04-01").RunAsync();
+
+        store.Watermark = Utc(2026, 5, 16, 4, 30, 0);
+        (await new Fixture(
+            PumperUpTo(pumpNewest, first: "2026-04-01T00:00:00"), PumpLogsOf([.. before, .. later]),
+            clock: new FakeTimeProvider(new DateTimeOffset(now)), publisher: store).RunAsync()).Success.Should().BeTrue();
+
+        VendorOf(store)[PositionKey].Deserialize<TandemPosition>().Should().Be(new TandemPosition(
+            0, 1200, newest, kept ? new TandemRunningExercise("tandem_usermode_1100", start) : null));
     }
 
     /// <summary>
@@ -850,11 +901,13 @@ public partial class TandemE2eSyncTests
 
     /// <summary>
     /// A stop the read again finds dated past the latest credible time, by a pump clock that ran ahead, ends no
-    /// exercise.
+    /// exercise, and the window it was in does not count as read: a later sync reads it again and ends the
+    /// exercise there once the stop is no longer ahead.
     /// </summary>
     [Fact]
     public async Task The_read_again_does_not_end_an_exercise_at_a_stop_dated_ahead_of_now()
     {
+        var clock = At(5, 20, 15);
         var fixture = new Fixture(
             PumperUpTo("2026-05-20T10:00:00"),
             PumpLogsOf(
@@ -863,13 +916,25 @@ public partial class TandemE2eSyncTests
                 StopExercise(2100, "2026-05-20T20:00:00")),
             latestEntry: Utc(2026, 5, 20, 12, 0, 0),
             latestTreatment: Utc(2026, 5, 20, 12, 0, 0),
-            clock: At(5, 20, 15));
+            clock: clock);
         fixture.Publisher.OpenStateSpans["tandem_usermode_1100"] = Utc(2026, 5, 15, 14, 0, 0);
 
         (await fixture.RunAsync()).Success.Should().BeTrue();
 
         PumpLogReads(fixture).Should().HaveCount(2).And.Subject.Last().Should().Contain(Days("2026-05-14", "2026-05-20"));
         fixture.Publisher.StateSpans.Should().BeEmpty();
+        fixture.State.Vendor[ReadAgainKey].Deserialize<TandemExerciseReadAgain>().Should().Be(new TandemExerciseReadAgain(
+            false, null, new TandemExerciseReadOn("tandem_usermode_1100", UtcOn("2026-05-13", 0))));
+
+        clock.SetUtcNow(new DateTimeOffset(2026, 5, 21, 2, 0, 0, TimeSpan.Zero));
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        PumpLogReads(fixture).Skip(2).Should().SatisfyRespectively(
+            main => main.Should().Contain(Days("2026-05-20", "2026-05-20")),
+            startDays => startDays.Should().Contain(Days("2026-05-14", "2026-05-15")),
+            window => window.Should().Contain(Days("2026-05-14", "2026-05-20")));
+        fixture.Publisher.StateSpans.Select(span => (span.OriginalId, span.EndTimestamp)).Should().Equal(
+            ("tandem_usermode_1100", (DateTime?)Utc(2026, 5, 21, 0, 0, 0)));
         fixture.State.Vendor[ReadAgainKey].Deserialize<TandemExerciseReadAgain>()
             .Should().Be(new TandemExerciseReadAgain(true, ReadAfter(Utc(2026, 5, 15, 14, 0, 0), 1100)));
     }
