@@ -17,14 +17,12 @@ namespace Nocturne.API.RateLimiting;
 /// </remarks>
 public abstract class PerPersonLimiter : IDisposable
 {
-    private readonly ClientRateLimitKey _address;
     private readonly PartitionedRateLimiter<string> _limiter;
 
-    protected PerPersonLimiter(IConfiguration configuration, int permitLimit, TimeSpan window)
+    protected PerPersonLimiter(int permitLimit, TimeSpan window)
     {
         PermitLimit = permitLimit;
         Window = window;
-        _address = new ClientRateLimitKey(configuration);
         _limiter = PartitionedRateLimiter.Create<string, string>(
             key => RateLimitPartition.GetFixedWindowLimiter(
                 key,
@@ -37,7 +35,7 @@ public abstract class PerPersonLimiter : IDisposable
 
     /// <summary>Takes one use from the caller's allowance.</summary>
     public RateLimitLease Acquire(HttpContext context) => _limiter.AttemptAcquire(
-        context.GetSubjectId() is { } subjectId ? $"subject:{subjectId}" : $"address:{_address.Resolve(context)}");
+        context.GetSubjectId() is { } subjectId ? $"subject:{subjectId}" : $"address:{ClientRateLimitKey.Resolve(context)}");
 
     public void Dispose()
     {

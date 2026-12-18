@@ -101,6 +101,7 @@ public class OidcSignInCompletionTests
             Mock.Of<ITenantCreationInviteService>(),
             Mock.Of<ITenantRepository>(),
             new SignInCompletion(_totp.Object, _members.Object, _sessions.Object, _subjects.Object, _audit.Object),
+            new NoProviderGrants(),
             Mock.Of<IRelaySignIn>(),
             PendingIdentityLinks.OfferingNothing(),
             new EphemeralDataProtectionProvider(),
@@ -180,7 +181,7 @@ public class OidcSignInCompletionTests
         _steps.Should().Equal("session", "last-login", "audit:login");
         _sessions.Verify(s => s.IssueSessionAsync(
             _subject.Id,
-            new SessionContext("sid", "Linux", Ip, Agent),
+            new SessionContext("sid", "Firefox on Linux", Ip, Agent),
             It.IsAny<CancellationToken>()));
         _rows.Should().ContainSingle().Which.Should().Be(
             (AuthAuditEventType.Login, (Guid?)_subject.Id, true, (string?)null, (string?)"""{"method":"oidc"}"""));

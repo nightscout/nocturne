@@ -33,12 +33,15 @@ public class OidcProviderAdminController : ControllerBase
     private readonly IOidcProviderService _providerService;
     private readonly ISubjectRepository _subjects;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ILogger<OidcProviderAdminController> _logger;
 
     public OidcProviderAdminController(
         IOidcProviderService providerService,
         ISubjectRepository subjects,
-        IHttpClientFactory httpClientFactory)
+        IHttpClientFactory httpClientFactory,
+        ILogger<OidcProviderAdminController> logger)
     {
+        _logger = logger;
         _providerService = providerService;
         _subjects = subjects ?? throw new ArgumentNullException(nameof(subjects));
         _httpClientFactory = httpClientFactory;
@@ -67,6 +70,7 @@ public class OidcProviderAdminController : ControllerBase
             Name = request.Name,
             ProviderType = request.ProviderType,
             OAuth2 = request.OAuth2,
+            Apple = request.Apple,
             IssuerUrl = request.IssuerUrl,
             ClientId = request.ClientId,
             ClientSecret = request.ClientSecret,
@@ -125,6 +129,7 @@ public class OidcProviderAdminController : ControllerBase
         existing.Name = request.Name;
         existing.ProviderType = request.ProviderType;
         existing.OAuth2 = request.OAuth2;
+        existing.Apple = request.Apple;
         var sameIssuer = string.Equals(
             OidcIssuer.Stored(existing.IssuerUrl), OidcIssuer.Stored(request.IssuerUrl), StringComparison.OrdinalIgnoreCase);
         existing.IssuerUrl = request.IssuerUrl;
@@ -273,7 +278,8 @@ public class OidcProviderAdminController : ControllerBase
             sw.Stop();
             result.ResponseTime = sw.Elapsed;
             result.Success = false;
-            result.Error = $"Failed to connect: {ex.Message}";
+            result.Error = "The provider could not be reached.";
+            _logger.LogWarning(ex, "Could not reach the discovery document of OIDC provider {Issuer}", request.IssuerUrl);
         }
 
         return Ok(result);
@@ -361,6 +367,7 @@ public record CreateOidcProviderRequest(
     string? ButtonColor = null,
     OidcProviderType ProviderType = OidcProviderType.Oidc,
     OAuth2ProviderSettings? OAuth2 = null,
+    AppleProviderSettings? Apple = null,
     bool? TrustEmailForAccountMatching = null);
 
 /// <param name="TrustEmailForAccountMatching">
@@ -381,6 +388,7 @@ public record UpdateOidcProviderRequest(
     string? ButtonColor = null,
     OidcProviderType ProviderType = OidcProviderType.Oidc,
     OAuth2ProviderSettings? OAuth2 = null,
+    AppleProviderSettings? Apple = null,
     bool? TrustEmailForAccountMatching = null);
 
 public record OidcProviderResponse(
@@ -398,6 +406,7 @@ public record OidcProviderResponse(
     string? ButtonColor,
     OidcProviderType ProviderType,
     OAuth2ProviderSettings? OAuth2,
+    AppleProviderSettings? Apple,
     bool TrustEmailForAccountMatching)
 {
     public static OidcProviderResponse FromDomain(OidcProvider p) => new(
@@ -415,6 +424,7 @@ public record OidcProviderResponse(
         p.ButtonColor,
         p.ProviderType,
         p.OAuth2,
+        p.Apple,
         p.TrustEmailForAccountMatching);
 }
 

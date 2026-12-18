@@ -91,6 +91,52 @@ public class ProfileDecomposerTests
         rows.Should().HaveCount(2).And.AllSatisfy(r => r.IsAPNSProduction.Should().Be(isApnsProduction));
     }
 
+    [Fact]
+    public void EveryMapper_StampsTheConnectorThatPublishedTheProfile_AndLeavesDeviceAsEnteredBy()
+    {
+        var profile = BuildProfile(stores: ["Default"]);
+        profile.EnteredBy = "Glooko";
+        profile.PublishedBy("glooko-connector");
+        var data = profile.Store["Default"];
+
+        var rows = new Nocturne.Core.Models.V4.V4RecordBase[]
+        {
+            ProfileDecomposer.MapToTherapySettings(profile, data, "Default", "doc:Default", false, null),
+            ProfileDecomposer.MapToBasalSchedule(profile, data, "Default", "doc:Default", null),
+            ProfileDecomposer.MapToCarbRatioSchedule(profile, data, "Default", "doc:Default", null),
+            ProfileDecomposer.MapToSensitivitySchedule(profile, data, "Default", "doc:Default", null),
+            ProfileDecomposer.MapToTargetRangeSchedule(profile, data, "Default", "doc:Default", null),
+        };
+
+        rows.Should().HaveCount(5).And.AllSatisfy(r =>
+        {
+            r.DataSource.Should().Be("glooko-connector");
+            r.Device.Should().Be("Glooko");
+            r.LegacyId.Should().Be("doc:Default");
+        });
+    }
+
+    [Fact]
+    public void AProfileWithNoSource_StoresNoSource()
+    {
+        var profile = BuildProfile(stores: ["Default"]);
+        profile.EnteredBy = "Loop";
+
+        ProfileDecomposer.MapToBasalSchedule(profile, profile.Store["Default"], "Default", "doc:Default", null)
+            .DataSource.Should().BeNull();
+    }
+
+    [Fact]
+    public void ADataSourceInAJsonBody_IsNotReadIntoTheProfile()
+    {
+        var profile = System.Text.Json.JsonSerializer.Deserialize<Profile>(
+            """{"defaultProfile":"Default","data_source":"glooko-connector","store":{}}""")!;
+
+        profile.DataSource.Should().BeNull();
+        profile.ExtensionData.Should().BeNull("the key is reserved, not captured as an extra field");
+        ProfileUploaderFields.IsReserved("data_source").Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(15, 15)]
     [InlineData(null, 0)]
@@ -938,7 +984,7 @@ public class ProfileDecomposerTests
             .Setup(m => m.BeforeWriteAsync(It.IsAny<TherapySettings>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(move);
 
-        var act = () => repos.Decomposer.ReplaceDocumentAsync(Moving(), WriteOrigin.Live);
+        var act = () => repos.Decomposer.ReplaceBatchAsync([Moving()], WriteOrigin.Live, RemoteControlStamp.Received);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
         repos.Moves.Verify(m => m.AfterWriteAsync(move, It.IsAny<TherapySettings>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -995,7 +1041,7 @@ public class ProfileDecomposerTests
             .Setup(m => m.BeforeWriteAsync(It.IsAny<TherapySettings>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(move);
 
-        (await repos.Decomposer.ReplaceDocumentAsync(Moving(), WriteOrigin.Live)).Should().BeTrue();
+        (await repos.Decomposer.ReplaceBatchAsync([Moving()], WriteOrigin.Live, RemoteControlStamp.Received)).Refused.Should().BeEmpty();
 
         repos.Moves.Verify(m => m.AfterWriteAsync(move, It.IsAny<TherapySettings>(), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -1011,7 +1057,7 @@ public class ProfileDecomposerTests
         var document = Moving();
         document.Store["Night"] = document.Store["Default"];
 
-        (await repos.Decomposer.ReplaceDocumentAsync(document, WriteOrigin.Live)).Should().BeFalse();
+        (await repos.Decomposer.ReplaceBatchAsync([document], WriteOrigin.Live, RemoteControlStamp.Received)).Refused.Should().BeEmpty();
 
         repos.Moves.Verify(m => m.AfterWriteAsync(move, It.IsAny<TherapySettings>(), It.IsAny<CancellationToken>()), Times.Once);
     }

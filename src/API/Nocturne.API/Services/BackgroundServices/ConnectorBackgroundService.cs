@@ -631,8 +631,9 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         // Distinct because the same message repeats per chunk; see
         // ConnectorConfigurationRecord.LastErrorMessageMaxLength. A failed sign-in outranks
         // whatever the run made of it, because it names the step that stopped the run.
-        var errorMessage = signInFailure
-            ?? (result.Errors.Count > 0
+        var errorMessage = signInFailure is { } failure
+            ? $"Sign-in failed: {failure}"
+            : (result.Errors.Count > 0
                 ? string.Join("; ", result.Errors.Distinct(StringComparer.Ordinal))
                 : !string.IsNullOrWhiteSpace(result.Message)
                     ? result.Message
@@ -646,9 +647,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             run.Services,
             isHealthy: false,
             lastErrorMessage: errorMessage,
-            lastErrorReason: signInFailure is not null
-                ? ConnectorSyncReason.SignInFailed
-                : result.Reason ?? ConnectorSyncReason.Failed,
+            lastErrorReason: signInFailure ?? result.Reason ?? ConnectorSyncReason.Failed,
             lastErrorAt: UtcNow,
             cancellationToken: stoppingToken);
 

@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests.Services;
@@ -90,7 +91,7 @@ public class ConnectorCredentialVerifierTests
             JsonDocument.Parse("""{"url":"https://attacker.example.com"}"""), [], [], CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().StartWith("Missing required fields");
+        result.Reason.Should().Be(ConnectorSyncReason.NotSetUp);
         verifier.Verified.Should().BeEmpty();
     }
 
@@ -115,7 +116,7 @@ public class ConnectorCredentialVerifierTests
         var result = await verifier.VerifyAsync(null, [], ["apiSecret"], CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Be("The stored configuration could not be read.");
+        result.Reason.Should().Be(ConnectorSyncReason.UnreadableSettings);
         verifier.Verified.Should().BeEmpty();
     }
 
@@ -134,7 +135,7 @@ public class ConnectorCredentialVerifierTests
         var result = await verifier.VerifyAsync(null, [], ["apiSecret"], CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Be("The stored configuration could not be read.");
+        result.Reason.Should().Be(ConnectorSyncReason.UnreadableSettings);
         verifier.Verified.Should().BeEmpty();
     }
 

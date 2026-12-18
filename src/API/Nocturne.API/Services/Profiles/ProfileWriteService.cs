@@ -1,9 +1,11 @@
+using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Profiles;
@@ -101,19 +103,7 @@ public class ProfileWriteService : IProfileWriteService
             profileList.Where(p => p.IsValid == false).Select(p => p.Id!), cancellationToken);
 
         var result = await _decomposer.ReplaceBatchAsync(profileList, WriteOrigin.Live, stamp, cancellationToken);
-
-        var written = profileList.Where(p => p.IsValid != false && !result.Refused.Contains(p) && !result.Superseded.Contains(p)).ToList();
-        var invalidated = profileList.Where(result.Invalidated.Contains).ToList();
-
-        await PublishAsync(
-            created: await ReadBackAsync(written),
-            deleted: [.. invalidated.Select(p => named.GetValueOrDefault(p.Id!)).OfType<Profile>()]);
-
-        if (written.Count > 0)
-            await _events.OnCreatedAsync(written, cancellationToken);
-
-        if (invalidated.Count > 0)
-            await _events.OnDeletedAsync(null, cancellationToken);
+        var (_, invalidated) = await SettleAsync(profileList, result, named, update: false, cancellationToken);
 
         return new BulkWrite<Profile>(profileList, result.Refused.Count)
         {
@@ -122,24 +112,71 @@ public class ProfileWriteService : IProfileWriteService
     }
 
     /// <inheritdoc />
+    // NIGHTSCOUT-COMPAT: Nightscout 15.0.9's v1 PUT saves the sent document as it is, whatever its isValid. Here
+    // isValid: false settles as a create settles it (SettleInvalidAsync): the stored document is deleted.
+    // NIGHTSCOUT-COMPAT: Nightscout saves a document whatever its stores. Here one with none to write answers
+    // 400, since saving it would tell a client its document was stored when nothing was; that holds for
+    // isValid: false too, so such a PUT deletes nothing, where the POST of the same body deletes the document.
     public async Task<ProfileUpdate?> UpdateProfileAsync(
         string id,
         Profile profile,
         CancellationToken cancellationToken = default
     )
     {
+        if (!ProfileDecomposer.CarriesWritableStore(profile))
+            return new ProfileUpdate(profile, null, NothingToWrite: true);
+
         profile.Id = id;
         await ResolveIdsAsync([profile], cancellationToken);
 
-        if (!await _decomposer.ReplaceDocumentAsync(profile, WriteOrigin.Live, cancellationToken))
+        var named = await ReadNamedAsync(profile.IsValid == false ? [profile.Id!] : [], cancellationToken);
+
+        var result = await _decomposer.ReplaceBatchAsync([profile], WriteOrigin.Live, RemoteControlStamp.Received, cancellationToken);
+        if (result.Refused.Contains(profile))
             return null;
 
-        var readBack = await ReadBackAsync([profile]);
-        await PublishAsync(updated: readBack);
-
-        await _events.OnUpdatedAsync(profile, cancellationToken);
+        var (readBack, _) = await SettleAsync([profile], result, named, update: true, cancellationToken);
 
         return new ProfileUpdate(profile, readBack.FirstOrDefault());
+    }
+
+    /// <summary>
+    /// Announces what <paramref name="result"/> did to <paramref name="profiles"/>: the documents it wrote, read
+    /// back and published as created, or as updated when <paramref name="update"/>, and the documents it deleted
+    /// for <c>isValid: false</c>, published as they were stored (<paramref name="named"/>), each with its event.
+    /// </summary>
+    /// <returns>The written documents as a read serves them, and the profiles that were deleted.</returns>
+    private async Task<(IReadOnlyList<Profile> ReadBack, List<Profile> Invalidated)> SettleAsync(
+        List<Profile> profiles,
+        InvalidatingDecomposition<Profile> result,
+        IReadOnlyDictionary<string, Profile> named,
+        bool update,
+        CancellationToken cancellationToken)
+    {
+        var written = profiles.Where(p => p.IsValid != false && !result.Refused.Contains(p) && !result.Superseded.Contains(p)).ToList();
+        var invalidated = profiles.Where(result.Invalidated.Contains).ToList();
+        var readBack = await ReadBackAsync(written);
+        var deleted = invalidated.Select(p => named.GetValueOrDefault(p.Id!)).OfType<Profile>().ToList();
+
+        await PublishAsync(
+            created: update ? null : readBack,
+            updated: update ? readBack : null,
+            deleted: deleted);
+
+        if (update)
+        {
+            foreach (var profile in written)
+                await _events.OnUpdatedAsync(profile, cancellationToken);
+        }
+        else if (written.Count > 0)
+        {
+            await _events.OnCreatedAsync(written, cancellationToken);
+        }
+
+        if (invalidated.Count > 0)
+            await _events.OnDeletedAsync(null, cancellationToken);
+
+        return (readBack, invalidated);
     }
 
     /// <inheritdoc />

@@ -206,7 +206,7 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>The <see cref="V3CreateResponse"/> for one document; the created profiles for an array.</returns>
     /// <response code="200">The document replaced the stored profile its identifier names, or names a deleted one.</response>
-    /// <response code="400">The document changes a field the client may not modify of the profile it replaces.</response>
+    /// <response code="400">The document changes a field the client may not modify of the profile it replaces, or names a stored profile and carries no store to write.</response>
     /// <response code="422">The profile it replaces is read-only.</response>
     [HttpPost]
     [Authorize]
@@ -298,6 +298,9 @@ public class ProfileController : BaseV3Controller<Profile>
         if (await _writeService.UpdateProfileAsync(id, sent, ct) is not { } updated)
             return await ProfileMissingAsync(id, ct);
 
+        if (updated.NothingToWrite)
+            return NothingToWrite();
+
         return V3Deduplicated(stored.Id, (updated.ReadBack ?? stored).SrvModified);
     }
 
@@ -364,10 +367,16 @@ public class ProfileController : BaseV3Controller<Profile>
         if (updatedProfile == null)
             return await ProfileMissingAsync(id, cancellationToken);
 
+        if (updatedProfile.NothingToWrite)
+            return NothingToWrite();
+
         _logger.LogDebug("Successfully updated profile with ID {Id}", id);
 
         return V3Replaced();
     }
+
+    private ActionResult NothingToWrite() =>
+        CreateV3ErrorResponse(400, "Invalid request body", ProfileUpdate.NothingToWriteMessage);
 
     /// <summary>
     /// Delete a profile by ID

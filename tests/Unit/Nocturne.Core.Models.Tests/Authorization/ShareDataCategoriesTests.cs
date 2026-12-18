@@ -115,11 +115,23 @@ public class ShareDataCategoriesTests
     }
 
     [Fact]
-    public void StateSpans_AreHiddenFromSharesButClampedForMembersByOverlap()
+    public void StateSpans_ShowASharesGlucoseScopeOnlyTheMarkedPeriods_AndAreClampedByOverlap()
     {
         ShareDataCategories.GoverningScopeFor("state_spans").Should().BeNull();
+        ShareDataCategories.SharedRowsFor("state_spans").Should()
+            .Be(new SharedRows("category", StateSpanCategory.DataExclusion, Scope.GlucoseRead));
         ShareDataCategories.RecencyColumnFor("state_spans").Should().BeNull();
         ShareDataCategories.SpanEndColumnFor("state_spans").Should().Be("end_timestamp");
+    }
+
+    /// <summary>A share's granted categories name only governing scopes, so rows under any other scope would never show.</summary>
+    [Fact]
+    public void PartlySharedTables_HaveNoGoverningScopeAndNameOne()
+    {
+        ShareDataCategories.PartlySharedTables.Should().OnlyContain(t =>
+            ShareDataCategories.GoverningScopeFor(t.Key) == null
+            && ShareDataCategories.GoverningScopes.Contains(t.Value.Scope));
+        ShareDataCategories.SharedRowsFor("notes").Should().BeNull();
     }
 
     [Fact]

@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.Storage;
 using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.AppBuilds;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
@@ -111,6 +112,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<TenantConnectionInterceptor>();
         services.TryAddSingleton<MutationAuditInterceptor>();
         services.TryAddSingleton<PreparedStatementRepairInterceptor>();
+        services.TryAddSingleton<KeyRingSecret>();
 
         // Audit config cache (singleton — uses IDbContextFactory internally)
         services.TryAddSingleton<ITenantAuditConfigCache, TenantAuditConfigCache>();
@@ -226,6 +228,7 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IRecoveryCodeRepository, RecoveryCodeRepository>();
         services.AddTransient<IConnectorConfigurationRepository, ConnectorConfigurationRepository>();
         services.AddTransient<IGoogleHealthGrantHolderRepository, GoogleHealthGrantHolderRepository>();
+        services.AddTransient<IAppBuildLinkRepository, AppBuildLinkRepository>();
         services.AddTransient<IGoogleHealthWorkStore, GoogleHealthWorkRepository>();
         services.AddTransient<IConnectorResetJobRepository, ConnectorResetJobRepository>();
         services.TryAddSingleton(TimeProvider.System);
@@ -386,16 +389,27 @@ public static class ServiceCollectionExtensions
     /// <summary>
     /// Persists Data Protection keys to <see cref="NocturneDbContext"/> so the key ring
     /// survives container restarts (<see cref="NocturneDbXmlRepository"/>). Call this on the builder
-    /// returned by <c>services.AddDataProtection()</c>.
+    /// returned by <c>services.AddDataProtection()</c>. New keys are encrypted with
+    /// <see cref="KeyRingSecret"/> when it is set; <see cref="KeyRingProtection"/> brings the keys
+    /// already stored under it.
     /// </summary>
     public static IDataProtectionBuilder PersistKeysToNocturneDb(
         this IDataProtectionBuilder builder)
     {
+        builder.Services.TryAddSingleton<KeyRingSecret>();
         builder.Services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(services =>
             new ConfigureOptions<KeyManagementOptions>(options =>
+            {
                 options.XmlRepository = new NocturneDbXmlRepository(
                     services.GetRequiredService<IDbContextFactory<NocturneDbContext>>(),
-                    services.GetRequiredService<ILogger<NocturneDbXmlRepository>>())));
+                    services.GetRequiredService<ILogger<NocturneDbXmlRepository>>());
+
+                var secret = services.GetRequiredService<KeyRingSecret>();
+                if (secret.IsConfigured)
+                {
+                    options.XmlEncryptor = new KeyRingXmlEncryption(secret);
+                }
+            }));
         return builder;
     }
 }

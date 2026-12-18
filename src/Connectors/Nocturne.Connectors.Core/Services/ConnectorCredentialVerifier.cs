@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -59,7 +60,7 @@ public abstract class ConnectorCredentialVerifier<TConfig>(
             }
             catch (JsonException)
             {
-                return ConnectorCredentialVerificationResult.Failed("The stored configuration could not be read.");
+                return ConnectorCredentialVerificationResult.Failed(ConnectorSyncReason.UnreadableSettings);
             }
         }
 
@@ -68,8 +69,7 @@ public abstract class ConnectorCredentialVerifier<TConfig>(
         var missing = config.MissingRequiredProperties();
         if (missing.Count > 0)
         {
-            return ConnectorCredentialVerificationResult.Failed(
-                $"Missing required fields: {string.Join(", ", missing)}");
+            return ConnectorCredentialVerificationResult.Failed(ConnectorSyncReason.NotSetUp);
         }
 
         // One attempt, whatever the submitted budget says. A sync retries a provider that is

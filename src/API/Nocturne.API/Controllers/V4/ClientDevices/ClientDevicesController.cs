@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
-using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.ClientDevices;
@@ -69,30 +68,18 @@ public class ClientDevicesController : ControllerBase
             return Unauthorized();
         }
 
-        try
-        {
-            var device = await _deviceService.RegisterAsync(
-                subjectId.Value,
-                request,
-                HttpContext.GetGrantedScopes(),
-                HttpContext.GetGrantId(),
-                cancellationToken);
+        var device = await _deviceService.RegisterAsync(
+            subjectId.Value,
+            request,
+            HttpContext.GetGrantedScopes(),
+            HttpContext.GetGrantId(),
+            cancellationToken);
 
-            _logger.LogDebug(
-                "Subject {SubjectId} registered device {DeviceId} (install {InstallId}).",
-                subjectId, device.Id, device.InstallId);
+        _logger.LogDebug(
+            "Subject {SubjectId} registered device {DeviceId} (install {InstallId}).",
+            subjectId, device.Id, device.InstallId);
 
-            return Ok(device);
-        }
-        catch (ArgumentException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
-        catch (InvalidOperationException ex)
-        {
-            // The install id is already owned by another subject in this tenant.
-            return Problem(detail: ex.Message, statusCode: 409, title: "Conflict");
-        }
+        return Ok(device);
     }
 
     /// <summary>

@@ -22,8 +22,6 @@ namespace Nocturne.API.Configuration;
 /// </remarks>
 public sealed class CredentialPathRedactor : IRequestPathRedactor
 {
-    public const string CredentialRouteMessage = "The path holds a Nocturne credential, which is never sent to another host.";
-
     private static readonly string[] CredentialQueryParameters = ["token", "secret", "access_token"];
 
     private static readonly Uri ResolutionBase = new("http://localhost/");
