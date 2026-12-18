@@ -113,14 +113,14 @@ public class KeyRingNoticeJobTests
         var notifications = new Mock<IInAppNotificationService>();
         notifications
             .Setup(n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
                 It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .Callback((string userId, string type, string title, NotificationCategory? _, NotificationUrgency? _,
+            .Callback((string userId, InAppNotificationType type, string title, NotificationCategory? _, NotificationUrgency? _,
                     string? _, string? _, string? subtitle, string? _, List<NotificationActionDto>? _,
                     ResolutionConditions? _, Dictionary<string, object>? _, CancellationToken _) =>
-                _sent.Add((tenant.TenantId, userId, type, title, subtitle)))
+                _sent.Add((tenant.TenantId, userId, type.ToWireString(), title, subtitle)))
             .ReturnsAsync(new InAppNotificationDto());
         notifications
             .Setup(n => n.ArchiveNotificationAsync(
