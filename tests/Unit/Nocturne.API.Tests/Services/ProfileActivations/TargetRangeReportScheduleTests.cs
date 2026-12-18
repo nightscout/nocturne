@@ -169,6 +169,19 @@ public sealed class TargetRangeReportScheduleTests : IDisposable
     }
 
     [Fact]
+    public async Task AFractionalNegativeTimeshiftMovesEachBoundaryAsTheResolverReadsIt_ToTheSecond()
+    {
+        Stored("Rhys", -48 * Hour, Targets((0, 80, 120), (6, 90, 130), (18, 70, 100)));
+        Activation(-24 * Hour, timeshiftMs: -1500);
+
+        var schedule = await _sut.FindPermanentScheduleAsync(Noon);
+
+        foreach (var seconds in new[] { 0, 1, 2, 3 }.SelectMany(s => new[] { 6 * 3600 + s, 18 * 3600 + s }))
+            ScheduleResolution.FindRangeAtTime(schedule!.Entries, seconds).Should().Be(
+                await _sut.FindBGTargetRangeAsync(Midnight + seconds * 1000L), $"at {seconds} s");
+    }
+
+    [Fact]
     public async Task AScheduleStartingAfterMidnightReadsTheFirstEntryWhereTheShiftedTimeWraps()
     {
         Stored("Rhys", -48 * Hour, Targets((6, 100, 140), (18, 80, 120)));

@@ -179,7 +179,7 @@ public sealed class RangeAnalyticsReader(
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
-            logger.LogWarning(ex, "Could not read the target range schedule; the personal range is left out");
+            logger.LogWarning(ex, "Could not read the target range schedule; the target range is left out");
             return null;
         }
     }
