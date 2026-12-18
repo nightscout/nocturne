@@ -106,6 +106,7 @@ public class NotificationActionLabelGuardTests
         {
             [("src/API/Nocturne.API/Services/Identity/MembershipRequestService.cs", "TellDecidersAsync")] = NeedsParameters,
             [("src/API/Nocturne.API/Services/Treatments/MealMatchingService.cs", "CreateMatchNotificationAsync")] = NeedsParameters,
+            [("src/API/Nocturne.API/Services/Connectors/ConnectorAttentionNotifier.cs", "FileAsync")] = NeedsParameters,
             [("src/API/Nocturne.API/Middleware/Handlers/ApiKeyHandler.cs", "SendRotationNudgeAsync")] = MirroredToDesktop,
         };
 
