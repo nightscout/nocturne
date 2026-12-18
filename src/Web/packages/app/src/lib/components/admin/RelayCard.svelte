@@ -83,7 +83,8 @@
     [RelayPlanCheckOutcome.Stopped]: "Still stopped. The plan is not paid.",
     [RelayPlanCheckOutcome.Unreachable]:
       "Could not get a plan token from the relay. This server tries again automatically.",
-    [RelayPlanCheckOutcome.NotConnected]: "This server is not connected to the relay. Connect again.",
+    [RelayPlanCheckOutcome.NotConnected]:
+      "This server is not connected to the relay. Connect again.",
   };
 
   let cooldownTimer: ReturnType<typeof setTimeout> | undefined;
@@ -360,7 +361,11 @@
               </Button>
             {/if}
             {#if checkOutcome}
-              <p class="flex items-center gap-2 text-sm" role="status" data-testid="relay-check-result">
+              <p
+                class="flex items-center gap-2 text-sm"
+                role="status"
+                data-testid="relay-check-result"
+              >
                 {#if checkOutcome === RelayPlanCheckOutcome.Relaying}
                   <CircleCheck class="h-4 w-4 text-success" />
                 {:else}

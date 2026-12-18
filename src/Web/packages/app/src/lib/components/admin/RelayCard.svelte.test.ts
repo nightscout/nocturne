@@ -120,7 +120,9 @@ describe("RelayCard", () => {
     await expect.element(page.getByTestId("relay-plan")).toHaveTextContent("Stopped");
     await page.getByRole("button", { name: "Check now" }).click();
 
-    await expect.element(page.getByTestId("relay-check-result")).toHaveTextContent("Relaying again.");
+    await expect
+      .element(page.getByTestId("relay-check-result"))
+      .toHaveTextContent("Relaying again.");
     expect(p.onCheck).toHaveBeenCalledOnce();
   });
 
