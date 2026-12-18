@@ -1,10 +1,10 @@
 using Nocturne.API.Services.Health;
 using Nocturne.API.Services.V4;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -312,7 +312,7 @@ public class StateSpanService : IStateSpanService
     }
 
     /// <inheritdoc />
-    public async Task<IEnumerable<Activity>> CreateActivitiesAsync(
+    public async Task<BulkWrite<Activity>> CreateActivitiesAsync(
         IEnumerable<Activity> activities,
         WriteOrigin origin,
         CancellationToken cancellationToken = default)
@@ -329,20 +329,22 @@ public class StateSpanService : IStateSpanService
             origin,
             cancellationToken);
 
-        var pulled = stateSpans.Where(s => DataSources.IsNightscoutConnector(s.Source))
-            .Select(s => s.OriginalId).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        var createdActivities = new List<Activity>(stateSpans.Count);
+        var activityOf = new Dictionary<StateSpan, Activity>(ReferenceEqualityComparer.Instance);
         foreach (var span in createdSpans)
+            if (ActivityStateSpanMapper.ToActivity(span) is { } activity)
+                activityOf[span] = activity;
+
+        // Stryker disable once Statement,String : a debug trace line, not behaviour
+        _logger.LogDebug("Successfully created {Count} activities", activityOf.Count);
+
+        return new BulkWrite<Activity>(Stored(createdSpans), createdSpans.SkippedDeleted)
         {
-            if (ActivityStateSpanMapper.ToActivity(span) is not { } activity)
-                continue;
-            activity.PulledFromNightscout = span.OriginalId is { } id && pulled.Contains(id);
-            createdActivities.Add(activity);
-        }
+            Updated = Stored(createdSpans.Updated),
+            Unchanged = Stored(createdSpans.Unchanged),
+        };
 
-        _logger.LogDebug("Successfully created {Count} activities", createdActivities.Count);
-
-        return createdActivities;
+        List<Activity> Stored(IEnumerable<StateSpan> spans) =>
+            [.. spans.Where(activityOf.ContainsKey).Select(span => activityOf[span])];
     }
 
     /// <inheritdoc />

@@ -1,3 +1,5 @@
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Repositories;
@@ -13,7 +15,7 @@ namespace Nocturne.Core.Contracts.Repositories;
 /// source under the same id does not hold it. Its row names no connector, so no source's stored ids,
 /// fingerprints or deletes reach it.
 /// </remarks>
-public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys
+public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackSends
 {
     /// <summary>
     /// The ids of <paramref name="source"/>'s live activities whose time falls in
@@ -21,6 +23,23 @@ public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys
     /// </summary>
     Task<IReadOnlyDictionary<string, DateTime>> GetStoredFromSourceAsync(
         string source, DateTime from, DateTime to, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync" />
+    /// <remarks>
+    /// A heart rate, step count or sleep session row is among them only once it keeps something of write-back:
+    /// a send, or the upstream copy an edit began to replace.
+    /// </remarks>
+    Task<IEnumerable<WriteBackSendable>> GetLegacyIdsWriteBackMaySendAsync(
+        IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.FindUnkeyedOwnIdsAsync" />
+    /// <remarks>Only an activity stored as a state span is among them, and only under its whole uuid.</remarks>
+    Task<IEnumerable<UnkeyedOwnId>> FindUnkeyedOwnIdsAsync(
+        IReadOnlyCollection<string> ids, string skippedSource, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.AdoptOwnIdsAsync" />
+    /// <returns>The ids a stored span took.</returns>
+    Task<IReadOnlyCollection<string>> AdoptOwnIdsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     /// <summary>
     /// Deletes <paramref name="source"/>'s live activities under <paramref name="ids"/>, attributed as the

@@ -742,7 +742,8 @@ internal sealed class LegacyTreatmentStore(
     /// The legacy ids among <paramref name="records"/> whose upstream copy a delete may remove, the one
     /// rule every upstream delete is gated on: those of a record whose own live row holds what upstream
     /// accepted of a send (<see cref="IWriteBackSentRecords.GetSentRowsAsync"/>). A record written while
-    /// write-back was off, or whose every send failed, holds no copy Nocturne wrote, so it names none.
+    /// write-back was off, or whose every send failed, holds no copy Nocturne wrote, so it names none, even
+    /// when an edit upstream refused left it holding the copy it was to replace.
     /// Neither does a tombstone or another table's row under the same legacy id, which may be an earlier
     /// record's, nor a row the Nightscout connector pulled. Each legacy id is judged on its own, so of a
     /// meal whose halves hold different ones only the halves sent qualify. Asked before the delete.

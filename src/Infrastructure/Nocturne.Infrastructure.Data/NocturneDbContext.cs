@@ -1268,9 +1268,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     private static void ApplyWrittenLive(EntityEntry entry)
     {
         if (entry.State is EntityState.Added or EntityState.Modified
-            && entry.Entity is IWriteBackTracked { WrittenLive: false } row
-            && LiveWriteScope.IsOpen
-            && !LiveWriteScope.IsPull(row.Id))
+            && entry.Entity is IWriteBackTracked { WrittenLive: false }
+            && LiveWriteScope.MarksRows)
             entry.Property(nameof(IWriteBackTracked.WrittenLive)).CurrentValue = true;
     }
 

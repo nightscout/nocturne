@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
@@ -220,5 +221,61 @@ public class GlucoseWriteEntrySinkTests : IDisposable
         await _sensor.DeleteAsync(created.Id, WriteOrigin.Live);
 
         _written.Should().Contain(e => e.Type == "sgv" && e.Date == CompletedYearReading);
+    }
+
+    /// <summary>
+    /// A restore or a delete shows a row again that no one changed: the upstream a pull took a connector's row
+    /// from still holds it, so its announcement is marked as that pull.
+    /// </summary>
+    [Theory]
+    [InlineData(DataSources.NightscoutConnector, true)]
+    [InlineData("test-source", false)]
+    public async Task ARowShownAgainUnchanged_IsAnnouncedAsAPull_OnlyWhenTheConnectorPulledIt(string source, bool asPull)
+    {
+        var announced = new List<(string How, bool AsPull)>();
+        _sink
+            .Setup(s => s.OnCreatedAsync(It.IsAny<IReadOnlyList<Entry>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => announced.Add(("created", NightscoutPull.IsUnderWay)))
+            .Returns(Task.CompletedTask);
+        _sink
+            .Setup(s => s.OnUpdatedAsync(It.IsAny<Entry>(), It.IsAny<CancellationToken>()))
+            .Callback(() => announced.Add(("updated", NightscoutPull.IsUnderWay)))
+            .Returns(Task.CompletedTask);
+        var leading = await _sensor.CreateAsync(
+            new SensorGlucose { Mgdl = 121, Timestamp = ReachedYearReading, DataSource = "cgm" }, WriteOrigin.Live);
+        var copy = await _sensor.CreateAsync(
+            new SensorGlucose { Mgdl = 120, Timestamp = ReachedYearReading, DataSource = source }, WriteOrigin.Live);
+        await GroupAsync(leading, copy);
+        announced.Clear();
+
+        await _sensor.UpdateAsync(
+            leading.Id, new SensorGlucose { Id = leading.Id, Mgdl = 122, Timestamp = ReachedYearReading, DataSource = "cgm" },
+            WriteOrigin.Live);
+        await _sensor.InvalidateAsync([], [leading.Id], WriteOrigin.Live);
+        await _sensor.DeleteAsync(copy.Id, WriteOrigin.Live);
+        await _sensor.RestoreAsync(copy.Id, WriteOrigin.Live);
+
+        announced.Should().Equal(("updated", false), ("updated", asPull), ("created", asPull));
+        NightscoutPull.IsUnderWay.Should().BeFalse();
+    }
+
+    private async Task GroupAsync(SensorGlucose leading, SensorGlucose copy)
+    {
+        var canonical = Guid.CreateVersion7();
+        _context.LinkedRecords.AddRange(Link(leading, isPrimary: true), Link(copy, isPrimary: false));
+        (await _context.SensorGlucose.SingleAsync(r => r.Id == copy.Id)).IsDuplicate = true;
+        await _context.SaveChangesAsync();
+
+        LinkedRecordEntity Link(SensorGlucose reading, bool isPrimary) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TestTenantId,
+            CanonicalId = canonical,
+            RecordType = RecordTypeKeys.Key(RecordType.SensorGlucose),
+            RecordId = reading.Id,
+            DataSource = reading.DataSource!,
+            IsPrimary = isPrimary,
+            SysCreatedAt = reading.CreatedAt,
+        };
     }
 }

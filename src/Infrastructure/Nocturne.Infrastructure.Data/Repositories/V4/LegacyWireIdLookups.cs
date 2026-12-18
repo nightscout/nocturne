@@ -190,7 +190,8 @@ public static class LegacyWireIdLookups
     }
 
     /// <summary>A row holding a legacy id, as <see cref="WriteBackMaySend"/> weighs it.</summary>
-    public sealed record WriteBackCandidate(string LegacyId, Guid Id, string? Source, DateTime? DeletedAt, bool WrittenLive);
+    public sealed record WriteBackCandidate(
+        string LegacyId, Guid Id, string? Source, DateTime? DeletedAt, bool WrittenLive, string? SentFingerprint);
 
     /// <summary>
     /// The rule of <see cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync"/>
@@ -204,6 +205,14 @@ public static class LegacyWireIdLookups
                 .ThenByDescending(r => r.DeletedAt)
                 .ThenBy(r => r.Id)
                 .First())
-            .Where(r => r.WrittenLive && r.Source != skippedSource)
+            .Where(r => MaySend(r.SentFingerprint, r.WrittenLive, r.Source, skippedSource))
             .ToList();
+
+    /// <summary>
+    /// Whether a row says write-back may have sent its record: it keeps what was sent, or it keeps nothing,
+    /// another uploader wrote it live, and it dates from before that was kept. A row of
+    /// <paramref name="skippedSource"/> that keeps nothing was never sent.
+    /// </summary>
+    public static bool MaySend(string? sentFingerprint, bool writtenLive, string? source, string skippedSource) =>
+        sentFingerprint is not null || (writtenLive && source != skippedSource);
 }

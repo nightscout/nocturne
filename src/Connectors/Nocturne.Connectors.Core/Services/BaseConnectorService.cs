@@ -579,16 +579,19 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
     private static bool WidensToResumePoint(SyncRequest request) => request.To is null;
 
+    /// <summary>How far below the newest stored record a catch-up starts, to absorb clock drift.</summary>
+    protected static readonly TimeSpan CatchUpOverlap = TimeSpan.FromMinutes(5);
+
     /// <summary>
     ///     Applies the catch-up overlap to a latest-record timestamp: returns the timestamp
-    ///     minus a small overlap (to absorb clock drift), or <c>null</c> when there is no
+    ///     minus <see cref="CatchUpOverlap"/>, or <c>null</c> when there is no
     ///     usable prior timestamp.
     /// </summary>
     private DateTime? TryCalculateCatchUpSince(DateTime? latestTimestamp, string dataType)
     {
         if (latestTimestamp.HasValue && latestTimestamp.Value > DateTime.MinValue.AddMinutes(10))
         {
-            var sinceWithOverlap = latestTimestamp.Value.AddMinutes(-5);
+            var sinceWithOverlap = latestTimestamp.Value - CatchUpOverlap;
 
             _logger?.LogInformation(
                 "Starting catch-up sync for {DataType} from {ConnectorSource} since {Since:yyyy-MM-dd HH:mm:ss} UTC",

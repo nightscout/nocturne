@@ -38,7 +38,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     [NotOverlapSafe("Merges and renames existing state_spans rows. A build still serving stores a running Tandem exercise and its finished copy under two names again, and this migration does not revisit the rows it writes meanwhile.")]
     public partial class MergeTandemExerciseCopies : Migration
     {
-        private const string Source = "tconnectsync-connector";
+        internal const string Source = "tconnectsync-connector";
 
         /// <summary>
         /// The start name a finished exercise name holds, or <c>NULL</c> for any other id: the one place the
@@ -56,7 +56,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
         /// each with its start name and its rank among the live, or the deleted, copies of that start: the one that
         /// ends last first. Each statement reads it again, so it sees what the statements before it wrote.
         /// </summary>
-        private static readonly string Copies = $$"""
+        internal static readonly string Copies = $$"""
             copies AS (
                 SELECT f.*,
                        row_number() OVER (
@@ -76,51 +76,13 @@ namespace Nocturne.Infrastructure.Data.Migrations
                 WHERE f.start_name IS NOT NULL)
             """;
 
-        internal static readonly string MergeSql = $$"""
-            DO $$
-            DECLARE
-                t RECORD;
-                loser_ids uuid[];
-                kept_ids uuid[];
-                merged_ids uuid[];
-                renamed_names text[];
-                relinked_ids uuid[];
-                cleared bigint;
-                tombstones bigint;
-                blocks bigint;
-            BEGIN
-                FOR t IN SELECT id FROM tenants ORDER BY id LOOP
-                    PERFORM set_config('app.current_tenant_id', t.id::text, true);
-
-                    WITH {{Copies}}
-                    SELECT coalesce(array_agg(c.id ORDER BY c.id), '{}'),
-                           coalesce(array_agg(coalesce(o.id, w.id) ORDER BY c.id), '{}')
-                    INTO loser_ids, kept_ids
-                    FROM copies c
-                    JOIN copies w
-                      ON w.start_name = c.start_name AND w.is_live AND w.rank = 1
-                    LEFT JOIN state_spans o
-                      ON o.tenant_id = t.id AND o.original_id = c.start_name AND o.deleted_at IS NULL
-                    WHERE c.is_live
-                      AND (o.id IS NULL OR (o.source = '{{Source}}' AND o.category = 'Exercise'))
-                      AND (o.id IS NOT NULL OR c.rank > 1);
-
-                    WITH {{Copies}},
-                    merged AS (
-                        UPDATE state_spans o
-                        SET start_timestamp = w.start_timestamp, end_timestamp = w.end_timestamp, state = w.state,
-                            updated_at = now(), sys_updated_at = now()
-                        FROM copies w
-                        WHERE o.tenant_id = t.id
-                          AND o.original_id = w.start_name
-                          AND o.deleted_at IS NULL
-                          AND o.source = '{{Source}}'
-                          AND o.category = 'Exercise'
-                          AND w.is_live AND w.rank = 1
-                        RETURNING o.id
-                    )
-                    SELECT coalesce(array_agg(id), '{}') INTO merged_ids FROM merged;
-
+        /// <summary>
+        /// Retires the copies <c>loser_ids</c> of the tenant <c>t</c> into the rows <c>kept_ids</c> holds at the same
+        /// index: a live span superseded by a copy is superseded by its kept row, a duplicate group a copy heads is
+        /// headed by the kept row (each moved record's duplicate flag set from its link, through <c>relinked_ids</c>),
+        /// and each copy is soft-deleted as a system delete.
+        /// </summary>
+        internal const string Retire = """
                     UPDATE state_spans s
                     SET superseded_by_id = NULLIF(l.kept_id, s.id), updated_at = now(), sys_updated_at = now()
                     FROM unnest(loser_ids, kept_ids) AS l(id, kept_id)
@@ -190,6 +152,54 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     UPDATE state_spans
                     SET deleted_at = now(), deleted_by_user = false, sys_updated_at = now()
                     WHERE tenant_id = t.id AND id = ANY (loser_ids);
+            """;
+
+        internal static readonly string MergeSql = $$"""
+            DO $$
+            DECLARE
+                t RECORD;
+                loser_ids uuid[];
+                kept_ids uuid[];
+                merged_ids uuid[];
+                renamed_names text[];
+                relinked_ids uuid[];
+                cleared bigint;
+                tombstones bigint;
+                blocks bigint;
+            BEGIN
+                FOR t IN SELECT id FROM tenants ORDER BY id LOOP
+                    PERFORM set_config('app.current_tenant_id', t.id::text, true);
+
+                    WITH {{Copies}}
+                    SELECT coalesce(array_agg(c.id ORDER BY c.id), '{}'),
+                           coalesce(array_agg(coalesce(o.id, w.id) ORDER BY c.id), '{}')
+                    INTO loser_ids, kept_ids
+                    FROM copies c
+                    JOIN copies w
+                      ON w.start_name = c.start_name AND w.is_live AND w.rank = 1
+                    LEFT JOIN state_spans o
+                      ON o.tenant_id = t.id AND o.original_id = c.start_name AND o.deleted_at IS NULL
+                    WHERE c.is_live
+                      AND (o.id IS NULL OR (o.source = '{{Source}}' AND o.category = 'Exercise'))
+                      AND (o.id IS NOT NULL OR c.rank > 1);
+
+                    WITH {{Copies}},
+                    merged AS (
+                        UPDATE state_spans o
+                        SET start_timestamp = w.start_timestamp, end_timestamp = w.end_timestamp, state = w.state,
+                            updated_at = now(), sys_updated_at = now()
+                        FROM copies w
+                        WHERE o.tenant_id = t.id
+                          AND o.original_id = w.start_name
+                          AND o.deleted_at IS NULL
+                          AND o.source = '{{Source}}'
+                          AND o.category = 'Exercise'
+                          AND w.is_live AND w.rank = 1
+                        RETURNING o.id
+                    )
+                    SELECT coalesce(array_agg(id), '{}') INTO merged_ids FROM merged;
+
+            {{Retire}}
 
                     WITH {{Copies}},
                     renamed AS (

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Health;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
 using Nocturne.Connectors.Core.Interfaces;
@@ -34,6 +35,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     private readonly IFoodService _foodService;
     private readonly IConnectorFoodEntryService _connectorFoodEntryService;
     private readonly IActivityService _activityService;
+    private readonly IActivityDecomposer _activityDecomposer;
     private readonly IStateSpanService _stateSpanService;
     private readonly ISystemEventRepository _systemEventRepository;
     private readonly INoteRepository _noteRepository;
@@ -51,6 +53,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         IFoodService foodService,
         IConnectorFoodEntryService connectorFoodEntryService,
         IActivityService activityService,
+        IActivityDecomposer activityDecomposer,
         IStateSpanService stateSpanService,
         ISystemEventRepository systemEventRepository,
         INoteRepository noteRepository,
@@ -75,6 +78,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         _foodService = foodService ?? throw new ArgumentNullException(nameof(foodService));
         _connectorFoodEntryService = connectorFoodEntryService ?? throw new ArgumentNullException(nameof(connectorFoodEntryService));
         _activityService = activityService ?? throw new ArgumentNullException(nameof(activityService));
+        _activityDecomposer = activityDecomposer ?? throw new ArgumentNullException(nameof(activityDecomposer));
         _stateSpanService = stateSpanService ?? throw new ArgumentNullException(nameof(stateSpanService));
         _systemEventRepository = systemEventRepository ?? throw new ArgumentNullException(nameof(systemEventRepository));
         _noteRepository = noteRepository ?? throw new ArgumentNullException(nameof(noteRepository));
@@ -280,7 +284,8 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             return [];
 
         return await SelectByFingerprintAsync(
-            _activityKeys, source, activities, [], ActivityDecomposer.UpstreamFingerprint,
+            _activityKeys, source, activities, await _activityDecomposer.ReadPulledCopiesAsync(activities, cancellationToken),
+            [], ActivityDecomposer.UpstreamFingerprint,
             (activity, held) => activity.UpstreamIdentifier is not { Length: > 0 } identifier || !held.Contains(identifier),
             alwaysWrite: null,
             cancellationToken);
@@ -544,4 +549,14 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         StateSpanCategory category,
         CancellationToken cancellationToken = default)
         => _stateSpanService.GetOpenFromSourceAsync(source, category, cancellationToken);
+
+    /// <remarks>
+    /// The fold's keyed read with no ends and no times asked, so it reads no span the store ended where one
+    /// of the keyed spans starts.
+    /// </remarks>
+    public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default)
+        => _stateSpanService.GetStateSpansKeyedOrEndingAsync(category, originalIds, [], [], cancellationToken);
 }

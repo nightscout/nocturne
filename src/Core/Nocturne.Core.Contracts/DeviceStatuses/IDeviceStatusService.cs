@@ -51,9 +51,8 @@ public interface IDeviceStatusService
     /// that ends early, cancelled or failed, still announces the statuses it wrote.
     /// </summary>
     /// <remarks>
-    /// Every <see cref="WriteOrigin.Live"/> create is announced. The announced statuses carry
-    /// <paramref name="source"/> as <see cref="DeviceStatus.DataSource"/>, which the upstream Nightscout
-    /// write-back skips for the Nightscout connector's own.
+    /// Every <see cref="WriteOrigin.Live"/> write is announced: to clients as created, and to the event sinks
+    /// as created or, for a status already stored, as updated.
     /// </remarks>
     /// <param name="source">The connector the statuses came from, or <c>null</c> for an upload.</param>
     /// <param name="origin">Whether the write is live or a backfill import.</param>

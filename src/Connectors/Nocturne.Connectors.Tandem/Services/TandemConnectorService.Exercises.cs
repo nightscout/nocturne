@@ -69,7 +69,7 @@ public partial class TandemConnectorService
     {
         var since = now - ExerciseHoldLimit;
         var held = open.Where(row => row.Value >= since).ToDictionary(row => row.Key, row => row.Value, StringComparer.Ordinal);
-        if (position?.Running is { } running && running.Start >= since && TandemUserModeMapper.IsExerciseOf(pump, running.Id))
+        if (StillHeld(position?.Running, now) is { } running && TandemUserModeMapper.IsExerciseOf(pump, running.Id))
             held.TryAdd(running.Id, running.Start);
         if (held.Count == 0)
             return null;
@@ -87,6 +87,12 @@ public partial class TandemConnectorService
     }
 
     /// <summary>
+    /// <paramref name="running"/> when it started within <see cref="ExerciseHoldLimit"/> of <paramref name="now"/>.
+    /// </summary>
+    private static TandemRunningExercise? StillHeld(TandemRunningExercise? running, DateTime now) =>
+        running is not null && running.Start >= now - ExerciseHoldLimit ? running : null;
+
+    /// <summary>
     /// The exercises a run publishes, and the one it read running. A run reads its own events
     /// (<paramref name="own"/>) and the held days (<see cref="ReadHeldExercisesAsync"/>) as one list, so a start
     /// held and a stop of its own make one exercise. It publishes those of its own events, and those of the held
@@ -94,17 +100,18 @@ public partial class TandemConnectorService
     /// every window answered (<paramref name="readToNewest"/>), publishes none that has not ended, since its stop
     /// can lie past what the run read, and the row stored under its id may hold that end. The one read running
     /// is kept all the same, so the next run holds its start. A run that did not read the held days keeps the
-    /// one the last run read running (<paramref name="wasRunning"/>) unless an exercise starts or stops in its own
-    /// events, which ends it. The run's own <paramref name="clockChanges"/> serve the held days too: every
-    /// answered window returns every clock change (<see cref="TandemPumpClock"/>).
+    /// one the last run read running (<paramref name="wasRunning"/>), while it is held, unless an exercise starts
+    /// in its own events. A stop alone does not end it: the next run reads the start again and pairs it with that
+    /// stop, in the held days or in its own first day. The run's own <paramref name="clockChanges"/> serve the
+    /// held days too: every answered window returns every clock change (<see cref="TandemPumpClock"/>).
     /// </summary>
     private (List<StateSpan>? Publish, TandemRunningExercise? Running) ExercisesOf(
         TandemPumpKey pump, List<StateSpan>? own, IReadOnlyList<TandemPumpEvent> events,
         IReadOnlyList<TandemPumpEvent> clockChanges, HeldExercises? held, TandemRunningExercise? wasRunning,
-        TandemTimeResolver time, bool readToNewest)
+        TandemTimeResolver time, DateTime now, bool readToNewest)
     {
-        if (held is null && !events.Any(e => IsUserMode(e) && TandemUserModeMapper.ChangesExercise(e)))
-            return (Published(own, readToNewest), wasRunning);
+        if (held is null && !events.Any(e => IsUserMode(e) && TandemUserModeMapper.StartsExercise(e)))
+            return (Published(own, readToNewest), StillHeld(wasRunning, now));
 
         var read = own;
         var spans = own;
@@ -149,9 +156,11 @@ public partial class TandemConnectorService
     /// answered and the publish was taken; once every exercise was read, it is never done again. An exercise a
     /// sync runs out of windows in is kept (<see cref="TandemExerciseReadAgain.On"/>), and the next sync reads its
     /// start's days again and goes on from the day after the last one read, so no window is asked for twice
-    /// past them. An exercise that started on or after
-    /// <paramref name="coveredFrom"/>, the first day of the run's own read when every window of it was
-    /// answered, was paired there and is not read again.
+    /// past them. A window that reached the newest event but held an event dated ahead of now
+    /// (<see cref="DropEventsAhead"/>) does not count as read: its exercise is kept the same way and the window
+    /// is read again by a later sync, since the stop dropped may be the one that ends it. An exercise that
+    /// started on or after <paramref name="coveredFrom"/>, the first day of the run's own read when every window
+    /// of it was answered, was paired there and is not read again.
     /// </remarks>
     private async Task ReadOpenExercisesAgainAsync(
         TandemConstants.RegionUrls region, string pumperId, TandemBffPump device, TandemPumpKey pump,
@@ -224,11 +233,11 @@ public partial class TandemConnectorService
                 }
 
                 var clock = TandemPumpClock.Of(time, events, clockChanges);
-                DropEventsAhead(events, clock, now);
+                var credible = DropEventsAhead(events, clock, now) == 0;
                 var spans = new TandemUserModeMapper(_logger, clock, pump)
                     .Map(events.Where(IsUserMode))
                     .ToDictionary(span => span.OriginalId!, StringComparer.Ordinal);
-                var reachedNewest = through >= last;
+                var reachedNewest = through >= last && credible;
                 while (i < rows.Count && PumpDate(rows[i].Value, time) <= through)
                 {
                     var (id, startAt) = rows[i];
@@ -247,10 +256,18 @@ public partial class TandemConnectorService
                     break;
                 }
 
+                if (through >= last)
+                    break;
                 cursor = through.AddDays(1);
             }
 
-            on = settled ? null : new TandemExerciseReadOn(rows[i].Key, cursor.AddDays(-1));
+            if (!settled)
+            {
+                on = new TandemExerciseReadOn(rows[i].Key, cursor.AddDays(-1));
+                break;
+            }
+
+            on = null;
         }
 
         // Stryker disable once Statement,String : a log line

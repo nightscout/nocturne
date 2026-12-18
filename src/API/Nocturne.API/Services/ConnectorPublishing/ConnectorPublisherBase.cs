@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Audit;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -242,10 +243,13 @@ internal abstract class ConnectorPublisherBase
     /// <paramref name="selectUnheld"/> says so, and one <paramref name="source"/> holds when
     /// <paramref name="alwaysWrite"/> says so or <see cref="RepublishByFingerprint"/> does. A record the user
     /// deleted, or one only another source holds, is left out. Rows that carry no fingerprint are stamped.
+    /// What <paramref name="copies"/> says comes first: an upstream edit of a record write-back sent is written
+    /// whoever holds it, and an echo never is.
     /// </summary>
     /// <param name="keys">The key store of the tables the record type is stored in.</param>
     /// <param name="source">The connector source whose rows carry the fingerprints.</param>
     /// <param name="records">The candidate records, each with an id.</param>
+    /// <param name="copies">What each record is to the stored one it names; one it lacks is <see cref="PulledCopy.Unsent"/>.</param>
     /// <param name="extraKeys">Keys to look up beside each record's id and upstream identifier.</param>
     /// <param name="fingerprint">The fingerprint of a record as the source now sends it.</param>
     /// <param name="selectUnheld">Given a record whose id nothing holds, and every key held, whether to write it.</param>
@@ -255,6 +259,7 @@ internal abstract class ConnectorPublisherBase
         IFingerprintedLegacyKeys keys,
         string source,
         IReadOnlyList<TRecord> records,
+        IReadOnlyDictionary<TRecord, PulledCopy> copies,
         IEnumerable<string> extraKeys,
         Func<TRecord, string> fingerprint,
         Func<TRecord, IReadOnlySet<string>, bool> selectUnheld,
@@ -272,14 +277,24 @@ internal abstract class ConnectorPublisherBase
         foreach (var record in records)
         {
             var id = record.Id!;
+            var copy = copies.GetValueOrDefault(record);
             if (!held.Contains(id))
             {
-                if (selectUnheld(record, held))
+                if (copy == PulledCopy.UpstreamEdit || (copy == PulledCopy.Unsent && selectUnheld(record, held)))
                     selected.Add(record);
                 continue;
             }
 
-            if (deletedByUser.Contains(id) || !stamped.TryGetValue(id, out var prior))
+            if (deletedByUser.Contains(id))
+                continue;
+
+            if (copy == PulledCopy.UpstreamEdit)
+            {
+                selected.Add(record);
+                continue;
+            }
+
+            if (copy == PulledCopy.Echo || !stamped.TryGetValue(id, out var prior))
                 continue;
 
             if (alwaysWrite?.Invoke(record) == true)

@@ -430,7 +430,7 @@ public interface IStateSpanRepository
     /// The created or updated <see cref="StateSpan"/> records. A span whose original id the user
     /// deleted is not written and not returned.
     /// </returns>
-    Task<IEnumerable<StateSpan>> CreateActivitiesAsStateSpansAsync(
+    Task<V4.Repositories.BulkWrite<StateSpan>> CreateActivitiesAsStateSpansAsync(
         IEnumerable<StateSpan> stateSpans,
         WriteOrigin origin,
         CancellationToken cancellationToken = default);

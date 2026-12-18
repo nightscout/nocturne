@@ -7,6 +7,7 @@ using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Treatments;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Devices;
@@ -1022,6 +1023,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
     [Fact]
     public async Task DecomposeBatchAsync_WritesNothingForAWriteBackEcho()
     {
+        using var pull = NightscoutPull.Begin();
         const string legacyId = "loop-sync-3a7c";
         _bolusRepoMock
             .Setup(x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
@@ -1064,6 +1066,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
     [InlineData(4.0, true)]
     public async Task DecomposeBatchAsync_WritesNothingForTheCopyWriteBackSentOrForAChangedSplitHalf(double insulin, bool split)
     {
+        using var pull = NightscoutPull.Begin();
         const string legacyId = "loop-sync-3a7c";
         var sent = PulledBolus("66f0a1b2c3d4e0f6a7b8c9d0", legacyId);
         _bolusRepoMock
@@ -1099,6 +1102,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
     [InlineData(4.0, true, false)]
     public async Task DecomposeBatchAsync_ReadsEachDocumentOfASendUnderWayAsAnEcho(double insulin, bool sendingSplit, bool applied)
     {
+        using var pull = NightscoutPull.Begin();
         const string legacyId = "loop-sync-3a7c";
         var sent = PulledBolus("66f0a1b2c3d4e0f6a7b8c9d0", legacyId);
         var sending = PulledBolus("66f0a1b2c3d4e0f6a7b8c9d0", legacyId, 3.0);
@@ -1133,6 +1137,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
     [Fact]
     public async Task DecomposeBatchAsync_AppliesAnUpstreamEdit_WhenOnlyATombstoneHoldsAnOlderFingerprint()
     {
+        using var pull = NightscoutPull.Begin();
         const string legacyId = "loop-sync-3a7c";
         var sent = PulledBolus("66f0a1b2c3d4e0f6a7b8c9d0", legacyId);
         _bolusRepoMock
@@ -1157,18 +1162,21 @@ public class TreatmentDecomposerBatchTests : IDisposable
         await _decomposer.DecomposeBatchAsync([edited], WriteOrigin.Live);
 
         written.Should().ContainSingle().Which.Insulin.Should().Be(4.0);
-        _keys.Sent.Should().ContainSingle().Which.Should().BeEquivalentTo(
-            new WriteBackSentRecord(legacyId, null, [WriteBackFingerprint.Of(edited)]));
+        _keys.Applied.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new WriteBackSentRecord(legacyId, null, [WriteBackFingerprint.Of(edited)], RecordAccepted: true));
     }
 
-    /// <summary>The real keys, recording what is stamped as sent instead of writing it.</summary>
+    /// <summary>The real keys, recording what is stamped as an applied upstream edit instead of writing it.</summary>
     private sealed class SentRecordingKeys(IDecomposedTreatmentKeys keys) : IDecomposedTreatmentKeys
     {
-        public List<WriteBackSentRecord> Sent { get; } = [];
+        public List<WriteBackSentRecord> Applied { get; } = [];
 
         public Task RecordSentAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
+            => keys.RecordSentAsync(records, ct);
+
+        public Task RecordAppliedAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
         {
-            Sent.AddRange(records);
+            Applied.AddRange(records);
             return Task.CompletedTask;
         }
 
@@ -1233,6 +1241,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
     [Fact]
     public async Task DecomposeBatchAsync_UpdatesTheTreatmentAPulledHashNames_WhenWriteBackNeverSentIt()
     {
+        using var pull = NightscoutPull.Begin();
         const string legacyId = "syn-3a7c0e9f1b2d4c6e";
         var hash = MongoObjectId.Coerce(legacyId)!;
         _bolusRepoMock
@@ -1256,6 +1265,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
     [Fact]
     public async Task DecomposeBatchAsync_WritesNothingForTheEchoOfATreatmentAPulledHashNames()
     {
+        using var pull = NightscoutPull.Begin();
         const string legacyId = "syn-3a7c0e9f1b2d4c6e";
         var hash = MongoObjectId.Coerce(legacyId)!;
         _bolusRepoMock
@@ -1288,6 +1298,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
     [InlineData("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f")]
     public async Task ResolveStoredIdentitiesAsync_PointsAPulledCopyNamingATreatmentByItsServedIdAtItsLegacyId(string servedId)
     {
+        using var pull = NightscoutPull.Begin();
         _carbRepoMock
             .Setup(x => x.ResolveKeyedOwnIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
@@ -1307,6 +1318,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
     [Fact]
     public async Task ASync_LooksEachIdentityUpOnce_AndGivesARecordItsIdOnlyWhenPublishing()
     {
+        using var pull = NightscoutPull.Begin();
         const string wireId = "0198c2a41f3b7c2d9e556a1b";
         var adopted = 0;
         _bolusRepoMock

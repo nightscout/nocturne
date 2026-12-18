@@ -97,8 +97,7 @@ public sealed class DeviceStatusServicePostCommitFailureTests : IDisposable
 
         await resend.Should().ThrowAsync<OperationCanceledException>();
         _context.StateSpans.Should().ContainSingle("the repair committed before the cancellation");
-        _events.Verify(e => e.OnCreatedAsync(
-            It.Is<IReadOnlyList<DeviceStatus>>(l => l.Single().Id == First), It.IsAny<CancellationToken>()), Times.Once);
+        _events.Verify(e => e.OnUpdatedAsync(It.Is<DeviceStatus>(s => s.Id == First), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private DeviceStatusDecomposer Decomposer(IRecordChangePublisher? uploaderBroadcaster, IStateSpanService spans) =>

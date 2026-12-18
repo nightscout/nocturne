@@ -9,7 +9,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// Maps to Nocturne.Core.Models.StateSpan
 /// </summary>
 [Table("state_spans")]
-public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped, ISystemTimestamped, IDuplicateFlagged, IWriterStamped, IWriteBackTracked, IUpstreamFingerprinted
+public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped, ISystemTimestamped, IDuplicateFlagged, IWriterStamped, IWriteBackSent, IUpstreamFingerprinted
 {
     /// <inheritdoc />
     [AuditIgnored]
@@ -27,6 +27,11 @@ public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped
     [AuditIgnored]
     [Column("written_live")]
     public bool WrittenLive { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("write_back_sent_fingerprint")]
+    public string? WriteBackSentFingerprint { get; set; }
 
     /// <summary>
     /// Identifier of the tenant this state span belongs to

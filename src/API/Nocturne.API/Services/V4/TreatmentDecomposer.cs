@@ -495,9 +495,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Table(repository, forms);
     }
 
-    private static bool PulledFromNightscout(Treatment treatment)
-        => Nocturne.Core.Constants.DataSources.IsNightscoutConnector(treatment.DataSource);
-
     /// <summary>
     /// <see cref="DecomposerBase.PlanStoredIdentitiesAsync"/> across the treatment tables, telling a
     /// write-back echo from an upstream edit by <see cref="WriteBackFingerprint"/>.
@@ -506,7 +503,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         var now = _time.GetUtcNow();
         var plans = await PlanStoredIdentitiesAsync(
-            treatments, TreatmentTables, PulledFromNightscout, ct,
+            treatments, TreatmentTables, ct,
             sentCopy: (treatment, stored) => WriteBackFingerprint.MayBeSent(stored, WriteBackFingerprint.Of(treatment), now),
             namesSplitHalf: PreBolusSplit.NamesWriteBackCarbs);
         foreach (var (treatment, planned) in plans.Where(p => p.Value.ChangedSplitHalf))
@@ -924,8 +921,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             LegacyId = treatment.Id,
             AdditionalProperties = PreBolusSplit.AddMealId(
                 UploadedEventType(
-                    UploadedAppFields.KeepAll(
-                        TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                    UploadedPumpFields.KeepWithPumpId(
+                        UploadedAppFields.KeepAll(
+                            TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                            treatment),
                         treatment),
                     treatment, keepEventType, TreatmentTypes.CarbCorrection),
                 treatment),
@@ -956,8 +955,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.BGCheck
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedAppFields.KeepAll(
-                TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+            AdditionalProperties = UploadedPumpFields.KeepWithPumpId(
+                UploadedAppFields.KeepAll(
+                    TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                    treatment),
                 treatment),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Glucose = treatment.Glucose ?? 0,
@@ -977,8 +978,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.Note
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedAppFields.KeepAll(
-                TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+            AdditionalProperties = UploadedPumpFields.KeepWithPumpId(
+                UploadedAppFields.KeepAll(
+                    TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                    treatment),
                 treatment),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Text = treatment.Notes ?? string.Empty,
@@ -998,8 +1001,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.DeviceEvent
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedAppFields.KeepAll(
-                TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+            AdditionalProperties = UploadedPumpFields.KeepWithPumpId(
+                UploadedAppFields.KeepAll(
+                    TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                    treatment),
                 treatment),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             EventType = deviceEventType,
@@ -1018,8 +1023,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.BolusCalculation
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedAppFields.KeepAll(
-                TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+            AdditionalProperties = UploadedSyncIdentifier.Keep(
+                UploadedPumpFields.KeepWithPumpId(
+                    UploadedAppFields.KeepAll(
+                        TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                        treatment),
+                    treatment),
                 treatment),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             BloodGlucoseInput = treatment.BloodGlucoseInput,
@@ -1552,13 +1561,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             [.. treatments.Select(t => t.Id), .. mealCarbs.Values.Select(c => c.Record.LegacyId)]);
 
         var models = new BatchModels();
-        var upstreamEdits = new List<BatchTreatment>();
+        var upstreamEdits = new List<(BatchTreatment Treatment, PlannedIdentity Edit)>();
         foreach (var treatment in writing)
         {
             var pulledSource = treatment.Treatment.DataSource;
             if (UpstreamEditOf(treatment.Treatment) is { } edit)
             {
-                upstreamEdits.Add(treatment);
+                upstreamEdits.Add((treatment, edit));
                 treatment.Treatment.DataSource = edit.Owner;
             }
 
@@ -1651,10 +1660,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             await WriteSitePlacementsAsync(deviceEvents, writing, result, TreatmentOf, ct);
         }
 
-        await _keys.RecordSentAsync(
+        await _keys.RecordAppliedAsync(
             [.. upstreamEdits
-                .Where(e => !result.Rejected.ContainsKey(e.Index))
-                .Select(e => new WriteBackSentRecord(e.Treatment.Id, null, [WriteBackFingerprint.Of(e.Treatment)]))],
+                .Where(e => !result.Rejected.ContainsKey(e.Treatment.Index))
+                .Select(e => new WriteBackSentRecord(
+                    e.Treatment.Treatment.Id, null, [WriteBackFingerprint.Of(e.Treatment.Treatment)], RecordAccepted: e.Edit.RecordAccepted))],
             ct);
 
         return result;
@@ -3163,8 +3173,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// All of this is keyed by the id each treatment is stored under, which for a copy Nightscout
     /// re-keyed is not the <c>_id</c> it came back with, so each is first planned onto the record it
     /// names (<see cref="PlanForRepublishAsync"/>). A write-back echo is never selected, and an
-    /// upstream edit of a record write-back sent always is: that record is not this source's, so it
-    /// carries none of its fingerprints.
+    /// upstream edit of a record write-back sent always is, whichever source's fingerprints it carries.
     /// </para>
     /// </remarks>
     public async Task<TreatmentRepublish> SelectForRepublishAsync(
