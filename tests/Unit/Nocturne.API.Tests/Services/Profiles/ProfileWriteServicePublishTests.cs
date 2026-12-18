@@ -144,14 +144,11 @@ public class ProfileWriteServicePublishTests
         _projection
             .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, string> { [served] = Id });
-        _decomposer
-            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
 
         await Service().UpdateProfileAsync(served, Document(served));
 
-        _decomposer.Verify(d => d.ReplaceDocumentAsync(
-            It.Is<Profile>(p => p.Id == Id), WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+        _decomposer.Verify(d => d.ReplaceBatchAsync(
+            It.Is<IReadOnlyList<Profile>>(p => p.Single().Id == Id), WriteOrigin.Live, RemoteControlStamp.Received, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -180,9 +177,6 @@ public class ProfileWriteServicePublishTests
     public async Task AnUpdate_PublishesTheDocumentAsAReadServesIt()
     {
         var served = Store();
-        _decomposer
-            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
 
         await Service().UpdateProfileAsync(Id, Document());
 
@@ -193,9 +187,6 @@ public class ProfileWriteServicePublishTests
     public async Task AnUpdate_AnswersTheDocumentItReadBackToPublishIt()
     {
         var served = Store();
-        _decomposer
-            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
         var sent = Document();
 
         var update = await Service().UpdateProfileAsync(Id, sent);
@@ -210,9 +201,6 @@ public class ProfileWriteServicePublishTests
     [Fact]
     public async Task AnUpdateThatCannotBeReadBack_AnswersWhatItSavedAndNoReadBack()
     {
-        _decomposer
-            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
         var sent = Document();
 
         var update = await Service().UpdateProfileAsync(Id, sent);
@@ -275,14 +263,17 @@ public class ProfileWriteServicePublishTests
     }
 
     [Fact]
-    public async Task AnUpdateOfNothing_PublishesNothing()
+    public async Task AnUpdateOfADocumentEveryStoreOfWhichWasRefused_AnswersNothingAndPublishesNothing()
     {
         Store();
+        var sent = Document();
+        var decomposition = new InvalidatingDecomposition<Profile>();
+        decomposition.AddRefused(sent);
         _decomposer
-            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+            .Setup(d => d.ReplaceBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(decomposition);
 
-        (await Service().UpdateProfileAsync(Id, Document())).Should().BeNull();
+        (await Service().UpdateProfileAsync(Id, sent)).Should().BeNull();
 
         _changes.Batches.Should().BeEmpty();
     }

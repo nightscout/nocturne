@@ -318,6 +318,26 @@ public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
     }
 
     [Theory]
+    [InlineData("/api/v1/profile", HttpStatusCode.OK)]
+    [InlineData("/api/v3/profile/5f8d0c1e8a7b4c3d9e5f0a01", HttpStatusCode.OK)]
+    public async Task APutOfALiveDocumentOneStoreOfWhichItsUserDeleted_WritesTheOthers_AndLeavesTheDeletedOne(
+        string path, HttpStatusCode expected)
+    {
+        var client = CreateAuthenticatedClient();
+        (await client.PostAsJsonAsync("/api/v1/profile", Document(Gone, TimeSpan.FromHours(5), "Default", "Weekend")))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var refusedRow = await WithTenantScopeAsync(async services =>
+            (await services.GetRequiredService<ITherapySettingsRepository>().GetDocumentRowsAsync(Gone))
+                .Single(row => row.ProfileName == "Default"));
+        (await client.DeleteAsync($"/api/v4/profile/settings/{refusedRow.Id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var put = await client.PutAsJsonAsync(path, Document(Gone, TimeSpan.FromHours(1), "Default", "Weekend", "Night"));
+
+        put.StatusCode.Should().Be(expected);
+        (await StoredStoresAsync())[Gone].Should().Equal("Night", "Weekend");
+    }
+
+    [Theory]
     [InlineData(CreatePath.V1Post)]
     [InlineData(CreatePath.SocketDbAdd)]
     [InlineData(CreatePath.V3Array)]

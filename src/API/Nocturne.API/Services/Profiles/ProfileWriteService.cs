@@ -131,7 +131,8 @@ public class ProfileWriteService : IProfileWriteService
         profile.Id = id;
         await ResolveIdsAsync([profile], cancellationToken);
 
-        if (!await _decomposer.ReplaceDocumentAsync(profile, WriteOrigin.Live, cancellationToken))
+        var result = await _decomposer.ReplaceBatchAsync([profile], WriteOrigin.Live, RemoteControlStamp.Received, cancellationToken);
+        if (result.Refused.Contains(profile))
             return null;
 
         var readBack = await ReadBackAsync([profile]);

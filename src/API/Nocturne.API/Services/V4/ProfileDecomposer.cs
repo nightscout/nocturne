@@ -933,10 +933,6 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     #endregion
 
     /// <inheritdoc />
-    public async Task<bool> ReplaceDocumentAsync(Profile profile, WriteOrigin origin, CancellationToken ct = default) =>
-        (await ReplaceWritingAsync([profile], origin, StampOf(origin), new V4Models.InvalidatingDecomposition<Profile>(), read: null, ct)).Contains(profile.Id!);
-
-    /// <inheritdoc />
     public async Task<V4Models.InvalidatingDecomposition<Profile>> ReplaceBatchAsync(
         IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp, CancellationToken ct = default)
     {
@@ -965,8 +961,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// deleted and rewritten: the recreation guard would then refuse every store it rewrote. A document
     /// one of whose stores was refused (a user deleted that identity) deletes nothing.
     /// </remarks>
-    /// <returns>The ids of the documents replaced.</returns>
-    private async Task<HashSet<string>> ReplaceWritingAsync(
+    private async Task ReplaceWritingAsync(
         IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp,
         V4Models.InvalidatingDecomposition<Profile> result, StoredRows? read, CancellationToken ct)
     {
@@ -1009,13 +1004,12 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         }
 
         if (replacing.Count == 0)
-            return [];
+            return;
 
         var stored = (read ?? await ReadStoredAsync(replacing, ct))
             .Where(document => carried.ContainsKey(document.Key))
             .ToDictionary(document => document.Key, document => document.Value);
         var moves = await BeginMovesAsync(replacing, stored, ct);
-        HashSet<string> replaced;
         try
         {
             var changes = new ScheduleChanges();
@@ -1041,7 +1035,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             var written = result.StoredRecords.OfType<V4Models.TherapySettings>()
                 .Select(row => row.LegacyId)
                 .ToHashSet(StringComparer.Ordinal);
-            replaced = carried
+            var replaced = carried
                 .Where(document => document.Value.All(written.Contains))
                 .Select(document => document.Key)
                 .ToHashSet(StringComparer.Ordinal);
@@ -1069,8 +1063,6 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         {
             await EndMovesAsync(moves);
         }
-
-        return replaced;
     }
 
     /// <inheritdoc />

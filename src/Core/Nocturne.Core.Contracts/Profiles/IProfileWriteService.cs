@@ -41,10 +41,10 @@ public interface IProfileWriteService
     /// Replace the profile document <paramref name="id"/> resolves to through
     /// <see cref="IProfileProjectionService.ResolveDocumentIdsAsync"/> (a deleted document served under it included)
     /// with <paramref name="profile"/>, inserting it under <paramref name="id"/> when none is stored, through
-    /// <see cref="V4.IProfileDecomposer.ReplaceDocumentAsync"/>.
+    /// <see cref="V4.IProfileDecomposer.ReplaceBatchAsync"/>.
     /// </summary>
     /// <param name="profile">Updated profile data</param>
-    /// <returns>The saved profile with the document read back after it, or null when a user had deleted that document and it was not rewritten</returns>
+    /// <returns>The saved profile with the document read back after it, or null when a user had deleted every store of that document and none was rewritten</returns>
     Task<ProfileUpdate?> UpdateProfileAsync(
         string id,
         Profile profile,
