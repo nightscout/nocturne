@@ -9,6 +9,7 @@ using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Connectors.Glooko.Xt;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -28,7 +29,7 @@ public class GlookoXtServiceTests
         var result = await fixture.Service.SyncDataAsync(new SyncRequest(), fixture.Config, CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("not connected");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInReconnectRequired);
         result.Attention.Should().Be(ConnectorAttention.ReconnectRequired());
         fixture.DataClient.Connections.Should().Be(0);
     }
@@ -41,7 +42,7 @@ public class GlookoXtServiceTests
         var result = await fixture.Service.SyncDataAsync(new SyncRequest(), fixture.Config, CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("expired");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInReconnectRequired);
         result.Attention.Should().Be(ConnectorAttention.ReconnectRequired());
     }
 
