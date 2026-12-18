@@ -13056,7 +13056,7 @@ msgstr "Selecciona un perfil para ver sus ajustes."
 msgid "External"
 msgstr "Externo"
 
-#. 0: therapy.enteredBy ?? "an external source"
+#. 0: relayedBy ?? "an external source"
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 #, python-brace-format
 msgid "Managed by {0}"
@@ -37211,7 +37211,7 @@ msgstr "Este es tu único perfil. Si lo eliminas, tus ajustes de tratamiento se 
 msgid "This is your default profile. Make another profile the default first, then delete this one."
 msgstr "Este es tu perfil predeterminado. Antes de eliminarlo, establece otro perfil como predeterminado."
 
-#. 0: therapy.dataSource
+#. 0: sourceName
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 #, python-brace-format
 msgid "· Synced from {0}"

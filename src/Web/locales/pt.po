@@ -12816,7 +12816,7 @@ msgstr ""
 msgid "External"
 msgstr ""
 
-#. 0: therapy.enteredBy ?? "an external source"
+#. 0: relayedBy ?? "an external source"
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "Managed by {0}"
 msgstr ""
@@ -36403,7 +36403,7 @@ msgstr ""
 msgid "This is your default profile. Make another profile the default first, then delete this one."
 msgstr ""
 
-#. 0: therapy.dataSource
+#. 0: sourceName
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "· Synced from {0}"
 msgstr ""
