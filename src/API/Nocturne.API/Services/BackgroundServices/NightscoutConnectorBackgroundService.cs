@@ -56,20 +56,14 @@ public class NightscoutConnectorBackgroundService
     /// </summary>
     private readonly ConcurrentDictionary<Guid, byte> _connecting = new();
 
+    /// <summary>
+    /// The tenants whose lost connection is being retried on <see cref="RealtimeReconnectBackoff.QuickRetries"/>,
+    /// which a supervision pass leaves to that series.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, byte> _reconnecting = new();
+
     /// <summary>Cancels the reconnects of lost connections that are still waiting, at shutdown.</summary>
     private CancellationTokenSource _reconnects = new();
-
-    /// <summary>
-    /// The reason SocketIOClient gives for a disconnect this service asked for, which is not a lost
-    /// connection.
-    /// </summary>
-    private const string ClientDisconnectReason = "io client disconnect";
-
-    /// <summary>
-    /// The shortest wait before a lost connection that had lasted is connected again, to which a random
-    /// part of as much again is added, so a site that restarted is not dialled by every process at once.
-    /// </summary>
-    internal static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// Per-tenant cap on establishing the initial Socket.IO connection. Tenants are connected
@@ -126,7 +120,8 @@ public class NightscoutConnectorBackgroundService
             {
                 try
                 {
-                    await StartListenerForTenantAsync(new ListenerTenant(tenant.Id, tenant.Slug, tenant.DisplayName), ct);
+                    await StartListenerForTenantAsync(
+                        new ListenerTenant(tenant.Id, tenant.Slug, tenant.DisplayName), reconnect: false, ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -138,14 +133,30 @@ public class NightscoutConnectorBackgroundService
             });
     }
 
-    private async Task StartListenerForTenantAsync(ListenerTenant listener, CancellationToken cancellationToken)
+    /// <summary>What an attempt to start a tenant's listener came to.</summary>
+    private enum ListenerStart
+    {
+        /// <summary>A listener is connected, or none is wanted, or another connect is under way.</summary>
+        Settled,
+
+        /// <summary>The connect failed.</summary>
+        Failed,
+    }
+
+    /// <summary>
+    /// Connects the tenant's listener unless one is connected or being connected. A supervision pass
+    /// honours the tenant's hold and records a failed connect in it; a <paramref name="reconnect"/>
+    /// does neither, as its series records its own outcome.
+    /// </summary>
+    private async Task<ListenerStart> StartListenerForTenantAsync(
+        ListenerTenant listener, bool reconnect, CancellationToken cancellationToken)
     {
         if (!_connecting.TryAdd(listener.Id, 0))
-            return;
+            return ListenerStart.Settled;
 
         try
         {
-            await StartListenerCoreAsync(listener, cancellationToken);
+            return await StartListenerCoreAsync(listener, reconnect, cancellationToken);
         }
         finally
         {
@@ -153,12 +164,16 @@ public class NightscoutConnectorBackgroundService
         }
     }
 
-    private async Task StartListenerCoreAsync(ListenerTenant listener, CancellationToken cancellationToken)
+    private async Task<ListenerStart> StartListenerCoreAsync(
+        ListenerTenant listener, bool reconnect, CancellationToken cancellationToken)
     {
         var (tenantId, tenantSlug, displayName) = listener;
+        if (!reconnect && _reconnecting.ContainsKey(tenantId))
+            return ListenerStart.Settled;
+
         if (!await ListenerNeedsStartAsync(
                 _socketClients, tenantId, tenantSlug, c => c.Connected, DisconnectAndDisposeAsync))
-            return;
+            return ListenerStart.Settled;
 
         await using var tenantScope = TenantJobScope.Open(
             _serviceProvider,
@@ -179,11 +194,11 @@ public class NightscoutConnectorBackgroundService
                 ex,
                 "Failed to load Nightscout config for tenant {TenantSlug}, skipping real-time listener",
                 tenantSlug);
-            return;
+            return ListenerStart.Settled;
         }
 
         if (!config.Enabled || string.IsNullOrWhiteSpace(config.Url))
-            return;
+            return ListenerStart.Settled;
 
         // A deployment may expose bounded REST reads through an adapter while the original
         // Nightscout origin still provides Socket.IO. Keep Url as the polling source and use the
@@ -195,16 +210,17 @@ public class NightscoutConnectorBackgroundService
             : config.RealtimeUrl;
 
         if (ResolveListenerBaseUrl(realtimeUrl, tenantSlug) is not { } resolvedUrl)
-            return;
+            return ListenerStart.Settled;
 
         var address = NightscoutAddress.Resolve(resolvedUrl);
+        var target = ListenerTarget.Of(address, config.ApiSecret);
 
-        if (_backoff.HeldUntil(tenantId, address.BaseUri) is { } heldUntil)
+        if (!reconnect && _backoff.HeldUntil(tenantId, target) is { } heldUntil)
         {
             Logger.LogDebug(
                 "Not connecting Socket.IO for tenant {TenantSlug} before {NextAttempt}, as its last connect failed",
                 tenantSlug, heldUntil);
-            return;
+            return ListenerStart.Settled;
         }
 
         // SocketIOClient does not fall back to polling when the WebSocket upgrade fails, as behind a
@@ -218,18 +234,18 @@ public class NightscoutConnectorBackgroundService
                 "Connecting Socket.IO for tenant {TenantSlug} on polling, as its WebSocket upgrade failed before",
                 tenantSlug);
             (client, _) = await ConnectListenerAsync(
-                listener, address, config.ApiSecret, upgrade: false, cancellationToken);
+                listener, address, target, config.ApiSecret, upgrade: false, cancellationToken);
         }
         else
         {
             bool upgradeFailed;
             (client, upgradeFailed) = await ConnectListenerAsync(
-                listener, address, config.ApiSecret, upgrade: true, cancellationToken);
+                listener, address, target, config.ApiSecret, upgrade: true, cancellationToken);
             if (upgradeFailed)
             {
                 _failedUpgrades[tenantId] = new FailedUpgrade(address.BaseUri, Clock.GetUtcNow());
                 (client, _) = await ConnectListenerAsync(
-                    listener, address, config.ApiSecret, upgrade: false, cancellationToken);
+                    listener, address, target, config.ApiSecret, upgrade: false, cancellationToken);
             }
             else if (client is not null)
             {
@@ -239,21 +255,35 @@ public class NightscoutConnectorBackgroundService
 
         if (client is null)
         {
-            Logger.LogInformation(
-                "Not connecting Socket.IO for tenant {TenantSlug} again before {NextAttempt}",
-                tenantSlug, _backoff.Failed(tenantId, address.BaseUri));
-            return;
+            if (!reconnect)
+            {
+                Logger.LogInformation(
+                    "Not connecting Socket.IO for tenant {TenantSlug} again before {NextAttempt}",
+                    tenantSlug, _backoff.Failed(tenantId, target));
+            }
+
+            return ListenerStart.Failed;
         }
 
         if (!_socketClients.TryAdd(tenantId, client))
         {
             await DisconnectAndDisposeAsync(client);
-            return;
+            return ListenerStart.Settled;
+        }
+
+        // StopRealtimeListenersAsync cancels before it disposes the tracked clients, so a client added
+        // after it read them is seen here and not left connected.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            _socketClients.TryRemove(new KeyValuePair<Guid, SocketIO>(tenantId, client));
+            await DisconnectAndDisposeAsync(client);
+            return ListenerStart.Settled;
         }
 
         Logger.LogInformation(
             "Started real-time listener for Nightscout tenant {TenantSlug}",
             tenantSlug);
+        return ListenerStart.Settled;
     }
 
     private bool UpgradeIsKnownToFail(Guid tenantId, NightscoutAddress address) =>
@@ -269,6 +299,7 @@ public class NightscoutConnectorBackgroundService
     private async Task<(SocketIO? Client, bool UpgradeFailed)> ConnectListenerAsync(
         ListenerTenant listener,
         NightscoutAddress address,
+        ListenerTarget target,
         string? apiSecret,
         bool upgrade,
         CancellationToken cancellationToken)
@@ -298,7 +329,7 @@ public class NightscoutConnectorBackgroundService
             var ticks = Volatile.Read(ref connectedAtTicks);
             ListenerLost(
                 listener,
-                address.BaseUri,
+                target,
                 ticks == 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero),
                 reason);
         };
@@ -341,16 +372,16 @@ public class NightscoutConnectorBackgroundService
 
     /// <summary>
     /// Records a connection SocketIOClient lost, which it does not reconnect itself (see
-    /// <see cref="NewClient"/>). One that had lasted is connected again after
-    /// <see cref="ReconnectDelay"/>; one that had not counts as a failed connect, and the next
-    /// supervision pass after its hold connects it.
+    /// <see cref="NewClient"/>). One that had lasted is connected again on the
+    /// <see cref="RealtimeReconnectBackoff.QuickRetries"/> schedule; one that had not counts as a failed
+    /// connect, and the next supervision pass after its hold connects it.
     /// </summary>
-    private void ListenerLost(ListenerTenant listener, Uri address, DateTimeOffset? connectedAt, string reason)
+    private void ListenerLost(ListenerTenant listener, ListenerTarget target, DateTimeOffset? connectedAt, string reason)
     {
-        if (string.Equals(reason, ClientDisconnectReason, StringComparison.Ordinal))
+        if (string.Equals(reason, DisconnectReason.IOClientDisconnect, StringComparison.Ordinal))
             return;
 
-        if (_backoff.Lost(listener.Id, address, connectedAt) is { } nextAttempt)
+        if (_backoff.Lost(listener.Id, target, connectedAt) is { } nextAttempt)
         {
             Logger.LogWarning(
                 "The Socket.IO listener for tenant {TenantSlug} lost its connection ({Reason}) soon after it connected; not connecting it again before {NextAttempt}, will rely on polling",
@@ -358,9 +389,6 @@ public class NightscoutConnectorBackgroundService
             return;
         }
 
-        Logger.LogInformation(
-            "The Socket.IO listener for tenant {TenantSlug} lost its connection ({Reason}); connecting it again",
-            listener.Slug, reason);
         CancellationToken stopping;
         try
         {
@@ -371,19 +399,46 @@ public class NightscoutConnectorBackgroundService
             return;
         }
 
-        _ = ReconnectAsync(listener, stopping);
-    }
-
-    private async Task ReconnectAsync(ListenerTenant listener, CancellationToken cancellationToken)
-    {
-        await Task.Delay(ReconnectDelay * (1 + Random.Shared.NextDouble()), Clock, cancellationToken)
-            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        if (cancellationToken.IsCancellationRequested)
+        if (stopping.IsCancellationRequested || !_reconnecting.TryAdd(listener.Id, 0))
             return;
 
+        Logger.LogInformation(
+            "The Socket.IO listener for tenant {TenantSlug} lost its connection ({Reason}); connecting it again",
+            listener.Slug, reason);
+        _ = ReconnectAsync(listener, target, stopping);
+    }
+
+    /// <summary>
+    /// Connects a tenant whose lasting connection was lost after each wait of
+    /// <see cref="RealtimeReconnectBackoff.QuickRetries"/> until a connect settles, and records one
+    /// failed connect when none did. Stops when the tenant is no longer active.
+    /// </summary>
+    private async Task ReconnectAsync(ListenerTenant listener, ListenerTarget target, CancellationToken cancellationToken)
+    {
         try
         {
-            await StartListenerForTenantAsync(listener, cancellationToken);
+            for (var attempt = 0; attempt < RealtimeReconnectBackoff.QuickRetries.Length; attempt++)
+            {
+                var wait = _backoff.QuickRetryWait(attempt);
+                var waiting = Task.Delay(wait, Clock, cancellationToken);
+                Logger.LogDebug(
+                    "Connecting the Socket.IO listener for tenant {TenantSlug} again in {Wait} (attempt {Attempt})",
+                    listener.Slug, wait, attempt + 1);
+                await waiting.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                if (cancellationToken.IsCancellationRequested)
+                    return;
+
+                var tenants = await _activeTenants.GetAsync(cancellationToken);
+                if (!tenants.Any(t => t.Id == listener.Id))
+                    return;
+
+                if (await StartListenerForTenantAsync(listener, reconnect: true, cancellationToken) == ListenerStart.Settled)
+                    return;
+            }
+
+            Logger.LogInformation(
+                "Not connecting Socket.IO for tenant {TenantSlug} again before {NextAttempt}",
+                listener.Slug, _backoff.Failed(listener.Id, target));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -391,6 +446,10 @@ public class NightscoutConnectorBackgroundService
                 ex,
                 "Unexpected error starting real-time listener for tenant {TenantSlug}",
                 listener.Slug);
+        }
+        finally
+        {
+            _reconnecting.TryRemove(listener.Id, out _);
         }
     }
 
@@ -515,11 +574,10 @@ public class NightscoutConnectorBackgroundService
     /// <inheritdoc />
     public async Task StopRealtimeListenersAsync()
     {
-        using (var stopped = _reconnects)
-        {
-            _reconnects = new CancellationTokenSource();
-            await stopped.CancelAsync();
-        }
+        // Cancelled before the clients are disconnected and replaced only after, so a connection lost
+        // while they are is not retried, and a retry that connects meanwhile disposes its own client.
+        using var stopped = _reconnects;
+        await stopped.CancelAsync();
 
         foreach (var (tenantId, client) in _socketClients)
         {
@@ -537,6 +595,7 @@ public class NightscoutConnectorBackgroundService
         }
 
         _socketClients.Clear();
+        _reconnects = new CancellationTokenSource();
 
         Logger.LogInformation("Stopped all Nightscout real-time listeners");
     }
