@@ -56,6 +56,24 @@ public class SyncRequest
     };
 
     /// <summary>
+    ///     Whether this run re-corrects imported data after a change to the time zone history: the
+    ///     stored rows of every record type the publish would skip take the times the source now reads
+    ///     (<see cref="Recorrection"/>). Set only by <see cref="Recorrection"/>, so a request body cannot
+    ///     ask for one.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsRecorrection { get; private init; }
+
+    /// <summary>A re-correction over <paramref name="from"/> to <paramref name="to"/>, for every record type.</summary>
+    public static SyncRequest Recorrection(DateTime from, DateTime to) => new()
+    {
+        From = from,
+        To = to,
+        DataTypes = [],
+        IsRecorrection = true,
+    };
+
+    /// <summary>
     ///     Why this window covers no time — <see cref="From"/> not before <see cref="To"/> — or
     ///     <c>null</c> when it is usable. Every connector answers such a window with zero work and a
     ///     success, so it is refused where a request is accepted rather than run.

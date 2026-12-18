@@ -33,7 +33,9 @@ namespace Nocturne.API.Services.Identity;
 /// follows them. All of it goes in one save on the caller's unit, so the pieces cannot come apart. A
 /// membership whose end date passes is not removed, so the invites its member made are refused at
 /// accept instead (<see cref="IMemberInviteRepository.TryClaimUseAsync"/>); deleting the account
-/// revokes them (<see cref="SubjectDeletion"/>).
+/// revokes them (<see cref="SubjectDeletion"/>). The membership's lock is taken before what the member
+/// made is read: the creation of an invite or a guest link holds it to its commit, so whatever a creation
+/// stored first is read here and stopped.
 /// </remarks>
 internal static class MembershipRemoval
 {
@@ -43,7 +45,9 @@ internal static class MembershipRemoval
     /// Nothing is staged when <see cref="TenantMembershipRepository.RemoveMemberUnlessLastOwnerAsync"/>
     /// refuses, which it does with <see cref="OwnerGuardedChange.FromTeam"/> for a member with no
     /// direct reason. <paramref name="members"/> is a repository over <paramref name="unit"/>. The
-    /// removed row records <paramref name="how"/>.
+    /// removed row records <paramref name="how"/>. The caller holds what
+    /// <see cref="TenantMembershipRepository.LockOwnerChangeAsync"/> takes, which the lock order puts before the
+    /// membership's lock taken here.
     /// </summary>
     public static async Task<(OwnerGuardedChange Outcome, IReadOnlyList<OAuthGrantRecord> Grants)> StageAsync(
         DbUnitOfWork unit,
@@ -56,6 +60,7 @@ internal static class MembershipRemoval
         CancellationToken ct)
     {
         var context = unit.Context;
+        await unit.LockMembershipAsync(tenantId, member.SubjectId, ct);
         var made = await MadeByStop.StageAsync(unit, tenantId, member.SubjectId, now, ct);
 
         var removal = await members.RemoveMemberUnlessLastOwnerAsync(tenantId, member.Id, how, now, ct);
@@ -107,7 +112,7 @@ internal static class MembershipRemoval
     /// <remarks>
     /// What the person made lives as long as their access as a whole. While another reason is in
     /// force, their access never stopped, so only the reason and its audit rows go; otherwise the whole
-    /// of <see cref="StageAsync"/> runs.
+    /// of <see cref="StageAsync"/> runs, under the locks it asks of its caller.
     /// </remarks>
     public static async Task<IReadOnlyList<OAuthGrantRecord>?> ReplaceEndedAsync(
         DbUnitOfWork unit,

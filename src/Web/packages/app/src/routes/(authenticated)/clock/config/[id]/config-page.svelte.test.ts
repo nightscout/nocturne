@@ -36,8 +36,8 @@ const mocks = vi.hoisted(() => ({
   guards: [] as ((navigation: Navigation) => void)[],
 }));
 
-vi.mock("$app/navigation", async (original) => ({
-  ...(await original<object>()),
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   goto: (url: unknown) => {
     mocks.gotos.push(url);
     return Promise.resolve();
@@ -61,22 +61,14 @@ vi.mock("#lib/api/clockfaces.remote.js", () => ({
   getByIdForEdit: () => remoteQuery(() => mocks.face ?? BEDSIDE),
 }));
 vi.mock("#lib/api/generated/clockFaces.generated.remote.js", () => ({
-  list: () =>
-    Object.assign(
-      remoteQuery(() => []),
-      { refresh: mocks.refreshFaces }
-    ),
+  list: () => remoteQuery(() => [], { refresh: mocks.refreshFaces }),
   getStarter: () =>
     remoteQuery(() => ({ rows: [{ elements: [{ type: "sg", size: 40 }] }], settings: {} })),
   update: mocks.update,
 }));
 vi.mock("#lib/api/generated/clockFaceDatas.generated.remote.js", () => ({
   getClockFaceParts: () => remoteQuery(() => mocks.parts),
-  previewClockFaceData: () =>
-    Object.assign(
-      remoteQuery(() => ({})),
-      { refresh: mocks.refreshPreview }
-    ),
+  previewClockFaceData: () => remoteQuery(() => ({}), { refresh: mocks.refreshPreview }),
   previewClockFaceChart: () => remoteQuery(() => ({})),
 }));
 vi.mock("#lib/api/generated/metadatas.generated.remote.js", async () => {

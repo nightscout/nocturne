@@ -23,6 +23,24 @@ public abstract partial class BaseConnectorService<TConfig>
     /// <summary>The reset request of a run that has not signed in yet; null outside a reset run and once applied.</summary>
     private SyncRequest? _pendingReset;
 
+    /// <summary>Whether the run is a re-correction (<see cref="SyncRequest.IsRecorrection"/>).</summary>
+    private bool _recorrecting;
+
+    /// <summary>
+    ///     Whether the run re-corrects imported data after a time zone history change, so a type whose
+    ///     publish skips a stored row (<see cref="PublishRoute{T}.Redate"/>) moves it to the time the
+    ///     source now reads.
+    /// </summary>
+    protected bool Recorrecting => _recorrecting;
+
+    private readonly HashSet<Type> _redatedRecordTypes = [];
+
+    /// <summary>
+    ///     Records that a connector moved the stored rows of <typeparamref name="T"/> itself, from every
+    ///     record it fetched, so a re-correction does not move them again when it publishes the type.
+    /// </summary>
+    protected void MarkRedated<T>() => _redatedRecordTypes.Add(typeof(T));
+
     private IConnectorStateStore? State => _publisher is { IsAvailable: true } p ? p.State : null;
 
     private async Task<Dictionary<string, DateTime>> ResumeStateAsync(CancellationToken cancellationToken) =>

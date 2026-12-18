@@ -1,20 +1,13 @@
-using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
-using Nocturne.API.Configuration;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
-using Nocturne.Core.Contracts.Auth;
-using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Models;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -469,19 +462,10 @@ public partial class TeamAccessEndPostgresTests
     private TenantService Tenants(Guid tenant)
     {
         var contexts = Contexts(tenant, null);
-        return new TenantService(
+        return TestTenantService.Build(
             contexts,
-            new TenantRepository(contexts),
-            new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
-            new MemoryCache(new MemoryCacheOptions()),
-            Options.Create(new OperatorConfiguration()),
-            Mock.Of<IHttpClientFactory>(),
-            Mock.Of<ITenantRoleService>(),
-            new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
-            new FakeTimeProvider(new DateTimeOffset(Now)),
-            NullLogger<TenantService>.Instance,
-            AccountLinkRoutes.Off,
-            Announcer(contexts));
+            revocation: new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
+            time: new FakeTimeProvider(new DateTimeOffset(Now)),
+            announcer: Announcer(contexts));
     }
 }

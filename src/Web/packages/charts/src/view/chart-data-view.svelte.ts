@@ -10,12 +10,17 @@ import {
   type MealPeriod,
 } from "../enums.js";
 import type { ProfileActivationDto } from "../dto.js";
-import type { PredictionData } from "../predictions.js";
+import type { ForecastLinePoint, PredictionData } from "../predictions.js";
 import { STALE_THRESHOLD_MS } from "../staleness.js";
 import type { TransformedChartData } from "../transform.js";
-import { profileActivationLabel } from "./profile-activation.js";
+import { lineHeightAt } from "./line-height.js";
 import { TREATMENT_PROXIMITY_MS } from "./proximity.js";
-import { resolveChartThresholds, type ChartThresholds } from "../thresholds.js";
+import {
+  glucoseAxisMaxOrFloor,
+  highestGlucose,
+  resolveChartThresholds,
+  type ChartThresholds,
+} from "../thresholds.js";
 import { bisector } from "d3";
 // ===== Data Point Types =====
 
@@ -131,11 +136,6 @@ export interface DisplaySpan extends StateSpan {
   displayEnd: Date;
 }
 
-/** A profile span with its activation's label */
-export interface DisplayProfileSpan extends DisplaySpan {
-  profileName: string;
-}
-
 /** A temporary target with display-clipped start/end times; bounds in mg/dL */
 export type DisplayTemporaryTargetSpan =
   TransformedChartData["temporaryTargetSpans"][number] & {
@@ -207,7 +207,7 @@ export interface SeriesFinders {
   findActivePumpMode: (time: Date) => DisplaySpan | undefined;
   findActiveOverride: (time: Date) => DisplaySpan | undefined;
   findActiveTemporaryTarget: (time: Date) => DisplayTemporaryTargetSpan | undefined;
-  findActiveProfile: (time: Date) => DisplayProfileSpan | undefined;
+  findActiveProfile: (time: Date) => DisplaySpan | undefined;
   findActiveActivities: (time: Date) => DisplaySpan[];
   findActiveTempBasal: (time: Date) => DisplayTempBasalSpan | undefined;
   findActiveBasalDelivery: (time: Date) => DisplayBasalDeliverySpan | undefined;
@@ -229,6 +229,8 @@ export type PredictionAvailability = "unknown" | "available" | "unavailable";
 export interface ChartDataView {
   // Server / merged data
   readonly serverChartData: TransformedChartData | null;
+  /** False until the source has answered, with data, with none or with an error. */
+  readonly dataLoaded: boolean;
 
   // Glucose (merged with realtime)
   readonly glucoseData: GlucosePoint[];
@@ -248,7 +250,6 @@ export interface ChartDataView {
   readonly predictionError: string | null;
   /** Why the last chart-data fetch was refused, or null when it was not. */
   readonly chartDataError: string | null;
-  readonly predictionServiceAvailable: boolean;
   readonly predictionAvailability: PredictionAvailability;
   readonly effectiveShowPredictions: boolean;
 
@@ -284,13 +285,25 @@ export interface ChartDataView {
 
   // Thresholds
   readonly thresholds: ChartThresholds;
+  /**
+   * The top of the glucose axis in mg/dL (`glucoseAxisMaxOrFloor`) for a chart whose time axis
+   * spans `window`: over every value on the glucose scale inside it, which is the readings, the
+   * invalid ones, the finger sticks and the `forecast` lines the chart draws (`drawnForecast`),
+   * and over the height of each line where it crosses an edge of the window. A chart that leaves
+   * the finger sticks out is sized for them too, so one set of data has one axis wherever it is
+   * drawn.
+   */
+  readonly glucoseAxisMaxOver: (
+    window: { from: Date; to: Date },
+    forecast?: readonly ForecastLinePoint[][]
+  ) => number;
   readonly medianGlucose: number;
 
   // State spans (processed / display-clipped)
   readonly displayPumpModeSpans: DisplaySpan[];
   readonly displayOverrideSpans: DisplaySpan[];
   readonly displayTemporaryTargetSpans: DisplayTemporaryTargetSpan[];
-  readonly displayProfileSpans: DisplayProfileSpan[];
+  readonly displayProfileSpans: DisplaySpan[];
   readonly displayActivitySpans: DisplaySpan[];
   /** The time statistics leave out, which the chart shades over its readings. */
   readonly displayDataExclusionSpans: DisplaySpan[];
@@ -347,10 +360,12 @@ function processSpans<T extends { startTime: Date; endTime?: Date | null }>(
 
 /**
  * What the fetch, realtime and prediction layers hand the pure derivations.
- * `thresholdsOverride` stands in for the server payload's thresholds when set.
+ * `thresholdsOverride` stands in for the server payload's thresholds when set. `dataLoaded` is for a
+ * source that draws readings without a server payload: whether its readings have been read.
  */
 export type ChartDataViewSource = {
   readonly thresholdsOverride?: ChartThresholds;
+  readonly dataLoaded?: boolean;
 } & Pick<
   ChartDataView,
   | "serverChartData"
@@ -358,7 +373,6 @@ export type ChartDataViewSource = {
   | "predictionData"
   | "predictionError"
   | "chartDataError"
-  | "predictionServiceAvailable"
   | "predictionAvailability"
   | "effectiveShowPredictions"
   | "nowMinute"
@@ -388,6 +402,12 @@ export function createChartDataView(
     }
   });
   const glucoseData = $derived(source.glucoseData);
+  const dataLoaded = $derived(
+    serverChartData !== null ||
+      source.chartDataError !== null ||
+      glucoseData.length > 0 ||
+      source.dataLoaded === true
+  );
   const invalidGlucoseData = $derived(serverChartData?.invalidGlucoseData ?? []);
   const hoverGlucoseData = $derived(
     invalidGlucoseData.length === 0
@@ -439,6 +459,23 @@ export function createChartDataView(
     source.thresholdsOverride ?? resolveChartThresholds(serverChartData?.thresholds)
   );
 
+  function glucoseAxisMaxOver(
+    window: { from: Date; to: Date },
+    forecast: readonly ForecastLinePoint[][] = []
+  ): number {
+    const from = window.from.getTime();
+    const to = window.to.getTime();
+    const inWindow = (p: { time: Date }) => p.time.getTime() >= from && p.time.getTime() <= to;
+    const lines = [glucoseData, ...forecast];
+    return glucoseAxisMaxOrFloor(
+      highestGlucose([
+        ...[...lines.flat(), ...invalidGlucoseData].filter(inWindow).map((p) => p.sgv),
+        ...bgCheckMarkers.filter(inWindow).map((p) => p.glucose),
+        ...lines.flatMap((line) => [lineHeightAt(line, from), lineHeightAt(line, to)]),
+      ])
+    );
+  }
+
   const medianGlucose = $derived.by(() => {
     if (glucoseData.length === 0) return 100;
     const sorted = [...glucoseData].sort((a, b) => a.sgv - b.sgv);
@@ -478,12 +515,7 @@ export function createChartDataView(
       rangeEnd
     );
 
-    const profile = processSpans(profileSpans, rangeStart, rangeEnd).map(
-      (span) => ({
-        ...span,
-        profileName: profileActivationLabel(span.profileActivation) ?? span.state ?? "",
-      })
-    );
+    const profile = processSpans(profileSpans, rangeStart, rangeEnd);
 
     const activity = processSpans(activitySpans, rangeStart, rangeEnd);
 
@@ -746,11 +778,11 @@ export function createChartDataView(
     get predictionError() {
       return source.predictionError;
     },
+    get dataLoaded() {
+      return dataLoaded;
+    },
     get chartDataError() {
       return source.chartDataError;
-    },
-    get predictionServiceAvailable() {
-      return source.predictionServiceAvailable;
     },
     get predictionAvailability() {
       return source.predictionAvailability;
@@ -830,6 +862,7 @@ export function createChartDataView(
     get thresholds() {
       return resolvedThresholds;
     },
+    glucoseAxisMaxOver,
     get medianGlucose() {
       return medianGlucose;
     },
@@ -907,9 +940,6 @@ export function createStaticChartView(options: {
     },
     predictionError: null,
     chartDataError: null,
-    get predictionServiceAvailable() {
-      return predictionData != null;
-    },
     get predictionAvailability() {
       return predictionData != null ? "available" : "unavailable";
     },

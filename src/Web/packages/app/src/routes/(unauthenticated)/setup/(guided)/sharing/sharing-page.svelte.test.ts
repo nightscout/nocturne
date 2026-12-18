@@ -45,8 +45,8 @@ vi.mock("$app/navigation", async (importOriginal) => ({
 vi.mock("$app/state", () => ({ page: { data: { effectivePermissions: ["*"] } } }));
 vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
   getSetupHub: () =>
-    Object.assign(
-      remoteQuery(() =>
+    remoteQuery(
+      () =>
         state.hubState === undefined
           ? undefined
           : {
@@ -57,8 +57,7 @@ vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
               revision: "r",
               showStrip: false,
               handover: state.handover,
-            }
-      ),
+            },
       { refresh: commands.refreshHub }
     ),
   setSetupHubItemState: commands.setState,

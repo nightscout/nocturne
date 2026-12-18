@@ -12,6 +12,8 @@ public static class FullWalkSchedule
     ///     until the clock caught up).
     /// </summary>
     /// <param name="lastCompletedAt">The UTC time the last walk completed, or <c>null</c>.</param>
+    /// <param name="interval">How long a walk stands before the next is due.</param>
+    /// <param name="now">The time the walk would start.</param>
     public static bool IsDue(DateTime? lastCompletedAt, TimeSpan interval, DateTimeOffset now)
     {
         if (lastCompletedAt is not { } at)

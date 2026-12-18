@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import { AreaChart, Tooltip } from "layerchart";
   import { curveStepAfter } from "d3-shape";
   import { EmptyState } from "#lib/components/shared/index.js";
@@ -9,7 +8,7 @@
     bgText,
     bgLabel,
     bgRange,
-    formatLocale,
+    displayGlucoseText,
   } from "#lib/utils/formatting.js";
   import { CHART_TEXTURES, patternClass } from "@nocturne/charts/core";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
@@ -32,7 +31,6 @@
 
   // Reactive unit-aware data transformation
   const units = $derived(glucoseUnits.current);
-  const isMMOL = $derived(units === "mmol");
 
   const data = $derived(transformStats(rawData, units));
 
@@ -44,13 +42,9 @@
 
   const HOUR_TICKS = [0, 3, 6, 9, 12, 15, 18, 21, 24];
 
-  const tenantThresholds = tenantChartThresholds();
-
-  // Dynamic Y-axis domain based on units
-  const glucoseYMax = $derived(tenantThresholds.current.glucoseYMax);
-  const yDomain = $derived<[number, number] | null>(
-    glucoseYMax === null ? null : [0, convertToDisplayUnits(glucoseYMax, units)]
-  );
+  /** The standard's fixed glucose axis, in mg/dL: the same top whatever the readings hold. */
+  const AGP_AXIS_MAX_MGDL = 400;
+  const yDomain = $derived<[number, number]>([0, convertToDisplayUnits(AGP_AXIS_MAX_MGDL, units)]);
 
   const targetRange = $derived(
     thresholds?.targetBottom != null && thresholds.targetTop != null
@@ -85,12 +79,7 @@
 
   // Format an already-unit-converted glucose value for the tooltip
   const formatValue = $derived((v?: number | null) =>
-    v == null
-      ? "–"
-      : v.toLocaleString(formatLocale(), {
-          minimumFractionDigits: isMMOL ? 1 : 0,
-          maximumFractionDigits: isMMOL ? 1 : 0,
-        })
+    v == null ? "–" : displayGlucoseText(v, units)
   );
 
   const { outer: BAND_OUTER, inner: BAND_INNER, median: MEDIAN_COLOR } = GLUCOSE_BANDS;
@@ -125,7 +114,7 @@
     "text-xs fill-foreground stroke-background [stroke-width:3px] [paint-order:stroke]";
 </script>
 
-{#if rawData.length > 0 && yDomain}
+{#if rawData.length > 0}
   <div class="flex h-full w-full flex-col">
     <div class="min-h-0 flex-1">
       <AreaChart

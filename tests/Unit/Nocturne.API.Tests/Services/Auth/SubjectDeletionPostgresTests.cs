@@ -133,7 +133,7 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
         (await GuestLinks(site).ValidateSessionAsync(guestLink, Ct)).Should().NotBeNull("the link is live before the delete");
         _sessions.Set(site.Tenant, guestLink, await GuestLinks(site).ValidateSessionAsync(guestLink, Ct));
 
-        var invite = await new MemberInviteRepository(Contexts(site.Tenant)).CreateAsync(
+        var invite = await Contexts(site.Tenant).StoreMemberInviteAsync(
             new NewMemberInvite(
                 site.Tenant, maker, HashUtils.Sha256Hex($"token-{Guid.NewGuid():N}"), [site.CaretakerRole], null, null, false,
                 UtcNow.AddDays(7), null, UtcNow, null),

@@ -5,7 +5,7 @@ import {
   SettingsEvidenceRule,
   SettingsEvidenceUnavailableReason,
 } from "#lib/api/index.js";
-import { bg, bgLabel, bgRange } from "#lib/utils/formatting.js";
+import { bgLabel, bgRange, bgText } from "#lib/utils/formatting.js";
 import { hoursText } from "#lib/utils/count-phrases.svelte.js";
 
 const HOUR_MS = 3_600_000;
@@ -177,7 +177,7 @@ export function ruleText(
     case SettingsEvidenceRule.IobSourceChanged:
       return "Insulin on board came from different sources at the start and end";
     case SettingsEvidenceRule.WentLow:
-      return `Glucose went below ${bg(rules?.lowMgdl ?? 0)} ${bgLabel()}`;
+      return `Glucose went below ${bgText(rules?.lowMgdl ?? 0)} ${bgLabel()}`;
     case SettingsEvidenceRule.NotIsolated:
       return "Another meal, correction or rise in the window";
     case SettingsEvidenceRule.StartOutOfRange:

@@ -6,7 +6,6 @@ using Nocturne.API.Services.Entries;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -42,29 +41,13 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     private readonly ILogger<V4ToLegacyProjectionService> _logger;
 
     public V4ToLegacyProjectionService(
-        IBolusRepository bolusRepository,
-        ICarbIntakeRepository carbIntakeRepository,
-        IBGCheckRepository bgCheckRepository,
-        INoteRepository noteRepository,
-        IDeviceEventRepository deviceEventRepository,
-        ITempBasalRepository tempBasalRepository,
-        IBolusCalculationRepository bolusCalculationRepository,
-        IProfileActivationRepository profileActivationRepository,
+        LegacyTreatmentRepositories repositories,
         ITreatmentFoodService treatmentFoodService,
         INocturneDbContextFactory contexts,
         ILogger<V4ToLegacyProjectionService> logger
     )
     {
-        _repositories = new LegacyTreatmentRepositories(
-            bolusRepository,
-            carbIntakeRepository,
-            bgCheckRepository,
-            noteRepository,
-            deviceEventRepository,
-            tempBasalRepository,
-            bolusCalculationRepository,
-            profileActivationRepository
-        );
+        _repositories = repositories;
         _treatmentFoodService = treatmentFoodService;
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _logger = logger;

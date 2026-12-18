@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Health.GoogleHealth;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Infrastructure.Data;
@@ -220,7 +221,8 @@ public class PlatformSettingsService
             return [];
 
         var entities = await db.PlatformSettings.AsNoTracking()
-            .Where(e => e.Category != GoogleHealthPlatformSettings.Category).ToListAsync();
+            .Where(e => e.Category != GoogleHealthPlatformSettings.Category && e.Category != RelaySignInSwitch.Category)
+            .ToListAsync();
         var results = new List<PlatformCredentials>();
         foreach (var entity in entities)
         {

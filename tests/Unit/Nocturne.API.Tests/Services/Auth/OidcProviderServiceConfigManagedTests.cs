@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Xunit;
+using Nocturne.API.Services.Relay;
 
 namespace Nocturne.API.Tests.Services.Auth;
 
@@ -31,7 +32,7 @@ public class OidcProviderServiceConfigManagedTests
             NullLogger<OidcProviderService>.Instance,
             new EphemeralDataProtectionProvider(),
             Options.Create(options),
-            new ConfiguredOidcProviderIds());
+            new ConfiguredOidcProviderIds(), Mock.Of<IRelaySignIn>());
     }
 
     private static OidcProvider Provider() =>
@@ -61,6 +62,7 @@ public class OidcProviderServiceConfigManagedTests
     [Fact]
     public async Task A_write_when_not_config_managed_reaches_the_repository()
     {
+        _providers.Setup(p => p.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((OidcProviderRecord?)null);
         _providers.Setup(p => p.SetEnabledAsync(It.IsAny<Guid>(), true, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         (await Service(configManaged: false).EnableProviderAsync(Guid.CreateVersion7())).Should().BeTrue();

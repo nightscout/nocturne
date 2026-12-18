@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { page as appState } from "$app/state";
+import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { LastSignIn } from "./last-sign-in";
 
 /**
@@ -23,18 +24,17 @@ let providersLoading = false;
 const pending = $state({ authenticator: 0, recovery: 0 });
 
 vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", async () => ({
-  getOidcProviders: () => ({
-    get loading() {
-      return providersLoading;
-    },
-    get current() {
-      return { enabled: providers.length > 0, providers };
-    },
-  }),
-  setAuthCookies: () => signIn.setAuthCookies(),
+  getOidcProviders: () =>
+    remoteQuery(() => ({ enabled: providers.length > 0, providers }), {
+      loading: () => providersLoading,
+    }),
+  setAuthCookies: remoteCommand(() => signIn.setAuthCookies()),
   signInWithAuthenticator: {
     get pending() {
       return pending.authenticator;
+    },
+    get result() {
+      return signIn.authenticatorResult;
     },
     enhance: (callback: unknown) => {
       signIn.authenticatorEnhance = callback as typeof signIn.authenticatorEnhance;
@@ -60,17 +60,13 @@ vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", async () => ({
 let trustedDeviceDays = 30;
 
 vi.mock("#lib/api/generated/totps.generated.remote.js", () => ({
-  getTrustedDevicePolicy: () => ({
-    get current() {
-      return { days: trustedDeviceDays };
-    },
-  }),
+  getTrustedDevicePolicy: () => remoteQuery(() => ({ days: trustedDeviceDays })),
 }));
 
 vi.mock("#lib/api/generated/passkeys.generated.remote.js", () => ({
-  discoverableLoginOptions: vi.fn(),
-  loginOptions: vi.fn(),
-  loginComplete: (request: unknown) => signIn.loginComplete(request),
+  discoverableLoginOptions: remoteCommand(() => undefined),
+  loginOptions: remoteCommand(() => undefined),
+  loginComplete: remoteCommand((request) => signIn.loginComplete(request)),
 }));
 
 const signIn = vi.hoisted(() => {
@@ -89,6 +85,7 @@ const signIn = vi.hoisted(() => {
       | undefined
       | ((args: { submit: () => Submitted }) => Promise<void>),
     recoveryResult: undefined as undefined | { enrolment: string },
+    authenticatorResult: { recoveryCodes: [] as string[] },
     autofillAvailable: false,
     beforeAssertion: undefined as undefined | ((conditional: boolean) => Promise<void>),
   };
@@ -152,6 +149,7 @@ async function buttonOrder(): Promise<string[]> {
 }
 
 beforeEach(() => {
+  signIn.authenticatorResult = { recoveryCodes: [] };
   signIn.autofillAvailable = false;
   signIn.beforeAssertion = undefined;
 });
@@ -573,6 +571,72 @@ describe("LoginForm after a passkey sign-in that issued the first recovery codes
     form.unmount();
 
     expect(lateSignIn.recoveryCodes).toEqual([]);
+  });
+});
+
+/**
+ * The authenticator step that completes a passkey sign-in answers a member who has never held
+ * recovery codes with their first set, which the API shows nowhere else.
+ */
+describe("LoginForm after an authenticator sign-in that issued the first recovery codes", () => {
+  beforeEach(() => {
+    providersLoading = false;
+    providers = [];
+    setLastSignIn(null);
+    signIn.goToReturnUrl.mockClear();
+    signIn.invalidate.mockClear();
+    signIn.authenticatorResult = { recoveryCodes: ["AAAAA-BBBBB", "CCCCC-DDDDD"] };
+  });
+
+  it("shows the codes and moves on only once they are saved", async () => {
+    render(LoginForm, { props: { pendingStepUpToken: "step-up-token", returnUrl: "/reports" } });
+    await expect.element(page.getByTestId("authenticator-step")).toBeVisible();
+
+    await signIn.authenticatorEnhance!({
+      submit: () => submission(Promise.resolve(true)).submitted,
+    });
+
+    await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+    await expect.element(page.getByText("CCCCC-DDDDD")).toBeVisible();
+    const next = page.getByRole("button", { name: "Continue" });
+    await expect.element(next).toBeDisabled();
+    expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
+
+    await page.getByRole("checkbox").click();
+    await next.click();
+
+    await vi.waitFor(() =>
+      expect(signIn.goToReturnUrl).toHaveBeenCalledWith("/reports", { refreshAll: true })
+    );
+  });
+
+  it("hands codes it has not saved yet to the shell when the form unmounts", async () => {
+    const form = render(LoginForm, { props: { pendingStepUpToken: "step-up-token" } });
+    await signIn.authenticatorEnhance!({
+      submit: () => submission(Promise.resolve(true)).submitted,
+    });
+    await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+
+    form.unmount();
+
+    expect(lateSignIn.recoveryCodes).toEqual(["AAAAA-BBBBB", "CCCCC-DDDDD"]);
+    expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
+  });
+
+  it("hands the codes to the shell when the answer comes after the form closed", async () => {
+    let release!: (value: boolean) => void;
+    const answer = new Promise<boolean>((resolve) => (release = resolve));
+    const form = render(LoginForm, { props: { pendingStepUpToken: "step-up-token" } });
+    await expect.element(page.getByTestId("authenticator-step")).toBeVisible();
+    const entered = signIn.authenticatorEnhance!({ submit: () => submission(answer).submitted });
+
+    form.unmount();
+    release(true);
+    await entered;
+
+    expect(lateSignIn.recoveryCodes).toEqual(["AAAAA-BBBBB", "CCCCC-DDDDD"]);
+    expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
+    expect(signIn.invalidate).toHaveBeenCalledWith(SHELL_DATA_KEY);
   });
 });
 

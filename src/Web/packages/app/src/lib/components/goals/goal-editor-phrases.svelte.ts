@@ -7,7 +7,7 @@ import {
 } from "@nocturne/api-client";
 import { scopeLabels } from "#lib/constants/scope-labels.svelte.js";
 import type { ProblemCodeMessages } from "#lib/forms/submit-error.js";
-import { wholePercent } from "#lib/components/people/review-format.js";
+import { wholePercent } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
 import { uncheckableLine } from "./goal-phrases.svelte.js";
 

@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -28,17 +29,14 @@ const deleted: string[] = [];
 // Hoisted above every declaration in this file, so the factory may only reach out to the
 // lazily-read bindings above it.
 vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
-  getProfileSummary: () => ({
-    current: {
+  getProfileSummary: () =>
+    remoteQuery(() => ({
       therapySettings,
       basalSchedules: [],
       carbRatioSchedules,
       sensitivitySchedules: [],
       targetRangeSchedules: [],
-    },
-    loading: false,
-    error: undefined,
-  }),
+    })),
   setDefaultProfile: () => Promise.resolve(),
   deleteProfileByName: (name: string) => {
     deleted.push(name);
@@ -46,10 +44,10 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
   },
   createTargetRangeSchedule: () => Promise.resolve(),
   createCarbRatioSchedule: () => Promise.resolve(),
-  getRawMmolSchedules: () => ({ current: [], loading: false }),
+  getRawMmolSchedules: () => remoteQuery(() => []),
   dismissRawMmolIsf: () => Promise.resolve(),
-  getTargetRangeScheduleById: () => ({ current: undefined }),
-  getSensitivityScheduleById: () => ({ current: undefined }),
+  getTargetRangeScheduleById: () => remoteQuery(() => undefined),
+  getSensitivityScheduleById: () => remoteQuery(() => undefined),
   updateTargetRangeSchedule: () => Promise.resolve(),
   updateSensitivitySchedule: () => Promise.resolve(),
 }));

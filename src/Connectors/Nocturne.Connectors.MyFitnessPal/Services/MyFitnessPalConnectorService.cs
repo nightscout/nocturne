@@ -509,7 +509,7 @@ public class MyFitnessPalConnectorService
             _logger.LogError(
                 "MyFitnessPal GraphQL returned HTTP {StatusCode}: {ResponseBody}",
                 (int)response.StatusCode,
-                body.Length > 500 ? body[..500] : body);
+                ColumnText.Fit(body, 500));
             throw new HttpRequestException(
                 $"MyFitnessPal GraphQL returned HTTP {(int)response.StatusCode}",
                 null,

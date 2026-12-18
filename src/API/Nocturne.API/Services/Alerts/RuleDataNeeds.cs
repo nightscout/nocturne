@@ -98,8 +98,8 @@ public static class RuleDataNeeds
         if (leaf.Kind is not { } kind) return;
         ApplyLeaf(kind, b);
 
-        // A limit from a fact reads that fact: a target as the bucket does, through the schedule at
-        // the tenant's local time, and the newest reading through the sensor's state.
+        // A limit from a fact reads that fact: a target as the bucket does, whose schedule entry moves
+        // with the local clock, and the newest reading through the sensor's state.
         switch (leaf.LimitFact())
         {
             case AlertLimitFact.TargetLow or AlertLimitFact.TargetHigh:
@@ -145,10 +145,8 @@ public static class RuleDataNeeds
             case AlertConditionType.SensitivityRatio: b.SensitivityRatio = true; break;
             case AlertConditionType.GlucoseBucket:
                 b.GlucoseBucket = true;
-                // Glucose-bucket resolution maps a UTC `at` into the tenant's local
-                // wall-clock to pick the right schedule entry, so the enricher must fetch
-                // the tenant timezone. Without this co-fetch the resolver silently falls
-                // back to UTC and picks the wrong target-range entry.
+                // The engine declares time_zone for a glucose_bucket, whose schedule entry moves with
+                // the local clock (docs/alerts/engine-semantics.md §5.1).
                 b.TenantTimeZone = true;
                 break;
             // Carb/bolus times are derived from the same treatment fetch; one flag covers both.

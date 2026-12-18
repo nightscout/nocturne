@@ -8,6 +8,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -166,10 +167,10 @@ public class TenantController : ControllerBase
     [HttpPost("provision")]
     [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(typeof(ProvisionResult), StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Provision(
-        [FromBody] ProvisionRequest request, CancellationToken ct)
+        [FromBody] ProvisionRequest request, [FromServices] IRelaySignIn relaySignIn, CancellationToken ct)
     {
         if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
             return Challenge();
@@ -178,6 +179,12 @@ public class TenantController : ControllerBase
             return this.BadRequestProblem("Either Credential or OidcIdentity must be provided");
         if (request.Credential is not null && request.OidcIdentity is not null)
             return this.BadRequestProblem("Provide either Credential or OidcIdentity, not both");
+
+        // An owner keeps a way in that outlasts the relay, and a relay identity is the relay's
+        // pairwise subject, which only a sign-in through the relay can prove.
+        if (request.OidcIdentity is { } identity
+            && OidcIssuer.Stored(identity.Issuer) == OidcIssuer.Stored(relaySignIn.Issuer))
+            return this.BadRequestProblem("The owner of a provisioned site cannot sign in through Nocturne Relay.");
 
         try
         {
@@ -251,7 +258,8 @@ public class TenantController : ControllerBase
         if (await subjects.GetSignInStateAsync(subjectId, ct) is not { } state || !AccountOfThisServer.Is(state.Kind))
             return NotFound();
 
-        if (await providers.GetProviderByIdAsync(request.ProviderId) is not { } provider)
+        // A relay identity is the relay's pairwise subject, which only a sign-in through the relay can prove.
+        if (await providers.GetProviderByIdAsync(request.ProviderId) is not { IsNocturneRelay: false } provider)
             return this.ProblemWithCode(
                 AdminOidcAttachProblemCodes.UnknownProvider, "No sign-in provider has this id.", StatusCodes.Status400BadRequest);
 

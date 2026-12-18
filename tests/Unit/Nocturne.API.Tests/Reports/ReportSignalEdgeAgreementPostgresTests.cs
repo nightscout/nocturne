@@ -36,11 +36,7 @@ public class ReportSignalEdgeAgreementPostgresTests(ReportSignalEdgeAgreementPos
     private static readonly DateTimeOffset Now = new(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset From = Now.AddHours(-Hours);
 
-    private static readonly string[] Everything =
-    [
-        Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead, Scope.TherapyRead, Scope.HeartRateRead, Scope.StepCountRead,
-        Scope.SleepRead, Scope.AlertsRead,
-    ];
+    private static readonly string[] Everything = ReportCatalogueTests.AllScopes;
 
     private static readonly string[] SpanSignals =
     [

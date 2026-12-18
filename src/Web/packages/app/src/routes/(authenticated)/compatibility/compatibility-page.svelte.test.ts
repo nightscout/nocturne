@@ -15,7 +15,10 @@ const read = $state<{ current: Read | undefined }>({ current: undefined });
 
 const gotoMock = vi.hoisted(() => vi.fn());
 const refreshMock = vi.hoisted(() => vi.fn());
-vi.mock("$app/navigation", () => ({ goto: gotoMock, afterNavigate: vi.fn() }));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  goto: gotoMock,
+}));
 
 const critical = {
   id: "a1",
@@ -37,14 +40,12 @@ const readWith = (requestPath: string, analyses: unknown[] = []): Read => ({
   filters: { requestPath, requestMethod: "", overallMatch: "" },
 });
 
-vi.mock("./data.remote", () => ({
-  getCompatibilityData: () => ({
-    get current() {
-      return read.current;
-    },
-    refresh: refreshMock,
-  }),
-}));
+vi.mock("./data.remote", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getCompatibilityData: () => remoteQuery(() => read.current, { refresh: refreshMock }),
+  };
+});
 
 import CompatibilityPage from "./+page.svelte";
 

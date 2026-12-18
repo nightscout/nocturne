@@ -146,3 +146,71 @@ export function verifyDiscordLinkClaim(
   if (!constantTimeEquals(Buffer.from(binding.nonce), Buffer.from(payload.nonce))) return null;
   return payload;
 }
+
+/**
+ * What a relayed Discord sign-in is for: linking the member's account, or adding the bot to a
+ * server.
+ */
+export type RelayDiscordPurpose = "link" | "install";
+
+/** A person may sign in to Discord on the way, so the relayed flow allows longer than the local one. */
+export const RELAY_DISCORD_LIFETIME_MS = 10 * 60 * 1000;
+
+const RELAY_PURPOSES: readonly RelayDiscordPurpose[] = ["link", "install"];
+const RELAY_PURPOSE_MARKS: Record<RelayDiscordPurpose, string> = { link: "l", install: "i" };
+
+function relayStateSignature(
+  mark: string,
+  exp: string,
+  nonce: string,
+  slug: string,
+  subjectId: string
+) {
+  return createHmac("sha256", getSecret())
+    .update(["discord-relay-state", mark, exp, nonce, slug.toLowerCase(), subjectId].join("\n"))
+    .digest("base64url");
+}
+
+/**
+ * Signs the state for a relayed Discord sign-in. Nocturne Relay carries at most 128 printable
+ * characters, so it is `mark.exp.nonce.signature` rather than the envelope above; like that one it
+ * is bound to the member and, by `nonce` in {@link DISCORD_LINK_COOKIE}, to their browser.
+ */
+export function signRelayDiscordState(
+  purpose: RelayDiscordPurpose,
+  slug: string,
+  subjectId: string
+): { state: string; nonce: string } {
+  const mark = RELAY_PURPOSE_MARKS[purpose];
+  const nonce = randomBytes(16).toString("hex");
+  const exp = (Date.now() + RELAY_DISCORD_LIFETIME_MS).toString(36);
+  return {
+    state: `${mark}.${exp}.${nonce}.${relayStateSignature(mark, exp, nonce, slug, subjectId)}`,
+    nonce,
+  };
+}
+
+/**
+ * The purpose of a relayed sign-in, only when its state was signed for this member, browser and
+ * tenant.
+ */
+export function verifyRelayDiscordState(
+  state: string,
+  binding: DiscordLinkBinding
+): RelayDiscordPurpose | null {
+  const [mark, exp, nonce, signature, ...rest] = state.split(".");
+  if (!mark || !exp || !nonce || !signature || rest.length > 0) return null;
+  const purpose = RELAY_PURPOSES.find((p) => RELAY_PURPOSE_MARKS[p] === mark);
+  if (!purpose) return null;
+
+  let expected: string;
+  try {
+    expected = relayStateSignature(mark, exp, nonce, binding.slug, binding.subjectId);
+  } catch {
+    return null;
+  }
+  if (!constantTimeEquals(Buffer.from(signature), Buffer.from(expected))) return null;
+  if (!constantTimeEquals(Buffer.from(nonce), Buffer.from(binding.nonce))) return null;
+  if (parseInt(exp, 36) < Date.now()) return null;
+  return purpose;
+}

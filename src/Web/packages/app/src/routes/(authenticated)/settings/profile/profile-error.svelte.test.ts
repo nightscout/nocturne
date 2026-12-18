@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
-import { remoteQueryError } from "#lib/test-stubs/remote-resource.js";
+import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
   getProfileSummary: () => remoteQueryError(new Error("The profile service is down")),
@@ -9,10 +9,10 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
   deleteProfileByName: () => Promise.resolve(),
   createTargetRangeSchedule: () => Promise.resolve(),
   createCarbRatioSchedule: () => Promise.resolve(),
-  getRawMmolSchedules: () => ({ current: [], loading: false }),
+  getRawMmolSchedules: () => remoteQuery(() => []),
   dismissRawMmolIsf: () => Promise.resolve(),
-  getTargetRangeScheduleById: () => ({ current: undefined }),
-  getSensitivityScheduleById: () => ({ current: undefined }),
+  getTargetRangeScheduleById: () => remoteQuery(() => undefined),
+  getSensitivityScheduleById: () => remoteQuery(() => undefined),
   updateTargetRangeSchedule: () => Promise.resolve(),
   updateSensitivitySchedule: () => Promise.resolve(),
 }));

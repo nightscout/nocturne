@@ -68,11 +68,13 @@ internal static class MembershipReasons
     /// attributed to <paramref name="source"/>, or the scope's actor when it is null.
     /// </summary>
     /// <exception cref="RemoteAccountAccessException"><see cref="RefuseRemoteAdministrationAsync"/> refuses <paramref name="direct"/>.</exception>
+    /// <exception cref="RelayOnlyOwnerException"><see cref="RefuseRelayOnlyOwnerAsync"/> refuses <paramref name="direct"/>.</exception>
     public static async Task AddNewMemberAsync(
         NocturneDbContext db, TenantMemberEntity member, MembershipGrant direct, Guid? createdFromInviteId,
         MembershipJoinHow how, Guid? by, MemberAccessSource? source, CancellationToken ct)
     {
         await RefuseRemoteAdministrationAsync(db, member.TenantId, member.SubjectId, direct.RoleIds, direct.DirectPermissions, ct);
+        await RefuseRelayOnlyOwnerAsync(db, member.SubjectId, direct.RoleIds, ct);
         MemberAccessAudit.StageJoined(db, member.TenantId, member.SubjectId, how, createdFromInviteId, by, team: null, source);
         db.TenantMembers.Add(member);
         var reason = Described(db, NewReason(db, member.Id, MembershipReasonKind.Direct, sourceId: null, direct, createdFromInviteId));
@@ -89,12 +91,14 @@ internal static class MembershipReasons
     /// </summary>
     /// <exception cref="InvalidOperationException">The member already holds a direct reason.</exception>
     /// <exception cref="RemoteAccountAccessException"><see cref="RefuseRemoteAdministrationAsync"/> refuses <paramref name="direct"/>.</exception>
+    /// <exception cref="RelayOnlyOwnerException"><see cref="RefuseRelayOnlyOwnerAsync"/> refuses <paramref name="direct"/>.</exception>
     public static async Task AddDirectReasonAsync(
         NocturneDbContext db, TenantMemberEntity member, MembershipGrant direct, Guid? createdFromInviteId,
         string? label, string? username, MembershipJoinHow how, Guid? by, MemberAccessSource? source, DateTime now,
         CancellationToken ct)
     {
         await RefuseRemoteAdministrationAsync(db, member.TenantId, member.SubjectId, direct.RoleIds, direct.DirectPermissions, ct);
+        await RefuseRelayOnlyOwnerAsync(db, member.SubjectId, direct.RoleIds, ct);
         if ((await AlignedAsync(db, member, now, ct)).Any(r => r.Kind == MembershipReasonKind.Direct))
             throw new InvalidOperationException($"Member {member.Id} already holds a direct reason.");
 
@@ -266,6 +270,28 @@ internal static class MembershipReasons
     }
 
     /// <summary>
+    /// Refuses the owner role to a subject whose only way in is Nocturne Relay: no passkey, no working
+    /// identity of another provider, and a relay identity of the relay's current client id, enabled or
+    /// not (<see cref="WorkingOidcIdentityFilter.RelayIdentitiesOfCurrentClient"/>,
+    /// <see cref="RelayPasskeyStanding.SignsInOnlyThroughRelay"/>).
+    /// The owner rules keep every owner a way in that outlasts the relay, and this is the one writer of
+    /// the owner role.
+    /// </summary>
+    /// <exception cref="RelayOnlyOwnerException">The roles give the owner role and the subject signs in only through the relay.</exception>
+    private static async Task RefuseRelayOnlyOwnerAsync(
+        NocturneDbContext db, Guid subjectId, IEnumerable<Guid> roleIds, CancellationToken ct)
+    {
+        var given = roleIds.ToList();
+        if (given.Count == 0 || !await db.TenantRoles.AnyAsync(r => given.Contains(r.Id) && r.Slug == RoleSeeds.Owner, ct))
+            return;
+
+        if (!await db.PasskeyCredentials.AnyAsync(p => p.SubjectId == subjectId, ct)
+            && !await db.WorkingIdentitiesBesideRelay().AnyAsync(i => i.SubjectId == subjectId, ct)
+            && await db.RelayIdentitiesOfCurrentClient().AnyAsync(i => i.SubjectId == subjectId, ct))
+            throw new RelayOnlyOwnerException(subjectId);
+    }
+
+    /// <summary>
     /// Refuses roles an account not of this server (<see cref="AccountOfThisServer"/>) may not hold
     /// (<see cref="MemberPermissions.IsDataRole"/>), or a permission that runs a site given directly. A subject whose
     /// row is not found is refused as one. An account of this server is given what the caller asks.
@@ -410,11 +436,13 @@ internal static class MembershipReasons
     /// <paramref name="addedRoleIds"/>.
     /// </summary>
     /// <exception cref="RemoteAccountAccessException"><see cref="RefuseRemoteAdministrationAsync"/> refuses <paramref name="addedRoleIds"/>.</exception>
+    /// <exception cref="RelayOnlyOwnerException"><see cref="RefuseRelayOnlyOwnerAsync"/> refuses <paramref name="addedRoleIds"/>.</exception>
     public static async Task ReplaceRolesAsync(
         NocturneDbContext db, TenantMemberEntity member, IReadOnlyCollection<Guid> removedRoleIds,
         IReadOnlyCollection<Guid> addedRoleIds, DateTime now, CancellationToken ct)
     {
         await RefuseRemoteAdministrationAsync(db, member.TenantId, member.SubjectId, addedRoleIds, directPermissions: null, ct);
+        await RefuseRelayOnlyOwnerAsync(db, member.SubjectId, addedRoleIds, ct);
         var direct = await DirectReasonAsync(db, member, now, ct);
         db.TenantMemberReasonRoles.RemoveRange(RolesOf(db, direct.Id).Where(rr => removedRoleIds.Contains(rr.TenantRoleId)));
         foreach (var roleId in addedRoleIds)

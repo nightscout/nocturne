@@ -47,6 +47,8 @@ public class EndOnlyMembershipReadGuardTests
             "the caller's own membership, which the request's membership read has already recomputed",
         ["src/API/Nocturne.API/Controllers/V4/Analytics/GoalsController.cs: GoalsController.CallerHasOwnerMembershipAsync"] =
             "the caller's own membership, which the request's membership read has already recomputed",
+        ["src/API/Nocturne.API/Controllers/V4/Platform/RelayNoticeController.cs: RelayNoticeController.CallerIsOwnerAsync"] =
+            "the caller's own membership, which the request's membership read has already recomputed",
         ["src/API/Nocturne.API/Services/Identity/MembershipRemoval.cs: MembershipRemoval.ReplaceEndedAsync"] =
             "whether a row has ended and may be replaced; a due row that has not ended is still a member",
         ["src/API/Nocturne.API/Services/Identity/TenantService.cs: TenantService.GetByIdAsync"] =
@@ -55,8 +57,8 @@ public class EndOnlyMembershipReadGuardTests
             "the ended flag the member list shows beside each reason's own end",
         ["src/API/Nocturne.API/Services/Identity/TenantService.cs: TenantService.DirectLiftsTeamLimit"] =
             "which reasons the member list's note on a lifted limit names, not whether the row is a member",
-        [$"{Repositories}/TenantMembershipRepository.cs: TenantMembershipRepository.IsDirectMemberAsync"] =
-            "whether the direct reason itself is in force, so a person is not let in directly twice; access checks keep IsMemberAsync",
+        [$"{Repositories}/TenantMembershipRepository.cs: TenantMembershipRepository.DirectInForce"] =
+            "whether the direct reason itself is in force, so a person is not let in directly twice and an invite gives no more than its maker holds; access checks keep IsMemberAsync",
         [$"{Repositories}/TenantMembershipRepository.cs: TenantMembershipRepository.ListSourcesOfSubjectAsync"] =
             "which reasons in force say where a live membership comes from, for a People query's source filter, not whether the row is a member",
         [$"{Repositories}/TenantMembershipRepository.cs: TenantMembershipRepository.StageSetTeamReasonAsync"] =

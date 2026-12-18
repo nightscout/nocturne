@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import type { SleepNightSummary } from "#lib/api/index.js";
 const { goto } = vi.hoisted(() => ({ goto: vi.fn() }));
-vi.mock("$app/navigation", () => ({ goto }));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  goto,
+}));
 vi.mock("$app/paths", () => ({
   resolve: (id: string, params: Record<string, string>) => id.replace("[date]", params.date),
 }));

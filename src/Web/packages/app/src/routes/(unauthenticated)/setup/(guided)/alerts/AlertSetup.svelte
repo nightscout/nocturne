@@ -274,7 +274,11 @@
         </p>
       {/if}
       {#if elsewhere}
-        <ChannelsSection bind:channels kinds={status.channelTypesOffered ?? []} />
+        <ChannelsSection
+          bind:channels
+          kinds={status.channelTypesOffered ?? []}
+          requirement={status.relayRequirement}
+        />
         <Button
           variant="link-underlined"
           size="inline"

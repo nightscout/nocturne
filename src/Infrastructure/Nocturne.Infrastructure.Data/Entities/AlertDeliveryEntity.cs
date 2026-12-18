@@ -111,6 +111,37 @@ public class AlertDeliveryEntity : ITenantScoped
     [Column("is_test")]
     public bool IsTest { get; set; }
 
+    /// <summary>
+    /// Whether the channel's platform ran on Nocturne Relay when the delivery was sent. A relay
+    /// delivery that fails, or reports nothing in time, sends the alert to the tenant's fallback
+    /// channels.
+    /// </summary>
+    [Column("via_relay")]
+    public bool ViaRelay { get; set; }
+
+    /// <summary>
+    /// The relay delivery this one stands in for, when it went to a fallback channel. Rows with it
+    /// are not the rule's channels: a resend does not count them as sends of the rule.
+    /// </summary>
+    [Column("fallback_for_delivery_id")]
+    public Guid? FallbackForDeliveryId { get; set; }
+
+    /// <summary>
+    /// On a fallback, why it was sent; on a delivery through the relay, why its alert falls back,
+    /// written with its failure so that the alert sweep falls back for a process that stopped first.
+    /// A wire name of <c>RelayFallbackReason</c>.
+    /// </summary>
+    [Column("fallback_reason")]
+    [MaxLength(ColumnLengths.AlertDelivery.FallbackReason)]
+    public string? FallbackReason { get; set; }
+
+    /// <summary>
+    /// On a fallback, when it was handed to its channel; null on one the alert sweep has to send. A
+    /// chat fallback stays pending after it until the bot reports.
+    /// </summary>
+    [Column("dispatched_at")]
+    public DateTime? DispatchedAt { get; set; }
+
     // Navigation
 
     /// <summary>

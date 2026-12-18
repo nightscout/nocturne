@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Constants;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Constants;
@@ -85,4 +86,14 @@ public class TandemConnectorConfiguration : BaseConnectorConfiguration
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.TimeZoneId)]
     public string? TimeZoneId { get; set; }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Only with no zone or offset of its own (<see cref="EventParser.TandemTimeResolver.NeedsTenantZone"/>),
+    /// from where a first sync starts.
+    /// </remarks>
+    public override DateTime? TimelineReadFrom(DateTime now) =>
+        EventParser.TandemTimeResolver.NeedsTenantZone(TimezoneOffset, TimeZoneId)
+            ? ConnectorRunLimits.InitialSyncFloor(now)
+            : null;
 }

@@ -4,7 +4,14 @@
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { BasalDeliveryOrigin } from "@nocturne/charts/core";
-  import { bg, bgDelta, bgLabel, formatList, formatLocale, time } from "#lib/utils/formatting.js";
+  import {
+    bgDelta,
+    bgLabel,
+    formatList,
+    formatLocale,
+    time,
+    bgText,
+  } from "#lib/utils/formatting.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { useApsPrediction } from "./aps-prediction.svelte";
   import InspectionChart from "./InspectionChart.svelte";
@@ -119,7 +126,7 @@
       <Dialog.Title class="flex items-center gap-3">
         {#if invalid}
           <span class="text-3xl font-bold text-muted-foreground"
-            >{bg(glucoseValue, glucoseUnits)}</span
+            >{bgText(glucoseValue, glucoseUnits)}</span
           >
           <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
           <Badge variant="outline">Sensor error</Badge>
@@ -128,7 +135,7 @@
             class="text-3xl font-bold text-(--glucose-color)"
             style:--glucose-color={glucoseColor}
           >
-            {bg(glucoseValue, glucoseUnits)}
+            {bgText(glucoseValue, glucoseUnits)}
           </span>
           <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
           <Badge variant="outline" class={rangeBadgeClass}>

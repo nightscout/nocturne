@@ -472,14 +472,16 @@ internal sealed class GlookoEndpointHandler(
 
     /// <summary>
     /// One suspended basal per record (mapped to both a state span and a temp basal), one reservoir
-    /// change (a device event) and one pump alarm (a system event).
+    /// change (a device event) and one pump alarm (a system event). The other basal series are sent empty, as
+    /// Glooko sends a series without points.
     /// </summary>
     private static string GraphPayload(Window window, bool withBolusAndGlucose)
     {
         var series = string.Join(",",
             Property("suspendBasal", window, at => $"{{\"x\":{Unix(at)},\"duration\":1800,\"label\":\"Suspended\"}}"),
             Property("reservoirChange", window, at => $"{{\"x\":{Unix(at)},\"label\":\"Reservoir change\"}}"),
-            Property("pumpAlarm", window, at => $"{{\"x\":{Unix(at)},\"alarmType\":\"OCCLUSION\",\"label\":\"Occlusion\"}}"));
+            Property("pumpAlarm", window, at => $"{{\"x\":{Unix(at)},\"alarmType\":\"OCCLUSION\",\"label\":\"Occlusion\"}}"),
+            "\"scheduledBasal\":[]", "\"temporaryBasal\":[]", "\"lgsPlgs\":[]");
 
         if (withBolusAndGlucose)
             series += "," + string.Join(",",

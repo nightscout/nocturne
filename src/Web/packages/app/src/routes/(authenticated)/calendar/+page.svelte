@@ -23,6 +23,7 @@
   import { TrackerCompletionDialog } from "#lib/components/trackers/index.js";
   import CalendarHeader from "#lib/components/calendar/CalendarHeader.svelte";
   import CalendarMonthSummary from "#lib/components/calendar/CalendarMonthSummary.svelte";
+  import { daysGlucoseCeiling } from "#lib/utils/days-glucose-ceiling.js";
   import CalendarDayCell from "#lib/components/calendar/CalendarDayCell.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { coachmark } from "@nocturne/coach";
@@ -182,6 +183,8 @@
       maxDiff: monthData?.maxCarbInsulinDiff ?? 0,
     };
   });
+
+  const glucoseCeiling = $derived(daysGlucoseCeiling(daysData.days.values()));
 
   const calendarGrid = $derived.by(() => {
     const lastDay = new Date(currentYear, currentMonth + 1, 0);
@@ -414,6 +417,7 @@
                         bind:openPopoverId
                         {units}
                         {unitLabel}
+                        {glucoseCeiling}
                         {handleDayClick}
                         {getDefinition}
                         {getTrackerLevel}

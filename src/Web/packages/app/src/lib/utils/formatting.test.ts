@@ -37,12 +37,20 @@ vi.mock("#lib/stores/appearance-store.svelte.js", () => ({
 const {
   convertToDisplayUnits,
   convertFromDisplayUnits,
-  formatGlucoseValue,
   formatGlucoseDelta,
+  displayGlucoseText,
+  glucoseTooltipText,
+  percentFigure,
+  wholePercentRange,
   getUnitLabel,
   formatGlucoseRange,
   bgEdges,
   bgText,
+  wholePercent,
+  onePlacePercent,
+  fixedPercent,
+  roundedPercent,
+  typedPercent,
   formatLocale,
   formatList,
   listSeparators,
@@ -179,6 +187,66 @@ describe("Glucose conversion", () => {
       expect(bgText(70, "mg/dl")).toBe("70");
       expect(bgText(180.4, "mg/dl")).toBe("180");
     });
+
+    it("writes the decimal mark of the regional format", () => {
+      withRegion("de-DE", () => {
+        expect(bgText(180, "mmol")).toBe("10,0");
+        expect(bgText(54, "mmol")).toBe("3,0");
+        expect(bgText(180, "mg/dl")).toBe("180");
+      });
+    });
+  });
+
+  describe("percent", () => {
+    it("writes a whole percentage, with the sign where the locale puts it", () => {
+      expect(wholePercent(7.4)).toBe("7%");
+      withRegion("de-DE", () => expect(wholePercent(7.4)).toBe("7\u00a0%"));
+    });
+
+    it("writes one place always", () => {
+      expect(onePlacePercent(7)).toBe("7.0%");
+      expect(onePlacePercent(7.06)).toBe("7.1%");
+      withRegion("de-DE", () => expect(onePlacePercent(7.06)).toBe("7,1\u00a0%"));
+    });
+
+    it("writes the places a figure has when a person typed it", () => {
+      expect(typedPercent(110)).toBe("110%");
+      expect(typedPercent(69.6)).toBe("69.6%");
+      withRegion("de-DE", () => expect(typedPercent(69.6)).toBe("69,6\u00a0%"));
+    });
+
+    it("rounds to at most the places given, and drops trailing zeros", () => {
+      expect(roundedPercent(12.34, 1)).toBe("12.3%");
+      expect(roundedPercent(12, 1)).toBe("12%");
+      withRegion("de-DE", () => expect(roundedPercent(12.34, 1)).toBe("12,3\u00a0%"));
+    });
+
+    it("writes a fixed number of places", () => {
+      expect(fixedPercent(3, 2)).toBe("3.00%");
+      withRegion("de-DE", () => expect(fixedPercent(3, 2)).toBe("3,00\u00a0%"));
+    });
+
+    it("signs a figure above zero and leaves zero unsigned", () => {
+      expect(typedPercent(15, true)).toBe("+15%");
+      expect(typedPercent(-15, true)).toBe("-15%");
+      expect(typedPercent(0, true)).toBe("0%");
+      expect(onePlacePercent(2.5, true)).toBe("+2.5%");
+      withRegion("de-DE", () => expect(onePlacePercent(2.5, true)).toBe("+2,5\u00a0%"));
+      withRegion("de-DE", () => expect(typedPercent(15, true)).toBe("+15\u00a0%"));
+    });
+  });
+
+  describe("percent parts and ranges", () => {
+    it("splits the sign from the number", () => {
+      expect(percentFigure(7.06, 1)).toEqual({ text: "7.1", sign: "%" });
+      withRegion("de-DE", () => expect(percentFigure(7.06, 1)).toEqual({ text: "7,1", sign: "%" }));
+    });
+
+    it("writes a range in the viewer's regional format", () => {
+      expect(wholePercentRange(70, 80)).toBe("70% – 80%");
+      withRegion("de-DE", () => expect(wholePercentRange(70, 80)).toBe("70–80\u00a0%"));
+      expect(wholePercentRange(70, 70)).toBe("70%");
+    });
   });
 
   describe("convertToDisplayUnits", () => {
@@ -215,16 +283,6 @@ describe("Glucose conversion", () => {
     });
   });
 
-  describe("formatGlucoseValue", () => {
-    it("returns integer for mg/dl", () => {
-      expect(formatGlucoseValue(120.5, "mg/dl")).toBe(121);
-    });
-
-    it("returns 1 decimal for mmol", () => {
-      expect(formatGlucoseValue(180, "mmol")).toBe(10);
-    });
-  });
-
   describe("formatGlucoseDelta", () => {
     it("includes + sign for positive values in mg/dl", () => {
       expect(formatGlucoseDelta(10, "mg/dl")).toBe("+10");
@@ -244,6 +302,27 @@ describe("Glucose conversion", () => {
 
     it("handles zero delta", () => {
       expect(formatGlucoseDelta(0, "mg/dl")).toBe("0");
+    });
+
+    it("writes the decimal and the sign in the viewer's regional format", () => {
+      withRegion("de-DE", () => {
+        expect(formatGlucoseDelta(18, "mmol")).toBe("+1,0");
+        expect(formatGlucoseDelta(-18, "mmol")).toBe("-1,0");
+        expect(formatGlucoseDelta(18, "mmol", false)).toBe("1,0");
+      });
+    });
+
+    it("writes a tooltip's pair as a range, low end first, and a repeated value once", () => {
+      expect(glucoseTooltipText(7.8, "mmol")).toBe("7.8");
+      expect(glucoseTooltipText([7.8, 5.2], "mmol")).toBe("5.2–7.8");
+      expect(glucoseTooltipText([5.2, 5.2], "mmol")).toBe("5.2");
+      withRegion("de-DE", () => expect(glucoseTooltipText([7.8, 5.2], "mmol")).toBe("5,2–7,8"));
+    });
+
+    it("writes a display-unit glucose value to the places of the unit", () => {
+      expect(displayGlucoseText(10, "mmol")).toBe("10.0");
+      expect(displayGlucoseText(120.4, "mg/dl")).toBe("120");
+      withRegion("de-DE", () => expect(displayGlucoseText(10, "mmol")).toBe("10,0"));
     });
   });
 
