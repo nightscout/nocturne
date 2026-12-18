@@ -64,7 +64,7 @@ public class DataPassPinTests
         ("20261217182118_ShowMarkedPeriodsToShares", """
             share policy state_spans: 85632e4834800e43
             """),
-        ("20261212094023_KeyTheMigrationSourceDigests", """
+        ("20261218130250_KeyTheMigrationSourceDigests", """
             migration source digests: caf29af7869823a9
             """),
     ];
