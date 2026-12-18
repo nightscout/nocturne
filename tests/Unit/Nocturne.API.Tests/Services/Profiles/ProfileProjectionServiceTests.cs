@@ -182,7 +182,6 @@ public class ProfileProjectionServiceTests
     [Fact]
     public async Task GetProfileByIdAsync_NotFound_ReturnsNull()
     {
-
         var result = await _sut.GetProfileByIdAsync("missing");
 
         result.Should().BeNull();

@@ -90,4 +90,26 @@ public class ProfileResolutionQueryCountTests
         Calls().Should().Be(few);
         read.Should().ContainKey(Stored);
     }
+
+    [Fact]
+    public async Task IdsWithoutAColon_ReadNoNamedRows()
+    {
+        await _sut.ResolveDocumentIdsAsync(Ids(3));
+
+        _therapyRepo.Verify(
+            r => r.GetNamedRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task OnlyTheIdsWithAColon_ReadNamedRows()
+    {
+        await _sut.ResolveDocumentIdsAsync([.. Ids(3), "a:b"]);
+
+        _therapyRepo.Verify(
+            r => r.GetNamedRowsAsync(
+                It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 1 && ids.Contains("a:b")),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
 }

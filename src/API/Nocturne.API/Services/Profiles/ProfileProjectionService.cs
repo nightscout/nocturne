@@ -143,8 +143,9 @@ public class ProfileProjectionService : IProfileProjectionService
     private sealed record Resolved(string DocumentId, IReadOnlyList<TherapySettings>? Rows);
 
     /// <summary>
-    /// The stored document each of <paramref name="ids"/> names, in one query per way of naming it, whatever
-    /// the number of ids; an id that names none is absent. Each id is settled by the first way that
+    /// The stored document each of <paramref name="ids"/> names, in one query per way of naming it, whatever the number
+    /// of ids, except the named-row and guid-range reads, which take 200 ids to a query; an id that names none is absent.
+    /// Each id is settled by the first way that
     /// finds it: the document's own id, the legacy id of a row, the id of a row, the
     /// uuid prefix a row's id is served as (<see cref="MongoObjectId.TryGetGuidPrefixRange"/>), and last
     /// the <see cref="MongoObjectId.Coerce"/> form of a document's id. Exact keys come before the served forms, so a stored ObjectId
@@ -186,7 +187,7 @@ public class ProfileProjectionService : IProfileProjectionService
             }
         }
 
-        if (Unresolved() is { Count: > 0 } keyed)
+        if (Unresolved().Where(id => id.Contains(':')).ToList() is { Count: > 0 } keyed)
         {
             foreach (var (id, rows) in await _therapyRepo.GetNamedRowsAsync(keyed, ct))
             {

@@ -182,11 +182,75 @@ public class EntryAndProfileBatchReadsTests(RlsCompletenessFixture fx)
         found[mine[1].Id.ToString()].ProfileName.Should().Be("Night");
     }
 
+    [Fact]
+    public async Task GetByGuidRangesAsync_OfARangeHoldingSeveralRows_FindsTheLowestLiveId()
+    {
+        await using var store = await OpenAsync();
+        var settings = Settings(store);
+        var ids = Enumerable.Range(0, 3).Select(_ => Guid.CreateVersion7()).Order().ToList();
+        // Stored highest first, so an unordered read finds the highest row of the range first.
+        var rows = (await settings.BulkCreateAsync(
+            [Setting(null, "C", 2, ids[2]), Setting(null, "A", 0, ids[0]), Setting(null, "B", 1, ids[1])], WriteOrigin.Live))
+            .OrderBy(row => row.Id)
+            .ToList();
+        rows.Select(row => row.Id).Should().Equal(ids);
+        var range = ("wide", rows[0].Id, rows[^1].Id);
+
+        (await settings.GetByGuidRangesAsync([range]))["wide"].Id.Should().Be(rows[0].Id);
+
+        await settings.DeleteAsync(rows[0].Id, WriteOrigin.Live);
+
+        (await settings.GetByGuidRangesAsync([range]))["wide"].Id.Should().Be(rows[1].Id);
+    }
+
+    [Fact]
+    public async Task GetByGuidRangesAsync_OfMoreRangesThanOneStatementTakes_ReadsEveryChunk()
+    {
+        await using var store = await OpenAsync();
+        var settings = Settings(store);
+        var rows = await settings.BulkCreateAsync([Setting(null, "First", 0), Setting(null, "Last", 1)], WriteOrigin.Live);
+        var ranges = new List<(string, Guid, Guid)>();
+        ranges.Add(("first", rows[0].Id, rows[0].Id));
+        ranges.AddRange(Enumerable.Range(0, LegacyWireIdLookups.OwnIdRangesPerQuery).Select(i =>
+        {
+            var absent = Guid.CreateVersion7();
+            return ($"absent-{i}", absent, absent);
+        }));
+        ranges.Add(("last", rows[1].Id, rows[1].Id));
+        store.Recorder.Clear();
+
+        var found = await settings.GetByGuidRangesAsync(ranges);
+
+        store.Recorder.Count("SELECT").Should().Be(2);
+        found.Keys.Should().BeEquivalentTo("first", "last");
+    }
+
+    [Fact]
+    public async Task GetNamedRowsAsync_OfMoreIdsThanOneStatementTakes_ReadsEveryChunk()
+    {
+        await using var store = await OpenAsync();
+        var settings = Settings(store);
+        await settings.BulkCreateAsync([Setting("doc-first:Default", "Default", 0), Setting("doc-last:Default", "Default", 1)], WriteOrigin.Live);
+        string[] ids =
+        [
+            "doc-first",
+            .. Enumerable.Range(0, LegacyWireIdLookups.OwnIdRangesPerQuery).Select(i => $"absent-{i}"),
+            "doc-last",
+        ];
+        store.Recorder.Clear();
+
+        var named = await settings.GetNamedRowsAsync(ids);
+
+        store.Recorder.Count("SELECT").Should().Be(2);
+        named.Keys.Should().BeEquivalentTo("doc-first", "doc-last");
+    }
+
     private static TherapySettingsRepository Settings(Store store) =>
         new(store.Factory, new SystemAuditContext(), NullLogger<TherapySettingsRepository>.Instance);
 
-    private static TherapySettings Setting(string? legacyId, string profileName, int hour) => new()
+    private static TherapySettings Setting(string? legacyId, string profileName, int hour, Guid id = default) => new()
     {
+        Id = id,
         LegacyId = legacyId,
         ProfileName = profileName,
         Timestamp = Start.AddHours(hour),
