@@ -244,7 +244,7 @@ public class PlatformSettingsService
             return (false, new() { ["category"] = "Unknown category" });
 
         if (!_encryption.IsConfigured)
-            return (false, new() { ["_"] = "Instance encryption key is not configured. Set the instance key before saving credentials." });
+            throw new SecretEncryptionNotConfiguredException();
 
         var schema = CategorySchemas[category];
         var validFieldNames = GetValidFieldNames(category);

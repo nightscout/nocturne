@@ -137,6 +137,37 @@ public class DeviceStatusAndProfileSocketCollectionTests
     }
 
     [Fact]
+    public async Task A_profile_update_with_nothing_to_write_is_answered_false()
+    {
+        var profiles = new Mock<IProfileProjectionService>();
+        var writes = new Mock<IProfileWriteService>();
+        profiles.Setup(p => p.GetStoredProfileByIdAsync(StoredId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Profile { Id = StoredId, Store = new() { ["Default"] = new ProfileData() } });
+        writes
+            .Setup(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, Profile record, CancellationToken _) => new ProfileUpdate(record, null, NothingToWrite: true));
+
+        var accepted = await new ProfileSocketCollection(profiles.Object, writes.Object, Processing())
+            .ChangeAsync(StoredId, new JsonObject { ["units"] = "mmol" }, [], CancellationToken.None);
+
+        accepted.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_profile_add_of_a_stored_one_with_nothing_to_write_answers_nothing_written()
+    {
+        var (collection, writes) = Profiles(Profile(StoredId, "2026-12-03T00:00:00.000Z"));
+        writes
+            .Setup(w => w.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, Profile record, CancellationToken _) => new ProfileUpdate(record, null, NothingToWrite: true));
+
+        var answer = await collection.AddAsync(
+            Doc("""{"startDate":"2026-12-03T00:00:00.000Z","defaultProfile":"Default"}"""), CancellationToken.None);
+
+        answer.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_profile_update_merges_into_the_document_as_stored_not_the_registration_a_read_serves_on_it()
     {
         var profiles = new Mock<IProfileProjectionService>();

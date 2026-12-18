@@ -18,6 +18,10 @@ public class PatientInsulinValidator : AbstractValidator<PatientInsulin>
             .Null()
             .When(x => x.IsOwnInsulin)
             .WithMessage("An own insulin has no catalog formulation.");
+        RuleFor(x => x.FormulationId)
+            .Must(id => InsulinCatalog.GetById(id!) is not null)
+            .When(x => x.FormulationId is not null)
+            .WithMessage(x => $"No catalog formulation has the id '{x.FormulationId}'.");
         RuleFor(x => x.Curve).MaximumLength(ColumnLengths.PatientInsulin.Curve);
     }
 }

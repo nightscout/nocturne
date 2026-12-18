@@ -82,6 +82,7 @@ public class OidcAuthServiceAccountMatchTests
             new Mock<ITenantCreationInviteService>().Object,
             new Mock<ITenantRepository>().Object,
             new SignInCompletion(_totp.Object, _members.Object, _sessions.Object, _subjectService.Object, _audit.Object),
+            new NoProviderGrants(),
             Mock.Of<IRelaySignIn>(),
             _pendingLinks,
             _dataProtection,

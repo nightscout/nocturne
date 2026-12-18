@@ -135,7 +135,7 @@ public class ImportedRoleDefinitionIntegrationTests
         await MigrationJobPump.RunAsync(Fixture);
 
         var status = await owner.GetFromJsonAsync<MigrationJobStatus>($"/api/v4/migration/{job!.Id}/status", JsonOptions);
-        status!.State.Should().Be(MigrationJobState.Completed, status.ErrorMessage);
+        status!.State.Should().Be(MigrationJobState.Completed);
     }
 
     private static async Task<Guid> OwnerAsync(NpgsqlConnection conn, Guid tenantId)

@@ -4,6 +4,7 @@ using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using FluentAssertions;
 using Nocturne.Aspire.Host.Publishing;
+using Nocturne.Core.Constants;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -258,6 +259,16 @@ public class InstallScriptsTests
         shipped.Should().Contain(withoutComments ? InstallScripts.WithoutComments(install) : install);
         install.Should().NotContain("@@");
         install.Should().Contain("POSTGRES_APP_PASSWORD").And.Contain("INSTANCE_KEY");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheShippedInstallerGeneratesTheDataProtectionKey()
+    {
+        var generated = File.ReadLines(Path.Combine(RepoTree.Root, "deploy", "install", "install.sh"))
+            .Single(line => line.StartsWith("GENERATED_SECRETS=(", StringComparison.Ordinal));
+
+        generated.TrimEnd(')').Split('(', ' ').Should().Contain(ServiceNames.ConfigKeys.DataProtectionKey);
     }
 
     /// <summary>

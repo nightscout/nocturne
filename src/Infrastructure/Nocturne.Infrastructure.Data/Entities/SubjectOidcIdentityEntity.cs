@@ -46,6 +46,13 @@ public class SubjectOidcIdentityEntity
     [MaxLength(255), Column("email")]
     public string? Email { get; set; }
 
+    /// <summary>
+    /// The provider's refresh token for this identity, encrypted, kept only for a provider whose
+    /// grant this instance must revoke when the identity goes (Sign in with Apple).
+    /// </summary>
+    [Column("provider_refresh_token")]
+    public byte[]? ProviderRefreshTokenEncrypted { get; set; }
+
     /// <summary><see cref="Nocturne.Core.Models.Authorization.OidcAccountName.LoginName"/>, as of the last sign-in or link.</summary>
     [MaxLength(255), Column("login_name")]
     public string? LoginName { get; set; }

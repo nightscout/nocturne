@@ -8,6 +8,7 @@ using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.NocturneRemote.Services;
@@ -135,6 +136,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             "[{ConnectorSource}] The remote Nocturne instance at {Url} rejected the connector's credential",
             ConnectorSource,
             _resolvedBaseUrl);
+        TrackFailedAuthentication(ConnectorSyncReason.SignInSecretRefused);
         return AuthenticationFailedResult();
     }
 
@@ -324,7 +326,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         var spans = await CrawlAsync(SyncDataType.StateSpans, from, to,
             (pageFrom, pageTo) => FetchPagesAsync<StateSpan>(NocturneRemoteConstants.StateSpans, pageFrom, pageTo, config, ct),
             s => s.StartTimestamp,
-            page => PublishByRouteAsync(page, config, ct),
+            async page => await PublishByRouteAsync(await WithoutReopenedAsync(page, ct), config, ct),
             config, result, ct);
 
         // A crawl that resumed below its bound replayed spans there, so the activations reach as far.
@@ -333,6 +335,30 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             await PublishRecordTypeAsync(result, activeTypes,
                 activations.Select(ToProfileActivation).ToList(), config, ct,
                 "profile activations");
+    }
+
+    /// <summary>
+    ///     <paramref name="page"/> less each span with no end whose original id names a stored live span of
+    ///     its category with the same start and an end. The store writes a span again with the end it is
+    ///     sent, so the remote's open copy of an exercise this instance has ended would reopen it.
+    /// </summary>
+    private async Task<List<StateSpan>> WithoutReopenedAsync(List<StateSpan> page, CancellationToken ct)
+    {
+        var open = page.Where(span => span is { EndTimestamp: null, OriginalId: not null }).ToList();
+        if (open.Count == 0 || Publisher is not { IsAvailable: true } publisher)
+            return page;
+
+        var ended = new HashSet<(string?, DateTime)>();
+        foreach (var category in open.GroupBy(span => span.Category))
+        {
+            var stored = await publisher.Metadata.GetStateSpansKeyedAsync(
+                category.Key, [.. category.Select(span => span.OriginalId!)], ct);
+            ended.UnionWith(stored.Where(span => span.EndTimestamp is not null)
+                .Select(span => (span.OriginalId, span.StartTimestamp)));
+        }
+
+        return [.. page.Where(span =>
+            span.EndTimestamp is not null || !ended.Contains((span.OriginalId, span.StartTimestamp)))];
     }
 
     /// <summary>

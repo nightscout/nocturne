@@ -7,7 +7,6 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
-using Nocturne.API.Filters;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Models.Authorization;
@@ -25,7 +24,6 @@ namespace Nocturne.API.Controllers.V4.Identity;
 [Route("api/v4/setup-hub")]
 [Produces("application/json")]
 [Authorize]
-[SetupRefusalFilter]
 public class SetupHubController(ISetupHubService setupHub) : ControllerBase
 {
     [HttpGet]

@@ -32,7 +32,7 @@ public class OidcProviderAdminEmailTrustTests
         providers.Setup(p => p.UpdateProviderAsync(It.IsAny<OidcProvider>()))
             .ReturnsAsync((OidcProvider p) => saved = p);
         var controller = new OidcProviderAdminController(
-            providers.Object, Mock.Of<ISubjectRepository>(), Mock.Of<IHttpClientFactory>())
+            providers.Object, Mock.Of<ISubjectRepository>(), Mock.Of<IHttpClientFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.API.Controllers.V4.TenantAdmin.OidcProviderAdminController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

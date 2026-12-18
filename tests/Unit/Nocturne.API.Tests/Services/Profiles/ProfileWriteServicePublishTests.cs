@@ -81,6 +81,7 @@ public class ProfileWriteServicePublishTests
         await Service().CreateProfilesAsync([Document()]);
 
         _changes.Created.Should().ContainSingle().Which.Should().BeSameAs(served);
+        _changes.Updated.Should().BeEmpty();
         _changes.Batches.Should().ContainSingle();
     }
 
@@ -144,14 +145,11 @@ public class ProfileWriteServicePublishTests
         _projection
             .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, string> { [served] = Id });
-        _decomposer
-            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
 
         await Service().UpdateProfileAsync(served, Document(served));
 
-        _decomposer.Verify(d => d.ReplaceDocumentAsync(
-            It.Is<Profile>(p => p.Id == Id), WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+        _decomposer.Verify(d => d.ReplaceBatchAsync(
+            It.Is<IReadOnlyList<Profile>>(p => p.Single().Id == Id), WriteOrigin.Live, RemoteControlStamp.Received, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -180,22 +178,18 @@ public class ProfileWriteServicePublishTests
     public async Task AnUpdate_PublishesTheDocumentAsAReadServesIt()
     {
         var served = Store();
-        _decomposer
-            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
 
         await Service().UpdateProfileAsync(Id, Document());
 
         _changes.Updated.Should().ContainSingle().Which.Should().BeSameAs(served);
+        _changes.Created.Should().BeEmpty();
+        _projection.Verify(p => p.GetStoredProfileByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task AnUpdate_AnswersTheDocumentItReadBackToPublishIt()
     {
         var served = Store();
-        _decomposer
-            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
         var sent = Document();
 
         var update = await Service().UpdateProfileAsync(Id, sent);
@@ -210,9 +204,6 @@ public class ProfileWriteServicePublishTests
     [Fact]
     public async Task AnUpdateThatCannotBeReadBack_AnswersWhatItSavedAndNoReadBack()
     {
-        _decomposer
-            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
         var sent = Document();
 
         var update = await Service().UpdateProfileAsync(Id, sent);
@@ -275,16 +266,115 @@ public class ProfileWriteServicePublishTests
     }
 
     [Fact]
-    public async Task AnUpdateOfNothing_PublishesNothing()
+    public async Task AnUpdateOfADocumentEveryStoreOfWhichWasRefused_AnswersNothingAndPublishesNothing()
     {
         Store();
+        var sent = Document();
+        var decomposition = new InvalidatingDecomposition<Profile>();
+        decomposition.AddRefused(sent);
         _decomposer
-            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+            .Setup(d => d.ReplaceBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(decomposition);
 
-        (await Service().UpdateProfileAsync(Id, Document())).Should().BeNull();
+        (await Service().UpdateProfileAsync(Id, sent)).Should().BeNull();
 
         _changes.Batches.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnUpdateOfAnInvalidDocument_SettlesAsACreateDoes_PublishingTheDeleteAndNoUpdate()
+    {
+        var stored = Store();
+        var sent = Document();
+        sent.IsValid = false;
+        var decomposition = new InvalidatingDecomposition<Profile>();
+        decomposition.AddInvalidated(sent);
+        _decomposer
+            .Setup(d => d.ReplaceBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(decomposition);
+        var events = new Mock<IDataEventSink<Profile>>();
+        var service = new ProfileWriteService(
+            _decomposer.Object, _projection.Object, _therapySettings.Object, _changes, events.Object,
+            Mock.Of<IDocumentProcessingService>(), NullLogger<ProfileWriteService>.Instance);
+
+        var update = await service.UpdateProfileAsync(Id, sent);
+
+        update!.Saved.Should().BeSameAs(sent);
+        update.ReadBack.Should().BeNull();
+        _changes.Deleted.Should().ContainSingle().Which.Should().BeSameAs(stored);
+        _changes.Updated.Should().BeEmpty();
+        _changes.Created.Should().BeEmpty();
+        events.Verify(e => e.OnDeletedAsync(null, It.IsAny<CancellationToken>()), Times.Once);
+        events.Verify(e => e.OnUpdatedAsync(It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AnUpdateOfAnInvalidDocumentUnderAServedId_PublishesTheDeleteOfTheDocumentTheIdResolvesTo()
+    {
+        const string served = "5f8d0c1e8a7b4c3d9e5f0002";
+        var stored = Store();
+        var sent = Document(served);
+        sent.IsValid = false;
+        _projection
+            .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string>(StringComparer.Ordinal) { [served] = Id });
+        var decomposition = new InvalidatingDecomposition<Profile>();
+        decomposition.AddInvalidated(sent);
+        _decomposer
+            .Setup(d => d.ReplaceBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(decomposition);
+
+        await Service().UpdateProfileAsync(served, sent);
+
+        sent.Id.Should().Be(Id);
+        _changes.Deleted.Should().ContainSingle().Which.Should().BeSameAs(stored);
+        _changes.Updated.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnUpdateOfADocumentWithNoStoreToWrite_WritesPublishesAndAnnouncesNothing(bool switchStoresOnly)
+    {
+        Store();
+        var sent = Document();
+        sent.Store = switchStoresOnly
+            ? new Dictionary<string, ProfileData> { ["Default@@@@@1700000000000"] = new() }
+            : new Dictionary<string, ProfileData>();
+        var events = new Mock<IDataEventSink<Profile>>();
+        var service = new ProfileWriteService(
+            _decomposer.Object, _projection.Object, _therapySettings.Object, _changes, events.Object,
+            Mock.Of<IDocumentProcessingService>(), NullLogger<ProfileWriteService>.Instance);
+
+        var update = await service.UpdateProfileAsync(Id, sent);
+
+        update!.NothingToWrite.Should().BeTrue();
+        _decomposer.VerifyNoOtherCalls();
+        _changes.Batches.Should().BeEmpty();
+        events.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task AnUpdateWhoseStoreItsUserDeleted_PublishesTheDocumentAsStored_AndRaisesTheUpdateEvent()
+    {
+        _stored[Id] = new Profile
+        {
+            Id = Id,
+            DefaultProfile = "Weekend",
+            Store = new Dictionary<string, ProfileData> { ["Weekend"] = new() },
+        };
+        var sent = Document();
+        sent.Store["Weekend"] = new ProfileData();
+        var events = new Mock<IDataEventSink<Profile>>();
+        var service = new ProfileWriteService(
+            _decomposer.Object, _projection.Object, _therapySettings.Object, _changes, events.Object,
+            Mock.Of<IDocumentProcessingService>(), NullLogger<ProfileWriteService>.Instance);
+
+        var update = await service.UpdateProfileAsync(Id, sent);
+
+        update.Should().NotBeNull();
+        _changes.Updated.Should().ContainSingle().Which.Store.Keys.Should().Equal("Weekend");
+        events.Verify(e => e.OnUpdatedAsync(sent, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

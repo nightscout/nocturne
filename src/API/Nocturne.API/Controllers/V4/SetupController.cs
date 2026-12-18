@@ -352,7 +352,8 @@ public partial class SetupController : ControllerBase
         [FromQuery] string? state,
         [FromQuery] string? error,
         [FromQuery] string? error_description,
-        CancellationToken ct)
+        CancellationToken ct,
+        [FromQuery(Name = "provider_user")] string? providerUser = null)
     {
         if (!string.IsNullOrEmpty(error))
         {
@@ -383,7 +384,8 @@ public partial class SetupController : ControllerBase
         if (string.IsNullOrEmpty(expectedState))
             return Redirect("/setup?error=missing_state");
 
-        var result = await _oidcAuthService.HandleSetupCallbackAsync(code, state, expectedState, tenant!.Id);
+        var result = await _oidcAuthService.HandleSetupCallbackAsync(
+            code, state, expectedState, tenant!.Id, providerUser);
 
         if (!result.Success || result.SubjectId is not { } ownerSubjectId)
         {
@@ -612,7 +614,7 @@ public partial class SetupController : ControllerBase
     private ObjectResult RegistrationFailed(Exception ex)
     {
         _logger.LogWarning(ex, "Setup owner passkey registration failed");
-        return Problem(detail: "Passkey registration failed during setup", statusCode: 400, title: "Registration Failed");
+        return this.BadRequestProblem("Passkey registration failed during setup", "Registration Failed");
     }
 
     private ObjectResult SetupAlreadyComplete() =>

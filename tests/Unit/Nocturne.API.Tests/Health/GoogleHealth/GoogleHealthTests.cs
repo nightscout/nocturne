@@ -2311,8 +2311,8 @@ public class GoogleHealthTests : IDisposable
         public Task<ConnectorSession?> GetAsync(string connectorName, Guid tenantId) => Task.FromResult<ConnectorSession?>(null);
         public Task SetAsync(string connectorName, Guid tenantId, ConnectorSession session) => throw failure();
         public Task<SemaphoreSlim> GetLockAsync(string connectorName, Guid tenantId) => Task.FromResult(new SemaphoreSlim(1, 1));
-        public string? GetSignInFailure(string connectorName, Guid tenantId) => null;
-        public void SetSignInFailure(string connectorName, Guid tenantId, string? reason) { }
+        public ConnectorSyncReason? GetSignInFailure(string connectorName, Guid tenantId) => null;
+        public void SetSignInFailure(string connectorName, Guid tenantId, ConnectorSyncReason? reason) { }
         public void Invalidate(string connectorName, Guid tenantId) { }
     }
 

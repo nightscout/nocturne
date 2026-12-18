@@ -33,6 +33,17 @@ public class InsulinCatalogController : ControllerBase
     }
 
     /// <summary>
+    /// Get the catalogue formulation a typed insulin name holds, if any.
+    /// </summary>
+    /// <param name="name">The name a person typed, such as "Humalog" or "NovoLog KwikPen".</param>
+    [HttpGet("catalog/match")]
+    [RemoteQuery]
+    public ActionResult<InsulinNameMatch> GetNameMatch([FromQuery] string? name)
+    {
+        return Ok(new InsulinNameMatch { Formulation = InsulinCatalog.MatchName(name) });
+    }
+
+    /// <summary>
     /// Get insulin formulations filtered by category.
     /// </summary>
     [HttpGet("catalog/{category}")]

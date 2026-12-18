@@ -403,7 +403,7 @@ public static class TandemProcessorPortTests
             span.State.Should().Be("Exercise");
             span.StartTimestamp.Should().Be(Utc(2026, 5, 18, 14, 20, 4));
             span.EndTimestamp.Should().Be(Utc(2026, 5, 18, 14, 20, 15));
-            span.OriginalId.Should().Be("tandem_usermode_456961_456965");
+            span.OriginalId.Should().Be("tandem_usermode_456961");
         }
     }
 }

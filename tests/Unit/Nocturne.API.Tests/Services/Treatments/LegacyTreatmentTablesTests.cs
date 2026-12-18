@@ -140,7 +140,7 @@ public class LegacyTreatmentTablesTests
             TenantId = Guid.NewGuid(),
         };
 
-        var sql = LegacyTreatmentTables.OpenStateSpansFromSource(context, "nightscout-connector").ToQueryString();
+        var sql = LegacyTreatmentTables.OpenStateSpansFromSource(context, "nightscout-connector", DateTime.UtcNow).ToQueryString();
 
         sql.Should().Contain("lower(").And.Contain("'cancelled'");
         sql.Should().NotContain("'Cancelled'");

@@ -42,7 +42,8 @@ public class CompatibilityAnalysisDetailTests : IDisposable
         seed.DiscrepancyAnalyses.Add(
             Analysis(OlderAnalysisId, "trace-older", DateTimeOffset.UnixEpoch));
         seed.DiscrepancyAnalyses.Add(
-            Analysis(NewerAnalysisId, "trace-newer", DateTimeOffset.UnixEpoch.AddDays(1)));
+            Analysis(NewerAnalysisId, "trace-newer", DateTimeOffset.UnixEpoch.AddDays(1),
+                "Could not connect to mongodb://owner:hunter2@db.example.invalid/nightscout"));
         seed.DiscrepancyDetails.Add(Detail(OlderAnalysisId, "older-field"));
         seed.DiscrepancyDetails.Add(Detail(NewerAnalysisId, "newer-field"));
         seed.SaveChanges();
@@ -90,6 +91,17 @@ public class CompatibilityAnalysisDetailTests : IDisposable
     }
 
     [Fact]
+    public async Task GetAnalysisDetail_SaysAnAnalysisFailedWithoutServingTheStoredText()
+    {
+        var failed = await DetailAsync(NewerAnalysisId);
+        var clean = await DetailAsync(OlderAnalysisId);
+
+        failed.HasError.Should().BeTrue();
+        System.Text.Json.JsonSerializer.Serialize(failed).Should().NotContain("hunter2");
+        clean.HasError.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task GetAnalysisDetail_DoesNotServeAnotherTenantsAnalysis()
     {
         var result = await CreateCompatibilityController()
@@ -131,6 +143,39 @@ public class CompatibilityAnalysisDetailTests : IDisposable
         result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status404NotFound);
     }
 
+    [Fact]
+    public async Task The_discrepancy_read_says_a_comparison_failed_and_serve_no_text_of_it()
+    {
+        var controller = new DiscrepancyController(
+            CreateRepository(), Mock.Of<ILogger<DiscrepancyController>>());
+
+        var one = (await controller.GetDiscrepancyAnalysis(NewerAnalysisId)).Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<DiscrepancyAnalysisDto>().Subject;
+
+        one.HasError.Should().BeTrue();
+        one.ErrorMessage.Should().BeNull();
+        var json = System.Text.Json.JsonSerializer.Serialize(one);
+        json.Should().NotContain("hunter2");
+        json.Should().NotContainEquivalentOf("errorMessage");
+        System.Text.Json.JsonSerializer.Serialize(new DiscrepancyAnalysisDto { ErrorMessage = "posted" })
+            .Should().Contain("posted");
+    }
+
+    [Theory]
+    [InlineData(0, 0, DiscrepancyProblemCodes.CountInvalid)]
+    [InlineData(10, -1, DiscrepancyProblemCodes.SkipInvalid)]
+    public async Task A_refused_discrepancy_list_carries_its_problem_code(int count, int skip, string code)
+    {
+        var controller = new DiscrepancyController(
+            CreateRepository(), Mock.Of<ILogger<DiscrepancyController>>());
+
+        var result = await controller.GetDiscrepancyAnalyses(count: count, skip: skip);
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Extensions["code"].Should().Be(code);
+    }
+
     private async Task<AnalysisDetailDto> DetailAsync(Guid id)
     {
         var result = await CreateCompatibilityController().GetAnalysisDetail(id);
@@ -160,9 +205,10 @@ public class CompatibilityAnalysisDetailTests : IDisposable
         };
 
     private static DiscrepancyAnalysisEntity Analysis(
-        Guid id, string traceId, DateTimeOffset timestamp) =>
+        Guid id, string traceId, DateTimeOffset timestamp, string? errorMessage = null) =>
         new()
         {
+            ErrorMessage = errorMessage,
             Id = id,
             TraceId = traceId,
             AnalysisTimestamp = timestamp,

@@ -584,7 +584,7 @@ public partial class TenantService : ITenantService
                 if (await subjects.GetAsync(ownerSubjectId, token) is not null)
                 {
                     throw new ProvisionConflictException(
-                        $"Subject {ownerSubjectId} already exists; a provisioned owner is always a new subject.");
+                        "That owner account already exists; a provisioned owner is always a new subject.");
                 }
 
                 await subjects.CreateAsync(

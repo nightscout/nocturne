@@ -64,7 +64,7 @@ SETTINGS_REFUSED=4
 LOCK_FILE=/var/lock/nocturne-up.lock
 
 # The secret parameters of the Aspire AppHost that a deployment form shows.
-GENERATED_SECRETS=(INSTANCE_KEY POSTGRES_APP_PASSWORD POSTGRES_MIGRATOR_PASSWORD POSTGRES_PASSWORD POSTGRES_WEB_PASSWORD WATCHTOWER_API_TOKEN)
+GENERATED_SECRETS=(DATA_PROTECTION_KEY INSTANCE_KEY POSTGRES_APP_PASSWORD POSTGRES_MIGRATOR_PASSWORD POSTGRES_PASSWORD POSTGRES_WEB_PASSWORD WATCHTOWER_API_TOKEN)
 
 log()  { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
 info() { printf '    %s\n' "$*"; }
@@ -891,6 +891,8 @@ summary() {
   fi
   [[ "$1" != Done ]] || info "Open https://$BASE_DOMAIN to create your first site and passkey."
   info "Files: $INSTALL_DIR. Database passwords are in .env; Nocturne generated them and only it needs them."
+  info "Back up .env apart from your database backups. If you lose DATA_PROTECTION_KEY, Nocturne does"
+  info "not start until you set the original value again. The install docs list the last-resort reset."
   info "Logs:  sudo journalctl -u nocturne   and   cd $INSTALL_DIR && sudo docker compose logs"
   info "Fix:   sudo $SELF_PATH   It is this script, kept on the server."
   printf '\n'

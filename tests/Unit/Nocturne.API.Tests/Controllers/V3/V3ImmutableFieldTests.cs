@@ -620,6 +620,22 @@ public class V3ImmutableFieldTests
     }
 
     [Fact]
+    public async Task A_profile_put_with_nothing_to_write_answers_400_with_the_message_of_one_with_no_stores()
+    {
+        var body = $$"""{"defaultProfile":"Default","date":{{At}},"utcOffset":600}""";
+        var controller = Profiles(body);
+        _profileWrites.Setup(w => w.UpdateProfileAsync(Id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProfileUpdate(new Profile { Id = Id }, null, NothingToWrite: true));
+
+        var result = await controller.UpdateProfile(Id, new Profile { DefaultProfile = "Default" });
+
+        var refused = result.Should().BeOfType<ObjectResult>().Subject;
+        refused.StatusCode.Should().Be(400);
+        JsonSerializer.Serialize(refused.Value).Should()
+            .Be($"{{\"status\":400,\"message\":\"Invalid request body\",\"description\":\"{ProfileUpdate.NothingToWriteMessage}\"}}");
+    }
+
+    [Fact]
     public async Task A_profile_put_takes_the_identifier_the_route_names()
     {
         var body = $$"""{"defaultProfile":"Default","date":{{At}},"utcOffset":600,"identifier":"another"}""";
