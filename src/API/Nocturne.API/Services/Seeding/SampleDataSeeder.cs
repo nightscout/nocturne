@@ -991,12 +991,13 @@ internal sealed class SampleDataSeeder
         string Manufacturer,
         string Model,
         Nocturne.Core.Models.V4.AidAlgorithm? Aid,
-        string? Serial);
+        string? Serial,
+        int? Rank = null);
 
     internal static readonly DeviceSeed[] DeviceRoster =
     [
-        new(Nocturne.Core.Models.V4.DeviceCategory.CGM, "Dexcom", "G7", null, DemoCoverageSeeds.PrimaryCgmSerial),
-        new(Nocturne.Core.Models.V4.DeviceCategory.CGM, "Dexcom", "G6", null, DemoCoverageSeeds.ComparisonCgmSerial),
+        new(Nocturne.Core.Models.V4.DeviceCategory.CGM, "Dexcom", "G7", null, DemoCoverageSeeds.PrimaryCgmSerial, Rank: 0),
+        new(Nocturne.Core.Models.V4.DeviceCategory.CGM, "Dexcom", "G6", null, DemoCoverageSeeds.ComparisonCgmSerial, Rank: 1),
         new(Nocturne.Core.Models.V4.DeviceCategory.InsulinPump, "Insulet", "Omnipod DASH",
             Nocturne.Core.Models.V4.AidAlgorithm.Trio, null),
         new(Nocturne.Core.Models.V4.DeviceCategory.GlucoseMeter, "Ascensia", "Contour Next One", null, null),
@@ -1019,6 +1020,7 @@ internal sealed class SampleDataSeeder
         Model = seed.Model,
         SerialNumber = seed.Serial,
         AidAlgorithm = seed.Aid?.ToString(),
+        Rank = seed.Rank,
         StartDate = today.AddMonths(-8),
         IsCurrent = true,
     };
