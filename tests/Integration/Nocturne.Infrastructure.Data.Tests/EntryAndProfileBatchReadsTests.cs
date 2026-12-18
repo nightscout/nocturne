@@ -135,6 +135,64 @@ public class EntryAndProfileBatchReadsTests(RlsCompletenessFixture fx)
         byLegacyId.Should().HaveCount(30);
     }
 
+    [Fact]
+    public async Task GetNamedRowsAsync_ReadsEveryIdInOneStatement_ForTheTenantOnly()
+    {
+        await using var store = await OpenAsync();
+        await using var other = await OpenAsync();
+        var settings = Settings(store);
+        await settings.BulkCreateAsync(
+            [
+                .. Enumerable.Range(0, 30).Select(i => Setting($"doc-{i}:Default", "Default", i)),
+                Setting("doc-0:Night", "Night", 1),
+            ],
+            WriteOrigin.Live);
+        await Settings(other).BulkCreateAsync([Setting("doc-0:Default", "Foreign", 0)], WriteOrigin.Live);
+        store.Recorder.Clear();
+
+        var named = await settings.GetNamedRowsAsync([.. Enumerable.Range(0, 30).Select(i => $"doc-{i}"), "doc-1:Default", "absent"]);
+
+        store.Recorder.Count("SELECT").Should().Be(1);
+        named["doc-0"].Select(r => r.ProfileName).Should().BeEquivalentTo("Default", "Night");
+        named["doc-1:Default"].Should().ContainSingle().Which.LegacyId.Should().Be("doc-1:Default");
+        named.Should().NotContainKey("absent");
+        named.Should().HaveCount(31);
+        named.Values.SelectMany(rows => rows).Select(r => r.ProfileName).Should().NotContain("Foreign");
+    }
+
+    [Fact]
+    public async Task GetByGuidRangesAsync_ReadsEveryRangeInOneStatement_ForTheTenantOnly()
+    {
+        await using var store = await OpenAsync();
+        await using var other = await OpenAsync();
+        var settings = Settings(store);
+        var mine = await settings.BulkCreateAsync([Setting(null, "Default", 0), Setting(null, "Night", 1)], WriteOrigin.Live);
+        var foreign = (await Settings(other).BulkCreateAsync([Setting(null, "Foreign", 0)], WriteOrigin.Live)).Single();
+        store.Recorder.Clear();
+
+        var found = await settings.GetByGuidRangesAsync(
+        [
+            .. mine.Select(row => (row.Id.ToString(), row.Id, row.Id)),
+            ("foreign", foreign.Id, foreign.Id),
+            ("absent", Guid.CreateVersion7(), Guid.CreateVersion7()),
+        ]);
+
+        store.Recorder.Count("SELECT").Should().Be(1);
+        found.Keys.Should().BeEquivalentTo(mine.Select(row => row.Id.ToString()));
+        found[mine[1].Id.ToString()].ProfileName.Should().Be("Night");
+    }
+
+    private static TherapySettingsRepository Settings(Store store) =>
+        new(store.Factory, new SystemAuditContext(), NullLogger<TherapySettingsRepository>.Instance);
+
+    private static TherapySettings Setting(string? legacyId, string profileName, int hour) => new()
+    {
+        LegacyId = legacyId,
+        ProfileName = profileName,
+        Timestamp = Start.AddHours(hour),
+        Dia = 3,
+    };
+
     private static SensorGlucoseRepository Readings(Store store) =>
         new(store.Factory, Mock.Of<IDuplicateLinker>(), new SystemAuditContext(), NullLogger<SensorGlucoseRepository>.Instance);
 

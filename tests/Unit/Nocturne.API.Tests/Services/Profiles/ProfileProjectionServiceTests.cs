@@ -33,6 +33,17 @@ public class ProfileProjectionServiceTests
         _targetRangeRepo.Serve(_targetRanges);
         _therapyRepo.Setup(r => r.GetStoreIndexAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
+        _therapyRepo.Setup(r => r.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, IReadOnlyList<TherapySettings>>());
+        _therapyRepo.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _therapyRepo.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _therapyRepo.Setup(r => r.GetNamedRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, IReadOnlyList<TherapySettings>>());
+        _therapyRepo.Setup(r => r.GetByGuidRangesAsync(It.IsAny<IReadOnlyCollection<(string Id, Guid Low, Guid High)>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, TherapySettings>());
+        _therapyRepo.Setup(r => r.GetDocumentIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
 
         _sut = new ProfileProjectionService(
             _therapyRepo.Object,
@@ -138,10 +149,10 @@ public class ProfileProjectionServiceTests
     public async Task GetProfileByIdAsync_ByLegacyId_ReturnsProfile()
     {
         var correlationId = Guid.NewGuid();
-        var settings = CreateTherapySettings(correlationId: correlationId, legacyId: "abc123:Default");
+        var settings = CreateTherapySettings(correlationId: correlationId, legacyId: "abc123");
 
-        _therapyRepo.Setup(r => r.GetByLegacyIdAsync("abc123", default))
-            .ReturnsAsync(settings);
+        _therapyRepo.Setup(r => r.GetByLegacyIdsAsync(It.Is<IEnumerable<string>>(ids => ids.Contains("abc123")), default))
+            .ReturnsAsync([settings]);
         SetupDocumentRows(settings);
         SetupCorrelationLookups(correlationId);
 
@@ -158,10 +169,8 @@ public class ProfileProjectionServiceTests
         var correlationId = Guid.NewGuid();
         var settings = CreateTherapySettings(id: id, correlationId: correlationId);
 
-        _therapyRepo.Setup(r => r.GetByLegacyIdAsync(id.ToString(), default))
-            .ReturnsAsync((TherapySettings?)null);
-        _therapyRepo.Setup(r => r.GetByIdAsync(id, default))
-            .ReturnsAsync(settings);
+        _therapyRepo.Setup(r => r.GetByIdsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Single() == id), default))
+            .ReturnsAsync([settings]);
         SetupDocumentRows(settings);
         SetupCorrelationLookups(correlationId);
 
@@ -173,10 +182,6 @@ public class ProfileProjectionServiceTests
     [Fact]
     public async Task GetProfileByIdAsync_NotFound_ReturnsNull()
     {
-        _therapyRepo.Setup(r => r.GetByLegacyIdAsync("missing", default))
-            .ReturnsAsync((TherapySettings?)null);
-        _therapyRepo.Setup(r => r.GetDocumentRowsAsync("missing", default))
-            .ReturnsAsync([]);
 
         var result = await _sut.GetProfileByIdAsync("missing");
 
@@ -715,8 +720,6 @@ public class ProfileProjectionServiceTests
             correlationId: correlationId,
             legacyId: "507f1f77bcf86cd799439011:Default");
 
-        _therapyRepo.Setup(r => r.GetByLegacyIdAsync("507f1f77bcf86cd799439011", default))
-            .ReturnsAsync(settings);
         SetupDocumentRows(settings);
         SetupCorrelationLookups(correlationId);
 
@@ -918,7 +921,6 @@ public class ProfileProjectionServiceTests
     {
         var correlationId = Guid.NewGuid();
         var settings = CreateTherapySettings(correlationId: correlationId, legacyId: "doc:Default");
-        _therapyRepo.Setup(r => r.GetByLegacyIdAsync("doc", default)).ReturnsAsync(settings);
         SetupDocumentRows(settings);
         SetupCorrelationLookups(correlationId);
         _therapyRepo.Setup(r => r.GetNewestDocumentIdAsync(default)).ReturnsAsync(newest);
@@ -1011,7 +1013,6 @@ public class ProfileProjectionServiceTests
     public async Task AStoredRead_ServesNoRegistration_AndReadsNone()
     {
         var settings = CreateTherapySettings(legacyId: "doc:Default");
-        _therapyRepo.Setup(r => r.GetByLegacyIdAsync("doc", default)).ReturnsAsync(settings);
         SetupDocumentRows(settings);
         Registered(Registration(RowWritten));
 
@@ -1026,7 +1027,6 @@ public class ProfileProjectionServiceTests
     public async Task WithoutARegistration_TheDocumentsAreNotRanked()
     {
         var settings = CreateTherapySettings(legacyId: "doc:Default");
-        _therapyRepo.Setup(r => r.GetByLegacyIdAsync("doc", default)).ReturnsAsync(settings);
         SetupDocumentRows(settings);
 
         await _sut.GetProfileByIdAsync("doc");
@@ -1445,8 +1445,12 @@ public class ProfileProjectionServiceTests
 
     private void SetupDocumentRows(TherapySettings settings)
     {
-        _therapyRepo.Setup(r => r.GetDocumentRowsAsync(TherapySettings.DocumentIdOf(settings), default))
+        var documentId = TherapySettings.DocumentIdOf(settings);
+        _therapyRepo.Setup(r => r.GetDocumentRowsAsync(documentId, default))
             .ReturnsAsync([settings]);
+        _therapyRepo.Setup(r => r.GetDocumentRowsAsync(
+                It.Is<IReadOnlyCollection<string>>(ids => ids.Contains(documentId)), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, IReadOnlyList<TherapySettings>> { [documentId] = [settings] });
     }
 
     private void SetupCorrelationLookups(
