@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import {
     Card,
     CardContent,
@@ -17,13 +18,16 @@
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import CircleX from "@lucide/svelte/icons/circle-x";
+  import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { toast } from "svelte-sonner";
   import {
     RelayConnectionPhase,
     RelayEntitlementStanding,
     RelayEntitlementState,
+    RelayPlanCheckOutcome,
     RelayProblem,
     type RelayDisconnectResponse,
+    type RelayPlanCheckResponse,
     type RelayStatus,
   } from "#lib/api/index.js";
   import { errorCode } from "#lib/forms/submit-error.js";
@@ -36,11 +40,19 @@
     onCancel: () => Promise<void>;
     onDisconnect: () => Promise<RelayDisconnectResponse>;
     onSetSignIn: (on: boolean) => Promise<void>;
+    /** Fetches the plan token now. The page takes the status in the response. */
+    onCheck: () => Promise<RelayPlanCheckResponse>;
   }
 
-  let { status, onConnect, onCancel, onDisconnect, onSetSignIn }: Props = $props();
+  let { status, onConnect, onCancel, onDisconnect, onSetSignIn, onCheck }: Props = $props();
+
+  /** How long "Check now" stays off after a check. The server also fetches at most every 15 seconds. */
+  const CHECK_COOLDOWN_MS = 10_000;
 
   let busy = $state(false);
+  let checking = $state(false);
+  let checkCoolingDown = $state(false);
+  let checkOutcome = $state<RelayPlanCheckOutcome | null>(null);
 
   const phase = $derived(status?.phase ?? RelayConnectionPhase.NotConnected);
   const entitlement = $derived(status?.entitlement);
@@ -57,6 +69,41 @@
         status?.problem === RelayProblem.ExpiredToken ||
         status?.problem === RelayProblem.InvalidResponse)
   );
+
+  /** The plan stopped, or this server has no current plan token: a check can show it runs again. */
+  const canCheck = $derived(
+    phase === RelayConnectionPhase.Connected &&
+      !keyUnreadable &&
+      (entitlement?.state === RelayEntitlementState.Ended ||
+        entitlement?.standing === RelayEntitlementStanding.Expired)
+  );
+
+  const checkText: Record<RelayPlanCheckOutcome, string> = {
+    [RelayPlanCheckOutcome.Relaying]: "Relaying again.",
+    [RelayPlanCheckOutcome.Stopped]: "Still stopped. The plan is not paid.",
+    [RelayPlanCheckOutcome.Unreachable]:
+      "Could not get a plan token from the relay. This server tries again automatically.",
+    [RelayPlanCheckOutcome.NotConnected]: "This server is not connected to the relay. Connect again.",
+  };
+
+  let cooldownTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(cooldownTimer));
+
+  async function check() {
+    if (checking || checkCoolingDown) return;
+    checking = true;
+    checkOutcome = null;
+    try {
+      const result = await onCheck();
+      checkOutcome = result.outcome ?? RelayPlanCheckOutcome.Unreachable;
+    } catch {
+      checkOutcome = RelayPlanCheckOutcome.Unreachable;
+    } finally {
+      checking = false;
+      checkCoolingDown = true;
+      cooldownTimer = setTimeout(() => (checkCoolingDown = false), CHECK_COOLDOWN_MS);
+    }
+  }
 
   const problemText: Record<RelayProblem, string> = {
     [RelayProblem.AccessDenied]: "The connection was refused in your Nocturne account.",
@@ -298,6 +345,36 @@
             </dd>
           {/if}
         </dl>
+
+        {#if canCheck || checkOutcome}
+          <div class="flex flex-wrap items-center gap-3" data-testid="relay-check">
+            {#if canCheck}
+              <Button
+                variant="outline"
+                size="sm"
+                onclick={check}
+                disabled={busy || checking || checkCoolingDown}
+              >
+                <RefreshCw class={checking ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+                Check now
+              </Button>
+            {/if}
+            {#if checkOutcome}
+              <p class="flex items-center gap-2 text-sm" role="status" data-testid="relay-check-result">
+                {#if checkOutcome === RelayPlanCheckOutcome.Relaying}
+                  <CircleCheck class="h-4 w-4 text-success" />
+                {:else}
+                  <CircleX class="h-4 w-4 text-destructive" />
+                {/if}
+                {checkText[checkOutcome]}
+              </p>
+            {:else if canCheck}
+              <p class="text-sm text-muted-foreground">
+                This server checks the plan every few minutes. If you paid, select Check now.
+              </p>
+            {/if}
+          </div>
+        {/if}
 
         {#if entitlement?.standing === RelayEntitlementStanding.Expired}
           <Alert.Root variant="destructive">

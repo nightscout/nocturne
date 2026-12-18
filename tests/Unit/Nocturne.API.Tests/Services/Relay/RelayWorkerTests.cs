@@ -238,6 +238,131 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task APlanPaidAgainAfterItEndedRelaysAgainWithinAboutAMinute()
+    {
+        var instanceId = await _rig.ConnectAsync();
+        await OpenAsync();
+        _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(RelayEntitlementState.Ended);
+        await _rig.Relay.PushPlanAsync(instanceId);
+        await ClosedAsync(RelayProtocol.CloseCodes.EntitlementEnded);
+
+        // The renewal lands 10 seconds after the close, as it did when this was found.
+        await TickEveryAsync(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10));
+        _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(RelayEntitlementState.Active);
+
+        var delay = await TimeUntilOpenAsync(TimeSpan.FromSeconds(5), RelayProtocol.EntitlementRefresh);
+        delay.Should().BeLessThanOrEqualTo(
+            RelayWorker.StoppedRecheckFast * 1.25,
+            "a stopped plan is fetched about every minute, not at the hourly fetch");
+    }
+
+    [Fact]
+    public async Task AnEndedPlanIsFetchedEveryMinuteForHalfAnHourThenEveryFewMinutes()
+    {
+        var instanceId = await _rig.ConnectAsync();
+        await OpenAsync();
+        _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(RelayEntitlementState.Ended);
+        await _rig.Relay.PushPlanAsync(instanceId);
+        await ClosedAsync(RelayProtocol.CloseCodes.EntitlementEnded);
+        var fetches = EntitlementFetches();
+
+        await TickEveryAsync(TimeSpan.FromSeconds(30), RelayWorker.StoppedFastWindow);
+        EntitlementFetches().Should().BeInRange(fetches + 29, fetches + 31, "one fetch a minute for the first half hour");
+
+        fetches = EntitlementFetches();
+        await TickEveryAsync(TimeSpan.FromSeconds(30), TimeSpan.FromHours(1));
+        EntitlementFetches().Should().BeInRange(fetches + 7, fetches + 9, "7.5 minutes apart at the middle of the jitter");
+        _rig.Relay.Sockets.Reader.TryRead(out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ATokenThatSaysEndedWithNoCloseIsFetchedEveryMinuteToo()
+    {
+        // A process that starts with an ended token stored never saw the relay close the socket.
+        await _rig.ConnectAsync(new FakeRelay.TokenShape(RelayEntitlementState.Ended));
+        var fetches = EntitlementFetches();
+
+        await TickEveryAsync(TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(5));
+
+        EntitlementFetches().Should().BeInRange(fetches + 4, fetches + 6);
+        _rig.Worker.SessionTask.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task OnceThePlanRunsAgainTheTokenIsFetchedHourly()
+    {
+        // The clock runs for an hour with the socket open, past every heartbeat the relay would see.
+        _rig.Relay.IdleTimeout = null;
+        var instanceId = await _rig.ConnectAsync();
+        await OpenAsync();
+        _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(RelayEntitlementState.Ended);
+        await _rig.Relay.PushPlanAsync(instanceId);
+        await ClosedAsync(RelayProtocol.CloseCodes.EntitlementEnded);
+        _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(RelayEntitlementState.Active);
+        await TimeUntilOpenAsync(TimeSpan.FromSeconds(5), RelayProtocol.EntitlementRefresh);
+        var fetches = EntitlementFetches();
+
+        await TickEveryAsync(TimeSpan.FromMinutes(1), RelayProtocol.EntitlementRefresh - TimeSpan.FromMinutes(1));
+        EntitlementFetches().Should().Be(fetches, "an active plan goes back to the hourly fetch");
+
+        await TickEveryAsync(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+        EntitlementFetches().Should().Be(fetches + 1);
+    }
+
+    [Fact]
+    public async Task CheckNowOnAPlanPaidAgainFetchesAtOnceAndOpensTheSocket()
+    {
+        var instanceId = await _rig.ConnectAsync();
+        await OpenAsync();
+        _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(RelayEntitlementState.Ended);
+        await _rig.Relay.PushPlanAsync(instanceId);
+        await ClosedAsync(RelayProtocol.CloseCodes.EntitlementEnded);
+        _rig.Time.Advance(TimeSpan.FromSeconds(10));
+        _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(RelayEntitlementState.Active);
+        var fetches = EntitlementFetches();
+
+        var check = _rig.PlanCheck.CheckAsync(CancellationToken.None);
+        await Until(() => _rig.Entitlements.Stored(_rig.Store.Current)?.State == RelayEntitlementState.Active);
+        EntitlementFetches().Should().Be(fetches + 1);
+        await OpenAsync();
+
+        (await check.WaitAsync(Wait)).Should().Be(RelayPlanCheckOutcome.Relaying);
+        _rig.State.Snapshot().Connected.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CheckNowOnAPlanStillEndedSaysSoAndPressesCloseTogetherFetchOnce()
+    {
+        var instanceId = await _rig.ConnectAsync();
+        await OpenAsync();
+        _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(RelayEntitlementState.Ended);
+        await _rig.Relay.PushPlanAsync(instanceId);
+        await ClosedAsync(RelayProtocol.CloseCodes.EntitlementEnded);
+        var fetches = EntitlementFetches();
+
+        (await _rig.PlanCheck.CheckAsync(CancellationToken.None)).Should().Be(RelayPlanCheckOutcome.Stopped);
+        _rig.Time.Advance(TimeSpan.FromSeconds(5));
+        (await _rig.PlanCheck.CheckAsync(CancellationToken.None)).Should().Be(RelayPlanCheckOutcome.Stopped);
+        EntitlementFetches().Should().Be(fetches + 1);
+
+        _rig.Time.Advance(RelayPlanCheck.MinInterval);
+        (await _rig.PlanCheck.CheckAsync(CancellationToken.None)).Should().Be(RelayPlanCheckOutcome.Stopped);
+        EntitlementFetches().Should().Be(fetches + 2);
+        _rig.Worker.SessionTask.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task CheckNowSaysWhenTheRelayCannotBeReachedOrTheServerIsNotConnected()
+    {
+        (await _rig.PlanCheck.CheckAsync(CancellationToken.None)).Should().Be(RelayPlanCheckOutcome.NotConnected);
+        EntitlementFetches().Should().Be(0);
+
+        await _rig.ConnectAsync(new FakeRelay.TokenShape(RelayEntitlementState.Ended));
+        _rig.Relay.Unreachable = true;
+        (await _rig.PlanCheck.CheckAsync(CancellationToken.None)).Should().Be(RelayPlanCheckOutcome.Unreachable);
+    }
+
+    [Fact]
     public async Task ARelayRestartReconnectsWithinSeconds()
     {
         await _rig.ConnectAsync();
@@ -694,6 +819,37 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     {
         (await _rig.Worker.SessionTask!.WaitAsync(Wait)).Should().Be(code);
         await _rig.Worker.TickAsync(CancellationToken.None);
+    }
+
+    /// <summary>Ticks the worker every <paramref name="step"/> for <paramref name="span"/>.</summary>
+    private async Task TickEveryAsync(TimeSpan step, TimeSpan span)
+    {
+        for (var elapsed = TimeSpan.Zero; elapsed < span; elapsed += step)
+        {
+            _rig.Time.Advance(step);
+            await _rig.Worker.TickAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// Ticks the worker every <paramref name="step"/> until it opens the socket, as its loop does, and
+    /// returns how long that took.
+    /// </summary>
+    private async Task<TimeSpan> TimeUntilOpenAsync(TimeSpan step, TimeSpan limit)
+    {
+        for (var waited = TimeSpan.Zero; waited <= limit; waited += step)
+        {
+            if (_rig.Worker.SessionTask is not null)
+            {
+                await _rig.Relay.Sockets.Reader.ReadAsync().AsTask().WaitAsync(Wait);
+                return waited;
+            }
+
+            _rig.Time.Advance(step);
+            await _rig.Worker.TickAsync(CancellationToken.None);
+        }
+
+        throw new TimeoutException("The worker did not open the socket.");
     }
 
     /// <summary>Advances the clock a quarter second at a time until the worker opens a socket again.</summary>

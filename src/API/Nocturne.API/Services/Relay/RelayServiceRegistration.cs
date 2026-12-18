@@ -22,6 +22,7 @@ public static class RelayServiceRegistration
         services.AddSingleton<RelayWakeup>();
         services.AddSingleton<RelayConnector>();
         services.AddSingleton<RelayStatusReader>();
+        services.AddSingleton<RelayPlanCheck>();
         services.AddSingleton<RelayHealthService>();
         services.AddSingleton<IRelayChannelGate, RelayChannelGate>();
         services.AddSingleton<IRelaySignInSwitch, RelaySignInSwitch>();

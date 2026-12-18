@@ -35,6 +35,7 @@ internal sealed class RelayRig : IAsyncDisposable
         {
             Jitter = () => 0.5,
         };
+        PlanCheck = new RelayPlanCheck(Store, Entitlements, State, Wakeup, Time);
         Status = new RelayStatusReader(Store, Entitlements, State, Options, baseDomain, Providers.Object, Subjects.Object, SignInSwitch, Time);
         Sender = new RelayDiscordSender(Chat, Time, NullLogger<RelayDiscordSender>.Instance);
         Links = new RelayDiscordLinks(
@@ -106,6 +107,7 @@ internal sealed class RelayRig : IAsyncDisposable
     public RelayChat Chat { get; }
     public RelayWorker Worker { get; }
     public RelayStatusReader Status { get; }
+    public RelayPlanCheck PlanCheck { get; }
 
     /// <summary>Connects through the device-code flow, approved at the first poll. Returns the instance id.</summary>
     public async Task<string> ConnectAsync(FakeRelay.TokenShape? plan = null)
