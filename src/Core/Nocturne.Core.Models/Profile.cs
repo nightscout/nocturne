@@ -118,12 +118,14 @@ public class Profile
     public string? EnteredBy { get; set; }
 
     /// <summary>
-    /// The connector that published this profile, one of <see cref="Core.Constants.DataSources"/>.
-    /// Not stored: it is set only on a record a connector publishes, for the events that follow its write.
+    /// The connector that published this profile, one of <see cref="Core.Constants.DataSources"/>, stored on the
+    /// rows it decomposes into and read by the events that follow its write.
     /// </summary>
-    [JsonPropertyName("data_source")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    [NocturneOnly]
+    /// <remarks>
+    /// Never read from a body: only a connector's in-process publish sets it, so an uploader or an imported
+    /// document cannot name the connector its rows belong to.
+    /// </remarks>
+    [JsonIgnore]
     public string? DataSource { get; set; }
 
     /// <summary>
