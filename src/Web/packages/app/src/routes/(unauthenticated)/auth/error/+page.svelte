@@ -73,7 +73,8 @@
       [AuthErrorCode.OidcDisabled]: "Sign-in with a provider is turned off.",
       [AuthErrorCode.RelayConsentDeclined]:
         "The sign-in through Nocturne Relay was stopped on the consent page.",
-      [AuthErrorCode.RelayNotLinked]: "This server does not accept new Nocturne Relay sign-ins now.",
+      [AuthErrorCode.RelayNotLinked]:
+        "This server does not accept new Nocturne Relay sign-ins now.",
       [AuthErrorCode.RelayPlanEnded]: "The Nocturne Relay plan of this server has ended.",
       [AuthErrorCode.RelayUnavailable]: "Nocturne Relay cannot sign you in now.",
       [AuthErrorCode.RelayDenied]: "The account provider refused the sign-in.",

@@ -49,7 +49,7 @@ public sealed class OidcProviderAdminRelayRowTests : IDisposable
             new ConfiguredOidcProviderIds(),
             _relaySignIn.Object);
         _controller = new OidcProviderAdminController(
-            _providers, new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System), Mock.Of<IHttpClientFactory>())
+            _providers, new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System), Mock.Of<IHttpClientFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.API.Controllers.V4.TenantAdmin.OidcProviderAdminController>.Instance)
         {
             ControllerContext = new ControllerContext
             {
