@@ -17,7 +17,8 @@ public class ShippedBundleTests
 {
     public static TheoryData<string> Bundles => new(
         Path.Combine("deploy", "docker-compose", "docker-compose.yaml"),
-        Path.Combine("deploy", "portainer", "docker-compose.yaml"));
+        Path.Combine("deploy", "portainer", "docker-compose.yaml"),
+        Path.Combine("deploy", "vm", "bundle", "docker-compose.yaml"));
 
     [Theory]
     [MemberData(nameof(Bundles))]
@@ -63,6 +64,7 @@ public class ShippedBundleTests
     {
         { Path.Combine("deploy", "docker-compose", "docker-compose.yaml"), Path.Combine("deploy", "docker-compose", ".env.example") },
         { Path.Combine("deploy", "portainer", "docker-compose.yaml"), Path.Combine("deploy", "portainer", ".env.example") },
+        { Path.Combine("deploy", "vm", "bundle", "docker-compose.yaml"), Path.Combine("deploy", "vm", "bundle", ".env.example") },
     };
 
     [Theory]
@@ -84,6 +86,6 @@ public class ShippedBundleTests
             "Compose prints a warning for each variable it reads that is neither set nor given a default, on every command");
     }
 
-    private static YamlMappingNode ShippedService(string bundle, string name)
+    internal static YamlMappingNode ShippedService(string bundle, string name)
         => Service(File.ReadAllText(Path.Combine(RepoTree.Root, bundle)), name);
 }

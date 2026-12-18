@@ -46,6 +46,13 @@ class Program
             true
         );
 
+        // First-boot setup page and DuckDNS updater for the one-click cloud images, both behind
+        // Compose profiles. See SelfHostSetup.
+        var enableSelfHostSetup = builder.Configuration.GetValue(
+            "Aspire:OptionalServices:SelfHostSetup:Enabled",
+            false
+        );
+
         var compose = builder.AddDockerComposeEnvironment("compose");
         if (!includeDashboard)
         {
@@ -992,6 +999,11 @@ class Program
             }
         }
 
+        if (builder.ExecutionContext.IsPublishMode && enableSelfHostSetup)
+        {
+            builder.AddSelfHostSetup();
+        }
+
         // ------------------------------------------------------------------
         // Watchtower (optional)
         // ------------------------------------------------------------------
@@ -1044,7 +1056,12 @@ class Program
             builder.AddByoProxyComposePublisher();
             builder.AddPostgresDataComposePublisher();
             builder.AddInstallScriptPublisher();
-            builder.AddHomeAssistantAppPublisher();
+            // The Home Assistant app is built from the default stack. The one-click VM bundle's
+            // first-boot services have no place in it, and that publish keeps only its compose.
+            if (!enableSelfHostSetup)
+            {
+                builder.AddHomeAssistantAppPublisher();
+            }
         }
 
         var app = builder.Build();
