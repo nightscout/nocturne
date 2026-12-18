@@ -227,12 +227,10 @@ public class MigrationRecentFirstTests
         var status = await RunAsync(provider, ["entries", "treatments", "devicestatus"]);
 
         status.State.Should().Be(MigrationJobState.Completed);
-        status.CollectionProgress["entries"].FailureReason.Should().BeNull("both its parts were read");
+        status.CollectionProgress["entries"].FailureCause.Should().BeNull("both its parts were read");
         status.CollectionProgress["entries"].DocumentsMigrated.Should().Be(2);
         status.CollectionProgress["treatments"].DocumentsMigrated.Should().Be(1);
-        status.CollectionProgress["devicestatus"].FailureReason.Should()
-            .Be("The older history was not imported because the connection to Nightscout had already failed.");
-        status.ErrorMessage.Should().NotContain("not attempted");
+        status.CollectionProgress["devicestatus"].FailureCause.Should().Be(MigrationFailureCause.Unreachable);
     }
 
     /// <summary>
@@ -240,10 +238,10 @@ public class MigrationRecentFirstTests
     /// too, but may resolve later, so it reads as the connection failing.
     /// </summary>
     [Theory]
-    [InlineData(true, "The older history was not imported because Nocturne had already stopped a request to Nightscout.")]
-    [InlineData(false, "The older history was not imported because the connection to Nightscout had already failed.")]
+    [InlineData(true, MigrationFailureCause.NotSent)]
+    [InlineData(false, MigrationFailureCause.Unreachable)]
     public async Task A_request_not_sent_in_the_older_history_names_what_each_collection_is_missing(
-        bool isFinal, string laterReason)
+        bool isFinal, MigrationFailureCause cause)
     {
         var handler = new DatedNightscout(
             entries: [Start.AddDays(-1), Start.AddDays(-400)],
@@ -257,8 +255,8 @@ public class MigrationRecentFirstTests
         var status = await RunAsync(provider, ["entries", "treatments", "devicestatus"]);
 
         status.State.Should().Be(MigrationJobState.Completed);
-        status.CollectionProgress["treatments"].FailureReason.Should().Be(RefusalMessage);
-        status.CollectionProgress["devicestatus"].FailureReason.Should().Be(laterReason);
+        status.CollectionProgress["treatments"].FailureCause.Should().Be(cause);
+        status.CollectionProgress["devicestatus"].FailureCause.Should().Be(cause);
     }
 
     [Fact]
@@ -315,7 +313,7 @@ public class MigrationRecentFirstTests
 
         status.State.Should().Be(MigrationJobState.Completed);
         status.CollectionProgress["entries"].DocumentsMigrated.Should().Be(1);
-        status.CollectionProgress["treatments"].FailureReason.Should().NotBeNull();
+        status.CollectionProgress["treatments"].FailureCause.Should().NotBeNull();
         handler.Requests.Count(r => r.StartsWith("/api/v1/treatments.json")).Should()
             .Be(1, "a failed collection is not read again");
     }

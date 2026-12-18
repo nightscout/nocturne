@@ -41,7 +41,7 @@ public sealed class ProfileSocketCollection(
         Stored(await writes.CreateProfilesAsync([record], cancellationToken));
 
     protected override async Task<bool> UpdateAsync(string id, Profile record, CancellationToken cancellationToken) =>
-        await writes.UpdateProfileAsync(id, record, cancellationToken) is not null;
+        await writes.UpdateProfileAsync(id, record, cancellationToken) is { NothingToWrite: false };
 
     protected override Task DeleteAsync(string id, CancellationToken cancellationToken) =>
         writes.DeleteProfileAsync(id, cancellationToken);
@@ -60,7 +60,7 @@ public sealed class ProfileSocketCollection(
         if (record.IsValid == false)
             return [.. (await CreateAsync(record, cancellationToken)).Select(Written)];
 
-        return await writes.UpdateProfileAsync(id, record, cancellationToken) is { } replaced
+        return await writes.UpdateProfileAsync(id, record, cancellationToken) is { NothingToWrite: false } replaced
             ? [Written(replaced.Saved)]
             : [];
     }

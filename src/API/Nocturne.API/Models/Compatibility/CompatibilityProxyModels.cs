@@ -1,4 +1,29 @@
+using System.Text.Json.Serialization;
+
 namespace Nocturne.API.Models.Compatibility;
+
+/// <summary>Why a request to Nightscout got no answer.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ForwardingFailure>))]
+public enum ForwardingFailure
+{
+    /// <summary>The request failed and nothing names the cause.</summary>
+    Failed,
+
+    /// <summary>No Nightscout URL is configured.</summary>
+    NotConfigured,
+
+    /// <summary>The Nightscout URL is not an http or https address.</summary>
+    InvalidUrl,
+
+    /// <summary>The path holds a Nocturne credential, which is never sent to another host.</summary>
+    CredentialRoute,
+
+    /// <summary>The path leaves the Nightscout URL.</summary>
+    OutsideBase,
+
+    /// <summary>Nightscout did not answer in time.</summary>
+    TimedOut,
+}
 
 /// <summary>
 /// Represents a cloned HTTP request for forwarding
@@ -77,13 +102,14 @@ public class TargetResponse
     public bool IsSuccess { get; set; }
 
     /// <summary>
-    /// Error message if request failed
+    /// Why the request failed, or <see langword="null"/> when it got an answer. The text of the
+    /// failure is in the server log.
     /// </summary>
-    public string? ErrorMessage { get; set; }
+    public ForwardingFailure? Failure { get; set; }
 
     /// <summary>
     /// Whether the request was not sent because its path holds a Nocturne credential or leaves the
-    /// Nightscout address. <see cref="ErrorMessage"/> says which.
+    /// Nightscout address. <see cref="Failure"/> says which.
     /// </summary>
     public bool Refused { get; set; }
 }

@@ -142,26 +142,19 @@ public class RoleController : ControllerBase
         if (violation != null)
             return GrantProblem(violation);
 
-        try
-        {
-            var result = await _roleService.UpdateRoleAsync(
-                _tenantAccessor.TenantId, id, request.Name, request.Description, request.Permissions, grantedScopes,
-                HttpContext.GetSubjectId(), ct);
-            if (result == null)
-                return NotFound();
+        var result = await _roleService.UpdateRoleAsync(
+            _tenantAccessor.TenantId, id, request.Name, request.Description, request.Permissions, grantedScopes,
+            HttpContext.GetSubjectId(), ct);
+        if (result == null)
+            return NotFound();
 
-            if (result.Role is null)
-                return SaveProblem(result);
+        if (result.Role is null)
+            return SaveProblem(result);
 
-            if (holders.HeldByPublic.Contains(id))
-                publicAccessCache.Evict(_tenantAccessor.TenantId);
+        if (holders.HeldByPublic.Contains(id))
+            publicAccessCache.Evict(_tenantAccessor.TenantId);
 
-            return Ok(result.Role);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
+        return Ok(result.Role);
     }
 
     /// <summary>

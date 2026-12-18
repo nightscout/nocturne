@@ -178,7 +178,7 @@ public class MigrationSourceIdentityTests
             NightscoutUrl = TokenUrl,
         });
 
-        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.IsSuccess.Should().BeTrue();
         result.SiteName.Should().Be(ShownUrl);
     }
 
@@ -400,7 +400,7 @@ public class MigrationSourceIdentityTests
 
         var result = response.Result.Should().BeOfType<OkObjectResult>().Subject.Value
             .Should().BeOfType<TestMigrationConnectionResult>().Subject;
-        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.IsSuccess.Should().BeTrue();
         handler.Requests.Should().ContainSingle().Which.GetLeftPart(UriPartial.Query).Should().Be(reached);
     }
 

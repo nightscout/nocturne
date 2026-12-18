@@ -27,6 +27,24 @@ using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Tests.Migration;
 
+/// <summary>A logger that keeps the message of every exception it is given.</summary>
+internal sealed class ExceptionLog : ILogger
+{
+    public List<string> Messages { get; } = [];
+
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(
+        LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+        Func<TState, Exception?, string> formatter)
+    {
+        if (exception is not null)
+            Messages.Add(exception.Message);
+    }
+}
+
 /// <summary>
 /// Runs a real <see cref="MigrationJob"/> in API mode against a stubbed Nightscout, with the entry
 /// import and every decomposer mocked out — what the source answers is the input under test, not

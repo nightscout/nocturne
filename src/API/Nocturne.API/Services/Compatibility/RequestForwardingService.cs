@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.Extensions.Options;
 using Nocturne.API.Configuration;
 using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
@@ -25,7 +24,7 @@ public interface IRequestForwardingService
     /// Returns <see langword="null"/> when the circuit breaker is open, avoiding unnecessary
     /// network calls while Nightscout is unavailable. A path that
     /// <see cref="CredentialPathRedactor.CarriesCredentialRoute"/> is not sent: the response carries
-    /// <see cref="CredentialPathRedactor.CredentialRouteMessage"/>.
+    /// <see cref="ForwardingFailure.CredentialRoute"/>.
     /// </summary>
     Task<TargetResponse?> ForwardToNightscoutAsync(
         ClonedRequest request,
@@ -60,16 +59,14 @@ public interface IRequestForwardingService
 /// is kept for the request's tenant and for proxy traffic only.
 /// </para>
 /// <para>
-/// Error messages are filtered through <see cref="Configuration.CompatibilityProxyConfiguration"/>
-/// redaction rules before being stored or forwarded, preventing Nightscout credentials from
-/// leaking into logs or discrepancy reports.
+/// A failure is returned as a <see cref="ForwardingFailure"/>, never as the exception's text; the
+/// exception goes to the log.
 /// </para>
 /// </remarks>
 /// <seealso cref="IRequestForwardingService"/>
 public class RequestForwardingService : IRequestForwardingService
 {
     private readonly IHttpClientFactory _httpClientFactory;
-    private readonly IOptions<CompatibilityProxyConfiguration> _configuration;
     private readonly NightscoutConnectorConfiguration _nightscoutConfig;
     private readonly NightscoutCircuitBreaker _circuitBreaker;
     private readonly ITenantAccessor _tenant;
@@ -82,7 +79,6 @@ public class RequestForwardingService : IRequestForwardingService
     /// </summary>
     public RequestForwardingService(
         IHttpClientFactory httpClientFactory,
-        IOptions<CompatibilityProxyConfiguration> configuration,
         NightscoutConnectorConfiguration nightscoutConfig,
         NightscoutCircuitBreaker circuitBreaker,
         ITenantAccessor tenant,
@@ -91,7 +87,6 @@ public class RequestForwardingService : IRequestForwardingService
         ILogger<RequestForwardingService> logger)
     {
         _httpClientFactory = httpClientFactory;
-        _configuration = configuration;
         _nightscoutConfig = nightscoutConfig;
         _circuitBreaker = circuitBreaker;
         _tenant = tenant;
@@ -120,7 +115,7 @@ public class RequestForwardingService : IRequestForwardingService
             _logger.LogWarning(
                 "Nightscout URL not configured [CorrelationId: {CorrelationId}]",
                 _correlationService.GetCurrentCorrelationId());
-            return new TargetResponse { Target = "Nightscout", ErrorMessage = "Nightscout URL not configured" };
+            return new TargetResponse { Target = "Nightscout", Failure = ForwardingFailure.NotConfigured };
         }
 
         if (!NightscoutAddress.TryResolve(nightscoutUrl, out var address))
@@ -128,7 +123,7 @@ public class RequestForwardingService : IRequestForwardingService
             return new TargetResponse
             {
                 Target = "Nightscout",
-                ErrorMessage = NightscoutAddress.InvalidUrlMessage,
+                Failure = ForwardingFailure.InvalidUrl,
                 StatusCode = 500,
             };
         }
@@ -154,7 +149,7 @@ public class RequestForwardingService : IRequestForwardingService
             return new TargetResponse
             {
                 Target = "Nightscout",
-                ErrorMessage = CredentialPathRedactor.CredentialRouteMessage,
+                Failure = ForwardingFailure.CredentialRoute,
                 Refused = true,
             };
         }
@@ -169,7 +164,7 @@ public class RequestForwardingService : IRequestForwardingService
             var forwardedPath = CredentialPathRedactor.WithoutCredentialQuery(request.Path);
             if (!address.TryFor(forwardedPath, out var requestUri))
             {
-                response.ErrorMessage = NightscoutAddress.OutsideBaseMessage;
+                response.Failure = ForwardingFailure.OutsideBase;
                 response.StatusCode = 500;
                 response.Refused = true;
                 return response;
@@ -239,7 +234,7 @@ public class RequestForwardingService : IRequestForwardingService
                 "Request to Nightscout timed out after {Timeout}s [CorrelationId: {CorrelationId}]",
                 timeout.TotalSeconds,
                 correlationId);
-            response.ErrorMessage = "Request timed out";
+            response.Failure = ForwardingFailure.TimedOut;
             response.StatusCode = 408;
         }
         catch (Exception ex) when (ex is HttpRequestException
@@ -257,7 +252,7 @@ public class RequestForwardingService : IRequestForwardingService
                 ex,
                 "Error forwarding request to Nightscout [CorrelationId: {CorrelationId}]",
                 correlationId);
-            response.ErrorMessage = FilterSensitiveErrorMessage(ex.Message);
+            response.Failure = ForwardingFailure.Failed;
             response.StatusCode = 500;
         }
         finally
@@ -282,21 +277,5 @@ public class RequestForwardingService : IRequestForwardingService
     {
         var bytes = SHA1.HashData(Encoding.UTF8.GetBytes(input));
         return Convert.ToHexString(bytes).ToLowerInvariant();
-    }
-
-    private string FilterSensitiveErrorMessage(string errorMessage)
-    {
-        var redactionSettings = _configuration.Value.Redaction;
-        var filteredMessage = errorMessage;
-
-        foreach (var sensitiveField in redactionSettings.GetAllSensitiveFields())
-        {
-            filteredMessage = filteredMessage.Replace(
-                sensitiveField,
-                redactionSettings.ReplacementText,
-                StringComparison.OrdinalIgnoreCase);
-        }
-
-        return filteredMessage;
     }
 }

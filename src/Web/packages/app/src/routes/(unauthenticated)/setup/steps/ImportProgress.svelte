@@ -5,7 +5,11 @@
   import * as migrationRemote from "#lib/api/generated/migrations.generated.remote.js";
   import { MigrationJobState, MigrationPhase } from "#lib/api/index.js";
   import type { CollectionProgress } from "#lib/api/index.js";
-  import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import { CODED_READ_SURFACE, describeRemoteError } from "#lib/forms/submit-error.js";
+  import {
+    migrationRunNote,
+    migrationRunNoteIsFault,
+  } from "#lib/migration/migration-failure-copy.svelte.js";
   import { findSessionJob } from "../migration-session";
   import CollectionLanes from "#lib/components/migration/CollectionLanes.svelte";
   import TimeRemaining from "#lib/components/migration/TimeRemaining.svelte";
@@ -82,7 +86,7 @@
         try {
           resolvedJobId = findSessionJob(await fresh(migrationRemote.getHistory()));
         } catch (err) {
-          error = remoteErrorMessage(err, "Could not look for the import.");
+          error = describeRemoteError(err, "Could not look for the import.", CODED_READ_SURFACE);
           loading = false;
           onSettled?.();
           return;
@@ -135,8 +139,8 @@
             // Already done on the very first poll — user navigated back to review
             if (firstPoll) wasAlreadyDone = true;
             done = true;
-            caveat = status.errorMessage ?? null;
-            caveatIsFault = status.hasFailures ?? false;
+            caveat = migrationRunNote(status);
+            caveatIsFault = migrationRunNoteIsFault(status);
             realProgress = 100;
             onResult?.(caveatIsFault ? "partial" : "complete");
             onSettled?.();
@@ -153,7 +157,7 @@
                 ? "The import was canceled."
                 : status.state === MigrationJobState.Interrupted
                   ? "The import stopped because the server restarted. Start it again from Settings."
-                  : (status.errorMessage ?? "The import stopped because of an error.");
+                  : "The import failed. Check the source details, then start it again from Settings.";
             onResult?.("failed");
             onSettled?.();
             break;

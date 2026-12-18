@@ -26,7 +26,7 @@ public sealed class OidcProviderAdminConfigManagedTests
     public OidcProviderAdminConfigManagedTests()
     {
         _providers.SetupGet(p => p.IsConfigManaged).Returns(true);
-        _controller = new OidcProviderAdminController(_providers.Object, _subjects.Object, Mock.Of<IHttpClientFactory>())
+        _controller = new OidcProviderAdminController(_providers.Object, _subjects.Object, Mock.Of<IHttpClientFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<OidcProviderAdminController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

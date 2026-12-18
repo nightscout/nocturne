@@ -13,11 +13,11 @@ namespace Nocturne.API.Tests.Infrastructure;
 [Trait("Category", "Guard")]
 public class ClientAddressReadGuardTests
 {
-    /// <summary>The two members that read the connection: the resolver and the fallback beside the accessor.</summary>
+    /// <summary>The two members that read the connection: the resolver and the accessor, where no resolver is registered.</summary>
     private static readonly string[] Readers =
     [
         "src/API/Nocturne.API/Authorization/ClientAddressResolver.cs: ClientAddressResolver.Resolve",
-        "src/API/Nocturne.API/Extensions/HttpContextExtensions.cs: HttpContextExtensions.GetClientAddress",
+        "src/API/Nocturne.API/Extensions/HttpContextExtensions.cs: HttpContextExtensions.GetClientIpAddress",
     ];
 
     [Fact]

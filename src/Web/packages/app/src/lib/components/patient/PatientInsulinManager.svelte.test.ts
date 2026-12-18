@@ -11,6 +11,7 @@ const { deleteInsulin, updateInsulin, createInsulin } = vi.hoisted(() => ({
 
 let insulinsCurrent: unknown[] = [];
 let catalogCurrent: unknown[] = [];
+let nameMatches: Record<string, unknown> = {};
 
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
   getInsulins: () => remoteQuery(() => insulinsCurrent),
@@ -21,6 +22,8 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
 
 vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
   getCatalog: () => remoteQuery(() => catalogCurrent),
+  getNameMatch: (params: { name: string }) =>
+    remoteQuery(() => ({ formulation: nameMatches[params.name] })),
 }));
 
 import PatientInsulinManager from "./PatientInsulinManager.svelte";
@@ -30,6 +33,7 @@ describe("PatientInsulinManager", () => {
     vi.clearAllMocks();
     insulinsCurrent = [];
     catalogCurrent = [];
+    nameMatches = {};
   });
 
   describe("inline variant", () => {
@@ -365,6 +369,170 @@ describe("PatientInsulinManager", () => {
       await page.getByLabelText("Brand / name").fill("My mix");
 
       await expect.element(page.getByRole("checkbox", { name: ownLabel })).toBeChecked();
+    });
+  });
+
+  describe("catalog match for a typed name", () => {
+    const ownLabel = "This is my own insulin, not a catalog one";
+    const humalog = {
+      id: "humalog",
+      name: "Humalog (Insulin Lispro)",
+      category: "RapidActing",
+      defaultDia: 4,
+      defaultPeak: 75,
+      curve: "rapid-acting",
+      concentration: 100,
+    };
+    const lantus = {
+      id: "lantus",
+      name: "Lantus (Insulin Glargine)",
+      category: "LongActing",
+      defaultDia: 24,
+      concentration: 100,
+    };
+    const offer = "This name is in the catalog as Humalog (Insulin Lispro).";
+
+    beforeEach(() => {
+      catalogCurrent = [humalog, lantus];
+      nameMatches = { Humalog: humalog, Lantus: lantus };
+    });
+
+    it("offers the formulation a typed catalog name holds", async () => {
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Humalog");
+
+      await expect.element(page.getByText(offer)).toBeVisible();
+    });
+
+    it("offers nothing for a name the catalog does not hold", async () => {
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Fiasp (diluted U10)");
+
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).toBeChecked();
+      await expect.element(page.getByText(/This name is in the catalog/)).not.toBeInTheDocument();
+    });
+
+    it("links the formulation and clears the own flag when the person accepts", async () => {
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Humalog");
+      await page.getByRole("button", { name: "Use Humalog (Insulin Lispro)" }).click();
+
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).not.toBeChecked();
+      await expect.element(page.getByText(offer)).not.toBeInTheDocument();
+      await page.getByRole("button", { name: "Add Insulin", exact: true }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      const sent = createInsulin.mock.calls[0][0];
+      expect(sent.formulationId).toBe("humalog");
+      expect(sent.insulinCategory).toBe("RapidActing");
+      expect(sent.isOwnInsulin).toBeFalsy();
+    });
+
+    it("keeps the insulin as the person's own when they decline", async () => {
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Humalog");
+      await page.getByRole("button", { name: "Keep as my own" }).click();
+
+      await expect.element(page.getByText(offer)).not.toBeInTheDocument();
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).toBeChecked();
+      await page.getByRole("button", { name: "Add Insulin", exact: true }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      const sent = createInsulin.mock.calls[0][0];
+      expect(sent.isOwnInsulin).toBe(true);
+      expect(sent.formulationId).toBeUndefined();
+    });
+
+    it.each([
+      ["dialog", "Add insulin", "Add Insulin"],
+      ["inline", "Add insulin", "Add insulin"],
+    ] as const)(
+      "moves the %s form to the formulation's category and role when the person accepts",
+      async (variant, opener, submit) => {
+        render(PatientInsulinManager, { variant });
+
+        await page.getByRole("button", { name: opener }).click();
+        await page.getByLabelText("Brand / name").fill("Lantus");
+        await page.getByRole("button", { name: "Use Lantus (Insulin Glargine)" }).click();
+
+        await expect.element(page.getByLabelText("Category")).toHaveTextContent("Long acting");
+        await expect
+          .element(page.getByLabelText("Brand / name"))
+          .toHaveValue("Lantus (Insulin Glargine)");
+        await page.getByRole("button", { name: submit, exact: true }).click();
+
+        await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+        const sent = createInsulin.mock.calls[0][0];
+        expect(sent.insulinCategory).toBe("LongActing");
+        expect(sent.role).toBe("Basal");
+        expect(sent.formulationId).toBe("lantus");
+        expect(sent.isOwnInsulin).toBeFalsy();
+      }
+    );
+
+    it("withdraws the offer when the name changes without typing", async () => {
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Humalog");
+      await expect.element(page.getByText(offer)).toBeVisible();
+      await page.getByLabelText("Category").click();
+      await page
+        .getByRole("option", { name: /Long acting/ })
+        .first()
+        .click();
+
+      await expect.element(page.getByText(offer)).not.toBeInTheDocument();
+    });
+
+    it("offers it again when the person changes the name after declining", async () => {
+      nameMatches = { Humalog: humalog, "Humalog KwikPen": humalog };
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Humalog");
+      await page.getByRole("button", { name: "Keep as my own" }).click();
+      await page.getByLabelText("Brand / name").fill("Humalog KwikPen");
+
+      await expect.element(page.getByText(offer)).toBeVisible();
+    });
+
+    it("offers nothing for a saved own insulin until its name is edited", async () => {
+      insulinsCurrent = [
+        {
+          id: "i1",
+          name: "Humalog",
+          insulinCategory: "RapidActing",
+          role: "Bolus",
+          isOwnInsulin: true,
+        },
+      ];
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Edit insulin" }).click();
+      await expect.element(page.getByRole("checkbox", { name: ownLabel })).toBeChecked();
+      await expect.element(page.getByText(/This name is in the catalog/)).not.toBeInTheDocument();
+
+      await page.getByLabelText("Brand / name").fill("Humalog");
+
+      await expect.element(page.getByText(offer)).toBeVisible();
+    });
+
+    it("offers the formulation in the inline form too", async () => {
+      render(PatientInsulinManager, { variant: "inline" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Brand / name").fill("Humalog");
+
+      await expect.element(page.getByText(offer)).toBeVisible();
     });
   });
 

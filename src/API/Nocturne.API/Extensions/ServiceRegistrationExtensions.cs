@@ -12,6 +12,7 @@ using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.AidDetection;
+using Nocturne.API.Services.AppBuilds;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Services.Analytics;
@@ -381,8 +382,7 @@ public static class ServiceRegistrationExtensions
     /// The limiter runs before <c>AuthenticationMiddleware</c>, so a key that reads the auth
     /// context sees nothing and collapses into one shared bucket.
     /// </remarks>
-    internal static IReadOnlyDictionary<string, Func<HttpContext, string>> RateLimitPartitionKeys(
-        ClientRateLimitKey clientRateLimitKey)
+    internal static IReadOnlyDictionary<string, Func<HttpContext, string>> RateLimitPartitionKeys()
     {
         var keys = new Dictionary<string, Func<HttpContext, string>>
         {
@@ -394,7 +394,7 @@ public static class ServiceRegistrationExtensions
             [ClockAlertActionsRateLimitPolicy] = ClockAlertActionsPartitionKey,
         };
         foreach (var (policy, _, _) in ClientAddressPolicies)
-            keys[policy] = clientRateLimitKey.Resolve;
+            keys[policy] = ClientRateLimitKey.Resolve;
         return keys;
     }
 
@@ -516,7 +516,13 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<ITranslationContributionService, GitHubTranslationService>();
         services.AddSingleton<IContentContributionService, GitHubContentService>();
 
+        services.Configure<GitHubBuildAppOptions>(configuration.GetSection(GitHubBuildAppOptions.SectionName));
+        services.AddSingleton<GitHubBuildAppClient>();
+        services.AddSingleton<AppBuildInstallState>();
+        services.AddScoped<AppBuildService>();
+
         services.AddSingleton<IOwnerNoticeLedger, OwnerNoticeLedger>();
+        services.AddSingleton<OwnerNotices>();
 
         // Notices from the operator and connected apps for members' notification trays
         services.AddSingleton<IExternalNotificationLedger, ExternalNotificationLedger>();
@@ -534,6 +540,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<InstanceKeyCheck>();
         services.AddTransient<UndecryptableSecretScanner>();
         services.AddHostedService<InstanceKeyChangeService>();
+        services.AddScheduledJob<KeyRingNoticeJob>();
 
         services.AddScoped<ITranslationDraftService, TranslationDraftService>();
 
@@ -543,12 +550,9 @@ public static class ServiceRegistrationExtensions
     /// <summary>
     /// Registers every rate-limit policy, each partitioned by its entry in <see cref="RateLimitPartitionKeys"/>.
     /// </summary>
-    internal static IServiceCollection AddApiRateLimiting(
-        this IServiceCollection services,
-        IConfiguration configuration
-    )
+    internal static IServiceCollection AddApiRateLimiting(this IServiceCollection services)
     {
-        var partitionKeys = RateLimitPartitionKeys(new ClientRateLimitKey(configuration));
+        var partitionKeys = RateLimitPartitionKeys();
 
         services.AddRateLimiter(options =>
         {
@@ -746,6 +750,9 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<ConfiguredOidcProviderIds>();
         services.AddScoped<IOidcProviderService, OidcProviderService>();
         services.AddScoped<IOidcAuthService, OidcAuthService>();
+        services.AddScoped<IOidcProviderGrantService, OidcProviderGrantService>();
+        services.AddSingleton<IOidcConfigurationSource, OidcConfigurationSource>();
+        services.AddScoped<AppleNotificationService>();
         services.AddScoped<PlatformAdminBootstrapService>();
 
         // OAuth services
@@ -893,10 +900,12 @@ public static class ServiceRegistrationExtensions
         ).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
         {
             ConnectCallback = new PinnedConnector(OutboundAddressPolicy.NotLinkLocal).ConnectAsync,
+            // OidcConfigurationSource holds one client for the life of the process.
+            PooledConnectionLifetime = TimeSpan.FromMinutes(15),
         });
 
         services.AddSingleton<ClientAddressResolver>();
-        services.AddApiRateLimiting(configuration);
+        services.AddApiRateLimiting();
 
         return services;
     }

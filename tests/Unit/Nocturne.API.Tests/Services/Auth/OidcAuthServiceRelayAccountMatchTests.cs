@@ -60,7 +60,7 @@ public sealed class OidcAuthServiceRelayAccountMatchTests : IDisposable
             _relaySignIn.Object);
         var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         var subjectService = new SubjectService(
-            subjects, Mock.Of<IAuthAuditService>(), Mock.Of<IRecoveryCodeService>(), NullLogger<SubjectService>.Instance,
+            subjects, Mock.Of<IAuthAuditService>(), Mock.Of<IRecoveryCodeService>(), new NoProviderGrants(), NullLogger<SubjectService>.Instance,
             TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>());
         _pendingLinks = PendingIdentityLinks.Build(_links, subjects, subjectService, _providers, dataProtection: _dataProtection);
         _service = new OidcAuthService(
@@ -76,6 +76,7 @@ public sealed class OidcAuthServiceRelayAccountMatchTests : IDisposable
             Mock.Of<ITenantRepository>(),
             new SignInCompletion(Mock.Of<ITotpService>(), Mock.Of<ITenantMemberService>(), Mock.Of<ISessionService>(),
                 subjectService, Mock.Of<IAuthAuditService>()),
+            new NoProviderGrants(),
             _relaySignIn.Object,
             _pendingLinks,
             _dataProtection,

@@ -6,6 +6,7 @@ using Nocturne.API.Tests.GoldenFiles.Infrastructure;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.SetupHub;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.Filters;
@@ -80,7 +81,7 @@ public class V4ExceptionTextPipelineTests : IClassFixture<GoldenFileWebAppFactor
     {
         _setupHub
             .Setup(s => s.ConfirmAboutAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new SetupConflictException("There is no patient record to confirm."));
+            .ThrowsAsync(new ConflictRefusedException("There is no patient record to confirm."));
 
         var response = await _client.PostAsync("/api/v4/setup-hub/items/about/confirm", null);
 

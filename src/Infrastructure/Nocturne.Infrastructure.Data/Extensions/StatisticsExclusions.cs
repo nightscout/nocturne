@@ -13,7 +13,9 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// <remarks>
 /// A span covers <c>[start, end)</c>, as <c>IntervalSet.Contains</c> reads it for posted readings, and an open
 /// span covers everything after its start. The spans are read under the caller's row level security, which
-/// hides them from a public share, so a share's statistics still count the readings under them.
+/// shows them to a public share that may read the readings
+/// (<see cref="Core.Models.Authorization.ShareDataCategories.PartlySharedTables"/>), so a share's statistics
+/// are the owner's. A reader limited to recent history sees every span that reaches into its window.
 /// <para>
 /// On PostgreSQL a reading is under a span when more spans have started by its time than have ended, each
 /// count a binary search of the sorted bounds (<c>width_bucket</c>). A lookup of the spans per reading walks

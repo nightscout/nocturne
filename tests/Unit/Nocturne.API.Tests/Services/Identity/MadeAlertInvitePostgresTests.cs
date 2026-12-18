@@ -7,6 +7,7 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Services.Auth;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
@@ -177,6 +178,7 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
             new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             AccountLinkRoutes.Off,
             Revocation(cache),
+            new NoProviderGrants(),
             audit,
             new FakeTimeProvider(Now),
             InertTeamStaff.Announcer(),

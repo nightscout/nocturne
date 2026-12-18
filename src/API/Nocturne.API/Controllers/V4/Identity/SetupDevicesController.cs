@@ -6,7 +6,6 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
-using Nocturne.API.Filters;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Authorization;
@@ -25,7 +24,6 @@ namespace Nocturne.API.Controllers.V4.Identity;
 [Route("api/v4/setup-hub/devices")]
 [Produces("application/json")]
 [Authorize]
-[SetupRefusalFilter]
 public class SetupDevicesController(DeviceSetupService deviceSetup) : ControllerBase
 {
     [HttpGet]

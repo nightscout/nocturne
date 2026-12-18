@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -131,7 +132,7 @@ public class StateSpanRepository : IStateSpanRepository
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         return await PageAsync(
-            BuildFilteredQuery(db, category, state, from, to, source, active),
+            db, BuildFilteredQuery(db, category, state, from, to, source, active),
             count, skip, descending, cancellationToken);
     }
 
@@ -151,7 +152,7 @@ public class StateSpanRepository : IStateSpanRepository
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         return await PageAsync(
-            InCategories(BuildFilteredQuery(db, null, state, from, to, source, active), categories),
+            db, InCategories(BuildFilteredQuery(db, null, state, from, to, source, active), categories),
             count, skip, descending, cancellationToken);
     }
 
@@ -179,7 +180,7 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     private static async Task<IEnumerable<StateSpan>> PageAsync(
-        IQueryable<StateSpanEntity> query, int count, int skip, bool descending, CancellationToken cancellationToken)
+        NocturneDbContext db, IQueryable<StateSpanEntity> query, int count, int skip, bool descending, CancellationToken cancellationToken)
     {
         var ordered = descending
             ? query.OrderByDescending(s => s.StartTimestamp).ThenByDescending(s => s.Id)
@@ -190,7 +191,7 @@ public class StateSpanRepository : IStateSpanRepository
             .Take(count)
             .ToListAsync(cancellationToken);
 
-        return entities.Select(StateSpanMapper.ToDomainModel);
+        return [.. entities.Select(s => Served(db, s))];
     }
 
     /// <inheritdoc />
@@ -209,6 +210,43 @@ public class StateSpanRepository : IStateSpanRepository
         return await query.CountAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// The live spans the reader of <paramref name="db"/> may read, as it may know them. A share knows a span's bounds
+    /// and kind, and a clamped one no start before its window. The rest is left out before a query filters or orders by
+    /// it, so a share cannot learn it by asking for a source, or for the spans that began by a time.
+    /// </summary>
+    private static IQueryable<StateSpanEntity> Readable(NocturneDbContext db)
+    {
+        var spans = db.StateSpans.AsNoTracking();
+        if (!db.IsShareContext)
+            return spans;
+
+        DateTime? from = db.HistoryClamped ? db.Clock.GetUtcNow().UtcDateTime - HistoryClamp.Window : null;
+        var startFloor = from ?? DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);
+        return spans
+            .Where(s => from == null || s.EndTimestamp == null || s.EndTimestamp >= from)
+            .Select(s => new StateSpanEntity
+            {
+                Id = s.Id,
+                Category = s.Category,
+                State = s.State,
+                StartTimestamp = EF.Functions.Greatest(s.StartTimestamp, startFloor),
+                EndTimestamp = s.EndTimestamp,
+                IsDuplicate = s.IsDuplicate,
+                Source = null,
+                MetadataJson = null,
+            });
+    }
+
+    /// <summary><paramref name="row"/> of <see cref="Readable"/> as the reader of <paramref name="db"/> is served it.</summary>
+    private static StateSpan Served(NocturneDbContext db, StateSpanEntity row)
+    {
+        var span = StateSpanMapper.ToDomainModel(row);
+        return db.IsShareContext
+            ? new StateSpan { Category = span.Category, State = span.State, StartTimestamp = span.StartTimestamp, EndTimestamp = span.EndTimestamp }
+            : span;
+    }
+
     private static IQueryable<StateSpanEntity> BuildFilteredQuery(
         NocturneDbContext db,
         StateSpanCategory? category,
@@ -216,10 +254,9 @@ public class StateSpanRepository : IStateSpanRepository
         DateTime? from,
         DateTime? to,
         string? source,
-        bool? active,
-        IQueryable<StateSpanEntity>? rows = null)
+        bool? active)
     {
-        var query = (rows ?? db.StateSpans).AsNoTracking();
+        var query = Readable(db);
 
         if (category.HasValue)
             query = query.Where(s => s.Category == category.Value.ToString());
@@ -250,7 +287,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// </summary>
     /// <param name="id">The unique identifier (GUID or legacy string ID).</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The state span, or null if not found.</returns>
+    /// <returns>The state span, or null if not found. A share is served no span's id, so it finds none.</returns>
     public async Task<StateSpan?> GetStateSpanByIdAsync(
         string id,
         CancellationToken cancellationToken = default
@@ -258,6 +295,9 @@ public class StateSpanRepository : IStateSpanRepository
     {
         var forms = LegacyIdCase.LookupForms(id);
         await using var db = await _contexts.CreateAsync(cancellationToken);
+        if (db.IsShareContext)
+            return null;
+
         var entity = await db.StateSpans.AsNoTracking().FirstOrDefaultAsync(
             s => s.LegacyId != null && forms.Contains(s.LegacyId),
             cancellationToken
@@ -1473,7 +1513,7 @@ public class StateSpanRepository : IStateSpanRepository
             .ThenByDescending(s => s.Id)
             .ToListAsync(cancellationToken);
 
-        return entities.Select(StateSpanMapper.ToDomainModel);
+        return [.. entities.Select(s => Served(db, s))];
     }
 
     /// <inheritdoc />
@@ -1485,14 +1525,13 @@ public class StateSpanRepository : IStateSpanRepository
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var categoryString = category.ToString();
-        var entity = await db.StateSpans
-            .AsNoTracking()
+        var entity = await Readable(db)
             .Where(s => s.Category == categoryString && (state == null || s.State == state))
             .ActiveAt(s => s.StartTimestamp, s => s.EndTimestamp, at)
             .ExcludeDuplicates()
             .OrderByDescending(s => s.StartTimestamp)
             .FirstOrDefaultAsync(cancellationToken);
-        return entity is null ? null : StateSpanMapper.ToDomainModel(entity);
+        return entity is null ? null : Served(db, entity);
     }
 
     /// <inheritdoc />
@@ -1504,13 +1543,12 @@ public class StateSpanRepository : IStateSpanRepository
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var categoryString = category.ToString();
-        var entities = await db.StateSpans
-            .AsNoTracking()
+        var entities = await Readable(db)
             .Where(s => s.Category == categoryString)
             .OverlapsWindow(s => s.StartTimestamp, s => s.EndTimestamp, from, to)
             .OrderBy(s => s.StartTimestamp)
             .ToListAsync(cancellationToken);
-        return [.. entities.Select(StateSpanMapper.ToDomainModel)];
+        return [.. entities.Select(s => Served(db, s))];
     }
 
     /// <inheritdoc />
@@ -1518,11 +1556,11 @@ public class StateSpanRepository : IStateSpanRepository
         DateTime from, DateTime to, CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var entities = await StatisticsExclusions.Live(db.StateSpans.AsNoTracking())
+        var entities = await StatisticsExclusions.Live(Readable(db))
             .Where(s => s.StartTimestamp <= to && (s.EndTimestamp == null || s.EndTimestamp > from))
             .OrderBy(s => s.StartTimestamp)
             .ToListAsync(cancellationToken);
-        return [.. entities.Select(StateSpanMapper.ToDomainModel)];
+        return [.. entities.Select(s => Served(db, s))];
     }
 
     /// <summary>
@@ -1544,7 +1582,7 @@ public class StateSpanRepository : IStateSpanRepository
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var categoryStrings = categories.Select(c => c.ToString()).ToList();
 
-        var query = db.StateSpans.AsNoTracking()
+        var query = Readable(db)
             .Where(s => categoryStrings.Contains(s.Category))
             .ExcludeDuplicates();
 
@@ -1615,7 +1653,7 @@ public class StateSpanRepository : IStateSpanRepository
         // Group results by category
         var result = categories.ToDictionary(c => c, c => new List<StateSpan>());
 
-        foreach (var span in entities.Select(StateSpanMapper.ToDomainModel))
+        foreach (var span in entities.Select(s => Served(db, s)))
             result[span.Category].Add(span);
 
         return result;
@@ -1638,7 +1676,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// <param name="from">The earliest start time to include, inclusive.</param>
     /// <param name="to">The latest start time to include, inclusive.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>A collection of state spans representing activities.</returns>
+    /// <returns>A collection of state spans representing activities, none for a share, which reads no activity.</returns>
     public async Task<IEnumerable<StateSpan>> GetActivityStateSpansAsync(
         int count = 10,
         int skip = 0,
@@ -1648,6 +1686,9 @@ public class StateSpanRepository : IStateSpanRepository
     )
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
+        if (db.IsShareContext)
+            return [];
+
         var query = Activities(db.StateSpans.AsNoTracking())
             .InWindow(s => s.StartTimestamp, from, to)
             .ExcludeDuplicates();
@@ -1674,6 +1715,17 @@ public class StateSpanRepository : IStateSpanRepository
         DateTime notAfter,
         CancellationToken cancellationToken = default
     ) => GetLatestStartAsync(source, NonActivityCategories, activities: false, notAfter, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, DateTime>> GetOpenFromSourceAsync(
+        string source, StateSpanCategory category, CancellationToken cancellationToken = default)
+    {
+        var name = category.ToString();
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await db.StateSpans.AsNoTracking()
+            .Where(s => s.Source == source && s.Category == name && s.EndTimestamp == null && s.LegacyId != null)
+            .ToDictionaryAsync(s => s.LegacyId!, s => s.StartTimestamp, StringComparer.Ordinal, cancellationToken);
+    }
 
     /// <summary>
     /// One <c>max</c> probe per category, because an <c>IN</c> list cannot use the min/max index
@@ -1726,6 +1778,9 @@ public class StateSpanRepository : IStateSpanRepository
     )
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
+        if (db.IsShareContext)
+            return null;
+
         var entity = await FindByIdAsync(Activities(db.StateSpans.AsNoTracking()), id, cancellationToken);
 
         return entity != null ? StateSpanMapper.ToDomainModel(entity) : null;

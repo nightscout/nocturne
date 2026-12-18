@@ -66,11 +66,8 @@ public class ProfileProjectionService : IProfileProjectionService
     {
         var documentIds = new Dictionary<string, string>(StringComparer.Ordinal);
         var rows = new Dictionary<string, IReadOnlyList<TherapySettings>>(StringComparer.Ordinal);
-        foreach (var id in ids.Distinct(StringComparer.Ordinal))
+        foreach (var (id, resolved) in await ResolveStoredAsync(ids, ct))
         {
-            if (await ResolveAsync(id, ct) is not { } resolved)
-                continue;
-
             documentIds[id] = resolved.DocumentId;
             if (resolved.Rows is not null)
                 rows.TryAdd(resolved.DocumentId, resolved.Rows);
@@ -104,7 +101,7 @@ public class ProfileProjectionService : IProfileProjectionService
 
     private async Task<Profile?> GetProfileByIdAsync(string id, bool withRemoteControl, CancellationToken ct)
     {
-        if (await ResolveAsync(id, ct) is not { } resolved
+        if ((await ResolveStoredAsync([id], ct)).GetValueOrDefault(id) is not { } resolved
             || (resolved.Rows ?? await _therapyRepo.GetDocumentRowsAsync(resolved.DocumentId, ct)) is not { Count: > 0 } rows)
             return null;
 
@@ -119,29 +116,17 @@ public class ProfileProjectionService : IProfileProjectionService
 
     /// <inheritdoc />
     /// <remarks>
-    /// Exact keys are tried before the served <see cref="MongoObjectId.Coerce"/> forms, so a stored
-    /// ObjectId wins over a prefix or hash match. An id that is the document id of stored rows is settled by
-    /// one read for all of them; only the others are resolved one at a time, and a deleted document is looked
+    /// The stored documents are resolved as <see cref="ResolveStoredAsync"/> does, and a deleted document is looked
     /// up (<see cref="ITherapySettingsRepository.GetServedDeletedDocumentIdsAsync"/>) for those no stored one answers to.
     /// </remarks>
     public async Task<IReadOnlyDictionary<string, string>> ResolveDocumentIdsAsync(
         IReadOnlyCollection<string> ids, CancellationToken ct = default)
     {
         var asked = ids.Distinct(StringComparer.Ordinal).ToList();
-        var resolved = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var documentId in (await _therapyRepo.GetDocumentRowsAsync(asked, ct)).Keys)
-            resolved[documentId] = documentId;
+        var resolved = (await ResolveStoredAsync(asked, ct))
+            .ToDictionary(r => r.Key, r => r.Value.DocumentId, StringComparer.Ordinal);
 
-        var servedIds = new Lazy<Task<IReadOnlyList<string>>>(() => _therapyRepo.GetDocumentIdsAsync(ct));
-        var unresolved = new List<string>();
-        foreach (var id in asked.Where(id => !resolved.ContainsKey(id)))
-        {
-            if (await ResolveAsync(id, servedIds, ct) is { } stored)
-                resolved[id] = stored.DocumentId;
-            else
-                unresolved.Add(id);
-        }
-
+        var unresolved = asked.Where(id => !resolved.ContainsKey(id)).ToList();
         if (unresolved.Count > 0)
         {
             foreach (var (id, documentId) in await _therapyRepo.GetServedDeletedDocumentIdsAsync(unresolved, ct))
@@ -152,43 +137,94 @@ public class ProfileProjectionService : IProfileProjectionService
     }
 
     /// <summary>
-    /// The document <paramref name="id"/> names, with its rows when the resolution read them as that
-    /// document's (<paramref name="id"/> is its id), so a caller that wants them does not read them again.
+    /// The document an id names, with its rows when the resolution read them as that
+    /// document's (the id is the document's own), so a caller that wants them does not read them again.
     /// </summary>
     private sealed record Resolved(string DocumentId, IReadOnlyList<TherapySettings>? Rows);
 
-    private Task<Resolved?> ResolveAsync(string id, CancellationToken ct) =>
-        ResolveAsync(id, new Lazy<Task<IReadOnlyList<string>>>(() => _therapyRepo.GetDocumentIdsAsync(ct)), ct);
-
     /// <summary>
-    /// <see cref="ResolveAsync(string, CancellationToken)"/> with every stored document id read at most once, through
-    /// <paramref name="documentIds"/>, however many ids are resolved.
+    /// The stored document each of <paramref name="ids"/> names (an id that names none is absent), settled for each id
+    /// by the first of these that finds it, each read in a query of its own (the named rows and the id ranges take 200
+    /// ids to a query): the document's own id, the legacy id of a row, the id of a row, the named row
+    /// (<c>{document}:{store}</c>, tried only for an id with a colon), the uuid prefix a row's id is served as
+    /// (<see cref="MongoObjectId.TryGetGuidPrefixRange"/>), and last the <see cref="MongoObjectId.Coerce"/> form of a
+    /// document's id, so a stored ObjectId wins over a prefix or hash match.
     /// </summary>
-    private async Task<Resolved?> ResolveAsync(string id, Lazy<Task<IReadOnlyList<string>>> documentIds, CancellationToken ct)
+    private async Task<IReadOnlyDictionary<string, Resolved>> ResolveStoredAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct)
     {
-        var settings = await _therapyRepo.GetByLegacyIdAsync(id, ct);
+        var asked = ids.Distinct(StringComparer.Ordinal).ToList();
+        var resolved = new Dictionary<string, Resolved>(StringComparer.Ordinal);
+        if (asked.Count == 0)
+            return resolved;
 
-        if (settings is null && Guid.TryParse(id, out var guid))
-            settings = await _therapyRepo.GetByIdAsync(guid, ct);
+        foreach (var (documentId, rows) in await _therapyRepo.GetDocumentRowsAsync(asked, ct))
+            resolved[documentId] = new Resolved(documentId, rows);
 
-        if (settings is not null)
-            return new Resolved(TherapySettings.DocumentIdOf(settings), null);
+        List<string> Unresolved() => [.. asked.Where(id => !resolved.ContainsKey(id))];
 
-        if (await _therapyRepo.GetDocumentRowsAsync(id, ct) is { Count: > 0 } rows)
+        if (Unresolved() is { Count: > 0 } named)
         {
-            var documentId = TherapySettings.DocumentIdOf(rows[0]);
-            return new Resolved(documentId, documentId == id ? rows : null);
+            var byLegacyId = new Dictionary<string, TherapySettings>(StringComparer.Ordinal);
+            foreach (var row in await _therapyRepo.GetByLegacyIdsAsync(named, ct))
+                byLegacyId.TryAdd(row.LegacyId!, row);
+
+            foreach (var id in named)
+            {
+                if (LegacyIdCase.LookupForms(id).Select(form => byLegacyId.GetValueOrDefault(form)).FirstOrDefault(row => row is not null) is { } row)
+                    resolved[id] = new Resolved(TherapySettings.DocumentIdOf(row), null);
+            }
         }
 
-        if (!MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high))
-            return null;
+        if (Unresolved().Where(id => Guid.TryParse(id, out _)).ToList() is { Count: > 0 } guids)
+        {
+            var byId = (await _therapyRepo.GetByIdsAsync([.. guids.Select(Guid.Parse)], ct)).ToDictionary(row => row.Id);
+            foreach (var id in guids)
+            {
+                if (byId.TryGetValue(Guid.Parse(id), out var row))
+                    resolved[id] = new Resolved(TherapySettings.DocumentIdOf(row), null);
+            }
+        }
 
-        if (await _therapyRepo.GetByGuidRangeAsync(low, high, ct) is { } ranged)
-            return new Resolved(TherapySettings.DocumentIdOf(ranged), null);
+        if (Unresolved().Where(id => id.Contains(':')).ToList() is { Count: > 0 } keyed)
+        {
+            foreach (var (id, rows) in await _therapyRepo.GetNamedRowsAsync(keyed, ct))
+            {
+                resolved[id] = new Resolved(TherapySettings.DocumentIdOf(rows[0]), null);
+            }
+        }
 
-        return (await documentIds.Value).FirstOrDefault(d => MongoObjectId.Coerce(d) == id) is { } coerced
-            ? new Resolved(coerced, null)
-            : null;
+        var served = new List<(string Id, Guid Low, Guid High)>();
+        foreach (var id in Unresolved())
+        {
+            if (MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high))
+                served.Add((id, low, high));
+        }
+
+        if (served.Count == 0)
+            return resolved;
+
+        var ranged = await _therapyRepo.GetByGuidRangesAsync(served, ct);
+        foreach (var (id, row) in ranged)
+            resolved[id] = new Resolved(TherapySettings.DocumentIdOf(row), null);
+
+        if (served.Where(s => !ranged.ContainsKey(s.Id)).Select(s => s.Id).ToList() is { Count: > 0 } coercible)
+        {
+            var byServedForm = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var documentId in await _therapyRepo.GetDocumentIdsAsync(ct))
+            {
+                if (MongoObjectId.Coerce(documentId) is { } form)
+                    byServedForm.TryAdd(form, documentId);
+            }
+
+            foreach (var id in coercible)
+            {
+                if (byServedForm.TryGetValue(id, out var documentId))
+                    resolved[id] = new Resolved(documentId, null);
+            }
+        }
+
+        return resolved;
     }
 
     /// <inheritdoc />

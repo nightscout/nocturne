@@ -5,6 +5,7 @@
   import { getExcludedTime } from "#lib/api/generated/statistics.generated.remote.js";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import { plural } from "#lib/utils/plural.js";
+  import { visibleReportCategories } from "#lib/navigation/report-navigation.svelte.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import EyeOff from "@lucide/svelte/icons/eye-off";
 
@@ -12,6 +13,12 @@
 
   // The spans are glucose data, so a caller without glucose read sees no note rather than an error.
   const canRead = $derived(satisfiesScope(page.data.effectivePermissions ?? [], "glucose.read"));
+  const canOpenDataQuality = $derived(
+    visibleReportCategories({
+      grantedScopes: page.data.effectivePermissions ?? [],
+      anonymous: !page.data.user,
+    }).some((c) => c.reports.some((r) => r.href === "/reports/data-quality"))
+  );
   const query = $derived(
     canRead
       ? getExcludedTime({
@@ -40,12 +47,14 @@
           "# parts of the period have readings that a person or the sensor marked as not accurate.",
         ])}
         The figures in this report do not use these readings. Nocturne keeps them.
-        <a
-          class="underline print:no-underline"
-          href={resolve("/(authenticated)/reports/data-quality")}
-        >
-          See data quality
-        </a>
+        {#if canOpenDataQuality}
+          <a
+            class="underline print:no-underline"
+            href={resolve("/(authenticated)/reports/data-quality")}
+          >
+            See data quality
+          </a>
+        {/if}
       </p>
     </Alert.Description>
   </Alert.Root>

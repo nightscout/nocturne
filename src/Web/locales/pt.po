@@ -949,6 +949,7 @@ msgstr ""
 #~ msgstr ""
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
+#: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "Leave blank to keep existing"
 msgstr ""
 
@@ -988,7 +989,6 @@ msgid "Connection successful{0}. <0/>"
 msgstr ""
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
-#: src/routes/(authenticated)/settings/migration/+page.svelte
 #: src/routes/(authenticated)/settings/migration/+page.svelte
 msgid "Connection test failed"
 msgstr ""
@@ -13020,9 +13020,8 @@ msgstr ""
 #~ msgid "Connect a Data Source - Setup - Nocturne"
 #~ msgstr ""
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "An authentication error occurred"
-msgstr ""
+#~ msgid "An authentication error occurred"
+#~ msgstr ""
 
 #~ msgid "Session Expired"
 #~ msgstr ""
@@ -30825,7 +30824,7 @@ msgstr ""
 msgid "We could not save your units and timezone."
 msgstr ""
 
-#: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+#: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Your Nightscout connection is not saved yet."
 msgstr ""
 
@@ -37729,8 +37728,10 @@ msgstr ""
 #~ msgid "<0/>: you cannot recover it. With a new key:"
 #~ msgstr ""
 
-#~ msgid "Your glucose data, treatments and settings stay in the database."
-#~ msgstr ""
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Your glucose data, treatments and settings stay in the database."
+msgstr ""
 
 #~ msgid "The database passwords: you can set new ones. Put new values in <0/>, then do these steps to set the same values in the database."
 #~ msgstr ""
@@ -39359,9 +39360,8 @@ msgstr ""
 msgid "The import stopped because the server restarted. Start it again from Settings."
 msgstr ""
 
-#: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
-msgid "The import stopped because of an error."
-msgstr ""
+#~ msgid "The import stopped because of an error."
+#~ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
 msgid "Nocturne is copying entries, treatments, and profiles from Nightscout. The import continues on the server if you close this page."
@@ -39974,9 +39974,8 @@ msgstr ""
 msgid "Files, logs and restarts"
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "Everything is in <0/>. The keys and passwords are in <1/> there. Keep a copy of that file in a location that is not this server. Nocturne starts again by itself when the server restarts. To see the logs:"
-msgstr ""
+#~ msgid "Everything is in <0/>. The keys and passwords are in <1/> there. Keep a copy of that file in a location that is not this server. Nocturne starts again by itself when the server restarts. To see the logs:"
+#~ msgstr ""
 
 #~ msgid "The <0>Docker Compose guide</0> has the procedures for a lost <1/> file and for troubleshooting. Run its commands in <2/>."
 #~ msgstr ""
@@ -43151,7 +43150,9 @@ msgstr ""
 #~ msgid "{0} signals need"
 #~ msgstr ""
 
+#. 0: offered.name
 #. 0: rangeLabel(need.preset.id)
+#: src/lib/components/patient/InsulinFormFields.svelte
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
 msgid "Use {0}"
 msgstr ""
@@ -45408,6 +45409,7 @@ msgstr ""
 msgid "An administrator of this site can also issue a recovery code. <0>Enter a recovery code</0>"
 msgstr ""
 
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
 #: src/routes/(unauthenticated)/auth/recovery/passkey/+page.svelte
 msgid "The recovery session has ended."
 msgstr ""
@@ -59137,10 +59139,8 @@ msgid_plural "# parts of the period have readings that a person or the sensor ma
 msgstr[0] ""
 msgstr[1] ""
 
-#. 0: plural(excluded.periods ?? 0, [ "One part of the period has readings that a person or the sensor marked as not accurate.", "# parts of the period have readings that a person or the sensor marked as not accurate.", ])
-#: src/lib/components/reports/ExcludedTimeNotice.svelte
-msgid "{0} The figures in this report do not use these readings. Nocturne keeps them. <0>See data quality</0>"
-msgstr ""
+#~ msgid "{0} The figures in this report do not use these readings. Nocturne keeps them. <0>See data quality</0>"
+#~ msgstr ""
 
 #. 0: duration
 #: src/lib/components/reports/ExcludedTimeNotice.svelte
@@ -61479,9 +61479,8 @@ msgstr ""
 msgid "Nocturne could not save the data it fetched. Try again later."
 msgstr ""
 
-#: src/lib/connectors/connector-sync-reason.svelte.ts
-msgid "The service refused the request. Try again later."
-msgstr ""
+#~ msgid "The service refused the request. Try again later."
+#~ msgstr ""
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The sync took too long and was stopped. It will try again."
@@ -61909,9 +61908,8 @@ msgstr ""
 msgid "Lost the .env file"
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
-msgid "The <0/> file holds the instance key and the database passwords of your server. The database does not hold them, so a database backup cannot give them back. This guide makes new values and sets them in your database."
-msgstr ""
+#~ msgid "The <0/> file holds the instance key and the database passwords of your server. The database does not hold them, so a database backup cannot give them back. This guide makes new values and sets them in your database."
+#~ msgstr ""
 
 #: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 msgid "You cannot recover <0/>. With a new key:"
@@ -62057,9 +62055,8 @@ msgstr ""
 msgid "Docker Compose guide"
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/move-server/+page.svelte
-msgid "In Portainer on the old server, go to your <0>nocturne</0> stack and select <1>Editor</1>. Copy the <2>Environment variables</2> to a file and keep it safe. They include <3/> and the database passwords. The database does not hold them. Also note the name of the stack. If you edited the stack file, copy it too."
-msgstr ""
+#~ msgid "In Portainer on the old server, go to your <0>nocturne</0> stack and select <1>Editor</1>. Copy the <2>Environment variables</2> to a file and keep it safe. They include <3/> and the database passwords. The database does not hold them. Also note the name of the stack. If you edited the stack file, copy it too."
+#~ msgstr ""
 
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "On the new server, install Docker and Portainer."
@@ -62113,9 +62110,8 @@ msgstr ""
 msgid "<0/>, your whole database."
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/move-server/+page.svelte
-msgid "<0/>. It holds <1/> and the database passwords. The database does not hold them. If you lost it, see <2>Lost the .env file</2>."
-msgstr ""
+#~ msgid "<0/>. It holds <1/> and the database passwords. The database does not hold them. If you lost it, see <2>Lost the .env file</2>."
+#~ msgstr ""
 
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "On the new server, put the files in place:"
@@ -63754,6 +63750,7 @@ msgid "Nocturne Relay cannot deliver to this chat service now."
 msgstr ""
 
 #: src/lib/components/alerts/relayText.svelte.ts
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "The Nocturne Relay plan of this server has ended."
 msgstr ""
 
@@ -64068,4 +64065,499 @@ msgstr ""
 
 #: src/lib/components/members/CreateInviteCard.svelte
 msgid "Your own access to this site ended, so you cannot create an invite. Ask an owner of the site for access."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not accept the sign-in. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not accept the API secret or token. Enter the correct value in the connector settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service locked the account after too many failed sign-ins. Wait, then sign in on the website of the service to unlock the account."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The saved sign-in is not valid now. Sign in again in the connector settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The account needs your action before Nocturne can sign in. Sign in on the app or website of the service and do the steps that it shows."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not accept the sign-in on the selected server. Set the server to Automatic, or check the sign-in details."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service, or a firewall in front of it, blocked Nocturne. Make sure that it accepts connections from Nocturne."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not answer at the saved address. Check the address in the connector settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne cannot use the saved account. Remove the connector and configure it again."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne could not sign in to the service. This problem is usually temporary. The next sync will try again."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne did not send the request to the service. Check the connector settings."
+msgstr ""
+
+#: src/lib/components/patient/InsulinFormFields.svelte
+msgid "Keep as my own"
+msgstr ""
+
+#. 0: offered.name
+#: src/lib/components/patient/InsulinFormFields.svelte
+msgid "This name is in the catalog as {0}."
+msgstr ""
+
+#: src/lib/components/reports/ExcludedTimeNotice.svelte
+msgid "See data quality"
+msgstr ""
+
+#. 0: plural(excluded.periods ?? 0, [ "One part of the period has readings that a person or the sensor marked as not accurate.", "# parts of the period have readings that a person or the sensor marked as not accurate.", ])
+#: src/lib/components/reports/ExcludedTimeNotice.svelte
+msgid "{0} The figures in this report do not use these readings. Nocturne keeps them. <0/>"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in request is not valid or has expired."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "This provider account is linked to another Nocturne user."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in was not allowed."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in request is not valid."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in request is not allowed."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in provider is not configured correctly."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in requested a permission that is not valid."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The server could not finish the sign-in."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in service is not available now."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in did not finish."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in provider returned an error."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Sign-in with a provider is turned off."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in through Nocturne Relay was stopped on the consent page."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "This server does not accept new Nocturne Relay sign-ins now."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Nocturne Relay cannot sign you in now."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The account provider refused the sign-in."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "An owner must add a passkey before they link Nocturne Relay sign-in."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Nocturne Relay refused the sign-in."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "The connection test failed. Check the details and try again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Enter the Nightscout URL."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The Nightscout URL must start with http:// or https://."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Enter the MongoDB connection string."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Enter the MongoDB database name."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout did not accept the API secret. Check the secret and try again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Enter the API secret."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout refused the request. A firewall, a proxy or the API secret can cause this."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne could not reach Nightscout. Check the URL and that the site is online."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne did not send the request because the address is not allowed. Check the URL."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout answered with an error. Check that the URL is a Nightscout site."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout refused access to this data. Check the API secret and start the import again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne could not reach Nightscout. Start the import again later."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout answered with an error for this data. Start the import again later."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne could not save this data. Start the import again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout did not allow this API secret to read this data."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "This data was not imported. Start the import again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "This data was skipped."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Skipped. To import access tokens, use an admin API secret."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Skipped. This Nightscout has no profile to import."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Skipped. This data cannot be imported from MongoDB."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Your Nightscout connection has no URL. Enter it in the connection settings."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "An import is already running. Wait for it to finish."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "The import failed. Check the source details, then start it again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "The import stopped because the server restarted. Start it again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Some collections were not imported. Start the import again to retry them."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Some collections were skipped."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The request to Nightscout failed. Check the Nightscout URL and try again."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "No Nightscout URL is set. Enter the URL."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "This path holds a Nocturne credential. Nocturne never sends it to another host."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The path must stay under the Nightscout URL."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "Nightscout did not answer in time. Try again later."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "Enter the path to test."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The request to Nocturne failed. Try again."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The comparison failed."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
+msgid "The import failed. Check the source details, then start it again from Settings."
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Sign in with Apple"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "On the Services ID, the Return URL: <0/>"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "On the primary App ID, the server-to-server notification endpoint: <0/>"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "In your Apple Developer account, add these URLs:"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Apple accepts only HTTPS domains. It does not accept localhost."
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Services ID"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Team ID"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Key ID"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "The ID of the Sign in with Apple private key."
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Primary App ID"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "The bundle ID of the App ID that has the notification endpoint. Apple sends notifications to this ID."
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Private key"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Paste all of the .p8 file that you downloaded from Apple."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/EnvFileGenerator.svelte
+msgid "WARNING: Keep <0/> in a different location from your database backups. Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and its server signing key. If you lose it, Nocturne does not start until you set the original value again. A person who has this file and a database backup can read those secrets."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Server keys not encrypted"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "The keys that protect secrets on this server are not encrypted in the database."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "If you installed before <0/> was added, run <1/> one time. It adds the key to <2/>. When Nocturne starts, it uses the key to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Data that these keys protect stays readable. Until you run it, Nocturne writes a warning to the log, and each platform administrator gets a notification."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "Everything is in <0/>. The keys and passwords are in <1/> there. Keep a copy of that file in a location that is not this server, and not with your database backups. A person who has a database backup and the <2/> value from that file can read authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. If you lose the value, Nocturne does not start until you set the original value again. As a last resort only, you can delete the encrypted keys. That loses every authenticator app setup, the stored client secrets of sign-in providers, the identity of this server to other servers, and guest-link sessions. Sign-in through a provider with a stored client secret fails until the secret is entered again. The steps are in <3>\"If you lose DATA_PROTECTION_KEY\"</3> in the Docker Compose guide. Run them in <4/>, and put <5/> in front of each <6/> command. Nocturne starts again by itself when the server restarts. To see the logs:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Authenticator app setups. Each person who used an authenticator app signs in without a code until they set it up again. Trusted devices are removed."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "The client secrets of sign-in providers (OIDC) that Nocturne stores. Sign-in through such a provider fails until its client secret is entered again."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "The identity of this server to other servers that link to it. Each of those servers must approve the new identity."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Guest-link sessions. Each guest needs a new guest link."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Delete the keys that the old <0/> encrypted, and the data that only they can read: <1/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "<0>Sign-in providers.</0> A platform administrator enters the client secret of each sign-in provider (OIDC) again. In Nocturne, go to Settings, Administration, Identity providers, and edit each provider."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "The <0/> file holds the instance key, the data protection key and the database passwords of your server. The database does not hold them, so a database backup cannot give them back. This guide makes new values and sets them in your database."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "You cannot recover <0/>. Nocturne does not start with a new value until you delete the keys that the old value encrypted. This guide does that. This loses:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "In Portainer on the old server, go to your <0>nocturne</0> stack and select <1>Editor</1>. Copy the <2>Environment variables</2> to a file and keep it safe. They include <3/>, <4/> and the database passwords. The database does not hold them. Also note the name of the stack. If you edited the stack file, copy it too."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "<0/>. It holds <1/>, <2/> and the database passwords. The database does not hold them. If you lost it, see <3>Lost the .env file</3>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+msgid "The script writes <0/> to <1/>. Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Keep a copy of that file in a different location from your database backups. If you lose the value, Nocturne does not start until you set the original value again. As a last resort only, you can delete the encrypted keys. That loses every authenticator app setup, the stored client secrets of sign-in providers, the identity of this server to other servers, and guest-link sessions. Sign-in through a provider with a stored client secret fails until the secret is entered again. The steps are in <2>\"If you lose DATA_PROTECTION_KEY\"</2> in the Docker Compose guide. Run them on the server in <3/>, and put <4/> in front of each <5/> command. A boot volume backup holds the database and the file together, so keep each boot volume backup as safe as the server."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+msgid "If you installed before <0/> was added, run <1/> on the server one time. It adds the key, and Nocturne then encrypts the stored keys. Data that these keys protect stays readable."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Data protection key"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Copy the <0/> value from the file in Step 1. Do not change the other variables of your stack."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "In your <0>nocturne</0> stack, add the variable <1/> with that value."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "If you used the stack editor, paste the <0/> of this release into the editor."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Update the stack."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Add DATA_PROTECTION_KEY to an existing installation"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Nocturne encrypts the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and its server signing key with <0/>. If your stack does not have this variable, these keys are not encrypted in the database. Nocturne then writes a warning to the log, and each platform administrator gets a notification."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "When Nocturne starts, it encrypts the stored keys. Data that these keys protect stays readable. Keep a copy of the value in a different location from your database backups. If you lose it, see \"If you lose DATA_PROTECTION_KEY\"."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "In Portainer, open <0>Containers</0>. Stop the container of the <1/> service. Do not stop the stack: the next step needs the PostgreSQL container."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Open the console of the container of the <0/> service, and run this command. It deletes the encrypted keys and the data that only they can read. <1/> needs a password: type the value of <2/> from the variables of your stack. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "In your <0>nocturne</0> stack, put a new value in <1/>. Use a value from <2/>. Then update the stack. This starts the API again."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "The client secrets of sign-in providers (OIDC) that Nocturne stores. The providers stay on, but sign-in through such a provider fails until its client secret is entered again. A platform administrator who can still sign in, for example with a passkey, enters each secret again. In Nocturne, go to Settings, Administration, Identity providers, and edit each provider. If no platform administrator can sign in, use the instance key. The steps are in \"Sign in again after a key reset\" in the <0>operator guide</0>. Providers that you set in the configuration are not changed."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "The identity of this server to other servers that link to it. Nocturne makes a new identity, and each of those servers must approve it again."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "If you lose DATA_PROTECTION_KEY"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Nocturne does not start until you set the original value of <0/> again. You cannot recover it from the database. If you cannot find the original value, you can delete the encrypted keys as a last resort:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Nocturne makes new keys and encrypts them with the new value. This loses:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "If your <0/> file does not have <1/>, Nocturne does not encrypt some keys in the database. These keys protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Nocturne then writes a warning to the log, and each platform administrator gets a notification. To encrypt them, download the new bundle. Then add <2/> to <3/>. Use a value from <4/>. Then run <5/>. When Nocturne starts, it encrypts the stored keys. Data that these keys protect stays readable. Keep a copy of the value in a different location from your database backups."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "Put a new value in <0/> in <1/>. Use a value from <2/>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "Stop the API, delete the encrypted keys and the data that only they can read, and start Nocturne again. <0/> needs a password: type the value of <1/> from <2/>. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "Nocturne does not start until you set the original value of <0/> again. You cannot recover it from the database."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "If you cannot find the original value, you can delete the encrypted keys as a last resort. Do these steps in the directory with the Compose files and <0/>."
 msgstr ""

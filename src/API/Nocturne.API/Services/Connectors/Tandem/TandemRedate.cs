@@ -570,12 +570,13 @@ internal sealed class TandemRedate(
                 continue;
 
             stored++;
-            if (row.StartTimestamp == span.StartTimestamp && row.EndTimestamp == span.EndTimestamp)
+            var end = span.EndTimestamp ?? row.EndTimestamp + (span.StartTimestamp - row.StartTimestamp);
+            if (row.StartTimestamp == span.StartTimestamp && row.EndTimestamp == end)
                 continue;
 
             var before = row.StartTimestamp;
             row.StartTimestamp = span.StartTimestamp;
-            row.EndTimestamp = span.EndTimestamp;
+            row.EndTimestamp = end;
             changes.Add(row, Guid.Empty, new TandemRedateMove(before, span.StartTimestamp), clockReads(span));
         }
 

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Middleware;
@@ -59,11 +60,22 @@ public class ClientAddressMiddlewareTests
     }
 
     [Fact]
-    public void WithoutTheMiddleware_ARecorderNeverReadsTheHeader()
+    public void WithoutTheMiddlewareOrAResolver_ARecorderReadsTheConnection()
     {
         var context = RequestFrom(Browser, Sign(Browser, InstanceKey));
 
         context.GetClientAddress().Should().Be(WebContainer);
+    }
+
+    [Theory]
+    [InlineData(true, Browser)]
+    [InlineData(false, WebContainer)]
+    public void WithoutTheMiddleware_TheRegisteredResolverSettlesTheAddress(bool signed, string expected)
+    {
+        var context = RequestFrom(Browser, signed ? Sign(Browser, InstanceKey) : "forged");
+        context.RequestServices = new ServiceCollection().AddSingleton(Resolver()).BuildServiceProvider();
+
+        context.GetClientAddress().Should().Be(expected);
     }
 
     private static async Task<AuditContext> AuditedAsync(HttpContext context)

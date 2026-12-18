@@ -20,13 +20,22 @@ public class ProfileDocumentReadCountTests
 
     private readonly Mock<ITherapySettingsRepository> _therapyRepo = new();
     private readonly Dictionary<string, TherapySettings> _byLegacyId = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TherapySettings[]> _named = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TherapySettings[]> _documents = new(StringComparer.Ordinal);
     private readonly ProfileProjectionService _sut;
 
     public ProfileDocumentReadCountTests()
     {
-        _therapyRepo.Setup(r => r.GetByLegacyIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string id, CancellationToken _) => _byLegacyId.GetValueOrDefault(id));
+        _therapyRepo.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<string> ids, CancellationToken _) =>
+                ids.Where(_byLegacyId.ContainsKey).Select(id => _byLegacyId[id]).ToList());
+        _therapyRepo.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _therapyRepo.Setup(r => r.GetNamedRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
+                (IReadOnlyDictionary<string, IReadOnlyList<TherapySettings>>)ids
+                    .Where(_named.ContainsKey)
+                    .ToDictionary(id => id, id => (IReadOnlyList<TherapySettings>)_named[id], StringComparer.Ordinal));
         _therapyRepo.Setup(r => r.GetDocumentRowsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string id, CancellationToken _) => _documents.GetValueOrDefault(id) ?? []);
         _therapyRepo.Setup(r => r.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
@@ -36,8 +45,8 @@ public class ProfileDocumentReadCountTests
                     .ToDictionary(id => id, id => (IReadOnlyList<TherapySettings>)_documents[id], StringComparer.Ordinal));
         _therapyRepo.Setup(r => r.GetStoreIndexAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _therapyRepo.Setup(r => r.GetDocumentIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        _therapyRepo.Setup(r => r.GetByGuidRangeAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((TherapySettings?)null);
+        _therapyRepo.Setup(r => r.GetByGuidRangesAsync(It.IsAny<IReadOnlyCollection<(string Id, Guid Low, Guid High)>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, TherapySettings>());
 
         _sut = new ProfileProjectionService(
             _therapyRepo.Object,
@@ -69,8 +78,10 @@ public class ProfileDocumentReadCountTests
             i.Method.Name == nameof(ITherapySettingsRepository.GetDocumentRowsAsync)
             && i.Arguments[0] is string read && read == id);
 
-    private void NoBatchRead() =>
-        _therapyRepo.Verify(r => r.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+    private int RowReads(string id) =>
+        SingleReads(id) + _therapyRepo.Invocations.Count(i =>
+            i.Method.Name == nameof(ITherapySettingsRepository.GetDocumentRowsAsync)
+            && i.Arguments[0] is IReadOnlyCollection<string> read && read.Contains(id));
 
     [Fact]
     public async Task AReadByDocumentId_ReadsTheDocumentsRowsOnce()
@@ -80,7 +91,7 @@ public class ProfileDocumentReadCountTests
         var profile = await _sut.GetProfileByIdAsync(DocumentA);
 
         profile!.Id.Should().Be(DocumentA);
-        SingleReads(DocumentA).Should().Be(1);
+        RowReads(DocumentA).Should().Be(1);
     }
 
     [Fact]
@@ -102,12 +113,12 @@ public class ProfileDocumentReadCountTests
         var row = Stored("a");
         row.LegacyId = "a:b:c";
         row.ProfileName = "b:c";
-        _documents["a:b"] = [row];
+        _named["a:b"] = [row];
 
         var profile = await _sut.GetProfileByIdAsync("a:b");
 
         profile!.Id.Should().Be("a");
-        SingleReads("a").Should().Be(1, "the rows read by the prefix are not known to be the document's own");
+        RowReads("a").Should().Be(1, "the rows read by the prefix are not known to be the document's own");
     }
 
     [Fact]
@@ -119,9 +130,8 @@ public class ProfileDocumentReadCountTests
         var profiles = await _sut.GetProfilesByIdAsync([DocumentA, DocumentB]);
 
         profiles.Keys.Should().BeEquivalentTo(DocumentA, DocumentB);
-        SingleReads(DocumentA).Should().Be(1);
-        SingleReads(DocumentB).Should().Be(1);
-        NoBatchRead();
+        RowReads(DocumentA).Should().Be(1);
+        RowReads(DocumentB).Should().Be(1);
     }
 
     [Fact]
@@ -136,9 +146,9 @@ public class ProfileDocumentReadCountTests
         profiles.Keys.Should().BeEquivalentTo(DocumentA, viaLegacyId.LegacyId!);
         profiles[DocumentA].Id.Should().Be(DocumentA);
         profiles[viaLegacyId.LegacyId!].Id.Should().Be(DocumentB);
-        SingleReads(DocumentA).Should().Be(1);
+        RowReads(DocumentA).Should().Be(1);
         _therapyRepo.Verify(r => r.GetDocumentRowsAsync(
-            It.Is<IReadOnlyCollection<string>>(ids => ids.Single() == DocumentB), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 1 && ids.Contains(DocumentB)), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -158,6 +168,6 @@ public class ProfileDocumentReadCountTests
     {
         (await _sut.GetProfilesByIdAsync([DocumentA])).Should().BeEmpty();
 
-        NoBatchRead();
+        RowReads(DocumentA).Should().Be(1, "the one read that settles whether the id is a document's own");
     }
 }

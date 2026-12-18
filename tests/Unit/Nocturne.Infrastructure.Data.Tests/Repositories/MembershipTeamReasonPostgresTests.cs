@@ -20,7 +20,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 /// A membership holding a team's reason beside its direct one, or only a team's, on PostgreSQL under the
 /// runtime role. The team reasons are written straight to the tables, with the staff rows they stand on,
 /// and projected by the startup check. The direct reason's writers change only it and refuse a
-/// member who holds none; the team entry points name the team and never read as the member leaving.
+/// member who holds none; the team entry points name the team and never read as the member leaving. A keep of a
+/// device credential reads the keeper's direct reason under their lock, and a team's reason does not stand in for it.
 /// </summary>
 [Trait("Category", "Integration")]
 public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests.Database database)
@@ -535,6 +536,68 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
         (await RowStateAsync(deletedMember)).Should().Be("absent");
         (await ReadAsync($"SELECT count(*)::text FROM tenant_member_reasons WHERE tenant_member_id IN ('{resetMember}', '{deletedMember}')"))
             .Should().Equal("0");
+    }
+
+    /// <summary>
+    /// Runs <see cref="MemberCreations.LockKeeperAsync"/> for <paramref name="keeper"/> at <paramref name="at"/> in a
+    /// transaction, and returns how many membership locks it then held.
+    /// </summary>
+    private async Task<int> LockKeeperAsync(Site site, Guid keeper, bool readAsMember, DateTime at)
+    {
+        await using var unit = DbUnitOfWork.Own(Context(site.Tenant));
+        await using var held = await unit.Context.Database.BeginTransactionAsync();
+        await MemberCreations.LockKeeperAsync(unit, keeper, readAsMember, at, Ct);
+        return await unit.Context.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM pg_locks
+             WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND classid = {(long)MembershipLock.Class}
+            """).SingleAsync();
+    }
+
+    [Fact]
+    public async Task A_keeper_whose_direct_reason_has_no_end_keeps_under_their_membership_lock_beside_a_teams_reason()
+    {
+        var site = await SiteAsync("keep-open");
+        var (keeper, _, _) = await MixedAsync(site, "keep-open-member");
+
+        (await LockKeeperAsync(site, keeper, readAsMember: true, Now)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_keeper_whose_direct_reason_has_an_end_is_refused_though_their_teams_reason_has_none()
+    {
+        var site = await SiteAsync("keep-ending");
+        var (keeper, member, _) = await MixedAsync(site, "keep-ending-member");
+        (await OwnerGuardedWrites.SetAccessEndUnlessOwnerAsync(site.Factory, AccountLinkRoutes.Off, site.Tenant, member, Ends, Now, Ct))
+            .Should().Be(OwnerGuardedChange.Changed);
+
+        foreach (var at in new[] { Now, Ends.AddDays(1) })
+        {
+            await FluentActions.Awaiting(() => LockKeeperAsync(site, keeper, readAsMember: true, at))
+                .Should().ThrowAsync<MemberAccessChangedException>($"the direct reason ends, read at {at:O}");
+        }
+    }
+
+    [Fact]
+    public async Task A_keeper_read_as_a_member_with_no_direct_reason_or_no_membership_is_refused()
+    {
+        var site = await SiteAsync("keep-gone");
+        var (teamOnly, _, _) = await TeamOnlyAsync(site, "keep-gone-team");
+        var outsider = await NewSubjectAsync(site.Factory, "keep-gone-outsider");
+
+        foreach (var keeper in new[] { teamOnly, outsider })
+        {
+            await FluentActions.Awaiting(() => LockKeeperAsync(site, keeper, readAsMember: true, Now))
+                .Should().ThrowAsync<MemberAccessChangedException>();
+        }
+    }
+
+    [Fact]
+    public async Task A_keeper_never_read_as_a_member_keeps_under_their_lock_with_no_membership()
+    {
+        var site = await SiteAsync("keep-platform");
+        var outsider = await NewSubjectAsync(site.Factory, "keep-platform-outsider");
+
+        (await LockKeeperAsync(site, outsider, readAsMember: false, Now)).Should().Be(1);
     }
 
     private async Task<List<string>> ReadAsync(string sql)

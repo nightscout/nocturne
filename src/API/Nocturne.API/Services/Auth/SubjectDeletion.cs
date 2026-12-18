@@ -29,6 +29,7 @@ public sealed class SubjectDeletion(
     ISubjectRepository subjects,
     IAccountLinkRoute linkRoute,
     GrantRevocationService grantRevocation,
+    IOidcProviderGrantService providerGrants,
     IAuthAuditService audit,
     TimeProvider time,
     TeamStaffAnnouncer teamStaff,
@@ -50,6 +51,7 @@ public sealed class SubjectDeletion(
         }
 
         var staffNotices = await teamStaff.OwedForDeletionAsync(subjectId, ct);
+        var heldGrants = await providerGrants.CaptureAsync(subjectId, ct: ct);
         var now = time.GetUtcNow().UtcDateTime;
         var stopped = new List<OAuthGrantRecord>();
         await using var unit = await DbUnitOfWork.OpenAsync(contexts, ct);
@@ -77,6 +79,7 @@ public sealed class SubjectDeletion(
             await audit.LogAsync(AuthAuditEventType.SubjectDeleted, subjectId, success: true);
             await teamStaff.AnnounceAsync(staffNotices);
             await BroadcastRemovedAsync(changed.RemovedNotices);
+            await providerGrants.RevokeAsync(heldGrants);
         }
 
         return outcome;

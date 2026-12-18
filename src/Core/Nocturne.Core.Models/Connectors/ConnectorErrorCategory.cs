@@ -81,6 +81,16 @@ public static partial class ConnectorErrorCategory
             ConnectorSyncReason.UnreadableAddress => Config,
             ConnectorSyncReason.SettingsNotSendable => Config,
             ConnectorSyncReason.SignInFailed => Auth,
+            ConnectorSyncReason.SignInCredentialsRefused => Auth,
+            ConnectorSyncReason.SignInSecretRefused => Auth,
+            ConnectorSyncReason.SignInAccountLocked => Auth,
+            ConnectorSyncReason.SignInReconnectRequired => Auth,
+            ConnectorSyncReason.SignInAccountActionRequired => Auth,
+            ConnectorSyncReason.SignInWrongServer => Auth,
+            ConnectorSyncReason.SignInBlocked => Config,
+            ConnectorSyncReason.SignInWrongAddress => Config,
+            ConnectorSyncReason.SignInSavedAccountUnusable => Config,
+            ConnectorSyncReason.SignInUnavailable => Upstream,
             ConnectorSyncReason.FetchFailed => Upstream,
             ConnectorSyncReason.PublishFailed => Unknown,
             ConnectorSyncReason.RequestRefused => Config,
@@ -137,12 +147,12 @@ public static partial class ConnectorErrorCategory
     private static partial Regex UpstreamStatusPattern();
 
     [GeneratedRegex(
-        @"unauthori[sz]ed|forbidden|did not accept this sign-in|authenticat|credential|password|invalid_grant|access denied|denied data access|rejected the session|session expired|(access|refresh) token",
+        @"unauthori[sz]ed|forbidden|did not accept this sign-in|SignIn(CredentialsRefused|SecretRefused|AccountLocked|ReconnectRequired|AccountActionRequired|WrongServer)\b|authenticat|credential|password|invalid_grant|access denied|denied data access|rejected the session|session expired|(access|refresh) token",
         RegexOptions.IgnoreCase)]
     private static partial Regex AuthPhrasePattern();
 
     [GeneratedRegex(
-        @"not configured|configuration|must be an http|must stay under|invalid ur[il]|UriFormatException|is required|missing required",
+        @"not configured|configuration|Sign-in failed: RequestRefused\b|saved account ID cannot be sent|must be an http|must stay under|invalid ur[il]|UriFormatException|is required|missing required",
         RegexOptions.IgnoreCase)]
     private static partial Regex ConfigPattern();
 
@@ -152,7 +162,7 @@ public static partial class ConnectorErrorCategory
     private static partial Regex NetworkPattern();
 
     [GeneratedRegex(
-        @"internal server error|bad gateway|service unavailable|could not sign in|no data returned|newer data format|JsonException|invalid start of a value|unexpected response",
+        @"internal server error|bad gateway|service unavailable|could not sign in|SignInUnavailable\b|no data returned|newer data format|JsonException|invalid start of a value|unexpected response",
         RegexOptions.IgnoreCase)]
     private static partial Regex UpstreamPhrasePattern();
 }
