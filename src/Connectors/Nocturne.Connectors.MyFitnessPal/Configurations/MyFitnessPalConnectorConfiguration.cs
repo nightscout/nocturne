@@ -14,6 +14,7 @@ namespace Nocturne.Connectors.MyFitnessPal.Configurations;
     ConnectorCategory.Nutrition,
     "Sync food diary entries from MyFitnessPal for meal matching",
     "MyFitnessPal",
+    Manufacturer = null, Relay = false,
     SupportsHistoricalSync = true,
     SupportsManualSync = true,
     DefaultActiveThresholdMinutes = 180,

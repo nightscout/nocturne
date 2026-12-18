@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.ServiceDiscovery;
 using OpenTelemetry;
 using OpenTelemetry.Logs;
@@ -81,22 +82,30 @@ public static class Extensions
         this IHostApplicationBuilder builder
     )
     {
-        var logToConsole =
-            builder.Environment.IsDevelopment() || !builder.Configuration.IsOtlpConfigured();
+        var otlpConfigured = builder.Configuration.IsOtlpConfigured();
+
+        var development = builder.Environment.IsDevelopment();
 
         builder.Logging.ClearProviders();
-        builder.Logging.AddOpenTelemetry(logging =>
+        if (development || otlpConfigured)
         {
-            logging.IncludeFormattedMessage = true;
-            logging.IncludeScopes = true;
-            logging.AddProcessor(sp =>
-                new RequestPathRedactingLogProcessor(sp.GetService<IRequestPathRedactor>())
-            );
-            if (logToConsole)
+            builder.Logging.AddOpenTelemetry(logging =>
             {
-                logging.AddConsoleExporter();
-            }
-        });
+                logging.IncludeFormattedMessage = true;
+                logging.IncludeScopes = true;
+                logging.AddProcessor(sp =>
+                    new RequestPathRedactingLogProcessor(sp.GetService<IRequestPathRedactor>())
+                );
+                if (development)
+                {
+                    logging.AddConsoleExporter();
+                }
+            });
+        }
+        else
+        {
+            builder.AddLineConsoleLogging();
+        }
 
         builder
             .Services.AddOpenTelemetry()
@@ -125,6 +134,33 @@ public static class Extensions
         builder.AddOpenTelemetryExporters();
 
         return builder;
+    }
+
+    // One line per record, with no scopes, for the self-hosted logs that docker and the Home Assistant
+    // log page show. The wrapper redacts each record before any formatter, simple or JSON, sees it.
+    private static void AddLineConsoleLogging(this IHostApplicationBuilder builder)
+    {
+        builder.Logging.AddConsole();
+        builder.Services.Configure<ConsoleLoggerOptions>(options =>
+            options.FormatterName ??= ConsoleFormatterNames.Simple
+        );
+        builder.Services.Configure<SimpleConsoleFormatterOptions>(options =>
+        {
+            options.SingleLine = true;
+            options.IncludeScopes = false;
+            options.UseUtcTimestamp = true;
+            options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ ";
+        });
+
+        var console = builder.Services.Single(d => d.ImplementationType == typeof(ConsoleLoggerProvider));
+        builder.Services.Remove(console);
+        builder.Services.AddSingleton<ConsoleLoggerProvider>();
+        builder.Services.AddSingleton<ILoggerProvider>(sp =>
+            new RequestPathRedactingLoggerProvider(
+                sp.GetRequiredService<ConsoleLoggerProvider>(),
+                sp.GetService<IRequestPathRedactor>()
+            )
+        );
     }
 
     public static bool IsOtlpConfigured(this IConfiguration configuration) =>

@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Models.Responses;
+using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.API.Services.SetupHub;
@@ -64,6 +65,10 @@ public record AlertSetupMember(Guid SubjectId, string Name, bool AlertedToUrgent
 /// <param name="NeedsDeliveryWhileClosed">Whether the item needs such a destination to be done, as a caregiver's does.</param>
 /// <param name="Verified">Whether a confirmed test alert went to the destination saved now (<see cref="AlertDeliveryCheck"/>).</param>
 /// <param name="Members">The people who can also be sent urgent low alerts; only listed for <see cref="AlertRouting.ToYou"/>.</param>
+/// <param name="RelayRequirement">
+/// What the rules turned on need of the channels when some go through Nocturne Relay: the strictest
+/// of theirs, since every rule gets the same channels.
+/// </param>
 public record AlertSetupStatus(
     AlertRouting Routing,
     string GlucoseUnits,
@@ -76,7 +81,8 @@ public record AlertSetupStatus(
     bool DeliversWhileClosed,
     bool NeedsDeliveryWhileClosed,
     bool Verified,
-    IReadOnlyList<AlertSetupMember> Members);
+    IReadOnlyList<AlertSetupMember> Members,
+    RelayChannelRequirement RelayRequirement);
 
 public record StarterAlertRuleRequest
 {
@@ -117,8 +123,7 @@ public record SetUrgentLowRecipientRequest
 
 /// <param name="ChannelType">The channel the delivery went to.</param>
 /// <param name="Status">The delivery row's status: <c>pending</c>, <c>delivered</c> or <c>failed</c>.</param>
-/// <param name="LastError">The delivery row's last error, if it recorded one.</param>
-public record AlertSetupDelivery(ChannelType ChannelType, string Status, string? LastError);
+public record AlertSetupDelivery(ChannelType ChannelType, string Status);
 
 /// <summary>A test alert sent from the Alerts item, and how far each of its deliveries got.</summary>
 public record AlertSetupTest(Guid InstanceId, string RuleName, IReadOnlyList<AlertSetupDelivery> Deliveries);

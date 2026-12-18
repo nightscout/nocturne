@@ -100,6 +100,8 @@ public class LegacyModulePortGuardTests
     private static readonly Exemption[] Exemptions =
     [
         InMember("src/API/Nocturne.API/Services/ConnectorPublishing/TreatmentPublisher.cs", "TreatmentPublisher.FingerprintsOf", "TreatmentDecomposer", "calls the decomposer's static upstream fingerprint"),
+        InMember("src/API/Nocturne.API/Services/ConnectorPublishing/TreatmentPublisher.cs", "TreatmentPublisher._repositories", "LegacyTreatmentRepositories", "writes the records of the treatment tables through the repositories the decomposer and the readers share"),
+        InMember("src/API/Nocturne.API/Services/ConnectorPublishing/TreatmentPublisher.cs", "TreatmentPublisher.TreatmentPublisher", "LegacyTreatmentRepositories", "takes the repositories the decomposer and the readers share"),
         InMember("src/API/Nocturne.API/Services/Caching/LegacyReadCacheInvalidation.cs", "LegacyReadCacheInvalidation.FamiliesByModel", "LegacyTreatmentTables", "lists the models the treatment tables serve, which no module service exposes"),
         InTest("tests/Integration/Nocturne.API.Tests/TreatmentBatchFailureIntegrationTests.cs", "TreatmentReadService", "builds the store over a decomposer whose note repository fails, to test its batch writes"),
         InTest("tests/Unit/Nocturne.API.Tests/Services/Caching/LegacyReadCacheInvalidationTests.cs", "LegacyTreatmentTables", "checks the invalidation covers every model the treatment tables serve"),
@@ -108,12 +110,14 @@ public class LegacyModulePortGuardTests
         InTest("tests/Integration/Nocturne.API.Tests/Profiles/ProfileActivationWindowPlanTests.cs", "LegacyTreatmentTables", "runs the profile activation window read the treatment table serves, to read its plan"),
         InTest("tests/Integration/Nocturne.API.Tests/Profiles/ProfileActivationWindowPlanTests.cs", "LegacyTreatmentRange", "runs the profile activation window read the treatment table serves, to read its plan"),
         InTest("tests/Integration/Nocturne.API.Tests/Profiles/ProfileActivationWindowPlanTests.cs", "LegacyTreatmentRepositories", "runs the profile activation window read the treatment table serves, to read its plan"),
+        InTest("tests/Integration/Nocturne.API.Tests/Treatments/ServedNotesPlanTests.cs", "LegacyTreatmentTables", "runs the reads of the Notes served with another record, to read their plans"),
         InTest("tests/Unit/Nocturne.API.Tests/Services/Realtime/StorageDeleteBroadcastContractTests.cs", "SignalRTreatmentEventSink", "builds the treatment event sink to test what a delete broadcasts"),
         InTest("tests/Integration/Nocturne.API.Tests/UploadedInvalidTreatmentIntegrationTests.cs", "TreatmentService", "builds the service over a recording event sink, to test what an upload that deletes a treatment announces"),
         InTest("tests/Integration/Nocturne.API.Tests/UploadedInvalidTreatmentIntegrationTests.cs", "TreatmentReadService", "builds the store over a decomposer whose note repository fails, to test that a delete committed before the failure is announced"),
         InTest("tests/Integration/Nocturne.API.Tests/UploadedInvalidDeviceStatusIntegrationTests.cs", "DeviceStatusService", "builds the service over a recording event sink, to test what an upload that deletes a device status announces"),
         InTest("tests/Integration/Nocturne.API.Tests/UploadedInvalidDeviceStatusIntegrationTests.cs", "DeviceStatusDecomposer", "builds the decomposer over snapshot repositories that record their changes, to test that a status stored deleted announces no snapshot"),
         InTest("tests/Integration/Nocturne.API.Tests/UploadedInvalidEntryIntegrationTests.cs", "EntryDecomposer", "builds the decomposer over reading repositories that record their changes, to test what an upload stored deleted or deleting a reading announces"),
+        InTest("tests/Unit/Nocturne.API.Tests/TestDoubles/TestLegacyRepositories.cs", "LegacyTreatmentRepositories", "builds the repositories of the treatment tables over loose doubles for the readers, the publisher and the decomposer"),
         InTest("tests/Unit/Nocturne.API.Tests/Services/ConnectorPublishing/RecentTreatmentRepublishTests.cs", "TreatmentDecomposer", CallsStaticMapper),
         InTest("tests/Unit/Nocturne.API.Tests/TestDoubles/DeviceStatusDecomposerDoubles.cs", "DeviceStatusDecomposer", BuildsDecomposer),
         InTest("tests/Unit/Nocturne.API.Tests/TestDoubles/EntryDecomposerDoubles.cs", "EntryDecomposer", BuildsDecomposer),
@@ -339,6 +343,9 @@ public class LegacyModulePortGuardTests
     [InlineData("class C { object M() => new TreatmentService(null); }", "C.M(TreatmentService)")]
     [InlineData("class C { ILogger<DeviceStatusDecomposer> L; }", "C.L(DeviceStatusDecomposer)")]
     [InlineData("using Service = Nocturne.API.Services.DeviceStatuses.DeviceStatusService; class C { }", "(file)(DeviceStatusService)")]
+    [InlineData("using static Nocturne.API.Services.Treatments.TreatmentDecomposer;\nclass C { }", "(file)(TreatmentDecomposer)")]
+    [InlineData("global using Nocturne.API.Services.Entries.EntryDecomposer;\nclass C { }", "(file)(EntryDecomposer)")]
+    [InlineData("class C { object M() => global::Nocturne.API.Services.Entries.EntryService.CarrySgvAndMgdl; }", "C.M(EntryService)")]
     [InlineData("class C { readonly Mock<ITreatmentService> _t = new(); string S = \"EntryService\"; } // TreatmentDecomposer", "")]
     [Trait("Category", "Guard")]
     public void DetectsANamedModuleType(string source, string expected) =>

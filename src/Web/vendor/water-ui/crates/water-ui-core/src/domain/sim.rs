@@ -40,12 +40,13 @@
 //!   and flow speed (`lift_still`, `lift_flow_gain`): still or thin water
 //!   barely re-suspends a deposit.
 //! - Suspended pigment is also stirred by a drifting curl-noise current
-//!   (`swirl`, [`pass_swirl`]): Curtis's grid resolves no convection inside a
-//!   standing film, so without it a wet-into-wet wash only blurs. The stream
-//!   function is tapered to zero toward thin film, the wet edge and the grid
-//!   border before it is differenced, so the current is exactly divergence
-//!   free everywhere and never crosses the edge. Water itself is never
-//!   swirled.
+//!   (`swirl`, [`swirl_faces`]), after sudoaquarelle: Curtis's grid resolves
+//!   no convection inside a standing film, so without it a wet-into-wet wash
+//!   only blurs. The current is added to the velocity that carries pigment
+//!   in [`pass_advect`]. The stream function is tapered to zero toward thin
+//!   film, the wet edge and the grid border before it is differenced, so the
+//!   current is divergence free wherever its face clamp is not engaged and
+//!   never crosses the edge. Water itself is never swirled.
 //! - Stroke water is modulated by paper height at the stamp
 //!   (`paint::STROKE_WATER_PAPER_GAIN`), so a wash starts with pools in the
 //!   paper's low regions rather than as a flat slab.
@@ -54,21 +55,21 @@
 //!
 //! - `DT = 1` per tick. Velocities are clamped to `max_velocity` cells per
 //!   tick (`0.45`), so `|u| + |v| <= 0.9 < 1` and the upwind advection never
-//!   removes more than a cell holds. The swirl is a separate upwind pass
-//!   whose face flux is bounded analytically (`swirl::SWIRL_FLUX_PER_SPEED`)
-//!   and split into enough substeps per tick to stay within
-//!   `swirl::SWIRL_FACE_LIMIT`, so it never empties a cell either and its
-//!   safety clamp does not engage; `swirl_speed` is clamped to what the
-//!   substep cap can carry.
+//!   removes more than a cell holds. Pigment also rides the swirl and its
+//!   own diffusion, and those shares can add up to more than one; then
+//!   [`pass_pigment_share`] scales all of the cell's outgoing shares to sum
+//!   to exactly one, so the pigment step stays a redistribution.
 //! - Viscosity and diffusion coefficients are per-neighbour explicit
 //!   Laplacian weights and must stay below `0.25` total (`viscosity <= 0.25`,
 //!   `pigment_diffusion <= 1.0` since it is divided by four).
 //! - Divergence relaxation is a fixed `jacobi_iterations` (`8`) count, not
 //!   iterated to a tolerance, so both backends do identical work.
-//! - Deposited pigment is clamped to `MAX_DEPOSITED` per pigment; suspended
-//!   pigment to `MAX_SUSPENDED`; water depth to `MAX_WATER_DEPTH`.
-//! - Every field is clamped after each pass; a NaN in the inputs is not
-//!   tolerated, `Scene::validate` rejects it upstream.
+//! - Water depth is clamped to `MAX_WATER_DEPTH`. Pigment is not clamped:
+//!   every pass that moves it hands on exactly what it takes, so the total
+//!   (suspended plus deposited) is conserved to rounding and a rim can hold
+//!   whatever the flow carried there.
+//! - A NaN in the inputs is not tolerated, `Scene::validate` rejects it
+//!   upstream.
 
 use super::grid::{MAX_TICK, SimulationGrid};
 use super::ops::{MAX_SETTLE_SHARE, Mask, Operation};
@@ -79,11 +80,6 @@ use super::swirl;
 
 pub const DT: f32 = 1.0;
 pub const MAX_WATER_DEPTH: f32 = 8.0;
-pub const MAX_SUSPENDED: f32 = 8.0;
-/// Deposited pigment per cell. Above `1.0` so a drying rim that concentrates
-/// several cells' pigment keeps it instead of clipping; optics saturates
-/// thickness, so the headroom reads as a darker rim, not black.
-pub const MAX_DEPOSITED: f32 = MAX_SUSPENDED;
 /// Floor on the flow carry factor: even fast water lets some pigment settle.
 pub const CARRY_MIN: f32 = 0.1;
 /// Density at which flow would stop carrying pigment; just past the heaviest
@@ -163,8 +159,10 @@ pub struct SimParams {
     pub lift_flow_gain: f32,
     /// Swirl speed, short-axis cells per tick per unit noise gradient (the
     /// peak is about 1.5x): pigment drifts several cells before a standing
-    /// film settles it. The substep count follows from it, and it is clamped
-    /// to `swirl::SWIRL_MAX_SPEED` (`swirl::Geometry`).
+    /// film settles it. Each face is clamped to `swirl::SWIRL_FACE_LIMIT`
+    /// cells per tick, and where the clamp engages the current stops being
+    /// divergence free and gathers pigment into blotches; the default keeps
+    /// the open film under it (`1.5 * 0.33 < 0.5`). `0` turns the swirl off.
     pub swirl_speed: f32,
     /// Swirl noise lattice cells per isotropic unit; sets the tendril size
     /// relative to the artwork rather than to the grid.
@@ -182,13 +180,13 @@ impl Default for SimParams {
     fn default() -> Self {
         SimParams {
             slope_gain: 0.6,
-            pressure_gain: 0.2,
+            pressure_gain: 0.6,
             viscosity: 0.1,
             drag: 0.02,
             max_velocity: 0.45,
             jacobi_iterations: 8,
-            blur_radius: 5,
-            flow_outward_eta: 0.06,
+            blur_radius: 2,
+            flow_outward_eta: 0.1,
             pigment_diffusion: 0.6,
             water_diffusion: 0.1,
             diffusion_depth: 0.6,
@@ -211,12 +209,12 @@ impl Default for SimParams {
             mask_evaporation: 5.0,
             stamp: StampParams::default(),
             flow: paint::FlowParams::default(),
-            wet_settle: 0.3,
-            stain_bite: 0.6,
+            wet_settle: 0.1,
+            stain_bite: 0.4,
             carry: 2.0,
             lift_still: 0.25,
             lift_flow_gain: 3.0,
-            swirl_speed: 1.0,
+            swirl_speed: 0.33,
             swirl_frequency: 8.0,
             swirl_drift: 0.004,
             swirl_depth: 0.2,
@@ -238,6 +236,7 @@ pub struct Scratch {
     p: Vec<f32>,
     s: Vec<f32>,
     psi: Vec<f32>,
+    share: Vec<f32>,
 }
 
 impl Scratch {
@@ -255,6 +254,7 @@ impl Scratch {
             p: vec![0.0; n],
             s: vec![0.0; n],
             psi: vec![0.0; (grid.width as usize + 1) * (grid.height as usize + 1)],
+            share: vec![1.0; n],
         }
     }
 }
@@ -304,17 +304,19 @@ pub fn step(
     pass_blur_h(grid, params, &grid.wet, &mut scratch.blur_tmp);
     pass_blur_v(grid, params, &scratch.blur_tmp, &mut scratch.blurred);
 
+    swirl_stream_tick(grid, params, scratch);
+    pass_pigment_share(grid, params, &scratch.psi, &mut scratch.share);
     pass_advect(
         grid,
         params,
         &scratch.blurred,
+        &scratch.psi,
+        &scratch.share,
         &mut scratch.g,
         &mut scratch.p,
     );
     std::mem::swap(&mut grid.pigments_in_water, &mut scratch.g);
     std::mem::swap(&mut grid.pressure, &mut scratch.p);
-
-    swirl_tick(grid, params, scratch);
 
     pass_transfer(grid, pigments, params);
 
@@ -401,8 +403,7 @@ pub fn dry_all(grid: &mut SimulationGrid) {
     for i in 0..n {
         for k in 0..grid.pigment_count {
             let idx = k * n + i;
-            let d = grid.pigments_deposited[idx] + grid.pigments_in_water[idx];
-            grid.pigments_deposited[idx] = d.min(MAX_DEPOSITED);
+            grid.pigments_deposited[idx] += grid.pigments_in_water[idx];
             grid.pigments_in_water[idx] = 0.0;
         }
         grid.pressure[i] = 0.0;
@@ -668,45 +669,42 @@ pub fn pass_swirl_stream(
     }
 }
 
-/// Face fluxes `(left, right, up, down)` of cell `i` from the corner stream
-/// function [`pass_swirl_stream`] wrote.
-pub fn swirl_cell_fluxes(grid: &SimulationGrid, psi: &[f32], i: usize) -> [f32; 4] {
+/// Swirl flux through the left, right, upper and lower faces of cell `i`, in
+/// cells per tick, positive along `+x` for the vertical faces and `+y` for
+/// the horizontal ones: the corner differences of the stream function
+/// [`pass_swirl_stream`] wrote, clamped to [`swirl::SWIRL_FACE_LIMIT`]. Two
+/// cells sharing a face read the same two corners, so they agree on it.
+pub fn swirl_faces(grid: &SimulationGrid, psi: &[f32], i: usize) -> [f32; 4] {
     let w = grid.width as usize;
     let (x, y) = (i % w, i / w);
     let c = |cx: usize, cy: usize| psi[cy * (w + 1) + cx];
-    let fluxes = swirl::face_fluxes(c(x, y), c(x + 1, y), c(x, y + 1), c(x + 1, y + 1));
-    debug_assert!(
-        fluxes.iter().all(|f| f.abs() <= swirl::SWIRL_FACE_LIMIT),
-        "swirl face flux {fluxes:?} beyond the bound the substep count guarantees"
-    );
-    fluxes.map(|f| f.clamp(-swirl::SWIRL_FACE_LIMIT, swirl::SWIRL_FACE_LIMIT))
+    swirl::face_fluxes(c(x, y), c(x + 1, y), c(x, y + 1), c(x + 1, y + 1))
+        .map(|f| f.clamp(-swirl::SWIRL_FACE_LIMIT, swirl::SWIRL_FACE_LIMIT))
 }
 
-/// One swirl substep: moves suspended pigment through
-/// [`swirl_cell_fluxes`] with the same upwind rule as [`pass_advect`]. A
-/// separate pass so the water's advection and diffusion keep their own
-/// stability budget.
-pub fn pass_swirl(grid: &SimulationGrid, psi: &[f32], out_g: &mut [f32]) {
-    let n = grid.cell_count();
-    for i in 0..n {
-        let [sl, sr, su, sd] = swirl_cell_fluxes(grid, psi, i);
-        let [l, r, up, dn] = neighbours(grid, i);
-        let keep = 1.0 - (sr.max(0.0) + (-sl).max(0.0) + sd.max(0.0) + (-su).max(0.0)) * DT;
-        let (in_l, in_r) = (sl.max(0.0) * DT, (-sr).max(0.0) * DT);
-        let (in_u, in_d) = (su.max(0.0) * DT, (-sd).max(0.0) * DT);
-        for k in 0..grid.pigment_count {
-            let g = &grid.pigments_in_water[k * n..(k + 1) * n];
-            let ng = g[i] * keep + in_l * g[l] + in_r * g[r] + in_u * g[up] + in_d * g[dn];
-            out_g[k * n + i] = ng.clamp(0.0, MAX_SUSPENDED);
-        }
-    }
+/// What [`swirl_faces`] carries out of its cell, summed over the four faces.
+#[inline]
+fn swirl_out(s: [f32; 4]) -> f32 {
+    (-s[0]).max(0.0) + s[1].max(0.0) + (-s[2]).max(0.0) + s[3].max(0.0)
 }
 
-/// Runs the swirl for one tick: the taper distance, the corner stream
-/// function once, then `geo.substeps` substeps. Skipped when the swirl is off
+/// What [`swirl_faces`] carries into its cell through each face.
+#[inline]
+fn swirl_in(s: [f32; 4]) -> [f32; 4] {
+    [
+        s[0].max(0.0),
+        (-s[1]).max(0.0),
+        s[2].max(0.0),
+        (-s[3]).max(0.0),
+    ]
+}
+
+/// Writes this tick's tapered stream function into `scratch`: the taper
+/// distance, then the corner stream function. All zero when the swirl is off
 /// or nothing is wet, where it would move nothing.
-pub fn swirl_tick(grid: &mut SimulationGrid, params: &SimParams, scratch: &mut Scratch) {
+pub fn swirl_stream_tick(grid: &SimulationGrid, params: &SimParams, scratch: &mut Scratch) {
     if params.swirl_speed <= 0.0 || !grid.wet.iter().any(|&w| w != 0.0) {
+        scratch.psi.iter_mut().for_each(|p| *p = 0.0);
         return;
     }
     let geo = swirl::Geometry::new(
@@ -718,19 +716,58 @@ pub fn swirl_tick(grid: &mut SimulationGrid, params: &SimParams, scratch: &mut S
     pass_swirl_distance_h(grid, params, &geo, &mut scratch.div);
     pass_swirl_distance_v(grid, &geo, &scratch.div, &mut scratch.q);
     pass_swirl_stream(grid, params, &geo, &scratch.q, &mut scratch.psi);
-    for _ in 0..geo.substeps {
-        pass_swirl(grid, &scratch.psi, &mut scratch.g);
-        std::mem::swap(&mut grid.pigments_in_water, &mut scratch.g);
+}
+
+/// Depth-weighted diffusion weight between wet cell `i` and its neighbour
+/// `j`; symmetric in the pair, and `0` across the grid border or into a dry
+/// cell.
+#[inline]
+fn diffusion_weight(
+    grid: &SimulationGrid,
+    params: &SimParams,
+    i: usize,
+    j: usize,
+    coef: f32,
+) -> f32 {
+    if j == i || grid.wet[j] == 0.0 {
+        0.0
+    } else {
+        coef * 0.25
+            * ((grid.pressure[i] + grid.pressure[j]) * 0.5 / params.diffusion_depth).min(1.0)
+    }
+}
+
+/// For each wet cell, the factor that scales the shares of its suspended
+/// pigment [`pass_advect`] hands to its neighbours: `1` while they sum to at
+/// most the cell's whole load, their reciprocal sum otherwise. A cell then
+/// never gives away more than it holds, whatever the parameters, so the
+/// pigment step is a redistribution: nothing is made, lost or clamped.
+pub fn pass_pigment_share(grid: &SimulationGrid, params: &SimParams, psi: &[f32], out: &mut [f32]) {
+    for (i, o) in out.iter_mut().enumerate().take(grid.cell_count()) {
+        if grid.wet[i] == 0.0 {
+            *o = 1.0;
+            continue;
+        }
+        let mut given = (grid.velocity_u[i].abs() + grid.velocity_v[i].abs()) * DT;
+        given += swirl_out(swirl_faces(grid, psi, i)) * DT;
+        for j in neighbours(grid, i) {
+            given += diffusion_weight(grid, params, i, j, params.pigment_diffusion);
+        }
+        *o = if given > 1.0 { 1.0 / given } else { 1.0 };
     }
 }
 
 /// Moves water and suspended pigment: conservative upwind advection, depth-
 /// weighted diffusion between wet neighbours, and the flow-outward water
-/// removal near the wet boundary (Curtis's edge-darkening rule).
+/// removal near the wet boundary (Curtis's edge-darkening rule). Pigment,
+/// and only pigment, also rides the swirl ([`swirl_faces`] of `psi`). `share`
+/// is [`pass_pigment_share`]'s.
 pub fn pass_advect(
     grid: &SimulationGrid,
     params: &SimParams,
     blurred_wet: &[f32],
+    psi: &[f32],
+    share: &[f32],
     out_g: &mut [f32],
     out_p: &mut [f32],
 ) {
@@ -744,38 +781,46 @@ pub fn pass_advect(
             }
             continue;
         }
-        let [l, r, up, dn] = neighbours(grid, i);
+        let nb = neighbours(grid, i);
+        let [l, r, up, dn] = nb;
         let u = &grid.velocity_u;
         let v = &grid.velocity_v;
-        let keep = 1.0 - (u[i].abs() + v[i].abs()) * DT;
         let in_l = if l != i { u[l].max(0.0) * DT } else { 0.0 };
         let in_r = if r != i { (-u[r]).max(0.0) * DT } else { 0.0 };
         let in_u = if up != i { v[up].max(0.0) * DT } else { 0.0 };
         let in_d = if dn != i { (-v[dn]).max(0.0) * DT } else { 0.0 };
+        let flow_in = [in_l, in_r, in_u, in_d];
         let p = &grid.pressure;
         let pi = p[i];
-        let diffusion_weight = |j: usize, coef: f32| -> f32 {
-            if j == i || grid.wet[j] == 0.0 {
-                0.0
-            } else {
-                coef * 0.25 * ((pi + p[j]) * 0.5 / params.diffusion_depth).min(1.0)
-            }
-        };
-        let wl = diffusion_weight(l, params.pigment_diffusion);
-        let wr = diffusion_weight(r, params.pigment_diffusion);
-        let wu = diffusion_weight(up, params.pigment_diffusion);
-        let wd = diffusion_weight(dn, params.pigment_diffusion);
+
+        // What the cell gives its neighbours and takes from each, every
+        // share scaled by its giver's factor.
+        let faces = swirl_faces(grid, psi, i);
+        let stirred_in = swirl_in(faces);
+        let mut given = (u[i].abs() + v[i].abs()) * DT;
+        given += swirl_out(faces) * DT;
+        let mut taken = [0.0f32; 4];
+        for (t, &j) in nb.iter().enumerate() {
+            let w = diffusion_weight(grid, params, i, j, params.pigment_diffusion);
+            given += w;
+            taken[t] = share[j] * (flow_in[t] + stirred_in[t] * DT + w);
+        }
+        let keep_g = (1.0 - share[i] * given).max(0.0);
         for k in 0..k_count {
             let g = &grid.pigments_in_water[k * n..(k + 1) * n];
-            let mut ng = g[i] * keep + in_l * g[l] + in_r * g[r] + in_u * g[up] + in_d * g[dn];
-            ng +=
-                wl * (g[l] - g[i]) + wr * (g[r] - g[i]) + wu * (g[up] - g[i]) + wd * (g[dn] - g[i]);
-            out_g[k * n + i] = ng.clamp(0.0, MAX_SUSPENDED);
+            let ng = g[i] * keep_g
+                + taken[0] * g[l]
+                + taken[1] * g[r]
+                + taken[2] * g[up]
+                + taken[3] * g[dn];
+            out_g[k * n + i] = ng.max(0.0);
         }
-        let wl = diffusion_weight(l, params.water_diffusion);
-        let wr = diffusion_weight(r, params.water_diffusion);
-        let wu = diffusion_weight(up, params.water_diffusion);
-        let wd = diffusion_weight(dn, params.water_diffusion);
+
+        let keep = 1.0 - (u[i].abs() + v[i].abs()) * DT;
+        let wl = diffusion_weight(grid, params, i, l, params.water_diffusion);
+        let wr = diffusion_weight(grid, params, i, r, params.water_diffusion);
+        let wu = diffusion_weight(grid, params, i, up, params.water_diffusion);
+        let wd = diffusion_weight(grid, params, i, dn, params.water_diffusion);
         let mut np = pi * keep + in_l * p[l] + in_r * p[r] + in_u * p[up] + in_d * p[dn];
         np += wl * (p[l] - pi) + wr * (p[r] - pi) + wu * (p[up] - pi) + wd * (p[dn] - pi);
         let drain = (pi / DRAIN_DEPTH).clamp(DRAIN_MIN, DRAIN_MAX) * (1.5 - grid.paper_height[i]);
@@ -830,10 +875,12 @@ pub fn pass_transfer(
                 * params.lift_rate
                 * lift_flow
                 * DT;
-            down = down.clamp(0.0, (MAX_DEPOSITED - d).max(0.0));
-            up = up.clamp(0.0, (MAX_SUSPENDED - g).max(0.0));
-            grid.pigments_deposited[idx] = (d + down - up).clamp(0.0, MAX_DEPOSITED);
-            grid.pigments_in_water[idx] = (g + up - down).clamp(0.0, MAX_SUSPENDED);
+            // An exchange moves no more than its source holds, so the cell's
+            // total is unchanged.
+            down = down.clamp(0.0, g);
+            up = up.clamp(0.0, d);
+            grid.pigments_deposited[idx] = d + down - up;
+            grid.pigments_in_water[idx] = g + up - down;
         }
         let boost = 1.0 + params.mask_evaporation * (1.0 - m);
         let evap = (params.evaporation * grid.dry_rate + grid.settle_share * p) * boost * DT;
@@ -848,8 +895,7 @@ pub fn pass_transfer(
         if np < params.dry_threshold {
             for k in 0..grid.pigment_count {
                 let idx = k * n + i;
-                grid.pigments_deposited[idx] =
-                    (grid.pigments_deposited[idx] + grid.pigments_in_water[idx]).min(MAX_DEPOSITED);
+                grid.pigments_deposited[idx] += grid.pigments_in_water[idx];
                 grid.pigments_in_water[idx] = 0.0;
             }
             np = 0.0;

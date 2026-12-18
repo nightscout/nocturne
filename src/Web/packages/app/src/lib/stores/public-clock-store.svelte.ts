@@ -16,6 +16,7 @@ import type {
   ClockFaceData,
   ClockGlucoseDto,
 } from "#lib/api/index.js";
+import { chartReadFailed } from "#lib/components/dashboard/glucose-chart/engine/chart-read-error.svelte.js";
 import { toPredictionData } from "#lib/api/prediction-data.js";
 import {
   isFaceNotFound,
@@ -24,7 +25,6 @@ import {
 } from "./clock-face-not-found.js";
 import { untrack } from "svelte";
 import {
-  resolveChartThresholds,
   transformChartData,
   type PredictionData,
   type TransformedChartData,
@@ -71,6 +71,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   data = $state.raw<ClockFaceData | null>(null);
   chart = $state.raw<TransformedChartData | null>(null);
   predictions = $state.raw<PredictionData | null>(null);
+  chartError = $state<string | null>(null);
 
   /** Alarms firing now, for a face that shows alerts; empty otherwise. */
   alerts = $state.raw<ClockAlertDto[]>([]);
@@ -96,7 +97,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   currentBG = $derived(this.readings[0]?.mgdl ?? null);
   direction = $derived(this.readings[0]?.direction ?? "");
   lastUpdated = $derived(this.readings[0]?.mills ?? null);
-  thresholds = resolveChartThresholds();
+  status = $derived(this.readings[0]?.status);
   demoMode = $derived(this.readings.some((r) => r.dataSource === "demo-service"));
 
   bgDelta = $derived(
@@ -193,10 +194,12 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
       this.chart = read.chart ? transformChartData(read.chart) : null;
       this.predictions = read.predictions ? toPredictionData(read.predictions) : null;
       this.failedChartPolls = 0;
+      this.chartError = null;
       this.found();
     } catch (err) {
       if (this.endIfMissing(err)) return;
       console.error("Failed to load public clock chart:", err);
+      this.chartError = chartReadFailed();
       if (++this.failedChartPolls >= STALE_AFTER_FAILED_POLLS) {
         this.chart = null;
         this.predictions = null;
@@ -286,6 +289,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
     this.data = null;
     this.chart = null;
     this.predictions = null;
+    this.chartError = null;
     return true;
   }
 

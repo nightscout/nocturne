@@ -63,14 +63,14 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
         var nudge = new ConnectorPollerNudge();
         nudge.Subscribe(CanonicalName, _nudged.Add);
 
-        _configurations = new ConnectorConfigurationRepository(_dbContext.AsFactory());
+        _configurations = new ConnectorConfigurationRepository(_dbContext.AsFactory(), time: TimeProvider.System);
         _service = new ConnectorConfigurationService(
             _configurations,
-            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new OAuthGrantRepository(_dbContext.AsFactory()),
             encryption.Object,
             Mock.Of<ISignalRBroadcastService>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             [new RecordingInvalidator(_invalidated), nudge],

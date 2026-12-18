@@ -336,6 +336,7 @@ public class ActivityService : IActivityService
             {
                 var createdActivities = await _stateSpanService.CreateActivitiesAsync(
                     regularActivities,
+                    origin,
                     cancellationToken
                 );
                 results.AddRange(createdActivities);
@@ -372,6 +373,7 @@ public class ActivityService : IActivityService
     public async Task<Activity?> UpdateActivityAsync(
         string id,
         Activity activity,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default
     )
     {
@@ -426,6 +428,7 @@ public class ActivityService : IActivityService
             var updatedActivity = await _stateSpanService.UpdateActivityAsync(
                 id,
                 activity,
+                origin,
                 cancellationToken
             );
 
@@ -484,6 +487,7 @@ public class ActivityService : IActivityService
     /// <inheritdoc />
     public async Task<bool> DeleteActivityAsync(
         string id,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default
     )
     {
@@ -499,7 +503,7 @@ public class ActivityService : IActivityService
                     switch (storage)
                     {
                         case ActivityDestination.StateSpan:
-                            deletedIds.AddRange(await _stateSpanService.DeleteActivityAsync(id, cancellationToken));
+                            deletedIds.AddRange(await _stateSpanService.DeleteActivityAsync(id, origin, cancellationToken));
                             break;
                         case ActivityDestination.SleepSession:
                             if (await _sleepService.DeleteSessionAsync(Guid.Parse(record.Id!), cancellationToken))

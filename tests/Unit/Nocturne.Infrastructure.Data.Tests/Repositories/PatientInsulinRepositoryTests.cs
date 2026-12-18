@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -21,7 +22,7 @@ public class PatientInsulinRepositoryTests : IDisposable
         _context.TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
         var factory = new TestNocturneDbContextFactory(_context);
         _repository = new PatientInsulinRepository(
-            factory, NullLogger<PatientInsulinRepository>.Instance);
+            factory, NullLogger<PatientInsulinRepository>.Instance, time: TimeProvider.System);
     }
 
     public void Dispose()
@@ -85,6 +86,32 @@ public class PatientInsulinRepositoryTests : IDisposable
 
         var firstUpdated = await _repository.GetByIdAsync(first.Id);
         firstUpdated!.IsPrimary.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AnInsulinSavedWithNoConcentrationStoresNoneAndReadsBackWithNone()
+    {
+        var model = CreateInsulin("Humalog", InsulinRole.Bolus);
+        model.Concentration = null;
+
+        var created = await _repository.CreateAsync(model, WriteOrigin.Live);
+
+        created.Concentration.Should().BeNull();
+        (await _repository.GetByIdAsync(created.Id))!.Concentration.Should().BeNull();
+        (await _context.PatientInsulins.IgnoreQueryFilters().SingleAsync(e => e.Id == created.Id)).Concentration.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AnInsulinUpdatedWithNoConcentrationLosesTheOneItHeld()
+    {
+        var created = await _repository.CreateAsync(CreateInsulin("Humalog", InsulinRole.Bolus), WriteOrigin.Live);
+        created.Concentration.Should().Be(100);
+
+        var cleared = CreateInsulin("Humalog", InsulinRole.Bolus);
+        cleared.Concentration = null;
+        var updated = await _repository.UpdateAsync(created.Id, cleared, WriteOrigin.Live);
+
+        updated!.Concentration.Should().BeNull();
     }
 
     [Fact]

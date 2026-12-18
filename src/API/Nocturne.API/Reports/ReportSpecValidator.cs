@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Models;
 
 namespace Nocturne.API.Reports;
@@ -35,8 +36,10 @@ internal sealed record ReportSpecValidation(ReportSpec? Spec, IReadOnlyList<Repo
 /// choices. Every value is checked for its JSON kind before it is read, so a malformed spec
 /// is an error list, never an exception.
 /// </remarks>
-internal sealed partial class ReportSpecValidator(IReportDatasetRegistry registry, TimeProvider time)
+internal sealed partial class ReportSpecValidator(IReportDatasetRegistry registry, TimeProvider time, bool a1cMmolMol = false)
 {
+    public ReportSpecValidation Validate(JsonElement spec, bool useMmol, bool callerA1cMmolMol) =>
+        new ReportSpecValidator(registry, time, callerA1cMmolMol).Validate(spec, useMmol);
     /// <summary>The earliest date a range may start: before it there is no data, and older dates overflow the readers' conversions.</summary>
     internal static readonly DateTimeOffset EarliestDate = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
@@ -72,7 +75,7 @@ internal sealed partial class ReportSpecValidator(IReportDatasetRegistry registr
         var name = nameElement.GetString()!;
         if (registry.Find(name) is not { } dataset)
         {
-            error($"{at}.dataset.name", $"'{Shorten(name)}' is not a dataset. Send one of: {names}.");
+            error($"{at}.dataset.name", $"'{LogText.Quote(name)}' is not a dataset. Send one of: {names}.");
             return null;
         }
 
@@ -290,12 +293,9 @@ internal sealed partial class ReportSpecValidator(IReportDatasetRegistry registr
         foreach (var property in element.EnumerateObject())
         {
             if (!known.Contains(property.Name, StringComparer.Ordinal))
-                error($"{at}.{Shorten(property.Name)}", $"Not a known key. Keys here: {string.Join(", ", known)}.");
+                error($"{at}.{LogText.Quote(property.Name)}", $"Not a known key. Keys here: {string.Join(", ", known)}.");
         }
     }
-
-    /// <summary>A value as it was sent, cut short enough to quote back.</summary>
-    private static string Shorten(string text) => text.Length <= 40 ? text : text[..40] + "...";
 
     private static string NextFreeId(HashSet<string> taken, int index)
     {

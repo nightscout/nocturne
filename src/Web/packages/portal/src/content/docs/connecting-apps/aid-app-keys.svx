@@ -4,6 +4,7 @@ title: API key permissions for AID apps
 
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
+  import KnownClientScopeTable from '#lib/components/docs/KnownClientScopeTable.svelte';
 </script>
 
 # API key permissions for AID apps
@@ -40,14 +41,9 @@ Make a new key for each app with the permissions on this page, then revoke the o
 
 ## Loop
 
-Set these rows to **Read & write**:
+Set these rows:
 
-| Permission | What Loop does with it |
-| --- | --- |
-| Blood glucose | Uploads glucose readings to `/api/v1/entries`. |
-| Treatments | Uploads and deletes treatments, such as carbs and overrides, on `/api/v1/treatments`. |
-| Device status | Uploads the loop status on `/api/v1/devicestatus`. |
-| Treatment profile | Uploads the Loop settings as a profile. |
+<KnownClientScopeTable softwareId="org.loopkit.loop" />
 
 Leave all other rows at **No access**.
 
@@ -60,13 +56,7 @@ The permissions above include it.
 This section is for AAPS with the **NSClientV3** plugin. That plugin uses the v3 API.
 It takes the key as its access token. Set these rows:
 
-| Permission | Level | What AAPS does with it |
-| --- | --- | --- |
-| Blood glucose | Read & write | Uploads and updates entries. |
-| Treatments | Read & write | Uploads treatments. Updates them, for example the end of a temporary basal. |
-| Device status | Read & write | Uploads device status. |
-| Treatment profile | Read & write | Reads and uploads profiles. Updates the `aaps` settings document. |
-| Food & meals | Read & write | Syncs the food list and its changes. |
+<KnownClientScopeTable softwareId="info.nightscout.androidaps" />
 
 Leave all other rows at **No access**, with one exception for client control.
 

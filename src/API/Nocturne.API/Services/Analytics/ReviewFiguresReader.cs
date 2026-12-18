@@ -3,6 +3,7 @@ using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Analytics;
@@ -50,6 +51,9 @@ public sealed record ReviewFigures(
 /// Every read runs in turn on the one connection the scope holds (<see cref="ScopeConnection"/>), so the scope must
 /// come from <see cref="TenantJobScope"/>. The previous period feeds only its time in range and reliability, but both
 /// are measured over its readings by the same calculators as the period's, so it reads those readings and no more.
+/// Both periods' readings come from one read and are split at the period's start as the database compares it
+/// (<see cref="NocturneDbContext.AtStoredPrecision"/>). Each window holds both its bounds, as
+/// <see cref="RangeAnalyticsReader.ReadGlucoseAsync"/> reads it, so a reading at that start counts in both periods.
 /// Both periods are analysed by <see cref="IStatisticsService.AnalyzeGlucoseFigures"/>, which computes only these figures.
 /// </remarks>
 public sealed class ReviewFiguresReader(
@@ -70,8 +74,10 @@ public sealed class ReviewFiguresReader(
         var population = await patientRecords.GetTargetPopulationAsync(ct);
         var clock = await tenantClock.ResolveAsync(ct);
 
-        var entries = (await RangeAnalyticsReader.ReadGlucoseAsync(sensorGlucoseRepository, fromUtc, toUtc, ct)).ToList();
-        var previousEntries = (await RangeAnalyticsReader.ReadGlucoseAsync(sensorGlucoseRepository, previousFromUtc, fromUtc, ct)).ToList();
+        var readings = (await RangeAnalyticsReader.ReadGlucoseAsync(sensorGlucoseRepository, previousFromUtc, toUtc, ct)).ToList();
+        var split = NocturneDbContext.AtStoredPrecision(fromUtc);
+        var entries = readings.Where(r => r.Timestamp >= split).ToList();
+        var previousEntries = readings.Where(r => r.Timestamp <= split).ToList();
 
         var current = Analyse(entries, fromUtc, toUtc, population, clock);
         current.AveragedStats = statisticsService.CalculateAveragedStats(entries, clock.Zone, population).ToList();

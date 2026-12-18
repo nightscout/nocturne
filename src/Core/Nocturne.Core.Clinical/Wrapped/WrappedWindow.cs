@@ -1,8 +1,8 @@
 namespace Nocturne.Core.Clinical.Wrapped;
 
 /// <summary>
-/// The local dates a Wrapped story covers, both inclusive: 1 January to today for a year to date,
-/// or the whole calendar year once it is final. Day indexes count from <see cref="From"/>.
+/// The local dates a Wrapped story covers, both inclusive: 1 December of the year before to
+/// 30 November. Day indexes count from <see cref="From"/>.
 /// </summary>
 public sealed record WrappedWindow(DateOnly From, DateOnly To)
 {

@@ -4,7 +4,7 @@ namespace Nocturne.Core.Models.Configuration;
 
 /// <summary>
 /// The glucose units a person is most likely to read, in the forms
-/// <see cref="UserDisplayPreferences.GlucoseUnits"/> stores ("mg/dl" or "mmol").
+/// <see cref="UserDisplayPreferences.GlucoseUnits"/> stores, one of <see cref="GlucoseUnitsPreference"/>.
 /// </summary>
 public static class GlucoseUnitDefaults
 {

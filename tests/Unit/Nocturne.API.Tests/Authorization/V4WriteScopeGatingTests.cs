@@ -182,6 +182,7 @@ public class V4WriteScopeGatingTests
             ["TenantCreationInviteAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PlatformPolicyController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PeerAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["RelayAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantNotificationsController"] = V4ScopeGuardExemptions.PlatformAdminRole,
 
             ["DeduplicationController"] = NotDataCategory.SuperuserAttribute,
@@ -256,6 +257,10 @@ public class V4WriteScopeGatingTests
             // The heartbeat sets the instance-wide chat-channel availability; only the web app's own
             // bot process, which presents the instance key, reports it.
             ["SystemController"] = V4ScopeGuardExemptions.InstanceKey,
+
+            // Resolve is a POST only to keep the session token out of the URL; it reads a refresh
+            // token's owner and writes nothing. Only the hosting operator, with the instance key, asks.
+            ["SessionResolutionController"] = V4ScopeGuardExemptions.InstanceKey,
         };
 
     /// <summary>
@@ -359,6 +364,10 @@ public class V4WriteScopeGatingTests
 
             // Links the chat account the pending token names to the caller's own subject.
             ["ChatIdentityController.ClaimLink"] = NotDataCategory.OwnSignIn,
+            // Starts, then finishes, a relayed Discord sign-in that links the caller's own account,
+            // or adds the bot to a server (a platform admin only, checked in the action).
+            ["RelayDiscordController.AuthorizeRelayDiscord"] = NotDataCategory.OwnSignIn,
+            ["RelayDiscordController.ReadRelayDiscordClaim"] = NotDataCategory.OwnSignIn,
             // [InviteTokenAuthorized]: the invite token admits an identity with no scopes at all.
             ["MemberInviteController.AcceptInvite"] = NotDataCategory.CapabilityToken,
 
@@ -459,6 +468,10 @@ public class V4WriteScopeGatingTests
             // person's profile switch takes therapy.readwrite, as writing the profile does.
             ["ProfileActivationsController"] = Scope.TherapyReadWrite,
 
+            // therapy: a remote-control registration is served on the profile, which v1 uploaders
+            // write with therapy.readwrite.
+            ["RemoteControlRegistrationsController"] = Scope.TherapyReadWrite,
+
             // treatments: carb_intakes sits under treatments.read, POST /meals also writes a bolus,
             // and treatment_foods is keyed by carb intake (the food catalog is only read).
             ["CarbIntakeController"] = Scope.TreatmentsReadWrite,
@@ -526,6 +539,7 @@ public class V4WriteScopeGatingTests
             // categories are their own dedicated tables.
             ["SleepController"] = Scope.SleepReadWrite,
             ["HeartRateController"] = Scope.HeartRateReadWrite,
+            ["FluidIntakeController"] = Scope.FoodReadWrite,
             ["StepCountController"] = Scope.StepCountReadWrite,
             ["TempBasalController"] = Scope.TreatmentsReadWrite,
 

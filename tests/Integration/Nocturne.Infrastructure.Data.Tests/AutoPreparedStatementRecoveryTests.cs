@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Contracts.Audit;
-using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
@@ -46,8 +45,8 @@ public class AutoPreparedStatementRecoveryTests(RlsCompletenessFixture fx) : IAs
         }.ConnectionString;
         _provider = TestContexts.BuildProvider(_connectionString, c => c.MaxPoolSize = 1, services =>
         {
-            services.AddScoped<TestAuditContext>();
-            services.AddScoped<IAuditContext>(sp => sp.GetRequiredService<TestAuditContext>());
+            services.AddScoped(_ => new TestAuditActor { IsSystem = true });
+            services.AddScoped<IAuditContext>(sp => sp.GetRequiredService<TestAuditActor>());
         });
     }
 
@@ -62,8 +61,7 @@ public class AutoPreparedStatementRecoveryTests(RlsCompletenessFixture fx) : IAs
     [InlineData(true)]
     public async Task Without_the_repair_a_write_refused_while_preparing_breaks_the_next_lessees_write(bool batched)
     {
-        await using var dataSource = PostgresRuntimeOptions.BuildRuntimeDataSource(
-            new PostgreSqlConfiguration { ConnectionString = _connectionString, MaxPoolSize = 1 });
+        await using var dataSource = TestContexts.RuntimePool(_connectionString);
         var options = TestContexts.Options(dataSource);
         NocturneDbContext Unrepaired() => new(options) { TenantId = _tenant };
 
@@ -191,7 +189,7 @@ public class AutoPreparedStatementRecoveryTests(RlsCompletenessFixture fx) : IAs
     {
         var scope = _provider.CreateAsyncScope();
         if (audited)
-            scope.ServiceProvider.GetRequiredService<TestAuditContext>().AttributeToUser(Guid.NewGuid());
+            scope.ServiceProvider.GetRequiredService<TestAuditActor>().AttributeToUser(Guid.NewGuid());
         return scope;
     }
 

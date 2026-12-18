@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Infrastructure.Data.Entities;
 using Npgsql;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
@@ -18,6 +19,16 @@ public static class DbUpdateExceptionExtensions
     /// <param name="ex">The exception <c>SaveChanges</c> threw.</param>
     public static bool IsUniqueViolation(this DbUpdateException ex) =>
         ex.InnerException is DbException { SqlState: PostgresErrorCodes.UniqueViolation };
+
+    /// <summary>
+    /// True when the save was rejected by the unique index over a tenant's member usernames in
+    /// particular, so a caller can answer a taken username and leave every other unique violation to
+    /// its own.
+    /// </summary>
+    /// <param name="ex">The exception <c>SaveChanges</c> threw.</param>
+    public static bool IsMemberUsernameViolation(this DbUpdateException ex) =>
+        ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } violation
+        && violation.ConstraintName == TenantMemberEntity.UsernameIndexName;
 
     /// <summary>
     /// True when the save was rejected for the data of a row: SQLSTATE class 22 (a value the column

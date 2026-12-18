@@ -9,17 +9,17 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 
 public class ConnectorSourceFromRegistrationTests
 {
-    [ConnectorRegistration("SourceTest", "source-test", "SOURCE_TEST", "SourceTest", "source-test-connector")]
+    [ConnectorRegistration("SourceTest", "source-test", "SOURCE_TEST", "SourceTest", "source-test-connector", Manufacturer = null, Relay = false)]
     public class RegisteredConfig : BaseConnectorConfiguration;
 
-    [ConnectorRegistration("SourcelessTest", "sourceless-test", "SOURCELESS_TEST", "SourcelessTest")]
+    [ConnectorRegistration("SourcelessTest", "sourceless-test", "SOURCELESS_TEST", "SourcelessTest", Manufacturer = null, Relay = false)]
     public class SourcelessConfig : BaseConnectorConfiguration;
 
     public class DerivedFromRegisteredConfig : RegisteredConfig;
 
     private class Service<TConfig>(ConnectorServerResolver<TConfig> resolver)
         : BaseConnectorService<TConfig>(
-            new HttpClient(), resolver, NullLogger.Instance, new RecordingRetryDelayStrategy())
+            new HttpClient(), resolver, NullLogger.Instance, new RecordingRetryDelayStrategy(), timeProvider: TimeProvider.System)
         where TConfig : BaseConnectorConfiguration
     {
         public string Source => ConnectorSource;

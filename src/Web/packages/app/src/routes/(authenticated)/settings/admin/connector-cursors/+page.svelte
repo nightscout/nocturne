@@ -39,6 +39,7 @@
     type ConnectorResetJobStatus,
   } from "#lib/api/index.js";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
 
   // Tenant list (platform admin)
   let tenants = $state<TenantDto[]>([]);
@@ -409,11 +410,11 @@
                   {formatTimestamp(c.lastSyncAttempt)}
                 </div>
               </div>
-              {#if c.lastErrorMessage}
-                <p class="mt-1 text-xs text-destructive">{c.lastErrorMessage}</p>
+              {#if c.lastErrorReason || c.isHealthy === false}
+                <p class="mt-1 text-xs text-destructive">{syncReasonText(c.lastErrorReason)}</p>
               {/if}
-              {#if progress?.message}
-                <p class="mt-1 text-xs">{progress.message}</p>
+              {#if progress?.reason}
+                <p class="mt-1 text-xs">{syncReasonText(progress.reason)}</p>
               {/if}
             </div>
           {/each}

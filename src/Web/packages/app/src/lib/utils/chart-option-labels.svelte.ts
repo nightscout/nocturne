@@ -1,4 +1,4 @@
-import { ChartColorMode, PredictionDisplayMode } from "@nocturne/api-client";
+import { ChartAreaMode, ChartColorMode, PredictionDisplayMode } from "@nocturne/api-client";
 
 /** How the prediction display modes read in a list. Built per call, as `dataTypeLabels` is. */
 function predictionModeLabels(): Record<`${PredictionDisplayMode}`, string> {
@@ -60,6 +60,28 @@ function colorModeLabels(): Record<`${ChartColorMode}`, string> {
   };
 }
 
+/** How the area fill modes read in a list. */
+function areaModeLabels(): Record<`${ChartAreaMode}`, string> {
+  return {
+    [ChartAreaMode.Off]: "Off",
+    [ChartAreaMode.Full]: "Full",
+    [ChartAreaMode.Baseline]: "Fade (Trio style)",
+    [ChartAreaMode.Deviation]: "Outside target only",
+  };
+}
+
+/** What each area fill mode draws. */
+function areaModeDescriptions(): Record<`${ChartAreaMode}`, string> {
+  return {
+    [ChartAreaMode.Off]: "No fill under the glucose line.",
+    [ChartAreaMode.Full]: "Fills from the glucose line to the bottom of the chart at one opacity.",
+    [ChartAreaMode.Baseline]:
+      "Fills from the glucose line to the bottom of the chart, fading out toward the bottom.",
+    [ChartAreaMode.Deviation]:
+      "Fills only between the glucose line and the target range when it is out of range.",
+  };
+}
+
 export function predictionModeLabel(mode: `${PredictionDisplayMode}`): string {
   return predictionModeLabels()[mode];
 }
@@ -76,4 +98,12 @@ export function predictionModeToggle(
 
 export function colorModeLabel(mode: `${ChartColorMode}`): string {
   return colorModeLabels()[mode];
+}
+
+export function areaModeLabel(mode: `${ChartAreaMode}`): string {
+  return areaModeLabels()[mode];
+}
+
+export function areaModeDescription(mode: `${ChartAreaMode}`): string {
+  return areaModeDescriptions()[mode];
 }

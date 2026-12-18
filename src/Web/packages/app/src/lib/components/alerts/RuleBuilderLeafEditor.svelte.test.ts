@@ -1,7 +1,27 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import RuleBuilderLeafEditor from "./RuleBuilderLeafEditor.svelte";
+
+const forecast = vi.hoisted(() => ({ missingSetting: null as string | null }));
+const fluid = vi.hoisted(() => ({ latest: [] as unknown[] | undefined }));
+
+vi.mock("#lib/api/generated/fluidIntakes.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return { getFluidIntakes: () => remoteQuery(() => fluid.latest) };
+});
+
+vi.mock("#lib/api/predictions.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getPredictionStatus: () =>
+      remoteQuery(() => ({
+        available: true,
+        source: "OrefWasm",
+        missingSetting: forecast.missingSetting,
+      })),
+  };
+});
 import {
   AlertLimitFact,
   AlertWindowExtreme,
@@ -39,6 +59,35 @@ describe("RuleBuilderLeafEditor is_active", () => {
     await expect.element(page.getByRole("switch")).toBeChecked();
     await expect.element(page.getByText("active", { exact: true })).toBeVisible();
     expect(leaf.pump_state?.is_active).toBe(true);
+  });
+});
+
+describe("RuleBuilderLeafEditor time since last fluid", () => {
+  afterEach(() => {
+    fluid.latest = [];
+  });
+
+  it("says the condition is not true while there are no fluid records", async () => {
+    fluid.latest = [];
+
+    render(RuleBuilderLeafEditor, { props: { node: defaultPayload("time_since_last_fluid") } });
+
+    await expect.element(page.getByTestId("fluid-no-data")).toBeVisible();
+  });
+
+  it("says nothing once a fluid record exists or while none can be read", async () => {
+    fluid.latest = [{ id: "a", volumeMl: 250 }];
+    const { unmount } = render(RuleBuilderLeafEditor, {
+      props: { node: defaultPayload("time_since_last_fluid") },
+    });
+    await expect.element(page.getByLabelText("Minutes")).toBeVisible();
+    expect(page.getByTestId("fluid-no-data").elements()).toHaveLength(0);
+    unmount();
+
+    fluid.latest = undefined;
+    render(RuleBuilderLeafEditor, { props: { node: defaultPayload("time_since_last_fluid") } });
+    await expect.element(page.getByLabelText("Minutes")).toBeVisible();
+    expect(page.getByTestId("fluid-no-data").elements()).toHaveLength(0);
   });
 });
 
@@ -621,5 +670,46 @@ describe("RuleBuilderLeafEditor time window conditions", () => {
     await expect
       .element(page.getByRole("spinbutton", { name: "Clear margin" }))
       .not.toBeInTheDocument();
+  });
+});
+
+describe("RuleBuilderLeafEditor with the forecast off", () => {
+  afterEach(() => {
+    forecast.missingSetting = null;
+  });
+
+  const forecastLeaf = (): ConditionNode => ({
+    type: "predicted",
+    predicted: { operator: "<", value: 70, within_minutes: 30 },
+  });
+
+  it("names the missing setting under a forecast condition, with a link to where it is set", async () => {
+    forecast.missingSetting = "insulin_action_time";
+    render(RuleBuilderLeafEditor, { props: { node: forecastLeaf() } });
+
+    const note = page.getByTestId("forecast-off");
+    await expect.element(note).toHaveTextContent("Forecast off: no insulin action time set.");
+    await expect
+      .element(
+        note.getByRole("link", {
+          name: "Set a rapid-acting insulin and its action time in Devices.",
+        })
+      )
+      .toHaveAttribute("href", expect.stringMatching(/\/setup\/devices$/));
+  });
+
+  it("shows nothing under a forecast condition while the forecast runs", async () => {
+    render(RuleBuilderLeafEditor, { props: { node: forecastLeaf() } });
+
+    await expect.element(page.getByRole("spinbutton").first()).toBeVisible();
+    expect(page.getByTestId("forecast-off").elements()).toHaveLength(0);
+  });
+
+  it("shows nothing under a condition that does not use the forecast", async () => {
+    forecast.missingSetting = "sensitivity";
+    render(RuleBuilderLeafEditor, { props: { node: defaultPayload("threshold") } });
+
+    await expect.element(page.getByRole("spinbutton").first()).toBeVisible();
+    expect(page.getByTestId("forecast-off").elements()).toHaveLength(0);
   });
 });

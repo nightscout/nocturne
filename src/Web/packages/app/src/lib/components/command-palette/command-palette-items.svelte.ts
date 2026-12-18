@@ -122,7 +122,7 @@ const ENGLISH_PALETTE_KEYWORDS = {
   settingsIntegrations: ["discord", "bot", "chat", "integrations", "alerts"],
   settingsDataQuality: ["data quality", "gaps", "thresholds"],
   settingsTherapy: ["therapy", "treatment", "insulin type"],
-  settingsPatient: ["patient", "demographic", "details"],
+  settingsPatient: ["patient", "demographic", "details", "target group", "consensus"],
   settingsSharingPrivacy: [
     "sharing",
     "privacy",
@@ -219,7 +219,7 @@ export function paletteKeywordWords(): Record<PaletteKeywordKey, string[]> {
     // @wc-include
     settingsTherapy: ["therapy", "treatment", "insulin type"],
     // @wc-include
-    settingsPatient: ["patient", "demographic", "details"],
+    settingsPatient: ["patient", "demographic", "details", "target group", "consensus"],
     // @wc-include
     settingsSharingPrivacy: [
       "sharing",

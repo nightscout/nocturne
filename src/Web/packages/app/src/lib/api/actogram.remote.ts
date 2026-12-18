@@ -79,6 +79,7 @@ async function readActogram(
     timeZoneUnavailableReason: data.timeZoneUnavailableReason,
     heartRates,
     glucoseData,
+    glucoseMax: data.glucoseMax ?? null,
     sleepSpans,
     thresholds,
   };

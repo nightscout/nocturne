@@ -1,12 +1,14 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.CareLink.Mappers;
 using Nocturne.Connectors.CareLink.Models;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -44,20 +46,15 @@ public class CareLinkTempBasalResyncTests : IDisposable
 
         _publisher = new TreatmentPublisher(
             Mock.Of<ITreatmentService>(),
-            Mock.Of<IBolusRepository>(),
-            Mock.Of<ICarbIntakeRepository>(),
-            Mock.Of<IBGCheckRepository>(),
-            Mock.Of<IBolusCalculationRepository>(),
-            tempBasals,
+            TestLegacyRepositories.Of(tempBasals: tempBasals),
             Mock.Of<IBasalInjectionRepository>(),
-            Mock.Of<INoteRepository>(),
-            Mock.Of<IDeviceEventRepository>(),
             Mock.Of<IPatientInsulinRepository>(),
             Mock.Of<IBasalRateResolver>(),
             Mock.Of<IPatientDeviceStamper>(),
             audit,
             new PublishSkipTally(),
             new SettableTenantAccessor(),
+            Mock.Of<IDocumentProcessingService>(),
             NullLogger<TreatmentPublisher>.Instance);
     }
 

@@ -86,6 +86,14 @@ internal static class LegacyTreatmentRepositoryMockExtensions
             });
     }
 
+    /// <summary>No record a client names is served for a duplicate group (<see cref="IV4ToLegacyProjectionService.GetServedPrimaryIdsAsync"/>).</summary>
+    public static Mock<IV4ToLegacyProjectionService> AnswersNoDuplicateGroups(this Mock<IV4ToLegacyProjectionService> mock)
+    {
+        mock.Setup(p => p.GetServedPrimaryIdsAsync(It.IsAny<IReadOnlyCollection<IV4Record>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, Guid>());
+        return mock;
+    }
+
     /// <summary><see cref="IV4ToLegacyProjectionService.GetStateSpanTreatmentIdsAsync"/> through the per-id form.</summary>
     public static Mock<IV4ToLegacyProjectionService> AnswersSpanIdsPerId(this Mock<IV4ToLegacyProjectionService> mock)
     {

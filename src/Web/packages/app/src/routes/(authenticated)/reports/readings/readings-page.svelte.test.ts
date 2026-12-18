@@ -5,7 +5,7 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const hoisted = vi.hoisted(() => ({
   asked: [] as unknown[],
-  served: {} as { startDate: string; endDate: string },
+  served: {} as { startDate: string; endDate: string; reachesToday: boolean },
 }));
 
 vi.mock("#lib/api/reports.remote.js", () => ({
@@ -34,6 +34,7 @@ describe("readings report", () => {
     hoisted.served = {
       startDate: "2025-05-31T23:00:00.000Z",
       endDate: "2025-06-14T22:59:59.999Z",
+      reachesToday: false,
     };
   });
 
@@ -47,5 +48,25 @@ describe("readings report", () => {
       .element(page.getByTestId("glucose-chart"))
       .toHaveAttribute("data-to", "2025-06-14T22:59:59.999Z");
     expect(hoisted.asked).toEqual([{ from: "2025-06-01", to: "2025-06-14" }]);
+  });
+
+  it("asks for no forecast over a range the server says ends before today", async () => {
+    render(ReadingsPage);
+
+    await expect
+      .element(page.getByTestId("glucose-chart"))
+      .toHaveAttribute("data-show-predictions", "false");
+  });
+
+  it("asks for a forecast over a range the server says reaches today, whatever its end instant", async () => {
+    hoisted.served = { ...hoisted.served, reachesToday: true };
+    render(ReadingsPage);
+
+    await expect
+      .element(page.getByTestId("glucose-chart"))
+      .toHaveAttribute("data-show-predictions", "true");
+    await expect
+      .element(page.getByTestId("glucose-chart"))
+      .toHaveAttribute("data-to", "2025-06-14T22:59:59.999Z");
   });
 });

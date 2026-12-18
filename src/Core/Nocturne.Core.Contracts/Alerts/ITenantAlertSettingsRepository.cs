@@ -25,4 +25,13 @@ public interface ITenantAlertSettingsRepository
     /// the manual mute alone.
     /// </summary>
     Task UpdateAsync(TenantAlertSettingsSnapshot settings, ManualDndToggle? manual, CancellationToken ct);
+
+    /// <summary>
+    /// The tenant's fallback channels for Nocturne Relay as stored, empty when it set none or the
+    /// stored value cannot be read.
+    /// </summary>
+    Task<IReadOnlyList<RelayFallbackChannel>> GetRelayFallbackChannelsAsync(CancellationToken ct);
+
+    /// <summary>Replaces the tenant's fallback channels for Nocturne Relay, creating its settings row when it has none.</summary>
+    Task SetRelayFallbackChannelsAsync(IReadOnlyList<RelayFallbackChannel> channels, CancellationToken ct);
 }

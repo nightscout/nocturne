@@ -32,10 +32,7 @@ public class SourceDeletePlanTests(SourceDeletePlanTests.NeverAnalysedDatabase d
 
         await using var conn = await db.OpenAppConnectionAsync(tenant);
         var recorder = new UpdateRecorder();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(recorder)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
 
         var clock = Stopwatch.StartNew();
         var deleted = await ctx.AuditedSoftDeleteAsync(
@@ -79,22 +76,15 @@ public class SourceDeletePlanTests(SourceDeletePlanTests.NeverAnalysedDatabase d
     }
 
     /// <summary>
-    /// A database of its own whose glucose and link tables are never analysed: autovacuum is off on
-    /// them, and nothing else in the run writes to it.
+    /// A database of its own whose glucose and link tables are never analysed: they have no statistics
+    /// (<see cref="PlanTestSupport.ForgetStatisticsAsync"/>), and nothing else in the run writes to it.
     /// </summary>
     public sealed class NeverAnalysedDatabase() : MigratedDatabase("source_delete_plan")
     {
         public override async Task InitializeAsync()
         {
             await base.InitializeAsync();
-            await using var conn = new NpgsqlConnection(MigratorConnectionString);
-            await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                ALTER TABLE sensor_glucose SET (autovacuum_enabled = false);
-                ALTER TABLE linked_records SET (autovacuum_enabled = false);
-                """;
-            await cmd.ExecuteNonQueryAsync();
+            await PlanTestSupport.ForgetStatisticsAsync(this, "sensor_glucose", "linked_records");
         }
 
         /// <summary>

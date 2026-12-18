@@ -1,4 +1,3 @@
-using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -11,8 +10,9 @@ namespace Nocturne.API.Services.NotificationActionHandlers;
 /// Handles user actions on <c>alert.firing</c> in-app notifications produced by
 /// <see cref="InAppProvider"/>. <c>ack</c> calls
 /// <see cref="IAlertAcknowledgementService.AcknowledgeExcursionAsync"/> for the underlying
-/// excursion (sourceId) with the request's own authority, so it acknowledges for everyone or mutes
-/// for the caller exactly as the HTTP endpoint does, then signals archive-as-completed.
+/// excursion (sourceId) with the authority the orchestrator admitted the run with, so it acknowledges
+/// for everyone or mutes for the caller exactly as the HTTP endpoint does, then signals
+/// archive-as-completed.
 /// <c>dismiss</c> archives only. It does not silence the alert; the next escalation step's
 /// delivery creates a fresh notification (CreateNotificationAsync does not dedupe by sourceId).
 /// </summary>
@@ -28,16 +28,18 @@ namespace Nocturne.API.Services.NotificationActionHandlers;
 internal sealed class AlertActionHandler(
     IAlertAcknowledgementService acknowledgementService,
     ITenantAccessor tenantAccessor,
-    IHttpContextAccessor httpContextAccessor,
     ILogger<AlertActionHandler> logger
 ) : INotificationActionHandler
 {
-    public string NotificationType => InAppNotificationType.AlertFiring.ToWireString();
+    public InAppNotificationType NotificationType => InAppNotificationType.AlertFiring;
+
+    public string? RequiredScope(string actionId) => null;
 
     public async Task<NotificationActionResult> HandleAsync(
         Guid notificationId,
         string actionId,
         string userId,
+        AlertAcknowledgementAuthority caller,
         string? sourceId,
         Dictionary<string, object>? metadata,
         CancellationToken cancellationToken = default)
@@ -53,10 +55,10 @@ internal sealed class AlertActionHandler(
         switch (actionId.ParseNotificationActionId())
         {
             case NotificationActionId.Ack:
-                if (!tenantAccessor.IsResolved || httpContextAccessor.HttpContext is not { } httpContext)
+                if (!tenantAccessor.IsResolved)
                 {
                     logger.LogWarning(
-                        "Cannot acknowledge excursion {ExcursionId}: no tenant or request context",
+                        "Cannot acknowledge excursion {ExcursionId}: no tenant context",
                         excursionId);
                     return NotificationActionResult.NotHandled;
                 }
@@ -65,7 +67,7 @@ internal sealed class AlertActionHandler(
                     tenantAccessor.TenantId,
                     excursionId,
                     $"user:{userId}",
-                    httpContext.GetAlertAcknowledgementAuthority(),
+                    caller,
                     broadcast: true,
                     cancellationToken);
 

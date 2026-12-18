@@ -334,6 +334,43 @@ public class TreatmentsParityTests : ParityTestBase
         await AssertPutParityAsync("/api/v3/treatments/nonexistent123456789012", treatment);
     }
 
+    private static object HeldTreatment(bool readOnly = false, int utcOffset = 0) => new
+    {
+        eventType = "Correction Bolus",
+        insulin = 1.5,
+        date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(),
+        utcOffset,
+        app = "AAPS",
+        device = "test-device",
+        isReadOnly = readOnly ? true : (bool?)null,
+    };
+
+    private static object TreatmentWrite(string identifier, bool readOnly = false, int utcOffset = 0, double insulin = 2) => new
+    {
+        identifier,
+        eventType = "Correction Bolus",
+        insulin,
+        date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(),
+        utcOffset,
+        app = "AAPS",
+        device = "test-device",
+        isReadOnly = readOnly ? true : (bool?)null,
+    };
+
+    [Fact]
+    public async Task Update_ReadOnlyStored_ReturnsSameShape()
+    {
+        await AssertWriteToStoredParityAsync(
+            "treatments", HeldTreatment(readOnly: true), put: true, id => TreatmentWrite(id, readOnly: true));
+    }
+
+    [Fact]
+    public async Task Update_ChangedImmutableField_ReturnsSameShape()
+    {
+        await AssertWriteToStoredParityAsync(
+            "treatments", HeldTreatment(), put: true, id => TreatmentWrite(id, utcOffset: 60));
+    }
+
     #endregion
 
     #region DELETE - DELETE /api/v3/treatments/{id}

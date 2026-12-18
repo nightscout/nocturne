@@ -1,10 +1,11 @@
 <!-- Oddly specific: favourite numbers, the clock, habits and the year at scale. -->
 <script lang="ts">
+  import { typedPercent } from "#lib/utils/formatting.js";
   import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
   import { countUp } from "../engine/count-up.js";
   import { plot } from "../engine/dot-field.svelte.js";
   import type { SlideEntry } from "../engine/story.js";
-  import { monthStarts, perDot, ringRadius, trace } from "../formations/formations.js";
+  import { perDot, ringRadius, trace, windowMonths } from "../formations/formations.js";
   import { tower, towerTop, walkTrail, zoneYear } from "../formations/more-formations.js";
   import {
     BOLUS_SIZES,
@@ -69,7 +70,9 @@
   })();
 
   const quarterStarts = $derived(
-    [0, 3, 6, 9].map((m) => ({ label: monthText(m + 1, "short"), at: monthStarts(view.year)[m]! }))
+    windowMonths(view.days)
+      .filter((_, i) => i % 3 === 0)
+      .map((m) => ({ label: monthText(m.month, "short"), at: m.at }))
   );
 </script>
 
@@ -320,7 +323,7 @@
       {:else if percent >= 100}
         That fills {name}.
       {:else}
-        That fills about {percent}% of {name}.
+        That fills about {typedPercent(percent)} of {name}.
       {/if}
       It is <span use:countUp={{ to: units, ms: 1800, delay: 300 }}>{numberText(units)}</span> units of
       insulin.

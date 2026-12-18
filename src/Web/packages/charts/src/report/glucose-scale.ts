@@ -1,4 +1,5 @@
-import { lineStopsFor, type GradientStop, type LineColorMode } from "../view/glucose-gradient-stops.js";
+import { lineStopsFor, type GradientStop } from "../view/glucose-gradient-stops.js";
+import type { LineColorMode } from "../enums.js";
 import type { ReportThresholds } from "./types.js";
 
 /**
@@ -8,7 +9,7 @@ import type { ReportThresholds } from "./types.js";
  */
 export function reportGlucoseStops(
   t: ReportThresholds,
-  mode: Exclude<LineColorMode, "single">,
+  mode: Exclude<LineColorMode, typeof LineColorMode.Single>,
   yScale: (value: number) => number,
   height: number,
 ): GradientStop[] {

@@ -181,6 +181,7 @@
   let addPeak = $state<number | null>(null);
   let addCurve = $state("");
   let addConcentration = $state<number | null>(null);
+  let addIsOwnInsulin = $state(false);
 
   let addFormulations = $derived(
     addCategory ? catalog.filter((f) => f.category === addCategory) : []
@@ -221,6 +222,7 @@
     addPeak = null;
     addCurve = "";
     addConcentration = null;
+    addIsOwnInsulin = false;
   }
 
   const addInsulinForm = patientRemote.createInsulin;
@@ -460,9 +462,7 @@
         {isCreate ? "Add record" : "Edit record"}
       </Dialog.Title>
       <Dialog.Description>
-        {isCreate
-          ? `Log a new ${entryCategoryName(activeRecord.kind).toLowerCase()} record.`
-          : `Edit the details of this ${entryCategoryName(activeRecord.kind).toLowerCase()} record.`}
+        {isCreate ? "Log a new record." : "Edit the details of this record."}
       </Dialog.Description>
     </Dialog.Header>
 
@@ -608,6 +608,8 @@
             bind:dia={addDia}
             bind:peak={addPeak}
             bind:concentration={addConcentration}
+            bind:isOwnInsulin={addIsOwnInsulin}
+            isNew
             formulations={addFormulations}
             {catalog}
             onCategoryChange={onAddCategoryChange}

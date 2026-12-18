@@ -7,9 +7,11 @@ import {
 	singleColorFillStops,
 	solidFillStopsFromLineStops,
 	solidSingleColorFillStops,
-	areaY0Accessor
+	areaY0Accessor,
+	fillStopsFor
 } from './glucose-gradient-stops';
 import { glucoseRangeStops } from '../colors';
+import { AreaMode, LineColorMode } from '../enums';
 
 const thresholds = { veryLow: 55, low: 70, high: 180, veryHigh: 250 };
 // axisScale: glucose value → chart pixel y. Chart top = small y, bottom = large y.
@@ -200,5 +202,47 @@ describe('areaY0Accessor', () => {
 		expect(fn({ sgv: 50 })).toBe(thresholds.low);
 		expect(fn({ sgv: 120 })).toBe(120);
 		expect(fn({ sgv: 300 })).toBe(thresholds.high);
+	});
+});
+
+describe('lineStopsFor', () => {
+	it('strokes flat in single mode', () => {
+		expect(lineStopsFor(LineColorMode.Single, thresholds, axisScale, chartHeight)).toBeUndefined();
+	});
+
+	it('bands the line by threshold in threshold mode', () => {
+		expect(lineStopsFor(LineColorMode.Threshold, thresholds, axisScale, chartHeight)).toEqual(
+			thresholdLineStops(thresholds, axisScale, chartHeight)
+		);
+	});
+
+	it('runs the spectrum in continuous mode', () => {
+		expect(lineStopsFor(LineColorMode.Continuous, thresholds, axisScale, chartHeight)).toEqual(
+			continuousLineStops(axisScale, chartHeight)
+		);
+	});
+});
+
+describe('fillStopsFor', () => {
+	const line = thresholdLineStops(thresholds, axisScale, chartHeight);
+
+	it('draws no fill when the area is off', () => {
+		expect(fillStopsFor(AreaMode.Off, line, '#123456', 0.5)).toBeUndefined();
+	});
+
+	it('holds the opacity flat to the bottom in full mode', () => {
+		expect(fillStopsFor(AreaMode.Full, line, '#123456', 0.5)).toEqual(
+			solidFillStopsFromLineStops(line, 0.5)
+		);
+		expect(fillStopsFor(AreaMode.Full, undefined, '#123456', 0.5)).toEqual(
+			solidSingleColorFillStops('#123456', 0.5)
+		);
+	});
+
+	it.each([AreaMode.Baseline, AreaMode.Deviation])('fades the opacity out in %s mode', (mode) => {
+		expect(fillStopsFor(mode, line, '#123456', 0.5)).toEqual(fillStopsFromLineStops(line, 0.5));
+		expect(fillStopsFor(mode, undefined, '#123456', 0.5)).toEqual(
+			singleColorFillStops('#123456', 0.5)
+		);
 	});
 });

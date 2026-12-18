@@ -1,4 +1,6 @@
+using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -24,46 +26,29 @@ namespace Nocturne.API.Services.ConnectorPublishing;
 internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPublisher
 {
     private readonly ITreatmentService _treatmentService;
-    private readonly IBolusRepository _bolusRepository;
-    private readonly ICarbIntakeRepository _carbIntakeRepository;
-    private readonly IBGCheckRepository _bgCheckRepository;
-    private readonly IBolusCalculationRepository _bolusCalculationRepository;
-    private readonly ITempBasalRepository _tempBasalRepository;
+    private readonly LegacyTreatmentRepositories _repositories;
     private readonly IBasalInjectionRepository _basalInjectionRepository;
-    private readonly INoteRepository _noteRepository;
-    private readonly IDeviceEventRepository _deviceEventRepository;
     private readonly IPatientInsulinRepository _patientInsulinRepository;
     private readonly IBasalRateResolver _basalRateResolver;
     private readonly IPatientDeviceStamper _patientDeviceStamper;
 
     public TreatmentPublisher(
         ITreatmentService treatmentService,
-        IBolusRepository bolusRepository,
-        ICarbIntakeRepository carbIntakeRepository,
-        IBGCheckRepository bgCheckRepository,
-        IBolusCalculationRepository bolusCalculationRepository,
-        ITempBasalRepository tempBasalRepository,
+        LegacyTreatmentRepositories repositories,
         IBasalInjectionRepository basalInjectionRepository,
-        INoteRepository noteRepository,
-        IDeviceEventRepository deviceEventRepository,
         IPatientInsulinRepository patientInsulinRepository,
         IBasalRateResolver basalRateResolver,
         IPatientDeviceStamper patientDeviceStamper,
         IAuditContext auditContext,
         PublishSkipTally skips,
         ITenantAccessor tenantAccessor,
+        IDocumentProcessingService processing,
         ILogger<TreatmentPublisher> logger)
-        : base(auditContext, skips, tenantAccessor, logger)
+        : base(auditContext, skips, tenantAccessor, processing, logger)
     {
         _treatmentService = treatmentService ?? throw new ArgumentNullException(nameof(treatmentService));
-        _bolusRepository = bolusRepository ?? throw new ArgumentNullException(nameof(bolusRepository));
-        _carbIntakeRepository = carbIntakeRepository ?? throw new ArgumentNullException(nameof(carbIntakeRepository));
-        _bgCheckRepository = bgCheckRepository ?? throw new ArgumentNullException(nameof(bgCheckRepository));
-        _bolusCalculationRepository = bolusCalculationRepository ?? throw new ArgumentNullException(nameof(bolusCalculationRepository));
-        _tempBasalRepository = tempBasalRepository ?? throw new ArgumentNullException(nameof(tempBasalRepository));
+        _repositories = repositories ?? throw new ArgumentNullException(nameof(repositories));
         _basalInjectionRepository = basalInjectionRepository ?? throw new ArgumentNullException(nameof(basalInjectionRepository));
-        _noteRepository = noteRepository ?? throw new ArgumentNullException(nameof(noteRepository));
-        _deviceEventRepository = deviceEventRepository ?? throw new ArgumentNullException(nameof(deviceEventRepository));
         _patientInsulinRepository = patientInsulinRepository ?? throw new ArgumentNullException(nameof(patientInsulinRepository));
         _basalRateResolver = basalRateResolver ?? throw new ArgumentNullException(nameof(basalRateResolver));
         _patientDeviceStamper = patientDeviceStamper ?? throw new ArgumentNullException(nameof(patientDeviceStamper));
@@ -84,7 +69,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     {
         try
         {
-            var list = treatments.ToList();
+            var list = Disowned(treatments);
             using (PushSystemAudit())
             {
                 var echoes = await _treatmentService.ResolveStoredIdentitiesAsync(list, cancellationToken);
@@ -121,7 +106,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
         => PublishAsync(
-            records, _bolusRepository, source, origin, cancellationToken,
+            records, _repositories.Boluses, source, origin, cancellationToken,
             beforeWrite: async recordList =>
             {
                 await ResolvePatientInsulinsAsync(recordList, InsulinRole.Bolus, origin, cancellationToken);
@@ -133,66 +118,97 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         IEnumerable<CarbIntake> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
-        => PublishAsync(records, _carbIntakeRepository, source, origin, cancellationToken);
+        => PublishAsync(records, _repositories.CarbIntakes, source, origin, cancellationToken);
 
     public Task<bool> PublishBGChecksAsync(
         IEnumerable<BGCheck> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
-        => PublishAsync(records, _bgCheckRepository, source, origin, cancellationToken);
+        => PublishAsync(records, _repositories.BGChecks, source, origin, cancellationToken);
 
     public Task<bool> PublishBolusCalculationsAsync(
         IEnumerable<BolusCalculation> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
-        => PublishAsync(records, _bolusCalculationRepository, source, origin, cancellationToken);
+        => PublishAsync(records, _repositories.BolusCalculations, source, origin, cancellationToken);
 
     public Task<bool> PublishTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default,
-        IReadOnlySet<string>? kept = null)
+        IReadOnlySet<string>? kept = null,
+        bool reconcile = true,
+        Func<string, SourcePosition?>? positionOf = null)
         => PublishAsync(
-            records, _tempBasalRepository, source, origin, cancellationToken,
-            beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, kept, cancellationToken));
+            records, _repositories.TempBasals, source, origin, cancellationToken,
+            beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, kept, reconcile, positionOf, cancellationToken));
 
     public Task<bool> RedateTempBasalsAsync(
-        IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default)
+        IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default,
+        DateTime? keepLengthAt = null)
         => RedateAsync(
-            records, _tempBasalRepository, source, (stored, span) => StoredRedate.Span(stored, span, keepEnd: false),
+            records, _repositories.TempBasals, source,
+            (stored, span) => StoredRedate.Span(stored, span, keepLength: span.StartTimestamp == keepLengthAt),
             cancellationToken,
             beforeWrite: (rows, token) => ReportedTempBasals.SettleAsync(_basalRateResolver, rows, token));
 
     public Task<bool> RedateBolusCalculationsAsync(
         IEnumerable<BolusCalculation> records, string source, CancellationToken cancellationToken = default)
-        => RedateAsync(records, _bolusCalculationRepository, source, StoredRedate.Record, cancellationToken);
+        => RedateAsync(records, _repositories.BolusCalculations, source, StoredRedate.Record, cancellationToken);
+
+    public Task<bool> RedateBolusesAsync(
+        IEnumerable<Bolus> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(records, _repositories.Boluses, source, StoredRedate.Record, cancellationToken);
+
+    public Task<bool> RedateCarbIntakesAsync(
+        IEnumerable<CarbIntake> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(records, _repositories.CarbIntakes, source, StoredRedate.Record, cancellationToken);
+
+    public Task<bool> RedateBasalInjectionsAsync(
+        IEnumerable<BasalInjection> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(records, _basalInjectionRepository, source, StoredRedate.Record, cancellationToken);
+
+    public Task<bool> RedateBGChecksAsync(
+        IEnumerable<BGCheck> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(records, _repositories.BGChecks, source, StoredRedate.Record, cancellationToken);
 
     /// <summary>
     /// Attributes the incoming temp basals and reconciles the source's window against them:
     /// soft-delete only the rows this source no longer reports, leaving still-reported rows active
     /// so <c>BulkCreateAsync</c> (which skips already-active legacy ids) makes an unchanged resync a
-    /// no-op rather than a delete-the-window-then-reinsert sweep.
+    /// no-op rather than a delete-the-window-then-reinsert sweep. With <paramref name="positionOf"/> a row
+    /// from outside what the batch read (<see cref="SourceReadRange"/>) is left active too.
     /// </summary>
     private async Task ReconcileTempBasalWindowAsync(
-        List<TempBasal> recordList, string source, IReadOnlySet<string>? kept, CancellationToken cancellationToken)
+        List<TempBasal> recordList, string source, IReadOnlySet<string>? kept, bool reconcile,
+        Func<string, SourcePosition?>? positionOf, CancellationToken cancellationToken)
     {
         await _patientDeviceStamper.StampAsync(
             recordList, DeviceAttributionCategories.TempBasal, source, cancellationToken);
 
-        var incomingLegacyIds = recordList
-            .Select(r => r.LegacyId)
-            .Where(id => !string.IsNullOrEmpty(id))
-            .Select(id => id!)
-            .ToHashSet();
-        if (kept is not null)
-            incomingLegacyIds.UnionWith(kept);
+        if (reconcile)
+        {
+            var incomingLegacyIds = recordList
+                .Select(r => r.LegacyId)
+                .Where(id => !string.IsNullOrEmpty(id))
+                .Select(id => id!)
+                .ToHashSet();
+            var read = positionOf is null ? null : new SourceReadRange(incomingLegacyIds, positionOf);
+            if (kept is not null)
+                incomingLegacyIds.UnionWith(kept);
 
-        await _tempBasalRepository.SoftDeleteAbsentBySourceAndDateRangeAsync(
-            source,
-            recordList.Min(r => r.StartTimestamp),
-            recordList.Max(r => r.StartTimestamp),
-            incomingLegacyIds,
-            cancellationToken);
+            var from = recordList.Min(r => r.StartTimestamp);
+            var to = recordList.Max(r => r.StartTimestamp);
+            if (read is not null)
+            {
+                var absent = await _repositories.TempBasals.GetAbsentLegacyIdsAsync(
+                    source, from, to, incomingLegacyIds, cancellationToken);
+                incomingLegacyIds.UnionWith(absent.Where(read.LeftOut));
+            }
+
+            await _repositories.TempBasals.SoftDeleteAbsentBySourceAndDateRangeAsync(
+                source, from, to, incomingLegacyIds, cancellationToken);
+        }
 
         var reclassifiedCount = await ReportedTempBasals.SettleAsync(_basalRateResolver, recordList, cancellationToken);
         if (reclassifiedCount > 0)
@@ -222,14 +238,14 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         DateTime notAfter,
         CancellationToken cancellationToken = default)
         => LatestTimestampAsync(
-            () => _bolusRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
-            () => _carbIntakeRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
-            () => _bgCheckRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
-            () => _bolusCalculationRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
-            () => _tempBasalRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            () => _repositories.Boluses.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            () => _repositories.CarbIntakes.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            () => _repositories.BGChecks.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            () => _repositories.BolusCalculations.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            () => _repositories.TempBasals.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             () => _basalInjectionRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
-            () => _noteRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
-            () => _deviceEventRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken));
+            () => _repositories.Notes.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            () => _repositories.DeviceEvents.GetLatestTimestampAsync(source, notAfter, cancellationToken));
 
     /// <inheritdoc />
     public Task<DateTime?> GetLatestTreatmentTimestampAsync(
@@ -239,19 +255,31 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         CancellationToken cancellationToken = default)
         => type switch
         {
-            SyncDataType.Boluses => _bolusRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
-            SyncDataType.CarbIntake => _carbIntakeRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            SyncDataType.Boluses => _repositories.Boluses.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            SyncDataType.CarbIntake => _repositories.CarbIntakes.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             SyncDataType.ManualBG or SyncDataType.BGChecks =>
-                _bgCheckRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+                _repositories.BGChecks.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             SyncDataType.BolusCalculations =>
-                _bolusCalculationRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
-            SyncDataType.TempBasals => _tempBasalRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+                _repositories.BolusCalculations.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            SyncDataType.TempBasals => _repositories.TempBasals.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             SyncDataType.BasalInjections =>
                 _basalInjectionRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
-            SyncDataType.Notes => _noteRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
-            SyncDataType.DeviceEvents => _deviceEventRepository.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            SyncDataType.Notes => _repositories.Notes.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            SyncDataType.DeviceEvents => _repositories.DeviceEvents.GetLatestTimestampAsync(source, notAfter, cancellationToken),
             _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a treatment type."),
         };
+
+    /// <summary>
+    /// The treatments with their durations taken as Nocturne's own (<see cref="Treatment.DisownDuration"/>):
+    /// a connector copies another server's record, so it serves whole, adding no fraction to what AAPS reads.
+    /// </summary>
+    private static List<Treatment> Disowned(IEnumerable<Treatment> treatments)
+    {
+        var list = treatments.ToList();
+        foreach (var treatment in list)
+            treatment.DisownDuration();
+        return list;
+    }
 
     private static Dictionary<(string? Source, string LegacyId), string?> FingerprintsOf(
         IEnumerable<Treatment> treatments, string source)
@@ -268,7 +296,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         try
         {
             using (PushSystemAudit())
-                selected = await _treatmentService.SelectForRepublishAsync(source, treatments.ToList(), cancellationToken);
+                selected = await _treatmentService.SelectForRepublishAsync(source, Disowned(treatments), cancellationToken);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
@@ -324,7 +352,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     public async Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
     {
-        var stored = await _carbIntakeRepository.GetByLegacyIdsAsync(legacyIds, cancellationToken);
+        var stored = await _repositories.CarbIntakes.GetByLegacyIdsAsync(legacyIds, cancellationToken);
         return stored.ToDictionary(c => c.LegacyId!, c => c.Id, StringComparer.Ordinal);
     }
 

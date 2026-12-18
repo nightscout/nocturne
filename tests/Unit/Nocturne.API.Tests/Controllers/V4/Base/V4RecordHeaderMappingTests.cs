@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Devices;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -78,11 +79,20 @@ public class V4RecordHeaderMappingTests
     }
 
     [Fact]
+    public void AnUploadedProfileSwitch_TakesTheRequestsHeader()
+    {
+        var request = (UpsertProfileActivationRequest)Request(typeof(UpsertProfileActivationRequest));
+
+        AssertHeader(UploadedProfileSwitches.MapToModel(request, stored: null),
+            expectedTimestamp: Sent.UtcDateTime, expectedSuffix: "sent");
+    }
+
+    [Fact]
     public void EveryRequestWithARecordHeader_IsMappedByATestInThisClass()
     {
         var covered = CrudControllerTypes().SelectMany(type => CrudBaseOf(type)!.GetGenericArguments().Skip(1).Take(2))
             .Concat([typeof(UpsertApsSnapshotRequest), typeof(UpsertPumpSnapshotRequest), typeof(UpsertUploaderSnapshotRequest)])
-            .Concat([typeof(CreateMealRequest)])
+            .Concat([typeof(CreateMealRequest), typeof(UpsertProfileActivationRequest)])
             .ToHashSet();
 
         var all = typeof(IV4RecordHeader).Assembly.GetTypes()

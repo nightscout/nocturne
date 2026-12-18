@@ -59,6 +59,7 @@ public class ActogramReadScopeGuardTests
         data.StepCounts.Should().HaveCount(1);
         data.StepDayTotals.Should().ContainKey("2023-11-14");
         data.Glucose.Should().BeEmpty();
+        data.GlucoseMax.Should().BeNull("the highest reading is a reading");
         data.HeartRates.Should().BeEmpty();
         data.SleepSpans.Should().BeEmpty();
     }
@@ -70,6 +71,7 @@ public class ActogramReadScopeGuardTests
 
         data.HeartRates.Should().HaveCount(1);
         data.Glucose.Should().BeEmpty();
+        data.GlucoseMax.Should().BeNull("the highest reading is a reading");
         data.StepCounts.Should().BeEmpty();
         data.SleepSpans.Should().BeEmpty();
     }
@@ -133,6 +135,7 @@ public class ActogramReadScopeGuardTests
         var data = ActogramReadScopeGuard.Redact(OneRecordPerCategory(), Granted());
 
         data.Glucose.Should().BeEmpty();
+        data.GlucoseMax.Should().BeNull("the highest reading is a reading");
         data.HeartRates.Should().BeEmpty();
         data.StepCounts.Should().BeEmpty();
         data.SleepSpans.Should().BeEmpty();
@@ -162,6 +165,7 @@ public class ActogramReadScopeGuardTests
 
         data.SleepSpans.Should().HaveCount(1);
         data.Glucose.Should().BeEmpty();
+        data.GlucoseMax.Should().BeNull("the highest reading is a reading");
     }
 
     /// <summary>
@@ -224,6 +228,7 @@ public class ActogramReadScopeGuardTests
             .Which.Value.Should().BeOfType<ActogramReportData>().Subject;
         data.StepCounts.Should().HaveCount(1);
         data.Glucose.Should().BeEmpty();
+        data.GlucoseMax.Should().BeNull("the highest reading is a reading");
         data.HeartRates.Should().BeEmpty();
         data.SleepSpans.Should().BeEmpty();
     }

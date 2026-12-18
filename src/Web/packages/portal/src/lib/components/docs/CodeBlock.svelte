@@ -11,7 +11,8 @@
 </script>
 
 <div class="relative group rounded-lg bg-muted/50 border border-border/60 {className}">
-    <div class="absolute right-2 top-2 opacity-0 group-hover:opacity-100 transition-opacity">
+    <!-- Shown at rest where nothing can hover (touch screens), and to a keyboard. -->
+    <div class="absolute right-2 top-2 transition-opacity [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
         <CopyButton text={code} />
     </div>
     <pre

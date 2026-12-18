@@ -158,7 +158,7 @@ public class MoveGoogleHealthStateToSlotsFixture : IAsyncLifetime
         foreach (var tenant in new[] { Finished, HalfFinished, Disconnecting, PartlyUnreadable })
         {
             await using var db = new NocturneDbContext(Options(_app)) { TenantId = tenant };
-            var configurations = new ConnectorConfigurationRepository(db.AsFactory());
+            var configurations = new ConnectorConfigurationRepository(db.AsFactory(), time: TimeProvider.System);
             ResumeAsRead[tenant] = await configurations.GetResumeStateAsync(GoogleHealth, CancellationToken.None);
             ChunkDaysAsRead[tenant] = await configurations.GetVendorStateAsync(
                 GoogleHealth, GoogleHealthState.BackfillChunkDays, CancellationToken.None);

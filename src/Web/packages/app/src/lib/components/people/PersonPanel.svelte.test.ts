@@ -37,12 +37,11 @@ const reads = vi.hoisted(() => ({
 
 const nav = vi.hoisted(() => ({ address: new URL("http://localhost/") }));
 
-vi.mock("$app/navigation", () => ({
-  goto: async () => {},
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   replaceState: (url: string | URL) => {
     nav.address = new URL(url, nav.address.href);
   },
-  afterNavigate: () => {},
 }));
 
 vi.mock(
@@ -171,10 +170,8 @@ describe("selecting a person", () => {
 
     await expect.element(panel().getByRole("heading", { name: "Goals" })).toBeVisible();
     await expect
-      .element(panel().getByTestId("person-goal-statement"))
-      .toHaveTextContent(
-        "54%. 16 points below the goal. Down 12 points from the previous 14 days."
-      );
+      .element(panel().getByTestId("goal-standing"))
+      .toHaveTextContent(/^Not met, 16 points below · Down 12 points$/);
     await expect.element(panel().getByTestId("goal-pin")).toHaveAttribute("data-head", "hollow");
     expect(reads.goals.length).toBeGreaterThan(0);
     expect(reads.goals).toEqual(reads.goals.map(() => true));

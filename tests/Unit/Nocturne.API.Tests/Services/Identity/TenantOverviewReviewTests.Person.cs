@@ -22,11 +22,11 @@ public partial class TenantOverviewReviewTests
         harness.Series[other] = Harness.Period(current: 1, previous: 3);
 
         var one = await harness.Service.GetPersonReviewAsync(
-            subjectId, asked, FullTokenScopes, AuthType.SessionCookie, days: 14);
+            subjectId, asked, days: 14);
 
         harness.Reads.Select(r => r.Tenant).Should().OnlyContain(t => t == asked).And.NotBeEmpty();
         var everyone = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
         one!.People.Should().ContainSingle()
             .Which.Should().BeEquivalentTo(everyone.People.Single(p => p.TenantId == asked));
         one.From.Should().Be(Now.AddDays(-14));
@@ -43,9 +43,9 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options);
 
         (await harness.Service.GetPersonReviewAsync(
-            subjectId, strangers, FullTokenScopes, AuthType.SessionCookie, days: 14)).Should().BeNull();
+            subjectId, strangers, days: 14)).Should().BeNull();
         (await harness.Service.GetPersonReviewAsync(
-            null, strangers, FullTokenScopes, AuthType.Guest, days: 14)).Should().BeNull();
+            null, strangers, days: 14)).Should().BeNull();
         harness.Reads.Should().BeEmpty();
     }
 
@@ -58,7 +58,7 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options);
 
         var review = await harness.Service.GetPersonReviewAsync(
-            subjectId, tenantId, FullTokenScopes, AuthType.SessionCookie, days: 14);
+            subjectId, tenantId, days: 14);
 
         review!.People.Should().ContainSingle().Which.Unavailable.Should().Be(TenantReviewUnavailable.HistoryLimited);
         harness.Reads.Should().BeEmpty();

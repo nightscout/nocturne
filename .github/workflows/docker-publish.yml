@@ -3,11 +3,23 @@ name: Build and Publish with Aspire
 # Every merge to main publishes :develop and :main-<sha7>; a v* tag publishes the
 # version and, unless it is a pre-release, moves :latest to it (.github/scripts/image-tags.sh).
 # The dotnet images are pushed to an unpolled build tag and promoted once verified; a release
-# leaves :release-<sha7> behind on nocturne-api and nocturne-demo.
-# Pull requests publish nothing: the images job in tests.yml builds the same images on its runner.
+# leaves :release-<sha7> behind on nocturne-api, nocturne-demo and nocturne-gateway.
+# Pull requests publish nothing: the images, home-assistant-image and image-digests jobs in
+# tests.yml build the images on their runners.
 # A manual dispatch from main or a v* tag re-publishes that ref. A weekly schedule rebuilds main
 # the same way as a merge, so the floating base images are picked up between merges; that
 # re-points :main-<sha7> at a rebuild of the same commit.
+#
+# The digest rule: an image changes only when its contents change. An image that reports its build in
+# the app (the API, the Home Assistant app) carries the commit and the build date; the others
+# (gateway, demo, web) carry neither. A merge that leaves the gateway, the demo or the web image
+# alone therefore republishes the same digest, and Watchtower does not restart the service:
+# SOURCE_DATE_EPOCH fixes the timestamps of all three, and src/SourceDateEpoch.props keeps the
+# commit out of every assembly the gateway and the demo publish. The web image is pushed with
+# --provenance=false, because buildx otherwise adds a provenance attestation to its index on every
+# push. Its layers hold file times, so its digest also needs the shared layer cache: a layer built
+# again gets a new digest. The image-digests job in tests.yml builds the gateway and the demo at
+# two commits and compares. A new base image or package changes any digest.
 on:
   push:
     branches: [main]
@@ -134,15 +146,20 @@ jobs:
             "-p:ContainerBuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
       - name: Build and push Nocturne.Services.Demo container
-        working-directory: src/Services/Nocturne.Services.Demo
-        run: |
-          dotnet publish \
-            -c Release \
-            -p:PublishProfile=DefaultContainer \
-            '-p:ContainerRuntimeIdentifiers="linux-x64;linux-arm64"' \
-            -p:ContainerRegistry=${{ env.REGISTRY }} \
-            -p:ContainerRepository=${{ env.IMAGE_REPOSITORY }}/nocturne-demo \
-            "-p:ContainerImageTags=${{ steps.tags.outputs.build_tag }}"
+        run: >-
+          bash .github/scripts/publish-unstamped-image.sh src/Services/Nocturne.Services.Demo
+          '-p:ContainerRuntimeIdentifiers="linux-x64;linux-arm64"'
+          -p:ContainerRegistry=${{ env.REGISTRY }}
+          -p:ContainerRepository=${{ env.IMAGE_REPOSITORY }}/nocturne-demo
+          "-p:ContainerImageTags=${{ steps.tags.outputs.build_tag }}"
+
+      - name: Build and push Nocturne.Gateway container
+        run: >-
+          bash .github/scripts/publish-unstamped-image.sh src/Gateway/Nocturne.Gateway
+          '-p:ContainerRuntimeIdentifiers="linux-x64;linux-arm64"'
+          -p:ContainerRegistry=${{ env.REGISTRY }}
+          -p:ContainerRepository=${{ env.IMAGE_REPOSITORY }}/nocturne-gateway
+          "-p:ContainerImageTags=${{ steps.tags.outputs.build_tag }}"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -173,7 +190,7 @@ jobs:
       # platform; see build_tag in .github/scripts/image-tags.sh.
       - name: Promote the dotnet containers
         run: |
-          for image in nocturne-api nocturne-demo; do
+          for image in nocturne-api nocturne-demo nocturne-gateway; do
             for tag in ${{ steps.tags.outputs.promote_tags }}; do
               docker buildx imagetools create \
                 --tag ${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}/${image}:${tag} \
@@ -314,13 +331,129 @@ jobs:
           # Every publish reads and refreshes the shared layer cache.
           CACHE_REF="${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}/nocturne-web:buildcache"
           CACHE_ARGS=(--cache-from "type=registry,ref=${CACHE_REF}" --cache-to "type=registry,ref=${CACHE_REF},mode=max")
-          docker buildx build \
+          SOURCE_DATE_EPOCH=0 docker buildx build \
             --platform linux/amd64,linux/arm64 \
             "${TAG_ARGS[@]}" \
             "${CACHE_ARGS[@]}" \
             --file Dockerfile.web \
+            --provenance=false \
             --push \
             .
+
+  # The Home Assistant app: one image per architecture, as Home Assistant pulls
+  # image-{arch}:<version>, built from the committed deploy/home-assistant (drift-checked like the
+  # compose bundles) over the API and web images this run pushed.
+  home-assistant-image:
+    needs: [dotnet-images, web-image]
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+          - arch: aarch64
+            platform: linux/arm64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Determine image tags
+        id: tags
+        run: .github/scripts/image-tags.sh
+
+      - name: Build and push the Home Assistant app image
+        run: |
+          set -euo pipefail
+          image="${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}/nocturne-home-assistant-${{ matrix.arch }}"
+          # The API and web images of this commit: main-<sha7> on main rather than :develop, which a
+          # newer merge can move while this job runs. A release tag pushes both under its version.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            source_tag="${{ steps.tags.outputs.version }}"
+          else
+            source_tag="main-${GITHUB_SHA::7}"
+          fi
+          tag_args=(--tag "${image}:${{ steps.tags.outputs.version }}")
+          for tag in ${{ steps.tags.outputs.extra_tags }}; do
+            tag_args+=(--tag "${image}:${tag}")
+          done
+          bash .github/scripts/build-home-assistant-image.sh \
+            ${{ matrix.arch }} ${{ matrix.platform }} \
+            "${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}" "$source_tag" "${{ steps.tags.outputs.version }}" \
+            "${tag_args[@]}" \
+            --cache-from "type=registry,ref=${image}:buildcache" \
+            --cache-to "type=registry,ref=${image}:buildcache,mode=max" \
+            --push
+
+  # The app store reads a branch of its own: the store clones the whole branch it is given, and
+  # main holds other config.yaml files it would take for apps. A release replaces the branch's
+  # tree with deploy/home-assistant, the version set, once the images it names exist. A
+  # pre-release stays off the branch, since the store offers only the newest version.
+  home-assistant-repository:
+    needs: [home-assistant-image]
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      BRANCH: home-assistant
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Publish the app branch
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF#refs/tags/v}"
+          target="$RUNNER_TEMP/home-assistant"
+          status=0
+          git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null || status=$?
+          case "$status" in
+            0)
+              git fetch --depth 1 origin "$BRANCH"
+              git worktree add "$target" FETCH_HEAD
+              published=$(sed -n 's/^version: "\(.*\)"$/\1/p' "$target/nocturne/config.yaml")
+              # A re-run of an older tag must not take the store back to it.
+              if [[ -n "$published" && "$(printf '%s\n%s\n' "$published" "$version" | sort -V | tail -n 1)" != "$version" ]]; then
+                echo "::notice::${BRANCH} holds ${published}, newer than ${version}"
+                exit 0
+              fi
+              ;;
+            2) git worktree add --orphan -b "$BRANCH" "$target" ;;
+            *) echo "::error::could not read the branches of origin"; exit 1 ;;
+          esac
+          cd "$target"
+          git rm -rq --ignore-unmatch .
+          cp -R "$GITHUB_WORKSPACE/deploy/home-assistant/." .
+          sed -i "s/^version: .*/version: \"${version}\"/" nocturne/config.yaml
+          grep -qx "version: \"${version}\"" nocturne/config.yaml \
+            || { echo "::error::could not set the version in nocturne/config.yaml"; exit 1; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all
+          if git diff --cached --quiet; then
+            echo "${BRANCH} already holds ${version}"
+            exit 0
+          fi
+          git commit -qm "Nocturne ${version}"
+          git push origin "HEAD:refs/heads/${BRANCH}"
 
   report:
     needs: [dotnet-images, web-image]
@@ -354,6 +487,7 @@ jobs:
           images=(
             "nocturne-api"
             "nocturne-demo"
+            "nocturne-gateway"
             "nocturne-web"
           )
 
@@ -377,6 +511,7 @@ jobs:
             echo ""
             echo "- \`${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}/nocturne-api:${{ steps.tags.outputs.version }}\`"
             echo "- \`${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}/nocturne-demo:${{ steps.tags.outputs.version }}\`"
+            echo "- \`${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}/nocturne-gateway:${{ steps.tags.outputs.version }}\`"
             echo "- \`${{ env.REGISTRY }}/${{ env.IMAGE_REPOSITORY }}/nocturne-web:${{ steps.tags.outputs.version }}\`"
             for tag in ${{ steps.tags.outputs.extra_tags }}; do
               echo "- also tagged \`${tag}\`"
@@ -445,6 +580,7 @@ jobs:
             "$RUNNER_TEMP/default.env.example"
             deploy/install/install.sh
             deploy/oracle-cloud/oracle-cloud-install.sh
+            deploy/proxmox/proxmox-install.sh
           )
           if gh release view "$VERSION" > /dev/null 2>&1; then
             gh release upload "$VERSION" "${assets[@]}" --clobber

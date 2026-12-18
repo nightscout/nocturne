@@ -29,7 +29,7 @@ public class NightscoutBackgroundSyncAuthTests
             new ConnectorRegistration<NightscoutConnectorConfiguration>(startupDefaults, "Nightscout"),
             new NightscoutLookups(),
             SettableTenantAccessor.Resolved(),
-            publisher: null);
+            publisher: null, timeProvider: TimeProvider.System);
     }
 
     private static GlurooConnectorService CreateGlurooService(
@@ -45,7 +45,7 @@ public class NightscoutBackgroundSyncAuthTests
             new ConnectorRegistration<GlurooConnectorConfiguration>(startupDefaults, "Gluroo"),
             new NightscoutLookups(),
             SettableTenantAccessor.Resolved(),
-            publisher: null);
+            publisher: null, timeProvider: TimeProvider.System);
     }
 
     private static HttpMessageHandler RespondOkJson(string json = "[]") =>

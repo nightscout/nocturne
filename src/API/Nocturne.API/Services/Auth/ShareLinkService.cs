@@ -1,5 +1,7 @@
+using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.API.Models.Responses;
 using Nocturne.API.Multitenancy;
@@ -91,7 +93,7 @@ public sealed class ShareLinkService : IShareLinkService
     private readonly PublicAccessCacheService _publicAccessCache;
     private readonly ISecretEncryptionService _secrets;
     private readonly ILogger<ShareLinkService> _logger;
-    private readonly string _baseDomain;
+    private readonly BaseDomainOptions _baseDomain;
     private readonly IAccountLinkRoute _linkRoute;
 
     public ShareLinkService(
@@ -114,7 +116,7 @@ public sealed class ShareLinkService : IShareLinkService
         _publicAccessCache = publicAccessCache;
         _secrets = secrets;
         _logger = logger;
-        _baseDomain = baseDomain.Value.BaseDomain;
+        _baseDomain = baseDomain.Value;
         _linkRoute = linkRoute;
     }
 
@@ -225,7 +227,7 @@ public sealed class ShareLinkService : IShareLinkService
     {
         var invalid = scopes.Where(s => !Scope.PublicShareScopes.Contains(s)).ToList();
         if (invalid.Count > 0)
-            throw new ArgumentException($"Invalid public share scopes: {string.Join(", ", invalid)}", nameof(scopes));
+            throw new ArgumentException($"Invalid public share scopes: {LogText.QuoteList(invalid)}", nameof(scopes));
 
         await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
         var tenants = new TenantRepository(unit);
@@ -308,7 +310,7 @@ public sealed class ShareLinkService : IShareLinkService
         };
     }
 
-    private string ShareUrl(string token) => $"https://{token}.share.{_baseDomain}";
+    private string? ShareUrl(string token) => _baseDomain.ShareOrigin(token);
 
     /// <summary>
     /// Ciphertext of <paramref name="token"/>, or null when it could not be produced. Minting is
@@ -323,7 +325,7 @@ public sealed class ShareLinkService : IShareLinkService
         {
             return _secrets.Encrypt(token);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is SecretEncryptionNotConfiguredException or CryptographicException)
         {
             _logger.LogWarning(ex, "Could not keep a recoverable copy of the share token; the owner will have to rotate to see the link");
             return null;
@@ -340,15 +342,11 @@ public sealed class ShareLinkService : IShareLinkService
         if (tenant.ShareTokenHash == null || tenant.ShareTokenEncrypted == null || !_secrets.IsConfigured)
             return null;
 
-        try
-        {
-            return _secrets.Decrypt(tenant.ShareTokenEncrypted);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Stored share token did not decrypt for tenant {TenantId}", tenant.Id);
-            return null;
-        }
+        if (_secrets.TryDecrypt(tenant.ShareTokenEncrypted, out var token))
+            return token;
+
+        _logger.LogWarning("Stored share token did not decrypt for tenant {TenantId}", tenant.Id);
+        return null;
     }
 
     /// <summary>

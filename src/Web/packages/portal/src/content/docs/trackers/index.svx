@@ -81,6 +81,8 @@ doing things.
 
 ## The pages
 
+This section has these pages:
+
 - **[Setting up a tracker](/docs/trackers/setting-up)**: the tracker editor,
   lifespans, notification steps, dashboard pills, reservoir level alerts and
   presets.
@@ -89,6 +91,8 @@ doing things.
   and the history.
 
 ## Words used on these pages
+
+These pages use these words:
 
 - **Definition**: the template for a tracker, with its name, lifespan and
   notification steps. You set it up once.

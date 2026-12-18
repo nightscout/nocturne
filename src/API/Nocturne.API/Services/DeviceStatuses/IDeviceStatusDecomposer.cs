@@ -73,7 +73,8 @@ internal interface IDeviceStatusDecomposer
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.DeviceStatuses.IDeviceStatusService.ReplayPumpModesAsync"/>
     Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
-        IReadOnlyCollection<Guid> snapshotIds, CancellationToken ct = default);
+        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin,
+        CancellationToken ct = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.DeviceStatuses.IDeviceStatusService.GetPumpModeTransitionsAsync"/>
     Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(

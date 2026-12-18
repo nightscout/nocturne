@@ -191,6 +191,46 @@ public class CanonicalGlucoseStreamTests
         result.Should().HaveCount(2);
     }
 
+    [Theory]
+    [InlineData("glooko-connector")]
+    [InlineData("nightscout-connector")]
+    [InlineData("nocturne-remote-connector")]
+    [InlineData("tidepool-connector")]
+    public void ARelayPseudoDevice_LosesEveryBucketToTheDevicesOwnStream(string relay)
+    {
+        var readings = new List<SensorGlucose>
+        {
+            Reading(0, source: relay, device: "a-relayed-cgm"),
+            Reading(1, source: "libre-connector", device: "linkup"),
+            Reading(5, source: relay, device: "a-relayed-cgm"),
+        };
+
+        var result = CanonicalGlucoseStream.Select(readings, []);
+
+        result.Should().HaveCount(2);
+        result.Should().ContainSingle(r => r.DataSource == "libre-connector", "the device's own stream wins the bucket both reported");
+        result.Should().ContainSingle(r => r.DataSource == relay, "the relay still fills a bucket the device missed");
+    }
+
+    [Theory]
+    [InlineData("dexcom-connector")]
+    [InlineData("xdrip")]
+    public void TheTwiistPseudoDevice_LosesEveryBucketToTheCgmsOwnStream_WhicheverKeySortsFirst(string cgm)
+    {
+        var readings = new List<SensorGlucose>
+        {
+            Reading(0, source: DataSources.TwiistConnector, device: "relayed-cgm"),
+            Reading(1, source: cgm, device: "own"),
+            Reading(5, source: DataSources.TwiistConnector, device: "relayed-cgm"),
+        };
+
+        var result = CanonicalGlucoseStream.Select(readings, []);
+
+        result.Should().HaveCount(2);
+        result.Should().ContainSingle(r => r.DataSource == cgm);
+        result.Should().ContainSingle(r => r.DataSource == DataSources.TwiistConnector);
+    }
+
     [Fact]
     public void TwoPseudoDevices_StitchDeterministically_NotBlended()
     {

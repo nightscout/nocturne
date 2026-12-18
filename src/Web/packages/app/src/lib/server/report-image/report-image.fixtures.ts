@@ -3,6 +3,8 @@
  * renderer's tests.
  */
 
+import { LineColorMode } from "@nocturne/charts/core";
+
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
 const to = Date.UTC(2026, 9, 30, 12, 0);
@@ -28,7 +30,7 @@ const report = <P extends { id: string; kind: string }>(panels: P[], title = "Re
   spec: { version: 1, title },
   units: "mg/dl",
   timeZone: "Etc/UTC",
-  glucoseColorMode: "continuous",
+  glucoseColorMode: LineColorMode.Continuous,
   summary: "joined",
   warnings: [],
   panels,

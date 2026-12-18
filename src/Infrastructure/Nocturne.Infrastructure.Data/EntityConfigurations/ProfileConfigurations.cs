@@ -32,3 +32,33 @@ internal sealed class ProfileActivationEntityConfiguration : IEntityTypeConfigur
             .OnDelete(DeleteBehavior.SetNull);
     }
 }
+
+internal sealed class RemoteControlRegistrationEntityConfiguration : IEntityTypeConfiguration<RemoteControlRegistrationEntity>
+{
+    public void Configure(EntityTypeBuilder<RemoteControlRegistrationEntity> entity)
+    {
+        entity.HasIndex(e => new { e.TenantId, e.DataSource })
+            .IsUnique()
+            .HasDatabaseName("ix_remote_control_registrations_tenant_data_source");
+
+        entity.HasOne<TenantEntity>()
+            .WithMany()
+            .HasForeignKey(e => e.TenantId)
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class RemoteControlChangeEntityConfiguration : IEntityTypeConfiguration<RemoteControlChangeEntity>
+{
+    public void Configure(EntityTypeBuilder<RemoteControlChangeEntity> entity)
+    {
+        entity.HasIndex(e => e.TenantId)
+            .IsUnique()
+            .HasDatabaseName("ix_remote_control_changes_tenant");
+
+        entity.HasOne<TenantEntity>()
+            .WithMany()
+            .HasForeignKey(e => e.TenantId)
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+}

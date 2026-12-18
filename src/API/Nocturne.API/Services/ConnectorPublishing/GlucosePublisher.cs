@@ -3,6 +3,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -39,8 +40,9 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
         IAuditContext auditContext,
         PublishSkipTally skips,
         ITenantAccessor tenantAccessor,
+        IDocumentProcessingService processing,
         ILogger<GlucosePublisher> logger)
-        : base(auditContext, skips, tenantAccessor, logger)
+        : base(auditContext, skips, tenantAccessor, processing, logger)
     {
         _entryService = entryService ?? throw new ArgumentNullException(nameof(entryService));
         _sensorGlucoseRepository = sensorGlucoseRepository ?? throw new ArgumentNullException(nameof(sensorGlucoseRepository));
@@ -139,12 +141,22 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
             cancellationToken);
     }
 
-    /// <summary>The <see cref="DecomposerBase.Fingerprint"/> of an upstream entry, <c>isValid</c> included.</summary>
-    private static string UpstreamFingerprint(Entry e) => DecomposerBase.Fingerprint(
-    [
-        e.Type, e.Mills, e.Sgv, e.Mgdl, e.Mbg, e.Direction, e.Trend, e.TrendRate, e.Delta, e.Noise,
-        e.Filtered, e.Unfiltered, e.Rssi, e.Slope, e.Intercept, e.Scale, e.Device, e.Notes, e.IsValid,
-    ]);
+    /// <summary>
+    /// The <see cref="DecomposerBase.Fingerprint"/> of an upstream entry, <c>isValid</c> included. The raw
+    /// quality and sensor status are hashed only when one is present, so an unflagged entry keeps its stored hash.
+    /// </summary>
+    internal static string UpstreamFingerprint(Entry e)
+    {
+        object?[] fields =
+        [
+            e.Type, e.Mills, e.Sgv, e.Mgdl, e.Mbg, e.Direction, e.Trend, e.TrendRate, e.Delta, e.Noise,
+            e.Filtered, e.Unfiltered, e.Rssi, e.Slope, e.Intercept, e.Scale, e.Device, e.Notes, e.IsValid,
+        ];
+        if (e.Quality is not null || e.SensorStatus is not null)
+            fields = [.. fields, "quality", e.Quality, e.SensorStatus];
+
+        return DecomposerBase.Fingerprint(fields);
+    }
 
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredEntryIdsAsync(

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { type ArtworkId, type ArtworkOptions, type IconArtworkSource, type Surface, artworkAspect } from '../types';
   import { assetUrl } from '../api/assets';
+  import { iconAssetId } from '../api/palette-defaults';
+  import { stillSource } from '../api/still-assets';
   import { hostSurface, type PlayerReadyCallback } from './helpers';
   import Artwork from './Artwork.svelte';
 
@@ -15,6 +17,7 @@
     palette,
     surface,
     assetBaseUrl,
+    priority,
     onready,
     class: className = '',
     ...options
@@ -45,6 +48,8 @@
     wrap?: boolean;
     surface?: Surface;
     assetBaseUrl?: string;
+    /** See `Artwork`'s `priority`. */
+    priority?: boolean;
     onready?: PlayerReadyCallback;
     class?: string;
   } & ArtworkOptions = $props();
@@ -62,10 +67,36 @@
    * same-origin; a cross-origin `assetBaseUrl` leaves the float rectangular
    * rather than failing, which is the same layout the fallback already gets.
    */
-  let shape: string | undefined = $state();
+  const uid = $props.id();
+  const shapeKey = $derived([icon ? iconAssetId(icon.name) : (artwork ?? ''), palette ?? '', surface ?? '', assetBaseUrl ?? ''].join('|'));
+
+  /**
+   * The silhouette the server laid the text out against, so hydration does
+   * not move a line: the server names the still synchronously and a
+   * hydrating client reads it back from the markup, where it cannot. The
+   * server does not know the surface and takes the light still, whose
+   * outline is the dark one's.
+   */
+  function firstShape(): { key: string; url: string } | undefined {
+    if (typeof document !== 'undefined') {
+      const data = document.querySelector<HTMLElement>(`[data-nwc-hero="${uid}"]`)?.dataset;
+      return data?.nwcShape ? { key: data.nwcShapeKey ?? '', url: data.nwcShape } : undefined;
+    }
+    const id = icon ? iconAssetId(icon.name) : artwork;
+    const still = id ? stillSource({ id, palette, surface: surface ?? 'light', assetBaseUrl }) : undefined;
+    return still ? { key: shapeKey, url: still.webp } : undefined;
+  }
+  const first = firstShape();
+
+  let shape: string | undefined = $state(first?.url);
   $effect(() => {
-    const id = icon ? `lucide-${icon.name}` : artwork;
+    const id = icon ? iconAssetId(icon.name) : artwork;
     if (!id) return;
+    // Still the artwork the server's silhouette was cut from.
+    if (first && first.key === shapeKey) {
+      shape = first.url;
+      return;
+    }
     let live = true;
     assetUrl({ id, palette, surface: surface ?? hostSurface() }, 'final', { assetBaseUrl })
       .then((url) => {
@@ -86,8 +117,11 @@
   style:--nwc-hero-gap="{gap}px"
   style:--nwc-hero-threshold={threshold}
   style:--nwc-hero-shape={shape ? `url("${shape}")` : 'none'}
+  data-nwc-hero={uid}
+  data-nwc-shape={first?.url}
+  data-nwc-shape-key={first?.key}
 >
-  <Artwork {artwork} {icon} {palette} {surface} {assetBaseUrl} {onready} class="h-full w-full" {...options} />
+  <Artwork {artwork} {icon} {palette} {surface} {assetBaseUrl} {priority} {onready} sizeHint={size} class="h-full w-full" {...options} />
 </div>
 
 <style>

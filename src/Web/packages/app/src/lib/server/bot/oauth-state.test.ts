@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DISCORD_LINK_LIFETIME_MS,
+  RELAY_DISCORD_LIFETIME_MS,
+  signRelayDiscordState,
+  verifyRelayDiscordState,
   signDiscordLinkClaim,
   signDiscordLinkState,
   verifyDiscordLinkClaim,
@@ -86,5 +89,61 @@ describe("the Discord link claim", () => {
     expect(
       verifyDiscordLinkClaim(claim, { slug: "sleepy", subjectId: "member-a", nonce })
     ).toBeNull();
+  });
+});
+
+describe("the relayed Discord sign-in state", () => {
+  const binding = (nonce: string, subjectId = "018f2a1b-3c4d-7000-8000-a1b2c3d4e5f6") => ({
+    slug: "sleepy",
+    subjectId,
+    nonce,
+  });
+
+  it("fits the 128 printable characters Nocturne Relay carries", () => {
+    const { state } = signRelayDiscordState(
+      "install",
+      "a-tenant-slug-as-long-as-a-tenant-slug-may-be-sixty-three-chars",
+      "018f2a1b-3c4d-7000-8000-a1b2c3d4e5f6"
+    );
+
+    expect(state.length).toBeLessThanOrEqual(128);
+    expect(state).toMatch(/^[!-~]+$/);
+  });
+
+  it.each(["link", "install"] as const)(
+    "names its purpose, %s, to the member who started it",
+    (purpose) => {
+      const { state, nonce } = signRelayDiscordState(purpose, "sleepy", binding("").subjectId);
+
+      expect(verifyRelayDiscordState(state, binding(nonce))).toBe(purpose);
+    }
+  );
+
+  it("is refused for another member, tenant or browser", () => {
+    const { state, nonce } = signRelayDiscordState("link", "sleepy", binding("").subjectId);
+    const { nonce: otherNonce } = signRelayDiscordState("link", "sleepy", binding("").subjectId);
+
+    expect(verifyRelayDiscordState(state, binding(nonce, "someone-else"))).toBeNull();
+    expect(verifyRelayDiscordState(state, { ...binding(nonce), slug: "other" })).toBeNull();
+    expect(verifyRelayDiscordState(state, binding(otherNonce))).toBeNull();
+  });
+
+  it("is refused with its purpose changed", () => {
+    const { state, nonce } = signRelayDiscordState("link", "sleepy", binding("").subjectId);
+
+    expect(verifyRelayDiscordState(`i${state.slice(1)}`, binding(nonce))).toBeNull();
+  });
+
+  it("is refused once it has expired", () => {
+    vi.useFakeTimers();
+    const { state, nonce } = signRelayDiscordState("link", "sleepy", binding("").subjectId);
+
+    vi.advanceTimersByTime(RELAY_DISCORD_LIFETIME_MS + 1_000);
+
+    expect(verifyRelayDiscordState(state, binding(nonce))).toBeNull();
+  });
+
+  it.each(["", "l", "l.x.y", "l.x.y.z.w", "x.mj1abc.n.s"])("is refused in the form %j", (state) => {
+    expect(verifyRelayDiscordState(state, binding("n"))).toBeNull();
   });
 });

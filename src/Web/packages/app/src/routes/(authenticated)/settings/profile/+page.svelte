@@ -32,9 +32,9 @@
   import { startQueries } from "#lib/utils/start-queries.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { relativeAge } from "#lib/utils/formatting.js";
+  import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import ProfileSchedules from "#lib/components/schedule/ProfileSchedules.svelte";
-  import TargetGroupCard from "#lib/components/patient/TargetGroupCard.svelte";
   import { hoursText } from "#lib/utils/count-phrases.svelte.js";
   import ProfileSwitchDialog from "#lib/components/profile/ProfileSwitchDialog.svelte";
   import ActiveProfileActivation from "#lib/components/profile/ActiveProfileActivation.svelte";
@@ -309,7 +309,9 @@
                       {#if isExternal}
                         <Badge variant="outline">
                           <Lock class="h-3 w-3" />
-                          {profileTherapy?.enteredBy ?? "External"}
+                          {getDataSourceDisplayName(profileTherapy?.dataSource) ??
+                            profileTherapy?.enteredBy ??
+                            "External"}
                         </Badge>
                       {/if}
                     </div>
@@ -334,11 +336,14 @@
       <!-- Selected Profile Details -->
       {#if selectedProfileName && therapy}
         {@const blockedReason = deleteBlockedReason(profileNames, therapy.isDefault === true)}
-        {@const relayedBy = therapy.dataSource ?? therapy.enteredBy}
+        {@const sourceName = getDataSourceDisplayName(therapy.dataSource)}
+        {@const relayedBy = sourceName ?? therapy.enteredBy}
+        {@const showEnteredBy =
+          !!therapy.enteredBy && therapy.enteredBy.toLowerCase() !== sourceName?.toLowerCase()}
         {#if therapy.isExternallyManaged}
           <Alert.Root>
             <Lock class="h-4 w-4" />
-            <Alert.Title>Managed by {therapy.enteredBy ?? "an external source"}</Alert.Title>
+            <Alert.Title>Managed by {relayedBy ?? "an external source"}</Alert.Title>
             <Alert.Description>
               This profile is read-only because it is synced from an external device or service.
               Changes to therapy settings must be made on the source device.
@@ -366,11 +371,11 @@
                 {#if therapy.createdAt}
                   <CardDescription>
                     Created {relativeAge(therapy.createdAt)}
-                    {#if therapy.enteredBy}
+                    {#if showEnteredBy}
                       · Entered by {therapy.enteredBy}
                     {/if}
-                    {#if therapy.dataSource}
-                      · Synced from {therapy.dataSource}
+                    {#if sourceName}
+                      · Synced from {sourceName}
                     {/if}
                   </CardDescription>
                 {/if}
@@ -438,11 +443,6 @@
           {carbRatio}
           {sensitivity}
           {targetRange}
-          readOnly={!!therapy.isExternallyManaged}
-        />
-
-        <TargetGroupCard
-          profileName={selectedProfileName}
           readOnly={!!therapy.isExternallyManaged}
         />
 

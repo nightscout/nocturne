@@ -68,6 +68,32 @@ public class AlertPresetsTests
     }
 
     [Theory]
+    [InlineData(StarterAlertKind.UrgentLow, "<", 54)]
+    [InlineData(StarterAlertKind.Low, "<", 70)]
+    [InlineData(StarterAlertKind.High, ">", 250)]
+    public void AThresholdStarterReadsItsOperatorAndLevel(StarterAlertKind kind, string @operator, int mgdl)
+    {
+        var condition = AlertPresets.StarterThreshold(kind);
+
+        condition.Operator.Should().Be(@operator);
+        condition.Value.Should().Be(mgdl);
+    }
+
+    [Fact]
+    public void TheNoReadingsStarterReadsItsTimeout() =>
+        AlertPresets.StarterSignalLoss(StarterAlertKind.NoReadings).TimeoutMinutes.Should().Be(20);
+
+    [Fact]
+    public void AStarterIsReadOnlyAsItsOwnConditionType()
+    {
+        var threshold = () => AlertPresets.StarterThreshold(StarterAlertKind.NoReadings);
+        var signalLoss = () => AlertPresets.StarterSignalLoss(StarterAlertKind.Low);
+
+        threshold.Should().Throw<ArgumentException>().WithMessage("*NoReadings*Threshold*");
+        signalLoss.Should().Throw<ArgumentException>().WithMessage("*Low*SignalLoss*");
+    }
+
+    [Theory]
     [InlineData("urgent_low")]
     [InlineData("urgent_low_soon")]
     public void AnUrgentLowPresetReadsTheConsensusVeryLowEdge(string id)

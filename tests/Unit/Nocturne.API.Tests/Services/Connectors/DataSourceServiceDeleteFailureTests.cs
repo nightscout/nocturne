@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Connectors;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Contracts.Connectors;
@@ -120,10 +121,11 @@ public class DataSourceServiceDeleteFailureTests : IDisposable
             new SourceOwnedDataRepository(context.AsFactory(), audit),
             new SourceOwnedDataRepository(context.AsFactory(), audit),
             _demoPurge.Object,
-            new ConnectorConfigurationRepository(context.AsFactory()),
+            new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
             _sensorGlucose.Object,
             Mock.Of<IMeterGlucoseRepository>(),
             Mock.Of<ICalibrationRepository>(),
+            Mock.Of<IRemoteControlRegistrationPurge>(),
             audit,
             Mock.Of<IConnectorConfigurationService>(),
             Nocturne.API.Tests.Infrastructure.ProfileActivationTestDeps.Writer(context),

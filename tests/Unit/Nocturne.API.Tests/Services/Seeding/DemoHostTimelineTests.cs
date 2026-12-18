@@ -47,7 +47,7 @@ public class DemoHostTimelineTests
             }
         }
 
-        Digest(text).Should().Be("5B842024520BB0CE51919033031ECC3BFC2F3F422D9D16D4DAA9842BAB094BC5");
+        Digest(text).Should().Be("5AF38A13DF5E167126BD6DBE3E5489C1AE9A32211EF5FB422FA0D84EE88FE0B6");
     }
 
     [Fact]

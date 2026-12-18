@@ -33,9 +33,6 @@ public partial class TenantOverviewReviewTests
 {
     private static readonly DateTime Now = new(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc);
 
-    private static readonly IReadOnlySet<string> FullTokenScopes =
-        new HashSet<string> { Scope.FullAccess };
-
     private static readonly List<string> ReportReader = [Scope.GlucoseRead, Scope.ReportsRead];
 
     [Fact]
@@ -46,7 +43,7 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options);
 
         var review = await harness.Service.GetReviewAsync(
-            null, FullTokenScopes, AuthType.Guest, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            null, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         review.People.Should().BeEmpty();
         review.To.Should().Be(Now);
@@ -65,28 +62,12 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         var person = review.People.Should().ContainSingle().Subject;
         person.TenantId.Should().Be(tenantId);
         person.Unavailable.Should().Be(TenantReviewUnavailable.NoReportAccess);
         person.Statistics.Should().BeNull();
-        harness.Reads.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task A_token_without_reports_read_is_unavailable_on_a_tenant_whose_membership_has_it()
-    {
-        var subjectId = Guid.NewGuid();
-        var options = NewOptions();
-        SeedMembership(options, subjectId, "owner", [Scope.FullAccess]);
-        var harness = new Harness(options);
-
-        var review = await harness.Service.GetReviewAsync(
-            subjectId, new HashSet<string> { Scope.GlucoseRead }, AuthType.OAuthAccessToken, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
-
-        review.People.Should().ContainSingle().Which.Unavailable
-            .Should().Be(TenantReviewUnavailable.NoReportAccess);
         harness.Reads.Should().BeEmpty();
     }
 
@@ -99,7 +80,7 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         var person = review.People.Should().ContainSingle().Subject;
         person.Unavailable.Should().Be(TenantReviewUnavailable.HistoryLimited);
@@ -117,7 +98,7 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.OAuthAccessToken, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty,
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty,
             credentialLimitTo24Hours: true);
 
         review.People.Should().HaveCount(2).And.OnlyContain(p =>
@@ -135,7 +116,7 @@ public partial class TenantOverviewReviewTests
         harness.Series[tenantId] = Harness.Period(current: 3, previous: 1);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         var statistics = review.People.Single().Statistics!;
         statistics.TimeInRange!.Target.Should().BeApproximately(75, 2);
@@ -152,7 +133,7 @@ public partial class TenantOverviewReviewTests
         harness.Series[tenantId] = Harness.Period(current: 1, previous: 3);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         review.People.Single().Statistics!.TimeInRangeChange.Should().BeApproximately(-50, 2);
     }
@@ -167,7 +148,7 @@ public partial class TenantOverviewReviewTests
         harness.Series[tenantId] = Harness.Period(current: 3, previous: 1, previousDaysOfData: 2);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         var statistics = review.People.Single().Statistics!;
         statistics.TimeInRange.Should().NotBeNull();
@@ -184,7 +165,7 @@ public partial class TenantOverviewReviewTests
         harness.Series[tenantId] = Harness.Period(current: 3, previous: 1, previousDaysOfData: 0);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         review.People.Single().Statistics!.TimeInRangeChange.Should().BeNull();
     }
@@ -199,12 +180,12 @@ public partial class TenantOverviewReviewTests
         harness.Series[tenantId] = Harness.Period(current: 3, previous: 1);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         review.People.Single().Statistics.Should().NotBeNull();
         harness.ResolvedUntouched.Should().BeEmpty();
         harness.ClampsSeen.Should().NotBeEmpty().And.OnlyContain(clamped => !clamped, "a review reads the person's whole history");
-        harness.Reads.Should().HaveCount(2, "the period and the one before it are one read each");
+        harness.Reads.Should().HaveCount(1, "the period and the one before it are one read");
     }
 
     [Fact]
@@ -222,12 +203,12 @@ public partial class TenantOverviewReviewTests
         {
             var mean = 100 + 6.0 * i;
             meanOf[people[i]] = mean;
-            harness.Series[people[i]] = (from, to) => Harness.ByUtcHour(from, to, _ => mean);
+            harness.Series[people[i]] = Harness.ByUtcHour(Harness.PeriodFrom, Now, _ => mean);
             harness.ReadDelays[people[i]] = TimeSpan.FromMilliseconds(5 + 4 * (Crowd - i) % 23);
         }
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         harness.MostAtOnce.Should().BeInRange(2, 8, "people are read several at a time, and never more than eight");
         review.People.Should().HaveCount(Crowd);
@@ -246,7 +227,7 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         var person = review.People.Single();
         person.Unavailable.Should().BeNull();
@@ -269,7 +250,7 @@ public partial class TenantOverviewReviewTests
         harness.Series[okTenant] = Harness.Period(current: 3, previous: 3);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         review.People.Should().HaveCount(2);
         var bad = review.People.Single(p => p.TenantId == badTenant);
@@ -292,7 +273,7 @@ public partial class TenantOverviewReviewTests
         harness.Series[high] = Harness.Period(current: 0, previous: 0);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         var a = review.People.Single(p => p.TenantId == inRange).Statistics!;
         var b = review.People.Single(p => p.TenantId == high).Statistics!;
@@ -310,14 +291,13 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 30, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 30, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         review.To.Should().Be(Now);
         review.From.Should().Be(Now.AddDays(-30));
         review.PreviousTo.Should().Be(review.From);
         review.PreviousFrom.Should().Be(review.From.AddDays(-30));
-        harness.Reads.Should().BeEquivalentTo(
-            [(tenantId, review.From, review.To), (tenantId, review.PreviousFrom, review.PreviousTo)]);
+        harness.Reads.Should().BeEquivalentTo([(tenantId, review.PreviousFrom, review.To)]);
     }
 
     [Fact]
@@ -328,12 +308,12 @@ public partial class TenantOverviewReviewTests
         SeedMembership(options, subjectId, "family", ReportReader);
         var harness = new Harness(options);
 
-        await harness.Service.GetReviewAsync(subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
-        await harness.Service.GetReviewAsync(subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
-        harness.Reads.Should().HaveCount(2);
+        await harness.Service.GetReviewAsync(subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+        await harness.Service.GetReviewAsync(subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+        harness.Reads.Should().HaveCount(1);
 
-        await harness.Service.GetReviewAsync(subjectId, FullTokenScopes, AuthType.SessionCookie, days: 30, OverviewRuleSet.Fixed, PeopleQuery.Empty);
-        harness.Reads.Should().HaveCount(4, "a different period is a different key");
+        await harness.Service.GetReviewAsync(subjectId, days: 30, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+        harness.Reads.Should().HaveCount(2, "a different period is a different key");
     }
 
     [Fact]
@@ -350,11 +330,11 @@ public partial class TenantOverviewReviewTests
             .ReturnsAsync(new HashSet<Guid> { inGroup, Guid.NewGuid() });
 
         var review = await harness.Service.GetGroupReviewAsync(
-            subjectId, group, FullTokenScopes, AuthType.SessionCookie, 14, OverviewRuleSet.Fixed, PeopleQuery.Empty, false, CancellationToken.None);
+            subjectId, group, 14, OverviewRuleSet.Fixed, PeopleQuery.Empty, false, CancellationToken.None);
 
         review!.People.Select(p => p.TenantId).Should().Equal(inGroup);
         harness.Reads.Select(r => r.Tenant).Should().OnlyContain(t => t == inGroup).And.NotBeEmpty();
-        (await harness.Service.GetReviewAsync(subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty))
+        (await harness.Service.GetReviewAsync(subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty))
             .People.Select(p => p.TenantId).Should().BeEquivalentTo([inGroup, outside]);
     }
 
@@ -366,10 +346,10 @@ public partial class TenantOverviewReviewTests
         var tenantId = SeedMembership(options, subjectId, "family", ReportReader);
         var harness = new Harness(options);
         double[] cycle = [50, 65, 120, 120, 120, 120, 120, 120, 200, 300];
-        harness.Series[tenantId] = (from, to) => Harness.Cycle(from, to, cycle);
+        harness.Series[tenantId] = Harness.Cycle(Harness.PeriodFrom, Now, cycle);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         var statistics = review.People.Single().Statistics!;
         statistics.TimeVeryLow.Should().BeApproximately(10, 1);
@@ -390,11 +370,11 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options);
         harness.Groups[pregnant] = DiabetesPopulation.PregnancyType1;
         double[] cycle = [66, 120, 120, 120, 120, 120, 120, 120, 120, 160];
-        harness.Series[adult] = (from, to) => Harness.Cycle(from, to, cycle);
-        harness.Series[pregnant] = (from, to) => Harness.Cycle(from, to, cycle);
+        harness.Series[adult] = Harness.Cycle(Harness.PeriodFrom, Now, cycle);
+        harness.Series[pregnant] = Harness.Cycle(Harness.PeriodFrom, Now, cycle);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         var adultStatistics = review.People.Single(p => p.TenantId == adult).Statistics!;
         var pregnantStatistics = review.People.Single(p => p.TenantId == pregnant).Statistics!;
@@ -420,11 +400,11 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options);
         harness.Groups[first] = DiabetesPopulation.PregnancyType1;
         harness.Groups[second] = DiabetesPopulation.PregnancyType1;
-        harness.Series[first] = (from, to) => Harness.Cycle(from, to, [120]);
-        harness.Series[second] = (from, to) => Harness.Cycle(from, to, [120]);
+        harness.Series[first] = Harness.Cycle(Harness.PeriodFrom, Now, [120]);
+        harness.Series[second] = Harness.Cycle(Harness.PeriodFrom, Now, [120]);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         review.Thresholds.Should().Be(new TenantReviewThresholds(54, 63, 140, 250, 70));
     }
@@ -443,10 +423,10 @@ public partial class TenantOverviewReviewTests
         var options = NewOptions();
         var tenantId = SeedMembership(options, subjectId, "family", ReportReader);
         var harness = new Harness(options);
-        harness.Series[tenantId] = (from, to) => Harness.Cycle(from, to, [120]);
+        harness.Series[tenantId] = Harness.Cycle(Harness.PeriodFrom, Now, [120]);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         var profile = review.People.Single().Statistics!.HourlyProfile!;
         foreach (var hours in new[] { profile.P5, profile.P25, profile.P50, profile.P75, profile.P95 })
@@ -461,10 +441,10 @@ public partial class TenantOverviewReviewTests
         var options = NewOptions();
         var tenantId = SeedMembership(options, subjectId, "family", ReportReader);
         var harness = new Harness(options) { TimeZone = "Asia/Tokyo" };
-        harness.Series[tenantId] = (from, to) => Harness.ByUtcHour(from, to, utcHour => 100 + 5 * utcHour);
+        harness.Series[tenantId] = Harness.ByUtcHour(Harness.PeriodFrom, Now, utcHour => 100 + 5 * utcHour);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         var medians = review.People.Single().Statistics!.HourlyProfile!.P50;
         medians.Should().Equal(
@@ -480,11 +460,11 @@ public partial class TenantOverviewReviewTests
         var sparse = SeedMembership(options, subjectId, "sparse", ReportReader);
         var worn = SeedMembership(options, subjectId, "worn", ReportReader);
         var harness = new Harness(options);
-        harness.Series[sparse] = (from, to) => Harness.Cycle(to.AddDays(-5), to, [120]);
-        harness.Series[worn] = (from, to) => Harness.Cycle(from, to, [120]);
+        harness.Series[sparse] = Harness.Cycle(Now.AddDays(-5), Now, [120]);
+        harness.Series[worn] = Harness.Cycle(Harness.PeriodFrom, Now, [120]);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         var sparseStatistics = review.People.Single(p => p.TenantId == sparse).Statistics!;
         sparseStatistics.CgmActivePercent.Should().BeLessThan(TenantReviewThresholds.ConsensusSufficientWear);
@@ -500,14 +480,12 @@ public partial class TenantOverviewReviewTests
         var tenantId = SeedMembership(options, subjectId, "at-the-mark", ReportReader);
         var harness = new Harness(options);
         var wornMinutes = (int)(14 * 24 * 60 * TenantReviewThresholds.ConsensusSufficientWear / 100);
-        harness.Series[tenantId] = (from, to) => to == Now
-            ? Enumerable.Range(0, wornMinutes)
-                .Select(minute => new SensorGlucose { Mgdl = 120, Timestamp = from.AddMinutes(minute) })
-                .ToList()
-            : [];
+        harness.Series[tenantId] = Enumerable.Range(0, wornMinutes)
+            .Select(minute => new SensorGlucose { Mgdl = 120, Timestamp = Harness.PeriodFrom.AddMinutes(minute) })
+            .ToList();
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         var statistics = review.People.Single().Statistics!;
         statistics.CgmActivePercent.Should().Be(TenantReviewThresholds.ConsensusSufficientWear);
@@ -543,7 +521,7 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
+            subjectId, days: 14, OverviewRuleSet.Fixed, PeopleQuery.Empty);
 
         var statistics = review.People.Single().Statistics!;
         statistics.TimeBelowRange.Should().BeNull();
@@ -628,7 +606,12 @@ public partial class TenantOverviewReviewTests
     {
         private const int SamplesPerDay = 48;
 
-        public Dictionary<Guid, Func<DateTime, DateTime, IReadOnlyList<SensorGlucose>>> Series { get; } = [];
+        /// <summary>The start of the 14-day period every series is drawn for, and of the period before it.</summary>
+        public static readonly DateTime PeriodFrom = Now.AddDays(-14);
+        public static readonly DateTime PreviousFrom = PeriodFrom.AddDays(-14);
+
+        /// <summary>Each person's readings; a read returns those inside its window, both bounds included.</summary>
+        public Dictionary<Guid, IReadOnlyList<SensorGlucose>> Series { get; } = [];
         public List<(Guid Tenant, DateTime From, DateTime To)> Reads { get; } = [];
         public Guid? Failing { get; init; }
 
@@ -721,7 +704,7 @@ public partial class TenantOverviewReviewTests
                         if (tenantId == Failing)
                             throw new InvalidOperationException("boom");
                         var readings = Series.TryGetValue(tenantId, out var series)
-                            ? series(from.Value, to.Value)
+                            ? series.Where(r => r.Timestamp >= from.Value && r.Timestamp <= to.Value).ToList()
                             : [];
                         return (IEnumerable<SensorGlucose>)readings;
                     });
@@ -751,16 +734,15 @@ public partial class TenantOverviewReviewTests
         }
 
         /// <summary>
-        /// Half-hourly readings, of which <paramref name="inRangeOfFour"/> in every four are in range
-        /// and the rest high. The window ending now is the current period; the one before it is the
-        /// previous. <paramref name="previousDaysOfData"/> keeps only the last days of the previous
-        /// window.
+        /// Half-hourly readings over <see cref="PreviousFrom"/> to now, of which <paramref name="current"/> in every four
+        /// of the period and <paramref name="previous"/> in every four of the period before it are in range, and the rest
+        /// high. <paramref name="previousDaysOfData"/> keeps only the last days of the previous period.
         /// </summary>
-        public static Func<DateTime, DateTime, IReadOnlyList<SensorGlucose>> Period(
-            int current, int previous, int? previousDaysOfData = null) =>
-            (from, to) => to == Now
-                ? Readings(from, to, current)
-                : Readings(previousDaysOfData is { } days ? to.AddDays(-days) : from, to, previous);
+        public static IReadOnlyList<SensorGlucose> Period(int current, int previous, int? previousDaysOfData = null) =>
+        [
+            .. Readings(previousDaysOfData is { } days ? PeriodFrom.AddDays(-days) : PreviousFrom, PeriodFrom, previous),
+            .. Readings(PeriodFrom, Now, current),
+        ];
 
         /// <summary>Half-hourly readings whose value is <paramref name="valueAt"/> of the UTC hour they are in.</summary>
         public static IReadOnlyList<SensorGlucose> ByUtcHour(DateTime from, DateTime to, Func<int, double> valueAt)

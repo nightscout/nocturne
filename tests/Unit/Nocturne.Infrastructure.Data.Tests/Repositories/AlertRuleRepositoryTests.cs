@@ -326,12 +326,13 @@ public class AlertRuleRepositoryTests
 
         var on = await repo.CreateAsync(new NewAlertRule(Low(), []), CancellationToken.None);
         var off = await repo.CreateAsync(new NewAlertRule(Low() with { IsEnabled = false }, []), CancellationToken.None);
-        var seeded = await repo.CreateMissingByNameAsync(
-            [new NewAlertRule(Low() with { Name = "Seeded" }, [])], CancellationToken.None);
+        var seeded = await repo.SeedStarterRulesAsync(
+            [new StarterRuleSeed(new NewAlertRule(Low() with { Name = "Seeded" }, [], StarterKind: StarterAlertKind.Low), [])],
+            CancellationToken.None);
 
         (await EnabledAtAsync(on)).Should().Be(Now.UtcDateTime);
         (await EnabledAtAsync(off)).Should().BeNull();
-        (await EnabledAtAsync(seeded.RuleIdsByName["Seeded"])).Should().Be(Now.UtcDateTime);
+        (await EnabledAtAsync(seeded.RuleIdsByKind[StarterAlertKind.Low])).Should().Be(Now.UtcDateTime);
     }
 
     [Fact]
@@ -493,25 +494,164 @@ public class AlertRuleRepositoryTests
             new AlertChannelSecret(zed, "Zed", "https://z1.example", "Zed hook", "cipher-z1"));
     }
 
+    private static StarterRuleSeed Seed(
+        StarterAlertKind kind, string name, string preset, string[] legacyNames, params AlertRuleChannelWrite[] channels) =>
+        new(new NewAlertRule(
+            Low() with { Name = name, ScopeClass = RuleScopeClass.Low, Severity = AlertRuleSeverity.Critical, AllowThroughDnd = true, AutoResolveEnabled = true, AutoResolveParams = "{}" },
+            channels, StarterKind: kind, Preset: preset), legacyNames);
+
     [Fact]
-    public async Task CreateMissingByNameMakesOnlyTheRulesTheTenantLacks()
+    public async Task SeedingStarterRulesMakesOnlyTheRulesTheTenantLacksAndLeavesOneCarryingItsKindAlone()
     {
         await using var db = Db();
         var repo = Repository(db);
-        var existing = await repo.CreateAsync(new NewAlertRule(Low() with { Name = "Urgent low" }, []), CancellationToken.None);
+        var existing = await repo.CreateAsync(
+            new NewAlertRule(Low() with { Name = "Edited by the owner" }, [], StarterKind: StarterAlertKind.UrgentLow), CancellationToken.None);
 
-        var seeded = await repo.CreateMissingByNameAsync(
+        var seeded = await repo.SeedStarterRulesAsync(
             [
-                new NewAlertRule(Low() with { Name = "Urgent low" }, []),
-                new NewAlertRule(Low() with { Name = "High" }, [new AlertRuleChannelWrite(ChannelType.InApp, "owner", null, null, null)]),
+                Seed(StarterAlertKind.UrgentLow, "Urgent low", "urgent_low", ["Urgent Low"]),
+                Seed(StarterAlertKind.High, "High", "high", [], new AlertRuleChannelWrite(ChannelType.InApp, "owner", null, null, null)),
             ],
             CancellationToken.None);
 
         seeded.Created.Should().Be(1);
-        seeded.RuleIdsByName["Urgent low"].Should().Be(existing);
+        seeded.RuleIdsByKind[StarterAlertKind.UrgentLow].Should().Be(existing);
         await using var check = Db();
-        (await check.AlertRules.Include(r => r.Channels).SingleAsync(r => r.Id == seeded.RuleIdsByName["High"]))
+        (await check.AlertRules.SingleAsync(r => r.Id == existing)).Name.Should().Be("Edited by the owner");
+        (await check.AlertRules.Include(r => r.Channels).SingleAsync(r => r.Id == seeded.RuleIdsByKind[StarterAlertKind.High]))
             .Channels.Should().ContainSingle().Which.Destination.Should().Be("owner");
+    }
+
+    [Fact]
+    public async Task SeedingStarterRulesAdoptsTheRulesOlderSeedsMadeByNameAndRewritesThem()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var channel = new AlertRuleChannelWrite(ChannelType.InApp, "owner", null, null, null);
+        var oldRules = new Dictionary<string, Guid>();
+        foreach (var name in new[] { "Urgent Low", "Low", "High", "Signal Loss" })
+            oldRules[name] = await repo.CreateAsync(
+                new NewAlertRule(Low() with { Name = name, Severity = AlertRuleSeverity.Info }, [channel]), CancellationToken.None);
+        var unrelated = await repo.CreateAsync(new NewAlertRule(Low() with { Name = "Mine" }, []), CancellationToken.None);
+
+        var seeded = await repo.SeedStarterRulesAsync(
+            [
+                Seed(StarterAlertKind.UrgentLow, "Urgent low", "urgent_low", ["Urgent Low"]),
+                Seed(StarterAlertKind.Low, "Low", "low", ["Low"]),
+                Seed(StarterAlertKind.High, "High", "high", ["High"]),
+                Seed(StarterAlertKind.NoReadings, "No readings for 20 minutes", "no_readings", ["Signal Loss"]),
+            ],
+            CancellationToken.None);
+
+        seeded.Created.Should().Be(0);
+        seeded.RuleIdsByKind.Should().Equal(new Dictionary<StarterAlertKind, Guid>
+        {
+            [StarterAlertKind.UrgentLow] = oldRules["Urgent Low"],
+            [StarterAlertKind.Low] = oldRules["Low"],
+            [StarterAlertKind.High] = oldRules["High"],
+            [StarterAlertKind.NoReadings] = oldRules["Signal Loss"],
+        });
+        await using var check = Db();
+        var rules = await check.AlertRules.Include(r => r.Channels).ToListAsync();
+        rules.Should().HaveCount(5);
+        var urgent = rules.Single(r => r.Id == oldRules["Urgent Low"]);
+        urgent.Name.Should().Be("Urgent low");
+        urgent.StarterKind.Should().Be(StarterAlertKind.UrgentLow);
+        urgent.Preset.Should().Be("urgent_low");
+        urgent.Severity.Should().Be(AlertRuleSeverity.Critical);
+        urgent.AllowThroughDnd.Should().BeTrue();
+        urgent.AutoResolveEnabled.Should().BeTrue();
+        urgent.Channels.Should().ContainSingle().Which.Destination.Should().Be("owner");
+        rules.Single(r => r.Id == oldRules["Signal Loss"]).Name.Should().Be("No readings for 20 minutes");
+        rules.Single(r => r.Id == unrelated).StarterKind.Should().BeNull();
+
+        var again = await repo.SeedStarterRulesAsync(
+            [Seed(StarterAlertKind.UrgentLow, "Urgent low", "urgent_low", ["Urgent Low"])], CancellationToken.None);
+
+        again.Created.Should().Be(0);
+        again.RuleIdsByKind[StarterAlertKind.UrgentLow].Should().Be(oldRules["Urgent Low"]);
+        await using var last = Db();
+        (await last.AlertRules.CountAsync()).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task SeedingStarterRulesLinksUrgentLowToSupersedeLowWhetherMadeOrAdopted()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var oldLow = await repo.CreateAsync(new NewAlertRule(Low() with { Name = "Low" }, []), CancellationToken.None);
+
+        var seeded = await repo.SeedStarterRulesAsync(
+            [
+                Seed(StarterAlertKind.UrgentLow, "Urgent low", "urgent_low", ["Urgent Low"]),
+                Seed(StarterAlertKind.Low, "Low", "low", ["Low"]),
+            ],
+            CancellationToken.None);
+
+        seeded.RuleIdsByKind[StarterAlertKind.Low].Should().Be(oldLow);
+        await using var check = Db();
+        (await check.AlertRules.SingleAsync(r => r.Id == seeded.RuleIdsByKind[StarterAlertKind.UrgentLow]))
+            .Supersedes.Should().Equal(oldLow);
+    }
+
+    [Fact]
+    public async Task SeedingStarterRulesPicksTheOldestWhenSeveralMatchAndStampsAnAdoptedRuleTurnedOn()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var oldest = await repo.CreateAsync(new NewAlertRule(Low() with { Name = "Urgent Low", IsEnabled = false }, []), CancellationToken.None);
+        _clock.Advance(TimeSpan.FromHours(1));
+        await repo.CreateAsync(new NewAlertRule(Low() with { Name = "Urgent Low" }, []), CancellationToken.None);
+        var keyedOldest = await repo.CreateAsync(
+            new NewAlertRule(Low() with { Name = "Mine" }, [], StarterKind: StarterAlertKind.High), CancellationToken.None);
+        _clock.Advance(TimeSpan.FromHours(1));
+        await repo.CreateAsync(new NewAlertRule(Low() with { Name = "Newer" }, [], StarterKind: StarterAlertKind.High), CancellationToken.None);
+
+        var seeded = await repo.SeedStarterRulesAsync(
+            [
+                Seed(StarterAlertKind.UrgentLow, "Urgent low", "urgent_low", ["Urgent Low"]),
+                Seed(StarterAlertKind.High, "High", "high", []),
+            ],
+            CancellationToken.None);
+
+        seeded.RuleIdsByKind[StarterAlertKind.UrgentLow].Should().Be(oldest);
+        seeded.RuleIdsByKind[StarterAlertKind.High].Should().Be(keyedOldest);
+        await using var check = Db();
+        var adopted = await check.AlertRules.SingleAsync(r => r.Id == oldest);
+        adopted.EnabledAt.Should().Be(Now.UtcDateTime.AddHours(2));
+        adopted.UpdatedAt.Should().Be(Now.UtcDateTime.AddHours(2));
+    }
+
+    [Fact]
+    public async Task SeedingStarterRulesLinksTheRulesItCreatesToTheOnesTheySupersede()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+
+        var seeded = await repo.SeedStarterRulesAsync(
+            [
+                Seed(StarterAlertKind.UrgentLow, "Urgent low", "urgent_low", []),
+                Seed(StarterAlertKind.Low, "Low", "low", []),
+            ],
+            CancellationToken.None);
+
+        seeded.Created.Should().Be(2);
+        await using var check = Db();
+        (await check.AlertRules.SingleAsync(r => r.Id == seeded.RuleIdsByKind[StarterAlertKind.UrgentLow]))
+            .Supersedes.Should().Equal(seeded.RuleIdsByKind[StarterAlertKind.Low]);
+    }
+
+    [Fact]
+    public async Task ASeedWithNoStarterKindIsRefused()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+
+        var act = () => repo.SeedStarterRulesAsync(
+            [new StarterRuleSeed(new NewAlertRule(Low(), []), [])], CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>().WithMessage("A starter rule seed names its starter kind.*");
     }
 
     [Fact]

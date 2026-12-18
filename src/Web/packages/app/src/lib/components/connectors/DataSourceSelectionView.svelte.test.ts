@@ -3,11 +3,11 @@ import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
 import type { UploaderApp } from "@nocturne/api-client";
 import { UploaderCategory, UploaderPlatform } from "@nocturne/api-client";
-import { getUploaderName } from "#lib/utils/uploader-labels.js";
 import DataSourceSelectionView from "./DataSourceSelectionView.svelte";
 
 const xdrip: UploaderApp = {
   id: "xdrip",
+  name: "xDrip+",
   platform: UploaderPlatform.Android,
   category: UploaderCategory.Cgm,
 };
@@ -43,9 +43,7 @@ describe("DataSourceSelectionView", () => {
       uploaderApps: [xdrip],
     });
 
-    await expect
-      .element(page.getByRole("button", { name: getUploaderName(xdrip) }))
-      .toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "xDrip+" })).toBeInTheDocument();
     await expect
       .element(page.getByRole("button", { name: "Android", exact: true }))
       .toBeInTheDocument();
@@ -55,15 +53,16 @@ describe("DataSourceSelectionView", () => {
   it("lists an app for Android and iOS under either platform", async () => {
     const rockit: UploaderApp = {
       id: "rockit",
+      name: "Rockit",
       platform: UploaderPlatform.Mobile,
       category: UploaderCategory.AidSystem,
     };
     render(DataSourceSelectionView, { ...props, connectors: [], uploaderApps: [xdrip, rockit] });
-    const rockitButton = page.getByRole("button", { name: getUploaderName(rockit) });
+    const rockitButton = page.getByRole("button", { name: "Rockit" });
 
     await page.getByRole("button", { name: "iOS", exact: true }).click();
     await expect.element(rockitButton).toBeInTheDocument();
-    expect(page.getByRole("button", { name: getUploaderName(xdrip) }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "xDrip+" }).elements()).toHaveLength(0);
 
     await page.getByRole("button", { name: "Android", exact: true }).click();
     await expect.element(rockitButton).toBeInTheDocument();
@@ -80,7 +79,7 @@ describe("DataSourceSelectionView", () => {
 
     await expect.element(page.getByText("Dexcom")).toBeInTheDocument();
     await expect.element(page.getByText("Sign in again to connect an app.")).toBeVisible();
-    expect(page.getByRole("button", { name: getUploaderName(xdrip) }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "xDrip+" }).elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: "Android", exact: true }).elements()).toHaveLength(0);
     expect(props.onSelectUploader).not.toHaveBeenCalled();
   });

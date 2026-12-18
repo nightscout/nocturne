@@ -37,7 +37,6 @@ const { now, store, settings, summary } = vi.hoisted(() => {
         },
         loop: {
           display: "",
-          label: "Loop",
           info: [],
           level: "none",
           status: "looping",
@@ -115,7 +114,7 @@ describe("CurrentBGDisplay layout=nightscout", () => {
     ).toEqual(["2", "3", "4", "6", "12", "24", "48"]);
   });
 
-  it("colours the reading by its status", async () => {
+  it("colours the reading by its status and names no range", async () => {
     summary.current = { mills: now, status: GlucoseStatus.High };
     render(CurrentBGDisplay, { layout: "nightscout" });
 
@@ -123,6 +122,7 @@ describe("CurrentBGDisplay layout=nightscout", () => {
     await vi.waitFor(() =>
       expect(document.querySelector(".ns-bg-button")?.classList).toContain("text-glucose-high")
     );
+    expect(page.getByText("High", { exact: true }).elements()).toHaveLength(0);
   });
 
   it("shows the Nightscout pills, the delta and minutes ago value first", async () => {

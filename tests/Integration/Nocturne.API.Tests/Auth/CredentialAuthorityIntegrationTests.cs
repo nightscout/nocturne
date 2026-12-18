@@ -124,10 +124,6 @@ public class CredentialAuthorityIntegrationTests : ApiIntegrationTestBase
     public async Task ExchangeJwt_OfAGrantWithNoScopes_IsNotASession()
     {
         var (grantId, token) = await MintGrantAsync(_ownerSession, "glucose.read");
-        using var owner = AuthTestHelpers.CreateBearerClient(Fixture, _ownerSession);
-
-        (await owner.PatchAsJsonAsync($"/api/oauth/grants/{grantId}", new { scopes = Array.Empty<string>() }))
-            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         // A row left with no scopes by an older release.
         await using (var conn = await OpenPostgresAsync())

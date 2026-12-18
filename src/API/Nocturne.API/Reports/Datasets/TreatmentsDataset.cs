@@ -296,9 +296,8 @@ internal sealed class TreatmentsDataset : ReportDataset<TreatmentsParameters>
 
     private static double? Minutes(DateTime start, DateTime? end) => end is { } e ? (e - start).TotalMinutes : null;
 
-    private static string? Cut(string? text) =>
-        string.IsNullOrWhiteSpace(text) ? null
-        : text.Trim() is var t && t.Length > MaxDetailLength ? t[..MaxDetailLength] + "..." : text.Trim();
+    internal static string? Cut(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? null : ColumnText.Cut(text.Trim(), MaxDetailLength);
 
     /// <summary>Each kind asked for, counted, with the insulin or carbs in all as the note.</summary>
     internal static IReadOnlyList<ReportFact> FactsOf(IReadOnlyList<Record> records, IReadOnlySet<ReportTreatmentType> kinds)

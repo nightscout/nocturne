@@ -13,11 +13,12 @@ using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
-using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers;
@@ -62,7 +63,7 @@ public class GuestLinkControllerTests : IDisposable
 
     private void BuildContext(IReadOnlySet<string> grantedScopes)
     {
-        var httpContext = new DefaultHttpContext();
+        var httpContext = new DefaultHttpContext { RequestServices = TestRequestServices.Build(clamped: false) };
         httpContext.Items["AuthContext"] = new AuthContext
         {
             IsAuthenticated = true,
@@ -106,6 +107,23 @@ public class GuestLinkControllerTests : IDisposable
     {
         BuildContext(new HashSet<string>(StringComparer.Ordinal) { Scope.GlucoseRead, Scope.TreatmentsRead, Scope.SharingGuest });
         _controller.HttpContext.SetGrantCeiling(ceiling);
+    }
+
+    [Fact]
+    public async Task CreateGuestLink_NamesTheConfiguredSiteOrigin()
+    {
+        BuildMixedContext(new GrantCeiling(new HashSet<string> { Scope.GlucoseRead, Scope.SharingGuest }, null, false));
+        var http = _controller.HttpContext;
+        http.RequestServices = TestRequestServices.Build(clamped: false, baseDomain: "nocturne.test:8443");
+        http.Request.Scheme = "http";
+        http.Request.Host = new HostString("test.nocturne.test");
+        http.SetTenantContext(new TenantContext(_tenantId, "test", "Test Tenant", true, false));
+
+        var result = await _controller.CreateGuestLink(
+            new CreateGuestLinkRequest("Origin", [Scope.GlucoseRead]), CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<GuestLinkCreationResult>()
+            .Which.FullUrl.Should().StartWith("https://test.nocturne.test:8443/guest/");
     }
 
     [Fact]

@@ -53,6 +53,7 @@
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import DataSourceManageDialog from "#lib/components/connectors/DataSourceManageDialog.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { connectionStreamName } from "#lib/utils/data-source-display.svelte.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { toast } from "svelte-sonner";
   import type { SyncRequestInput } from "@nocturne/api-client/schemas";
@@ -200,6 +201,7 @@
   let isManualSyncing = $state(false);
   let showManualSyncDialog = $state(false);
   let manualSyncResults = $state<Record<string, SyncResult> | null>(null);
+  let manualSyncRefusals = $state<Record<string, string>>({});
   let manualSyncConnectorIds = $state<string[]>([]);
   let manualSyncProgressAtStart = $state.raw<Record<string, SyncProgressEvent>>({});
   let isSyncingAll = $state(false);
@@ -339,24 +341,28 @@
     manualSyncProgressAtStart = { ...syncProgressByConnector };
     manualSyncConnectorIds = connectorIds;
     manualSyncResults = null;
+    manualSyncRefusals = {};
     showDetailDialog = false;
     showConnectorDialog = false;
     showManualSyncDialog = true;
 
     const results: Record<string, SyncResult> = {};
+    const refusals: Record<string, string> = {};
 
     try {
       for (const connectorId of connectorIds) {
         try {
           results[connectorId] = await triggerConnectorSync({ id: connectorId, request });
         } catch (e) {
-          results[connectorId] = {
-            success: false,
-            message: describeSubmitError(e, "We could not start this sync. Try again."),
-          };
+          results[connectorId] = { success: false };
+          refusals[connectorId] = describeSubmitError(
+            e,
+            "We could not start this sync. Try again."
+          );
         }
       }
 
+      manualSyncRefusals = refusals;
       manualSyncResults = results;
 
       if (Object.values(results).some((r) => r.success)) {
@@ -619,7 +625,7 @@
                       </span>
                       <span class="min-w-0 flex-1 space-y-0.5">
                         <span class="block truncate font-medium">
-                          {stream.device ?? stream.name ?? stream.key}
+                          {connectionStreamName(stream)}
                         </span>
                         <span
                           class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground"
@@ -703,6 +709,7 @@
   quickSyncing={!!selectedConnectorId && quickSyncingById[selectedConnectorId] === true}
   manualSyncRunning={isManualSyncing}
   supportsManualSync={selectedConnectorCapabilities?.supportsManualSync ?? true}
+  signInRequired={handedOff}
   onQuickSync={triggerQuickSync}
   onConnectorDetails={selectedConnectorStatus
     ? () => {
@@ -725,6 +732,7 @@
   bind:open={showManualSyncDialog}
   {isManualSyncing}
   {manualSyncResults}
+  {manualSyncRefusals}
   {connectorNames}
   connectorIds={manualSyncConnectorIds}
   {syncProgressByConnector}

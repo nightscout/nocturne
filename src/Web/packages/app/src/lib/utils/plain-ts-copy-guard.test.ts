@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { codeRoots, forEachCodeNode } from "../test-utils/source-parse";
 import { sourceFiles } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 import { directives, extractable } from "../test-utils/wuchale-extract";
@@ -19,7 +20,7 @@ import { directives, extractable } from "../test-utils/wuchale-extract";
  * `console` or to an `Error` constructor (also when joined with `+`) is not counted.
  *
  * The guard does not see a one-word label such as "Low" or "Deep": one word cannot be told from an
- * enum value.
+ * enum value. `plain-ts-label-guard.test.ts` reads those by the property they sit in.
  */
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -35,41 +36,26 @@ const NOT_SHOWN =
  * number as it moves copy, and deletes the entry at zero.
  */
 const ALLOWED: Record<string, [reason: string, hits: number]> = {
-  "lib/api/pills-processor.ts": [LABEL_MODULES, 1],
-  "lib/api/predictions-messages.ts": [LABEL_MODULES, 1],
-  "lib/api/ui-settings-messages.ts": [LABEL_MODULES, 1],
-  "lib/audio/alarm-sounds.ts": [LABEL_MODULES, 16],
-  "lib/clock-builder/types.ts": [LABEL_MODULES, 26],
+  "lib/audio/alarm-sounds.ts": [NOT_SHOWN, 2],
   "lib/components/account/totp-errors.ts": [LABEL_MODULES, 8],
-  "lib/components/admin/lockout-override.ts": [LABEL_MODULES, 1],
+  "lib/components/admin/lockout-override.ts": [LABEL_MODULES, 2],
   "lib/components/auth/labels.ts": [LABEL_MODULES, 3],
   "lib/components/auth/passkey-errors.ts": [LABEL_MODULES, 9],
-  "lib/components/members/data-categories.ts": [LABEL_MODULES, 16],
   "lib/components/patient/device-catalog.ts": [LABEL_MODULES, 4],
   "lib/components/patient/labels.ts": [LABEL_MODULES, 13],
   "lib/components/reports/custom/workspace/produced-specs.ts": [LABEL_MODULES, 1],
   "lib/components/reports/score-card-status.ts": [LABEL_MODULES, 1],
   "lib/components/therapy-timeline/timeline-format.ts": [LABEL_MODULES, 1],
-  "lib/components/tools/packing/packing-config.ts": [LABEL_MODULES, 6],
-  "lib/config/connectorPropertyMeta.ts": [LABEL_MODULES, 133],
   "lib/constants/entry-categories.ts": [LABEL_MODULES, 3],
-  "lib/constants/meal-times.ts": [LABEL_MODULES, 1],
   "lib/constants/nightscout-event-types.ts": [LABEL_MODULES, 18],
-  "lib/constants/profile-icons.ts": [LABEL_MODULES, 22],
-  "lib/utils/compatibility-match.ts": [LABEL_MODULES, 14],
-  "lib/utils/connector-json-schema.ts": [LABEL_MODULES, 1],
-  "lib/utils/data-source-display.ts": [LABEL_MODULES, 7],
-  "lib/utils/missing-therapy-setting.ts": [LABEL_MODULES, 20],
-  "lib/utils/notification-labels.ts": [LABEL_MODULES, 37],
+  "lib/utils/notification-labels.ts": [LABEL_MODULES, 46],
   "lib/utils/platform-categories.ts": [LABEL_MODULES, 2],
-  "lib/utils/uploader-labels.ts": [LABEL_MODULES, 13],
   "hooks.client.ts": [SERVER_SENTENCES, 1],
   "hooks.server.ts": [SERVER_SENTENCES, 3],
   "lib/api/clockfaces.remote.ts": [SERVER_SENTENCES, 2],
   "lib/api/goal-trajectory.remote.ts": [SERVER_SENTENCES, 2],
   "lib/api/guest.remote.ts": [SERVER_SENTENCES, 3],
   "lib/api/report-range.ts": [SERVER_SENTENCES, 1],
-  "lib/api/report-template-run.remote.ts": [SERVER_SENTENCES, 3],
   "lib/api/shell-session.remote.ts": [SERVER_SENTENCES, 2],
   "lib/api/support.remote.ts": [SERVER_SENTENCES, 4],
   "lib/api/wrapped-links.remote.ts": [SERVER_SENTENCES, 8],
@@ -78,12 +64,11 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "routes/(authenticated)/oauth/oauth.remote.ts": [SERVER_SENTENCES, 11],
   "routes/(authenticated)/reports/day-in-review/data.remote.ts": [SERVER_SENTENCES, 2],
   "routes/(authenticated)/reports/treatments/data.remote.ts": [SERVER_SENTENCES, 3],
-  "routes/(authenticated)/settings/current-tenant.remote.ts": [SERVER_SENTENCES, 1],
   "routes/(authenticated)/settings/integrations/discord/discord.remote.ts": [SERVER_SENTENCES, 2],
   "routes/(unauthenticated)/auth/auth.remote.ts": [SERVER_SENTENCES, 6],
   "routes/(unauthenticated)/auth/bot/bot.remote.ts": [SERVER_SENTENCES, 2],
   "routes/(unauthenticated)/auth/bot/discord/callback/+server.ts": [SERVER_SENTENCES, 7],
-  "routes/(unauthenticated)/auth/bot/discord/finalize/finalize.remote.ts": [SERVER_SENTENCES, 4],
+  "routes/(unauthenticated)/auth/bot/discord/finalize/finalize.remote.ts": [SERVER_SENTENCES, 2],
   "routes/api/otel/errors/+server.ts": [SERVER_SENTENCES, 2],
   "routes/api/v4/bot/dispatch/+server.ts": [SERVER_SENTENCES, 2],
   "lib/clock-builder/utils.ts": [OPEN_PR, 1],
@@ -137,12 +122,13 @@ function isDeveloperCall(literal: ts.Node): boolean {
 
 function sentences(source: string, fileName = "module.ts"): string[] {
   if (/@wc-ignore-file\b/.test(source)) return [];
-  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
   const found: string[] = [];
 
-  const visit = (node: ts.Node): void => {
-    if (ts.isTypeNode(node) || ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
-    if (directives(node, file).includes("@wc-ignore")) return;
+  forEachCodeNode(codeRoots(fileName, source), (node, { file }) => {
+    if (ts.isTypeNode(node) || ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      return false;
+    }
+    if (directives(node, file).includes("@wc-ignore")) return false;
 
     let text: string | undefined;
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
@@ -154,12 +140,10 @@ function sentences(source: string, fileName = "module.ts"): string[] {
     }
     if (text !== undefined) {
       if (!isDeveloperCall(node)) found.push(text);
-      return;
+      return false;
     }
-    ts.forEachChild(node, visit);
-  };
+  });
 
-  visit(file);
   return found;
 }
 

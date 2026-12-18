@@ -5,10 +5,7 @@
 -->
 <script lang="ts">
   import { TenantOverviewAttentionKind, type TenantOverviewItem } from "@nocturne/api-client";
-  import {
-    VALUE_TONE,
-    alertLevel,
-  } from "#lib/components/status-pills/tracker-pill-style.svelte.js";
+  import { alertLevel, SEVERITY_STYLES } from "#lib/utils/severity-style.js";
   import { formatNumber } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import Lock from "@lucide/svelte/icons/lock";
@@ -34,7 +31,7 @@
     const word = ruleLevelLabel(reason.level);
     return (count ?? 0) > 1 ? `Highest level: ${word}` : `Level: ${word}`;
   });
-  const tone = $derived(VALUE_TONE[alertLevel(reason?.level ?? null)]);
+  const tone = $derived(SEVERITY_STYLES[alertLevel(reason?.level ?? null)].text);
 </script>
 
 {#if count == null}

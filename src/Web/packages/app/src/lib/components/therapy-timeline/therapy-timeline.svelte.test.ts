@@ -76,7 +76,7 @@ const profileSwitch: ProfileChange = {
   attributes: [],
 };
 
-const thresholds = { low: 70, high: 180, veryLow: 54, veryHigh: 250, glucoseYMax: 400 };
+const thresholds = { low: 70, high: 180, veryLow: 54, veryHigh: 250 };
 
 function stageProps(overrides: Record<string, unknown> = {}) {
   return {
@@ -184,6 +184,59 @@ describe("therapy timeline stage", () => {
       .toBeInTheDocument();
   });
 
+  it("keeps each value in its slot and the readout one height as the pointer moves", async () => {
+    const screen = render(TimelineStage, stageProps());
+    const group = screen.getByRole("group", { name: "Therapy timeline lanes" });
+    await expect.element(group).toBeInTheDocument();
+
+    const stage = group.element() as HTMLElement;
+    const readout = screen.getByTestId("timeline-readout").element() as HTMLElement;
+    const plot = stage.querySelector<HTMLElement>(".pointer-events-none.absolute")!;
+    const box = plot.getBoundingClientRect();
+    const pointAt = (hours: number) =>
+      stage.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          clientX: box.left + (box.width * hours) / 24,
+          clientY: box.top + 10,
+        })
+      );
+    const slots = () =>
+      [...readout.querySelectorAll("dl > div")].map((slot) => {
+        const r = slot.getBoundingClientRect();
+        return {
+          label: slot.querySelector("dt")?.textContent?.trim(),
+          left: r.left,
+          width: r.width,
+        };
+      });
+
+    const idle = readout.getBoundingClientRect().height;
+
+    // One hour in: a loop point, delivered basal and glucose, so every detail line is filled.
+    pointAt(1);
+    await expect.element(screen.getByText(/from the loop/)).toBeInTheDocument();
+    const full = { height: readout.getBoundingClientRect().height, slots: slots() };
+
+    // Three and a half hours in: a temporary target, no loop point and no glucose bucket near.
+    pointAt(3.5);
+    await expect.element(screen.getByText("Temporary target")).toBeInTheDocument();
+    expect(screen.container.textContent).not.toContain("from the loop");
+    const sparse = { height: readout.getBoundingClientRect().height, slots: slots() };
+
+    expect(full.slots.map((s) => s.label)).toEqual([
+      "Time",
+      "Basal",
+      "Sensitivity",
+      "Carb ratio",
+      "Target",
+      "Glucose",
+    ]);
+    expect(sparse.slots).toEqual(full.slots);
+    expect(full.height).toBe(idle);
+    expect(sparse.height).toBe(idle);
+  });
+
   it("leaves out a group that is hidden and says when no profile is recorded", async () => {
     const screen = render(
       TimelineStage,
@@ -212,7 +265,6 @@ describe("version ribbon", () => {
         { mills: from + hour, average: 120, min: 100, max: 140 },
         { mills: from + 2 * hour, average: 150, min: 130, max: 170 },
       ],
-      glucoseYMax: 400,
       window: [from, from + 6 * hour],
       selectedChange: null,
       onSelectChange,
@@ -230,7 +282,6 @@ describe("version ribbon", () => {
       versions,
       changes: [],
       glucose: null,
-      glucoseYMax: 400,
       window: [from, from + 6 * hour],
       selectedChange: null,
       onWindowMove,

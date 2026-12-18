@@ -28,6 +28,8 @@
     /** The credential a recovery just added, marked in the list. */
     justAddedId?: string;
     canRemove: boolean;
+    /** Why a credential cannot be removed, in place of the default reason. */
+    cannotRemoveReason?: string;
     maxCredentials?: number;
     onAdd: () => void;
     onRemove: (credential: Credential) => void;
@@ -45,6 +47,7 @@
     removingId,
     justAddedId,
     canRemove,
+    cannotRemoveReason,
     maxCredentials,
     onAdd,
     onRemove,
@@ -88,7 +91,7 @@
           <Icon class="h-6 w-6 text-muted-foreground" />
         </div>
         <p class="text-sm text-muted-foreground max-w-sm">
-          No {title.toLowerCase()} registered. Add one to enable additional sign-in methods.
+          None registered. Add one to have more ways to sign in.
         </p>
       </div>
     {:else}
@@ -96,7 +99,7 @@
         <div class="flex items-center justify-between gap-4 rounded-md border p-3">
           <div class="space-y-1 flex-1 min-w-0">
             <p class="flex flex-wrap items-center gap-2 text-sm font-medium">
-              {credential.label ?? `Unnamed ${title.toLowerCase()}`}
+              {credential.label ?? "Unnamed credential"}
               {#if credential.id === justAddedId}
                 <Badge variant="secondary" size="sm">Added just now</Badge>
               {/if}
@@ -138,15 +141,18 @@
 
     {#if maxCredentials && credentials.length >= maxCredentials}
       <p class="text-xs text-muted-foreground">
-        Maximum of {maxCredentials}
-        {title.toLowerCase()} reached.
+        The maximum is {maxCredentials}. You cannot add more.
       </p>
     {/if}
 
     {#if !canRemove && credentials.length > 0}
       <p class="text-xs text-muted-foreground">
-        You cannot remove your only credential without an alternative sign-in method linked to your
-        account.
+        {#if cannotRemoveReason}
+          {cannotRemoveReason}
+        {:else}
+          You cannot remove your only credential without an alternative sign-in method linked to
+          your account.
+        {/if}
       </p>
     {/if}
   </Card.Content>

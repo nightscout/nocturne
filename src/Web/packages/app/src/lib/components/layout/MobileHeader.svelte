@@ -2,7 +2,7 @@
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { deltaColorClass } from "@nocturne/ui/glucose";
-  import { formatGlucoseValue, formatGlucoseDelta, relativeAge } from "#lib/utils/formatting.js";
+  import { formatGlucoseDelta, relativeAge, bgText } from "#lib/utils/formatting.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import { GlucoseValueIndicator } from "#lib/components/shared/index.js";
@@ -30,7 +30,7 @@
   const lastUpdated = $derived(realtimeStore?.lastUpdated ?? 0);
   const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
   const now = $derived(realtimeStore?.now ?? Date.now());
-  const displayCurrentBG = $derived(value === null ? "—" : formatGlucoseValue(value, units));
+  const displayCurrentBG = $derived(value === null ? "\u2014" : bgText(value, units));
   const isStale = $derived(now - lastUpdated > STALE_THRESHOLD_MS);
   const isDisconnected = $derived(realtimeStore?.connectionUnavailable ?? false);
   const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
@@ -96,7 +96,6 @@
         {isDisconnected}
         {statusText}
         {statusTooltip}
-        rangeLabel={readingText.rangeLabel}
         announcement={readingText.announcement}
         size="xs"
       />

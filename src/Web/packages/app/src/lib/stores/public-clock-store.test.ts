@@ -59,6 +59,18 @@ describe("PublicClockStore", () => {
     expect(store.bgDelta).toBeNull();
   });
 
+  it("takes the range from the newest reading the server classified", async () => {
+    const store = await storeOf([
+      { mgdl: 200, mills: MILLS, status: "High" },
+      { mgdl: 120, mills: MILLS - 5 * 60_000 },
+    ]);
+    expect(store.status).toBe("High");
+  });
+
+  it("has no range before any reading arrives", async () => {
+    expect((await storeOf([])).status).toBeUndefined();
+  });
+
   it("claims no change from a lone reading", async () => {
     const store = await storeOf([{ mgdl: 120, mills: MILLS }]);
     expect(store.currentBG).toBe(120);
@@ -182,6 +194,56 @@ describe("PublicClockStore", () => {
     expect(store.chart).toBeNull();
     store.stop();
     vi.useRealTimers();
+  });
+
+  it("names a failed chart read, and clears it when the next read succeeds", async () => {
+    const answer = { chart: { glucoseData: [{ time: MILLS, sgv: 120 }] }, predictions: null };
+    getClockFaceChart.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(answer);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.useFakeTimers();
+    const store = new PublicClockStore("clock-id");
+
+    store.watchFace({ rows: [{ elements: [{ type: "chart" }] }] });
+    await vi.waitFor(() => expect(store.chartError).toBe("The chart data could not be loaded."));
+    expect(store.chart).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(store.chartError).toBeNull();
+    expect(store.chart).not.toBeNull();
+    store.stop();
+    vi.useRealTimers();
+  });
+
+  it("gives a public clock no text a server wrote for a failed chart read", async () => {
+    const { ApiException } = await import("@nocturne/api-client");
+    getClockFaceChart.mockRejectedValue(
+      new ApiException(
+        "System.InvalidOperationException: connection string host=db.internal",
+        500,
+        "System.InvalidOperationException: connection string host=db.internal",
+        {},
+        null
+      )
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const store = new PublicClockStore("clock-id");
+
+    store.watchFace({ rows: [{ elements: [{ type: "chart" }] }] });
+
+    await vi.waitFor(() => expect(store.chartError).toBe("The chart data could not be loaded."));
+    store.stop();
+  });
+
+  it.each([404, 429])("gives a %s on a public clock the fixed sentence", async (status) => {
+    const { ApiException } = await import("@nocturne/api-client");
+    getClockFaceChart.mockRejectedValue(new ApiException("refused", status, "", {}, null));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const store = new PublicClockStore("clock-id");
+
+    store.watchFace({ rows: [{ elements: [{ type: "chart" }] }] });
+
+    await vi.waitFor(() => expect(store.chartError).toBe("The chart data could not be loaded."));
+    store.stop();
   });
 
   it("tells the glucose poll whether the page is showing", async () => {

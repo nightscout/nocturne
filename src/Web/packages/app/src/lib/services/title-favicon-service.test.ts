@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { TitleFaviconService } from "./title-favicon-service.svelte";
-import type { TitleFaviconSettings } from "#lib/stores/serverSettings.js";
+import type { TitleFaviconSettings } from "#lib/components/settings/title-favicon-settings.js";
 import { GlucoseStatus, type AlarmVisualSettings } from "@nocturne/api-client";
-import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
+import { getGlucoseStatusColor, getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
 import { renderGlucoseIcon } from "@nocturne/ui/glucose-icon";
 
 // Mock $app/env
@@ -140,6 +140,14 @@ describe("TitleFaviconService", () => {
     it("is neutral before the status for the reading has loaded", () => {
       expect(fillFor(undefined, 40)).toBe("--muted-foreground");
     });
+
+    it.each(Object.values(GlucoseStatus))(
+      "fills %s with the property its status colour names",
+      (status) => {
+        const property = getGlucoseStatusColor(status)?.match(/^var\((.+)\)$/)?.[1];
+        expect(fillFor(status)).toBe(property ?? "--muted-foreground");
+      }
+    );
   });
 
   describe("during an engine boot", () => {
@@ -300,6 +308,24 @@ describe("TitleFaviconService", () => {
       service.syncAlarmFlash(GlucoseStatus.UrgentHigh, alarmVisual);
       service.syncAlarmFlash(status, alarmVisual);
       expect(service.isFlashing).toBe(false);
+    });
+
+    it.each([
+      ["red", "red"],
+      ["", "--glucose-very-low"],
+    ])("paints an alarm flash of colour %j with %s", (flashColor, expected) => {
+      service.update(
+        40,
+        "Flat",
+        0,
+        make_settings({ faviconEnabled: true, faviconColorCoded: true }),
+        getGlucoseTileVariant(GlucoseStatus.UrgentLow)
+      );
+      vi.mocked(renderGlucoseIcon).mockClear();
+
+      service.startFlashing({ ...alarmVisual, flashColor });
+
+      expect(vi.mocked(renderGlucoseIcon).mock.lastCall![0].bgColor).toBe(expected);
     });
 
     it("does not start without a loaded status", () => {

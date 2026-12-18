@@ -20,6 +20,8 @@ public sealed class BasalSegmentServiceTests : IDisposable
 
     private readonly Mock<IActiveProfileResolver> _activeProfile = ActiveProfileResolverMock.WithDefault();
     private readonly Mock<IBasalScheduleRepository> _schedules = new();
+    private readonly Mock<ITherapySettingsRepository> _settings = new();
+    private readonly Mock<IPatientRecordRepository> _patient = new();
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
 
     public BasalSegmentServiceTests() =>
@@ -39,9 +41,9 @@ public sealed class BasalSegmentServiceTests : IDisposable
     private BasalSegmentService Service() => new(
         _activeProfile.Object,
         _schedules.Object,
-        Mock.Of<ITherapySettingsRepository>(),
-        Mock.Of<IPatientRecordRepository>(),
-        TestTenantCache.Create(_cache));
+        _settings.Object,
+        _patient.Object,
+        new ProfileVersionCache(TestTenantCache.Create(_cache)));
 
     private async Task<IReadOnlyList<BasalSegment>> SegmentsAsync() =>
         await Service().GetSegmentsAsync(From, To).ToListAsync();
@@ -137,6 +139,30 @@ public sealed class BasalSegmentServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AnActivationsOwnBasal_IsReadInPlaceOfTheStoredVersions()
+    {
+        _activeProfile
+            .Setup(a => a.GetProfileSpansForRangeAsync(From, To, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ProfileSpan("Default", From, To, null,
+                new ProfileActivationSnapshot { Basal = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 2.0 }] })]);
+        _schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Version(From - Hour, 0.7)]);
+
+        (await SegmentsAsync()).Should().NotBeEmpty().And.OnlyContain(s => s.UnitsPerHour == 2.0);
+    }
+
+    [Fact]
+    public async Task AnActivationWithNoBasalOfItsOwn_HasNoSegment()
+    {
+        _activeProfile
+            .Setup(a => a.GetProfileSpansForRangeAsync(From, To, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ProfileSpan("Default", From, To, null,
+                new ProfileActivationSnapshot { Sensitivity = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 50 }] })]);
+
+        (await SegmentsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ANamedProfileRead_DoesNotAnswerFromTheActiveProfilesCachedWindow()
     {
         _schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
@@ -150,5 +176,110 @@ public sealed class BasalSegmentServiceTests : IDisposable
 
         active.Should().OnlyContain(s => s.UnitsPerHour == 0.7);
         named.Should().OnlyContain(s => s.UnitsPerHour == 0.4);
+    }
+
+    private static TherapySettings Settings(long fromMills, string timezone) => new()
+    {
+        ProfileName = "Default",
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(fromMills).UtcDateTime,
+        Timezone = timezone,
+    };
+
+    /// <summary>A schedule of 1.0 from midnight and 2.0 from 02:00, local time.</summary>
+    private static BasalSchedule TwoRateVersion() => new()
+    {
+        ProfileName = "Default",
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From - 24 * Hour).UtcDateTime,
+        Entries =
+        [
+            new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 1.0 },
+            new ScheduleEntry { Time = "02:00", TimeAsSeconds = 7_200, Value = 2.0 },
+        ],
+    };
+
+    private static readonly long Midnight = DateTimeOffset.Parse("2024-01-15T00:00:00Z").ToUnixTimeMilliseconds();
+
+    private async Task<IReadOnlyList<BasalSegment>> DaySegmentsAsync(ProfileActivationSnapshot? snapshot = null)
+    {
+        _activeProfile
+            .Setup(a => a.GetProfileSpansForRangeAsync(Midnight, Midnight + 6 * Hour, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ProfileSpan("Default", Midnight, Midnight + 6 * Hour, null, snapshot)]);
+        return await Service().GetSegmentsAsync(Midnight, Midnight + 6 * Hour).ToListAsync();
+    }
+
+    [Fact]
+    public async Task ASettingsTimezoneChangeInsideOneScheduleVersion_MovesTheScheduleAtTheChange()
+    {
+        _schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([TwoRateVersion()]);
+        _settings.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Settings(Midnight + Hour, "Etc/GMT-3"), Settings(Midnight - 24 * Hour, "UTC")]);
+
+        var segments = await DaySegmentsAsync();
+
+        // From 01:00 UTC the local time is UTC+3, so 02:00 local was 23:00 UTC the night before.
+        segments.Select(s => (s.StartMills, s.EndMills, s.UnitsPerHour)).Should().Equal(
+            (Midnight, Midnight + Hour, 1.0),
+            (Midnight + Hour, Midnight + 6 * Hour, 2.0));
+    }
+
+    [Fact]
+    public async Task ASettingsTimezoneChange_MovesAnActivationsOwnScheduleAtTheChange()
+    {
+        _settings.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Settings(Midnight + Hour, "Etc/GMT-3"), Settings(Midnight - 24 * Hour, "UTC")]);
+
+        var segments = await DaySegmentsAsync(new ProfileActivationSnapshot { Basal = TwoRateVersion().Entries });
+
+        segments.Select(s => (s.StartMills, s.EndMills, s.UnitsPerHour)).Should().Equal(
+            (Midnight, Midnight + Hour, 1.0),
+            (Midnight + Hour, Midnight + 6 * Hour, 2.0));
+    }
+
+    [Fact]
+    public async Task ASettingsVersionInTheSameTimezone_DoesNotCutTheSchedule()
+    {
+        _schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([TwoRateVersion()]);
+        _settings.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Settings(Midnight + Hour, "UTC"), Settings(Midnight - 24 * Hour, "UTC")]);
+
+        var segments = await DaySegmentsAsync();
+
+        segments.Select(s => (s.StartMills, s.EndMills, s.UnitsPerHour)).Should().Equal(
+            (Midnight, Midnight + 2 * Hour, 1.0),
+            (Midnight + 2 * Hour, Midnight + 6 * Hour, 2.0));
+    }
+
+    [Fact]
+    public async Task ThePatientsTimezone_OutranksASettingsTimezoneChange()
+    {
+        _schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([TwoRateVersion()]);
+        _settings.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Settings(Midnight + Hour, "Etc/GMT-3"), Settings(Midnight - 24 * Hour, "UTC")]);
+        _patient.Setup(r => r.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PatientRecord { Timezone = "UTC" });
+
+        var segments = await DaySegmentsAsync();
+
+        segments.Select(s => (s.StartMills, s.EndMills, s.UnitsPerHour)).Should().Equal(
+            (Midnight, Midnight + 2 * Hour, 1.0),
+            (Midnight + 2 * Hour, Midnight + 6 * Hour, 2.0));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    public async Task AStoredPercentageAtOrBelowZero_LeavesTheRateUnadjusted(int percentage)
+    {
+        _activeProfile
+            .Setup(a => a.GetProfileSpansForRangeAsync(From, To, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ProfileSpan(
+                "Default", From, To, CircadianAdjustment.Of(new ProfileActivation { Percentage = percentage }))]);
+        _schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Version(From, 0.7)]);
+
+        (await SegmentsAsync()).Should().NotBeEmpty().And.OnlyContain(s => s.UnitsPerHour == 0.7);
     }
 }

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -48,12 +49,47 @@ public static class RecreationBlockStore
             return new HashSet<string>(StringComparer.Ordinal);
 
         var table = TableOf<TEntity>(db);
+        var asked = kind == RecreationBlockKind.LegacyId ? LegacyIdCase.LookupForms(wanted) : [.. wanted];
         var blocks = db.RecreationBlocks.AsNoTracking()
-            .Where(b => b.RecordTable == table && b.KeyKind == kind && wanted.Contains(b.Key));
+            .Where(b => b.RecordTable == table && b.KeyKind == kind && asked.Contains(b.Key));
         if (dataSource is not null)
             blocks = blocks.Where(b => b.DataSource == dataSource);
-        var held = await blocks.Select(b => b.Key).ToListAsync(ct);
-        return held.ToHashSet(StringComparer.Ordinal);
+        var held = (await blocks.Select(b => b.Key).ToListAsync(ct)).Select(LegacyIdCase.Stored).ToHashSet(StringComparer.Ordinal);
+        return wanted.Where(key => held.Contains(LegacyIdCase.Stored(key))).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// The ids of the documents of <typeparamref name="TEntity"/>'s table that a block holds, for a table whose
+    /// documents are rows keyed <c>"{documentId}:{name}"</c>: a legacy id block names its document by the part
+    /// before the first colon, and an id block names the document of a row that had no legacy id by the row's id.
+    /// </summary>
+    /// <param name="db">The context to read through.</param>
+    /// <param name="documentIds">When given, the only documents asked about, which the database filters by.</param>
+    /// <param name="ct">Cancels the read.</param>
+    /// <remarks>
+    /// The cut at the colon is written in SQL here as <c>TherapySettingsRepository.DocumentRows</c> writes it for a row's
+    /// legacy id: this store is generic over the table and a block is not a row, so the expression cannot be shared.
+    /// </remarks>
+    // Stryker disable once Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+    public static async Task<IReadOnlySet<string>> BlockedDocumentIdsAsync<TEntity>(
+        this NocturneDbContext db, IReadOnlyCollection<string>? documentIds = null, CancellationToken ct = default)
+        where TEntity : class
+    {
+        var table = TableOf<TEntity>(db);
+        // Stryker disable once Logical,Equality,Conditional,Boolean,String : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        var documents = db.RecreationBlocks.AsNoTracking()
+            .Where(b => b.RecordTable == table && (b.KeyKind == RecreationBlockKind.LegacyId || b.KeyKind == RecreationBlockKind.Id))
+            .Select(b => b.KeyKind == RecreationBlockKind.Id || !b.Key.Contains(":")
+                ? b.Key
+                : b.Key.Substring(0, b.Key.IndexOf(":")));
+        // Stryker disable once Equality,Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        if (documentIds is not null)
+        {
+            var wanted = documentIds.ToArray();
+            documents = documents.Where(id => wanted.Contains(id));
+        }
+
+        return (await documents.Distinct().ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>

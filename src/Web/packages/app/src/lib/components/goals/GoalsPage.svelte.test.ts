@@ -161,6 +161,7 @@ const attr = (svg: Element, id: string, name: string) =>
 beforeEach(async () => {
   await page.viewport(1280, 900);
   pageState.data = { user: { subjectId: VIEWER } };
+  pageState.url = new URL("http://localhost/goals");
   goals.data = makeGoals(fourGoals());
   goals.error = undefined;
   trajectory.data = makeTrajectoryRun();
@@ -191,7 +192,11 @@ describe("the Goals page", () => {
 
     const tir = cell(/Time in consensus range, 70–180 mg\/dL/);
     await expect.element(tir).toHaveTextContent("54");
-    await expect.element(tir).toHaveTextContent("At least 60% by Mar 1, 2027");
+    await expect.element(tir).toHaveTextContent("At least 60%, last 14 days, by Mar 1, 2027");
+    await expect
+      .element(tir.getByTestId("goal-standing"))
+      .toHaveTextContent(/^Not met, 6 points below · Up 4 points$/);
+    // A screen reader gets the whole sentence, with the period the change compares with.
     await expect
       .element(tir)
       .toHaveTextContent("6 points below the goal. Up 4 points from the previous 14 days.");
@@ -262,26 +267,43 @@ describe("the Goals page", () => {
       .element(page.getByRole("tabpanel"))
       .toHaveAttribute("aria-labelledby", `goal-tab-${TBR}`);
     await expect
-      .element(page.getByRole("heading", { name: "Time below range, last 14 days, each week" }))
+      .element(page.getByRole("heading", { name: "Time below range, under 70 mg/dL" }))
       .toBeVisible();
+    await expect
+      .element(page.getByTestId("goal-trajectory-card"))
+      .toHaveTextContent("Last 14 days, each week");
     const record = page.getByTestId("goal-record");
     await expect.element(record).toHaveTextContent("Reached at most 4%.");
     await expect.element(record).toHaveTextContent("You set at most 4%.");
     expect(asked.requests.at(-1)).toMatchObject({ goalId: TBR, field: "timeBelow", days: 14 });
   });
 
-  it("names a goal over one day with day, not days, over the trajectory", async () => {
+  it("names a goal over one day as the last 24 hours over the trajectory", async () => {
     goals.data = makeGoals([makeGoal({ id: TIR, days: 1 })]);
     render(GoalsPage);
 
     await expect
-      .element(
-        page.getByRole("heading", {
-          name: "Time in consensus range, last 1 day, each week",
-          exact: true,
-        })
-      )
-      .toBeVisible();
+      .element(page.getByTestId("goal-trajectory-card"))
+      .toHaveTextContent("Last 24 hours, each week");
+  });
+
+  it("opens on the goal the address names, and puts a goal the reader selects in the address", async () => {
+    pageState.url = new URL(`http://localhost/goals?goal=${CV}`);
+    render(GoalsPage);
+
+    await expect.element(cell(/^CV/)).toHaveAttribute("aria-selected", "true");
+    await expect.poll(() => asked.requests.at(-1)?.goalId).toBe(CV);
+
+    await cell(/Time below range/).click();
+    await expect.element(cell(/Time below range/)).toHaveAttribute("aria-selected", "true");
+    expect(pageState.url.searchParams.get("goal")).toBe(TBR);
+  });
+
+  it("opens on the first goal when the address names a goal that is not in force", async () => {
+    pageState.url = new URL("http://localhost/goals?goal=ffffffff-ffff-4fff-8fff-ffffffffffff");
+    render(GoalsPage);
+
+    await expect.element(cell(/Time in consensus range/)).toHaveAttribute("aria-selected", "true");
   });
 
   it("asks for the trajectory from the start of the goal's first step", async () => {
@@ -356,19 +378,17 @@ describe("the Goals page", () => {
       ]);
   });
 
-  it("says what the filled mark is only for a goal with a reached step", async () => {
+  it("keys the filled mark only for a goal with a reached step", async () => {
     render(GoalsPage);
 
-    const card = page.getByTestId("goal-trajectory-card");
-    await expect
-      .element(card)
-      .toHaveTextContent("The filled mark shows the date a step was reached.");
+    const key = page.getByTestId("goal-trajectory-key");
+    await expect.element(key).toHaveTextContent("Measured");
+    await expect.element(key).toHaveTextContent("Goal");
+    await expect.element(key).toHaveTextContent("Step reached");
 
     await cell(/^CV/).click();
-    await expect
-      .element(page.getByRole("heading", { name: "CV, last 14 days, each week" }))
-      .toBeVisible();
-    expect(card.element().textContent).not.toContain("The filled mark");
+    await expect.element(page.getByRole("heading", { name: "CV", exact: true })).toBeVisible();
+    expect(key.element().textContent).not.toContain("Step reached");
   });
 
   it("gives each tab one name: the pin inside a cell is hidden from a screen reader", async () => {
@@ -647,6 +667,9 @@ describe("the Goals page's trajectory", () => {
     await expect
       .element(cell(/Time in consensus range/))
       .toHaveTextContent("Due Nov 1, 2026. Not met. 6 points below the goal.");
+    await expect
+      .element(cell(/Time in consensus range/).getByTestId("goal-standing"))
+      .toHaveTextContent(/^Overdue · Not met, 6 points below · Up 4 points$/);
   });
 
   it("says a met goal the API says is overdue is due and met", async () => {
@@ -666,8 +689,8 @@ describe("the Goals page's trajectory", () => {
     render(GoalsPage);
 
     const standing = cell(/Time in consensus range/).getByTestId("goal-standing");
-    await expect.element(standing).toHaveTextContent("6 points below the goal.");
-    expect(standing.element().textContent).not.toMatch(/Due|Not met/);
+    await expect.element(standing).toHaveTextContent(/^Not met, 6 points below · Up 4 points$/);
+    expect(cell(/Time in consensus range/).element().textContent).not.toMatch(/Due|Overdue/);
   });
 
   it("writes a glucose goal in the reader's unit the same in the cell, the record and the past goals", async () => {

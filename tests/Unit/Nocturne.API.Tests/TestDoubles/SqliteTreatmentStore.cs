@@ -1,0 +1,58 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
+
+namespace Nocturne.API.Tests.TestDoubles;
+
+/// <summary>A <see cref="TreatmentPublisher"/> over the real temp basal, carb intake and blood glucose check repositories, on SQLite.</summary>
+internal sealed class SqliteTreatmentStore : IDisposable
+{
+    private readonly SqliteTestDatabase _db =
+        TestDbContextFactory.CreateSqliteWithTenant(Guid.Parse("00000000-0000-0000-0000-000000000001"));
+
+    public SqliteTreatmentStore()
+    {
+        Context = _db.CreateContext();
+        var contexts = new TestNocturneDbContextFactory(Context);
+        var linker = Mock.Of<IDuplicateLinker>();
+        var audit = new SystemAuditContext();
+        var basalRates = new Mock<IBasalRateResolver>();
+        basalRates.Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Func<long, double?>)(_ => null));
+        Publisher = new TreatmentPublisher(
+            Mock.Of<ITreatmentService>(),
+            TestLegacyRepositories.Of(
+                carbIntakes: new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance),
+                bgChecks: new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance),
+                tempBasals: new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance)),
+            Mock.Of<IBasalInjectionRepository>(),
+            Mock.Of<IPatientInsulinRepository>(),
+            basalRates.Object,
+            Mock.Of<IPatientDeviceStamper>(),
+            audit,
+            new PublishSkipTally(),
+            new SettableTenantAccessor(),
+            Mock.Of<IDocumentProcessingService>(),
+            NullLogger<TreatmentPublisher>.Instance);
+    }
+
+    public NocturneDbContext Context { get; }
+
+    public TreatmentPublisher Publisher { get; }
+
+    public void Dispose()
+    {
+        Context.Dispose();
+        _db.Dispose();
+    }
+}

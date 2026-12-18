@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { enumValue } from "#lib/components/ui/enum-value.js";
   import {
     Card,
     CardAction,
@@ -24,14 +25,15 @@
   import { useActogramReport } from "#lib/hooks/actogram-report.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { resolve } from "$app/paths";
-  import { bgDelta, bgLabel } from "#lib/utils/formatting.js";
+  import { bgDelta, bgLabel, wholePercent, percentFigure } from "#lib/utils/formatting.js";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import FigureStrip, { type Figure } from "#lib/components/reports/FigureStrip.svelte";
   import SleepCompositionChart from "#lib/components/reports/sleep/SleepCompositionChart.svelte";
   import SleepWeeklyBreakdown from "#lib/components/reports/sleep/SleepWeeklyBreakdown.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { SleepSource } from "#lib/api/index.js";
-  import { laneForStage, laneTexture } from "#lib/utils/sleep-stages.js";
+  import { laneForStage, laneTexture, type SleepLane } from "#lib/utils/sleep-stages.js";
+  import { sleepLaneLabel } from "#lib/utils/sleep-stage-labels.svelte.js";
   import { patternClass } from "@nocturne/charts/core";
   import { useSearchParams } from "runed/kit";
   import { z } from "zod";
@@ -101,17 +103,16 @@
     };
   }
 
+  function actogramLaneLabel(lane: SleepLane): string {
+    return lane === "unspecified" ? "Asleep (unstaged)" : sleepLaneLabel(lane);
+  }
+
   const actogramLegend = $derived.by(() => {
     const lanes = new Set(sleepPoints.map((p) => laneForStage(String(p.state ?? ""))));
-    return [
-      { lane: "deep", label: "Deep" },
-      { lane: "rem", label: "REM" },
-      { lane: "light", label: "Light" },
-      { lane: "awake", label: "Awake" },
-      { lane: "unspecified", label: "Asleep (unstaged)" },
-    ]
-      .filter((s) => lanes.has(s.lane))
-      .map((s) => ({ texture: laneTexture(s.lane), label: s.label }));
+    const legendLanes: SleepLane[] = ["deep", "rem", "light", "awake", "unspecified"];
+    return legendLanes
+      .filter((lane) => lanes.has(lane))
+      .map((lane) => ({ texture: laneTexture(lane), label: actogramLaneLabel(lane) }));
   });
 
   // BG data as GlucosePoints
@@ -163,8 +164,10 @@
   const tirNightsCount = $derived(sleepSummary?.tirNightCount ?? 0);
   const tirCaption = $derived(plural(tirNightsCount, ["# night with CGM", "# nights with CGM"]));
 
-  const nightsTrackedCaption = $derived(`${Math.round(sleepSummary?.coveragePct ?? 0)}% of nights`);
-  const lowsCaption = $derived(`${Math.round(sleepSummary?.nightsWithHypoPct ?? 0)}% of nights`);
+  const nightsTrackedCaption = $derived(
+    `${wholePercent(sleepSummary?.coveragePct ?? 0)} of nights`
+  );
+  const lowsCaption = $derived(`${wholePercent(sleepSummary?.nightsWithHypoPct ?? 0)} of nights`);
 
   const sleepFigures = $derived.by((): Figure[] => {
     const s = sleepSummary;
@@ -210,8 +213,7 @@
     if (s?.meanTirPct != null) {
       figures.push({
         label: "Overnight TIR",
-        value: Math.round(s.meanTirPct).toString(),
-        unit: "%",
+        value: percentFigure(s.meanTirPct, 0),
         note: withDelta(tirCaption, tirDelta),
       });
     }
@@ -297,8 +299,7 @@
             <Select.Root
               type="single"
               value={sourceFilter}
-              onValueChange={(v) =>
-                (viewParams.source = Object.values(SleepSource).find((s) => s === v) ?? null)}
+              onValueChange={(v) => (viewParams.source = enumValue(SleepSource, v) ?? null)}
             >
               <Select.Trigger class="w-36 @sm/card-header:w-44">
                 {sourceLabel}
@@ -337,6 +338,7 @@
           bgData={bgPoints}
           days={report.days}
           thresholds={actogramResource.current?.thresholds}
+          glucoseMax={actogramResource.current?.glucoseMax}
           rowHeight={48}
           visibleCount={VISIBLE_DAYS}
           printCount={report.rangeDayCount}
@@ -345,9 +347,9 @@
         >
           {#snippet tooltipValue({ point })}
             {@const span = sleepSpanOf(point)}
-            <div class="size-2 rounded-full bg-lane" data-lane={span.state.toLowerCase()}></div>
+            <div class="size-2 rounded-full bg-lane" data-lane={laneForStage(span.state)}></div>
             <span class="text-muted-foreground">Sleep</span>
-            <span class="ml-auto font-medium capitalize">{span.state.toLowerCase()}</span>
+            <span class="ml-auto font-medium">{actogramLaneLabel(laneForStage(span.state))}</span>
           {/snippet}
           {#snippet rowLabel({ day })}
             {#if sleepNights.some((night) => night.displayDate === day.date)}
@@ -377,7 +379,7 @@
                 y={4}
                 width={rectWidth}
                 height={ctx.height - 8}
-                data-lane={span.state.toLowerCase()}
+                data-lane={laneForStage(span.state)}
                 class={[
                   "fill-lane",
                   patternClass(laneTexture(laneForStage(span.state))),

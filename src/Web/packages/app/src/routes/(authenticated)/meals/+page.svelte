@@ -26,7 +26,7 @@
     TreatmentFoodSelectorDialog,
     TreatmentFoodEntryEditDialog,
   } from "#lib/components/treatments/index.js";
-  import { getMealNameForTime } from "#lib/constants/meal-times.js";
+  import { getMealNameForTime } from "#lib/constants/meal-time-labels.svelte.js";
   import { MealMatchReviewDialog } from "#lib/components/meal-matching/index.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import MealsFilterBar from "#lib/components/meals/MealsFilterBar.svelte";

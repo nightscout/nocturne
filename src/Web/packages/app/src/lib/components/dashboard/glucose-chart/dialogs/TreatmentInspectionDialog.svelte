@@ -1,20 +1,19 @@
 <script lang="ts">
-  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.js";
+  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { MissingTherapySetting } from "@nocturne/charts/core";
-  import { formatInsulinToCarbRatio } from "#lib/utils/formatting.js";
+  import { formatInsulinToCarbRatio, bgText, typedPercent } from "#lib/utils/formatting.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Item } from "#lib/components/ui/item/index.js";
   import Syringe from "@lucide/svelte/icons/syringe";
   import {
-    bg,
     bgLabel,
     formatCarbDisplay,
     formatInsulinDisplay,
     formatLocale,
     time,
   } from "#lib/utils/formatting.js";
-  import { getDataSourceDisplayName } from "#lib/utils/data-source-display.js";
+  import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { entrySummary } from "#lib/utils/entry-summary.svelte.js";
   import type { BolusCalculation } from "#lib/api/index.js";
   import type { MealPeriod } from "@nocturne/charts/core";
@@ -197,7 +196,9 @@
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
         {#if glucoseValue != null}
           <span class="text-muted-foreground">BG at time</span>
-          <span class="font-medium">{bg(glucoseValue, glucoseUnits)} {bgLabel(glucoseUnits)}</span>
+          <span class="font-medium"
+            >{bgText(glucoseValue, glucoseUnits)} {bgLabel(glucoseUnits)}</span
+          >
         {/if}
 
         {#if iob != null}
@@ -244,7 +245,7 @@
           {#if bolusCalc.bloodGlucoseInput != null}
             <span class="text-muted-foreground">BG input</span>
             <span class="font-medium">
-              {bg(bolusCalc.bloodGlucoseInput, glucoseUnits)}
+              {bgText(bolusCalc.bloodGlucoseInput, glucoseUnits)}
               {bgLabel(glucoseUnits)}
               {#if bolusCalc.bloodGlucoseInputSource}
                 <span class="text-xs text-muted-foreground">
@@ -290,7 +291,9 @@
 
           {#if bolusCalc.splitNow != null && bolusCalc.splitExt != null}
             <span class="text-muted-foreground">Split bolus</span>
-            <span class="font-medium">{bolusCalc.splitNow}% now / {bolusCalc.splitExt}% ext</span>
+            <span class="font-medium"
+              >{typedPercent(bolusCalc.splitNow)} now / {typedPercent(bolusCalc.splitExt)} ext</span
+            >
           {/if}
 
           {#if bolusCalc.preBolus != null && bolusCalc.preBolus > 0}

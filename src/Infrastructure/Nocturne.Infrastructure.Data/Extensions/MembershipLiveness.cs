@@ -29,6 +29,9 @@ public static class MembershipLiveness
 
     private static readonly Func<DateTime?, DateTime, bool> UnendedNow = Unended.Compile();
 
+    private static readonly Expression<Func<IQueryable<TenantMemberEntity>, Guid, Guid, bool>> HeldBy =
+        (members, tenantId, subjectId) => members.Any(m => m.TenantId == tenantId && m.SubjectId == subjectId);
+
     /// <summary>Whether a membership that ends at <paramref name="accessEndsAt"/> has ended at <paramref name="now"/>.</summary>
     public static bool HasEnded(DateTime? accessEndsAt, DateTime now) => !UnendedNow(accessEndsAt, now);
 
@@ -53,6 +56,41 @@ public static class MembershipLiveness
         Bind(Live, now, nameof(TenantMemberEntity.AccessEndsAt), nameof(TenantMemberEntity.NextReasonLapseAt));
 
     /// <summary>
+    /// Whether a row a member made was made by a member in force at <paramref name="now"/>: its maker
+    /// (<paramref name="maker"/>) holds a live membership (<see cref="LiveAt"/>) on its tenant
+    /// (<paramref name="tenant"/>). What a member made counts only while this holds.
+    /// </summary>
+    public static Expression<Func<T, bool>> MadeByMemberInForce<T>(
+        IQueryable<TenantMemberEntity> members, DateTime now,
+        Expression<Func<T, Guid>> tenant, Expression<Func<T, Guid>> maker)
+    {
+        var row = tenant.Parameters[0];
+        var body = ReplacingExpressionVisitor.Replace(
+            HeldBy.Parameters,
+            [
+                members.LiveAt(now).Expression,
+                tenant.Body,
+                ReplacingExpressionVisitor.Replace(maker.Parameters[0], row, maker.Body),
+            ],
+            HeldBy.Body);
+        return Expression.Lambda<Func<T, bool>>(body, row);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="subjectId"/> is a member in force on <paramref name="tenantId"/> at
+    /// <paramref name="now"/>: the test <see cref="MadeByMemberInForce{T}"/> applies to a row's maker,
+    /// for a row not yet made.
+    /// </summary>
+    public static Task<bool> IsMemberInForceAsync(
+        this IQueryable<TenantMemberEntity> members, Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct)
+    {
+        var rule = MadeByMemberInForce<Maker>(members, now, m => m.TenantId, m => m.SubjectId);
+        var held = ReplacingExpressionVisitor.Replace(
+            rule.Parameters[0], Expression.Constant(new Maker(tenantId, subjectId)), rule.Body);
+        return ((IAsyncQueryProvider)members.Provider).ExecuteAsync<Task<bool>>(held, ct);
+    }
+
+    /// <summary>
     /// The memberships that have not ended at <paramref name="now"/>, due or not. Only a read that
     /// recomputes a due row it finds may select by it; <c>EndOnlyMembershipReadGuardTests</c> pins them.
     /// </summary>
@@ -72,6 +110,8 @@ public static class MembershipLiveness
             rule.Body);
         return Expression.Lambda<Func<TenantMemberEntity, bool>>(body, member);
     }
+
+    private sealed record Maker(Guid TenantId, Guid SubjectId);
 
     private sealed class Instant(DateTime value)
     {

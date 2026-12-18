@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { page as pageState } from "$app/state";
-import { remoteCommand } from "#lib/test-stubs/remote-resource.js";
+import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { formatMediumDate } from "#lib/utils/formatting.js";
 import type { TeamAccessLinkDetails, TeamAccessSiteOption } from "@nocturne/api-client";
 import { ApproveTeamAccessRequestSchema } from "@nocturne/api-client/schemas";
@@ -22,16 +22,9 @@ const live = $state({
 vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
   getAccessLinkInfo: (token: string) => {
     mocks.getAccessLinkInfo(token);
-    return {
-      get current() {
-        return live.error === undefined ? live.info : undefined;
-      },
-      get error() {
-        return live.error;
-      },
-      loading: false,
-      ready: true,
-    };
+    return remoteQuery(() => (live.error === undefined ? live.info : undefined), {
+      error: () => live.error,
+    });
   },
   approveAccessLink: (arg: unknown) => remoteCommand(mocks.approveAccessLink)(arg),
 }));

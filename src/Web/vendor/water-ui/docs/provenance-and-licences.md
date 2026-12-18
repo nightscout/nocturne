@@ -18,10 +18,17 @@ velocities, advected water depth, depth-weighted pigment diffusion, a
 depth- and height-scaled edge drain, paper-modulated stroke water, a
 standing-water curl-noise swirl) are listed in the `domain::sim` module doc.
 
-[sudaquarelle.com](https://sudaquarelle.com) was used as a **visual reference
-only** during tuning: it informed judgements about what a wash should look
-like. **No code and no assets were taken from it**, and it is not a dependency
-of anything here.
+[sudaquarelle.com](https://sudaquarelle.com) was used as a visual reference
+during tuning, and its simulation source was read to understand how it gets
+three effects. It has no published licence, so **no code and no assets were
+taken from it**: each technique was reimplemented here from the idea, in this
+engine's own conservative scheme, and it is not a dependency of anything here.
+The three are the curl-noise current added to the velocity that carries
+suspended pigment and confined to deep film (`domain::swirl`,
+`sim::swirl_faces`), the proportion between how little pigment settles while
+the film is deep and how hard it settles as the film thins (`wet_settle`,
+`stain_bite` against `dry_deposition`), and the soft-kneed dilution curve from
+pigment amount to optical thickness (`optical_max`, `optical_mid`).
 
 No art assets are copied from any third party; the artwork catalogue is
 procedural (a seed, a palette and a timeline define each artwork).

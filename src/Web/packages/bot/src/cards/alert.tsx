@@ -5,6 +5,7 @@ import { formatGlucose, timeAgo, trendArrow } from "../lib/format.js";
 import { encodeActionValue } from "../lib/action-value.js";
 import { SEVERITY_TITLES, isKnownSeverity } from "../lib/severity.js";
 import { CARD_TEXT } from "../lib/alert-card-text.js";
+import { forecastOffText } from "../lib/missing-setting-text.js";
 import { describeHeldFacts } from "../lib/held-facts.js";
 import { describeMetBy } from "../lib/met-by.js";
 
@@ -31,6 +32,9 @@ export function AlertCard(props: {
   }
   if (payload.kind === AlertPayloadKind.NoLevelZeroChannel) {
     return UnevaluableCard({ payload, text: CARD_TEXT.noLevelZeroChannel });
+  }
+  if (payload.kind === AlertPayloadKind.ForecastOff) {
+    return UnevaluableCard({ payload, text: forecastOffText(payload.missingSetting) });
   }
   if (payload.kind === AlertPayloadKind.Held || payload.kind === AlertPayloadKind.HeldClosed) {
     return HeldCard({ payload, closed: payload.kind === AlertPayloadKind.HeldClosed });

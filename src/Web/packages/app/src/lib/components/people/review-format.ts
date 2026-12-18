@@ -1,13 +1,4 @@
-import { formatLocale, hourLabel } from "#lib/utils/formatting.js";
-
-function percent(value: number, digits: number): string {
-  return value.toLocaleString(formatLocale(), {
-    style: "unit",
-    unit: "percent",
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
-}
+import { hourLabel } from "#lib/utils/formatting.js";
 
 /** An hour of the day on the viewer's clock, as a time axis labels it. */
 export function hourOfDay(hour: number): string {
@@ -16,14 +7,6 @@ export function hourOfDay(hour: number): string {
 
 /** Shown where a figure is null. */
 export const NO_FIGURE = "-";
-
-export function wholePercent(value: number): string {
-  return percent(value, 0);
-}
-
-export function onePlacePercent(value: number): string {
-  return percent(value, 1);
-}
 
 export type ChangeDirection = "up" | "down" | "none";
 

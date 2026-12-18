@@ -24,7 +24,7 @@ public class MyLifeConnectorInstaller : IConnectorInstaller
         services.AddScoped<IConnectorConfigurationLoader<MyLifeConnectorConfiguration>,
             ConnectorConfigurationLoader<MyLifeConnectorConfiguration>>();
         services.TryAddSingleton<IConnectorTokenCache, ConnectorTokenCache>();
-        services.TryAddSingleton<IConnectorCacheInvalidator>(sp => sp.GetRequiredService<IConnectorTokenCache>());
+        services.AddConnectorCacheInvalidator<IConnectorTokenCache>();
 
         // ConfigureConnectorClient, not a bare AddHttpClient: it installs LinkLocalGuardHandler and
         // turns off transport-level redirects. ServiceUrl is member-supplied (declared
@@ -35,7 +35,7 @@ public class MyLifeConnectorInstaller : IConnectorInstaller
         services.AddHttpClient<MyLifeAuthTokenProvider>().ConfigureConnectorClient(null);
         services.AddHttpClient<MyLifeConnectorService>().ConfigureConnectorClient(null);
         services.AddSingleton<IMyLifeSessionCache, MyLifeSessionCache>();
-        services.AddSingleton<IConnectorCacheInvalidator>(sp => sp.GetRequiredService<IMyLifeSessionCache>());
+        services.AddConnectorCacheInvalidator<IMyLifeSessionCache>();
 
         services.AddConnectorTokenProvider<MyLifeAuthTokenProvider>();
 

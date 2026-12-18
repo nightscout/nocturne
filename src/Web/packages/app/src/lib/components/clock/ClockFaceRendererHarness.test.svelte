@@ -18,6 +18,9 @@
     /** Mounts it as the editor does, with stand-in controls around each row and element. */
     editing?: boolean;
     screensaver?: boolean;
+    announce?: boolean;
+    /** Sizes the face, as the screen around it does. */
+    faceClass?: string;
   }
 
   let {
@@ -27,6 +30,8 @@
     showCharts = false,
     editing = false,
     screensaver = false,
+    announce = false,
+    faceClass = "",
   }: Props = $props();
 
   // svelte-ignore state_referenced_locally
@@ -59,5 +64,7 @@
   {config}
   {showCharts}
   {screensaver}
+  {announce}
+  class={faceClass}
   editor={editing ? { row, element, backgroundChart, above, below } : undefined}
 />

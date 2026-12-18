@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -30,6 +31,7 @@ internal class EntryService : IEntryService
     private readonly IEntryStore _store;
     private readonly IEntryDecomposer _decomposer;
     private readonly IEntryCache _cache;
+    private readonly IDocumentProcessingService _processing;
     private readonly ILogger<EntryService> _logger;
 
     /// <summary>
@@ -38,16 +40,19 @@ internal class EntryService : IEntryService
     /// <param name="store">The entry store for query operations.</param>
     /// <param name="decomposer">The entry decomposer for writing to V4 tables.</param>
     /// <param name="cache">The entry cache for read-through caching.</param>
+    /// <param name="processing">Sanitizes the text fields a patch names.</param>
     /// <param name="logger">The logger instance.</param>
     public EntryService(
         IEntryStore store,
         IEntryDecomposer decomposer,
         IEntryCache cache,
+        IDocumentProcessingService processing,
         ILogger<EntryService> logger)
     {
         _store = store;
         _decomposer = decomposer;
         _cache = cache;
+        _processing = processing;
         _logger = logger;
     }
 
@@ -119,6 +124,8 @@ internal class EntryService : IEntryService
         string? uploader,
         CancellationToken cancellationToken = default)
     {
+        _processing.PurifyDocuments(processed);
+
         var probes = processed
             .Select(entry => new EntryDuplicateProbe(entry.Device, entry.Type, entry.Mills))
             .ToArray();
@@ -166,7 +173,7 @@ internal class EntryService : IEntryService
 
         LogReuploadLoop(processed.Count, stored, uploader);
 
-        var written = await CreateEntriesAsync(toWrite, cancellationToken: cancellationToken);
+        var written = await WriteEntriesAsync(toWrite, WriteOrigin.Live, cancellationToken);
 
         _logger.LogDebug("Wrote {Count} entries", written.Count);
 
@@ -257,6 +264,15 @@ internal class EntryService : IEntryService
         WriteOrigin origin = WriteOrigin.Live,
         CancellationToken cancellationToken = default)
     {
+        var entryList = entries.ToList();
+        _processing.PurifyDocuments(entryList);
+
+        return await WriteEntriesAsync(entryList, origin, cancellationToken);
+    }
+
+    private async Task<BulkWrite<Entry>> WriteEntriesAsync(
+        IEnumerable<Entry> entries, WriteOrigin origin, CancellationToken cancellationToken)
+    {
         var validEntries = entries
             .Where(e => !string.IsNullOrEmpty(e.Type) && ValidEntryTypes.Contains(e.Type))
             .ToList();
@@ -275,14 +291,22 @@ internal class EntryService : IEntryService
     /// <inheritdoc />
     public async Task<DecompositionResult> ImportEntriesAsync(
         IReadOnlyList<Entry> entries,
-        CancellationToken cancellationToken = default) =>
-        await _decomposer.DecomposeBatchAsync(entries, WriteOrigin.Backfill, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        _processing.PurifyDocuments(entries);
+
+        return await _decomposer.DecomposeBatchAsync(entries, WriteOrigin.Backfill, cancellationToken);
+    }
 
     /// <inheritdoc />
     public Task ImportSeededEntriesAsync(
         IReadOnlyList<Entry> entries,
-        CancellationToken cancellationToken = default) =>
-        _decomposer.ImportSeededAsync(entries, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        _processing.PurifyDocuments(entries);
+
+        return _decomposer.ImportSeededAsync(entries, cancellationToken);
+    }
 
     /// <inheritdoc />
     /// <returns>The updated <see cref="Entry"/>, or <see langword="null"/> if no entry with the given <paramref name="id"/> exists.</returns>
@@ -296,13 +320,15 @@ internal class EntryService : IEntryService
         Entry entry,
         CancellationToken cancellationToken = default)
     {
-        var existing = await _store.GetByIdAsync(id, cancellationToken);
-        if (existing is null) return null;
+        if (await _store.GetForEditAsync(id, cancellationToken) is not { } existing) return null;
 
-        // The id the request named is what the decomposer resolves the stored reading by.
-        entry.Id = id;
+        // The id the request named is what the decomposer resolves the stored reading by, unless it
+        // names a duplicate group's identity, whose edit is written onto the group's primary.
+        entry.Id = existing.PrimaryId?.ToString() ?? id;
         await _decomposer.DecomposeAsync(entry, WriteOrigin.Live, cancellationToken);
 
+        if (existing.PrimaryId is not null)
+            entry.Id = id;
         return entry;
     }
 
@@ -317,18 +343,20 @@ internal class EntryService : IEntryService
         JsonElement patchData,
         CancellationToken cancellationToken = default)
     {
-        var existing = await _store.GetByIdAsync(id, cancellationToken);
-        if (existing is null) return null;
+        if (await _store.GetForEditAsync(id, cancellationToken) is not { Entry: var existing, PrimaryId: var primaryId })
+            return null;
 
-        ApplyJsonPatch(existing, patchData);
-        existing.Id = id;
+        ApplyJsonPatch(existing, patchData, _processing);
+        existing.Id = primaryId?.ToString() ?? id;
 
         await _decomposer.DecomposeAsync(existing, WriteOrigin.Live, cancellationToken);
 
+        if (primaryId is not null)
+            existing.Id = id;
         return existing;
     }
 
-    private static void ApplyJsonPatch(Entry entry, JsonElement patchData)
+    private static void ApplyJsonPatch(Entry entry, JsonElement patchData, IDocumentProcessingService processing)
     {
         // The id the request named resolves the stored reading, so it must survive the merge, even when
         // the patch names _id.
@@ -336,6 +364,7 @@ internal class EntryService : IEntryService
         var originalType = entry.Type;
 
         JsonMergePatch.ApplyClientPatch(entry, patchData, CarrySgvAndMgdl);
+        processing.SanitizeNamed(entry, JsonMergePatch.NamesOf(patchData));
 
         entry.Id = originalId;
         if (EntryTypePatch.KeepsStoredType(patchData))

@@ -8,6 +8,7 @@ using Nocturne.API.Services.Profiles;
 using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
@@ -31,6 +32,7 @@ public class SummaryServiceTests
     private readonly Mock<ICarbRatioScheduleRepository> _mockCarbRatio = new();
     private readonly Mock<ISensitivityScheduleRepository> _mockSensitivity = new();
     private readonly Mock<ITargetRangeScheduleRepository> _mockTargetRange = new();
+    private readonly Mock<IRemoteControlRegistrationRepository> _mockRegistrations = new();
     private readonly Mock<ILogger<SummaryService>> _mockLogger;
     private readonly SummaryService _service;
 
@@ -87,7 +89,9 @@ public class SummaryServiceTests
                 _mockBasal.Object,
                 _mockCarbRatio.Object,
                 _mockSensitivity.Object,
-                _mockTargetRange.Object
+                _mockTargetRange.Object,
+                _mockRegistrations.Object,
+                Mock.Of<ITenantAccessor>()
             ),
             time, _mockLogger.Object
         );
@@ -159,6 +163,15 @@ public class SummaryServiceTests
             .Select(p => p.Key)
             .Should()
             .NotContain(["carbsHr", "carbRatio", "targetLow", "targetHigh", "delayHigh", "delayLow"]);
+    }
+
+    [Fact]
+    public async Task GetSummaryAsync_ReadsTheProfileAsStored_WithoutRankingDocumentsForTheRemoteControlRegistration()
+    {
+        await SummaryJsonAsync(NightAndDay(nightFirst: false), null);
+
+        _mockRegistrations.VerifyNoOtherCalls();
+        _mockTherapySettings.Verify(r => r.GetNewestDocumentIdAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

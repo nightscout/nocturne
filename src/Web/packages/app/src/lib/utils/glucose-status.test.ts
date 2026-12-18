@@ -3,7 +3,9 @@ import { GlucoseStatus } from "@nocturne/api-client";
 import {
   glucoseStatusStyles,
   getGlucoseStatusClass,
+  getGlucoseStatusColor,
   getGlucoseTileVariant,
+  getGlucoseVariantProperty,
 } from "./glucose-status";
 import { glucoseTileVariant } from "@nocturne/ui/glucose";
 
@@ -49,6 +51,41 @@ describe("getGlucoseTileVariant", () => {
   it("is neutral for a missing status or one this build does not know", () => {
     expect(getGlucoseTileVariant(undefined)).toBe("neutral");
     expect(getGlucoseTileVariant("SomethingNew" as GlucoseStatus)).toBe("neutral");
+  });
+});
+
+describe("getGlucoseVariantProperty", () => {
+  it.each([
+    ["very-low", "--glucose-very-low"],
+    ["low", "--glucose-low"],
+    ["in-range", "--glucose-in-range"],
+    ["high", "--glucose-high"],
+    ["very-high", "--glucose-very-high"],
+  ] as const)("names the custom property of %s", (variant, property) => {
+    expect(getGlucoseVariantProperty(variant)).toBe(property);
+  });
+
+  it("names none for the neutral fill", () => {
+    expect(getGlucoseVariantProperty("neutral")).toBeUndefined();
+  });
+});
+
+describe("getGlucoseStatusColor", () => {
+  it.each([
+    [GlucoseStatus.UrgentLow, "var(--glucose-very-low)"],
+    [GlucoseStatus.Low, "var(--glucose-low)"],
+    [GlucoseStatus.InRange, "var(--glucose-in-range)"],
+    [GlucoseStatus.High, "var(--glucose-high)"],
+    [GlucoseStatus.UrgentHigh, "var(--glucose-very-high)"],
+  ])("colours %s as its tile is filled", (status, color) => {
+    expect(getGlucoseStatusColor(status)).toBe(color);
+  });
+
+  it("has no colour for the neutral fill", () => {
+    expect(getGlucoseStatusColor(GlucoseStatus.Stale)).toBeUndefined();
+    expect(getGlucoseStatusColor(GlucoseStatus.Unknown)).toBeUndefined();
+    expect(getGlucoseStatusColor(undefined)).toBeUndefined();
+    expect(getGlucoseStatusColor("SomethingNew" as GlucoseStatus)).toBeUndefined();
   });
 });
 

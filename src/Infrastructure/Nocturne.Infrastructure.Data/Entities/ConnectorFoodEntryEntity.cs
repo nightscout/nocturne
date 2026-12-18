@@ -94,6 +94,18 @@ public class ConnectorFoodEntryEntity : ITenantScoped, ISystemTimestamped
     public decimal Energy { get; set; }
 
     /// <summary>
+    /// Dietary fibre in grams for the entry, when the source reports it
+    /// </summary>
+    [Column("fiber")]
+    public decimal? Fiber { get; set; }
+
+    /// <summary>
+    /// Every nutrient the source reported (<see cref="Core.Models.ConnectorFoodEntry.Nutrients"/>), serialized
+    /// </summary>
+    [Column("nutrients", TypeName = "jsonb")]
+    public string? Nutrients { get; set; }
+
+    /// <summary>
     /// Number of servings for the entry
     /// </summary>
     [Column("servings")]

@@ -109,6 +109,11 @@ const CHANNEL_META_BY_TYPE: Map<string, ChannelMetaEntry> = new Map(
   CHANNEL_META.map((m) => [m.type, m])
 );
 
+/** Whether a channel type is one the editor offers, with a label of its own. */
+export function isChannelKind(value: unknown): value is ChannelKind {
+  return typeof value === "string" && CHANNEL_META_BY_TYPE.has(value);
+}
+
 /** Fast lookup by ChannelType. Returns undefined for unknown values. */
 export function findChannelMeta(t: ChannelType | string | undefined): ChannelMetaEntry | undefined {
   if (t === undefined || t === null) return undefined;

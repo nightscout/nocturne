@@ -91,6 +91,7 @@ public class NightscoutPerTypeCursorTests
             new ConnectorRegistration<NightscoutConnectorConfiguration>(config, "Nightscout"),
             new NightscoutLookups(),
             SettableTenantAccessor.Resolved(),
+            TimeProvider.System,
             publisher.Object);
     }
 

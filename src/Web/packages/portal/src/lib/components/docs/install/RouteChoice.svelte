@@ -1,5 +1,6 @@
 <script lang="ts">
-    import { RadioGroup, RadioGroupCard } from "@nocturne/ui/ui/radio-group";
+    import { RadioGroup } from "@nocturne/ui/ui/radio-group";
+    import ChoiceCard from "@nocturne/app/components/wizard/ChoiceCard.svelte";
     import { Badge } from "@nocturne/ui/ui/badge";
     import { getInstallGuide } from "./guide.svelte.js";
 
@@ -41,15 +42,17 @@
         class="sm:grid-cols-2"
     >
         {#each options as option (option.value)}
-            <RadioGroupCard value={option.value}>
-                <span class="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
-                    {option.title}
-                    {#if option.recommended}
-                        <Badge variant="secondary">Recommended</Badge>
-                    {/if}
+            <ChoiceCard value={option.value}>
+                <span class="flex flex-col gap-2 pr-7">
+                    <span class="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
+                        {option.title}
+                        {#if option.recommended}
+                            <Badge variant="secondary">Recommended</Badge>
+                        {/if}
+                    </span>
+                    <span class="text-sm text-muted-foreground">{option.description}</span>
                 </span>
-                <span class="text-sm text-muted-foreground">{option.description}</span>
-            </RadioGroupCard>
+            </ChoiceCard>
         {/each}
     </RadioGroup>
     </div>

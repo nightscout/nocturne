@@ -37,13 +37,13 @@
   import FileText from "@lucide/svelte/icons/file-text";
   import Smartphone from "@lucide/svelte/icons/smartphone";
   import {
-    bg,
     bgLabel,
     formatCarbDisplay,
     formatDateTimeCompact,
     formatInsulinDisplay,
     formatNumber,
     formatNumericDate,
+    bgText,
   } from "#lib/utils/formatting.js";
   import { toast } from "svelte-sonner";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
@@ -297,10 +297,6 @@
 
   let hasActiveFilters = $derived(searchQuery.trim() !== "" || activeCategory !== "all");
 
-  function getRowLabel(record: EntryRecord): string {
-    return entryCategoryName(record.kind).toLowerCase();
-  }
-
   function formatRowTime(record: EntryRecord): string {
     if (!record.data.mills) return "Unknown";
     return formatDateTimeCompact(new Date(record.data.mills).toISOString());
@@ -313,7 +309,7 @@
       case "carbs":
         return record.data.carbs ? `${formatCarbDisplay(record.data.carbs)}g` : "Carb intake";
       case "bgCheck":
-        return record.data.mgdl ? `${bg(record.data.mgdl)} ${bgLabel()}` : "BG check";
+        return record.data.mgdl ? `${bgText(record.data.mgdl)} ${bgLabel()}` : "BG check";
       case "note":
         return record.data.text
           ? record.data.text.length > 50
@@ -471,10 +467,9 @@
     >
       <Card.Root class="w-full max-w-md">
         <Card.Header>
-          <Card.Title>Delete {getRowLabel(rowToDelete)}</Card.Title>
+          <Card.Title>Delete record</Card.Title>
           <Card.Description>
-            Are you sure you want to delete this {getRowLabel(rowToDelete)}? This action cannot be
-            undone.
+            Are you sure you want to delete this record? This action cannot be undone.
           </Card.Description>
         </Card.Header>
 

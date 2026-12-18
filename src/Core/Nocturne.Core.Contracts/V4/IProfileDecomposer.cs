@@ -27,6 +27,11 @@ public interface IProfileDecomposer
     /// <see cref="DecompositionResult.CorrelationId"/> is the id minted for the first profile that has
     /// a store entry.
     /// </returns>
+    /// <remarks>
+    /// The remote-control fields are stamped as <paramref name="origin"/> implies: an import
+    /// (<see cref="WriteOrigin.Backfill"/>) not at all, any other write when it is received
+    /// (<see cref="Profiles.RemoteControlStamp"/>).
+    /// </remarks>
     Task<InvalidatingDecomposition<Profile>> DecomposeBatchAsync(
         IReadOnlyList<Profile> profiles, WriteOrigin origin, CancellationToken ct = default);
 
@@ -48,6 +53,20 @@ public interface IProfileDecomposer
     /// because a user deleted that identity.
     /// </returns>
     Task<bool> ReplaceDocumentAsync(Profile profile, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="DecomposeBatchAsync"/>
+    /// under the rule <see cref="ReplaceDocumentAsync"/> applies to each document: the stored stores a
+    /// document no longer carries are deleted, and a store whose rows did not change is not rewritten.
+    /// A document that carries no store, or one of whose stores was refused, deletes nothing. The default is
+    /// claimed as <see cref="DecomposeBatchAsync"/> claims it, so a document whose default store was refused
+    /// leaves the stored default as it was. Documents sent more than once under an id are versions of one:
+    /// only the last that carries a store is written, as when they are sent one at a time, and the earlier ones
+    /// share its outcome (<see cref="InvalidatingDecomposition{TRecord}.Refused"/>). A caller leaves out of what it announces the
+    /// versions in <see cref="InvalidatingDecomposition{TRecord}.Superseded"/>.
+    /// </summary>
+    Task<InvalidatingDecomposition<Profile>> ReplaceBatchAsync(
+        IReadOnlyList<Profile> profiles, WriteOrigin origin, Profiles.RemoteControlStamp stamp, CancellationToken ct = default);
 
     /// <summary>
     /// Deletes the profile document that answers to <paramref name="documentId"/>, as

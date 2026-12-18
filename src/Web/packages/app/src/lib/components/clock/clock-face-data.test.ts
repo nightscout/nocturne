@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 vi.mock("#lib/constants/scope-labels.svelte.js", () => ({
   scopeLabels: () => ({ "treatments.read": "View treatments" }),
 }));
+import { servedChartOptions } from "#lib/test-fixtures/served-chart-options.js";
 import {
   NotificationUrgency,
   TrackerCategory,
@@ -14,6 +15,7 @@ import {
   canAdd,
   chartFlag,
   chartShapeOf,
+  clockDefaultsOf,
   dataShapeOf,
   faceDrawsChart,
   faceReadsData,
@@ -25,6 +27,10 @@ import {
 const SITE = "0196c3a0-0000-7000-8000-000000000001";
 const SENSOR = "0196c3a0-0000-7000-8000-000000000002";
 
+const PAST = "2026-01-01T00:00:00Z";
+const LATER = "2026-01-03T00:00:00Z";
+const NOW = Date.parse("2026-01-02T00:00:00Z");
+
 const data: ClockFaceData = {
   trackers: [
     {
@@ -32,18 +38,20 @@ const data: ClockFaceData = {
       name: "Site",
       category: TrackerCategory.Cannula,
       urgency: NotificationUrgency.Info,
+      shownFrom: { "": PAST, info: PAST },
     },
     {
       definitionId: SENSOR,
       name: "Sensor",
       category: TrackerCategory.Sensor,
       urgency: NotificationUrgency.Hazard,
+      shownFrom: { "": PAST, info: PAST, warn: PAST, hazard: PAST, urgent: LATER },
     },
   ],
 };
 
-const names = (element: Parameters<typeof visibleTrackers>[0]) =>
-  visibleTrackers(element, data).map((t) => t.name);
+const names = (element: Parameters<typeof visibleTrackers>[0], now = NOW) =>
+  visibleTrackers(element, data, now).map((t) => t.name);
 
 describe("visibleTrackers", () => {
   it("shows the tracker a tracker element names, and no other", () => {
@@ -56,41 +64,26 @@ describe("visibleTrackers", () => {
     expect(names({ type: "trackers", categories: [] })).toEqual(["Site", "Sensor"]);
   });
 
-  it("hides a tracker below the element's visibility threshold", () => {
+  it("reads each element's own show time, by the threshold it is written with", () => {
     expect(names({ type: "trackers", visibilityThreshold: "warn" })).toEqual(["Sensor"]);
-    expect(names({ type: "trackers", visibilityThreshold: "urgent" })).toEqual([]);
-    expect(names({ type: "tracker", definitionId: SITE, visibilityThreshold: "always" })).toEqual([
-      "Site",
-    ]);
-  });
-
-  it("shows a tracker at exactly the element's visibility threshold", () => {
-    expect(names({ type: "trackers", visibilityThreshold: "hazard" })).toEqual(["Sensor"]);
     expect(names({ type: "trackers", visibilityThreshold: "info" })).toEqual(["Site", "Sensor"]);
-  });
-
-  it("shows a tracker with no urgency only when the threshold is always", () => {
-    const unscheduled: ClockFaceData = {
-      trackers: [{ definitionId: SITE, name: "Site" }],
-    };
-    expect(visibleTrackers({ type: "trackers" }, unscheduled)).toHaveLength(1);
-    expect(visibleTrackers({ type: "trackers", visibilityThreshold: "info" }, unscheduled)).toEqual(
-      []
-    );
-  });
-
-  it("reads the stored threshold in any letter case, and an unknown one as always", () => {
-    expect(names({ type: "trackers", visibilityThreshold: "Hazard" })).toEqual(["Sensor"]);
+    expect(names({ type: "trackers" })).toEqual(["Site", "Sensor"]);
     expect(names({ type: "trackers", visibilityThreshold: "" })).toEqual(["Site", "Sensor"]);
-    expect(names({ type: "trackers", visibilityThreshold: "severe" })).toEqual(["Site", "Sensor"]);
   });
 
-  it("shows nothing at an off threshold", () => {
+  it("shows a tracker once its show time passes, and not before", () => {
+    const urgent = { type: "trackers", visibilityThreshold: "urgent" };
+    expect(names(urgent, Date.parse(LATER) - 1)).toEqual([]);
+    expect(names(urgent, Date.parse(LATER))).toEqual(["Sensor"]);
+  });
+
+  it("shows nothing for a threshold the server gave no time for", () => {
     expect(names({ type: "trackers", visibilityThreshold: "off" })).toEqual([]);
+    expect(names({ type: "trackers", visibilityThreshold: "Warn" })).toEqual([]);
   });
 
   it("shows nothing before the face's values are read", () => {
-    expect(visibleTrackers({ type: "trackers" }, null)).toEqual([]);
+    expect(visibleTrackers({ type: "trackers" }, null, NOW)).toEqual([]);
   });
 });
 
@@ -113,12 +106,32 @@ describe("dataShapeOf", () => {
       rows: [
         {
           elements: [
-            { type: "summary", hours: 6, minutesAhead: undefined, definitionId: undefined },
-            { type: "tracker", hours: undefined, minutesAhead: undefined, definitionId: SITE },
+            {
+              type: "summary",
+              hours: 6,
+              minutesAhead: undefined,
+              definitionId: undefined,
+              visibilityThreshold: undefined,
+            },
+            {
+              type: "tracker",
+              hours: undefined,
+              minutesAhead: undefined,
+              definitionId: SITE,
+              visibilityThreshold: undefined,
+            },
           ],
         },
       ],
     });
+  });
+
+  it("keeps an element's visibility threshold, which decides the show times the server reads", () => {
+    const shaped = dataShapeOf({
+      rows: [{ elements: [{ type: "trackers", visibilityThreshold: "warn" }] }],
+    });
+
+    expect(shaped.rows![0].elements![0].visibilityThreshold).toBe("warn");
   });
 
   it("is unchanged by restyling the face", () => {
@@ -318,5 +331,27 @@ describe("missingScopeFor", () => {
     expect(missingScopeReason("treatments.read")).toBe(
       'You need the "View treatments" permission.'
     );
+  });
+});
+
+describe("clockDefaultsOf", () => {
+  const options = { ...servedChartOptions, defaultHours: 5, defaultMinutesAhead: 45 };
+
+  it("builds the defaults from what the API served", () => {
+    expect(clockDefaultsOf(options)).toEqual({
+      hours: 5,
+      minutesAhead: 45,
+      chart: servedChartOptions.chartDefaults,
+    });
+  });
+
+  it.each([
+    ["no options", undefined],
+    ["no default hours", { ...options, defaultHours: undefined }],
+    ["no default minutes ahead", { ...options, defaultMinutesAhead: undefined }],
+    ["no chart defaults", { ...options, chartDefaults: undefined }],
+    ["a chart default missing", { ...options, chartDefaults: { showIob: true } }],
+  ])("has none while the API served %s", (_name, served) => {
+    expect(clockDefaultsOf(served)).toBeNull();
   });
 });

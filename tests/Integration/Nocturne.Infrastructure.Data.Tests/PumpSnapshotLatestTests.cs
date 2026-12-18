@@ -30,10 +30,7 @@ public class PumpSnapshotLatestTests(RlsCompletenessFixture fx)
         // The (tenant_id, timestamp DESC, id DESC) index would give the later id on its own; without it the order is
         // the query's alone.
         await conn.ExecuteAsync("SET enable_indexscan = off; SET enable_bitmapscan = off; SET enable_indexonlyscan = off");
-        await using var context = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql(conn).Options)
-        {
-            TenantId = tenant,
-        };
+        await using var context = TestContexts.ContextOver(conn, tenant);
         var earlier = new PumpSnapshotEntity { Id = Guid.CreateVersion7(At), Timestamp = At, Reservoir = 80, BatteryPercent = 90 };
         var later = new PumpSnapshotEntity { Id = Guid.CreateVersion7(At.AddMilliseconds(1)), Timestamp = At, Reservoir = 12, BatteryPercent = 40 };
         context.PumpSnapshots.AddRange(laterStoredFirst ? [later, earlier] : [earlier, later]);

@@ -1,7 +1,9 @@
 using Nocturne.API.Models;
 using Nocturne.Connectors.Core.Extensions;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Configuration;
 
 namespace Nocturne.API.Services.Connectors;
@@ -16,6 +18,8 @@ public class ConnectorHealthService(
     IConfiguration configuration,
     IDataSourceService dataSourceService,
     IConnectorConfigurationService connectorConfigService,
+    IEnumerable<IConnectorWriteBackPauses> writeBackPauses,
+    ITenantAccessor tenantAccessor,
     ILogger<ConnectorHealthService> logger,
     TimeProvider timeProvider
 ) : IConnectorHealthService
@@ -96,6 +100,7 @@ public class ConnectorHealthService(
                 LastSyncAttempt = dbConfig.LastSyncAttempt,
                 LastSuccessfulSync = dbConfig.LastSuccessfulSync,
                 LastErrorMessage = dbConfig.LastErrorMessage,
+                LastErrorReason = dbConfig.LastErrorReason,
                 LastErrorAt = dbConfig.LastErrorAt,
                 IsHealthy = dbConfig.IsHealthy
             };
@@ -139,7 +144,7 @@ public class ConnectorHealthService(
                 HasDatabaseConfig = hasDatabaseConfig,
                 HasSecrets = hasSecrets,
                 IsHealthy = false,
-                StateMessage = healthState?.LastErrorMessage,
+                StateReason = healthState?.LastErrorReason,
                 LastSyncAttempt = healthState?.LastSyncAttempt,
                 LastSuccessfulSync = healthState?.LastSuccessfulSync,
                 LastErrorAt = healthState?.LastErrorAt,
@@ -204,7 +209,8 @@ public class ConnectorHealthService(
             HasSecrets = hasSecrets,
             IsHealthy = healthy,
             State = state,
-            StateMessage = healthState?.LastErrorMessage,
+            StateReason = healthState?.LastErrorReason,
+            WriteBackPause = writeBackPauses.Get(connector.Id, tenantAccessor.TenantId),
             LastSyncAttempt = healthState?.LastSyncAttempt,
             LastSuccessfulSync = healthState?.LastSuccessfulSync,
             LastErrorAt = healthState?.LastErrorAt,

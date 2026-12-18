@@ -97,17 +97,13 @@ public sealed class ActogramReportService : IActogramReportService
             cancellationToken
         );
 
-        var thresholdsRaw = await ChartThresholdsBuilder.BuildAsync(_targetRangeResolver, endTime, cancellationToken);
+        var thresholds = await ChartThresholdsBuilder.BuildAsync(_targetRangeResolver, endTime, cancellationToken);
 
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
         var zone = clock.Zone ?? TimeZoneInfo.Utc;
         var days = BuildDays(startTime, endTime, zone);
 
-        var (glucoseData, glucoseYMax) = ChartDataService.BuildGlucoseData(
-            glucoseRecords.ToList()
-        );
-
-        var thresholds = thresholdsRaw with { GlucoseYMax = glucoseYMax };
+        var glucoseData = ChartDataService.BuildGlucoseData(glucoseRecords.ToList());
 
         var heartRates = heartRateRecords
             .Select(h => new HeartRatePointDto

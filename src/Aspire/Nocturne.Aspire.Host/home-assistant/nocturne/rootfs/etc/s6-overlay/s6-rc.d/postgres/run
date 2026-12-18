@@ -1,0 +1,10 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+# SIGINT (down-signal) is Postgres's fast shutdown, which does not wait for clients to leave.
+# env -i keeps the Supervisor's token and the rest of the container's environment out of it.
+set -euo pipefail
+args=()
+mapfile -t args < /usr/share/nocturne/postgres.args
+exec s6-setuidgid postgres env -i PATH=/usr/bin:/bin LANG=en_US.UTF-8 TZ="${TZ:-UTC}" \
+  /usr/lib/postgresql/@@POSTGRES_MAJOR@@/bin/postgres -D /data/postgres \
+  -c listen_addresses=127.0.0.1 -c port=@@POSTGRES_PORT@@ -c unix_socket_directories=/run/postgresql "${args[@]}"

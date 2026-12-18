@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
   import {
     ConnectionDirection,
     ConnectionKind,
@@ -38,7 +39,10 @@
   import { toast } from "svelte-sonner";
   import { getOAuthScopeDescription } from "#lib/constants/oauth-scopes.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import SignInGate from "#lib/components/auth/SignInGate.svelte";
+  import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
+  import { connectionStreamName } from "#lib/utils/data-source-display.svelte.js";
   import { formatMediumDate, formatNumber } from "#lib/utils/formatting.js";
   import { accessEndDate } from "#lib/components/members/access-end.js";
   import ConnectionLogo from "./ConnectionLogo.svelte";
@@ -59,6 +63,7 @@
     quickSyncing = false,
     manualSyncRunning = false,
     supportsManualSync = true,
+    signInRequired = false,
     onQuickSync,
     onConnectorDetails,
     onDeleteStream,
@@ -77,6 +82,11 @@
     /** Whether a manual sync of any connector is running. One runs at a time. */
     manualSyncRunning?: boolean;
     supportsManualSync?: boolean;
+    /**
+     * The session started from a sign-in link, and revoking access is the person's own sign-in's to
+     * do.
+     */
+    signInRequired?: boolean;
     onQuickSync: (connectorId: string) => void;
     /** Opens the connector's health and date-range sync. Absent while its status is not loaded. */
     onConnectorDetails?: () => void;
@@ -107,8 +117,9 @@
     }
   });
 
-  let revokingId = $state<string | null>(null);
-  let revokeError = $state<string | null>(null);
+  type CredentialWrite = "keep" | "revoke";
+  let pendingWrite = $state<{ grantId: string; write: CredentialWrite } | null>(null);
+  let writeError = $state<string | null>(null);
 
   const isConnector = $derived(connection?.kind === ConnectionKind.Connector);
   const streams = $derived(connection?.streams ?? []);
@@ -130,36 +141,55 @@
     );
   }
 
-  let keepingId = $state<string | null>(null);
+  function canKeep(credential: ConnectionCredential): boolean {
+    return !!credential.stopsAt && credential.canKeep === true && !!credential.grantId;
+  }
 
-  async function handleKeep(grantId: string) {
-    keepingId = grantId;
-    revokeError = null;
+  function isPending(grantId: string, write: CredentialWrite): boolean {
+    return pendingWrite?.grantId === grantId && pendingWrite.write === write;
+  }
+
+  async function runCredentialWrite(
+    grantId: string,
+    write: CredentialWrite,
+    send: () => Promise<unknown>,
+    done: string,
+    failed: string
+  ) {
+    pendingWrite = { grantId, write };
+    writeError = null;
     try {
-      await keepDeviceCredential(grantId);
-      toast.success("Connection kept.");
+      await send();
+      toast.success(done);
     } catch (err) {
-      revokeError = describeSubmitError(err, "Failed to keep the connection. Try again.");
+      confirmIdentity.askAfterRefusal(err);
+      writeError = describeSubmitError(err, failed);
     } finally {
-      keepingId = null;
+      pendingWrite = null;
     }
   }
 
-  async function handleRevoke(grantId: string) {
-    revokingId = grantId;
-    revokeError = null;
-    try {
-      if (connection?.kind === ConnectionKind.App) {
-        await revokeAppGrant(grantId);
-      } else {
-        await revokeDirectGrant(grantId);
-      }
-      toast.success("Access revoked.");
-    } catch (err) {
-      revokeError = describeSubmitError(err, "Failed to revoke access. Try again.");
-    } finally {
-      revokingId = null;
-    }
+  function handleKeep(grantId: string) {
+    return runCredentialWrite(
+      grantId,
+      "keep",
+      () => keepDeviceCredential(grantId),
+      "Connection kept.",
+      "Failed to keep the connection. Try again."
+    );
+  }
+
+  function handleRevoke(grantId: string) {
+    return runCredentialWrite(
+      grantId,
+      "revoke",
+      () =>
+        connection?.kind === ConnectionKind.App
+          ? revokeAppGrant(grantId)
+          : revokeDirectGrant(grantId),
+      "Access revoked.",
+      "Failed to revoke access. Try again."
+    );
   }
 </script>
 
@@ -216,7 +246,7 @@
   {/if}
 {/snippet}
 
-<Dialog.Root bind:open onOpenChange={() => (revokeError = null)}>
+<Dialog.Root bind:open onOpenChange={() => (writeError = null)}>
   <Dialog.Content class="flex max-h-[85vh] max-w-lg flex-col">
     {#if connection}
       {@const name = connection.name ?? "API token"}
@@ -289,12 +319,12 @@
       </Dialog.Header>
 
       <div class="-mx-6 min-h-0 flex-1 space-y-6 overflow-y-auto px-6">
-        {#if (connection.status === ConnectionStatus.Error && connection.errorMessage) || connection.clientUri}
+        {#if connection.status === ConnectionStatus.Error || connection.clientUri}
           <div class="space-y-2">
-            {#if connection.status === ConnectionStatus.Error && connection.errorMessage}
+            {#if connection.status === ConnectionStatus.Error}
               <p class="flex items-start gap-2 text-sm text-destructive">
                 <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                {connection.errorMessage}
+                {syncReasonText(connection.errorReason)}
               </p>
             {/if}
             {#if connection.clientUri}
@@ -315,16 +345,23 @@
           <section class="space-y-2">
             <h3 class="text-sm font-semibold">Access</h3>
 
-            {#if revokeError}
+            {#if signInRequired && credentials.some((c) => canRevoke(c) || canKeep(c))}
+              <SignInGate
+                reason="Sign in again to change this access."
+                onrequest={() => (open = false)}
+              />
+            {/if}
+
+            {#if writeError}
               <div role="alert" class="flex items-start gap-2 text-sm text-destructive">
                 <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                <p class="flex-1">{revokeError}</p>
+                <p class="flex-1">{writeError}</p>
                 <Button
                   variant="ghost"
                   size="icon-sm"
                   class="shrink-0"
                   aria-label="Dismiss"
-                  onclick={() => (revokeError = null)}
+                  onclick={() => (writeError = null)}
                 >
                   <X class="size-4" aria-hidden="true" />
                 </Button>
@@ -404,16 +441,16 @@
                           </span>
                         </p>
                       {/if}
-                      {#if credential.canKeep && credential.grantId}
-                        {@const grantId = credential.grantId}
+                      {#if canKeep(credential)}
+                        {@const grantId = credential.grantId!}
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
-                          disabled={keepingId === grantId}
+                          disabled={signInRequired || isPending(grantId, "keep")}
                           onclick={() => handleKeep(grantId)}
                         >
-                          {#if keepingId === grantId}
+                          {#if isPending(grantId, "keep")}
                             <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
                           {/if}
                           Keep this connection
@@ -438,9 +475,9 @@
                           variant="outline-destructive"
                           size="sm"
                           class="shrink-0"
-                          disabled={revokingId === grantId}
+                          disabled={signInRequired || isPending(grantId, "revoke")}
                         >
-                          {#if revokingId === grantId}
+                          {#if isPending(grantId, "revoke")}
                             <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
                           {/if}
                           Revoke
@@ -495,7 +532,7 @@
                 <Collapsible.Content>
                   <ul class="mt-2 divide-y border-y">
                     {#each streams as stream (`${stream.key}|${stream.dataSource ?? ""}|${stream.device ?? ""}`)}
-                      {@const streamName = stream.device ?? stream.name ?? stream.key}
+                      {@const streamName = connectionStreamName(stream)}
                       <li class="flex items-start gap-3 py-3">
                         <div class="min-w-0 flex-1 space-y-0.5">
                           <p class="truncate text-sm font-medium">{streamName}</p>

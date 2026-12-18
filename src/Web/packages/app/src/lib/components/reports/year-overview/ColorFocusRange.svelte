@@ -6,11 +6,10 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import ColorSwatchInput from "./ColorSwatchInput.svelte";
+  import { metricUnitLabel, metricValueText } from "./metric-text.js";
   import {
     convertToDisplayUnits,
     convertFromDisplayUnits,
-    formatGlucoseValue,
-    getUnitLabel,
     type GlucoseUnits,
   } from "#lib/utils/formatting.js";
   import {
@@ -65,12 +64,12 @@
   } = $props();
 
   const id = $props.id();
-  const unitLabel = $derived(glucose ? getUnitLabel(units) : unit);
+  const unitLabel = $derived(metricUnitLabel(glucose, units, unit));
+  const tail = $derived(unitLabel === "" ? "" : ` ${unitLabel}`);
   const step = $derived(glucose ? (units === "mmol" ? 0.1 : 1) : undefined);
   const display = (value: number) => (glucose ? convertToDisplayUnits(value, units) : value);
   const fromDisplay = (value: number) => (glucose ? convertFromDisplayUnits(value, units) : value);
-  const formatted = (value: number) =>
-    glucose ? formatGlucoseValue(value, units) : String(Math.round(value * 1000) / 1000);
+  const formatted = (value: number) => metricValueText(value, glucose, units, unit);
   const snap = (value: number) =>
     step ? fromDisplay(Math.round(display(value) / step) * step) : Number(value.toPrecision(3));
 
@@ -353,7 +352,7 @@
               <Slider.Thumb
                 index={thumb.index}
                 aria-label={`${metricLabel} focus ${thumb.index === 0 ? "minimum" : "maximum"}`}
-                aria-valuetext={`${formatted(thumb.value)} ${unitLabel}`}
+                aria-valuetext={`${formatted(thumb.value)}${tail}`}
                 class="pointer-events-auto relative z-10 block h-8 w-2.5 cursor-ew-resize rounded-sm border-2 border-foreground bg-background shadow-md before:absolute before:inset-y-0 before:-inset-x-2 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
               />
             {/each}
@@ -376,7 +375,7 @@
               class="pointer-events-auto relative h-3.5 w-full overflow-hidden rounded-sm bg-(image:--scale-gradient)"
               style:--scale-gradient={gradient}
               role="img"
-              aria-label={`${metricLabel} color scale from ${formatted(scale.axis[0])} to ${formatted(scale.axis[1])} ${unitLabel}`}
+              aria-label={`${metricLabel} color scale from ${formatted(scale.axis[0])} to ${formatted(scale.axis[1])}${tail}`}
               data-testid={glucose ? "glucose-color-track" : "color-focus-track"}
             >
               {#if dimLeft > 0}
@@ -403,7 +402,7 @@
                   aria-label={end === "low"
                     ? `${metricLabel} low color position`
                     : `${metricLabel} high color position`}
-                  aria-valuetext={`${formatted(thumb.value)} ${unitLabel}`}
+                  aria-valuetext={`${formatted(thumb.value)}${tail}`}
                   class="pointer-events-auto relative z-20 block size-5 cursor-ew-resize rounded-full border-2 border-foreground bg-(--pin) shadow-md before:absolute before:inset-y-0 before:-inset-x-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
                   style="--pin: {end === 'low' ? lowColor : highColor}"
                   data-testid={`color-range-${end}-handle`}
@@ -413,7 +412,7 @@
                 <Slider.Thumb
                   index={thumb.index}
                   aria-label={`${metricLabel} color boundary ${thumb.index - 1}`}
-                  aria-valuetext={`${formatted(thumb.value)} ${unitLabel}`}
+                  aria-valuetext={`${formatted(thumb.value)}${tail}`}
                   class="pointer-events-auto relative z-30 block size-4 transform-[translateY(24px)] cursor-pointer rounded-full border-2 border-foreground bg-(--pin) shadow-sm before:absolute before:inset-y-0 before:-inset-x-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
                   style="--pin: {boundaryColor(boundary)}"
                 />
@@ -435,12 +434,16 @@
                 onChange={(low) => onEndsChange({ ...scale.ends, low })}
               />
               {@render rangeInput(0)}
-              <span class="whitespace-nowrap">{unitLabel}</span>
+              {#if unitLabel}
+                <span class="whitespace-nowrap">{unitLabel}</span>
+              {/if}
             </span>
           {:else if item.kind === "high"}
             <span class="flex items-center gap-1.5">
               {@render rangeInput(1)}
-              <span class="whitespace-nowrap">{unitLabel}</span>
+              {#if unitLabel}
+                <span class="whitespace-nowrap">{unitLabel}</span>
+              {/if}
               <ColorSwatchInput
                 color={highColor}
                 label={`${metricLabel} high end color`}
@@ -491,16 +494,16 @@
         Enter a dim percentage between 0 and 100.
       {:else if invalid === "range"}
         Enter a color range with its low end below its high end{Number.isFinite(limits[1])
-          ? `, between ${formatted(limits[0])} and ${formatted(limits[1])} ${unitLabel}`
-          : `, at or above ${formatted(limits[0])} ${unitLabel}`}.
+          ? `, between ${formatted(limits[0])} and ${formatted(limits[1])}${tail}`
+          : `, at or above ${formatted(limits[0])}${tail}`}.
       {:else if invalid === "window"}
         Enter a focus window with its minimum below its maximum{Number.isFinite(limits[1])
-          ? `, between ${formatted(limits[0])} and ${formatted(limits[1])} ${unitLabel}`
+          ? `, between ${formatted(limits[0])} and ${formatted(limits[1])}${tail}`
           : ""}.
       {:else}
         Keep each color boundary between its neighbours{Number.isFinite(limits[1])
-          ? ` and inside ${formatted(limits[0])}–${formatted(limits[1])} ${unitLabel}`
-          : ` and above ${formatted(limits[0])} ${unitLabel}`}.
+          ? ` and inside ${formatted(limits[0])}–${formatted(limits[1])}${tail}`
+          : ` and above ${formatted(limits[0])}${tail}`}.
       {/if}
     </p>
   {/if}

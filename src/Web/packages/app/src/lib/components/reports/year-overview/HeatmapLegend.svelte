@@ -5,8 +5,9 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import Headroom from "#lib/components/layout/Headroom.svelte";
-  import { formatGlucoseValue, getUnitLabel, type GlucoseUnits } from "#lib/utils/formatting.js";
+  import { type GlucoseUnits, bgText } from "#lib/utils/formatting.js";
   import ColorFocusRange from "./ColorFocusRange.svelte";
+  import { metricUnitLabel, metricValueText } from "./metric-text.js";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import {
     scaleGradient,
@@ -54,9 +55,9 @@
   const metricLabel = $derived(
     metricOptions.find((o) => o.value === selectedMetric)?.label ?? "Scale"
   );
-  const unitLabel = $derived(glucose ? getUnitLabel(units) : unit);
-  const formatted = (value: number) =>
-    glucose ? formatGlucoseValue(value, units) : String(Math.round(value * 1000) / 1000);
+  const unitLabel = $derived(metricUnitLabel(glucose, units, unit));
+  const tail = $derived(unitLabel === "" ? "" : ` ${unitLabel}`);
+  const formatted = (value: number) => metricValueText(value, glucose, units, unit);
 
   // Each page keeps the state it was opened with; another tab or frame clearing storage
   // does not expand it.
@@ -66,11 +67,9 @@
 
   const bandKey = $derived.by(() => {
     if (glucoseBands.length < 4) return [];
-    const [veryLow, low, high, veryHigh] = glucoseBands.map((mgdl) =>
-      formatGlucoseValue(mgdl, units)
-    );
+    const [veryLow, low, high, veryHigh] = glucoseBands.map((mgdl) => bgText(mgdl, units));
     return [
-      { texture: "very-low-hatch" as const, label: `Very low < ${veryLow} ${unitLabel}` },
+      { texture: "very-low-hatch" as const, label: `Very low < ${veryLow}${tail}` },
       { texture: "low-hatch" as const, label: `Low < ${low}` },
       { texture: "high-hatch" as const, label: `High ≥ ${high}` },
       { texture: "very-high-hatch" as const, label: `Very high ≥ ${veryHigh}` },
@@ -111,7 +110,7 @@
             style:--scale-gradient={scaleGradient(scale)}
             data-testid="collapsed-scale"
             role="img"
-            aria-label={`${metricLabel} color scale from ${formatted(scale.axis[0])} to ${formatted(scale.axis[1])} ${unitLabel}`}
+            aria-label={`${metricLabel} color scale from ${formatted(scale.axis[0])} to ${formatted(scale.axis[1])}${tail}`}
           ></span>
           <Button
             variant="ghost-muted"
@@ -165,12 +164,12 @@
         aria-label={`${metricLabel} color scale`}
       ></span>
       <div class="flex justify-between tabular-nums">
-        <span>{formatted(scale.axis[0])} {unitLabel}</span>
+        <span>{formatted(scale.axis[0])}{tail}</span>
         <span>
           Focus {formatted(scale.window[0])}–{formatted(scale.window[1])}
           {unitLabel}
         </span>
-        <span>{formatted(scale.axis[1])} {unitLabel}</span>
+        <span>{formatted(scale.axis[1])}{tail}</span>
       </div>
       {#if glucose}
         <ChartKey items={bandKey} class="hidden justify-start [.chart-patterns-on_&]:flex" />

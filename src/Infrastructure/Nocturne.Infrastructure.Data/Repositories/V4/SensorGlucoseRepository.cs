@@ -4,18 +4,19 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Models.Projections;
+using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
-using Nocturne.Core.Contracts.V4;
-using Nocturne.Core.Models.Projections;
-using Nocturne.Core.Models.Queries;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
 
@@ -156,13 +157,55 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 Deleted = e.DeletedAt != null || e.Quality == SensorGlucoseQualityRules.InvalidStored,
             })
             .ToListAsync(ct);
-        return rows
+        var read = rows
             .Select(r =>
             {
                 r.Record.AdditionalProperties = V4RecordHeaderMapper.ReadAdditionalProperties(r.AdditionalPropertiesJson);
                 return new HistoryRecord<SensorGlucose>(r.Record, r.Deleted);
             })
             .ToList();
+        return await ServeForEntriesAsync(ctx, read, ct);
+    }
+
+    /// <summary>
+    /// <paramref name="rows"/> as the legacy entries serve them, each duplicate group once
+    /// (<see cref="DuplicateGroupServing"/>), the group's identity carried as the served record's legacy id.
+    /// </summary>
+    private async Task<IReadOnlyList<HistoryRecord<SensorGlucose>>> ServeForEntriesAsync(
+        NocturneDbContext ctx, IReadOnlyList<HistoryRecord<SensorGlucose>> rows, CancellationToken ct)
+    {
+        var served = await DuplicateGroupServing.ServeAsync<SensorGlucoseEntity, SensorGlucose>(
+            ctx, [.. rows.Select(r => r.Record)], ToDomain, ct);
+        return
+        [
+            .. rows.Zip(served, (row, record) => (row, record))
+                .Where(r => r.record is not null)
+                .Select(r => r.row with { Record = ServedUnderIdentity(r.record!) }),
+        ];
+    }
+
+    private static SensorGlucose ServedUnderIdentity(ServedRecord<SensorGlucose> served)
+    {
+        if (served.ServedAsAnother)
+            served.Record.LegacyId = EntryProjection.ServedId(served.Id, served.LegacyId);
+        return served.Record;
+    }
+
+    /// <inheritdoc />
+    public async Task<SensorGlucose?> GetServedForEntriesAsync(SensorGlucose reading, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var served = await DuplicateGroupServing.ServeAsync<SensorGlucoseEntity, SensorGlucose>(ctx, [reading], ToDomain, ct);
+        return served[0] is { } record && (record.ServedAsAnother || !ReferenceEquals(record.Record, reading))
+            ? ServedUnderIdentity(record)
+            : null;
+    }
+
+    /// <inheritdoc />
+    public async Task<Guid?> GetServedPrimaryIdAsync(Guid id, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await DuplicateGroupServing.ServedPrimaryIdAsync<SensorGlucoseEntity>(ctx, id, ct);
     }
 
     /// <inheritdoc />
@@ -172,9 +215,10 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     /// Canonical-stream gate for the single-stream surfaces: a live write reaches v1/v3 realtime
     /// clients and the Home Assistant relay only as a canonical read shows it, so neither a duplicate
     /// copy, another stream's losing reading nor an untrusted one
-    /// (<see cref="SensorGlucoseQualityRules.IsTrusted"/>) interleaves into their feed. Runs after the
-    /// write's dedup, so it reads the flags both left. Failures fail open: a broadcast is better than a
-    /// silent drop.
+    /// (<see cref="SensorGlucoseQualityRules.IsTrusted"/>) interleaves into their feed, and a duplicate
+    /// group's primary goes out as the group, under the id its clients hold (<see cref="DuplicateGroupServing"/>).
+    /// Runs after the write's dedup, so it reads the flags both left. Failures fail open: a broadcast is
+    /// better than a silent drop.
     /// </summary>
     /// <remarks>
     /// This read and the one in <see cref="OnLiveVisibleCreatedAsync"/> run after the write has
@@ -197,7 +241,9 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                     .Select(e => e.Id)
                     .ToListAsync(ct))
                 .ToHashSet();
-            return models.Where(m => shown.Contains(m.Id)).ToList();
+            var served = await DuplicateGroupServing.ServeAsync<SensorGlucoseEntity, SensorGlucose>(
+                ctx, [.. models.Where(m => shown.Contains(m.Id))], ToDomain, ct, fresh: true);
+            return [.. served.OfType<ServedRecord<SensorGlucose>>().Select(ServedUnderIdentity)];
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
@@ -525,12 +571,12 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     }
 
     /// <inheritdoc />
-    /// <remarks>Read as <see cref="StreamReadingsOf"/> selects.</remarks>
+    /// <remarks>Read as <see cref="StreamReadingsOfAsync"/> selects.</remarks>
     public async Task<SensorGlucose?> GetStreamPredecessorAsync(
         SensorGlucose reading, DateTime since, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var entity = await StreamReadingsOf(ctx, reading, since, includeReading: false)
+        var entity = await (await StreamReadingsOfAsync(ctx, reading, since, includeReading: false, ct))
             .OrderByDescending(e => e.Timestamp)
             .ThenByDescending(e => e.Id)
             .FirstOrDefaultAsync(ct);
@@ -539,32 +585,18 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
 
     /// <inheritdoc />
     /// <remarks>
-    /// Read as <see cref="StreamReadingsOf"/> selects, each non-primary copy with its group's primary
-    /// as <see cref="GetHiddenAsync"/> finds it.
+    /// Read as <see cref="StreamReadingsOfAsync"/> selects, each non-primary copy with its group's primary
+    /// (<see cref="WithPrimariesAsync"/>).
     /// </remarks>
     public async Task<IReadOnlyList<(SensorGlucose Reading, Guid? DuplicateOf)>> GetStreamSeriesAsync(
         SensorGlucose newest, DateTime since, CancellationToken ct = default)
     {
-        var key = RecordTypeKeys.Key(RecordType.SensorGlucose);
-
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var rows = await StreamReadingsOf(ctx, newest, since, includeReading: true)
+        var rows = await (await StreamReadingsOfAsync(ctx, newest, since, includeReading: true, ct))
             .OrderBy(e => e.Timestamp)
             .ThenBy(e => e.Id)
-            .Select(e => new
-            {
-                Entity = e,
-                DuplicateOf = e.IsDuplicate
-                    ? ctx.LinkedRecords
-                        .Where(p => p.RecordType == key && p.IsPrimary
-                            && ctx.LinkedRecords.Any(l =>
-                                l.RecordType == key && l.RecordId == e.Id && l.CanonicalId == p.CanonicalId))
-                        .Select(p => (Guid?)p.RecordId)
-                        .FirstOrDefault()
-                    : null,
-            })
             .ToListAsync(ct);
-        return rows.Select(r => (SensorGlucoseMapper.ToDomainModel(r.Entity), r.DuplicateOf)).ToList();
+        return await WithPrimariesAsync(ctx, rows, ct);
     }
 
     /// <summary>
@@ -575,13 +607,12 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     /// </summary>
     /// <remarks>
     /// A range of <c>ix_sensor_glucose_tenant_timestamp</c>, which unlike the partial list indexes
-    /// keeps the duplicate copies, filtered by stream and data source; the own-group test probes
-    /// <c>ix_linked_records_tenant_type_id</c>.
+    /// keeps the duplicate copies, filtered by stream and data source. The own group is read first and
+    /// left out as values (<see cref="DuplicateGroupPrimaries.GroupLinksAsync(NocturneDbContext, IReadOnlyCollection{RecordType}, Guid[], CancellationToken)"/>).
     /// </remarks>
-    private static IQueryable<SensorGlucoseEntity> StreamReadingsOf(
-        NocturneDbContext ctx, SensorGlucose reading, DateTime since, bool includeReading)
+    private static async Task<IQueryable<SensorGlucoseEntity>> StreamReadingsOfAsync(
+        NocturneDbContext ctx, SensorGlucose reading, DateTime since, bool includeReading, CancellationToken ct)
     {
-        var key = RecordTypeKeys.Key(RecordType.SensorGlucose);
         var at = reading.Timestamp;
         var id = reading.Id;
 
@@ -599,14 +630,35 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             query = query.Where(e => e.PatientDeviceId == null && (e.Device ?? "") == device);
         }
 
-        var ownGroup = ctx.LinkedRecords
-            .Where(l => l.RecordType == key && l.RecordId == id)
-            .Select(l => l.CanonicalId);
-        return includeReading
-            ? query.Where(e => e.Id == id || !ctx.LinkedRecords.Any(l =>
-                l.RecordType == key && l.RecordId == e.Id && ownGroup.Contains(l.CanonicalId)))
-            : query.Where(e => e.Id != id && !ctx.LinkedRecords.Any(l =>
-                l.RecordType == key && l.RecordId == e.Id && ownGroup.Contains(l.CanonicalId)));
+        var leftOut = (await DuplicateGroupPrimaries.GroupLinksAsync(ctx, RecordType.SensorGlucose, [id], ct))
+            .Select(link => link.RecordId)
+            .Where(member => member != id)
+            .ToList();
+        if (!includeReading)
+            leftOut.Add(id);
+        return query.Where(e => !leftOut.Contains(e.Id));
+    }
+
+    /// <summary>
+    /// <paramref name="rows"/>, each non-primary copy with the primary of its duplicate group, which is
+    /// null when the group has none.
+    /// </summary>
+    /// <remarks>The groups are read apart from the rows, as <see cref="StreamReadingsOfAsync"/> reads them.</remarks>
+    private static async Task<IReadOnlyList<(SensorGlucose Reading, Guid? DuplicateOf)>> WithPrimariesAsync(
+        NocturneDbContext ctx, List<SensorGlucoseEntity> rows, CancellationToken ct)
+    {
+        var links = await DuplicateGroupPrimaries.GroupLinksAsync(
+            ctx, RecordType.SensorGlucose, [.. rows.Where(e => e.IsDuplicate).Select(e => e.Id)], ct);
+        var groupOf = links.DistinctBy(link => link.RecordId).ToDictionary(link => link.RecordId, link => link.CanonicalId);
+        var primaryOf = links.Where(link => link.IsPrimary)
+            .DistinctBy(link => link.CanonicalId)
+            .ToDictionary(link => link.CanonicalId, link => link.RecordId);
+
+        Guid? DuplicateOf(SensorGlucoseEntity e) =>
+            e.IsDuplicate && groupOf.TryGetValue(e.Id, out var group) && primaryOf.TryGetValue(group, out var primary)
+                ? primary
+                : null;
+        return rows.Select(e => (SensorGlucoseMapper.ToDomainModel(e), DuplicateOf(e))).ToList();
     }
 
     /// <inheritdoc />
@@ -636,8 +688,6 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         DateTime from, DateTime to, int limit, DateTime? afterTimestamp, Guid? afterId,
         CancellationToken ct = default)
     {
-        var key = RecordTypeKeys.Key(RecordType.SensorGlucose);
-
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var query = ctx.SensorGlucose.AsNoTracking()
             .Where(e => e.Timestamp >= from && e.Timestamp <= to && (e.IsDuplicate || e.IsSecondaryStream));
@@ -648,20 +698,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             .OrderBy(e => e.Timestamp)
             .ThenBy(e => e.Id)
             .Take(limit)
-            .Select(e => new
-            {
-                Entity = e,
-                DuplicateOf = e.IsDuplicate
-                    ? ctx.LinkedRecords
-                        .Where(p => p.RecordType == key && p.IsPrimary
-                            && ctx.LinkedRecords.Any(l =>
-                                l.RecordType == key && l.RecordId == e.Id && l.CanonicalId == p.CanonicalId))
-                        .Select(p => (Guid?)p.RecordId)
-                        .FirstOrDefault()
-                    : null,
-            })
             .ToListAsync(ct);
-        return rows.Select(r => (SensorGlucoseMapper.ToDomainModel(r.Entity), r.DuplicateOf)).ToList();
+        return await WithPrimariesAsync(ctx, rows, ct);
     }
 
     /// <inheritdoc />
@@ -749,10 +787,9 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             nameof(SensorGlucose),
             ct);
 
-        return entities
+        return await ServeForEntriesAsync(ctx, [.. entities
             .Select(e => (Reading: ToDomain(e), e.DeletedAt))
-            .Select(r => new HistoryRecord<SensorGlucose>(r.Reading, r.DeletedAt is not null || !r.Reading.IsTrusted()))
-            .ToList();
+            .Select(r => new HistoryRecord<SensorGlucose>(r.Reading, r.DeletedAt is not null || !r.Reading.IsTrusted()))], ct);
     }
 
     /// <inheritdoc />

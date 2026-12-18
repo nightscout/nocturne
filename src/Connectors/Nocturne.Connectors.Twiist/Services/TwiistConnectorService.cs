@@ -34,9 +34,9 @@ public class TwiistConnectorService
         IRetryDelayStrategy retryDelayStrategy,
         TwiistAuthTokenProvider tokenProvider,
         [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService,
-        IConnectorPublisher? publisher = null,
-        TimeProvider? timeProvider = null)
-        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, publisher, timeProvider)
+        TimeProvider timeProvider,
+        IConnectorPublisher? publisher = null)
+        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, timeProvider, publisher)
     {
         _configService = configService ?? throw new ArgumentNullException(nameof(configService));
         _glucoseMapper = new TwiistGlucoseMapper(logger);

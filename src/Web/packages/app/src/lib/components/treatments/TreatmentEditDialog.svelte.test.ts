@@ -43,6 +43,7 @@ describe("TreatmentEditDialog", () => {
     });
 
     await expect.element(page.getByText("Edit record")).toBeVisible();
+    await expect.element(page.getByText("Edit the details of this record.")).toBeVisible();
     await expect.element(page.getByText("Date & time")).toBeVisible();
     await expect.element(page.getByLabelText("Absorption time (min)")).toHaveValue(180);
     await expect.element(page.getByLabelText("Carb time (min)")).toBeVisible();
@@ -53,6 +54,7 @@ describe("TreatmentEditDialog", () => {
     renderDialog({ kind: "carbs", data: { mills, carbs: 0 } });
 
     await expect.element(page.getByText("Add record")).toBeVisible();
+    await expect.element(page.getByText("Log a new record.")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Create record" })).toBeVisible();
   });
 
@@ -197,6 +199,20 @@ describe("TreatmentEditDialog", () => {
       expect(sent.dia).toBeUndefined();
       expect(sent.peak).toBeUndefined();
       expect(sent.curve).toBeUndefined();
+    });
+
+    it("sends the own-insulin flag for a typed insulin with no formulation", async () => {
+      createInsulin.mockClear();
+      await openAddInsulin();
+
+      await page.getByLabelText("Brand / name").fill("Custom insulin");
+      await expect
+        .element(page.getByRole("checkbox", { name: "This is my own insulin, not a catalog one" }))
+        .toBeChecked();
+      await page.getByRole("button", { name: "Add insulin" }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      expect(createInsulin.mock.calls[0][0].isOwnInsulin).toBe(true);
     });
 
     it("starts the concentration empty and sends none for an insulin with no formulation", async () => {

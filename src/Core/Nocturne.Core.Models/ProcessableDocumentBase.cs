@@ -1,15 +1,11 @@
-using System.Reflection;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models;
 
 /// <summary>
-/// Base class providing default implementation for sanitization methods using reflection.
-/// Properties marked with <see cref="SanitizableAttribute"/> are automatically discovered
-/// and included in HTML sanitization passes.
+/// The identity and time members every document of <see cref="IProcessableDocument"/> shares.
 /// </summary>
 /// <seealso cref="IProcessableDocument"/>
-/// <seealso cref="SanitizableAttribute"/>
 public abstract class ProcessableDocumentBase : IProcessableDocument
 {
     /// <inheritdoc />
@@ -27,10 +23,21 @@ public abstract class ProcessableDocumentBase : IProcessableDocument
     /// write-back sends a record's own key there, because Nightscout 15.0.7 and later replace a
     /// <c>_id</c> that is not an ObjectId (and, for a treatment carrying an identifier, any
     /// <c>_id</c>) with one it mints, so the pulled-back copy is only recognisable by it. Set by the
-    /// Nightscout connector's reads alone; never on the wire.
+    /// Nightscout connector's reads alone; never on the wire. Held under <see cref="LegacyIdCase.Stored"/>,
+    /// as the legacy id it names is.
     /// </summary>
     [JsonIgnore]
-    public string? UpstreamIdentifier { get; set; }
+    public string? UpstreamIdentifier { get => _upstreamIdentifier; set => _upstreamIdentifier = LegacyIdCase.Stored(value); }
+
+    private string? _upstreamIdentifier;
+
+    /// <summary>
+    /// Whether the write this document announces put a document the Nightscout connector pulled onto its
+    /// record, whose <c>data_source</c> may be another uploader's. Nightscout write-back never sends such a
+    /// document back. Set on an announced document alone; never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public bool PulledFromNightscout { get; set; }
 
     /// <inheritdoc />
     /// <remarks>
@@ -45,51 +52,4 @@ public abstract class ProcessableDocumentBase : IProcessableDocument
 
     /// <inheritdoc />
     public abstract int? UtcOffset { get; set; }
-
-    /// <inheritdoc />
-    public virtual Dictionary<string, string?> GetSanitizableFields()
-    {
-        var fields = new Dictionary<string, string?>();
-        var sanitizableProperties = GetSanitizableProperties();
-
-        foreach (var property in sanitizableProperties)
-        {
-            var value = property.GetValue(this) as string;
-            if (!string.IsNullOrEmpty(value))
-            {
-                fields.Add(property.Name, value);
-            }
-        }
-
-        return fields;
-    }
-
-    /// <inheritdoc />
-    public virtual void SetSanitizedField(string fieldName, string? sanitizedValue)
-    {
-        var sanitizableProperties = GetSanitizableProperties();
-        var property = sanitizableProperties.FirstOrDefault(p => p.Name == fieldName);
-
-        property?.SetValue(this, sanitizedValue);
-    }
-
-    /// <summary>
-    /// Gets the properties that should be sanitized. Properties marked with [Sanitizable] attribute will be included.
-    /// If no properties have the attribute, falls back to all public string properties.
-    /// </summary>
-    /// <returns>Collection of properties that should be sanitized</returns>
-    protected virtual IEnumerable<PropertyInfo> GetSanitizableProperties()
-    {
-        var allStringProperties = GetType()
-            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => p.PropertyType == typeof(string) && p.CanRead && p.CanWrite)
-            .ToList();
-
-        var attributeMarkedProperties = allStringProperties
-            .Where(p => p.GetCustomAttribute<SanitizableAttribute>() != null)
-            .ToList();
-
-        // If any properties have the attribute, use only those. Otherwise, use all string properties.
-        return attributeMarkedProperties.Any() ? attributeMarkedProperties : allStringProperties;
-    }
 }

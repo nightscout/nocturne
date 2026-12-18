@@ -10,7 +10,7 @@ using Nocturne.Core.Models.Wrapped;
 namespace Nocturne.API.Controllers.V4.Wrapped;
 
 /// <summary>
-/// The year in review: whether it is open now, and the composed story of a calendar year.
+/// The year in review: whether it is open now, and the composed story of a year (<see cref="WrappedPeriod"/>).
 /// </summary>
 /// <remarks>
 /// Like the year overview it is an aggregate of the year, behind <see cref="Scope.ReportsRead"/>; within it each

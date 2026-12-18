@@ -60,10 +60,7 @@ public class DeletedInclusiveWindowPlanTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         var statuses = await new DeviceStatusGroupRepository(
                 new TestNocturneDbContextFactory(ctx), NullLogger<DeviceStatusGroupRepository>.Instance)
@@ -93,13 +90,13 @@ public class DeletedInclusiveWindowPlanTests(RlsCompletenessFixture fx)
             "'Active', 'User', 'Default', 100, 0, false, ",
             "ix_profile_activations_tenant_start_timestamp",
             factory => read(new ProfileActivationRepository(
-                factory, new Mock<IAuditContext>().Object, NullLogger<ProfileActivationRepository>.Instance)),
+                factory, new TestAuditActor(), NullLogger<ProfileActivationRepository>.Instance)),
             "gen_random_uuid(), @tid, now() - {0} - make_interval(mins => g), {1}'l-' || g, CASE WHEN g % 25 = 0 THEN now() END, now(), now()");
 
     private static async Task<List<bool>> DeletedFlagsOfWindowAsync(string table, TestNocturneDbContextFactory factory)
     {
         var linker = new Mock<IDuplicateLinker>().Object;
-        var audit = new Mock<IAuditContext>().Object;
+        var audit = new TestAuditActor();
         return table switch
         {
             "bg_checks" => [.. (await new BGCheckRepository(factory, linker, audit, NullLogger<BGCheckRepository>.Instance)
@@ -135,14 +132,12 @@ public class DeletedInclusiveWindowPlanTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         await read(new TestNocturneDbContextFactory(ctx));
 
-        var plan = await QueryPlans.ExplainAsync(conn, capture.Command!);
+        // A legacy entries read serves duplicate groups after the window read, which reads the links.
+        var plan = await QueryPlans.ExplainAsync(conn, capture.Commands.Last(c => c.CommandText.Contains($"FROM {table} ")));
         plan.Descendants("Node Type").Should().NotContain("Seq Scan", plan.ToString());
         plan.Descendants("Index Name").Should().Equal(
             [index], $"the tenant's rows are read off the tenant-led index, not past every tenant's; plan: {plan}");

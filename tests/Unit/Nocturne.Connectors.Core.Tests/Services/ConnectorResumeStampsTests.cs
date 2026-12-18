@@ -23,8 +23,8 @@ public class ConnectorResumeStampsTests
             new ConnectorServerResolver<TestConfig>(null, null, null),
             NullLogger<ProbeConnector>.Instance,
             new RecordingRetryDelayStrategy(),
-            publisher,
-            new FakeTimeProvider(Now))
+            new FakeTimeProvider(Now),
+            publisher)
     {
         public (DateTime? Low, DateTime? High, DateTime? Kept) SeenAfterTheWrite { get; private set; }
 

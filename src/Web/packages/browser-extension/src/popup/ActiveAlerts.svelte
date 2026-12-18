@@ -81,8 +81,13 @@
         </div>
         <div class="ml-6">
           <Button variant="outline" size="xs" onclick={() => acknowledge(alert)} disabled={busyId === alert.id}>
-            <Check class="mr-1 h-3 w-3" />
-            Acknowledge
+            {#if alert.acknowledgesForEveryone}
+              <Check class="mr-1 h-3 w-3" />
+              Acknowledge
+            {:else}
+              <BellOff class="mr-1 h-3 w-3" />
+              Mute for me
+            {/if}
           </Button>
         </div>
       </div>

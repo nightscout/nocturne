@@ -1,5 +1,6 @@
 <!-- Meals, from the carb entries: the steady ones, the pre-boluses and the walks after. -->
 <script lang="ts">
+  import { onePlacePercent } from "#lib/utils/formatting.js";
   import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
   import { countUp } from "../engine/count-up.js";
   import { plot } from "../engine/dot-field.svelte.js";
@@ -60,7 +61,7 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="2000ms"
     >
-      That is {numberText(steady.percent ?? 0, 1)}% of the meals with enough readings. Here are {curves.length}
+      That is {onePlacePercent(steady.percent ?? 0)} of the meals with enough readings. Here are {curves.length}
       of them. For three hours after each one, glucose stayed between {glucoseText(
         view.range.low,
         view.unit
@@ -107,8 +108,8 @@
     >
       Each dot is one meal, placed by the minutes before it that the insulin went in. Typically {numberText(
         typical
-      )} minutes before you ate. That is {numberText(pre.percent ?? 0, 1)}% of the meals you gave
-      insulin for.
+      )} minutes before you ate. That is {onePlacePercent(pre.percent ?? 0)} of the meals you gave insulin
+      for.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Walks && slide.walks}

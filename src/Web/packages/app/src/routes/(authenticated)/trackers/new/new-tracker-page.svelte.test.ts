@@ -76,8 +76,8 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", async () => {
   };
 });
 
-vi.mock("$app/navigation", async (original) => ({
-  ...(await original<typeof import("$app/navigation")>()),
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   goto,
 }));
 

@@ -129,7 +129,10 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         if (deleted.All(e => DeviceEventPrecedence.IsInferred(e.IsInferred, e.DataSource)))
             return DuplicateDelete.PromoteSurvivor;
 
-        var others = await DuplicateGroupPrimaries.GroupMatesOf(ctx, RecordType.DeviceEvent, rows)
+        var mates = await DuplicateGroupPrimaries.GroupMatesAsync(
+            ctx, RecordType.DeviceEvent, await rows.Select(e => e.Id).ToArrayAsync(ct), ct);
+        var others = await DuplicateGroupPrimaries.GroupCopies(ctx.DeviceEvents)
+            .Where(e => mates.Contains(e.Id))
             .Select(e => new { e.IsInferred, e.DataSource })
             .ToListAsync(ct);
         return others.All(e => DeviceEventPrecedence.IsInferred(e.IsInferred, e.DataSource))
@@ -249,18 +252,20 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         var entities = await ctx.ExecuteInTransactionAsync(async token =>
         {
             await ctx.PlanForEachArrayAsync(Math.Max(times.Length, excluded.Length), token);
-            return await ctx.DeviceEvents.FromSql($"""
+            return await ctx.DeviceEvents.FromSql(LiveRows.Apply(tenant, $"""
                 SELECT * FROM device_events WHERE id IN (
                     SELECT f.id FROM unnest({times}::timestamptz[]) a(at)
                     CROSS JOIN LATERAL (
                         SELECT e.id FROM device_events e
-                        WHERE e.tenant_id = {tenant} AND e.event_type = {type} AND e."timestamp" > a.at
-                          AND e.deleted_at IS NULL AND e.correlation_id IS NOT NULL AND e.legacy_id <> ''
+                        WHERE LIVE_ROWS(e) AND e.event_type = {type} AND e."timestamp" > a.at
+                          AND e.correlation_id IS NOT NULL AND e.legacy_id <> ''
                           AND NOT (e.id = ANY({excluded}))
                           AND ({storedBy}::timestamptz IS NULL OR e.sys_created_at <= {storedBy}::timestamptz)
                         ORDER BY e."timestamp", e.id
                         LIMIT 1) f)
-                """).AsNoTracking().ToListAsync(token);
+                """,
+                // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                "e")).AsNoTracking().ToListAsync(token);
         }, ct: ct);
         return [.. entities.Select(DeviceEventMapper.ToDomainModel)];
     }
@@ -393,7 +398,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
 
     /// <inheritdoc />
     /// <remarks>
-    /// Reads the survivors of the matching events (<see cref="DuplicateGroupPrimaries.SurvivorsOf"/>), so
+    /// Reads the newest survivor of the matching events (<see cref="DuplicateGroupPrimaries.ReadNewestSurvivorAsync"/>), so
     /// a change whose survivor is of another kind, an inferred reservoir change a person recorded as an
     /// insulin change say, is still found. The bound applies to the survivor as well as to the copies it
     /// was found by, since a survivor may be dated after the copy that matched.
@@ -407,14 +412,10 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         if (asOf is { } cutoff)
             query = query.Where(e => e.Timestamp <= cutoff);
 
-        var survivors = DuplicateGroupPrimaries.SurvivorsOf(ctx, RecordType.DeviceEvent, query);
-        if (asOf is { } survivorCutoff)
-            survivors = survivors.Where(e => e.Timestamp <= survivorCutoff);
-
-        var entity = await survivors
-            .AsNoTracking()
-            .OrderByDescending(e => e.Timestamp)
-            .FirstOrDefaultAsync(ct);
+        var entity = await DuplicateGroupPrimaries.ReadNewestSurvivorAsync(
+            ctx, RecordType.DeviceEvent, query,
+            survivors => asOf is { } survivorCutoff ? survivors.Where(e => e.Timestamp <= survivorCutoff) : survivors,
+            ct);
 
         return entity is null ? null : DeviceEventMapper.ToDomainModel(entity);
     }
@@ -438,10 +439,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         if (patientDeviceId.HasValue)
             query = query.Where(e => e.PatientDeviceId == patientDeviceId.Value);
 
-        var entity = await DuplicateGroupPrimaries.SurvivorsOf(ctx, RecordType.DeviceEvent, query)
-            .AsNoTracking()
-            .OrderByDescending(e => e.Timestamp)
-            .FirstOrDefaultAsync(ct);
+        var entity = await DuplicateGroupPrimaries.ReadNewestSurvivorAsync(ctx, RecordType.DeviceEvent, query, survivors => survivors, ct);
 
         return entity is null ? null : DeviceEventMapper.ToDomainModel(entity);
     }
@@ -454,12 +452,11 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var eventTypeStrings = eventTypes.Select(t => t.ToString()).ToList();
-        return await DuplicateGroupPrimaries.SurvivorsOf(
-                ctx, RecordType.DeviceEvent,
-                ctx.DeviceEvents.Where(e => eventTypeStrings.Contains(e.EventType) && e.Timestamp >= since))
-            .Where(e => e.Timestamp >= since)
-            .AsNoTracking()
-            .CountAsync(ct);
+        return await DuplicateGroupPrimaries.ReadSurvivorsAsync(
+            ctx, RecordType.DeviceEvent,
+            ctx.DeviceEvents.Where(e => eventTypeStrings.Contains(e.EventType) && e.Timestamp >= since),
+            (survivors, token) => survivors.Where(e => e.Timestamp >= since).AsNoTracking().CountAsync(token),
+            ct);
     }
 
     /// <inheritdoc />

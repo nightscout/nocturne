@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { isHttpError, isRedirect } from "@sveltejs/kit";
+import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 
 const createIssue = vi.fn();
 
 vi.mock("$app/server", () => ({
   getRequestEvent: () => ({
     locals: {
+      ...signInLocals(false, "/support"),
       apiClient: { support: { createIssue } },
     },
   }),

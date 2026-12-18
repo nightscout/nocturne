@@ -199,7 +199,6 @@ public class DtoMappingStageTests
 
         // Assert
         result.GlucoseData.Should().HaveCount(1);
-        result.GlucoseYMax.Should().BeGreaterThan(0);
         result.BolusMarkers.Should().HaveCount(1);
         result.CarbMarkers.Should().HaveCount(1);
         result.BgCheckMarkers.Should().HaveCount(1);
@@ -374,6 +373,72 @@ public class DtoMappingStageTests
             CancellationToken.None);
 
         result.OverrideSpans.Should().ContainSingle().Which.Color.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CarbMarkerLabelsCutToTwentyCharactersNeverEndOnHalfASurrogatePair()
+    {
+        var carbIntake = new CarbIntake
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime,
+            Carbs = 30.0,
+        };
+        _mockTreatmentFoodService
+            .Setup(s => s.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 0, FoodName = new string('b', 19) + "\U0001F600tail" },
+                new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 30, FoodName = new string('o', 19) + "\U0001F600tail" },
+                new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 60, FoodName = null },
+            ]);
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                StateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>(),
+                DisplayCarbIntakes = [carbIntake],
+            },
+            CancellationToken.None);
+
+        result.CarbMarkers.Single(m => !m.IsOffset).Label.Should().Be(new string('b', 19));
+        result.CarbMarkers.Where(m => m.IsOffset).Select(m => m.Label)
+            .Should().BeEquivalentTo([new string('o', 19), null]);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CarbMarkerLabelsJoinTheFoodNamesOfOneOffset()
+    {
+        var carbIntake = new CarbIntake
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime,
+            Carbs = 30.0,
+        };
+        _mockTreatmentFoodService
+            .Setup(s => s.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 0, FoodName = "Egg" },
+                new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 0, FoodName = "Ham" },
+                new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 90, FoodName = "Rice" },
+                new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 90, FoodName = "Beans" },
+            ]);
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                StateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>(),
+                DisplayCarbIntakes = [carbIntake],
+            },
+            CancellationToken.None);
+
+        result.CarbMarkers.Single(m => !m.IsOffset).Label.Should().Be("Egg, Ham");
+        result.CarbMarkers.Single(m => m.IsOffset).Label.Should().Be("Rice, Beans");
     }
 
     [Fact]
@@ -564,7 +629,6 @@ public class DtoMappingStageTests
 
         result.GlucoseData.Select(g => g.Sgv).Should().Equal(120);
         result.InvalidGlucoseData.Select(g => g.Sgv).Should().Equal(350);
-        result.GlucoseYMax.Should().Be(370);
     }
 
     [Fact]

@@ -45,7 +45,7 @@ cargo test -p water-ui-infra --release --test reveal_preserves_the_artwork -- --
 | Export | `PngExporter` unpremultiply, sRGB round-trip, valid PNG header |
 | Scene tools (wasm crate) | every id builds on both surfaces with the same palette; unknown artwork/palette are typed; palette JSON documents accepted; surface/detail parsing; intensity monotone and in-bounds; strip stitching caps; manifest shape |
 | Mask hashes | `tests/mask_hashes.rs`: every catalogue `SetMask` at every detail and both grounds, rasterised at the scene's own resolution and aspect, folded into one FNV-1a hash per detail against literals from the original code |
-| Lucide icons | `tests/lucide.rs`: every test-set icon builds a valid scene for every detail and both grounds with the shipped hints; Small is simpler than Large; same inputs build identical scenes; `fill` moves exactly the named subpaths to bodies |
+| Lucide icons | `tests/lucide.rs`: every test-set icon builds a valid scene for every detail and both grounds with the shipped hints; Small is simpler than Large; same inputs build identical scenes; every subpath is one line (a body stroke plus tapered pools, no pools at Small) set and dried before the underwash at every detail, with only the wash (and an enclosed detail's tint) stencilled; `fill` tints exactly the named subpaths; the mirrored hints equal the shipped table; the ink-first default keeps the sheet wet past 0.70 of its ticks (0.98 measured, against 0.61-0.63 wash-first). Unit tests in `authoring/svg.rs` cover the wash keeping to a concave icon's silhouette, pools at landings, turns and reloads, and arc flags packed without separators |
 
 ### Web (`water-ui`)
 
@@ -150,6 +150,15 @@ Perf: the existing single-instance numbers below stand; the multi-instance
 measurement (several artworks sharing one engine host) is pending.
 
 ## Lucide visual review
+
+The review below is of the first, stencil-and-mark mapping and its hint pass.
+The ink-and-wash mapping that replaced it was reviewed by rendering all
+eighteen icons with `render_lucide` at 48 px and 512 px on light and dark
+grounds (`slate`, plus `ember` and `water` for eight of them): every icon
+reads at both sizes without a hint. Known weaknesses: `fingerprint` is at the
+limit of what 48 px holds, the lines are near-black and marker-like in `slate`
+where `ember` and `water` read as paint, and on a dark ground the places the
+loose wash misses show as dark slivers inside an outline.
 
 The eighteen Lucide-derived icons were rendered at 48 px and large, on light
 and dark ground, and reviewed in three batches by a vision model with the
@@ -271,6 +280,115 @@ which keeps the name section, and record a CPU profile of the scenario (DevTools
 or CDP `Profiler` from Playwright). Wasm-opt inlines single-caller functions, so
 a function's self time can include a callee that no longer appears by name.
 
+`bench/boot.mjs` times the engine boot on a scenario page, each repeat in a
+fresh Chrome: `node bench/boot.mjs --scenario wash --repeats 6 --headed`
+(`--dist <dir>` builds into and serves another directory, so two engine builds
+can be probed in turn). It reports `initMs`, the adapter and device requests,
+the first tier's asynchronous compile, the engine's own creates, the time from
+engine-ready to the first presented frame, when the deferred tier finished, long
+tasks, and the longest `requestAnimationFrame` gap inside each stage, which is
+how a presentation stall with an idle main thread shows up.
+
+### Engine boot (Chrome 158, Windows 11, RTX 4070 SUPER, D3D12; `wash`, headed, fresh profile per run)
+
+Median of 12 runs each, the two builds interleaved; ms.
+
+| Stage | Before | After |
+|---|---|---|
+| `requestAdapter` (the page's capability probe) | 93 | 99 |
+| `requestDevice` | 31, or 260-330 inside the browser's first ~0.7 s | same |
+| First-tier asynchronous compile, wall | 224 (25 pipelines) | 216 (22 pipelines) |
+| The engine's own creates, wall | 94 (one clamped `setTimeout` each) | 5 |
+| `initMs` less `requestDevice` | 324 | 225 |
+| Engine ready to first presented frame | 60 | 60 |
+| Deferred tier compiled, after engine ready | - | 105 |
+| Longest frame gap during compile / creates | 22 / 18 | 19 / 18 |
+| Long tasks during init | 0 | 0 |
+
+Compiled one at a time the 25 pipelines take 1.1 s (`render` 112 ms,
+`fs_render` 121 ms, the simulation passes 23-89 ms each); in parallel on Dawn's
+workers they take about 0.2 s, bounded by `fs_render`, and the longest frame
+gap in that window was 52 ms across the runs before and 24 ms after. The one stall measured is `requestDevice` when it lands in the first
+~0.7 s of a freshly launched browser (260-330 ms, presentation frozen for its
+length); issued later it takes 31 ms and holds no frame. A fresh Chrome per run
+puts every benchmark boot in that window about half the time. The 60 ms from
+engine ready to the first frame is the scene, not the boot: about 16 ms creating
+the instance (8 ms of it the simulation-resolution paper noise), 15 ms in the
+first step's stamps, and the wait for the next frame.
+
+`--sequence` runs one profile directory through a first load just after
+launch (`cold`), two more navigations in the same browser (`warm-nav`), a
+relaunch on the same profile (`warm-launch`) and one more navigation
+(`warm-launch-nav`), with times from navigation start. `--page early.html` and
+`--page preload.html` are the bench page with what an SSR host adds to its head
+(the inline adapter/device script; that and the preload hints), and
+`--query "prewarm=1&hydrate=400"` starts the boot at module evaluation and holds
+the mount back 400 ms.
+
+### Engine boot from navigation start (same machine; `--sequence --headed --repeats 5`)
+
+Median ms from navigation start, the navigation after a relaunch on a used
+profile (`warm-launch-nav`, the quietest of the warm phases; n = 5 each).
+"Before" is the engine with none of the boot work, "at mount" the boot as it
+now runs when nothing starts it early.
+
+| | Before | At mount | `prewarmEngine()` | + early script and preload |
+|---|---|---|---|---|
+| Boot starts (adapter asked for) | 115 | 125 | 51 | 25 |
+| Adapter | 187 | 178 | 137 | 105 |
+| Module loaded | 260 | 296 | 138 | 125 |
+| Device | 298 | 266 | 190 | 137 |
+| Pipelines compiled | 307 | 308 | 202 | 165 |
+| Engine ready | 402 | 315 | 208 | 171 |
+| First presented frame | 465 | 380 | 268 | 232 |
+| Mount to first presented frame | 385 | 235 | 192 | 176 |
+
+The same on a fresh profile just after launch (`cold`): first presented frame
+at 943, 813, 912 and 955 ms, with ranges of several hundred ms that overlap:
+the page itself mounts anywhere from 70 to 840 ms after navigation in a browser
+that is still starting, and the device request stalls there (below). The cold
+pipeline compile is 227 ms before and 165-180 ms now. With the mount held back
+400 ms the engine is ready before it, and the first frame follows the mount by
+68-70 ms warm (213 ms cold), which is the scene's own work: creating the
+instance, its first step, and two frame boundaries.
+
+What sets the warm floor, about 200 ms from the first script: the adapter
+request (80-90 ms; 40 ms at best), the device request (31 ms), creating 22
+pipelines from Dawn's cache (6 ms of compile, about 30 ms in all with the
+engine's own creates and their validation), and the 60-70 ms from engine ready
+to the first frame. The first three are round trips to the GPU process and run
+strictly in that order.
+
+- **Dawn's shader cache persists.** The first-tier compile is 165-230 ms on a
+  fresh profile and 5-8 ms on every later load, including after the browser
+  is restarted.
+- **The slow `requestDevice` is a browser-launch effect.** In 90 navigations
+  of an already running browser it took 29-54 ms in 87 and 111-129 ms in three (all
+  the second navigation after a relaunch); in the first navigation after a
+  launch it took 28-277 ms, and 250-264 ms in all five runs where the early
+  script issued it 200 ms after a first launch.
+- **What bounds the cold compile.** Alone in a fresh browser, `fs_render`
+  compiles in 129 ms, `render` in 107 ms, the simulation passes in 38-86 ms
+  each, `generate_paper` in 66 ms and a trivial fragment shader in 25 ms (DXC;
+  with `use_dxc` off the first tier takes 430 ms instead of 205 ms). Parsing
+  the modules is 10 ms. In parallel the 22 took 205 ms because the display
+  pipeline was asked for last and waited for a worker; asked for first, 154 ms
+  in isolation and 165-180 ms in the engine. Removing parts of `shade` one at a
+  time (the luminous branch, the presence taps, the state taps, the
+  Kubelka-Munk layers) saved 8-25 ms each and 59 ms together, so no one part
+  of it is the cost. The main worktree's fused passes and paper tooth measured
+  the same in total (215 ms in parallel, `fs_render` 133 ms alone,
+  `velocity_solve` 109 ms).
+- **The wasm** is 833 KB, 354 KB gzip, 287 KB brotli, loaded with
+  `instantiateStreaming`. It links no shader compiler (wgpu's WebGPU backend
+  only); the largest items are the catalogue authoring (85 KB in one function)
+  and read-only data (about 170 KB: shaders and artwork).
+
+Native (`render_native --bench`, "device init", 8 interleaved runs): 1173 ms
+median (888-3519) before, 456 ms (362-1047) after. Before, the time was
+instance creation and adapter enumeration across Vulkan, D3D12 and OpenGL
+(1.1-5.2 s); the modules took 8 ms and all 22 pipelines 20-100 ms.
+
 ## Limitations
 
 - **Single alpha per pixel** (`ALPHA_SOFTNESS = 0.6`): a chromatic glaze loses a
@@ -290,13 +408,23 @@ a function's self time can include a callee that no longer appears by name.
   one-cell mark keeps its full weight rather than being rounded. The grid is
   fixed per detail tier rather than raised, because the simulation is not
   scale invariant; see "Resolution" in `pigment-and-compositing.md`.
-- **The 600 ms reveal at a 512 grid can exceed the 16 ms frame budget** on the
-  largest heroes: at `extraLarge` complexity (tick scale 1.25) the reveal needs
-  ~18 ticks/frame at 60 fps, and at 512 each tick costs ~0.8-1.4 ms on the GPU
-  (measured, per-tick numbers in the resolution report), so a large hero is
-  ~14-25 ms/frame. The scheduler's catch-up keeps it correct, but not a smooth
-  60 fps at the biggest backing sizes. Only an explicit `simResolution` takes
-  a reveal there; the largest tier's own grid is 384.
+- **The 600 ms brushwork runs close to the frame budget on the largest
+  artworks.** The paint phase of a default 3 s reveal affords 216 ticks (36
+  frames at 60 fps, `DEFAULT_TICK_BUDGET` = 6 a frame). Every unstaged artwork
+  now asks for less at every tier: at most 211 (`footprints` at `extraLarge`,
+  5.9 ticks/frame), the four wide scenes 200-206 at `large` and `extraLarge`
+  (they were 255-318 and 317-397, so they slipped and drew at about half
+  speed), and the median artwork 160 at `large` and 185 at `extraLarge`. The
+  tail then runs 0.67 ticks/frame (at most 96 ticks over 144 frames). At a 512
+  grid a tick costs ~0.8-1.4 ms on the GPU (an earlier measurement; per-tick
+  numbers in the resolution report), so the busiest paint frames carry ~5-8 ms
+  of simulation there; only an explicit `simResolution` takes a reveal to 512,
+  the largest tier's own grid is 384. Two things still exceed the budget and
+  slip rather than stutter: a reveal shorter than 3 s affords proportionally
+  fewer paint ticks (a 1200 ms accent 86, which `selection-edge` at 88 and
+  `tab-underline` at 85 sit on at `extraLarge`), and the staged
+  `hub-dawn-ridges` runs 140-350 ticks a stage, paced by the host's seek
+  rather than by the reveal curve.
 - **Baked assets stay at their baked detail**; the resolution override applies
   to live mode only.
 - **Worker agents could not view images**, so visual verdicts came from the
@@ -305,8 +433,12 @@ a function's self time can include a callee that no longer appears by name.
 - **`GpuEngine::apply` submits one command buffer per operation and `render`
   blocks on readback** - fine for authoring and export; an interactive host
   would want to batch.
-- **Device init is slow** (4-6 s native, ~2.1 s cold in the browser) because all
-  shaders compile at engine creation; a pipeline cache is a later optimisation.
+- **Device init is not instant** (about 0.4-1 s native, 0.25-0.3 s cold in the
+  browser plus the device request; see "Engine boot"). Natively it is the
+  Vulkan instance and device; in the browser, the present shader's compile.
+  A native `wgpu::PipelineCache` is not wired up: on the desktop driver
+  measured the pipelines cost 20-100 ms and the driver caches them itself. It
+  was not measured on Android.
 - **Baked strip cross-fade is not a true linear blend**; at 10-12 frames the
   difference is not visible.
 - **`quality` is accepted but inert**; `offscreenCanvas` is probed but not used.

@@ -4,7 +4,7 @@
   import {
     missingTherapySettingCopy,
     therapyCalculationLabel,
-  } from "#lib/utils/missing-therapy-setting.js";
+  } from "#lib/utils/missing-therapy-setting.svelte.js";
 
   let {
     gaps,
@@ -23,7 +23,7 @@
       {@const copy = missingTherapySettingCopy(gap.setting)}
       <li>
         {#if linked}
-          <!-- eslint-disable svelte/no-navigation-without-resolve -- copy.href is resolved in missing-therapy-setting.ts -->
+          <!-- eslint-disable svelte/no-navigation-without-resolve -- copy.href is resolved in missing-therapy-setting.svelte.ts -->
           <a href={copy.href} class="font-medium text-foreground underline underline-offset-4">
             {copy.label}.
           </a>

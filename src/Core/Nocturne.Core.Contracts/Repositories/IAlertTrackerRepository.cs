@@ -126,13 +126,27 @@ public interface IAlertTrackerRepository
     /// <remarks>
     /// <paramref name="work"/> can run more than once when the store retries a transient failure.
     /// Each attempt starts from the store's committed rows, not from what an earlier attempt read
-    /// or wrote. A failure can leave it unknown whether the commit landed: the store then asks
-    /// <paramref name="verifySucceeded"/>, with the result that attempt produced, whether its
-    /// writes are there, and returns that result instead of running <paramref name="work"/>
-    /// again. Without it, a commit that landed but reported failure runs the work twice.
+    /// or wrote. A commit that landed but reported failure runs the work again.
     /// </remarks>
     Task<T> ExecuteInTransactionAsync<T>(
         Func<IAlertTrackerRepository, CancellationToken, Task<T>> work,
-        Func<IAlertTrackerRepository, T, CancellationToken, Task<bool>>? verifySucceeded = null,
+        CancellationToken ct = default) => work(this, ct);
+
+    /// <summary>
+    /// <see cref="ExecuteInTransactionAsync{T}"/> for a compare-and-set <paramref name="work"/>: one
+    /// that re-checks under the rule's lock what it read, so a replay of an attempt that committed
+    /// finds that changed and writes nothing. A commit that reported failure is judged by whether the
+    /// attempt's own transaction committed, which no later writer can change, and a committed
+    /// attempt's result is returned instead of running the work again.
+    /// </summary>
+    /// <param name="work">The attempt. It runs again from the start on a transient failure.</param>
+    /// <param name="standsWithoutCheck">
+    /// Whether the result is one a replay would return again, such as an attempt that found the state
+    /// changed and wrote nothing, so it stands without asking whether the commit landed.
+    /// </param>
+    /// <param name="ct">The cancellation token.</param>
+    Task<T> ExecuteInTransactionJudgedByCommitAsync<T>(
+        Func<IAlertTrackerRepository, CancellationToken, Task<T>> work,
+        Func<T, bool> standsWithoutCheck,
         CancellationToken ct = default) => work(this, ct);
 }

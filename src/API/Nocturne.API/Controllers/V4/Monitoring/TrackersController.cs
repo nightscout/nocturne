@@ -47,11 +47,11 @@ public class TrackersController : ControllerBase, IWriteScopedController
     /// Initializes a new instance of <see cref="TrackersController"/>.
     /// </summary>
     /// <param name="trackers">The tracker module every read and write goes through.</param>
-    /// <param name="timeProvider">The clock a range and the templates default from; the system clock when null.</param>
-    public TrackersController(ITrackerService trackers, TimeProvider? timeProvider = null)
+    /// <param name="timeProvider">The clock a range and the templates default from.</param>
+    public TrackersController(ITrackerService trackers, TimeProvider timeProvider)
     {
         _trackers = trackers;
-        _time = timeProvider ?? TimeProvider.System;
+        _time = timeProvider;
     }
 
     #region Helpers

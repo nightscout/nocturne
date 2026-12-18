@@ -1,4 +1,3 @@
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -101,19 +100,8 @@ internal readonly record struct ReadingTrend(decimal? Rate, TrendBucket? Bucket)
         return (reading.Mgdl.ToDecimal() - previous.Mgdl.ToDecimal()) / minutes;
     }
 
-    /// <summary>
-    /// The bucket of the arrow a CGM client draws for <paramref name="rate"/>: fast beyond
-    /// <see cref="GlucoseConstants.DoubleArrowMgdlPerMinute"/> either way, flat within
-    /// <see cref="GlucoseConstants.AngledArrowMgdlPerMinute"/> either way, each edge strict.
-    /// </summary>
-    internal static TrendBucket BucketOf(decimal rate) => rate switch
-    {
-        > GlucoseConstants.DoubleArrowMgdlPerMinute => TrendBucket.RisingFast,
-        > GlucoseConstants.AngledArrowMgdlPerMinute => TrendBucket.Rising,
-        >= -GlucoseConstants.AngledArrowMgdlPerMinute => TrendBucket.Flat,
-        >= -GlucoseConstants.DoubleArrowMgdlPerMinute => TrendBucket.Falling,
-        _ => TrendBucket.FallingFast,
-    };
+    internal static TrendBucket BucketOf(decimal rate) =>
+        BucketOf(DirectionExtensions.FromRate(rate).ToGlucoseDirection())!.Value;
 
     /// <summary>
     /// <see cref="BucketOf(decimal)"/> read through the rate range each arrow stands for

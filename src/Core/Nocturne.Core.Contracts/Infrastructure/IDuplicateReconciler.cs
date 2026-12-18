@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Infrastructure;
@@ -48,4 +49,17 @@ public interface IDuplicateReconciler
     /// </summary>
     /// <returns>One entry per record type that had any.</returns>
     Task<IReadOnlyList<DuplicateFlagDrift>> AuditDuplicateFlagsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Moves, for the current tenant, the primary of every duplicate group a relay connector's copy leads
+    /// and another source also holds onto the member the survivor rule picks, a slice at a time, silently
+    /// and with one audit row per slice that moved any. The caller's reads must not be history-clamped.
+    /// </summary>
+    /// <returns>Where the next slice resumes, and the model types of the groups it moved.</returns>
+    Task<RelayPrimaryRepickSlice> RepickRelayPrimariesAsync(JobCursor? from, CancellationToken cancellationToken = default);
 }
+
+/// <summary>One slice of <see cref="IDuplicateReconciler.RepickRelayPrimariesAsync"/>.</summary>
+/// <param name="Next">Where the next slice resumes, or null when every group has been walked.</param>
+/// <param name="MovedModels">The model types of the records whose group the slice moved, each once.</param>
+public sealed record RelayPrimaryRepickSlice(JobCursor? Next, IReadOnlyList<Type> MovedModels);

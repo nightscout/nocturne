@@ -278,7 +278,7 @@ describe("AppSidebar", () => {
     );
   });
 
-  it("draws the glucose sparkline in the viewer's line colour mode", async () => {
+  it("draws the glucose sparkline in the viewer's line colour mode, with no therapy state in the store", async () => {
     chartLineColorMode.current = "threshold";
     try {
       const { container } = render(Harness, {});

@@ -51,7 +51,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
         AssertDeletedLookupAsync(
             "sensor_glucose", SensorGlucoseColumns, SensorGlucoseValues,
             (factory, ids) => new SensorGlucoseRepository(
-                    factory, new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
+                    factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
                     NullLogger<SensorGlucoseRepository>.Instance)
                 .GetDeletedLegacyIdsAsync(ids));
 
@@ -70,7 +70,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
                 : "gen_random_uuid(), @tid, now() - make_interval(mins => g), {0}, {1}, {2}, now(), now()",
             (factory, ids) =>
             {
-                var audit = new Mock<IAuditContext>().Object;
+                var audit = new TestAuditActor();
                 return table switch
                 {
                     "aps_snapshots" => new ApsSnapshotRepository(factory, audit, NullLogger<ApsSnapshotRepository>.Instance)
@@ -126,10 +126,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         var blocks = await ctx.GetBlockingLegacyIdsAsync<TEntity>(lookedUp);
 
@@ -168,10 +165,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         (await read(new TestNocturneDbContextFactory(ctx), lookedUp)).Should().BeEquivalentTo(
             lookedUp.Where(id => id.StartsWith("swept-") || id.StartsWith("user-")),

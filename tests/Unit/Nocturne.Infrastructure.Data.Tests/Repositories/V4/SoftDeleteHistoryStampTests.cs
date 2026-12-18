@@ -99,7 +99,7 @@ public class SoftDeleteHistoryStampTests : IDisposable
         // Two sources' copies of one note. The user deleted the event, so neither copy may be
         // promoted to keep it visible, whichever one the delete named.
         var (primary, copy) = await SeedNotesAsync();
-        var repository = NotesAs(new UserAuditContext());
+        var repository = NotesAs(User());
         var cursor = new DateTimeOffset(Written, TimeSpan.Zero).ToUnixTimeMilliseconds();
 
         await repository.DeleteAsync(deletePrimary ? primary : copy, WriteOrigin.Live);
@@ -123,7 +123,7 @@ public class SoftDeleteHistoryStampTests : IDisposable
         bool restorePrimary)
     {
         var (primary, copy) = await SeedNotesAsync();
-        var repository = NotesAs(new UserAuditContext());
+        var repository = NotesAs(User());
         await repository.DeleteAsync(primary, WriteOrigin.Live);
         var cursor = await SyncTheTombstonesAsync();
 
@@ -136,7 +136,7 @@ public class SoftDeleteHistoryStampTests : IDisposable
     public async Task Bulk_restoring_the_non_primary_copy_restores_its_group_with_one_live_primary()
     {
         var (primary, copy) = await SeedNotesAsync();
-        var repository = NotesAs(new UserAuditContext());
+        var repository = NotesAs(User());
         await repository.DeleteAsync(copy, WriteOrigin.Live);
         var cursor = await SyncTheTombstonesAsync();
 
@@ -151,7 +151,7 @@ public class SoftDeleteHistoryStampTests : IDisposable
     public async Task Restoring_a_copy_whose_primary_another_delete_took_makes_the_restored_copy_primary()
     {
         var (primary, copy) = await SeedNotesAsync();
-        var repository = NotesAs(new UserAuditContext());
+        var repository = NotesAs(User());
         await repository.DeleteAsync(primary, WriteOrigin.Live);
         // The primary went in an earlier delete than the copy, so the two are not one delete's group.
         await _context.Notes.IgnoreQueryFilters().Where(n => n.Id == primary)
@@ -208,7 +208,7 @@ public class SoftDeleteHistoryStampTests : IDisposable
             .SetProperty(n => n.LegacyId, "65f000000000000000000bbb")
             .SetProperty(n => n.DataSource, "source-a")
             .SetProperty(n => n.SyncIdentifier, "sync-a"));
-        var repository = NotesAs(new UserAuditContext());
+        var repository = NotesAs(User());
 
         var deleted = bySyncIdentifier
             ? await repository.DeleteBySyncIdentifierAsync("source-a", "sync-a", WriteOrigin.Live)
@@ -301,7 +301,8 @@ public class SoftDeleteHistoryStampTests : IDisposable
             context.SensorGlucose.Selected(RecordSelector.ForSource("source-a")), SystemAuditContext.ForService("test"), "data_source=source-a");
 
         deleted.Should().Be(count);
-        _statements.Count("SELECT", s => s.Contains("FROM \"linked_records\"", StringComparison.Ordinal)).Should().Be(1 + 3, "one lookup of the groups, then one read per chunk");
+        _statements.Count("SELECT", s => s.Contains("FROM \"linked_records\"", StringComparison.Ordinal)).Should().Be(1 + 3 + 2 * 3,
+            "one lookup of the groups, then one read per chunk, then per chunk the groups and links the identity check reads");
         await using var verify = _db.CreateContext();
         (await verify.LinkedRecords.Where(l => l.IsPrimary).Select(l => l.RecordId).ToListAsync())
             .Order().Should().Equal(copies.Order());
@@ -318,8 +319,8 @@ public class SoftDeleteHistoryStampTests : IDisposable
         var rows = context.SensorGlucose.Selected(RecordSelector.ForSource("source-a"));
         _statements.FailOn(s => s.StartsWith("UPDATE \"linked_records\"", StringComparison.Ordinal), ordinal: 2);
         Func<Task> act = withEntities
-            ? () => context.AuditedSoftDeleteWithEntitiesAsync(rows, new UserAuditContext(), "data_source=source-a")
-            : () => context.AuditedSoftDeleteAsync(rows, new UserAuditContext(), "data_source=source-a");
+            ? () => context.AuditedSoftDeleteWithEntitiesAsync(rows, User(), "data_source=source-a")
+            : () => context.AuditedSoftDeleteAsync(rows, User(), "data_source=source-a");
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("injected*");
         _statements.Count("UPDATE", s => s.StartsWith("UPDATE \"linked_records\"", StringComparison.Ordinal)).Should().Be(2, "the demote ran and the promote failed, inside the delete's transaction");
@@ -334,7 +335,7 @@ public class SoftDeleteHistoryStampTests : IDisposable
         var (primary, copy) = await SeedNotesAsync();
         await _context.Notes.Where(n => n.Id == primary)
             .ExecuteUpdateAsync(s => s.SetProperty(n => n.LegacyId, "65f000000000000000000ccc"));
-        var repository = NotesAs(new UserAuditContext());
+        var repository = NotesAs(User());
         var failing = bulk ? "UPDATE \"notes\"" : "INSERT INTO \"mutation_audit_log\"";
         _statements.FailOn(s => s.Contains(failing, StringComparison.Ordinal));
 
@@ -375,8 +376,8 @@ public class SoftDeleteHistoryStampTests : IDisposable
             new SystemAuditContext(), NullLogger<StateSpanRepository>.Instance);
 
         var deleted = activity
-            ? await repository.DeleteActivityStateSpanAsync(primary.Id.ToString())
-            : await repository.DeleteStateSpanAsync(primary.Id.ToString());
+            ? await repository.DeleteActivityStateSpanAsync(primary.Id.ToString(), WriteOrigin.Live)
+            : await repository.DeleteStateSpanAsync(primary.Id.ToString(), WriteOrigin.Live);
 
         deleted.Select(s => s.Id).Should().Equal(primary.Id.ToString(), copy.Id.ToString());
         await using var verify = _db.CreateContext();
@@ -453,17 +454,7 @@ public class SoftDeleteHistoryStampTests : IDisposable
         return (primary.Id, copy.Id);
     }
 
-    private sealed class UserAuditContext : IAuditContext
-    {
-        public Guid? SubjectId { get; } = Guid.CreateVersion7();
-        public string? SubjectName => "tester";
-        public string? AuthType => "SessionCookie";
-        public string? IpAddress => null;
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => "DELETE /api/v4/test";
-        public bool IsSystem => false;
-    }
+    private static TestAuditActor User() => new() { SubjectName = "tester" };
 
     private static SensorGlucoseEntity Glucose(string source, double mgdl, DateTime? at = null) => new()
     {

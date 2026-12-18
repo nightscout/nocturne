@@ -44,6 +44,33 @@ public class ChartOptionsTests
     {
         Enum.GetValues<PredictionDisplayMode>().Select(Wire).Should().Equal("cone", "lines", "main", "iob", "zt", "uam", "cob");
         Enum.GetValues<ChartColorMode>().Select(Wire).Should().Equal("continuous", "threshold", "single");
+        Enum.GetValues<ChartAreaMode>().Select(Wire).Should().Equal("off", "full", "baseline", "deviation");
+    }
+
+    [Fact]
+    public void The_area_modes_are_the_ones_a_preference_accepts()
+    {
+        var served = Enum.GetValues<ChartAreaMode>().Select(Wire).ToList();
+
+        served.Should().BeEquivalentTo(UserDisplayPreferences.AllowedAreaModes);
+        foreach (var mode in served)
+            new UserDisplayPreferences { Chart = new() { AreaMode = mode } }.Validate().Should().BeNull(mode);
+    }
+
+    [Fact]
+    public void The_served_defaults_are_the_ones_a_clock_element_draws_with_no_config()
+    {
+        Served.DefaultHours.Should().Be(3).And.Be(ClockElement.DefaultHours);
+        Served.DefaultMinutesAhead.Should().Be(30).And.Be(ClockElement.DefaultMinutesAhead);
+        Served.ChartDefaults.Should().BeEquivalentTo(new ClockChartConfig());
+        Served.ChartDefaults.PredictionMinutes.Should().Be(30);
+        Served.ChartDefaults.PredictionDisplayMode.Should().Be("cone");
+        Served.ChartDefaults.LineColorMode.Should().Be("continuous");
+        Served.ChartDefaults.LineColor.Should().Be("#22c55e");
+        Served.ChartDefaults.Validate().Should().BeNull();
+        Served.Hours.Should().Contain(Served.DefaultHours);
+        Served.MinutesAhead.Should().Contain(Served.DefaultMinutesAhead);
+        Served.PredictionMinutes.Should().Contain(Served.ChartDefaults.PredictionMinutes);
     }
 
     [Fact]
@@ -55,6 +82,13 @@ public class ChartOptionsTests
             new ClockChartConfig { PredictionMinutes = minutes }.Validate().Should().BeNull($"{minutes} minutes");
         foreach (var minutes in Served.MinutesAhead)
             new ClockElement { Type = "forecast", MinutesAhead = minutes }.Validate().Should().BeNull($"{minutes} minutes ahead");
+    }
+
+    [Fact]
+    public void A_clock_chart_names_the_field_and_the_offered_minutes_it_refuses()
+    {
+        new ClockChartConfig { PredictionMinutes = 45 }.Validate()
+            .Should().Be("predictionMinutes: must be one of 15, 30, 60, 120, 180, 240");
     }
 
     [Fact]

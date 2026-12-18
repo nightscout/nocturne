@@ -7,6 +7,7 @@
   scale wherever the unit is the same.
 -->
 <script lang="ts">
+  import { LineColorMode } from "../enums.js";
   import type { Snippet } from "svelte";
   import type { ChartFormat } from "../format.js";
   import ComparisonChart from "./ComparisonChart.svelte";
@@ -106,7 +107,7 @@
   );
   const trackHeight = (multiples: boolean) => (displayMode === "fullscreen" ? 360 : multiples ? 80 : 240);
   const tableHeight = $derived(displayMode === "fullscreen" ? "max-h-[45vh]" : "max-h-[280px]");
-  const colorMode = $derived(report.glucoseColorMode ?? "continuous");
+  const colorMode = $derived(report.glucoseColorMode ?? LineColorMode.Continuous);
   const reportHeading = $derived(`h${headingLevel}`);
 
   function printsItsFigures(panel: ReportPanel): boolean {

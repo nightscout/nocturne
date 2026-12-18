@@ -40,12 +40,12 @@ public class ConnectorConfigurationEnabledFlagTests : IDisposable
         _dbContext.SaveChanges();
 
         _service = new ConnectorConfigurationService(
-            new ConnectorConfigurationRepository(_dbContext.AsFactory()),
-            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new ConnectorConfigurationRepository(_dbContext.AsFactory(), time: TimeProvider.System),
+            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new OAuthGrantRepository(_dbContext.AsFactory()),
             Mock.Of<ISecretEncryptionService>(),
             Mock.Of<ISignalRBroadcastService>(),
-            Mock.Of<IAuditContext>(),
+            new TestAuditActor(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             [],
@@ -68,9 +68,9 @@ public class ConnectorConfigurationEnabledFlagTests : IDisposable
         await _service.SaveConfigurationAsync(ConnectorName, JsonDocument.Parse("""{"enabled":true}"""));
         await _service.SetActiveAsync(ConnectorName, isActive: false);
 
-        var response = await _service.SaveConfigurationAsync(ConnectorName, JsonDocument.Parse(saved));
+        var stored = await _service.SaveConfigurationAsync(ConnectorName, JsonDocument.Parse(saved));
 
-        response.IsActive.Should().BeFalse();
+        stored.Response.IsActive.Should().BeFalse();
         (await _service.GetConfigurationAsync(ConnectorName))!.IsActive.Should().BeFalse();
         (await StatusAsync()).IsEnabled.Should().BeFalse();
     }

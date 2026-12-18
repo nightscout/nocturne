@@ -6,7 +6,7 @@
 <script lang="ts">
   import { StackedBar, type StackedBarSegment } from "@nocturne/charts";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
-  import { bgRange } from "#lib/utils/formatting.js";
+  import { bgRange, formatLocale, wholePercent } from "#lib/utils/formatting.js";
   import type { TimeInRangePercentages } from "@nocturne/api-client";
 
   interface Props {
@@ -109,7 +109,7 @@
           within: "target",
           value: percentages?.tightTarget ?? 0,
           label: "Tight range",
-          keyText: (value: number) => `${Math.round(value)}% in tight range`,
+          keyText: (value: number) => `${wholePercent(value)} in tight range`,
           color: "var(--glucose-tight-range)",
           pattern: "tight-range" as const,
         }
@@ -126,10 +126,11 @@
 <div class={vertical ? "flex h-full w-full flex-col" : "w-full"}>
   {#if summary}
     <ChartSummary
-      text={`Time in each glucose range: ${segments.map((s) => `${s.label} ${Math.round(s.value)}%`).join(", ")}.`}
+      text={`Time in each glucose range: ${segments.map((s) => `${s.label} ${wholePercent(s.value)}`).join(", ")}.`}
     />
   {/if}
   <StackedBar
+    locale={formatLocale()}
     {segments}
     {orientation}
     {showLabels}

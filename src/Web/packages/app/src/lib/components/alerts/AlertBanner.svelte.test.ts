@@ -34,6 +34,7 @@ const firing: ActiveExcursionResponse = {
   id: "e",
   ruleName: "Low",
   startedAt: new Date().toISOString(),
+  acknowledgesForEveryone: true,
 };
 
 describe("AlertBanner", () => {
@@ -64,6 +65,25 @@ describe("AlertBanner", () => {
     await expect
       .element(page.getByText("Seen by Public link and Grandma (guest link)"))
       .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
+  });
+
+  it("labels the press Mute for me when the server says it mutes for the caller only", async () => {
+    pageState.data = { hasAccount: true, effectivePermissions: ["alerts.readwrite"] };
+    activeAlerts = [{ ...firing, acknowledgesForEveryone: false }];
+
+    render(AlertBanner);
+
+    await expect.element(page.getByRole("button", { name: "Mute for me" })).toBeVisible();
+    expect(page.getByRole("button", { name: "Acknowledge" }).elements()).toHaveLength(0);
+  });
+
+  it("labels the press Acknowledge when the server says so, whatever the page's permissions", async () => {
+    pageState.data = { hasAccount: true, effectivePermissions: ["alerts.read"] };
+    activeAlerts = [{ ...firing, acknowledgesForEveryone: true }];
+
+    render(AlertBanner);
+
     await expect.element(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
   });
 

@@ -16,7 +16,7 @@ namespace Nocturne.API.Services.Alerts;
 /// </summary>
 /// <remarks>
 /// A copy deduplication hides is in the series: with two apps uploading one CGM the primary of each
-/// group is whichever copy came first, so an uploader's own copy is often the hidden one. A copy in the
+/// group is whichever copy came first unless a relay sent it, so an uploader's own copy is often the hidden one. A copy in the
 /// newest reading's own duplicate group is not, being the same reading. The upper bound is the newest
 /// reading, not the evaluation instant, so a reading dated beyond the clock tolerance, which the context
 /// does not select, is never in the series.

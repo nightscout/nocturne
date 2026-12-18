@@ -147,7 +147,7 @@ public class DedupReconcileLockTests(DedupReconcileLockTests.Database database)
 
         var jobResult = await job;
         var passResult = await pass;
-        jobResult.Success.Should().BeTrue(jobResult.ErrorMessage);
+        jobResult.Success.Should().BeTrue();
         (jobResult.DuplicateGroupsFound + passResult.GroupsMerged).Should().Be(1);
 
         await using var check = Context(tenant);

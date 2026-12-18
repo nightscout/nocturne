@@ -28,7 +28,7 @@ function default_props(overrides: Record<string, unknown> = {}) {
     open: false,
     editingProvider: null,
     roles: NO_ROLES,
-    onSave: vi.fn(async () => {}),
+    onSave: vi.fn(async () => true),
     onCancel: vi.fn(),
     ...overrides,
   };
@@ -39,6 +39,63 @@ describe("OidcProviderDialog", () => {
     render(OidcProviderDialog, default_props({ open: false }));
 
     await expect.element(page.getByText("Add identity provider")).not.toBeInTheDocument();
+  });
+
+  it("closes after a save that went through", async () => {
+    const onSave = vi.fn(async () => true);
+    render(OidcProviderDialog, default_props({ open: true, onSave }));
+
+    await page.getByRole("button", { name: "Create provider" }).click();
+
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    await expect.element(page.getByText("Add identity provider")).not.toBeInTheDocument();
+  });
+
+  it("stays open and says nothing was saved when the save did not happen", async () => {
+    const onSave = vi.fn(async () => false);
+    render(OidcProviderDialog, default_props({ open: true, onSave }));
+
+    await page.getByRole("button", { name: "Create provider" }).click();
+
+    await expect
+      .element(
+        page.getByText("Nocturne did not save the provider. Your changes are still in this form.")
+      )
+      .toBeVisible();
+    await expect.element(page.getByText("Add identity provider")).toBeVisible();
+  });
+
+  it("shows a failed save beside the Save button, in view and announced", async () => {
+    const onSave = vi.fn(async () => {
+      throw new Error("refused");
+    });
+    render(OidcProviderDialog, default_props({ open: true, onSave }));
+
+    await page.getByRole("button", { name: "Create provider" }).click();
+
+    const alert = page.getByRole("alert");
+    await expect.element(alert).toBeVisible();
+    await expect.element(alert).toBeInViewport();
+    await expect.element(page.getByRole("button", { name: "Create provider" })).toBeInViewport();
+  });
+
+  it("tells a refusal of a provider that comes from configuration where to change it", async () => {
+    const onSave = vi.fn(async () => {
+      throw {
+        status: 409,
+        body: {
+          message: "Identity providers come from configuration, so they are changed there.",
+          code: "oidc_provider_config_managed",
+        },
+      };
+    });
+    render(OidcProviderDialog, default_props({ open: true, onSave }));
+
+    await page.getByRole("button", { name: "Create provider" }).click();
+
+    await expect
+      .element(page.getByText("Identity providers come from configuration. Change them there."))
+      .toBeVisible();
   });
 
   it("renders Add Identity Provider title when open with no editingProvider", async () => {
@@ -67,6 +124,63 @@ describe("OidcProviderDialog", () => {
     await expect.element(page.getByLabelText("Button color")).toBeVisible();
     await expect.element(page.getByLabelText("Display order")).toBeVisible();
     await expect.element(page.getByLabelText("Enabled")).toBeVisible();
+  });
+
+  it("leaves email matching to the issuer default on a new provider", async () => {
+    const onSave = vi.fn(async (_data: Record<string, unknown>) => true);
+    render(OidcProviderDialog, default_props({ open: true, onSave }));
+
+    await expect
+      .element(page.getByText("Nocturne sets this for Google, Apple and GitHub when you save."))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Create provider" }).click();
+
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0].trustEmailForAccountMatching).toBeUndefined();
+  });
+
+  it("sends the email matching choice made on an existing provider", async () => {
+    const onSave = vi.fn(async (_data: Record<string, unknown>) => true);
+    render(
+      OidcProviderDialog,
+      default_props({
+        open: true,
+        onSave,
+        editingProvider: make_provider({ trustEmailForAccountMatching: true }),
+      })
+    );
+
+    const box = page.getByLabelText("Find accounts by verified email");
+    await expect.element(box).toBeChecked();
+    await box.click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0].trustEmailForAccountMatching).toBe(false);
+  });
+
+  it("leaves email matching to the new issuer's default when the issuer changes", async () => {
+    const onSave = vi.fn(async (_data: Record<string, unknown>) => true);
+    render(
+      OidcProviderDialog,
+      default_props({
+        open: true,
+        onSave,
+        editingProvider: make_provider({ trustEmailForAccountMatching: true }),
+      })
+    );
+    const box = page.getByRole("checkbox", { name: "Find accounts by verified email" });
+    await expect.element(box).toBeChecked();
+
+    await page.getByLabelText("Issuer URL").fill("https://accounts.example.com/");
+    await expect.element(box).toBeChecked();
+
+    await page.getByLabelText("Issuer URL").fill("https://idp.other.example");
+    await expect.element(box).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0].trustEmailForAccountMatching).toBeUndefined();
   });
 
   it("shows Create Provider button for new provider", async () => {

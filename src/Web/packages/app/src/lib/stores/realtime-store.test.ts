@@ -132,9 +132,10 @@ type TestStore = StoreInternals &
   >;
 
 /** Store instance with an empty socket URL, so nothing connects. */
-function makeStore(url = ""): TestStore {
+function makeStore(url = "", shareHost = false): TestStore {
   const store = new RealtimeStore({
     url,
+    shareHost,
     reconnectAttempts: 0,
     reconnectDelay: 0,
     maxReconnectDelay: 0,
@@ -507,6 +508,34 @@ describe("RealtimeStore reservoir freshness", () => {
     await store.performBackfillIfNeeded(true);
 
     expect(store.currentReservoir).toBe(30);
+
+    store.destroy();
+  });
+});
+
+describe("RealtimeStore on a share host", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    api.getCurrentTherapyState.mockResolvedValue({ reservoir: 42 });
+    api.apsGetAll.mockResolvedValue({ data: [] });
+    api.emptyPage.mockResolvedValue({ data: [] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  it("reads no therapy state when a devicestatus arrives or on a backfill", async () => {
+    const store = makeStore("", true);
+
+    store.handleCreate(deviceStatus("ds-1"));
+    await vi.advanceTimersByTimeAsync(5_000);
+    await store.performBackfillIfNeeded(true);
+
+    expect(api.getCurrentTherapyState).not.toHaveBeenCalled();
+    expect(store.currentReservoir).toBeNull();
+    expect(store.chartThresholds).toBeNull();
 
     store.destroy();
   });
@@ -1070,6 +1099,14 @@ describe("RealtimeStore optimistic notification removal", () => {
     raisedOnDevice: false,
   });
 
+  beforeEach(() => {
+    api.emptyList.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   function emit(
     store: TestStore,
     event: "notificationUpdated" | "notificationArchived",
@@ -1236,6 +1273,103 @@ describe("RealtimeStore optimistic notification removal", () => {
     store.websocketClient.eventHandlers.notificationCreated?.(notification("a"));
 
     expect(store.inAppNotifications.map((n) => n.id)).toEqual(["a"]);
+    store.destroy();
+  });
+
+  it("gives a created notification, pushed without actions, the actions the list serves", async () => {
+    const store = makeStore();
+    const served = [{ actionId: "ack", label: "mute_for_me" }];
+    api.emptyList.mockResolvedValue([{ ...notification("a"), actions: served }]);
+
+    store.websocketClient.eventHandlers.notificationCreated?.({
+      ...notification("a"),
+      actions: [],
+    });
+
+    await vi.waitFor(() => expect(store.inAppNotifications[0]?.actions).toEqual(served));
+    store.destroy();
+  });
+
+  it("gives a notification waiting on its removal the actions the list serves", async () => {
+    const store = makeStore();
+    const served = [{ actionId: "dismiss", label: "dismiss" }];
+    store.inAppNotifications = [notification("a")];
+    api.emptyList.mockResolvedValue([{ ...notification("a"), actions: served }]);
+
+    const removal = store.removeNotification("a");
+    store.websocketClient.eventHandlers.notificationCreated?.(notification("b"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    removal.restore();
+
+    expect(store.inAppNotifications.find((n) => n.id === "a")?.actions).toEqual(served);
+    store.destroy();
+  });
+
+  it("reads the list at most twice for a burst of created notifications in one tick", async () => {
+    const store = makeStore();
+    const served = [{ actionId: "dismiss", label: "dismiss" }];
+    api.emptyList.mockClear();
+    api.emptyList.mockImplementation(async () => {
+      const listed = store.inAppNotifications.flatMap((n) => (n.id ? [n.id] : []));
+      return listed.map((id) => ({ ...notification(id), actions: served }));
+    });
+
+    for (const id of ["a", "b", "c", "d", "e"]) {
+      store.websocketClient.eventHandlers.notificationCreated?.(notification(id));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(api.emptyList.mock.calls.length).toBe(2);
+    expect(store.inAppNotifications.map((n) => n.actions)).toEqual(Array(5).fill(served));
+    store.destroy();
+  });
+
+  it("still runs the queued re-read when a read fails", async () => {
+    const store = makeStore();
+    let expire!: () => void;
+    const first = new Promise<never>((_resolve, reject) => {
+      expire = () => reject(new DOMException("timed out", "TimeoutError"));
+    });
+    api.emptyList.mockClear();
+    api.emptyList.mockReturnValueOnce(first).mockResolvedValue([]);
+
+    store.websocketClient.eventHandlers.notificationCreated?.(notification("a"));
+    await vi.waitFor(() => expect(api.emptyList).toHaveBeenCalledTimes(1));
+    store.websocketClient.eventHandlers.notificationCreated?.(notification("b"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(api.emptyList).toHaveBeenCalledTimes(1);
+
+    expire();
+
+    await vi.waitFor(() => expect(api.emptyList).toHaveBeenCalledTimes(2));
+    expect(store.inAppNotifications.map((n) => n.id)).toEqual(["b", "a"]);
+    store.destroy();
+  });
+
+  it("keeps a created notification listed when the list cannot be read", async () => {
+    const store = makeStore();
+    api.emptyList.mockRejectedValue(new Error("offline"));
+
+    store.websocketClient.eventHandlers.notificationCreated?.(notification("a"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(api.emptyList).toHaveBeenCalled();
+    expect(store.inAppNotifications.map((n) => n.id)).toEqual(["a"]);
+    store.destroy();
+  });
+
+  it("keeps a notification's served actions when an update arrives without them", () => {
+    const store = makeStore();
+    const served = [{ actionId: "dismiss", label: "dismiss" }];
+    store.inAppNotifications = [{ ...notification("a"), actions: served }];
+
+    emit(store, "notificationUpdated", {
+      ...notification("a", "2026-09-21T09:00:00Z"),
+      actions: [],
+    });
+
+    expect(store.inAppNotifications[0]?.readAt).toBe("2026-09-21T09:00:00Z");
+    expect(store.inAppNotifications[0]?.actions).toEqual(served);
     store.destroy();
   });
 
@@ -2117,6 +2251,22 @@ describe("RealtimeStore starting reads", () => {
     therapy.resolve(null);
     await vi.advanceTimersByTimeAsync(0);
     await initialized;
+    store.destroy();
+  });
+
+  it("starts without therapy state when its read fails, and says so", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    api.getCurrentTherapyState.mockRejectedValue(new Error("down"));
+    api.getProfileSummary.mockResolvedValue(null);
+    const { store } = connectingStore();
+
+    const initialized = store.initialize();
+    await vi.advanceTimersByTimeAsync(0);
+    await initialized;
+
+    expect(store.chartThresholds).toBeNull();
+    expect(error).toHaveBeenCalledWith("Failed to load currentTherapyState:", expect.any(Error));
+    error.mockRestore();
     store.destroy();
   });
 

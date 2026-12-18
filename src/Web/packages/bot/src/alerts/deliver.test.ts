@@ -2,9 +2,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Chat } from "chat";
 import { WhatsAppApiError } from "@chat-adapter/whatsapp";
 import { NocturneWhatsAppAdapter } from "../adapters/nocturne-whatsapp.js";
+import { RelayDiscordError } from "../adapters/relay-discord.js";
 import { WINDOW_CLOSED_REASON, WhatsAppWindow } from "../whatsapp/window.js";
 import { AlertDeliveryHandler } from "./deliver.js";
-import type { AlertDispatchEvent, BotApiClient } from "../types.js";
+import { parseChatAlertDispatch } from "./parse-dispatch.js";
+import type { ChatAlertDispatch, BotApiClient } from "../types.js";
 import { cardButtons } from "../cards/card.test-utils.js";
 import { encodeActionValue } from "../lib/action-value.js";
 import { currentAlertAccent } from "../lib/severity.js";
@@ -61,7 +63,7 @@ function createApi() {
 function createEvent(
   channelType: string,
   destination: string,
-): AlertDispatchEvent {
+): ChatAlertDispatch {
   return {
     deliveryId: "delivery-1",
     channelType,
@@ -77,7 +79,7 @@ function createEvent(
       trendRate: -1.4,
       readingTimestamp: "2026-01-01T00:00:00.000Z",
       severity: "critical",
-    } as AlertDispatchEvent["payload"],
+    } as ChatAlertDispatch["payload"],
   };
 }
 
@@ -196,6 +198,40 @@ describe("AlertDeliveryHandler adapter routing", () => {
   });
 });
 
+describe("AlertDeliveryHandler and a dispatch from a newer API", () => {
+  it("delivers a payload with a field and enum members this build does not know", async () => {
+    const bits = createBot();
+    const apiBits = createApi();
+    const known = createEvent("discord_channel", "123456789012345678");
+    const event = parseChatAlertDispatch(
+      JSON.parse(
+        JSON.stringify({
+          ...known,
+          sentBy: "a later API",
+          payload: {
+            ...known.payload,
+            kind: "forecast",
+            severity: "catastrophic",
+            forecastCurve: [{ offsetMinutes: 30, value: 48 }],
+          },
+        }),
+      ),
+    );
+    expect(event).toBeDefined();
+
+    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(event!);
+
+    expect(bits.channel).toHaveBeenCalledExactlyOnceWith("discord:123456789012345678");
+    expect(buttonValue(bits.post.mock.calls[0]?.[0], "ack_alert")).toBe(
+      encodeActionValue({ tenantId: TENANT, excursionId: EXCURSION }),
+    );
+    expect(apiBits.markDelivered).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      platformMessageId: "platform-message-1",
+    });
+    expect(apiBits.markFailed).not.toHaveBeenCalled();
+  });
+});
+
 describe("AlertDeliveryHandler card actions", () => {
   it("addresses the ack_alert button at the tenant and the excursion", async () => {
     const bits = createBot();
@@ -254,6 +290,50 @@ describe("AlertDeliveryHandler outcome reporting", () => {
     expect(apiBits.markDelivered).not.toHaveBeenCalled();
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: "channel_not_found",
+    });
+  });
+
+  it("tells the API the relay failed the send, so the alert falls back", async () => {
+    const bits = createBot();
+    bits.post.mockRejectedValue(new RelayDiscordError({ ok: false, error: "discord_unavailable", relayFault: true }));
+    const apiBits = createApi();
+
+    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(createEvent("discord_dm", "123456789012345678"));
+
+    expect(apiBits.markDelivered).not.toHaveBeenCalled();
+    expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      error: expect.stringContaining("discord_unavailable"),
+      relayError: "discord_unavailable",
+      relayFault: true,
+    });
+  });
+
+  it("does not call a refusal by the destination the relay's fault", async () => {
+    const bits = createBot();
+    bits.post.mockRejectedValue(
+      new RelayDiscordError({ ok: false, error: "discord_refused", status: 403, code: 50007, relayFault: false }),
+    );
+    const apiBits = createApi();
+
+    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(createEvent("discord_dm", "123456789012345678"));
+
+    expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      error: expect.stringContaining("discord_refused"),
+      relayError: "discord_refused",
+    });
+    expect(apiBits.markFailed.mock.calls[0]?.[1]).not.toHaveProperty("relayFault");
+  });
+
+  it("names an account the relay holds no link for, and how the person links it again", async () => {
+    const bits = createBot();
+    bits.post.mockRejectedValue(new RelayDiscordError({ ok: false, error: "not_linked", relayFault: false }));
+    const apiBits = createApi();
+
+    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(createEvent("discord_dm", "123456789012345678"));
+
+    expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      error: expect.stringContaining("must run /connect"),
+      relayError: "not_linked",
     });
   });
 

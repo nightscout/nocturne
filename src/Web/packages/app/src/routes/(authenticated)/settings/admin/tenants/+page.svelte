@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { formatFileSize, formatNumber, formatNumericDate } from "#lib/utils/formatting.js";
+  import {
+    formatFileSize,
+    formatNumber,
+    formatNumericDate,
+    typedPercent,
+  } from "#lib/utils/formatting.js";
   import {
     Card,
     CardContent,
@@ -24,20 +29,30 @@
   import { Debounced } from "runed";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import * as tenantRemote from "#lib/api/generated/tenants.generated.remote.js";
-  import { createTenant, validateSlug } from "#lib/api/generated/myTenants.generated.remote.js";
+  import {
+    createTenant,
+    getMyTenants,
+    validateSlug,
+  } from "#lib/api/generated/myTenants.generated.remote.js";
   import { setPlatformAdmin } from "#lib/api/generated/subjectAdmins.generated.remote.js";
   import type { TenantDetailDto, TenantDto, TenantMemberDto } from "#lib/api/index.js";
-  import { getCurrentTenantId } from "../../current-tenant.remote";
   import { getTransitionStatus } from "#lib/api/generated/platforms.generated.remote.js";
   import { get as getDatabaseCapacity } from "#lib/api/generated/databaseCapacities.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { invalidate } from "$app/navigation";
+  import { page } from "$app/state";
   import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
   import { fresh } from "#lib/api/fresh-query.js";
 
-  const tenantIdQuery = getCurrentTenantId();
-  const currentTenantId = $derived(tenantIdQuery.current ?? undefined);
+  // A host that names no tenant (the apex of a single-tenant install) falls back to the first
+  // tenant the API lists.
+  const myTenantsQuery = getMyTenants({ reachableOnly: true });
+  const currentTenantId = $derived.by(() => {
+    const reachable = myTenantsQuery.current;
+    if (!reachable) return undefined;
+    return (reachable.find((t) => t.slug === page.data.tenantSlug) ?? reachable[0])?.id;
+  });
 
   // Transition status
   const transitionQuery = getTransitionStatus();
@@ -128,7 +143,13 @@
 
   $effect(() => {
     // Deferred so this effect does not track what the load reads.
-    if (currentTenantId) {
+    if (myTenantsQuery.error) {
+      membersError = remoteErrorMessage(
+        myTenantsQuery.error,
+        "Could not find the tenant that you are viewing."
+      );
+      membersLoading = false;
+    } else if (myTenantsQuery.current !== undefined) {
       queueMicrotask(loadCurrentTenant);
     }
   });
@@ -157,6 +178,9 @@
           m.subjectId === member.subjectId ? { ...m, isPlatformAdmin: next } : m
         ),
       };
+      if (member.subjectId === page.data.user?.subjectId) {
+        void invalidate(SHELL_DATA_KEY);
+      }
     } catch (err: unknown) {
       platformAdminError = describeSubmitError(err, "Failed to update platform admin status.", {
         last_platform_admin:
@@ -509,7 +533,9 @@
             </dd>
             <dt class="text-muted-foreground">Used</dt>
             <dd class="text-right">
-              {formatNumber(capacity.usedPercent)}% of {formatFileSize(capacity.budgetBytes ?? 0)}
+              {typedPercent(capacity.usedPercent ?? 0)} of {formatFileSize(
+                capacity.budgetBytes ?? 0
+              )}
             </dd>
           </dl>
         </div>

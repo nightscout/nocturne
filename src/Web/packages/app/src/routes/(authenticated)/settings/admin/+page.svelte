@@ -14,12 +14,13 @@
   import * as oidcRemote from "#lib/api/generated/oidcProviderAdmins.generated.remote.js";
   import * as platformSettingsRemote from "#lib/api/generated/platformSettings.generated.remote.js";
   import * as jobLedgerRemote from "#lib/api/generated/jobLedgers.generated.remote.js";
+  import * as relayRemote from "#lib/api/generated/relayAdmins.generated.remote.js";
   import IntegrationsTabContent from "#lib/components/admin/IntegrationsTabContent.svelte";
   import OidcProvidersTabContent from "#lib/components/admin/OidcProvidersTabContent.svelte";
   import JobsTabContent from "#lib/components/admin/JobsTabContent.svelte";
   import OidcProviderDialog from "#lib/components/admin/OidcProviderDialog.svelte";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { withLockoutOverride } from "#lib/components/admin/lockout-override.js";
+  import { runProviderAction } from "#lib/components/admin/provider-action.svelte.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import type {
     TenantRoleDto,
@@ -27,8 +28,11 @@
     PlatformSettingsSummary,
     CreateOidcProviderRequest,
     JobLedgerListing,
+    RelayStatus,
   } from "#lib/api/index.js";
+  import { RelayConnectionPhase } from "#lib/api/index.js";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { createMessageState } from "#lib/hooks/message-state.svelte.js";
 
   // State
   const requestedTab = page.url.searchParams.get("tab");
@@ -40,6 +44,7 @@
 
   let roles = $state<TenantRoleDto[]>([]);
   let platformSettings = $state<PlatformSettingsSummary[]>([]);
+  let relayStatus = $state<RelayStatus | null>(null);
 
   // ============================================================================
   // Identity Providers (OIDC) state
@@ -48,6 +53,7 @@
   let oidcConfigManaged = $state(false);
   let oidcLoading = $state(false);
   let oidcError = $state<string | null>(null);
+  const oidcMessage = createMessageState({ clearAfterMs: 3000 });
 
   // Provider dialog
   let isProviderDialogOpen = $state(false);
@@ -73,6 +79,7 @@
       ]);
       oidcConfigManaged = managed?.isConfigManaged ?? false;
       oidcProviders = providers ?? [];
+      oidcMessage.clear();
       // The Identity Providers tab is hidden when config-managed; fall back to Integrations.
       if (oidcConfigManaged && activeTab === "identity-providers") {
         activeTab = "integrations";
@@ -85,19 +92,19 @@
     }
   }
 
-  async function saveProvider(providerData: CreateOidcProviderRequest) {
+  async function saveProvider(providerData: CreateOidcProviderRequest): Promise<boolean> {
     try {
       const id = editingProvider?.id;
       if (id) {
         const saved = await withLockoutOverride(editingProvider?.name, (force) =>
           oidcRemote.update({ id, request: providerData, force })
         );
-        if (!saved) return;
+        if (!saved) return false;
       } else {
         await oidcRemote.create(providerData);
       }
-      isProviderDialogOpen = false;
       await loadOidcData();
+      return true;
     } catch (err: unknown) {
       console.error("Failed to save provider:", err);
       throw err;
@@ -108,27 +115,26 @@
     const id = p.id;
     if (!id) return;
     if (!confirm(`Delete provider "${p.name}"?`)) return;
-    try {
-      await withLockoutOverride(p.name, (force) => oidcRemote.remove({ id, force }));
-      await loadOidcData();
-    } catch (err: unknown) {
-      oidcError = describeSubmitError(err, "Failed to delete provider.");
-    }
+    await providerAction(
+      () => withLockoutOverride(p.name, (force) => oidcRemote.remove({ id, force })),
+      "Failed to delete provider."
+    );
   }
 
   async function toggleProvider(p: OidcProviderResponse) {
     const id = p.id;
     if (!id) return;
-    try {
-      if (p.isEnabled) {
-        await withLockoutOverride(p.name, (force) => oidcRemote.disable({ id, force }));
-      } else {
+    await providerAction(async () => {
+      if (!p.isEnabled) {
         await oidcRemote.enable(id);
+        return true;
       }
-      await loadOidcData();
-    } catch (err: unknown) {
-      oidcError = describeSubmitError(err, "Failed to change whether this provider is enabled.");
-    }
+      return withLockoutOverride(p.name, (force) => oidcRemote.disable({ id, force }));
+    }, "Failed to change whether this provider is enabled.");
+  }
+
+  async function providerAction(run: () => Promise<boolean>, failure: string) {
+    if (await runProviderAction(oidcMessage, run, failure)) await loadOidcData();
   }
 
   let jobs = $state<JobLedgerListing | null>(null);
@@ -168,9 +174,49 @@
     }
   }
 
+  /** A failed read shows the relay card without a status; the rest of the page still loads. */
+  async function loadRelay() {
+    try {
+      relayStatus = await fresh(relayRemote.getRelayStatus());
+    } catch (err) {
+      console.error("Failed to read the relay status:", err);
+      relayStatus = null;
+    }
+  }
+
   onMount(() => {
     void loadData();
+    void loadRelay();
   });
+
+  // The server polls the relay while a connect waits for approval; this shows when it is approved.
+  $effect(() => {
+    if (relayStatus?.phase !== RelayConnectionPhase.Pending) return;
+    const timer = setInterval(() => void loadRelay(), 5000);
+    return () => clearInterval(timer);
+  });
+
+  const relay = {
+    get status() {
+      return relayStatus;
+    },
+    onConnect: async () => {
+      relayStatus = await relayRemote.connectRelay();
+    },
+    onCancel: async () => {
+      await relayRemote.cancelRelayConnect();
+      await loadRelay();
+    },
+    onDisconnect: async () => {
+      const result = await relayRemote.disconnectRelay();
+      await loadRelay();
+      return result;
+    },
+    onSetSignIn: async (on: boolean) => {
+      await relayRemote.setRelaySignIn({ on });
+      await loadRelay();
+    },
+  };
 
   // The ledger is read only once its tab is opened.
   $effect(() => {
@@ -254,6 +300,7 @@
       </Tabs.List>
 
       <OidcProvidersTabContent
+        message={oidcMessage.current}
         providers={oidcProviders}
         configManaged={oidcConfigManaged}
         loading={oidcLoading}
@@ -268,6 +315,7 @@
         platforms={platformSettings}
         onSave={handlePlatformSettingsSave}
         onDelete={handlePlatformSettingsDelete}
+        {relay}
       />
 
       <JobsTabContent

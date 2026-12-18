@@ -1,6 +1,8 @@
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Treatments;
@@ -26,6 +28,9 @@ namespace Nocturne.API.Controllers.V1;
 [ErrorEnvelope]
 public class IobController : ControllerBase
 {
+    public const int MinHours = 1;
+    public const int MaxHours = 7 * 24;
+
     private readonly IIobCalculator _iobCalculator;
     private readonly IIobCobReader _iobCobReader;
     private readonly IIobCobSeriesReader _iobCobSeriesReader;
@@ -128,22 +133,12 @@ public class IobController : ControllerBase
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     [RequireScope(Scope.TreatmentsRead)]
     public async Task<ActionResult<HourlyIobResponse>> GetHourlyIob(
-        [FromQuery] int intervalMinutes = 5,
-        [FromQuery] int hours = 24,
+        [FromQuery, Range(AnalyticsIntervalBounds.MinMinutes, AnalyticsIntervalBounds.MaxMinutes)] int intervalMinutes = 5,
+        [FromQuery, Range(MinHours, MaxHours)] int hours = 24,
         [FromQuery] long? startTime = null,
         CancellationToken cancellationToken = default
     )
     {
-        if (intervalMinutes < 1 || intervalMinutes > 60)
-        {
-            return BadRequest(new { error = "Interval must be between 1 and 60 minutes" });
-        }
-
-        if (hours < 1 || hours > 168) // Max 7 days
-        {
-            return BadRequest(new { error = "Hours must be between 1 and 168" });
-        }
-
         var endTime = _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         var calculationStartTime = startTime ?? (endTime - (hours * 60 * 60 * 1000));
 

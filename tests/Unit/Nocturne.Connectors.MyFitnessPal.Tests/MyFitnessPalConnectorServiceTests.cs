@@ -90,11 +90,11 @@ public class MyFitnessPalConnectorServiceTests
 
             TokenProvider = new MyFitnessPalAuthTokenProvider(
                 http,
-                new ConnectorTokenCache(),
+                new ConnectorTokenCache(TimeProvider.System),
                 resolver,
                 tenantAccessor,
                 NullLogger<MyFitnessPalAuthTokenProvider>.Instance,
-                Mock.Of<IRetryDelayStrategy>());
+                Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
 
             Service = new MyFitnessPalConnectorService(
                 http,
@@ -102,7 +102,7 @@ public class MyFitnessPalConnectorServiceTests
                 NullLogger<MyFitnessPalConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
                 TokenProvider,
-                configService.Object);
+                configService.Object, timeProvider: TimeProvider.System);
         }
     }
 

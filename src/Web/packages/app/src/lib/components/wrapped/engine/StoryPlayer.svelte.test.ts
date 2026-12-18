@@ -11,6 +11,7 @@ vi.mock("water-ui", async () => {
 vi.mock("./horizon-wash.js", () => ({ horizonScene: () => "{}" }));
 
 import StoryPlayer from "./StoryPlayer.svelte";
+import { plot, registry } from "./dot-field.svelte.js";
 
 interface TestSlide {
   kind: string;
@@ -26,6 +27,12 @@ const slide_snippet = createRawSnippet((entry: () => SlideEntry<StorySlide>) => 
 
 const linked_snippet = createRawSnippet((entry: () => SlideEntry<StorySlide>) => ({
   render: () => `<div><p>Slide ${kindOf(entry())}</p><a href="#more">More about it</a></div>`,
+}));
+
+/** A slide whose box names its formation through `plot`, as every chart slide does. */
+const plotted_snippet = createRawSnippet((entry: () => SlideEntry<StorySlide>) => ({
+  render: () => `<div style="position:absolute;inset:0"><p>Slide ${kindOf(entry())}</p></div>`,
+  setup: (el) => plot(el as HTMLElement, { slide: entry(), build: () => [] }).destroy,
 }));
 
 const story: TestSlide[] = [
@@ -224,5 +231,22 @@ describe("StoryPlayer", () => {
 
     (page.getByRole("main").element() as HTMLElement).focus();
     await expect.element(page.getByText("Slide coda")).toBeVisible();
+  });
+
+  it("keeps the formation of the slide it moved to once the slide before it has faded out", async () => {
+    player({ slide: plotted_snippet, paused: true });
+    await expect.element(page.getByText("Slide cover")).toBeVisible();
+
+    for (const next of [
+      page.getByRole("heading", { name: "The year in numbers" }),
+      page.getByText("Slide readings"),
+      page.getByText("Slide kit"),
+    ]) {
+      await userEvent.keyboard("{ArrowRight}");
+      await expect.element(next).toBeVisible();
+      // The slide before it fades out for 280 ms, then lets go of its formation.
+      await new Promise((done) => setTimeout(done, 500));
+      expect(registry.regs).toHaveLength(1);
+    }
   });
 });
