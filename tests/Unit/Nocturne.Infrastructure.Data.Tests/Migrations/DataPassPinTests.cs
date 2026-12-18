@@ -58,6 +58,9 @@ public class DataPassPinTests
         ("20261212052757_CopyMemberUsernamesFromSubjects", """
             member usernames: da5c50d01de49537
             """),
+        ("20261212080937_EncryptTheStoredKeyRing", """
+            key ring protection: fa7f016e59ba20f2
+            """),
         ("20261217182118_ShowMarkedPeriodsToShares", """
             share policy state_spans: 85632e4834800e43
             """),
@@ -296,6 +299,9 @@ public class DataPassPinTests
             ["credentials at rest"] = SourceHash(
                 "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/CredentialAtRestInitializationExtensions.cs",
                 "src/API/Nocturne.API/Services/Auth/CredentialAtRestStartupTask.cs"),
+            ["key ring protection"] = SourceHash(
+                "src/Infrastructure/Nocturne.Infrastructure.Data/Security/KeyRingProtection.cs",
+                "src/Infrastructure/Nocturne.Infrastructure.Data/Security/KeyRingXmlEncryption.cs"),
             ["storage parameters"] = Hash(string.Join("\n", TenantTableStorageParameters.All.Select(p => $"{p.Name}={p.Ceiling}"))),
         };
         foreach (var table in ShareRlsPolicy.TenantScopedTableNames(context.Model))
