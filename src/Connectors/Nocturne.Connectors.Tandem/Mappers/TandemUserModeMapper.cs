@@ -65,11 +65,8 @@ public sealed class TandemUserModeMapper(ILogger logger, TandemPumpClock clock, 
         return spans;
     }
 
-    /// <summary>
-    /// Whether <paramref name="ev"/> starts or stops an exercise, so that no exercise before it is still running.
-    /// </summary>
-    public static bool ChangesExercise(TandemPumpEvent ev) =>
-        ev.EnumName("RequestedAction") is StartExercise or StopExercise or StopAll;
+    /// <summary>Whether <paramref name="ev"/> starts an exercise, which ends any exercise before it.</summary>
+    public static bool StartsExercise(TandemPumpEvent ev) => ev.EnumName("RequestedAction") == StartExercise;
 
     /// <summary>The id an exercise is stored under: its start event alone, while it runs and after it ends.</summary>
     public static string ExerciseId(TandemPumpKey pump, TandemPumpEvent start) =>

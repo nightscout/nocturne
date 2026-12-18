@@ -281,6 +281,15 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                     && held.Value is StateSpan { EndTimestamp: null } span && span.Category == category)
                 .ToDictionary(held => held.Key.Key, held => ((StateSpan)held.Value).StartTimestamp));
     }
+
+    public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(StateSpanCategory category, IReadOnlyCollection<string> originalIds, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyList<StateSpan>>([.. originalIds
+                .Select(id => _stored.GetValueOrDefault((nameof(StateSpan), id)))
+                .OfType<StateSpan>()
+                .Where(span => span.Category == category)]);
+    }
     public Task<bool> PublishProfileActivationsAsync(IEnumerable<ProfileActivation> activations, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(activations);
     public Task<bool> PublishSystemEventsAsync(IEnumerable<SystemEvent> systemEvents, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(systemEvents);
     public Task<bool> PublishNotesAsync(IEnumerable<Note> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
