@@ -501,6 +501,17 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     }
 
     [Fact]
+    public async Task Carbs_alone_under_a_temp_basals_id_are_refused_and_the_temp_basal_stays()
+    {
+        await SeedTempBasalAsync();
+
+        await DecomposeAsync(new Treatment { Id = "syn-temp-basal", EventType = "Carb Correction", Mills = At, Carbs = 15 });
+
+        (await _context.CarbIntakes.CountAsync()).Should().Be(0);
+        (await _context.TempBasals.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
     public async Task A_bolus_then_a_note_under_a_temp_basals_id_leave_the_note_alone()
     {
         await SeedTempBasalAsync();
