@@ -16,7 +16,8 @@ public interface ISensitivityResolver
     /// Returns the current effective ISF as a percentage of the schedule baseline.
     /// 100 means "at baseline"; values below 100 indicate the active CCP makes the
     /// pump more aggressive (lower ISF, more insulin per mg/dL); values above 100
-    /// indicate it eases off. Returns <c>null</c> when no CCP adjustment is active.
+    /// indicate it eases off. Returns <c>null</c> when no profile activation is in force; a stored
+    /// percentage is read through <see cref="CircadianAdjustment.Percentage"/>.
     /// </summary>
     Task<double?> GetCurrentSensitivityPercentAsync(CancellationToken ct = default);
 }
