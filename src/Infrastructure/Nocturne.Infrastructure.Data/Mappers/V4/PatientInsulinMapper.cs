@@ -25,6 +25,7 @@ public static class PatientInsulinMapper
             IsCurrent = model.IsCurrent,
             Notes = model.Notes,
             FormulationId = model.FormulationId,
+            IsOwnInsulin = model.IsOwnInsulin,
             Dia = model.Dia,
             Peak = model.Peak,
             Curve = model.Curve,
@@ -53,6 +54,7 @@ public static class PatientInsulinMapper
             IsCurrent = entity.IsCurrent,
             Notes = entity.Notes,
             FormulationId = entity.FormulationId,
+            IsOwnInsulin = entity.IsOwnInsulin,
             Dia = entity.Dia,
             Peak = entity.Peak,
             Curve = entity.Curve,
@@ -80,6 +82,7 @@ public static class PatientInsulinMapper
         entity.IsCurrent = model.IsCurrent;
         entity.Notes = model.Notes;
         entity.FormulationId = model.FormulationId;
+        entity.IsOwnInsulin = model.IsOwnInsulin;
         entity.Dia = model.Dia;
         entity.Peak = model.Peak;
         entity.Curve = model.Curve;

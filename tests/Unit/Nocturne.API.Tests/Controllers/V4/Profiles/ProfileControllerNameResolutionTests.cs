@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Nocturne.API.Controllers.V4.Profiles;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Profiles;
@@ -37,7 +38,8 @@ public class ProfileControllerNameResolutionTests
             _deletionService.Object,
             TempBasalTestDeps.NoReresolution(),
             Mock.Of<ILoopClosedLoopStamper>(),
-            Mock.Of<IRawMmolProfileDetector>());
+            Mock.Of<IRawMmolProfileDetector>(),
+            Mock.Of<IProfileMoveStamper>());
     }
 
     private void Stored(params TherapySettings[] settings) =>

@@ -154,11 +154,14 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
     /// <summary>
     /// The legacy id of the carb intake a V3 history meal is stored under, shared by every food of the meal.
+    /// Without a guid it is built from the time Glooko sent, which no time zone history edit moves, under a kind
+    /// of its own: that time can equal the corrected time in an id stored as "v3meal", and a meal whose id is
+    /// already stored is skipped.
     /// </summary>
-    public static string MealCarbIntakeLegacyId(string? mealGuid, DateTime timestamp, double totalCarbs) =>
+    public static string MealCarbIntakeLegacyId(string? mealGuid, DateTime rawTimestamp, double totalCarbs) =>
         !string.IsNullOrEmpty(mealGuid)
             ? LegacyIds.Of("v3meal", mealGuid)
-            : LegacyIds.Hashed("v3meal", timestamp.Ticks, $"carbs:{totalCarbs}");
+            : LegacyIds.Hashed("v3meal_raw", rawTimestamp.Ticks, $"carbs:{totalCarbs}");
 
     private IReadOnlyList<T> Records<T>(IEnumerable<T?>? records, string recordType) where T : class =>
         ConnectorFaults.NonNullRecords(records, _logger, _connectorSource, recordType);
@@ -556,13 +559,12 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 var totalCarbs = meal.Carbs ?? 0;
                 if (totalCarbs <= 0) continue;
 
-                var timestamp = ParseHistoryTimestamp(meal.Timestamp);
-                if (timestamp == null) continue;
+                if (ParseRawHistoryTimestamp(meal.Timestamp) is not { } rawTimestamp) continue;
 
                 carbs.Add(new CarbIntake
                 {
-                    Timestamp = timestamp.Value,
-                    LegacyId = MealCarbIntakeLegacyId(meal.Guid, timestamp.Value, totalCarbs),
+                    Timestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp),
+                    LegacyId = MealCarbIntakeLegacyId(meal.Guid, rawTimestamp, totalCarbs),
                     Device = _connectorSource,
                     Carbs = totalCarbs,
                 });
@@ -611,13 +613,13 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             {
                 if (meal.SoftDeleted == true) continue;
 
-                var timestamp = ParseHistoryTimestamp(meal.Timestamp);
-                if (timestamp == null) continue;
+                if (ParseRawHistoryTimestamp(meal.Timestamp) is not { } rawTimestamp) continue;
 
                 if (meal.Foods == null || meal.Foods.Length == 0) continue;
 
                 var mealLabel = meal.MealType ?? "Meal";
-                var mealCarbLegacyId = MealCarbIntakeLegacyId(meal.Guid, timestamp.Value, meal.Carbs ?? 0);
+                var consumedAt = new DateTimeOffset(_timeMapper.GetCorrectedGlookoTime(rawTimestamp), TimeSpan.Zero);
+                var mealCarbLegacyId = MealCarbIntakeLegacyId(meal.Guid, rawTimestamp, meal.Carbs ?? 0);
 
                 var liveFoods = Records(meal.Foods, "V3 history food").Where(f => f.SoftDeleted != true).ToList();
                 var occurrences = Occurrences(
@@ -654,7 +656,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                                 ConnectorSource = _connectorSource,
                                 ExternalEntryId = externalEntryId,
                                 ExternalFoodId = externalFoodId,
-                                ConsumedAt = new DateTimeOffset(timestamp.Value, TimeSpan.Zero),
+                                ConsumedAt = consumedAt,
                                 MealName = mealLabel,
                                 Carbs = carbValue.ToDecimal(),
                                 Protein = (food.Protein ?? 0).ToDecimal(),
@@ -731,10 +733,9 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     }
 
     /// <summary>
-    /// Parses a V3 histories timestamp string and applies timezone correction.
-    /// V3 histories timestamps follow the same pattern as V2: labeled as UTC but actually local time.
+    /// Parses a V3 histories timestamp string as Glooko sent it: labeled as UTC but actually local time, as in V2.
     /// </summary>
-    private DateTime? ParseHistoryTimestamp(string? timestamp)
+    private DateTime? ParseRawHistoryTimestamp(string? timestamp)
     {
         if (string.IsNullOrWhiteSpace(timestamp)) return null;
 
@@ -744,8 +745,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             return null;
         }
 
-        // V3 histories timestamps are in the same fake-UTC format as V2
-        return _timeMapper.GetCorrectedGlookoTime(parsedDate.UtcDateTime);
+        return parsedDate.UtcDateTime;
     }
 
     /// <summary>

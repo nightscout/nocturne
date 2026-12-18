@@ -172,6 +172,10 @@ describe('replay in the shape the app reads', () => {
 		expect(data.maxIob).toBe(3);
 		expect(data.minIob).toBe(0);
 	});
+
+	it('takes the cut-points the chart API would send', () => {
+		expect(chartData(scenario([[0, 100]])).thresholds).toMatchObject({ veryLow: 54, low: 70, high: 180, veryHigh: 250 });
+	});
 });
 
 describe('tree', () => {

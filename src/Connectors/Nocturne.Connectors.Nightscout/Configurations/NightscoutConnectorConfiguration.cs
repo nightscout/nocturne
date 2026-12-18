@@ -15,6 +15,7 @@ namespace Nocturne.Connectors.Nightscout.Configurations;
     ConnectorCategory.Sync,
     "Sync glucose, treatment, device status, and profile data from a Nightscout instance",
     "Nightscout",
+    Manufacturer = null, Relay = true,
     SupportsHistoricalSync = true,
     SupportsManualSync = true,
     SupportedDataTypes = [

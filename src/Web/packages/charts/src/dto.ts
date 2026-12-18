@@ -21,7 +21,6 @@ export interface ChartThresholdsDto {
 	high?: number;
 	veryLow?: number;
 	veryHigh?: number;
-	glucoseYMax?: number;
 	targetLow?: number | undefined;
 	targetHigh?: number | undefined;
 }
@@ -158,6 +157,11 @@ export interface TrackerMarkerDto {
 	color?: ChartColor;
 }
 
+export interface FluidMarkerDto {
+	time?: number;
+	volumeMl?: number;
+}
+
 export interface DashboardChartDataDto {
 	iobSeries?: TimeSeriesPointDto[];
 	cobSeries?: TimeSeriesPointDto[];
@@ -188,4 +192,5 @@ export interface DashboardChartDataDto {
 	basalInjectionMarkers?: BasalInjectionMarkerDto[];
 	systemEventMarkers?: SystemEventMarkerDto[];
 	trackerMarkers?: TrackerMarkerDto[];
+	fluidMarkers?: FluidMarkerDto[];
 }

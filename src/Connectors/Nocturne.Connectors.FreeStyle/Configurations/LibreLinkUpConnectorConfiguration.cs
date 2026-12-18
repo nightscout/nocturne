@@ -17,6 +17,7 @@ namespace Nocturne.Connectors.FreeStyle.Configurations;
     ConnectorCategory.Cgm,
     "Connect to LibreView for CGM data",
     "FreeStyle Libre",
+    Manufacturer = "abbott", Relay = false,
     SupportsHistoricalSync = false,
     SupportsManualSync = true,
     SupportedDataTypes = [SyncDataType.Glucose, SyncDataType.DeviceEvents],

@@ -13,7 +13,7 @@ public class SoftDeleteCleanupTablesTests
 {
     private static readonly string[] Purged =
     [
-        "basal_injections", "body_weights", "devices", "goals", "heart_rates", "lab_hba1c_results",
+        "basal_injections", "body_weights", "devices", "fluid_intakes", "goals", "heart_rates", "lab_hba1c_results",
         "patient_devices", "patient_insulins", "patient_records", "report_specs", "sensor_state_reports",
         "sleep_sessions", "step_counts",
     ];

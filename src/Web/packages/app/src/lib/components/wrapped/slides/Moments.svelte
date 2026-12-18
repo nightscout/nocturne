@@ -1,10 +1,18 @@
 <!-- The best moments: the best day, the longest run in range, the full days and the best month. -->
 <script lang="ts">
+  import { typedPercent, wholePercent } from "#lib/utils/formatting.js";
   import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
   import { countUp } from "../engine/count-up.js";
   import { plot, type Build } from "../engine/dot-field.svelte.js";
   import type { SlideEntry } from "../engine/story.js";
-  import { SWARM, calendar, level, monthSwarm, trace } from "../formations/formations.js";
+  import {
+    SWARM,
+    calendar,
+    level,
+    monthSwarm,
+    trace,
+    windowMonths,
+  } from "../formations/formations.js";
   import { plural } from "#lib/utils/plural.js";
   import SlideBody from "./SlideBody.svelte";
   import IsoCalendar from "./IsoCalendar.svelte";
@@ -92,7 +100,7 @@
     </div>
     <div class="stamp wrapped-rise" style:--d="2300ms">
       <span class="text-wrapped-fig font-bold tabular-nums stamp-fig"
-        >{numberText(best.tirPercent ?? 0)}%</span
+        >{wholePercent(best.tirPercent ?? 0)}</span
       >
       <span class="stamp-words">
         in range, {glucoseText(view.range.low, view.unit)} to {glucoseText(
@@ -211,7 +219,7 @@
           style:--d="1500ms"
           style:--top="{(1 - level(p, SWARM.lo, SWARM.hi)) * 100}%"
         >
-          <span>{p}%</span>
+          <span>{typedPercent(p)}</span>
         </div>
       {/each}
       <div
@@ -219,7 +227,7 @@
         class="letters letters-12 text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
         style:--d="1500ms"
       >
-        {#each Array.from({ length: 12 }, (_, i) => i + 1) as m (m)}
+        {#each windowMonths(view.days).map((w) => w.month) as m (m)}
           <span
             class:best={m === month.month}
             data-card-labels={m === month.month ? "accent" : undefined}
@@ -230,7 +238,7 @@
     </div>
     <div class="month-fig wrapped-rise" style:--d="1800ms">
       <span class="text-wrapped-fig font-bold tabular-nums"
-        >{numberText(month.tirPercent ?? 0)}%</span
+        >{wholePercent(month.tirPercent ?? 0)}</span
       >
       <span class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82">
         of the time in range, {glucoseText(view.range.low, view.unit)} to {glucoseText(

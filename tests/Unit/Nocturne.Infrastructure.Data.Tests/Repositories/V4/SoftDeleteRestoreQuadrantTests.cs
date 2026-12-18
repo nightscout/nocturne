@@ -55,9 +55,9 @@ public class SoftDeleteRestoreQuadrantTests : IDisposable
         _tempBasalsB = new TempBasalRepository(
             new TestNocturneDbContextFactory(_contextB), dedup, audit, NullLogger<TempBasalRepository>.Instance);
         _devicesA = new PatientDeviceRepository(
-            new TestNocturneDbContextFactory(_contextA), NullLogger<PatientDeviceRepository>.Instance);
+            new TestNocturneDbContextFactory(_contextA), NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System);
         _devicesB = new PatientDeviceRepository(
-            new TestNocturneDbContextFactory(_contextB), NullLogger<PatientDeviceRepository>.Instance);
+            new TestNocturneDbContextFactory(_contextB), NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System);
         _basalInjectionsA = new BasalInjectionRepository(
             new TestNocturneDbContextFactory(_contextA), audit, NullLogger<BasalInjectionRepository>.Instance);
         _basalInjectionsB = new BasalInjectionRepository(

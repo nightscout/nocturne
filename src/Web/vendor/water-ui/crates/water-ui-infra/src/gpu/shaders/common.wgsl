@@ -42,7 +42,7 @@ struct Params {
     mask_evaporation: f32,
     dt: f32,
     max_water_depth: f32,
-    max_suspended: f32,
+    _pad0: f32,
     wet_threshold: f32,
     _pad: f32,
     wet_settle: f32,
@@ -50,7 +50,7 @@ struct Params {
     carry: f32,
     lift_still: f32,
     lift_flow_gain: f32,
-    max_deposited: f32,
+    _pad1: f32,
     carry_min: f32,
     carry_reach: f32,
     swirl_drift: f32,
@@ -62,9 +62,10 @@ struct Params {
     swirl_step_x: f32,
     swirl_step_y: f32,
     swirl_scale: f32,
+    // Jacobi iterations `solve_tail` runs after `velocity_solve`'s two.
+    jacobi_tail: u32,
     _pad2: f32,
     _pad3: f32,
-    _pad4: f32,
 };
 
 struct Stroke {

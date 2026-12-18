@@ -34,6 +34,7 @@
   import { getChartOptions } from "#lib/api/generated/metadatas.generated.remote.js";
   import { toPredictionData } from "#lib/api/prediction-data.js";
   import { transformChartData } from "@nocturne/charts/core";
+  import { chartReadError } from "#lib/components/dashboard/glucose-chart/engine/chart-read-error.svelte.js";
   import {
     canAdd,
     chartShapeOf,
@@ -111,7 +112,8 @@
   );
 
   // The editor draws the face with the reading it would show now, from the realtime store.
-  const glucose = clockGlucoseSourceOf(getRealtimeStore(), currentGlucoseStatus);
+  const realtimeStore = getRealtimeStore();
+  const glucose = clockGlucoseSourceOf(realtimeStore, currentGlucoseStatus);
   setClockGlucoseSource(glucose);
 
   // Tracker definitions
@@ -153,6 +155,7 @@
     60_000,
     () => chartQuery !== null
   );
+  const chartError = $derived(chartQuery?.error ? chartReadError(chartQuery.error) : null);
   setClockFaceDataSource({
     get data() {
       return previewData;
@@ -162,6 +165,9 @@
     },
     get predictions() {
       return previewPredictions;
+    },
+    get chartError() {
+      return chartError;
     },
   });
 
@@ -483,7 +489,7 @@
 
 {#snippet editElement(rowIndex: number, elementIndex: number, content: Snippet)}
   {@const element = config.rows[rowIndex].elements[elementIndex]}
-  {@const hiddenNow = isTrackerHiddenNow(element, previewData)}
+  {@const hiddenNow = isTrackerHiddenNow(element, previewData, realtimeStore.now)}
   <div class="relative">
     <!-- eslint-disable-next-line no-restricted-syntax -- draggable element on the clock canvas -->
     <button

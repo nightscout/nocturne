@@ -147,8 +147,8 @@ public class CompatibilityStatus
 
     public int TotalRequests { get; set; }
 
-    /// <summary>Health status string (e.g., "healthy", "degraded", "critical")</summary>
-    public string HealthStatus { get; set; } = string.Empty;
+    /// <summary>What <see cref="OverallScore"/> means over <see cref="TotalRequests"/> requests.</summary>
+    public CompatibilityBand Band { get; set; }
 
     public DateTimeOffset LastUpdated { get; set; }
 

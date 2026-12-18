@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -291,7 +292,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var visibleUpdated = updated.Count > 0 ? await FilterLegacyProjectionAsync(updated, ct) : updated;
         foreach (var m in visibleUpdated)
             if (ProjectToLegacyEntry(m) is { } e)
+            {
+                e.PulledFromNightscout = LiveWriteScope.IsPull(m.Id);
                 await _entrySink.OnUpdatedAsync(e, ct);
+            }
 
         foreach (var m in deleted)
             if (ProjectToLegacyEntry(m) is { } e)
@@ -667,16 +671,17 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetHeldLegacyIdsAsync" />
     /// <remarks>Reads with the history clamp lifted, as <see cref="BlockingLegacyIdsAsync"/> does.</remarks>
-    public async Task<IReadOnlySet<string>> GetHeldLegacyIdsAsync(
+    public async Task<HeldLegacyIds> GetHeldLegacyIdsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {
         if (legacyIds.Count == 0)
-            return RecreationBlocks<string>.None.Held;
+            return HeldLegacyIds.None;
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var ids = legacyIds.ToHashSet(StringComparer.Ordinal);
-        return (await ctx.WriteWithHistoryClampLiftedAsync(
-            token => ctx.GetBlockingLegacyIdsAsync<TEntity>(ids, token), ct)).Held;
+        var blocks = await ctx.WriteWithHistoryClampLiftedAsync(
+            token => ctx.GetBlockingLegacyIdsAsync<TEntity>(ids, token), ct);
+        return blocks.ToHeldLegacyIds();
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetDeletedLegacyIdsAsync" />
@@ -1096,7 +1101,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
                 model.Id = entity.Id;
                 var before = ToDomain(entity);
-                ApplyUpdate(entity, model);
+                entity.UpsertKeepingSyncKey(() => ApplyUpdate(entity, model));
                 matched.Add((legacyId, entity, before));
             }
             else
@@ -1565,13 +1570,22 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// The body of <see cref="BulkCreateAsync"/> and <see cref="BulkUpsertAsync"/>. Virtual so a type
     /// that reacts to every bulk write hooks both at once.
     /// </summary>
+    /// <remarks>
+    /// A commit that reported failure is judged by its transaction
+    /// (<see cref="RetryingTransactionExtensions.ExecuteInTransactionJudgedByCommitAsync{T}"/>), so a
+    /// committed batch is reported and announced once. A check of a row it stamped would call a
+    /// committed update lost once a later upsert re-stamped the row, and the replay would find nothing
+    /// to change and announce nothing. An update is last writer wins rather than compare-and-set: a
+    /// replay while the first attempt's transaction is still in progress writes the same values again,
+    /// or overwrites a writer that landed in between, as any two concurrent upserts may.
+    /// </remarks>
     protected virtual async Task<BulkWrite<TModel>> BulkWriteAsync(
         List<TModel> records, WriteOrigin origin, bool updateByLegacyId, CancellationToken ct)
     {
         if (records.Count == 0) return [];
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var written = await ctx.ExecuteInTransactionAsync(
+        var written = await ctx.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
             {
                 await BeginBulkWriteAsync(ctx, token);
@@ -1605,10 +1619,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     new(legacy.SentForHidden.Concat(split.SentForHidden), ReferenceEqualityComparer.Instance));
                 return (upserts, toInsert);
             },
-            (attempt, token) =>
-                attempt.toInsert.Count > 0 ? ctx.AnyLandedAsync(attempt.toInsert, token)
-                : attempt.upserts.UpdatedInPlace.Count > 0 ? ctx.AnyUpdateLandedAsync(attempt.upserts.MateriallyChanged, token)
-                : Task.FromResult(true),
+            standsWithoutCheck: attempt => attempt.toInsert.Count == 0 && attempt.upserts.UpdatedInPlace.Count == 0,
             ct: ct);
 
         var (upserts, inserted) = written;
@@ -1654,8 +1665,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// A stored <see cref="IPatientDeviceLinked.PatientDeviceId"/> is carried onto a record that
     /// resolved none, so a re-send whose attribution has since become ambiguous cannot unattribute
     /// the row. A row the history clamp hides keeps its correlation id (<see cref="KeepCorrelationId"/>).
-    /// A row the match re-attributes keeps its stored sync key when another row holds the new one
-    /// (<see cref="KeepSyncKeysHeldElsewhereAsync"/>).
+    /// A row keeps its sync key unless the match claims it (<see cref="StoredDataSourceExtensions"/>), and a
+    /// claimed row keeps it too when another row holds the new one (<see cref="KeepSyncKeysHeldElsewhereAsync"/>).
     /// </remarks>
     private async Task<UpsertSplit> SplitLegacyIdUpdatesAsync(
         NocturneDbContext ctx, List<TModel> records, CancellationToken ct)
@@ -1710,7 +1721,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             var before = ToDomain(entity);
             var storedCorrelationId = entity.CorrelationId;
             var storedSyncKey = (entity.DataSource, (entity as ISyncDedupable)?.SyncIdentifier);
-            ApplyUpdate(entity, record);
+            entity.UpsertKeepingSyncKey(() => ApplyUpdate(entity, record));
             if (sent is not null)
                 KeepCorrelationId(entity, storedCorrelationId);
             applied.Add((entity, before, sent, storedSyncKey));
@@ -1725,16 +1736,17 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <summary>
-    /// Puts back the stored sync key of each row in <paramref name="updated"/> that the write moved onto a
-    /// (DataSource, SyncIdentifier) another live row holds, or an earlier row of the batch has taken, as
-    /// <see cref="StoredDataSourceExtensions.EditKeepingSyncKey"/> keeps it on an edit.
+    /// Puts back the stored sync key of each row in <paramref name="updated"/> that the write claimed for a
+    /// (DataSource, SyncIdentifier) another live row holds, or an earlier row of the batch has taken. Only a row
+    /// an upsert may claim can move (<see cref="StoredDataSourceExtensions.UpsertKeepingSyncKey(ISourcedEntity, Action)"/>).
     /// </summary>
     /// <remarks>
-    /// A Nightscout import stores rows with no data source, which the partial unique index on the sync key
-    /// does not compare, so it can hold two copies of one uploader record (one sync identifier, two legacy
-    /// ids). A connector that later re-sends both re-attributes each to its own source by legacy id, and the
-    /// second would break the index and the whole batch. A key the batch moves a row off still counts as
-    /// held: the save orders its updates freely.
+    /// The partial unique index on the sync key does not compare rows with no data source, as an older
+    /// Nightscout import stored them, and compares a row an import labelled only with rows of the same label. So
+    /// the imports can hold two copies of one uploader record (one sync identifier, two legacy ids), and a
+    /// connector can hold a third. A connector that later re-sends two copies claims each for its own source by
+    /// legacy id, and the second would break the index and the whole batch. A key the batch moves a row off
+    /// still counts as held: the save orders its updates freely, and a key put back has then no other taker.
     /// </remarks>
     private static async Task KeepSyncKeysHeldElsewhereAsync(
         NocturneDbContext ctx,

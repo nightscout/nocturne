@@ -19,8 +19,16 @@ public interface IOidcProviderRepository
     /// <summary>The provider with <paramref name="providerId"/>; null when there is none.</summary>
     Task<OidcProviderRecord?> GetAsync(Guid providerId, CancellationToken ct);
 
-    /// <summary>The provider whose stored issuer is <paramref name="issuerUrl"/> in its stored form: a trailing slash or padding on the input is ignored, one on a stored value is not; null when there is none.</summary>
-    Task<OidcProviderRecord?> FindByIssuerAsync(string issuerUrl, CancellationToken ct);
+    /// <summary>
+    /// The id of the provider whose issuer is <paramref name="provider"/>'s, matched as
+    /// <see cref="SyncConfiguredAsync"/> matches them (both sides in stored form, preferring a row
+    /// already stored in that form), or, when there is none, of <paramref name="provider"/> stored
+    /// with its issuer in that form. It runs in the caller's unit under the lock
+    /// <see cref="SyncConfiguredAsync"/> holds, so a sync running at the same time reads the row this
+    /// one stores, or this one reads the row the sync stored.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The repository is not on a unit, whose transaction holds the lock to the commit.</exception>
+    Task<Guid> FindOrCreateByIssuerAsync(NewOidcProvider provider, CancellationToken ct);
 
     /// <summary>Stores a provider and returns its id.</summary>
     Task<Guid> CreateAsync(NewOidcProvider provider, CancellationToken ct);
@@ -50,6 +58,21 @@ public interface IOidcProviderRepository
     /// </summary>
     /// <returns>The id of the row of each configured provider, by its issuer in stored form: the ids to serve.</returns>
     Task<IReadOnlyDictionary<string, Guid>> SyncConfiguredAsync(IReadOnlyList<NewOidcProvider> configured, DateTime now, CancellationToken ct);
+
+    /// <summary>
+    /// Writes the one row Nocturne Relay signs in through (<see cref="OidcProvider.NocturneRelayType"/>):
+    /// the row that holds <paramref name="issuer"/>, else the relay row, else a new one. It takes
+    /// <paramref name="clientId"/> and signs in only when <paramref name="enabled"/>; a null client id
+    /// keeps the stored one. Another relay row is disabled. No row is added only to be disabled. Holds
+    /// the lock <see cref="SyncConfiguredAsync"/> holds, which leaves the relay row alone.
+    /// </summary>
+    Task SaveNocturneRelayAsync(string issuer, string? clientId, bool enabled, DateTime now, CancellationToken ct);
+
+    /// <summary>
+    /// The Nocturne Relay row (<see cref="OidcProvider.NocturneRelayType"/>) stored under
+    /// <paramref name="issuer"/> in its stored form; null when there is none.
+    /// </summary>
+    Task<OidcProviderRecord?> FindNocturneRelayAsync(string issuer, CancellationToken ct);
 
     /// <summary>When any provider was last updated; null when there is none.</summary>
     Task<DateTime?> LastModifiedAsync(CancellationToken ct);

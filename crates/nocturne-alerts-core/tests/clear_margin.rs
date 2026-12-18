@@ -221,6 +221,10 @@ fn a_leaf_without_a_margin_does_not_read_one() {
             json!({ "operator": ">", "minutes": 15 }),
         ),
         (
+            ConditionKind::TimeSinceLastFluid,
+            json!({ "operator": ">", "minutes": 15 }),
+        ),
+        (
             ConditionKind::TrackerAge,
             json!({ "tracker_definition_id": Uuid::from_u128(9), "operator": ">=", "minutes": 60 }),
         ),

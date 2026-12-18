@@ -43,7 +43,7 @@ public abstract class WriteBackFingerprintNightscoutIntegrationTests<TNightscout
             .Callback((IReadOnlyList<WriteBackSentRecord> sent, CancellationToken _) => _kept.AddRange(sent))
             .Returns(Task.CompletedTask);
         return new NightscoutTreatmentWriteBackSink(
-            new HttpClient(), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<ITenantAccessor>(), records.Object,
+            new HttpClient(), loader.Object, new NightscoutCircuitBreaker(TimeProvider.System), Mock.Of<ITenantAccessor>(), records.Object,
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
     }
 

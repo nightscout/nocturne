@@ -105,11 +105,11 @@ public class EversenseAuthTokenProviderRetryTests
 
         using var provider = new EversenseAuthTokenProvider(
             httpClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<EversenseConnectorConfiguration>(null, null, null),
             tenantAccessor,
             NullLogger<EversenseAuthTokenProvider>.Instance,
-            retryDelay.Object);
+            retryDelay.Object, timeProvider: TimeProvider.System);
 
         var config = new EversenseConnectorConfiguration
         {

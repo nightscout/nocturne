@@ -355,3 +355,117 @@ describe("NotificationItem forecast notice", () => {
     expect(page.getByTestId("forecast-off").elements()).toHaveLength(0);
   });
 });
+
+describe("NotificationItem urgency tint", () => {
+  function raised(urgency: NotificationUrgency): InAppNotificationDto {
+    return {
+      id: "n3",
+      type: InAppNotificationType.TeamRenamed,
+      urgency,
+      title: NotificationLabel.TeamRenamed,
+      shownInBell: true,
+      raisedOnDevice: false,
+      createdAt: new Date().toISOString(),
+      metadata: { oldName: "Clinic", newName: "Ward 4" },
+    } as InAppNotificationDto;
+  }
+
+  function rowOf(text: string) {
+    return page.getByText(text).element().closest("div.border-b");
+  }
+
+  it("draws an Info notification without the info tint", async () => {
+    render(NotificationItem, { notification: raised(NotificationUrgency.Info) });
+
+    const row = rowOf("The team Clinic is now named Ward 4.");
+    expect(row?.className).not.toContain("severity-info");
+  });
+
+  it("draws a Warn notification with the warn tint", async () => {
+    render(NotificationItem, { notification: raised(NotificationUrgency.Warn) });
+
+    const row = rowOf("The team Clinic is now named Ward 4.");
+    expect(row?.className).toContain("bg-severity-warn/10");
+  });
+});
+
+describe("NotificationItem relay notice", () => {
+  function relay(metadata: Record<string, unknown>): InAppNotificationDto {
+    return {
+      id: "n9",
+      type: InAppNotificationType.SystemRelayEnding,
+      urgency: NotificationUrgency.Warn,
+      title: NotificationLabel.RelayEnding,
+      shownInBell: true,
+      raisedOnDevice: false,
+      createdAt: new Date().toISOString(),
+      metadata,
+    } as InAppNotificationDto;
+  }
+
+  it("gives the stop date without saying it is still to come", async () => {
+    render(NotificationItem, {
+      notification: relay({ GraceUntil: STOP, Ended: false, ServerAdmin: true }),
+    });
+
+    await expect
+      .element(page.getByText(/Stop date for alerts that go through Nocturne Relay/))
+      .toBeVisible();
+    await expect.element(page.getByText(/Pay for the plan in your Nocturne account/)).toBeVisible();
+  });
+
+  it("says alerts are not sent once the plan ended, and asks an owner to tell the admin", async () => {
+    render(NotificationItem, {
+      notification: relay({ GraceUntil: STOP, Ended: true, ServerAdmin: false }),
+    });
+
+    await expect
+      .element(page.getByText(/Alerts that go through Nocturne Relay are not sent/))
+      .toBeVisible();
+    await expect.element(page.getByText(/Tell the admin of this server/)).toBeVisible();
+  });
+});
+
+describe("NotificationItem relay outage", () => {
+  function outage(metadata: Record<string, unknown>): InAppNotificationDto {
+    const restored = metadata.Restored === true;
+    return {
+      id: "n10",
+      type: InAppNotificationType.SystemRelayOutage,
+      urgency: restored ? NotificationUrgency.Info : NotificationUrgency.Urgent,
+      title: restored ? NotificationLabel.RelayRestored : NotificationLabel.RelayDown,
+      shownInBell: true,
+      raisedOnDevice: false,
+      createdAt: new Date().toISOString(),
+      metadata,
+    } as InAppNotificationDto;
+  }
+
+  it("says why the relay does not send alerts and where they go instead", async () => {
+    render(NotificationItem, {
+      notification: outage({
+        Restored: false,
+        Hold: "sends_failing",
+        Since: STOP,
+        Channels: ["in_app", "webhook"],
+      }),
+    });
+
+    await expect.element(page.getByText("Nocturne Relay does not send alerts")).toBeVisible();
+    await expect
+      .element(page.getByText(/The last 3 sends through Nocturne Relay failed/))
+      .toBeVisible();
+    await expect
+      .element(page.getByText(/Alerts go to these channels: In-app and Webhook/))
+      .toBeVisible();
+  });
+
+  it("says the relay sends alerts again", async () => {
+    render(NotificationItem, {
+      notification: outage({ Restored: true, Hold: "none", Since: STOP, Channels: [] }),
+    });
+
+    await expect.element(page.getByText("Nocturne Relay sends alerts again")).toBeVisible();
+    await expect.element(page.getByText("Alerts go through Nocturne Relay again.")).toBeVisible();
+  });
+});

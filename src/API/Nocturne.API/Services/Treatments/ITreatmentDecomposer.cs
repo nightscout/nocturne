@@ -53,7 +53,8 @@ internal interface ITreatmentDecomposer
 
     /// <inheritdoc cref="ITreatmentService.ReplayPumpSuspensionsAsync"/>
     Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
-        IReadOnlyCollection<Guid> deviceEventIds, CancellationToken ct = default);
+        IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
+        CancellationToken ct = default);
 
     /// <summary>
     /// Deletes all v4 records that were decomposed from a legacy Treatment with the given ID, and

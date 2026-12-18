@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { NotificationUrgency, type InAppNotificationDto } from "#lib/api/index.js";
 
-vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
 vi.mock("$app/paths", () => ({ resolve: vi.fn() }));
 vi.mock("svelte-sonner", () => ({ toast: {} }));
 vi.mock("#lib/api/generated/notifications.generated.remote.js", () => ({

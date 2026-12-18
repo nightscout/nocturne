@@ -252,11 +252,11 @@ export function strokeFrame(mark: DropMark, cw: number, ch: number): Box {
  * draws; what the viewer watches is the wash settling.
  */
 export function dropScene(
-  module: Pick<WasmModule, 'catalogueScene'>,
+  module: Pick<WasmModule, 'catalogueScene' | 'defaultSeed'>,
   mark: DropMark,
   cw: number,
   ch: number,
-  { palette = 'water', surface = 'light', seed = 0, intensity = DEFAULT_INTENSITY, deposit = 'wet', dpr = 1 }: DropSceneOptions = {},
+  { palette = 'water', surface = 'light', seed = module.defaultSeed(), intensity = DEFAULT_INTENSITY, deposit = 'wet', dpr = 1 }: DropSceneOptions = {},
 ): DropScene {
   const frame = strokeFrame(mark, cw, ch);
   const width = Math.max(1, Math.round(frame.w * dpr));

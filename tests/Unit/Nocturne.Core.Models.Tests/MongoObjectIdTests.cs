@@ -218,5 +218,24 @@ public class MongoObjectIdTests
             MongoObjectId.TryGetOwnIdRange(id, out _, out _).Should().BeFalse();
         }
     }
-}
 
+    [Fact]
+    public void Derive_IsThe24HexSha256PrefixWithTheVersionNibbleZeroed()
+    {
+        MongoObjectId.Derive("nocturne").Should().Be("fcb1f6100676008c94f1a3eb");
+    }
+
+    [Theory]
+    [InlineData("nocturne")]
+    [InlineData("")]
+    [InlineData("v3/profile\0" + "2024-09-30T00:00:00.000Z\0Default")]
+    public void Derive_IsAnObjectIdTheWirePassesThroughAndNamesNoUuid(string key)
+    {
+        var id = MongoObjectId.Derive(key);
+
+        MongoObjectId.IsObjectId(id).Should().BeTrue();
+        MongoObjectId.Coerce(id).Should().Be(id);
+        MongoObjectId.IsGuidPrefixShaped(id).Should().BeFalse();
+        MongoObjectId.Derive(key).Should().Be(id);
+    }
+}

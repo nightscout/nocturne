@@ -4,9 +4,9 @@
   import { timeScale } from "#lib/components/charts/scale-guards.js";
   import { getActogramData } from "#lib/api/actogram.remote.js";
   import { getBasalSeries } from "#lib/api/generated/chartDatas.generated.remote.js";
-  import { bg, bgLabel, formatLocale, toDate } from "#lib/utils/formatting.js";
+  import { bgLabel, formatLocale, toDate, bgText } from "#lib/utils/formatting.js";
   import { resolveChartColor } from "@nocturne/charts/core";
-  import { paddedAxisMax } from "@nocturne/charts/core";
+  import { glucoseAxisMax, paddedAxisMax } from "@nocturne/charts/core";
   import {
     laneForStage,
     HYPNOGRAM_LANE_ORDER,
@@ -56,7 +56,7 @@
   const glucosePoints = $derived(
     actogramQuery.error ? [] : (actogramQuery.current?.glucoseData ?? [])
   );
-  const glucoseYMax = $derived(actogramQuery.current?.thresholds?.glucoseYMax || null);
+  const glucoseYMax = $derived(glucoseAxisMax(actogramQuery.current?.glucoseMax));
   const hasGlucose = $derived(glucosePoints.length > 0 && glucoseYMax !== null);
 
   const basalPoints = $derived.by(() => {
@@ -343,7 +343,7 @@
                 y={glucoseScale(tick) + 3}
                 class="text-2xs fill-muted-foreground tabular-nums"
               >
-                {bg(tick)}
+                {bgText(tick)}
               </text>
             {/each}
             <text x={context.width + 6} y={-2} class="text-2xs fill-muted-foreground">
@@ -440,7 +440,7 @@
                     <div class="size-2 rounded-full bg-(--dot)" style:--dot={d.glucose.color}></div>
                     <span class="text-muted-foreground">Glucose</span>
                     <span class="ml-auto pl-3 font-medium tabular-nums">
-                      {bg(d.glucose.sgv)}
+                      {bgText(d.glucose.sgv)}
                       {bgLabel()}
                     </span>
                   </div>

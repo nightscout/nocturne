@@ -1,6 +1,8 @@
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Tests.Rls;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.Infrastructure.Data.Tests;
 
@@ -165,5 +167,245 @@ public class OidcProviderConfigSyncPostgresTests
         rows[plainId].IsEnabled.Should().BeTrue();
         rows[slashedId].IssuerUrl.Should().Be(issuer + "/");
         rows[slashedId].IsEnabled.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Two_first_syncs_at_once_both_succeed_and_leave_one_row()
+    {
+        var issuer = NewIssuer();
+        var id = Guid.CreateVersion7();
+        Task<IReadOnlyDictionary<string, Guid>> first, second;
+        {
+            await using var holder = Context();
+            await using var transaction = await holder.Database.BeginTransactionAsync();
+            await holder.LockOidcConfigSyncAsync(CancellationToken.None);
+
+            first = Task.Run(() => SyncAsync(Configured(id, issuer)));
+            second = Task.Run(() => SyncAsync(Configured(id, issuer)));
+            await WaitForSyncsWaitingOnTheLockAsync(holder, 2);
+            await transaction.CommitAsync();
+        }
+
+        var served = await Task.WhenAll(first, second);
+
+        served.Should().AllSatisfy(ids => ids.Should().Equal(new Dictionary<string, Guid> { [issuer] = id }));
+        (await ProvidersOfAsync(issuer)).Should().ContainSingle().Which.Id.Should().Be(id);
+    }
+
+    private static async Task WaitForSyncsWaitingOnTheLockAsync(NocturneDbContext db, int expected)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < deadline)
+        {
+            var waiting = await db.Database
+                .SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM pg_locks WHERE locktype = 'advisory' AND classid = {OidcConfigSyncLock.Class} AND NOT granted")
+                .SingleAsync();
+            if (waiting >= expected)
+                return;
+            await Task.Delay(50);
+        }
+
+        throw new TimeoutException("The syncs did not queue on the config sync lock.");
+    }
+
+    [Fact]
+    public async Task A_kept_row_that_would_take_the_issuer_of_a_row_not_kept_keeps_its_issuer_and_is_logged()
+    {
+        var issuerA = NewIssuer();
+        var issuerB = NewIssuer();
+        var keptId = Guid.CreateVersion7();
+        var heldId = Guid.CreateVersion7();
+        {
+            await using var db = Context();
+            await Repository(db).CreateAsync(Configured(keptId, issuerB), CancellationToken.None);
+            await Repository(db).CreateAsync(Configured(heldId, issuerA), CancellationToken.None);
+        }
+        var logger = new ListLogger<OidcProviderRepository>();
+        IReadOnlyDictionary<string, Guid> served;
+        {
+            await using var db = Context();
+            served = await new OidcProviderRepository(db.AsFactory(), logger)
+                .SyncConfiguredAsync([Configured(keptId, issuerA)], Now, CancellationToken.None);
+        }
+
+        served.Should().Equal(new Dictionary<string, Guid> { [issuerA] = keptId });
+        (await ProvidersOfAsync(issuerB)).Should().ContainSingle().Which.Should().Match<OidcProviderEntity>(
+            p => p.Id == keptId && p.IssuerUrl == issuerB && p.IsEnabled);
+        (await ProvidersOfAsync(issuerA)).Should().ContainSingle().Which.Id.Should().Be(heldId);
+        logger.Errors.Should().ContainSingle().Which.Should()
+            .Contain(keptId.ToString()).And.Contain(heldId.ToString()).And.Contain(issuerA);
+    }
+
+    private async Task<(IReadOnlyDictionary<string, Guid> Served, ListLogger<OidcProviderRepository> Log)> SyncLoggedAsync(
+        params NewOidcProvider[] providers)
+    {
+        var logger = new ListLogger<OidcProviderRepository>();
+        await using var db = Context();
+        var served = await new OidcProviderRepository(db.AsFactory(), logger)
+            .SyncConfiguredAsync(providers, Now, CancellationToken.None);
+        return (served, logger);
+    }
+
+    private static NewOidcProvider[] InOrder(bool reversed, params NewOidcProvider[] providers) =>
+        reversed ? [.. providers.Reverse()] : providers;
+
+    private async Task CreateAsync(params (Guid Id, string Issuer)[] rows)
+    {
+        await using var db = Context();
+        foreach (var (id, issuer) in rows)
+            await Repository(db).CreateAsync(Configured(id, issuer), CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_skipped_rewrite_does_not_let_another_configured_provider_take_the_issuer_the_row_keeps(bool reversed)
+    {
+        var issuerA = NewIssuer();
+        var issuerB = NewIssuer();
+        var keptId = Guid.CreateVersion7();
+        var heldId = Guid.CreateVersion7();
+        {
+            await using var db = Context();
+            await Repository(db).CreateAsync(Configured(keptId, issuerB), CancellationToken.None);
+            await Repository(db).CreateAsync(Configured(heldId, issuerA), CancellationToken.None);
+        }
+
+        var (served, log) = await SyncLoggedAsync(InOrder(reversed,
+            Configured(keptId, issuerA), Configured(Guid.CreateVersion7(), issuerB)));
+
+        served.Should().Equal(new Dictionary<string, Guid> { [issuerA] = keptId });
+        (await ProvidersOfAsync(issuerB)).Should().ContainSingle().Which.Id.Should().Be(keptId);
+        (await ProvidersOfAsync(issuerA)).Should().ContainSingle().Which.Id.Should().Be(heldId);
+        log.Errors.Should().HaveCount(2);
+        log.Errors.Should().Contain(m => m.Contains(heldId.ToString()) && m.Contains(issuerA));
+        log.Errors.Should().Contain(m => m.Contains(keptId.ToString()) && m.Contains(issuerB));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_kept_row_moved_off_an_issuer_lets_another_configured_provider_take_it_in_one_sync(bool reversed)
+    {
+        var issuerA = NewIssuer();
+        var issuerB = NewIssuer();
+        var keptId = Guid.CreateVersion7();
+        {
+            await using var db = Context();
+            await Repository(db).CreateAsync(Configured(keptId, issuerB), CancellationToken.None);
+        }
+        var newId = Guid.CreateVersion7();
+
+        var (served, log) = await SyncLoggedAsync(InOrder(reversed, Configured(keptId, issuerA), Configured(newId, issuerB)));
+
+        served.Should().Equal(new Dictionary<string, Guid> { [issuerA] = keptId, [issuerB] = newId });
+        (await ProvidersOfAsync(issuerA)).Should().ContainSingle().Which.Id.Should().Be(keptId);
+        (await ProvidersOfAsync(issuerB)).Should().ContainSingle().Which.Id.Should().Be(newId);
+        log.Errors.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Two_kept_rows_each_moving_onto_the_issuer_the_other_leaves_both_move(bool reversed)
+    {
+        var (issuerA, issuerB, issuerC) = (NewIssuer(), NewIssuer(), NewIssuer());
+        var (idA, idB) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        await CreateAsync((idA, issuerB), (idB, issuerC));
+
+        var (served, log) = await SyncLoggedAsync(InOrder(reversed, Configured(idA, issuerA), Configured(idB, issuerB)));
+
+        served.Should().Equal(new Dictionary<string, Guid> { [issuerA] = idA, [issuerB] = idB });
+        (await ProvidersOfAsync(issuerA)).Should().ContainSingle().Which.Id.Should().Be(idA);
+        (await ProvidersOfAsync(issuerB)).Should().ContainSingle().Which.Id.Should().Be(idB);
+        (await ProvidersOfAsync(issuerC)).Should().BeEmpty();
+        log.Errors.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Two_kept_rows_that_would_swap_issuers_both_keep_theirs_and_are_logged(bool reversed)
+    {
+        var (issuerA, issuerB) = (NewIssuer(), NewIssuer());
+        var (idA, idB) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        await CreateAsync((idA, issuerB), (idB, issuerA));
+
+        var (served, log) = await SyncLoggedAsync(InOrder(reversed, Configured(idA, issuerA), Configured(idB, issuerB)));
+
+        served.Should().Equal(new Dictionary<string, Guid> { [issuerA] = idA, [issuerB] = idB });
+        (await ProvidersOfAsync(issuerA)).Should().ContainSingle().Which.Id.Should().Be(idB);
+        (await ProvidersOfAsync(issuerB)).Should().ContainSingle().Which.Id.Should().Be(idA);
+        log.Errors.Should().HaveCount(2);
+        log.Properties.Select(p => $"{p["Issuer"]} on {p["KeptId"]} held by {p["HolderId"]}").Should()
+            .BeEquivalentTo($"{issuerA} on {idA} held by {idB}", $"{issuerB} on {idB} held by {idA}");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Three_kept_rows_that_would_rotate_issuers_all_keep_theirs_and_are_logged(bool reversed)
+    {
+        var (issuerA, issuerB, issuerC) = (NewIssuer(), NewIssuer(), NewIssuer());
+        var (idA, idB, idC) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        await CreateAsync((idA, issuerB), (idB, issuerC), (idC, issuerA));
+
+        var (served, log) = await SyncLoggedAsync(InOrder(reversed,
+            Configured(idA, issuerA), Configured(idB, issuerB), Configured(idC, issuerC)));
+
+        served.Should().Equal(new Dictionary<string, Guid> { [issuerA] = idA, [issuerB] = idB, [issuerC] = idC });
+        (await ProvidersOfAsync(issuerA)).Should().ContainSingle().Which.Id.Should().Be(idC);
+        (await ProvidersOfAsync(issuerB)).Should().ContainSingle().Which.Id.Should().Be(idA);
+        (await ProvidersOfAsync(issuerC)).Should().ContainSingle().Which.Id.Should().Be(idB);
+        log.Errors.Should().HaveCount(3);
+        log.Properties.Select(p => $"{p["Issuer"]} on {p["KeptId"]} held by {p["HolderId"]}").Should().BeEquivalentTo(
+            $"{issuerA} on {idA} held by {idC}", $"{issuerB} on {idB} held by {idA}", $"{issuerC} on {idC} held by {idB}");
+    }
+
+    private async Task<List<OidcProviderEntity>> RelayRowsAsync()
+    {
+        await using var db = Context();
+        return await db.OidcProviders.AsNoTracking().Where(p => p.ProviderType == OidcProvider.NocturneRelayType).ToListAsync();
+    }
+
+    private async Task SaveRelayAsync(string issuer, string? clientId, bool enabled)
+    {
+        await using var db = Context();
+        await Repository(db).SaveNocturneRelayAsync(issuer, clientId, enabled, Now, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task The_relay_row_is_one_row_that_follows_the_issuer_the_client_id_and_the_offer()
+    {
+        var (issuerA, issuerB) = (NewIssuer(), NewIssuer());
+        var (clientA, clientB) = (Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D"));
+        try
+        {
+            await SaveRelayAsync(issuerA, clientA, enabled: true);
+            var first = (await RelayRowsAsync()).Should().ContainSingle().Subject;
+            first.Should().BeEquivalentTo(new { IssuerUrl = issuerA, ClientId = clientA, IsEnabled = true, ClientSecretEncrypted = (string?)null });
+
+            await SaveRelayAsync(issuerB, clientB, enabled: true);
+            var moved = (await RelayRowsAsync()).Should().ContainSingle().Subject;
+            moved.Should().BeEquivalentTo(new { first.Id, IssuerUrl = issuerB, ClientId = clientB, IsEnabled = true });
+
+            await SaveRelayAsync(issuerB, clientId: null, enabled: false);
+            var off = (await RelayRowsAsync()).Should().ContainSingle().Subject;
+            off.Should().BeEquivalentTo(new { first.Id, ClientId = clientB, IsEnabled = false },
+                "a disconnected instance keeps the row and the identities on it");
+        }
+        finally
+        {
+            await using var db = Context();
+            await db.OidcProviders.Where(p => p.ProviderType == OidcProvider.NocturneRelayType).ExecuteDeleteAsync();
+        }
+    }
+
+    [Fact]
+    public async Task No_relay_row_is_written_for_an_instance_that_never_offered_sign_in()
+    {
+        await SaveRelayAsync(NewIssuer(), clientId: null, enabled: false);
+
+        (await RelayRowsAsync()).Should().BeEmpty();
     }
 }

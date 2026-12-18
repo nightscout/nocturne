@@ -238,7 +238,7 @@ public class ResponseCaptureHandlerTests
             ConnectorCall.Current!.AccountValues.Should().BeEmpty();
     }
 
-    [ConnectorRegistration("AddressPump", "address-service", "ADDRESS", "ConnectSource.Nightscout")]
+    [ConnectorRegistration("AddressPump", "address-service", "ADDRESS", "ConnectSource.Nightscout", Manufacturer = null, Relay = false)]
     private sealed class AddressConfiguration : BaseConnectorConfiguration
     {
         [ConnectorProperty(ConnectorPropertyKey.Url, Format = "uri")]
@@ -248,7 +248,7 @@ public class ResponseCaptureHandlerTests
         public string NotAnAddress { get; init; } = "https://other.example/not-a-secret";
     }
 
-    [ConnectorRegistration("CapturePump", "capture-service", "CAPTURE", "ConnectSource.Nightscout")]
+    [ConnectorRegistration("CapturePump", "capture-service", "CAPTURE", "ConnectSource.Nightscout", Manufacturer = null, Relay = false)]
     private sealed class CaptureConfiguration : BaseConnectorConfiguration
     {
         [ConnectorProperty(ConnectorPropertyKey.Username)]

@@ -58,6 +58,7 @@ internal sealed class DataFetchStage(
     ILogger<DataFetchStage> logger,
     IHeartRateService heartRateService,
     IStepCountService stepCountService,
+    IFluidIntakeService fluidIntakeService,
     ISleepService sleepService,
     TimeProvider timeProvider
 ) : IChartDataStage
@@ -252,6 +253,12 @@ internal sealed class DataFetchStage(
                 )).ToList();
             }
 
+            var fluidIntakeList = (await fluidIntakeService.GetFluidIntakesByDateRangeAsync(
+                startTime.ToUtcDateTime(),
+                endTime.ToUtcDateTime(),
+                cancellationToken: cancellationToken
+            )).ToList();
+
             var stateSpansReadOnly = allStateSpans
                 .ToDictionary(
                     kvp => kvp.Key,
@@ -269,6 +276,7 @@ internal sealed class DataFetchStage(
                 RunningTrackers = trackerInstances?.ToList() ?? [],
                 HeartRateList = heartRateList,
                 StepCountList = stepCountList,
+                FluidIntakeList = fluidIntakeList,
             };
         }
         var scopedTask = FetchScopedContextReadsAsync();

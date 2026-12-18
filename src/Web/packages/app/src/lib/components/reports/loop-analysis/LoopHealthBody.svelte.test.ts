@@ -297,7 +297,7 @@ describe("LoopHealthBody", () => {
   it("puts the comparison beside each figure and over each hour, with a key", async () => {
     render(LoopHealthBody, { props: { response: loopHealthResponse({ comparison: true }) } });
 
-    await tile("Closed loop").toContain("Compared: 45.5%");
+    await tile("Closed loop").toContain("Compared: 45.6%");
     await tile("Automatic boluses a day").toContain("Compared: 27.0");
     await tile("Loop gaps").toContain("Compared: 2 periods, 1h 55m in total");
     await expect

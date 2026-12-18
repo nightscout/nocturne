@@ -1,8 +1,8 @@
-using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Treatments;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -22,14 +22,7 @@ public class TreatmentReadServiceCountTests
         _service = new TreatmentReadService(
             _projection.Object,
             Mock.Of<ITreatmentDecomposer>(),
-            Mock.Of<ITempBasalRepository>(),
-            Mock.Of<IBolusRepository>(),
-            Mock.Of<ICarbIntakeRepository>(),
-            Mock.Of<IBGCheckRepository>(),
-            Mock.Of<INoteRepository>(),
-            Mock.Of<IDeviceEventRepository>(),
-            Mock.Of<IBolusCalculationRepository>(),
-            Mock.Of<IProfileActivationRepository>(),
+            TestLegacyRepositories.Of(),
             Mock.Of<IStateSpanService>(),
             new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);

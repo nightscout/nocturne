@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatNumber } from "#lib/utils/formatting.js";
+  import { formatNumber, wholePercent } from "#lib/utils/formatting.js";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import * as migrationRemote from "#lib/api/generated/migrations.generated.remote.js";
@@ -297,7 +297,7 @@
           ? 'text-warning'
           : 'text-primary'}"
       >
-        {Math.round(progress)}%
+        {wholePercent(progress)}
       </span>
       <Progress
         value={progress}

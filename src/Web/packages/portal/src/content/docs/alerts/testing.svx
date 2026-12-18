@@ -15,8 +15,8 @@ each:
 
 - **Does the condition fire when I want it to, and stay quiet when I do not?**
   Replay your own past readings through it.
-- **Does the alert actually reach me?** Send a real test alert with **Fire
-  saved rule** (see [Building a rule](/docs/alerts/building-rules#testing-a-rule)).
+- **Does the alert actually reach me?** Send a real test alert with **Send a
+  test alert** (see [Building a rule](/docs/alerts/building-rules#testing-a-rule)).
 
 This page is about the first.
 

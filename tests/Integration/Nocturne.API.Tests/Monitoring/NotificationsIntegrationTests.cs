@@ -45,7 +45,7 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
 
     private static object CreateNotificationPayload() => new
     {
-        type = "test_notification",
+        type = "data.rejected_uploads",
         title = "Integration Test Notification",
         category = "Informational",
         urgency = "Info",

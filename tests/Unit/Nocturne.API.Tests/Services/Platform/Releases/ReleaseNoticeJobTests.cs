@@ -50,18 +50,18 @@ public sealed class ReleaseNoticeJobTests : IDisposable
         });
         _notifications
             .Setup(n => n.CreateNotificationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .Returns((string userId, string type, string _, NotificationCategory? _, NotificationUrgency? _,
+            .Returns((string userId, InAppNotificationType type, string _, NotificationCategory? _, NotificationUrgency? _,
                 string? _, string? _, string? _, string? sourceId, List<NotificationActionDto>? _,
                 ResolutionConditions? _, Dictionary<string, object>? metadata, CancellationToken _) =>
             {
                 if (_failingOwners.Contains(userId))
                     throw new InvalidOperationException("send failed");
-                _sent.Add((userId, type, sourceId!, metadata!));
+                _sent.Add((userId, type.ToWireString(), sourceId!, metadata!));
                 return Task.FromResult(new InAppNotificationDto());
             });
 

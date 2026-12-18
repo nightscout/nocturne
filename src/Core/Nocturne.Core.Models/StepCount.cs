@@ -92,11 +92,9 @@ public class StepCount : ProcessableDocumentBase
     /// Device identifier that recorded this reading
     /// </summary>
     [JsonPropertyName("device")]
-    [Sanitizable]
     public string? Device { get; set; }
 
     [JsonPropertyName("enteredBy")]
-    [Sanitizable]
     public string? EnteredBy { get; set; }
 
     /// <summary>

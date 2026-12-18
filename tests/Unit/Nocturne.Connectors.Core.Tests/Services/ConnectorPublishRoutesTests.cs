@@ -28,6 +28,7 @@ public class ConnectorPublishRoutesTests
             new ConnectorServerResolver<TestConfig>(null, null, null),
             NullLogger<TestConnectorService>.Instance,
             new RecordingRetryDelayStrategy(),
+            TimeProvider.System,
             publisher)
     {
         protected override string ConnectorSource => "test";

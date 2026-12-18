@@ -26,10 +26,10 @@ public class ConnectorDataStallHealthWriteTests
     private static readonly DateTimeOffset Now = new(2026, 12, 8, 6, 0, 0, TimeSpan.Zero);
 
     [ConnectorRegistration("StallTest", "stall-test", "STALLTEST", "StallTest", Source,
-        displayName: "Stall Test", SensorReadingIntervalSeconds = 300)]
+        displayName: "Stall Test", SensorReadingIntervalSeconds = 300, Manufacturer = null, Relay = false)]
     private sealed class CgmConfig : BaseConnectorConfiguration;
 
-    [ConnectorRegistration("QuietTest", "quiet-test", "QUIETTEST", "QuietTest", "quiet-test-source")]
+    [ConnectorRegistration("QuietTest", "quiet-test", "QUIETTEST", "QuietTest", "quiet-test-source", Manufacturer = null, Relay = false)]
     private sealed class PlainConfig : BaseConnectorConfiguration;
 
     private sealed class Poller<TConfig>(TimeProvider time)
@@ -135,7 +135,7 @@ public class ConnectorDataStallHealthWriteTests
             .ReturnsAsync(newestReading);
 
         await using var services = new ServiceCollection()
-            .AddSingleton<IConnectorTokenCache>(new ConnectorTokenCache())
+            .AddSingleton<IConnectorTokenCache>(new ConnectorTokenCache(TimeProvider.System))
             .AddSingleton(configurations.Object)
             .AddSingleton(publisher.Object)
             .AddSingleton<IConnectorConfigurationLoader<TConfig>>(new EnabledLoader<TConfig>())

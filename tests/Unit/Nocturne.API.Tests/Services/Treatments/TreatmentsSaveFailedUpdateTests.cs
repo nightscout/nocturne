@@ -1,4 +1,3 @@
-using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -9,6 +8,7 @@ using Moq;
 using Nocturne.API.Controllers.V1;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
@@ -42,14 +42,15 @@ public class TreatmentsSaveFailedUpdateTests
         var store = new TreatmentReadService(
             _projection.Object,
             _decomposer.Object,
-            new Mock<ITempBasalRepository>().HasNoTombstones<ITempBasalRepository, TempBasal>().Object,
-            _bolusRepo.Object,
-            _carbIntakeRepo.Object,
-            new Mock<IBGCheckRepository>().HasNoTombstones<IBGCheckRepository, BGCheck>().Object,
-            new Mock<INoteRepository>().HasNoTombstones<INoteRepository, Note>().Object,
-            new Mock<IDeviceEventRepository>().HasNoTombstones<IDeviceEventRepository, DeviceEvent>().Object,
-            new Mock<IBolusCalculationRepository>().HasNoTombstones<IBolusCalculationRepository, BolusCalculation>().Object,
-            new Mock<IProfileActivationRepository>().HasNoTombstones<IProfileActivationRepository, ProfileActivation>().Object,
+            TestLegacyRepositories.Of(
+                tempBasals: new Mock<ITempBasalRepository>().HasNoTombstones<ITempBasalRepository, TempBasal>().Object,
+                boluses: _bolusRepo.Object,
+                carbIntakes: _carbIntakeRepo.Object,
+                bgChecks: new Mock<IBGCheckRepository>().HasNoTombstones<IBGCheckRepository, BGCheck>().Object,
+                notes: new Mock<INoteRepository>().HasNoTombstones<INoteRepository, Note>().Object,
+                deviceEvents: new Mock<IDeviceEventRepository>().HasNoTombstones<IDeviceEventRepository, DeviceEvent>().Object,
+                bolusCalculations: new Mock<IBolusCalculationRepository>().HasNoTombstones<IBolusCalculationRepository, BolusCalculation>().Object,
+                profileActivations: new Mock<IProfileActivationRepository>().HasNoTombstones<IProfileActivationRepository, ProfileActivation>().Object),
             Mock.Of<IStateSpanService>(),
             new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);

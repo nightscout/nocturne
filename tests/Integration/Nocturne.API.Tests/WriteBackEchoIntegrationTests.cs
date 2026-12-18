@@ -321,8 +321,7 @@ public class WriteBackEchoIntegrationTests(ApiIntegrationTestFixture fixture, IT
 
     /// <summary>
     /// A copy the connector pulls of a reading write-back may have sent upstream is that reading's
-    /// write-back echo. It lands on the reading and changes nothing, attribution included: a reading
-    /// re-attributed to the connector would no longer be written back.
+    /// write-back echo. It lands on the reading and changes nothing.
     /// </summary>
     [Theory]
     [InlineData("legacy-{0}")]
@@ -463,9 +462,8 @@ public class WriteBackEchoIntegrationTests(ApiIntegrationTestFixture fixture, IT
     /// <summary>
     /// Nightscout re-mints the <c>_id</c> of a treatment written back with an identifier, so every
     /// sync pulls the copy back under an id Nocturne never stored. Keyed by that id, the republish
-    /// rule saw a new treatment each sync, and the write re-attributed the bolus to the connector:
-    /// write-back then skipped it, so an edit made in Nocturne stayed local and the next sync
-    /// restored the stale upstream dose over it. Resolved to the bolus, the copy is its echo.
+    /// rule would see a new treatment each sync, and the write would restore the stale upstream dose
+    /// over an edit made in Nocturne. Resolved to the bolus, the copy is its echo.
     /// </summary>
     [Fact]
     public async Task AWrittenBackTreatment_KeepsItsSourceAcrossSyncs_AndANocturneEditSurvivesTheStaleCopy()

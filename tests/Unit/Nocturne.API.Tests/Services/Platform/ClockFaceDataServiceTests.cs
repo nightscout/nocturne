@@ -120,7 +120,7 @@ public class ClockFaceDataServiceTests
     }
 
     [Fact]
-    public async Task ATrackersElement_ServesOnlyTheTrackersItShows()
+    public async Task ATrackersElement_ServesOnlyTheTrackersItSelects()
     {
         _trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(
@@ -133,22 +133,77 @@ public class ClockFaceDataServiceTests
             Face(new ClockElement { Type = "trackers", Categories = ["Sensor"] }),
             new HashSet<string> { Scope.AlertsRead }, CancellationToken.None);
 
-        // Anyone holding the link reads the payload, so a tracker no element shows is never in it.
+        // Anyone holding the link reads the payload, so a tracker no element selects is never in it.
         data.Trackers.Select(t => t.Name).Should().Equal("Sensor");
     }
 
-    [Theory]
-    [InlineData(null, true)]
-    [InlineData("always", true)]
-    [InlineData("info", true)]
-    [InlineData("warn", false)]
-    [InlineData("urgent", false)]
-    public void ATrackerBelowTheElementsThreshold_IsNotShown(string? threshold, bool shown)
+    [Fact]
+    public async Task TwoElementsWithDifferentThresholds_GetTheirOwnShowTimeForTheSameTracker()
     {
-        var tracker = new V4TrackerStatus { Category = TrackerCategory.Sensor, Urgency = NotificationUrgency.Info };
+        var sensor = Guid.NewGuid();
+        var run = Running(sensor, "Sensor", TrackerCategory.Sensor, dashboardVisibility: DashboardVisibility.Always,
+            (NotificationUrgency.Warn, 48), (NotificationUrgency.Urgent, 70));
+        _trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([run]);
 
-        ClockFaceDataService.Shows(new ClockElement { Type = "trackers", VisibilityThreshold = threshold }, tracker)
-            .Should().Be(shown);
+        var data = await Service().ReadAsync(
+            Face(
+                new ClockElement { Type = "tracker", DefinitionId = sensor, VisibilityThreshold = "warn" },
+                new ClockElement { Type = "trackers", VisibilityThreshold = "Urgent" },
+                new ClockElement { Type = "trackers", VisibilityThreshold = "off" },
+                new ClockElement { Type = "trackers" }),
+            new HashSet<string> { Scope.AlertsRead }, CancellationToken.None);
+
+        data.Trackers.Should().ContainSingle().Which.ShownFrom.Should().BeEquivalentTo(
+            new Dictionary<string, DateTime>
+            {
+                ["warn"] = run.StartedAt.AddHours(48),
+                ["Urgent"] = run.StartedAt.AddHours(70),
+                [""] = run.StartedAt,
+            });
+    }
+
+    [Fact]
+    public async Task ATrackerThatHasReachedNoStep_CarriesNoUrgency()
+    {
+        var sensor = Guid.NewGuid();
+        var run = Running(sensor, "Sensor", TrackerCategory.Sensor, dashboardVisibility: DashboardVisibility.Always,
+            (NotificationUrgency.Warn, 48));
+        _trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([run]);
+
+        var data = await Service().ReadAsync(
+            Face(new ClockElement { Type = "trackers" }),
+            new HashSet<string> { Scope.AlertsRead }, CancellationToken.None);
+
+        data.Trackers.Should().ContainSingle().Which.Urgency.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ATrackerNoElementEverShows_IsNotServed()
+    {
+        _trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Running(Guid.NewGuid(), "Site", TrackerCategory.Cannula)]);
+
+        var data = await Service().ReadAsync(
+            Face(
+                new ClockElement { Type = "trackers", VisibilityThreshold = "off" },
+                new ClockElement { Type = "trackers", VisibilityThreshold = "urgent" }),
+            new HashSet<string> { Scope.AlertsRead }, CancellationToken.None);
+
+        data.Trackers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnUnknownThreshold_ReadsAsAlways_AndKeepsItsOwnKey()
+    {
+        var run = Running(Guid.NewGuid(), "Site", TrackerCategory.Cannula);
+        _trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([run]);
+
+        var data = await Service().ReadAsync(
+            Face(new ClockElement { Type = "trackers", VisibilityThreshold = "critical" }),
+            new HashSet<string> { Scope.AlertsRead }, CancellationToken.None);
+
+        data.Trackers.Single().ShownFrom.Should().BeEquivalentTo(
+            new Dictionary<string, DateTime> { ["critical"] = run.StartedAt });
     }
 
     [Theory]
@@ -229,6 +284,7 @@ public class ClockFaceDataServiceTests
 
         chart.GlucoseData.Should().ContainSingle().Which.DataSource.Should().BeNull();
         chart.GlucoseData[0].StartsRun.Should().BeTrue();
+        chart.GlucoseMax.Should().Be(120);
         chart.GlucoseGapLimitMinutes.Should().Be(15);
         chart.BolusMarkers.Should().ContainSingle().Which.TreatmentId.Should().BeNull();
         chart.BolusMarkers[0].DataSource.Should().BeNull();
@@ -516,10 +572,20 @@ public class ClockFaceDataServiceTests
         Rows = [new ClockRow { Elements = [.. elements] }],
     };
 
-    private TrackerInstance Running(Guid definitionId, string name, TrackerCategory category = TrackerCategory.Consumable) => new()
+    private TrackerInstance Running(
+        Guid definitionId, string name, TrackerCategory category = TrackerCategory.Consumable,
+        DashboardVisibility dashboardVisibility = DashboardVisibility.Always,
+        params (NotificationUrgency Urgency, int Hours)[] steps)
     {
-        Id = Guid.NewGuid(),
-        StartedAt = _time.GetUtcNow().UtcDateTime.AddHours(-24),
-        Definition = TrackerDefinition.Restore(definitionId, name, category: category, lifespanHours: 72),
-    };
+        var thresholds = steps.Select((t, order) =>
+            new TrackerNotificationThreshold(Guid.NewGuid(), t.Urgency, t.Hours, null, order));
+        return new TrackerInstance
+        {
+            Id = Guid.NewGuid(),
+            StartedAt = _time.GetUtcNow().UtcDateTime.AddHours(-24),
+            Definition = TrackerDefinition.Restore(
+                definitionId, name, category: category, lifespanHours: 72,
+                dashboardVisibility: dashboardVisibility, notificationThresholds: [.. thresholds]),
+        };
+    }
 }

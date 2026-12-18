@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.Legacy.Socket;
 
 namespace Nocturne.API.Controllers.V4.Realtime;
@@ -54,7 +55,7 @@ public class LegacySocketController(LegacySocketWriteService writes) : Controlle
             return StatusCode(StatusCodes.Status403Forbidden);
 
         if (!Events.TryGetValue(request.Event, out var socketEvent))
-            return this.BadRequestProblem($"Unknown classic socket event '{request.Event}'.");
+            return this.BadRequestProblem($"Unknown classic socket event '{LogText.Quote(request.Event)}'.");
 
         return Ok(await writes.HandleAsync(
             socketEvent,

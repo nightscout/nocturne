@@ -296,7 +296,7 @@ public partial class TeamAccessEndPostgresTests
                 () => Service(Guid.Empty, staff).JoinStaffAsync(token, staff, Ct),
                 () => Deletion(staff).DeleteAsync(staff, false, Ct));
 
-            (await new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off).GetAsync(staff, Ct)).Should().BeNull();
+            (await new SubjectRepository(Contexts(Guid.Empty), AccountLinkRoutes.Off, time: TimeProvider.System).GetAsync(staff, Ct)).Should().BeNull();
             (await ReadAsync($"SELECT count(*)::text FROM tenant_members WHERE subject_id = '{staff}'")).Should().Equal("0");
             (await ReadAsync($"SELECT count(*)::text FROM team_members WHERE subject_id = '{staff}'")).Should().Equal("0");
         }

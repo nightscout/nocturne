@@ -36,6 +36,32 @@ public class WidgetSummaryServiceStatusTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
 
+    private TrackerInstance[] _running = [];
+
+    [Fact]
+    public async Task Trackers_areThoseTheScheduleShowsAtTheirVisibilityNow()
+    {
+        TrackerInstance Run(string name, DashboardVisibility visibility, int stepAfterHours) => new()
+        {
+            Id = Guid.NewGuid(),
+            StartedAt = DateTime.UtcNow.AddHours(-10),
+            Definition = TrackerDefinition.Restore(
+                Guid.NewGuid(), name, lifespanHours: 240, dashboardVisibility: visibility,
+                notificationThresholds: [new TrackerNotificationThreshold(Guid.NewGuid(), NotificationUrgency.Warn, stepAfterHours, null, 0)]),
+        };
+        _running =
+        [
+            Run("reached", DashboardVisibility.Warn, 5),
+            Run("not-yet", DashboardVisibility.Warn, 20),
+            Run("off", DashboardVisibility.Off, 5),
+            Run("always", DashboardVisibility.Always, 20),
+        ];
+
+        var summary = await NewService().GetSummaryAsync();
+
+        summary.Trackers.Select(t => t.Name).Should().BeEquivalentTo("reached", "always");
+    }
+
     [Fact]
     public async Task Current_isClassifiedAgainstTheTenantsThresholdRules()
     {
@@ -187,7 +213,7 @@ public class WidgetSummaryServiceStatusTests
 
         var trackers = new Mock<ITrackerRepository>();
         trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+            .ReturnsAsync(_running);
 
         var contextFactory = new Mock<IDbContextFactory<NocturneDbContext>>();
         contextFactory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>()))

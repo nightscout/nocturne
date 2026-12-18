@@ -77,6 +77,15 @@ public class MigrationControllerUrlTests
                 Configuration = JsonDocument.Parse(JsonSerializer.Serialize(new { url })),
             });
 
+    [Fact]
+    public async Task StartFromConnector_quotes_a_long_unknown_connector_within_the_bound()
+    {
+        var result = await Controller().StartFromConnector(new string('c', 500), CancellationToken.None);
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Which.Value.Should().BeAssignableTo<ProblemDetails>().Subject;
+        problem.Detail.Should().Be($"No saved configuration found for connector '{new string('c', 61)}...'");
+    }
+
     [Theory]
     [InlineData(30, true)]
     [InlineData(0, false)]

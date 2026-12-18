@@ -1,4 +1,5 @@
 import type { Adapter, SlashCommandEvent } from "chat";
+import type { RelayChatConnection } from "../adapters/relay-discord.js";
 
 /** A platform's credentials and settings, from the stored platform settings. */
 export interface PlatformCredentials {
@@ -70,4 +71,9 @@ export interface PlatformModule {
   configuredInEnvironment(env: NodeJS.ProcessEnv): boolean;
   /** The adapter, from the stored credentials, or from the environment when there are none. */
   createAdapter(credentials: PlatformCredentials | undefined): Adapter;
+  /**
+   * The adapter that goes through Nocturne Relay, for a platform the relay carries. It runs only
+   * when neither the stored settings nor the environment configure the platform.
+   */
+  createRelayAdapter?(connection: RelayChatConnection): Adapter;
 }

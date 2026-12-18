@@ -36,10 +36,10 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         IConnectorRegistration<TConfig> registration,
         NightscoutLookups lookups,
         ITenantAccessor tenant,
-        IConnectorPublisher? publisher = null,
-        TimeProvider? timeProvider = null
+        TimeProvider timeProvider,
+        IConnectorPublisher? publisher = null
     )
-        : base(httpClient, serverResolver, logger, retryDelayStrategy, publisher, timeProvider)
+        : base(httpClient, serverResolver, logger, retryDelayStrategy, timeProvider, publisher)
     {
         _currentConfig = registration?.Defaults ?? throw new ArgumentNullException(nameof(registration));
         _lookups = lookups;
@@ -1260,7 +1260,7 @@ public class NightscoutConnectorService : NightscoutConnectorServiceBase<Nightsc
         IConnectorRegistration<NightscoutConnectorConfiguration> registration,
         NightscoutLookups lookups,
         ITenantAccessor tenant,
-        IConnectorPublisher? publisher = null,
-        TimeProvider? timeProvider = null
-    ) : base(httpClient, serverResolver, logger, retryDelayStrategy, registration, lookups, tenant, publisher, timeProvider) { }
+        TimeProvider timeProvider,
+        IConnectorPublisher? publisher = null
+    ) : base(httpClient, serverResolver, logger, retryDelayStrategy, registration, lookups, tenant, timeProvider, publisher) { }
 }

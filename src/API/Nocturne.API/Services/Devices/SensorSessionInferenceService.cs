@@ -71,11 +71,11 @@ public sealed class SensorSessionInferenceService(
     private static readonly IReadOnlyCollection<DeviceEventType> SessionEventTypes = SensorSessionInference.SessionEventTypes;
 
     /// <summary>
-    /// The longest gap the detector accepts for any catalogued CGM, so a start in the window sees
+    /// The longest gap the detector accepts for any catalogued CGM it covers (an implanted sensor is not covered), so a start in the window sees
     /// both ends of its gap whatever the device.
     /// </summary>
     private static readonly TimeSpan Reach =
-        TimeSpan.FromMinutes(DeviceCatalog.GetAll().Max(e => e.Cgm?.WarmupMinutes ?? 0))
+        TimeSpan.FromMinutes(DeviceCatalog.GetAll().Where(e => e.Cgm is { IsImplanted: false }).Max(e => e.Cgm!.WarmupMinutes))
         + SensorSessionInference.MaxChangeTime;
 
     /// <inheritdoc />
@@ -426,9 +426,13 @@ public sealed class SensorSessionInferenceService(
     }
 
     private static CgmProperties? CgmOf(PatientDevice device)
-        => device.DeviceCategory == DeviceCategory.CGM && device.CatalogId is { } catalogId
-            ? DeviceCatalog.GetById(catalogId)?.Cgm
-            : null;
+    {
+        if (device.DeviceCategory != DeviceCategory.CGM || device.CatalogId is not { } catalogId)
+            return null;
+
+        var cgm = DeviceCatalog.GetById(catalogId)?.Cgm;
+        return cgm is { IsImplanted: false } ? cgm : null;
+    }
 
     private async Task ReconcileAsync(
         IReadOnlyList<(PatientDevice Device, CgmProperties Cgm)> cgms, DateTime from, DateTime to, WriteOrigin origin,

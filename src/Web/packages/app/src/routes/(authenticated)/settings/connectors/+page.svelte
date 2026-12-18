@@ -53,6 +53,7 @@
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import DataSourceManageDialog from "#lib/components/connectors/DataSourceManageDialog.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { connectionStreamName } from "#lib/utils/data-source-display.svelte.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { toast } from "svelte-sonner";
   import type { SyncRequestInput } from "@nocturne/api-client/schemas";
@@ -624,7 +625,7 @@
                       </span>
                       <span class="min-w-0 flex-1 space-y-0.5">
                         <span class="block truncate font-medium">
-                          {stream.device ?? stream.name ?? stream.key}
+                          {connectionStreamName(stream)}
                         </span>
                         <span
                           class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground"

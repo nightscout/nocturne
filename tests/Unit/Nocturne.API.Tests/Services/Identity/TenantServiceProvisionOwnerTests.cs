@@ -1,18 +1,12 @@
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Moq;
-using Nocturne.API.Configuration;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Infrastructure.Data.Repositories;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -27,19 +21,8 @@ public sealed class TenantServiceProvisionOwnerTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     /// <param name="units">The factory the provision commits through, the database's own by default.</param>
-    private TenantService Provisioner(INocturneDbContextFactory? units = null) => new(
-        units ?? _db.ContextFactory.AsNocturneFactory(),
-        new TenantRepository(_db.ContextFactory.AsNocturneFactory()),
-        new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
-        new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
-        new MemoryCache(new MemoryCacheOptions()),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(
-            new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-        TimeProvider.System,
-        NullLogger<TenantService>.Instance, AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+    /// <param name="configured">What the provider sync left, nothing by default.</param>
+    private TenantService Provisioner(INocturneDbContextFactory? units = null, ConfiguredOidcProviderIds? configured = null) => TestTenantService.Build(units ?? _db.ContextFactory.AsNocturneFactory(), _db.ContextFactory.AsNocturneFactory(), configuredProviders: configured);
 
     private async Task<Guid> SeedSubjectAsync(string email)
     {
@@ -99,6 +82,37 @@ public sealed class TenantServiceProvisionOwnerTests : IDisposable
         result.SubjectId.Should().Be(owner);
         await using var db = _db.CreateContext();
         (await db.Tenants.SingleAsync(t => t.Slug == "alpha")).Id.Should().Be(result.TenantId);
+    }
+
+    [Theory]
+    [InlineData("ab", UsernameRules.FormatMessage)]
+    [InlineData("alpha owner", UsernameRules.FormatMessage)]
+    [InlineData("-alpha", UsernameRules.FormatMessage)]
+    [InlineData(" Admin ", UsernameRules.ReservedMessage)]
+    public async Task An_owner_username_the_username_rules_refuse_is_refused_with_their_reason_and_creates_nothing(
+        string ownerUsername, string reason)
+    {
+        var owner = Guid.CreateVersion7();
+
+        var act = () => Provisioner().ProvisionWithOwnerAsync(
+            "alpha", "Alpha", ownerUsername, "owner@example.com", Passkey(owner), oidcIdentity: null);
+
+        (await act.Should().ThrowAsync<ProvisionRefusedException>()).WithMessage(reason);
+        await using var db = _db.CreateContext();
+        (await db.Tenants.AnyAsync(t => t.Slug == "alpha")).Should().BeFalse();
+        (await db.Subjects.AnyAsync(s => s.Id == owner)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_owner_username_is_stored_trimmed_and_lower_cased()
+    {
+        var owner = Guid.CreateVersion7();
+
+        await Provisioner().ProvisionWithOwnerAsync(
+            "alpha", "Alpha", "  Alpha-Owner  ", "owner@example.com", Passkey(owner), oidcIdentity: null);
+
+        await using var db = _db.CreateContext();
+        (await db.Subjects.SingleAsync(s => s.Id == owner)).Username.Should().Be("alpha-owner");
     }
 
     [Fact]
@@ -164,5 +178,147 @@ public sealed class TenantServiceProvisionOwnerTests : IDisposable
         var owner = await db.Subjects.AsNoTracking().SingleAsync(s => s.Id == result.SubjectId);
         owner.Email.Should().Be("owner@example.test");
         owner.EmailConfirmedAt.Should().BeNull();
+    }
+
+    private const string Issuer = "https://idp.example";
+
+    private static ProvisionOidcIdentityData OidcOwner(string issuer) =>
+        new("Keycloak", "oidc-sub", issuer, "owner@example.com", SubjectId: null);
+
+    private static ConfiguredOidcProviderIds Synced(string issuer, Guid? servedId)
+    {
+        var ids = new ConfiguredOidcProviderIds();
+        ids.Replace([issuer], servedId is { } id ? new Dictionary<string, Guid> { [issuer] = id } : new Dictionary<string, Guid>());
+        return ids;
+    }
+
+    private async Task<Guid> SeedProviderAsync(string issuer)
+    {
+        await using var db = _db.CreateContext();
+        var provider = new OidcProviderEntity { Id = Guid.CreateVersion7(), Name = "Keycloak", IssuerUrl = issuer, ClientId = "nocturne" };
+        db.OidcProviders.Add(provider);
+        await db.SaveChangesAsync();
+        return provider.Id;
+    }
+
+    private async Task<Guid> LinkedProviderAsync(Guid subjectId)
+    {
+        await using var db = _db.CreateContext();
+        return await db.SubjectOidcIdentities.Where(i => i.SubjectId == subjectId).Select(i => i.ProviderId).SingleAsync();
+    }
+
+    private async Task<string?> OwnerMembershipUsernameAsync(ProvisionResult result)
+    {
+        await using var db = _db.CreateContext();
+        return await db.TenantMembers.IgnoreQueryFilters()
+            .Where(m => m.TenantId == result.TenantId && m.SubjectId == result.SubjectId)
+            .Select(m => m.Username)
+            .SingleAsync();
+    }
+
+    [Fact]
+    public async Task An_owner_identity_at_a_configured_issuer_links_to_the_row_the_sync_serves_not_another_row_holding_the_issuer()
+    {
+        var served = await SeedProviderAsync("https://old-idp.example");
+        await SeedProviderAsync(Issuer);
+
+        var result = await Provisioner(configured: Synced(Issuer, served)).ProvisionWithOwnerAsync(
+            "alpha", "Alpha", "alpha-owner", "owner@example.com", credential: null, OidcOwner(Issuer + "/"));
+
+        (await LinkedProviderAsync(result.SubjectId)).Should().Be(served);
+        await using var db = _db.CreateContext();
+        (await db.OidcProviders.CountAsync()).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task An_owner_identity_at_a_configured_issuer_the_sync_gave_no_row_is_refused_and_creates_nothing()
+    {
+        await SeedProviderAsync(Issuer);
+
+        var act = () => Provisioner(configured: Synced(Issuer, servedId: null)).ProvisionWithOwnerAsync(
+            "alpha", "Alpha", "alpha-owner", "owner@example.com", credential: null, OidcOwner(Issuer));
+
+        (await act.Should().ThrowAsync<ProvisionConflictException>()).Which.Message.Should().Contain(Issuer);
+        await using var db = _db.CreateContext();
+        (await db.Tenants.AnyAsync(t => t.Slug == "alpha")).Should().BeFalse();
+        (await db.SubjectOidcIdentities.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_owner_identity_at_an_issuer_no_provider_is_configured_at_links_to_the_row_holding_it()
+    {
+        var holder = await SeedProviderAsync(Issuer);
+
+        var result = await Provisioner(configured: Synced("https://other-idp.example", Guid.CreateVersion7()))
+            .ProvisionWithOwnerAsync(
+                "alpha", "Alpha", "alpha-owner", "owner@example.com", credential: null, OidcOwner(Issuer + "/"));
+
+        (await LinkedProviderAsync(result.SubjectId)).Should().Be(holder);
+    }
+
+    [Fact]
+    public async Task An_owner_identity_at_an_issuer_a_legacy_row_holds_with_a_slash_links_to_that_row_and_stores_no_second()
+    {
+        var legacy = await SeedProviderAsync(Issuer + "/");
+
+        var result = await Provisioner().ProvisionWithOwnerAsync(
+            "alpha", "Alpha", "alpha-owner", "owner@example.com", credential: null, OidcOwner(Issuer));
+
+        (await LinkedProviderAsync(result.SubjectId)).Should().Be(legacy);
+        await using var db = _db.CreateContext();
+        (await db.OidcProviders.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_owner_identity_at_an_issuer_with_no_row_stores_one_under_the_id_and_issuer_the_sync_would_give_it()
+    {
+        var result = await Provisioner().ProvisionWithOwnerAsync(
+            "alpha", "Alpha", "alpha-owner", "owner@example.com", credential: null, OidcOwner($" {Issuer}/ "));
+
+        var expected = OidcProviderService.CreateDeterministicGuid(Issuer);
+        (await LinkedProviderAsync(result.SubjectId)).Should().Be(expected);
+        await using var db = _db.CreateContext();
+        (await db.OidcProviders.SingleAsync()).Should().Match<OidcProviderEntity>(p =>
+            p.Id == expected && p.IssuerUrl == Issuer && p.Name == "Keycloak" && p.ProviderType == "oidc" && p.ClientId == "");
+    }
+
+    [Fact]
+    public async Task A_provisioned_owner_holds_their_username_on_the_membership_and_a_later_request_for_it_gets_a_variant()
+    {
+        var result = await Provisioner().ProvisionWithOwnerAsync(
+            "alpha", "Alpha", " Alpha-Owner ", "owner@example.com", Passkey(Guid.CreateVersion7()), oidcIdentity: null);
+
+        (await OwnerMembershipUsernameAsync(result)).Should().Be("alpha-owner");
+        var members = new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off);
+        (await UsernameRules.FirstFreeAsync(
+                "Alpha Owner", candidate => members.MemberHoldsUsernameAsync(result.TenantId, candidate, CancellationToken.None)))
+            .Should().Be("alpha-owner-2");
+    }
+
+    [Fact]
+    public async Task An_owner_named_by_an_already_linked_identity_owns_the_tenant_under_that_subjects_username()
+    {
+        var provider = await SeedProviderAsync(Issuer);
+        var linked = Guid.CreateVersion7();
+        await using (var db = _db.CreateContext())
+        {
+            db.Subjects.Add(new SubjectEntity { Id = linked, Name = "Linked", Username = "linked.owner", IsActive = true, ApprovalStatus = "Approved" });
+            db.SubjectOidcIdentities.Add(new SubjectOidcIdentityEntity
+            {
+                Id = Guid.CreateVersion7(),
+                SubjectId = linked,
+                ProviderId = provider,
+                OidcSubjectId = "oidc-sub",
+                Issuer = Issuer,
+                LinkedAt = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var result = await Provisioner().ProvisionWithOwnerAsync(
+            "alpha", "Alpha", "alpha-owner", "owner@example.com", credential: null, OidcOwner(Issuer));
+
+        result.SubjectId.Should().Be(linked);
+        (await OwnerMembershipUsernameAsync(result)).Should().Be("linked.owner");
     }
 }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { formatAge } from "#lib/components/trackers/age.svelte.js";
   import { resolve } from "$app/paths";
+  import { SEVERITY_STYLES } from "#lib/utils/severity-style.js";
   import { startOfDay, toDayString } from "#lib/utils/date-range.js";
   import { formatDayTime, formatLongDate } from "#lib/utils/formatting.js";
   import {
@@ -92,20 +93,6 @@
         return Timer;
       default:
         return Info;
-    }
-  }
-
-  // Get level colors
-  function getLevelClass(level: string): string {
-    switch (level) {
-      case "urgent":
-        return "text-severity-urgent bg-severity-urgent/10 border-severity-urgent/20";
-      case "hazard":
-        return "text-severity-hazard bg-severity-hazard/10 border-severity-hazard/20";
-      case "warn":
-        return "text-severity-warn bg-severity-warn/10 border-severity-warn/20";
-      default:
-        return "text-muted-foreground bg-muted border-border";
     }
   }
 
@@ -260,7 +247,7 @@
                 <div
                   class={cn(
                     "flex items-start gap-3 p-4 rounded-lg border",
-                    getLevelClass(notification.level)
+                    SEVERITY_STYLES[notification.level].tint
                   )}
                 >
                   <div class="flex-shrink-0 mt-0.5">

@@ -2,12 +2,12 @@ namespace Nocturne.API.Services.Wrapped;
 
 /// <summary>The bounds of the year-in-review reads and the story cache.</summary>
 /// <remarks>
-/// The story reads one calendar year in one request, which <c>V4ReadLimits.MaxAnalyticsSpanDays</c> (a report
+/// The story reads one year (<see cref="WrappedPeriod"/>) in one request, which <c>V4ReadLimits.MaxAnalyticsSpanDays</c> (a report
 /// range) does not allow; these bounds are the feature's own and widen nothing else.
 /// </remarks>
 public static class WrappedLimits
 {
-    /// <summary>The longest window a story reads: a leap year.</summary>
+    /// <summary>The longest window a story reads: a year that holds 29 February.</summary>
     public const int MaxReadSpanDays = 366;
 
     /// <summary>The span one database read of the readings covers; a year is read in pieces of it.</summary>

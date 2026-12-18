@@ -38,7 +38,7 @@ public class TreatmentWriteBackUpstreamTests
             WriteBackBatchSize = 50,
         });
         return new NightscoutTreatmentWriteBackSink(
-            new HttpClient(upstream), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(),
+            new HttpClient(upstream), loader.Object, new NightscoutCircuitBreaker(TimeProvider.System), Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
     }
 

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -63,7 +64,7 @@ public class StateSpanRetiredCategoryReadTests : IAsyncLifetime
             StartTimestamp = Origin.AddDays(1),
             Source = "a",
             OriginalId = "shared-1",
-        }));
+        }, WriteOrigin.Live));
 
         written.Category.Should().Be(StateSpanCategory.PumpMode);
         await using var read = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant);

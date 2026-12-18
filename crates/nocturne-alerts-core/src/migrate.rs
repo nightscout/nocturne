@@ -249,6 +249,7 @@ impl Migrator {
             | ConditionKind::GlucoseBucket
             | ConditionKind::TimeSinceLastCarb
             | ConditionKind::TimeSinceLastBolus
+            | ConditionKind::TimeSinceLastFluid
             | ConditionKind::DayOfWeek
             | ConditionKind::PumpState
             | ConditionKind::StateSpanActive

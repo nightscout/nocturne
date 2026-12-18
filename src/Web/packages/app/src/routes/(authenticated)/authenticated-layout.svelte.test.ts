@@ -67,6 +67,7 @@ type LayoutData = ComponentProps<typeof AuthenticatedLayoutHarness>["data"];
 function layoutData(overrides: Partial<LayoutData> = {}): LayoutData {
   return {
     tenantless: true,
+    dataSourceLabels: [],
     isAuthenticated: true,
     hasAccount: true,
     isShareHost: false,
@@ -75,6 +76,8 @@ function layoutData(overrides: Partial<LayoutData> = {}): LayoutData {
     showBackupSignInPrompt: false,
     showRecoveryEmailPrompt: false,
     recoveryEmailHasAddress: false,
+    relayNotice: { show: false },
+    relayAlertStatus: { show: false },
     tenantTargets: [],
     isDemo: false,
     isGuestSession: false,
@@ -88,6 +91,7 @@ function layoutData(overrides: Partial<LayoutData> = {}): LayoutData {
     nextVisitorResetAt: null,
     demoKind: null,
     lastSignIn: null,
+    identityOffer: null,
     dashboardSlugs: [],
     effectivePermissions: [],
     limitTo24Hours: false,

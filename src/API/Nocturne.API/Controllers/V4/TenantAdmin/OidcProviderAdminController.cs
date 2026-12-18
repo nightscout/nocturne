@@ -56,8 +56,11 @@ public class OidcProviderAdminController : ControllerBase
     [HttpPost]
     [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(typeof(OidcProviderResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Create([FromBody] CreateOidcProviderRequest request)
     {
+        if (RefuseWhileConfigManaged() is { } refusal) return refusal;
+
         var provider = new OidcProvider
         {
             Id = Guid.CreateVersion7(),
@@ -74,7 +77,9 @@ public class OidcProviderAdminController : ControllerBase
             IsEnabled = request.IsEnabled,
             DisplayOrder = request.DisplayOrder,
             Icon = request.Icon,
-            ButtonColor = request.ButtonColor
+            ButtonColor = request.ButtonColor,
+            TrustEmailForAccountMatching =
+                request.TrustEmailForAccountMatching ?? OidcEmailTrust.IsTrustedByDefault(request.IssuerUrl),
         };
 
         var created = await _providerService.CreateProviderAsync(provider);
@@ -95,7 +100,7 @@ public class OidcProviderAdminController : ControllerBase
     public async Task<IActionResult> GetById(Guid id)
     {
         var provider = await _providerService.GetProviderByIdAsync(id);
-        return provider is null ? NotFound() : Ok(OidcProviderResponse.FromDomain(provider));
+        return provider is null or { IsNocturneRelay: true } ? NotFound() : Ok(OidcProviderResponse.FromDomain(provider));
     }
 
     [HttpPut("{id:guid}")]
@@ -106,8 +111,10 @@ public class OidcProviderAdminController : ControllerBase
     public async Task<IActionResult> Update(
         Guid id, [FromBody] UpdateOidcProviderRequest request, [FromQuery] bool force = false)
     {
+        if (RefuseWhileConfigManaged() is { } refusal) return refusal;
+
         var existing = await _providerService.GetProviderByIdAsync(id);
-        if (existing is null) return NotFound();
+        if (existing is null or { IsNocturneRelay: true }) return NotFound();
 
         if (existing.IsEnabled && !request.IsEnabled && !force)
         {
@@ -118,6 +125,8 @@ public class OidcProviderAdminController : ControllerBase
         existing.Name = request.Name;
         existing.ProviderType = request.ProviderType;
         existing.OAuth2 = request.OAuth2;
+        var sameIssuer = string.Equals(
+            OidcIssuer.Stored(existing.IssuerUrl), OidcIssuer.Stored(request.IssuerUrl), StringComparison.OrdinalIgnoreCase);
         existing.IssuerUrl = request.IssuerUrl;
         existing.ClientId = request.ClientId;
         if (request.ClientSecret is not null)
@@ -129,6 +138,9 @@ public class OidcProviderAdminController : ControllerBase
         existing.DisplayOrder = request.DisplayOrder;
         existing.Icon = request.Icon;
         existing.ButtonColor = request.ButtonColor;
+        existing.TrustEmailForAccountMatching =
+            request.TrustEmailForAccountMatching
+            ?? (sameIssuer ? existing.TrustEmailForAccountMatching : OidcEmailTrust.IsTrustedByDefault(request.IssuerUrl));
 
         var updated = await _providerService.UpdateProviderAsync(existing);
         return updated is null ? NotFound() : Ok(OidcProviderResponse.FromDomain(updated));
@@ -141,6 +153,8 @@ public class OidcProviderAdminController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(Guid id, [FromQuery] bool force = false)
     {
+        if (RefuseWhileConfigManaged() is { } refusal) return refusal;
+
         if (!force)
         {
             var conflict = await CheckWouldLockOutUsersAsync(id, disable: false);
@@ -156,8 +170,11 @@ public class OidcProviderAdminController : ControllerBase
     [RemoteCommand(Invalidates = ["GetAll", "GetById"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Enable(Guid id)
     {
+        if (RefuseWhileConfigManaged() is { } refusal) return refusal;
+
         var enabled = await _providerService.EnableProviderAsync(id);
         return enabled ? NoContent() : NotFound();
     }
@@ -170,6 +187,8 @@ public class OidcProviderAdminController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Disable(Guid id, [FromQuery] bool force = false)
     {
+        if (RefuseWhileConfigManaged() is { } refusal) return refusal;
+
         if (!force)
         {
             var conflict = await CheckWouldLockOutUsersAsync(id, disable: true);
@@ -188,7 +207,7 @@ public class OidcProviderAdminController : ControllerBase
     public async Task<IActionResult> TestExisting(Guid id)
     {
         var provider = await _providerService.GetProviderByIdAsync(id);
-        if (provider is null) return NotFound();
+        if (provider is null or { IsNocturneRelay: true }) return NotFound();
 
         var result = await _providerService.TestProviderAsync(id);
         return Ok(result);
@@ -260,10 +279,32 @@ public class OidcProviderAdminController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>The problem code of the refusal of a write while the providers come from configuration.</summary>
+    public const string ConfigManagedCode = "oidc_provider_config_managed";
+
+    /// <summary>
+    /// Refuses with 409 while <see cref="IOidcProviderService.IsConfigManaged"/>: the next start's sync
+    /// owns those rows, and a write would be overwritten or, for an update, store the configured secret.
+    /// Returns <see langword="null"/> otherwise.
+    /// </summary>
+    private ObjectResult? RefuseWhileConfigManaged() =>
+        _providerService.IsConfigManaged
+            ? this.ProblemWithCode(
+                ConfigManagedCode,
+                "Identity providers come from configuration, so they are changed there.",
+                StatusCodes.Status409Conflict,
+                "Conflict")
+            : null;
+
+    /// <summary>The code of the refusal that leaves accounts able to sign in only through Nocturne Relay.</summary>
+    public const string WouldLeaveRelayOnlyCode = "would_leave_relay_only";
+
     /// <summary>
     /// Refuses with 409 when deleting or disabling the provider would leave any account unable to
-    /// sign in (<see cref="ISubjectRepository.CountStrandedByProviderAsync"/>). Returns
-    /// <see langword="null"/> when the operation strands nobody.
+    /// sign in (<see cref="ISubjectRepository.CountStrandedByProviderAsync"/>), or, with
+    /// <c>would_leave_relay_only</c>, able to sign in only through Nocturne Relay
+    /// (<see cref="ISubjectRepository.CountLeftOnRelayByProviderAsync"/>), which stops when its plan
+    /// ends. Returns <see langword="null"/> when the operation does neither.
     /// </summary>
     /// <remarks>
     /// The caller can pass <c>force</c> to go ahead anyway, e.g. to switch off a compromised
@@ -275,11 +316,24 @@ public class OidcProviderAdminController : ControllerBase
     private async Task<IActionResult?> CheckWouldLockOutUsersAsync(Guid providerId, bool disable)
     {
         var strandedCount = await _subjects.CountStrandedByProviderAsync(providerId, HttpContext.RequestAborted);
+        var action = disable ? "Disabling" : "Deleting";
 
         if (strandedCount == 0)
-            return null;
+        {
+            var relayOnlyCount = await _subjects.CountLeftOnRelayByProviderAsync(providerId, HttpContext.RequestAborted);
+            if (relayOnlyCount == 0)
+                return null;
 
-        var action = disable ? "Disabling" : "Deleting";
+            var relayRefusal = this.ProblemWithCode(
+                WouldLeaveRelayOnlyCode,
+                $"{action} this provider would leave {relayOnlyCount} user(s) able to sign in only through Nocturne Relay. "
+                    + "When the relay stops, they cannot sign in.",
+                StatusCodes.Status409Conflict,
+                "Conflict");
+            ((ProblemDetails)relayRefusal.Value!).Extensions["affectedUserCount"] = relayOnlyCount;
+            return relayRefusal;
+        }
+
         var refusal = this.ProblemWithCode(
             "would_lock_out_users",
             $"{action} this provider would leave accounts with no way to sign in. "
@@ -306,8 +360,13 @@ public record CreateOidcProviderRequest(
     string? Icon = null,
     string? ButtonColor = null,
     OidcProviderType ProviderType = OidcProviderType.Oidc,
-    OAuth2ProviderSettings? OAuth2 = null);
+    OAuth2ProviderSettings? OAuth2 = null,
+    bool? TrustEmailForAccountMatching = null);
 
+/// <param name="TrustEmailForAccountMatching">
+/// Null keeps the stored setting, or takes the default of a new <paramref name="IssuerUrl"/>: the
+/// stored one was chosen for the old issuer.
+/// </param>
 public record UpdateOidcProviderRequest(
     string Name,
     string IssuerUrl,
@@ -321,7 +380,8 @@ public record UpdateOidcProviderRequest(
     string? Icon = null,
     string? ButtonColor = null,
     OidcProviderType ProviderType = OidcProviderType.Oidc,
-    OAuth2ProviderSettings? OAuth2 = null);
+    OAuth2ProviderSettings? OAuth2 = null,
+    bool? TrustEmailForAccountMatching = null);
 
 public record OidcProviderResponse(
     Guid Id,
@@ -337,7 +397,8 @@ public record OidcProviderResponse(
     string? Icon,
     string? ButtonColor,
     OidcProviderType ProviderType,
-    OAuth2ProviderSettings? OAuth2)
+    OAuth2ProviderSettings? OAuth2,
+    bool TrustEmailForAccountMatching)
 {
     public static OidcProviderResponse FromDomain(OidcProvider p) => new(
         p.Id,
@@ -353,7 +414,8 @@ public record OidcProviderResponse(
         p.Icon,
         p.ButtonColor,
         p.ProviderType,
-        p.OAuth2);
+        p.OAuth2,
+        p.TrustEmailForAccountMatching);
 }
 
 public record ConfigManagedResponse(bool IsConfigManaged);

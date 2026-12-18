@@ -91,6 +91,13 @@ async function renderAtPath() {
   await expect.element(freshCard()).toBeVisible();
 }
 
+/** The step's own artwork: the choice cards' wash artwork is never given an autoplay. */
+async function stepArtwork() {
+  const find = () => document.querySelector('[data-testid="artwork"][data-autoplay]');
+  await vi.waitFor(() => expect(find()).not.toBeNull());
+  return page.elementLocator(find()!);
+}
+
 const sendingCopy = () => page.getByText(/Choose a cloud service/);
 const unitsHeading = () => page.getByRole("heading", { name: /Glucose units and time/ });
 
@@ -121,16 +128,14 @@ describe("setup who-for step", () => {
     await expect.element(group).toBeVisible();
     expect(group.getByRole("radio").elements()).toHaveLength(3);
     await expect.element(page.getByText("Step 1 of 6")).toBeVisible();
-    await expect
-      .element(page.getByTestId("artwork"))
-      .toHaveAttribute("data-artwork", "people-group");
+    await expect.element(await stepArtwork()).toHaveAttribute("data-artwork", "people-group");
   });
 
   it("paints the step's artwork inside the card, and folds the step list away on a phone", async () => {
     await page.viewport(360, 800);
     render(SetupPage);
 
-    await expect.element(page.getByTestId("artwork")).toBeVisible();
+    await expect.element(await stepArtwork()).toBeVisible();
     expect(document.querySelector("section [data-testid=artwork]")).not.toBeNull();
     await expect
       .element(page.getByRole("button", { name: "Finish", exact: true }))
@@ -303,16 +308,18 @@ describe("setup chrome", () => {
   it("shows each step's artwork beside it", async () => {
     await renderAtPath();
 
-    const artwork = page.getByTestId("artwork");
-    await expect.element(artwork).toHaveAttribute("data-artwork", "crescent-moon");
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-choice-wash] [data-testid=artwork]")).not.toBeNull()
+    );
+    await expect.element(await stepArtwork()).toHaveAttribute("data-artwork", "crescent-moon");
 
     await continueButton().click();
 
-    await expect.element(artwork).toHaveAttribute("data-artwork", "world-globe");
+    await expect.element(await stepArtwork()).toHaveAttribute("data-artwork", "world-globe");
 
     await skipButton().click();
 
-    await expect.element(artwork).toHaveAttribute("data-artwork", "plug");
+    await expect.element(await stepArtwork()).toHaveAttribute("data-artwork", "plug");
   });
 
   // Leaving marks onboarding complete on the server, but nothing past the

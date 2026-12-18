@@ -59,7 +59,7 @@ public class AuditControllerTests : IDisposable
 
         var controller = new AuditController(
             new AuditLogReader(contexts),
-            new AuditConfigRepository(contexts),
+            new AuditConfigRepository(contexts, time: TimeProvider.System),
             _tenantAccessor,
             _configCache.Object,
             configuration);

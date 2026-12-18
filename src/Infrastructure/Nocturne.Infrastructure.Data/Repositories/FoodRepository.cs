@@ -269,7 +269,8 @@ public class FoodRepository : IFoodRepository
     /// <remarks>
     /// A food that replaces a live one is published as updated; one that restores a deleted food, as created.
     /// A food an erased food's block holds (<see cref="RecreationBlockStore"/>) is not written and is
-    /// answered as given.
+    /// answered as given. Foods of one batch that share an id are one food, the last posted: each is answered
+    /// as that food, and it is published once.
     /// </remarks>
     public async Task<IEnumerable<Food>> CreateFoodAsync(
         IEnumerable<Food> foods,
@@ -285,11 +286,22 @@ public class FoodRepository : IFoodRepository
         var entities = given.Select(FoodMapper.ToEntity).ToList();
         var held = await HeldAsync(db, entities.Select(e => e.Id), entities.Select(e => e.OriginalId).OfType<string>(), cancellationToken);
 
+        var chosen = new Dictionary<Guid, FoodEntity>();
+
         foreach (var (food, entity) in given.Zip(entities))
         {
             // A legacy Mongo _id addresses its row through OriginalId, not the derived key.
             var entityId = entity.Id;
             var originalId = entity.OriginalId;
+
+            // A second Add under one key throws.
+            if (chosen.TryGetValue(entityId, out var earlier))
+            {
+                FoodMapper.UpdateEntity(earlier, food);
+                resultEntities.Add(earlier);
+                continue;
+            }
+
             // A deleted food keeps its row and key, so re-creating it restores that row, as a
             // Nightscout v3 create replaces the deleted document it matches.
             var existingEntity = await db.Foods.IncludingDeleted().FirstOrDefaultAsync(
@@ -317,6 +329,8 @@ public class FoodRepository : IFoodRepository
                 db.Foods.Add(entity);
                 resultEntities.Add(entity);
             }
+
+            chosen[entityId] = resultEntities[^1];
         }
 
         await db.SaveChangesAsync(cancellationToken);
@@ -326,10 +340,17 @@ public class FoodRepository : IFoodRepository
         var written = resultEntities.Select(FoodMapper.ToDomainModel).ToList();
         foreach (var (food, row) in given.Zip(written))
             row.DataSource = food.DataSource ?? row.DataSource;
+        var lastCopy = new Dictionary<FoodEntity, int>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < resultEntities.Count; i++)
+            lastCopy[resultEntities[i]] = i;
+        var announced = written
+            .Select((food, i) => (Food: food, Entity: resultEntities[i], Index: i))
+            .Where(w => lastCopy[w.Entity] == w.Index)
+            .ToList();
         await PublishAsync(
             origin,
-            created: [.. written.Where((_, i) => !replaced.Contains(resultEntities[i]) && !blocked.Contains(resultEntities[i]))],
-            updated: [.. written.Where((_, i) => replaced.Contains(resultEntities[i]))]);
+            created: [.. announced.Where(a => !replaced.Contains(a.Entity) && !blocked.Contains(a.Entity)).Select(a => a.Food)],
+            updated: [.. announced.Where(a => replaced.Contains(a.Entity)).Select(a => a.Food)]);
 
         return written;
     }

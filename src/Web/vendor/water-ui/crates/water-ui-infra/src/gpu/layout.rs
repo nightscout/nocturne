@@ -67,7 +67,7 @@ impl StateLayout {
     pub fn settle_share(&self) -> usize {
         self.dry_rate() + 3
     }
-    /// `SimulationGrid::tick`, read by the swirl and advanced by `clock`.
+    /// `SimulationGrid::tick`, read by the swirl and advanced by `capillary`.
     pub fn tick(&self) -> usize {
         self.dry_rate() + 4
     }

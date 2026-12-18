@@ -32,6 +32,12 @@ public class BaseDomainOptions
     public string? TenantOrigin(string slug) =>
         string.IsNullOrEmpty(BaseDomain) ? null : $"https://{slug}.{BaseDomain}";
 
+    /// <summary>Public origin of the share host for <paramref name="token"/>, or null when no base domain is configured.</summary>
+    public string? ShareOrigin(string token) => TenantOrigin($"{token}.{SubdomainParser.ShareSubdomainLabel}");
+
+    /// <summary>Public origin of the year-in-review host, or null when no base domain is configured.</summary>
+    public string? WrappedOrigin => TenantOrigin(SubdomainParser.WrappedHostLabel);
+
     /// <summary>
     /// Splits <see cref="BaseDomain"/> into host and optional port. Returns a null host when the
     /// value is empty, carries more than one colon without being a bracketed IPv6 literal, or

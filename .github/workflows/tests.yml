@@ -49,6 +49,8 @@ jobs:
       composeBundle: ${{ steps.filter.outputs.composeBundle == 'true' || github.event_name != 'pull_request' }}
       sdk: ${{ steps.filter.outputs.sdk == 'true' || github.event_name != 'pull_request' }}
       slots: ${{ steps.filter.outputs.slots == 'true' || github.event_name != 'pull_request' }}
+      homeAssistant: ${{ steps.filter.outputs.homeAssistant == 'true' || github.event_name != 'pull_request' }}
+      imageDigests: ${{ steps.filter.outputs.imageDigests == 'true' || github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v5
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -85,6 +87,8 @@ jobs:
               - 'src/Web/**'
               - 'src/API/**'
               - 'src/Core/Nocturne.Core.Models/Authorization/KnownOAuthClients.cs'
+              # The agent skills, which the portal's tests check against the specification.
+              - 'skills/**'
               - '.vale.ini'
               - '.vale/**'
             e2e:
@@ -127,6 +131,43 @@ jobs:
               - '.github/workflows/tests.yml'
               - 'scripts/lib/**'
               - 'scripts/test-gate.sh'
+            # What the Home Assistant app's Dockerfile builds on: its own files, the API and web
+            # images, and the files Dockerfile.web copies to the web image that the app image
+            # copies from it again (the manifests, the server and the report image worker).
+            homeAssistant:
+              - '.github/workflows/tests.yml'
+              - '.github/scripts/build-home-assistant-image.sh'
+              - 'deploy/home-assistant/**'
+              - 'src/Aspire/Nocturne.Aspire.Host/home-assistant/**'
+              - 'Dockerfile.web'
+              - 'src/Web/package.json'
+              - 'src/Web/pnpm-workspace.yaml'
+              - 'src/Web/pnpm-lock.yaml'
+              - 'src/Web/.npmrc'
+              - 'src/Web/patches/**'
+              - 'src/Web/packages/*/package.json'
+              - 'src/Web/packages/bridge/**'
+              - 'src/Web/packages/app/server.js'
+              - 'src/Web/packages/app/server-origin-warning.js'
+              - 'src/Web/packages/app/entrypoint.sh'
+              - 'src/Web/packages/app/vite.report-image-worker.config.ts'
+              - 'src/Web/packages/app/src/lib/server/report-image/**'
+              - 'src/API/Nocturne.API/Nocturne.API.csproj'
+            # The gateway and the demo service, and every project they reference.
+            imageDigests:
+              - *shared
+              - 'src/*.props'
+              - 'src/Core/*.props'
+              - 'src/Gateway/**'
+              - 'src/Services/Nocturne.Services.Demo/**'
+              - 'src/Services/Nocturne.Services.Demo.Generation/**'
+              - 'src/Core/Nocturne.Core.Clinical/**'
+              - 'src/Core/Nocturne.Core.Constants/**'
+              - 'src/Core/Nocturne.Core.Contracts/**'
+              - 'src/Core/Nocturne.Core.Models/**'
+              - 'src/Connectors/Nocturne.Connectors.Core/**'
+              - 'src/Infrastructure/Nocturne.Infrastructure.Outbound/**'
+              - 'src/Aspire/Nocturne.Aspire.ServiceDefaults/**'
             composeBundle:
               - *shared
               - 'src/Aspire/**'
@@ -926,13 +967,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # The production API and web images, built once here (never pulled) for e2e and
-  # migration-upgrade, which load them from artifacts. It starts beside `build` rather than after
+  # The production API and web images, built once here (never pulled) for the jobs that need them,
+  # which load them from artifacts. It starts beside `build` rather than after
   # it, to keep the e2e path short, so it generates its own client for the web image: NSwag reads
   # the portable build output, which the RID-specific image publish does not produce.
   images:
     needs: changes
-    if: needs.changes.outputs.e2e == 'true' || needs.changes.outputs.migrations == 'true'
+    if: >-
+      needs.changes.outputs.e2e == 'true' || needs.changes.outputs.migrations == 'true'
+      || needs.changes.outputs.homeAssistant == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -951,12 +994,6 @@ jobs:
         env:
           E2E_BUILDX_CACHE: type=gha,scope=e2e-web
         run: node scripts/stack.ts build
-      # The gateway image is not part of the e2e stack; this proves it still builds.
-      - name: Build the gateway image
-        run: >-
-          dotnet publish src/Gateway/Nocturne.Gateway -c Release -r linux-x64
-          -p:PublishProfile=DefaultContainer
-          -p:ContainerArchiveOutputPath="$RUNNER_TEMP/gateway.tar.gz"
       - name: Save the images
         run: |
           set -euo pipefail
@@ -977,6 +1014,48 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
+
+  # The Home Assistant app image, built over the images job's API and web images so a pull request
+  # that breaks one of its `COPY --from` paths or its import check fails here; main builds the image
+  # that is published in docker-publish.yml. Nothing is pushed or started, and the default docker
+  # driver builds it because a docker-container builder cannot see the images loaded here.
+  home-assistant-image:
+    needs: [changes, images]
+    if: github.event_name == 'pull_request' && needs.changes.outputs.homeAssistant == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: e2e-image-*
+          path: ${{ runner.temp }}/images
+          merge-multiple: true
+      - name: Load the images under the names the Dockerfile reads
+        run: |
+          set -euo pipefail
+          for image in "$RUNNER_TEMP"/images/*.tar.zst; do zstd -dc "$image" | docker load; done
+          docker tag nocturne-api:e2e nocturne-pr/nocturne-api:pr
+          docker tag nocturne-web:e2e nocturne-pr/nocturne-web:pr
+      - name: Build the app image
+        run: >-
+          bash .github/scripts/build-home-assistant-image.sh amd64 linux/amd64 nocturne-pr pr pr
+          --tag nocturne-home-assistant-amd64:pr
+
+  # The digest rule (docker-publish.yml): the gateway and the demo service build to the same digest
+  # at any commit. It builds its own images, so it does not wait for `images`.
+  image-digests:
+    needs: changes
+    if: needs.changes.outputs.imageDigests == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-dotnet
+        with:
+          nuget-cache-key: nuget-image-digests
+      - name: Build both images at two commits and compare their digests
+        run: bash .github/scripts/check-image-digests.sh
 
   # The e2e suite (e2e/): the images job's images started with docker compose, then the vitest API
   # specs and the Playwright web specs.
@@ -1314,6 +1393,18 @@ jobs:
           git diff --stat -- deploy docs/diagrams
           echo "::error::The compose bundle is out of date. Run 'dotnet run scripts/publish-release.cs' and commit deploy/ and docs/diagrams/."
           exit 1
+      - name: Shellcheck the installers and the Home Assistant app's scripts
+        run: |
+          set -euo pipefail
+          shellcheck -x \
+            deploy/install/install.sh \
+            deploy/proxmox/proxmox-install.sh \
+            deploy/home-assistant/nocturne/rootfs/etc/s6-overlay/scripts/* \
+            deploy/home-assistant/nocturne/rootfs/etc/s6-overlay/s6-rc.d/*/run
+      - name: Lint the Home Assistant app
+        uses: frenck/action-addon-linter@v2
+        with:
+          path: deploy/home-assistant/nocturne
       - name: Postgres keeps its data volume
         run: |
           set -euo pipefail
@@ -1466,6 +1557,8 @@ jobs:
       - integration-db
       - integration-api
       - images
+      - home-assistant-image
+      - image-digests
       - e2e
       - migration-upgrade
       - migration-overlap

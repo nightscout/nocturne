@@ -19,6 +19,7 @@
   import DotField from "./DotField.svelte";
   import Sky from "./Sky.svelte";
   import StoryProgress from "./StoryProgress.svelte";
+  import { COVER_CHAPTER } from "./chapter-ids.js";
   import { CHAPTERS } from "./chapters.js";
   import { chapterTitle } from "./chapter-titles.svelte.js";
   import type { FieldDot, Registry } from "./dot-field.svelte.js";
@@ -86,7 +87,7 @@
   const groups = $derived(progressGroups(entries));
   const current = $derived(Math.max(0, Math.min(index, entries.length - 1)));
   const entry = $derived(entries[current]);
-  const look = $derived(CHAPTERS[entry?.chapter ?? "Cover"]);
+  const look = $derived(CHAPTERS[entry?.chapter ?? COVER_CHAPTER]);
   /** The story's horizon palettes in the order its chapters come. */
   const palettes = $derived([...new Set(entries.map((e) => CHAPTERS[e.chapter].palette))]);
 
@@ -209,7 +210,7 @@
   data-sky={look.sky.light >= 0.25 ? "dawn" : "night"}
   style:--chapter-accent={look.accent}
 >
-  <Sky chapter={entry?.chapter ?? "Cover"} ahead={palettes} />
+  <Sky chapter={entry?.chapter ?? COVER_CHAPTER} ahead={palettes} />
   <DotField
     slide={entry}
     {dots}

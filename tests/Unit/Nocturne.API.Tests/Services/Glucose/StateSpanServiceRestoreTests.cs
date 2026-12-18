@@ -54,7 +54,7 @@ public class StateSpanServiceRestoreTests
             .Setup(r => r.RestoreAsync(id, WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync(span);
 
-        var result = await _service.RestoreStateSpanAsync(id);
+        var result = await _service.RestoreStateSpanAsync(id, WriteOrigin.Live);
 
         result.Should().BeSameAs(span);
     }
@@ -68,7 +68,7 @@ public class StateSpanServiceRestoreTests
             .Setup(r => r.BulkRestoreAsync(ids, WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync(restored);
 
-        var result = await _service.BulkRestoreStateSpansAsync(ids);
+        var result = await _service.BulkRestoreStateSpansAsync(ids, WriteOrigin.Live);
 
         result.Should().BeSameAs(restored);
     }

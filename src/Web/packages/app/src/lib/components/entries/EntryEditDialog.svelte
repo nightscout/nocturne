@@ -36,7 +36,7 @@
   import Droplet from "@lucide/svelte/icons/droplet";
   import FileText from "@lucide/svelte/icons/file-text";
   import Smartphone from "@lucide/svelte/icons/smartphone";
-  import { getDataSourceDisplayName } from "#lib/utils/data-source-display.js";
+  import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { toast } from "svelte-sonner";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { canWriteEntryKind } from "./can-log-events";

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fillEnvTemplate, InstallGuide, isDomain } from './guide.svelte.js';
+import { fillEnvTemplate, InstallGuide, isDomain, type InstallGuideOptions } from './guide.svelte.js';
+import { DocsMenu, DocsSite } from '../site/site.svelte.js';
 
 const TEMPLATE = [
   '# Required',
@@ -10,6 +11,11 @@ const TEMPLATE = [
   '# WATCHTOWER_API_TOKEN=',
   '# DISCORD_BOT_TOKEN=',
 ].join('\n');
+
+/** Each guide gets its own site, which reads the shared storage as a page load would. */
+function guideFor(options: InstallGuideOptions): InstallGuide {
+  return new InstallGuide({ site: new DocsSite(new DocsMenu()), ...options });
+}
 
 function memoryStorage(): Storage {
   const values = new Map<string, string>();
@@ -73,14 +79,14 @@ describe('fillEnvTemplate', () => {
 
 describe('InstallGuide', () => {
   it('has no keys until it starts in the browser', () => {
-    const guide = new InstallGuide({ id: 'test', envTemplate: TEMPLATE });
+    const guide = guideFor({ id: 'test', envTemplate: TEMPLATE });
 
     expect(guide.secrets).toBeNull();
     expect(guide.envFile).toBeNull();
   });
 
   it('makes a different value for each key, and a file name with the date', () => {
-    const guide = new InstallGuide({ id: 'test', envTemplate: TEMPLATE });
+    const guide = guideFor({ id: 'test', envTemplate: TEMPLATE });
     guide.start();
 
     const secrets = Object.values(guide.secrets ?? {});
@@ -91,7 +97,7 @@ describe('InstallGuide', () => {
   });
 
   it('makes no keys for a guide without a keys file', () => {
-    const guide = new InstallGuide({ id: 'test' });
+    const guide = guideFor({ id: 'test' });
     guide.start();
 
     expect(guide.secrets).toBeNull();
@@ -99,18 +105,21 @@ describe('InstallGuide', () => {
   });
 
   it('gives a host only for a valid domain', () => {
-    const guide = new InstallGuide({ id: 'test' });
+    const guide = guideFor({ id: 'test' });
 
     guide.setDomain('  example.com ');
     expect(guide.host).toBe('example.com');
 
-    guide.setDomain('https://example.com');
+    guide.setDomain('https://Example.com/setup');
+    expect(guide.host).toBe('example.com');
+
+    guide.setDomain('example.com:8080');
     expect(guide.domainValid).toBe(false);
     expect(guide.host).toBeNull();
   });
 
   it('puts the domain and the keys in the file', () => {
-    const guide = new InstallGuide({ id: 'test', envTemplate: TEMPLATE });
+    const guide = guideFor({ id: 'test', envTemplate: TEMPLATE });
     guide.start();
     guide.setDomain('example.com');
 
@@ -119,28 +128,28 @@ describe('InstallGuide', () => {
   });
 
   it('remembers a valid domain for the other guides, and never an invalid one or the keys', () => {
-    const first = new InstallGuide({ id: 'portainer', envTemplate: TEMPLATE });
+    const first = guideFor({ id: 'portainer', envTemplate: TEMPLATE });
     first.start();
     first.setDomain('example.com');
     first.setDomain('example.com/oops');
 
-    const second = new InstallGuide({ id: 'docker-compose', envTemplate: TEMPLATE });
+    const second = guideFor({ id: 'docker-compose', envTemplate: TEMPLATE });
     second.start();
 
-    expect(second.domainInput).toBe('example.com');
+    expect(second.site.input).toBe('example.com');
     expect(second.secrets?.INSTANCE_KEY).not.toBe(first.secrets?.INSTANCE_KEY);
     expect(localStorage.length).toBe(1);
     expect(localStorage.getItem('nocturne-docs:install-domain')).toBe('example.com');
   });
 
   it('keeps a choice for its own guide only', () => {
-    const portainer = new InstallGuide({ id: 'portainer' });
+    const portainer = guideFor({ id: 'portainer' });
     expect(portainer.choice('deploy', 'template')).toBe('template');
     portainer.choose('deploy', 'editor');
 
-    const reloaded = new InstallGuide({ id: 'portainer' });
+    const reloaded = guideFor({ id: 'portainer' });
     reloaded.start();
-    const other = new InstallGuide({ id: 'docker-compose' });
+    const other = guideFor({ id: 'docker-compose' });
     other.start();
 
     expect(reloaded.choice('deploy', 'template')).toBe('editor');
@@ -149,7 +158,7 @@ describe('InstallGuide', () => {
 
   it('ignores stored choices that are not text', () => {
     localStorage.setItem('nocturne-docs:install-choices:portainer', '{"deploy":3,"other":"kept"}');
-    const guide = new InstallGuide({ id: 'portainer' });
+    const guide = guideFor({ id: 'portainer' });
     guide.start();
 
     expect(guide.choice('deploy', 'template')).toBe('template');
@@ -158,7 +167,7 @@ describe('InstallGuide', () => {
 
   it('ignores stored choices that are not JSON', () => {
     localStorage.setItem('nocturne-docs:install-choices:portainer', 'not json');
-    const guide = new InstallGuide({ id: 'portainer' });
+    const guide = guideFor({ id: 'portainer' });
 
     expect(() => guide.start()).not.toThrow();
     expect(guide.choice('deploy', 'template')).toBe('template');
@@ -173,7 +182,7 @@ describe('InstallGuide', () => {
         throw new Error('blocked');
       },
     });
-    const guide = new InstallGuide({ id: 'portainer', envTemplate: TEMPLATE });
+    const guide = guideFor({ id: 'portainer', envTemplate: TEMPLATE });
 
     expect(() => guide.start()).not.toThrow();
     expect(() => guide.setDomain('example.com')).not.toThrow();
@@ -185,7 +194,7 @@ describe('InstallGuide', () => {
     function downloadable(): InstallGuide {
       const click = vi.fn();
       vi.stubGlobal('document', { createElement: () => ({ click, href: '', download: '' }) });
-      const guide = new InstallGuide({ id: 'test', envTemplate: TEMPLATE });
+      const guide = guideFor({ id: 'test', envTemplate: TEMPLATE });
       guide.start();
       return guide;
     }
@@ -226,12 +235,12 @@ describe('InstallGuide', () => {
     });
   });
 
-  it('sends the reader to the domain field', () => {
-    const guide = new InstallGuide({ id: 'test' });
+  it('sends the reader to the domain field', async () => {
+    const guide = guideFor({ id: 'test' });
     const focus = vi.fn();
-    guide.domainField = { focus } as unknown as HTMLInputElement;
+    guide.site.field = { focus } as unknown as HTMLInputElement;
 
-    guide.focusDomain();
+    await guide.focusDomain();
 
     expect(focus).toHaveBeenCalledOnce();
   });

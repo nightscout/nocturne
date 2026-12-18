@@ -53,11 +53,13 @@ public partial class DeviceSetupService(
         ("dexcomg7", "dexcom-g7"), ("g7", "dexcom-g7"),
         ("dexcomg6", "dexcom-g6"), ("g6", "dexcom-g6"),
         ("libre3plus", "libre-3-plus"), ("libre3", "libre-3"), ("libre2plus", "libre-2-plus"), ("libre2", "libre-2"),
+        ("eversense365", "eversense-365"), ("eversensee3", "eversense-e3"),
         ("guardian4", "medtronic-guardian-4"), ("guardian3", "medtronic-guardian-3"),
         ("omnipod5", "omnipod-5"), ("dash", "omnipod-dash"),
         ("mobi", "tandem-mobi"), ("tslim", "tandem-tslim-x2"),
         ("780g", "medtronic-780g"), ("770g", "medtronic-770g"),
         ("ypso", "ypsopump"),
+        ("twiist", "twiist"),
         ("danai", "dana-i"), ("danars", "dana-rs"),
     ];
 
@@ -71,6 +73,8 @@ public partial class DeviceSetupService(
         ("tandem", "Tandem"),
         ("ypso", "Ypsomed"), ("mylife", "Ypsomed"),
         ("dana", "SOOIL"), ("sooil", "SOOIL"),
+        ("senseonics", "Senseonics"), ("eversense", "Senseonics"),
+        ("sequel", "Sequel"),
     ];
 
     private static readonly DeviceCategory[] SlotCategories = [DeviceCategory.CGM, DeviceCategory.InsulinPump];
@@ -269,7 +273,7 @@ public partial class DeviceSetupService(
                 await unit.Context.SaveChangesAsync(token);
                 return written;
             },
-            async (tx, attempt, token) => attempt is null || await ConsumableTrackerWriter.LandedAsync(tx, attempt, token),
+            standsWithoutCheck: attempt => attempt is null,
             ct);
         if (created is null)
             return;
@@ -309,7 +313,7 @@ public partial class DeviceSetupService(
                 await unit.Context.SaveChangesAsync(token);
                 return id;
             },
-            async (tx, attempt, token) => attempt is not { } id || await tx.GetDefinitionByIdAsync(id, token) is null,
+            standsWithoutCheck: attempt => attempt is null,
             ct);
 
         // TrackersController.DeleteDefinition gives the order: the definition, then its rules.
@@ -374,7 +378,7 @@ public partial class DeviceSetupService(
     private static IReadOnlyList<(InsulinGroup Group, IReadOnlyList<InsulinFormulation> Formulations)> ShortList()
     {
         // Diluted formulations stay in the full insulin editor; this is the short list.
-        var all = InsulinCatalog.GetNamed().Where(f => f.Concentration >= 100).ToList();
+        var all = InsulinCatalog.GetAll().Where(f => f.Concentration >= 100).ToList();
         return
         [
             (InsulinGroup.RapidActing, all.Where(f => f.Category == InsulinCategory.RapidActing).ToList()),

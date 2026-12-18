@@ -19,7 +19,8 @@ public static class NamedRecordScope
         return new Closer(prior);
     }
 
-    internal static bool Names(string legacyId) => Current.Value?.Contains(legacyId) == true;
+    /// <summary>Whether a write under way names the stored record <paramref name="legacyId"/>.</summary>
+    public static bool Names(string legacyId) => Current.Value?.Contains(legacyId) == true;
 
     private sealed class Closer(IReadOnlySet<string>? prior) : IDisposable
     {

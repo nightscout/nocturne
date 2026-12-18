@@ -67,7 +67,7 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
     }
 
     private static Task<Guid> NewSubjectAsync(SuppliedContextFactory factory, string name) =>
-        new SubjectRepository(factory, AccountLinkRoutes.Off).CreateAsync(new NewSubject(name), Ct);
+        new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject(name), Ct);
 
     /// <summary>A team named <paramref name="name"/> with access to <paramref name="tenant"/>; returns the access.</summary>
     private async Task<(Guid Team, Guid Access)> TeamAccessAsync(Guid tenant, string name)
@@ -317,7 +317,7 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
         var audit = await AuditCountAsync(site);
 
         (await OwnerGuardedWrites.RemoveMemberUnlessLastOwnerAsync(site.Factory, AccountLinkRoutes.Off, site.Tenant, member, MembershipEndHow.Removed, Now, Ct))
-            .Outcome.Should().Be(OwnerGuardedChange.FromTeam);
+            .Should().Be(new DirectReasonRemoval(OwnerGuardedChange.FromTeam, MembershipKept: false, AccessEndLoweredTo: null));
         (await OwnerGuardedWrites.SetAccessEndUnlessOwnerAsync(site.Factory, AccountLinkRoutes.Off, site.Tenant, member, Ends, Now, Ct)).Should().Be(OwnerGuardedChange.FromTeam);
         (await OwnerGuardedWrites.ReplaceRolesUnlessLastOwnerAsync(site.Factory, AccountLinkRoutes.Off, site.Tenant, member, [site.CaretakerRole], [site.ViewerRole], Now, Ct))
             .Should().Be(OwnerGuardedChange.FromTeam);
@@ -362,6 +362,34 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
         var record = (await site.Members.GetMemberAsync(site.Tenant, member, Ct))!;
         record.DirectReason!.LimitTo24Hours.Should().BeTrue();
         record.LimitTo24Hours.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false, null, null, null)]
+    [InlineData(true, null, 0, 0)]
+    [InlineData(true, 0, 10, null)]
+    [InlineData(true, 10, 0, 0)]
+    public async Task Removing_a_direct_reason_reports_the_end_it_lowered_the_membership_to_and_none_when_it_moved_nothing(
+        bool teamToo, int? directEndsInDays, int? teamEndsInDays, int? loweredToInDays)
+    {
+        var site = await SiteAsync("remove-direct-lowered");
+        var subject = await NewSubjectAsync(site.Factory, "remove-direct-lowered-member");
+        var directEnds = directEndsInDays is { } d ? Ends.AddDays(d) : (DateTime?)null;
+        (await site.Members.AddMemberAsync(
+                new NewTenantMember(site.Tenant, subject, [site.ViewerRole], AccessEndsAt: directEnds) { How = MembershipJoinHow.Direct, By = null },
+                Ct))
+            .Should().BeTrue();
+        if (teamToo)
+        {
+            var (_, access) = await TeamAccessAsync(site.Tenant, "remove-direct-lowered team");
+            await TeamReasonAsync(site, subject, access, site.CaretakerRole, endsAt: teamEndsInDays is { } t ? Ends.AddDays(t) : null);
+        }
+
+        var member = (await site.Members.FindMemberAsync(site.Tenant, subject, Ct))!.Id;
+
+        (await OwnerGuardedWrites.RemoveMemberUnlessLastOwnerAsync(site.Factory, AccountLinkRoutes.Off, site.Tenant, member, MembershipEndHow.Removed, Now, Ct))
+            .Should().Be(new DirectReasonRemoval(
+                OwnerGuardedChange.Changed, teamToo, loweredToInDays is { } l ? Ends.AddDays(l) : null));
     }
 
     [Fact]

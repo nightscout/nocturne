@@ -28,8 +28,8 @@ public class ConnectorWatermarkReadTests
             new ConnectorServerResolver<TestConfig>(null, null, null),
             NullLogger<ResumeProbe>.Instance,
             new RecordingRetryDelayStrategy(),
-            publisher,
-            new FakeTimeProvider(Now))
+            new FakeTimeProvider(Now),
+            publisher)
     {
         public bool Read { get; private set; }
         public DateTime? Start { get; private set; }

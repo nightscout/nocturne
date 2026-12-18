@@ -40,31 +40,31 @@ public class ClockAnomalyNoticeTests
             .ReturnsAsync(() => _active.ToList());
         _notifications
             .Setup(n => n.CreateNotificationUnlessActiveAsync(
-                Owner, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), It.IsAny<string>(), It.IsAny<string>(),
+                Owner, InAppNotificationType.AlertsDeviceClockAhead, It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), ClockAnomalyNotice.NotificationSource, It.IsAny<string?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, string type, string _, string sourceId, NotificationCategory? _, string? _,
+            .ReturnsAsync((string _, InAppNotificationType type, string _, string sourceId, NotificationCategory? _, string? _,
                 string? _, Dictionary<string, object>? metadata, CancellationToken _) =>
             {
                 if (_active.Any(n => n.SourceId == sourceId))
                     return false;
                 _created++;
-                _active.Add(new InAppNotificationDto { Type = type, SourceId = sourceId, Metadata = metadata });
+                _active.Add(new InAppNotificationDto { Type = type.ToWireString(), SourceId = sourceId, Metadata = metadata });
                 return true;
             });
         _notifications
-            .Setup(n => n.ArchiveBySourceAsync(Owner, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), It.IsAny<string>(),
+            .Setup(n => n.ArchiveBySourceAsync(Owner, InAppNotificationType.AlertsDeviceClockAhead, It.IsAny<string>(),
                 NotificationArchiveReason.ConditionMet, It.IsAny<CancellationToken>()))
-            .Callback((string _, string _, string sourceId, NotificationArchiveReason _, CancellationToken _) =>
+            .Callback((string _, InAppNotificationType _, string sourceId, NotificationArchiveReason _, CancellationToken _) =>
             {
                 _archived++;
                 _active.RemoveAll(n => n.SourceId == sourceId);
             })
             .ReturnsAsync(true);
         _notifications
-            .Setup(n => n.ReplaceMetadataBySourceAsync(Owner, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), It.IsAny<string>(),
+            .Setup(n => n.ReplaceMetadataBySourceAsync(Owner, InAppNotificationType.AlertsDeviceClockAhead, It.IsAny<string>(),
                 It.IsAny<Dictionary<string, object>>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, string _, string sourceId, Dictionary<string, object> metadata, CancellationToken _) =>
+            .Callback((string _, InAppNotificationType _, string sourceId, Dictionary<string, object> metadata, CancellationToken _) =>
             {
                 foreach (var notification in _active.Where(n => n.SourceId == sourceId))
                     notification.Metadata = metadata;

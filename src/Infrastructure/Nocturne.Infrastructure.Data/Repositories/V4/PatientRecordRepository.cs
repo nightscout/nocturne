@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -18,18 +19,22 @@ public class PatientRecordRepository : IPatientRecordRepository
 {
     private readonly INocturneDbContextFactory _contextFactory;
     private readonly ILogger<PatientRecordRepository> _logger;
+    private readonly IRecordChangePublisher? _changes;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PatientRecordRepository"/> class.
     /// </summary>
     /// <param name="contextFactory">The tenant database context factory.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="changes">Announces a change of the patient's timezone.</param>
     public PatientRecordRepository(
         INocturneDbContextFactory contextFactory,
-        ILogger<PatientRecordRepository> logger)
+        ILogger<PatientRecordRepository> logger,
+        IRecordChangePublisher? changes = null)
     {
         _contextFactory = contextFactory;
         _logger = logger;
+        _changes = changes;
     }
 
     /// <summary>
@@ -156,7 +161,8 @@ public class PatientRecordRepository : IPatientRecordRepository
         (await ChangeAsync(add: true, _ => { }, ct))!;
 
     /// <summary>
-    /// Updates the patient record.
+    /// Updates the patient record. A change of its timezone is announced as a <see cref="PatientRecord"/> write
+    /// after the commit; a null and an empty timezone are the same "none", and a save that leaves it announces nothing.
     /// </summary>
     /// <returns>The updated patient record.</returns>
     public async Task<PatientRecord> UpdateAsync(PatientRecord model, WriteOrigin origin, CancellationToken ct = default)
@@ -165,8 +171,12 @@ public class PatientRecordRepository : IPatientRecordRepository
         var entity = await ctx.PatientRecords.FirstOrDefaultAsync(ct)
             ?? throw new KeyNotFoundException("Patient record not found");
 
+        var storedTimezone = entity.Timezone;
         PatientRecordMapper.UpdateEntity(entity, model);
         await ctx.SaveChangesAsync(ct);
+
+        if (!string.Equals(storedTimezone ?? "", entity.Timezone ?? "", StringComparison.Ordinal))
+            await _changes.PublishWrittenAsync([typeof(PatientRecord)]);
 
         return PatientRecordMapper.ToDomainModel(entity);
     }

@@ -14,6 +14,10 @@ public class PatientInsulinValidator : AbstractValidator<PatientInsulin>
         RuleFor(x => x.Name).MaximumLength(ColumnLengths.PatientInsulin.Name);
         RuleFor(x => x.Notes).MaximumLength(ColumnLengths.PatientInsulin.Notes);
         RuleFor(x => x.FormulationId).MaximumLength(ColumnLengths.PatientInsulin.FormulationId);
+        RuleFor(x => x.FormulationId)
+            .Null()
+            .When(x => x.IsOwnInsulin)
+            .WithMessage("An own insulin has no catalog formulation.");
         RuleFor(x => x.Curve).MaximumLength(ColumnLengths.PatientInsulin.Curve);
     }
 }

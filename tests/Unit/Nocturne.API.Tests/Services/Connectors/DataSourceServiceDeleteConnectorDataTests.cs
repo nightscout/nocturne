@@ -106,7 +106,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         new SourceOwnedDataRepository(context.AsFactory(), _auditContext),
         new SourceOwnedDataRepository(context.AsFactory(), _auditContext),
         new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>()),
-        new ConnectorConfigurationRepository(context.AsFactory()),
+        new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
         _sensorGlucose.Object,
         _meterGlucose.Object,
         _calibrations.Object,
@@ -422,7 +422,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext),
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext),
                 new DemoDataPurgeRepository(ctx.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>()),
-                new ConnectorConfigurationRepository(ctx.AsFactory()), _sensorGlucose.Object, _meterGlucose.Object, _calibrations.Object,
+                new ConnectorConfigurationRepository(ctx.AsFactory(), time: TimeProvider.System), _sensorGlucose.Object, _meterGlucose.Object, _calibrations.Object,
                 RemoteControl(ctx), _auditContext,
                 _connectorConfig.Object, writer, [], [], TimeProvider.System, NullLogger<DataSourceService>.Instance);
             (await service.DeleteConnectorDataAsync(ConnectorId)).Success.Should().BeTrue();
@@ -673,7 +673,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
     {
         await using var ctx = NewContext();
         var state = new ConnectorStateStore(
-            new ConnectorConfigurationRepository(ctx.AsFactory()), NullLogger<ConnectorStateStore>.Instance);
+            new ConnectorConfigurationRepository(ctx.AsFactory(), time: TimeProvider.System), NullLogger<ConnectorStateStore>.Instance);
         var publisher = new Mock<IConnectorPublisher>();
         publisher.Setup(p => p.IsAvailable).Returns(true);
         publisher.Setup(p => p.Glucose).Returns(Mock.Of<IGlucosePublisher>());
@@ -692,6 +692,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
             new ConnectorRegistration<NightscoutConnectorConfiguration>(config, "Nightscout"),
             new Nocturne.Connectors.Nightscout.Services.NightscoutLookups(),
             SettableTenantAccessor.Resolved(),
+            TimeProvider.System,
             publisher.Object);
 
         await service.SyncDataAsync(
@@ -1113,7 +1114,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext),
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext),
                 new DemoDataPurgeRepository(ctx.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>()),
-                new ConnectorConfigurationRepository(ctx.AsFactory()), _sensorGlucose.Object, _meterGlucose.Object, _calibrations.Object,
+                new ConnectorConfigurationRepository(ctx.AsFactory(), time: TimeProvider.System), _sensorGlucose.Object, _meterGlucose.Object, _calibrations.Object,
                 RemoteControl(ctx), _auditContext,
                 _connectorConfig.Object, writer, [], [], TimeProvider.System, NullLogger<DataSourceService>.Instance);
             (await service.DeleteWrittenDataAsync([Writer])).Success.Should().BeTrue();

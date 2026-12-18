@@ -484,18 +484,34 @@ public class V3ImmutableFieldTests
 
     private readonly Mock<IDeviceStatusService> _deviceStatuses = new();
 
-    private DeviceStatusController DeviceStatuses(bool readOnly = false, string? body = null)
+    private DeviceStatusController DeviceStatuses(bool readOnly = false, string? body = null, string device = "", IDocumentProcessingService? processing = null)
     {
         var stored = new DeviceStatus
         {
-            Id = Id, Mills = At, CreatedAt = AtInBrisbane, UtcOffset = 600,
+            Id = Id,
+            Mills = At,
+            CreatedAt = AtInBrisbane,
+            UtcOffset = 600,
+            Device = device,
             ExtensionData = readOnly ? new() { ["isReadOnly"] = JsonDocument.Parse("true").RootElement.Clone() } : null,
         };
         _deviceStatuses.Setup(s => s.GetDeviceStatusByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _deviceStatuses.Setup(s => s.ReplaceDeviceStatusAsync(Id, It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
         return WithRequest(new DeviceStatusController(
-            _deviceStatuses.Object, Mock.Of<IDocumentProcessingService>(), NullLogger<DeviceStatusController>.Instance), body);
+            _deviceStatuses.Object, processing ?? new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance), NullLogger<DeviceStatusController>.Instance), body);
+    }
+
+    [Fact]
+    public async Task A_device_status_put_is_compared_to_the_stored_device_after_it_is_purified()
+    {
+        var processing = new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance);
+        var sent = $$"""{"app":"AAPS","device":"<script>x</script>openaps://phone","date":{{At}},"utcOffset":600}""";
+
+        var result = await DeviceStatuses(body: sent, device: "openaps://phone", processing: processing)
+            .UpdateDeviceStatus(Id, Json(sent));
+
+        result.Should().BeOfType<OkObjectResult>();
     }
 
     [Fact]
@@ -586,7 +602,7 @@ public class V3ImmutableFieldTests
         var projection = new Mock<IProfileProjectionService>();
         projection.Setup(p => p.GetProfileByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _profileWrites.Setup(w => w.UpdateProfileAsync(Id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(stored);
+            .ReturnsAsync(new ProfileUpdate(stored, null));
         return WithRequest(new ProfileController(
             projection.Object, _profileWrites.Object, Mock.Of<IDocumentProcessingService>(),
             NullLogger<ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>()), body);
@@ -1023,7 +1039,7 @@ public class V3ImmutableFieldTests
         _deviceStatuses.Setup(s => s.ReplaceDeviceStatusAsync(Id, It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceStatus { Id = Id });
         var controller = WithRequest(new DeviceStatusController(
-            _deviceStatuses.Object, Mock.Of<IDocumentProcessingService>(), NullLogger<DeviceStatusController>.Instance));
+            _deviceStatuses.Object, new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance), NullLogger<DeviceStatusController>.Instance));
 
         var result = await controller.UpdateDeviceStatus(
             Id, Json($$"""{"app":"AAPS","date":{{At}}{{(invalid ? ",\"isValid\":false" : "")}}}"""));
@@ -1069,7 +1085,7 @@ public class V3ImmutableFieldTests
         var projection = new Mock<IProfileProjectionService>();
         projection.Setup(p => p.GetProfileByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync((Profile?)null);
         _profileWrites.Setup(w => w.UpdateProfileAsync(Id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Profile { Id = Id });
+            .ReturnsAsync(new ProfileUpdate(new Profile { Id = Id }, null));
         var controller = WithRequest(
             new ProfileController(
                 projection.Object, _profileWrites.Object, Mock.Of<IDocumentProcessingService>(),

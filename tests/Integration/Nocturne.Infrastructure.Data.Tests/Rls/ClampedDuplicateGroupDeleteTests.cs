@@ -48,7 +48,7 @@ public class ClampedDuplicateGroupDeleteTests : IAsyncLifetime
 
         await using (var scope = OpenScope(clamped: true))
         {
-            var deleted = await SpanRepository(scope).DeleteStateSpanAsync(running.ToString());
+            var deleted = await SpanRepository(scope).DeleteStateSpanAsync(running.ToString(), WriteOrigin.Live);
             deleted.Select(s => s.Id).Should().Equal(running.ToString());
         }
 
@@ -60,7 +60,7 @@ public class ClampedDuplicateGroupDeleteTests : IAsyncLifetime
     {
         var (running, ended) = await SeedSpanGroupAsync();
         await using (var scope = OpenScope(clamped: false))
-            await SpanRepository(scope).DeleteStateSpanAsync(running.ToString());
+            await SpanRepository(scope).DeleteStateSpanAsync(running.ToString(), WriteOrigin.Live);
 
         await using (var scope = OpenScope(clamped: true))
         {
@@ -81,7 +81,7 @@ public class ClampedDuplicateGroupDeleteTests : IAsyncLifetime
         var (running, ended) = await SeedSpanGroupAsync();
 
         await using (var scope = OpenScope(clamped: true))
-            (await SpanRepository(scope).DeleteStateSpanAsync(ended.ToString())).Should().BeEmpty();
+            (await SpanRepository(scope).DeleteStateSpanAsync(ended.ToString(), WriteOrigin.Live)).Should().BeEmpty();
 
         (await DeletedSpansAsync(running, ended)).Should().BeEmpty();
     }
@@ -93,7 +93,7 @@ public class ClampedDuplicateGroupDeleteTests : IAsyncLifetime
 
         await using (var scope = OpenScope(clamped: false))
         {
-            var deleted = await SpanRepository(scope).DeleteStateSpanAsync(running.ToString());
+            var deleted = await SpanRepository(scope).DeleteStateSpanAsync(running.ToString(), WriteOrigin.Live);
             deleted.Select(s => s.Id).Should().Equal(running.ToString(), ended.ToString());
         }
 

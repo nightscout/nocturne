@@ -113,6 +113,7 @@ internal static class MigrationJobHarness
     /// <param name="database">Configures the store every context opens; a fresh in-memory one when omitted.</param>
     /// <param name="deviceStatusSources">Receives the data source each device status import page was given.</param>
     /// <param name="activityPages">Receives every activity the import hands the decomposer.</param>
+    /// <param name="processing">The purifier the import writes through; a mock that changes nothing when omitted.</param>
     public static ServiceProvider BuildProvider(
         HttpMessageHandler handler,
         Func<IReadOnlyList<Entry>, DecompositionResult>? entryOutcome = null,
@@ -122,7 +123,8 @@ internal static class MigrationJobHarness
         Func<IReadOnlyList<DeviceStatus>, DecompositionResult>? deviceStatusOutcome = null,
         Action<DbContextOptionsBuilder>? database = null,
         List<string?>? deviceStatusSources = null,
-        List<Activity>? activityPages = null)
+        List<Activity>? activityPages = null,
+        IDocumentProcessingService? processing = null)
     {
         var inMemory = $"migration-{Guid.NewGuid():N}";
         database ??= o => o.UseInMemoryDatabase(inMemory);
@@ -181,7 +183,7 @@ internal static class MigrationJobHarness
             .AddSingleton(profiles.Object)
             .AddSingleton(activities.Object)
             .AddFoodServices()
-            .AddSingleton(Mock.Of<IDocumentProcessingService>())
+            .AddSingleton(processing ?? Mock.Of<IDocumentProcessingService>())
             .AddLogging()
             .BuildServiceProvider();
     }

@@ -15,19 +15,22 @@ namespace Nocturne.Core.Contracts.Multitenancy;
 /// <seealso cref="ITenantRoleService"/>
 public interface ITenantService
 {
-    /// <summary>Creates a new tenant with the specified subject as its owner.</summary>
+    /// <summary>
+    /// <see cref="CreateWithOwnerAsync"/> for a caller with a session, whose audit actor is recorded
+    /// as having made the owner membership.
+    /// </summary>
     Task<TenantCreatedDto> CreateAsync(string slug, string displayName, Guid creatorSubjectId, CancellationToken ct = default);
 
     /// <summary>
-    /// Creates a tenant with <paramref name="ownerSubjectId"/> as its owner, under
-    /// <paramref name="ownerUsername"/> when one is given, in one transaction: the tenant is created
-    /// with its owner or not at all. It throws when no tenant was made, or when a commit that
-    /// reported failure could not be checked: nothing that can fail runs after the commit, and a
-    /// commit whose acknowledgement is lost is checked by the tenant's id, not run again. A caller
-    /// that must know after a throw looks the tenant up by its slug and owner.
+    /// Creates a tenant with <paramref name="ownerSubjectId"/> as its owner, under the subject's own
+    /// username when it has one, in one transaction: the tenant is created with its owner or not at
+    /// all. It throws when no tenant was made, or when a commit that reported failure could not be
+    /// checked: nothing that can fail runs after the commit, and a commit whose acknowledgement is
+    /// lost is checked by the tenant's id, not run again. A caller that must know after a throw looks
+    /// the tenant up by its slug and owner. The owner is recorded as having made their own membership.
     /// </summary>
     Task<TenantCreatedDto> CreateWithOwnerAsync(
-        string slug, string displayName, Guid ownerSubjectId, string? ownerUsername = null, CancellationToken ct = default);
+        string slug, string displayName, Guid ownerSubjectId, CancellationToken ct = default);
 
     /// <summary>Creates a new tenant without assigning an owner.</summary>
     Task<TenantCreatedDto> CreateWithoutOwnerAsync(string slug, string displayName, CancellationToken ct = default);
@@ -157,9 +160,11 @@ public interface ITenantService
 
     /// <summary>Creates a new tenant and its owner subject in a single operation, using either a passkey credential or an OIDC identity.</summary>
     /// <exception cref="ProvisionConflictException">
-    /// The credential names an owner subject id that already exists. Only an already-linked OIDC
-    /// identity resolves the owner to an existing subject.
+    /// The credential names an owner subject id that already exists (only an already-linked OIDC
+    /// identity resolves the owner to an existing subject), or the OIDC identity's issuer is a
+    /// configured provider's that the provider sync gave no row.
     /// </exception>
+    /// <exception cref="ProvisionRefusedException">The owner username breaks the username rules.</exception>
     Task<ProvisionResult> ProvisionWithOwnerAsync(
         string slug, string displayName, string ownerUsername, string ownerEmail,
         ProvisionCredentialData? credential, ProvisionOidcIdentityData? oidcIdentity,
@@ -294,6 +299,9 @@ public record ProvisionResult(Guid TenantId, Guid SubjectId, string Slug);
 
 /// <summary>A provision that would reuse an existing subject it has no claim to.</summary>
 public sealed class ProvisionConflictException(string message) : Exception(message);
+
+/// <summary>A provision refused for its input, with the reason as its message.</summary>
+public sealed class ProvisionRefusedException(string message) : Exception(message);
 
 /// <summary>
 /// Outcome of removing a membership. <paramref name="Ok"/> is false only for a refusal, which

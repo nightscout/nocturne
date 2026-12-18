@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Monitoring;
@@ -153,7 +154,7 @@ public class NotificationsControllerServedActionsTests
         var created = Notification("meal_matching.suggested_match", "accept", "review", "dismiss");
         _harness.Service
             .Setup(s => s.CreateNotificationAsync(
-                Subject.ToString(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
+                Subject.ToString(), InAppNotificationType.MealMatchingSuggestedMatch, It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
                 It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
@@ -165,5 +166,27 @@ public class NotificationsControllerServedActionsTests
 
         var body = (InAppNotificationDto)result.Should().BeOfType<CreatedResult>().Subject.Value!;
         body.Actions.Select(a => a.ActionId).Should().Equal("review", "dismiss");
+    }
+
+    [Theory]
+    [InlineData("integration_test")]
+    [InlineData("MealMatchingSuggestedMatch")]
+    [InlineData("Meal_Matching.Suggested_Match")]
+    public async Task ACreateOfATypeThatIsNotAWireNameIsRefusedWithoutCreatingAnything(string type)
+    {
+        var controller = CreateController(new HashSet<string> { Scope.AlertsReadWrite });
+
+        var result = await controller.CreateNotification(
+            new CreateNotificationRequest { Type = type, Title = "t", Category = NotificationCategory.Informational },
+            CancellationToken.None);
+
+        result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        _harness.Service.Verify(
+            s => s.CreateNotificationAsync(
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
+                It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 }

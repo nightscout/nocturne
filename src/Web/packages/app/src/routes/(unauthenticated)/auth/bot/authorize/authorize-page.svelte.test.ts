@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page as browser_page } from "vitest/browser";
@@ -6,12 +7,12 @@ import { page } from "$app/state";
 const { claim_link } = vi.hoisted(() => ({ claim_link: vi.fn() }));
 
 vi.mock("../bot.remote", () => ({
-  getBotAuthorizeContext: () => ({ current: { mode: "tenant", isAuthenticated: true } }),
+  getBotAuthorizeContext: () => remoteQuery(() => ({ mode: "tenant", isAuthenticated: true })),
   buildTenantRedirectUrl: vi.fn(),
 }));
 
 vi.mock("#lib/api/generated/chatIdentities.generated.remote.js", () => ({
-  getPending: () => ({ current: { platform: "discord" }, error: undefined }),
+  getPending: () => remoteQuery(() => ({ platform: "discord" })),
   claimLink: claim_link,
 }));
 

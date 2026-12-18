@@ -1,18 +1,13 @@
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.API.Configuration;
-using Nocturne.API.Multitenancy;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging.Abstractions;
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Auth;
@@ -20,7 +15,6 @@ using Nocturne.API.Services.Chat;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Wrapped;
 using Nocturne.API.Tests.Services.Wrapped;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
@@ -28,14 +22,12 @@ using Nocturne.Core.Models.Wrapped;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
-using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Security;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -77,7 +69,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         var members = new TenantMembershipRepository(contexts, AccountLinkRoutes.Off);
         await members.SeedRolesAsync(tenant, CancellationToken.None);
         var caretaker = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Caretaker, CancellationToken.None))!.Value;
-        var guest = await new SubjectRepository(contexts, AccountLinkRoutes.Off)
+        var guest = await new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject($"{slug}-guest"), CancellationToken.None);
         (await members.AddMemberAsync(new NewTenantMember(tenant, guest, [caretaker], AccessEndsAt: accessEndsAt) { How = MembershipJoinHow.Direct, By = null }, CancellationToken.None))
             .Should().BeTrue();
@@ -243,7 +235,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         var tenant = state.Seeded.Tenant;
         var token = $"token-{Guid.NewGuid():N}";
         var invites = new MemberInviteRepository(state.Seeded.Contexts);
-        var inviteId = await invites.CreateAsync(
+        var inviteId = await state.Seeded.Contexts.StoreMemberInviteAsync(
             new NewMemberInvite(
                 tenant, await NewOwnerAsync(state.Seeded, "exhausted-owner"), HashUtils.Sha256Hex(token),
                 [state.Seeded.CaretakerRole], null, null, false, Now.UtcDateTime.AddDays(7), 1, Now.UtcDateTime, null),
@@ -252,11 +244,10 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         var service = new MemberInviteService(
             new TenantMembershipRepository(state.Seeded.Contexts, AccountLinkRoutes.Off),
             new StaleInviteReads(state.Seeded.Contexts),
-            new SubjectRepository(state.Seeded.Contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(state.Seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             state.Seeded.Contexts,
             Mock.Of<IJwtService>(),
             Mock.Of<ITenantRoleService>(),
-            Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example" }),
             new FakeTimeProvider(Now),
             NullLogger<MemberInviteService>.Instance,
             AccountLinkRoutes.Off,
@@ -291,7 +282,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         var service = new MembershipRequestService(
             new TenantRepository(state.Seeded.Contexts),
             new StaleRequestReads(state.Seeded.Contexts),
-            new SubjectRepository(state.Seeded.Contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(state.Seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             state.Seeded.Contexts,
             Mock.Of<ITenantRoleService>(r => r.ValidateRoleGrantAsync(
                     It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())
@@ -308,31 +299,22 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
 
         result.Error.Should().Be("Request is no longer pending.");
         await ShouldBeUntouchedAsync(state);
-        (await new SubjectRepository(state.Seeded.Contexts, AccountLinkRoutes.Off).GetAsync(state.Seeded.Guest, CancellationToken.None))!
+        (await new SubjectRepository(state.Seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System).GetAsync(state.Seeded.Guest, CancellationToken.None))!
             .Should().Match<SubjectRecord>(s => !s.IsActive && s.ApprovalStatus == "Pending", "the activation rolled back with the rest");
     }
 
     private static readonly string[] GuestScopes = [Scope.GlucoseRead];
 
     private TenantService Service(
-        INocturneDbContextFactory contexts, GuestSessionCacheService sessions, IMemoryCache? routes = null) => new(
+        INocturneDbContextFactory contexts, GuestSessionCacheService sessions, IMemoryCache? routes = null) => TestTenantService.Build(
         contexts,
-        new TenantRepository(contexts),
-        new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off),
-        new MemoryCache(new MemoryCacheOptions()),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(sessions, routes ?? new MemoryCache(new MemoryCacheOptions())),
-        new FakeTimeProvider(Now),
-        Mock.Of<ILogger<TenantService>>(),
-        AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+        revocation: new GrantRevocationService(sessions, routes ?? new MemoryCache(new MemoryCacheOptions())),
+        time: new FakeTimeProvider(Now));
 
     private static GuestSessionCacheService Sessions() => new(new MemoryCache(new MemoryCacheOptions()));
 
     private Task<Guid> NewSubjectAsync(Seeded seeded, string name) =>
-        new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off).CreateAsync(new NewSubject(name), CancellationToken.None);
+        new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject(name), CancellationToken.None);
 
     /// <summary>An owner of the tenant, whose membership never ends: a maker whose invites stay acceptable.</summary>
     private async Task<Guid> NewOwnerAsync(Seeded seeded, string name)
@@ -664,11 +646,10 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         new(
             new TenantMembershipRepository(seeded.Contexts, AccountLinkRoutes.Off),
             staleInvites ? new StaleInviteReads(seeded.Contexts) : new MemberInviteRepository(seeded.Contexts),
-            new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             seeded.Contexts,
             Mock.Of<IJwtService>(),
             Mock.Of<ITenantRoleService>(),
-            Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example" }),
             new FakeTimeProvider(Now),
             NullLogger<MemberInviteService>.Instance,
             AccountLinkRoutes.Off,
@@ -680,7 +661,7 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
         var link = await GuestLinkAsync(seeded, seeded.Guest, dataOwner, Now.UtcDateTime.AddHours(48), sessions);
         var token = $"token-{Guid.NewGuid():N}";
         var invites = new MemberInviteRepository(seeded.Contexts);
-        var inviteId = await invites.CreateAsync(
+        var inviteId = await seeded.Contexts.StoreMemberInviteAsync(
             new NewMemberInvite(
                 seeded.Tenant, await NewOwnerAsync(seeded, $"owner-{Guid.NewGuid():N}"), HashUtils.Sha256Hex(token),
                 [seeded.CaretakerRole], null, null, false, Now.UtcDateTime.AddDays(7), 1, Now.UtcDateTime, null),

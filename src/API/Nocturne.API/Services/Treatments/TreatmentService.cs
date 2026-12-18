@@ -237,6 +237,8 @@ internal class TreatmentService : ITreatmentService
     public async Task<DecompositionResult> ImportTreatmentsAsync(
         IReadOnlyList<Treatment> treatments, CancellationToken cancellationToken = default)
     {
+        _processing.PurifyDocuments(treatments);
+
         return await _decomposer.DecomposeBatchAsync(treatments, WriteOrigin.Backfill, cancellationToken);
     }
 
@@ -279,9 +281,15 @@ internal class TreatmentService : ITreatmentService
         string source, IReadOnlyList<Treatment> treatments, WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
+        _processing.PurifyDocuments(treatments);
         var written = await _decomposer.RepublishSpansAsync(source, treatments, origin, cancellationToken);
         if (origin == WriteOrigin.Live)
-            await AnnounceCreatedAsync([.. written.Select(t => new StoredTreatment.Unnamed(t) { Updated = true })]);
+        {
+            var pulled = DataSources.IsNightscoutConnector(source);
+            await AnnounceCreatedAsync([.. written.Select(t =>
+                new StoredTreatment.Unnamed(t) { Updated = true, Pulled = pulled, Source = source })]);
+        }
+
         return written.Count;
     }
 
@@ -289,6 +297,7 @@ internal class TreatmentService : ITreatmentService
         IEnumerable<Treatment> treatments, bool splitPreBolus, WriteOrigin origin, CancellationToken cancellationToken)
     {
         var treatmentList = treatments.ToList();
+        _processing.PurifyDocuments(treatmentList);
 
         if (splitPreBolus)
             treatmentList = await SplitPreBolusAsync(treatmentList, cancellationToken);
@@ -342,13 +351,11 @@ internal class TreatmentService : ITreatmentService
             if (readBack is not null && readBack[i] is null)
                 _logger.LogWarning("Created treatment {Id} did not read back", created.Id);
 
-            var announced = readBack?[i] ?? created;
-            // The write-back sink tells a connector's own treatments by the data source. A state span
-            // keeps none, and an upstream edit keeps its record's, so it is announced as the pull's.
-            if (stored[i].UpstreamEdit)
-                announced.DataSource = DataSources.NightscoutConnector;
-            else
-                announced.DataSource ??= created.DataSource;
+            var read = readBack?[i];
+            var announced = read ?? created;
+            announced.PulledFromNightscout = stored[i].Pulled;
+            // A state span reads back with no data source, and a treatment not read back has the upload's.
+            announced.DataSource = read?.DataSource ?? stored[i].Source;
             served.Add(announced);
             if (stored[i].Updated)
                 updated.Add(announced);
@@ -566,8 +573,9 @@ internal class TreatmentService : ITreatmentService
 
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
-        IReadOnlyCollection<Guid> deviceEventIds, CancellationToken cancellationToken = default) =>
-        _decomposer.ReplayPumpSuspensionsAsync(deviceEventIds, cancellationToken);
+        IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
+        CancellationToken cancellationToken = default) =>
+        _decomposer.ReplayPumpSuspensionsAsync(deviceEventIds, origin, cancellationToken);
 
     /// <inheritdoc />
     /// <returns>The number of treatments deleted.</returns>

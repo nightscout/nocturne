@@ -148,7 +148,14 @@ describe("ChartLegend", () => {
       })
     );
 
-    for (const bounds of ["3.9–10.0", ">13.9", ">10", "<3.9", "<3", "Range limits 3.9 / 10"]) {
+    for (const bounds of [
+      "3.9–10.0",
+      ">13.9",
+      ">10.0",
+      "<3.9",
+      "<3.0",
+      "Range limits 3.9 / 10.0",
+    ]) {
       await expect.element(page.getByText(bounds, { exact: true })).toBeInTheDocument();
     }
     await expect.element(page.getByText("70–180", { exact: true })).not.toBeInTheDocument();
@@ -167,5 +174,20 @@ describe("ChartLegend", () => {
 
     await expect.element(page.getByText("3,9–10,0", { exact: true })).toBeInTheDocument();
     await expect.element(page.getByText(/Target 5,0–7,0/)).toBeInTheDocument();
+  });
+
+  it("writes a single bound with the trailing zero and the decimal mark of the regional format", async () => {
+    render(
+      ChartLegend,
+      createDefaultProps({
+        glucoseUnits: "mmol",
+        locale: "de-DE",
+        glucoseData: [{ sgv: 200 }, { sgv: 60 }],
+      })
+    );
+
+    for (const bounds of [">10,0", "<3,9", "Range limits 3,9 / 10,0"]) {
+      await expect.element(page.getByText(bounds, { exact: true })).toBeInTheDocument();
+    }
   });
 });

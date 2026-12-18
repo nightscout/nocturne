@@ -109,6 +109,31 @@ public class MigrationImportSourceIntegrationTests : ApiIntegrationTestBase, ICl
         (await db.Boluses.Select(b => b.DataSource).ToListAsync()).Should().Equal(DataSources.MongoDbImport);
     }
 
+    [Fact]
+    public async Task A_mongo_import_stores_its_source_on_device_statuses()
+    {
+        var databaseName = $"nightscout_source_{Guid.NewGuid():N}";
+        var database = new MongoClient(_migration.MongoConnectionString).GetDatabase(databaseName);
+        await database.GetCollection<BsonDocument>("devicestatus").InsertOneAsync(new BsonDocument
+        {
+            ["_id"] = ObjectId.Parse("65f0000000000000000000d1"),
+            ["device"] = "openaps://phone",
+            ["created_at"] = "2026-06-01T00:00:00.000Z",
+            ["uploaderBattery"] = 81,
+        });
+
+        await RunToCompletionAsync(new StartMigrationRequest
+        {
+            Mode = MigrationMode.MongoDb,
+            MongoConnectionString = _migration.MongoConnectionString,
+            MongoDatabaseName = databaseName,
+            Collections = ["devicestatus"],
+        });
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.UploaderSnapshots.Select(s => s.DataSource).ToListAsync()).Should().Equal(DataSources.MongoDbImport);
+    }
+
     private async Task RunToCompletionAsync(StartMigrationRequest request)
     {
         var start = await AuthenticatedClient.PostAsJsonAsync("/api/v4/migration/start", request);

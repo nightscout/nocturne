@@ -219,6 +219,25 @@ public class SignalDatasetTests
     }
 
     [Fact]
+    public void A_long_device_message_is_cut_without_splitting_an_emoji_at_the_cut()
+    {
+        var said = new string('a', TreatmentsDataset.MaxDetailLength - 1) + "\U0001F600 after";
+
+        SystemEventsDataset.LabelOf(new SystemEvent { EventType = SystemEventType.Warning, Description = said })
+            .Should().Be($"Warning: {new string('a', TreatmentsDataset.MaxDetailLength - 1)}...");
+    }
+
+    [Fact]
+    public void A_long_treatment_detail_is_cut_without_splitting_an_emoji_at_the_cut()
+    {
+        var note = new string('a', TreatmentsDataset.MaxDetailLength - 1) + "\U0001F600 after";
+
+        TreatmentsDataset.Cut($"  {note}  ").Should().Be(new string('a', TreatmentsDataset.MaxDetailLength - 1) + "...");
+        TreatmentsDataset.Cut("  Felt low ").Should().Be("Felt low");
+        TreatmentsDataset.Cut("   ").Should().BeNull();
+    }
+
+    [Fact]
     public async Task Sleep_stages_lie_in_lanes_awake_first_and_deep_last_whatever_order_they_came_in()
     {
         var start = To.AddHours(-8).UtcDateTime;

@@ -43,7 +43,7 @@ public class ConnectorBackgroundServiceTests
     /// Minimal IConnectorConfiguration implementation for testing. The registration attribute is what
     /// names the connector in logs, health rows and the job name.
     /// </summary>
-    [ConnectorRegistration("TestConnector", "test-connector", "TESTCONNECTOR", "TestConnector")]
+    [ConnectorRegistration("TestConnector", "test-connector", "TESTCONNECTOR", "TestConnector", Manufacturer = null, Relay = false)]
     private class TestConnectorConfig : BaseConnectorConfiguration;
 
     /// <summary>
@@ -162,7 +162,7 @@ public class ConnectorBackgroundServiceTests
 
         // Registered unconditionally, as production does: a harness that leaves it out would let
         // every test that does not pass one run down a path production never takes.
-        services.AddSingleton(tokenCache ?? new ConnectorTokenCache());
+        services.AddSingleton(tokenCache ?? new ConnectorTokenCache(TimeProvider.System));
 
         db.AddToServices(services);
 
@@ -506,7 +506,7 @@ public class ConnectorBackgroundServiceTests
         var (tenant, db) = Tenant();
         using var _ = db;
         const string refusal = "TestConnector did not accept this sign-in.";
-        var tokenCache = new ConnectorTokenCache();
+        var tokenCache = new ConnectorTokenCache(TimeProvider.System);
         tokenCache.SetSignInFailure("TestConnector", tenant, refusal);
         var configServiceMock = BuildEnabledConfigMock();
         var sut = new TestConnectorBackgroundService(new SyncResult { Success = true, Message = "OK" }, NullLogger.Instance);
@@ -530,7 +530,7 @@ public class ConnectorBackgroundServiceTests
             .SeedTenant(tenantIds[0], "tenant-a")
             .SeedTenant(tenantIds[1], "tenant-b");
         const string failure = "Could not sign in to TestConnector.";
-        var tokenCache = new ConnectorTokenCache();
+        var tokenCache = new ConnectorTokenCache(TimeProvider.System);
         tokenCache.SetSignInFailure("TestConnector", tenantIds[0], failure);
         var configServiceMock = BuildEnabledConfigMock();
         var root = BuildServiceProvider(db, configServiceMock, Enabled(), tokenCache: tokenCache);

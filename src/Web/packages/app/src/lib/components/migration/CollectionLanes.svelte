@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatNumber } from "#lib/utils/formatting.js";
+  import { formatNumber, typedPercent } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { SkippedRecordsNote } from "#lib/components/shared/index.js";
   import type { CollectionProgress } from "#lib/api/index.js";
@@ -111,7 +111,7 @@
               />
             {/if}
           {:else}
-            <span class="font-mono text-xs text-muted-foreground">{lane.pct}%</span>
+            <span class="font-mono text-xs text-muted-foreground">{typedPercent(lane.pct)}</span>
           {/if}
         </div>
       </div>

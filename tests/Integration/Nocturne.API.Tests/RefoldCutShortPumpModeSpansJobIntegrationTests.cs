@@ -499,9 +499,9 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
             var treatments = scope.ServiceProvider.GetRequiredService<ITreatmentService>();
             var from = Suspend.AddMinutes(-5);
             await statuses.ReplayPumpModesAsync(
-                [.. (await statuses.GetPumpSuspensionInputsAsync(from, null, int.MaxValue)).Select(i => i.Id)]);
+                [.. (await statuses.GetPumpSuspensionInputsAsync(from, null, int.MaxValue)).Select(i => i.Id)], WriteOrigin.Live);
             await treatments.ReplayPumpSuspensionsAsync(
-                [.. (await treatments.GetPumpSuspensionInputsAsync(from, null, int.MaxValue)).Select(i => i.Id)]);
+                [.. (await treatments.GetPumpSuspensionInputsAsync(from, null, int.MaxValue)).Select(i => i.Id)], WriteOrigin.Live);
         }
 
         (await AllSpansAsync(tenant)).Should().Equal(before);

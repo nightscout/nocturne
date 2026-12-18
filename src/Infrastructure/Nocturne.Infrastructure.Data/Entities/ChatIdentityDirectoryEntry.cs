@@ -58,8 +58,4 @@ public class ChatIdentityDirectoryEntry
     /// <summary>When this directory entry was created.</summary>
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-
-    /// <summary>When this link was revoked; null while active.</summary>
-    [Column("revoked_at")]
-    public DateTime? RevokedAt { get; set; }
 }

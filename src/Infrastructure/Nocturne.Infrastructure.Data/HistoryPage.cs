@@ -83,6 +83,12 @@ public static class HistoryPage
     public static DateTime From(long cursorMills) => (cursorMills + 1).ToUtcDateTime();
 
     /// <summary>
+    /// A stamp no row of a page is stamped after when its <c>limit</c>th row is stamped <paramref name="stamp"/>:
+    /// the page runs on to the end of that row's millisecond.
+    /// </summary>
+    public static DateTime Through(DateTime stamp) => From(stamp.ToMills());
+
+    /// <summary>
     /// Every row whose stamp falls in <c>[millisecond, millisecond + 1)</c>, ordered by
     /// <c>(stamp, id)</c>.
     /// </summary>

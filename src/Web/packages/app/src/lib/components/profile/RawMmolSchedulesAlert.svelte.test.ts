@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -8,13 +9,13 @@ let schedules: RawMmolSchedule[] = [];
 const dismissed: string[] = [];
 
 vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
-  getRawMmolSchedules: () => ({ current: schedules, loading: false }),
+  getRawMmolSchedules: () => remoteQuery(() => schedules),
   dismissRawMmolIsf: (id: string) => {
     dismissed.push(id);
     return Promise.resolve();
   },
-  getTargetRangeScheduleById: () => ({ current: undefined }),
-  getSensitivityScheduleById: () => ({ current: undefined }),
+  getTargetRangeScheduleById: () => remoteQuery(() => undefined),
+  getSensitivityScheduleById: () => remoteQuery(() => undefined),
   updateTargetRangeSchedule: () => Promise.resolve(),
   updateSensitivitySchedule: () => Promise.resolve(),
 }));

@@ -54,7 +54,7 @@ public class MealMatchingControllerDismissTests
     private void VerifyNotificationLeftAlone() =>
         _notifications.Verify(
             n => n.ArchiveBySourceAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(),
                 It.IsAny<NotificationArchiveReason>(), It.IsAny<CancellationToken>()),
             Times.Never);
 
@@ -111,7 +111,7 @@ public class MealMatchingControllerDismissTests
         result.Should().BeOfType<NoContentResult>();
         _notifications.Verify(
             n => n.ArchiveBySourceAsync(
-                It.IsAny<string>(), "meal_matching.suggested_match", foodEntryId.ToString(),
+                It.IsAny<string>(), InAppNotificationType.MealMatchingSuggestedMatch, foodEntryId.ToString(),
                 NotificationArchiveReason.Dismissed, It.IsAny<CancellationToken>()),
             Times.Once);
     }

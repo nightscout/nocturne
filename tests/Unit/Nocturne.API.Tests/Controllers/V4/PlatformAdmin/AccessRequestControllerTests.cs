@@ -43,7 +43,7 @@ public sealed class AccessRequestControllerTests : IDisposable
             .ReturnsAsync(new SubjectDeletionOutcome(new SubjectChange.Changed(), []));
 
         _controller = new AccessRequestController(
-            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             _subjectDeletion.Object,
             _accessRequests.Object,
             SettableTenantAccessor.Resolved(_tenantId),

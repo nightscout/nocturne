@@ -51,13 +51,13 @@ public class DeviceSetupServiceTests
         var factory = new TestNocturneDbContextFactory(_db);
         _service = new DeviceSetupService(
             factory,
-            new ConnectorConfigurationRepository(factory),
-            new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance),
-            new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance),
+            new ConnectorConfigurationRepository(factory, time: TimeProvider.System),
+            new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System),
+            new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance, time: TimeProvider.System),
             new PatientRecordRepository(factory, NullLogger<PatientRecordRepository>.Instance),
             _reattribution.Object,
-            new TrackerRepository(factory),
-            new TrackerRepository(factory),
+            new TrackerRepository(factory, timeProvider: TimeProvider.System),
+            new TrackerRepository(factory, timeProvider: TimeProvider.System),
             _ruleSync.Object,
             _therapySettings.Object,
             new ConsumableTrackerWriter(
@@ -154,6 +154,44 @@ public class DeviceSetupServiceTests
         cgm.ModelKnown.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("Eversense")]
+    [InlineData("Senseonics")]
+    public async Task ASenseonicsConnector_NamesTheMaker_SoTheGuessIsEversense365_Unconfirmed(string connector)
+    {
+        Connector(connector);
+        await _db.SaveChangesAsync();
+
+        var cgm = Slot(await Setup(), DeviceCategory.CGM);
+
+        cgm.Guess!.Id.Should().Be("eversense-365");
+        cgm.ModelKnown.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Sequel", "Pump", false)]
+    [InlineData("twiist", "Pump", true)]
+    [InlineData("Acme", "twiist", true)]
+    public async Task ATwiistPumpStatus_GuessesTheTwiist(string manufacturer, string model, bool modelKnown)
+    {
+        PumpStatus(manufacturer, model);
+        await _db.SaveChangesAsync();
+
+        var pump = Slot(await Setup(), DeviceCategory.InsulinPump);
+
+        pump.Guess!.Id.Should().Be("twiist");
+        pump.ModelKnown.Should().Be(modelKnown);
+    }
+
+    [Fact]
+    public async Task APumpOfAnUnlistedMaker_IsNotGuessed()
+    {
+        PumpStatus("Acme", "Unknown");
+        await _db.SaveChangesAsync();
+
+        Slot(await Setup(), DeviceCategory.InsulinPump).Guess.Should().BeNull();
+    }
+
     [Fact]
     public async Task ADisabledConnector_IsNotEvidence()
     {
@@ -224,12 +262,16 @@ public class DeviceSetupServiceTests
     [InlineData("FreeStyle Libre 3+", "libre-3-plus")]
     [InlineData("FreeStyle Libre 3", "libre-3")]
     [InlineData("xDrip-LibreReceiver FreeStyle Libre 2", "libre-2")]
+    [InlineData("Eversense 365", "eversense-365")]
+    [InlineData("Eversense E3", "eversense-e3")]
     public async Task XDripAndTrioReadingLabels_NameTheSensor(string label, string expected)
     {
         Reading(label);
         await _db.SaveChangesAsync();
 
-        Slot(await Setup(), DeviceCategory.CGM).Guess!.Id.Should().Be(expected);
+        var cgm = Slot(await Setup(), DeviceCategory.CGM);
+        cgm.Guess!.Id.Should().Be(expected);
+        cgm.ModelKnown.Should().BeTrue();
     }
 
     [Fact]

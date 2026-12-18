@@ -38,13 +38,13 @@ public sealed class WrappedLinkDto
 
     public WrappedLinkKind Kind { get; init; }
 
-    /// <summary>The calendar year the link's story covers.</summary>
+    /// <summary>The Wrapped year the link's story covers.</summary>
     public int Year { get; init; }
 
     /// <summary>The slide a <see cref="WrappedLinkKind.Card"/> link shows; null for a story link.</summary>
     public WrappedSlideKind? SlideKind { get; init; }
 
-    /// <summary>The snapshot covers the whole year; false when it was made from the year to date.</summary>
+    /// <summary>The snapshot covers the whole period; false for one made while its period was still running.</summary>
     public bool Final { get; init; }
 
     /// <summary>
@@ -135,7 +135,7 @@ public sealed class WrappedPublicLink
 
     public int Year { get; init; }
 
-    /// <summary>The snapshot covers the whole year; false when it was made from the year to date.</summary>
+    /// <summary>The snapshot covers the whole period; false for one made while its period was still running.</summary>
     public bool Final { get; init; }
 
     public DateTimeOffset ExpiresAt { get; init; }

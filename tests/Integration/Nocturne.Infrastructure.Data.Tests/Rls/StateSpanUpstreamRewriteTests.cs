@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -44,7 +45,7 @@ public class StateSpanUpstreamRewriteTests : IAsyncLifetime
     {
         var before = await SeedChainAsync();
 
-        await WithRepositoryAsync(r => r.RewriteFromUpstreamAsync(Source, [Span("b", 3, endHour: 4)]));
+        await WithRepositoryAsync(r => r.RewriteFromUpstreamAsync(Source, [Span("b", 3, endHour: 4)], WriteOrigin.Live));
 
         var rows = await RowsAsync();
         rows["a"].EndTimestamp.Should().Be(Origin.AddHours(3));
@@ -82,13 +83,13 @@ public class StateSpanUpstreamRewriteTests : IAsyncLifetime
     public async Task A_span_whose_start_moves_before_the_span_it_ended_releases_it_by_either_writer(bool republish)
     {
         foreach (var (id, hour, state) in new[] { ("d", 6, "Custom"), ("a", 8, "Eating"), ("b", 10, "Custom") })
-            await WithRepositoryAsync(r => r.UpsertStateSpanAsync(Span(id, hour, state: state)));
+            await WithRepositoryAsync(r => r.UpsertStateSpanAsync(Span(id, hour, state: state), WriteOrigin.Live));
         var before = await RowsAsync();
         var moved = Span("a", 5, state: "Eating");
 
         await WithRepositoryAsync(async r => republish
-            ? (object)await r.RewriteFromUpstreamAsync(Source, [moved])
-            : await r.BulkUpsertAsync([moved]));
+            ? (object)await r.RewriteFromUpstreamAsync(Source, [moved], WriteOrigin.Live)
+            : await r.BulkUpsertAsync([moved], WriteOrigin.Live));
 
         var rows = await RowsAsync();
         (rows["d"].EndTimestamp, rows["d"].SupersededById).Should().Be((Origin.AddHours(10), rows["b"].Id));
@@ -102,7 +103,7 @@ public class StateSpanUpstreamRewriteTests : IAsyncLifetime
     [Fact]
     public async Task One_settle_ends_each_span_at_its_own_successor()
     {
-        await WithRepositoryAsync(r => r.BulkUpsertAsync([Span("z", 5), Span("y", 3), Span("x", 1)]));
+        await WithRepositoryAsync(r => r.BulkUpsertAsync([Span("z", 5), Span("y", 3), Span("x", 1)], WriteOrigin.Live));
 
         var rows = await RowsAsync();
         (rows["x"].EndTimestamp, rows["x"].SupersededById).Should().Be((Origin.AddHours(3), rows["y"].Id));
@@ -112,14 +113,14 @@ public class StateSpanUpstreamRewriteTests : IAsyncLifetime
     private async Task RewriteUnderAsync(IReadOnlyDictionary<(string? Source, string LegacyId), string?> fingerprints)
     {
         using var scope = UpstreamFingerprintScope.Open(fingerprints);
-        await WithRepositoryAsync(r => r.RewriteFromUpstreamAsync(Source, [Span("b", 3, endHour: 4)]));
+        await WithRepositoryAsync(r => r.RewriteFromUpstreamAsync(Source, [Span("b", 3, endHour: 4)], WriteOrigin.Live));
     }
 
     /// <summary>A ended by B at 2:00, and B ended by C at 5:00.</summary>
     private async Task<Dictionary<string, StateSpanEntity>> SeedChainAsync()
     {
         foreach (var (id, hour) in new[] { ("a", 1), ("b", 2), ("c", 5) })
-            await WithRepositoryAsync(r => r.UpsertStateSpanAsync(Span(id, hour)));
+            await WithRepositoryAsync(r => r.UpsertStateSpanAsync(Span(id, hour), WriteOrigin.Live));
 
         var rows = await RowsAsync();
         rows["a"].SupersededById.Should().Be(rows["b"].Id);

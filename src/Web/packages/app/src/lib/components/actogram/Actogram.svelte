@@ -28,6 +28,8 @@
     bgData?: GlucosePoint[];
     days: ActogramDay[];
     thresholds?: ChartThresholds;
+    /** The highest glucose reading of `bgData`, as the server sends it; every row draws against it. */
+    glucoseMax?: number | null;
     rowHeight?: number;
     visibleCount?: number;
     /** Leading rows a print carries: the report's range, without scroll-back padding. */
@@ -46,6 +48,7 @@
     bgData,
     days,
     thresholds,
+    glucoseMax,
     rowHeight = 48,
     visibleCount,
     printCount,
@@ -184,6 +187,7 @@
           data={dataRow.data}
           bgData={visibleBgRows[i]?.bgData ?? []}
           {thresholds}
+          {glucoseMax}
           height={rowHeight}
           {row}
           {tooltipValue}

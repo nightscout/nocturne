@@ -32,12 +32,12 @@ public sealed class TenantUsageReader(INocturneDbContextFactory contexts, TimePr
 
     private const string SetTenantSql = "SELECT set_config('app.current_tenant_id', $1, true)";
 
-    private const string CountsSql = """
+    private static readonly string CountsSql = LiveRows.Expand("""
         SELECT
             (SELECT count(*) FROM alert_rules WHERE tenant_id = $1)::int,
             (SELECT coalesce(array_agg(DISTINCT channel_type ORDER BY channel_type), '{}')
                FROM alert_rule_channels WHERE tenant_id = $1),
-            (SELECT count(*) FROM report_specs WHERE tenant_id = $1 AND deleted_at IS NULL)::int,
+            (SELECT count(*) FROM report_specs r WHERE LIVE_ROWS(r))::int,
             (SELECT count(*) FROM tracker_definitions WHERE tenant_id = $1)::int,
             (SELECT count(*) FROM clock_faces WHERE tenant_id = $1)::int,
             (SELECT count(*) FROM oauth_grants
@@ -46,7 +46,7 @@ public sealed class TenantUsageReader(INocturneDbContextFactory contexts, TimePr
             (SELECT count(*) FROM oauth_clients WHERE tenant_id = $1)::int,
             (SELECT count(*) FROM coach_mark_states
                WHERE tenant_id = $1 AND (seen_at IS NOT NULL OR completed_at IS NOT NULL))::int
-        """;
+        """, "$1", "r");
 
     private const string ConnectorsSql = """
         SELECT connector_name, configuration::text, last_successful_sync, last_error_at,

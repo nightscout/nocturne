@@ -102,6 +102,15 @@ public class LegacySocketControllerTests
     }
 
     [Fact]
+    public async Task A_long_unknown_event_is_quoted_within_the_bound()
+    {
+        var result = await Write(new string('e', 500), """{"collection":"treatments"}""", scopes: Scope.FullAccess);
+
+        var problem = result.Should().BeOfType<ObjectResult>().Which.Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Detail.Should().Be($"Unknown classic socket event '{new string('e', 61)}...'.");
+    }
+
+    [Fact]
     public async Task A_write_with_no_tenant_is_forbidden()
     {
         (await Write("dbAdd", """{"collection":"treatments","data":{}}""", tenant: false, scopes: Scope.FullAccess))

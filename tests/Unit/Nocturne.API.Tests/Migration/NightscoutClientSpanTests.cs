@@ -95,7 +95,7 @@ public class NightscoutClientSpanTests
             var service = new RequestForwardingService(
                 services.GetRequiredService<IHttpClientFactory>(),
                 new NightscoutConnectorConfiguration { Url = $"http://127.0.0.1:{port}/{ShortSecret}?token={Token}" },
-                new NightscoutCircuitBreaker(),
+                new NightscoutCircuitBreaker(TimeProvider.System),
                 Mock.Of<ITenantAccessor>(),
                 Mock.Of<ICorrelationService>(),
                 CredentialRouteRedactor.Create(),

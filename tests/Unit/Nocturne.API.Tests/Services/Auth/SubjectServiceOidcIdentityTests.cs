@@ -29,7 +29,7 @@ public class SubjectServiceOidcIdentityTests : IDisposable
     {
         _db = TestDbContextFactory.CreateInMemoryContext();
         _service = new SubjectService(
-            new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             _audit.Object,
             Mock.Of<IRecoveryCodeService>(),
             NullLogger<SubjectService>.Instance,
@@ -218,6 +218,27 @@ public class SubjectServiceOidcIdentityTests : IDisposable
         outcome.Should().Be(OidcLinkOutcome.Created);
         (await _db.SubjectOidcIdentities.AsNoTracking().SingleAsync()).SubjectId.Should().Be(subjectId);
         (await SetupOwnerRecordAsync(tenantId)).Should().BeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task AttachSetupOwnerOidcIdentityAsync_WithAVerifiedEmail_ConfirmsItOnTheSubject()
+    {
+        var subjectId = Guid.CreateVersion7();
+        var tenantId = Guid.CreateVersion7();
+        var subjects = new Mock<ISubjectRepository>();
+        subjects.Setup(s => s.AddSetupOwnerOidcIdentityAsync(tenantId, It.IsAny<NewSubjectOidcIdentity>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Guid.CreateVersion7());
+        var service = new SubjectService(
+            subjects.Object, _audit.Object, Mock.Of<IRecoveryCodeService>(), NullLogger<SubjectService>.Instance,
+            _time, Mock.Of<IEmailConfirmedNotifier>());
+
+        var outcome = await service.AttachSetupOwnerOidcIdentityAsync(
+            tenantId, subjectId, Guid.CreateVersion7(), "ext-sub-1", "https://issuer.example", "owner@example.test", emailVerified: true);
+
+        outcome.Should().Be(OidcLinkOutcome.Created);
+        subjects.Verify(s => s.SetConfirmedEmailAsync(
+            subjectId, "owner@example.test", It.IsAny<DateTime>(), EmailReplacement.None, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
