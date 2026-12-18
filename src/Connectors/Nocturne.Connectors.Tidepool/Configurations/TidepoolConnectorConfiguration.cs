@@ -14,6 +14,7 @@ namespace Nocturne.Connectors.Tidepool.Configurations;
     ConnectorCategory.Sync,
     "Sync glucose, treatment, and profile data from Tidepool",
     "Tidepool",
+    Manufacturer = null, Relay = true,
     SupportsHistoricalSync = true,
     SupportsManualSync = true,
     DefaultActiveThresholdMinutes = 180,

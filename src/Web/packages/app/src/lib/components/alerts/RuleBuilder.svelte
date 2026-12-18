@@ -5,6 +5,7 @@
   import RuleBuilderRow from "./RuleBuilderRow.svelte";
   import RuleBuilderAddPicker from "./RuleBuilderAddPicker.svelte";
   import { addGroup, addLeaf } from "./ruleTree";
+  import ForecastOffWarning from "./ForecastOffWarning.svelte";
   import type { LeafKind } from "./factCatalog";
   import { drag } from "./dragState.svelte";
   import { sendRow, receiveRow } from "./transitions";
@@ -66,6 +67,9 @@
 />
 
 <div class="space-y-2">
+  {#if !nested}
+    <ForecastOffWarning {node} {purpose} />
+  {/if}
   {#if !nested && node.composite}
     <div class="flex items-center gap-2 text-sm text-muted-foreground">
       <span>

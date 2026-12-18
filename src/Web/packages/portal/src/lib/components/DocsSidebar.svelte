@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { untrack } from "svelte";
     import { page } from "$app/state";
     import Rocket from "@lucide/svelte/icons/rocket";
     import Download from "@lucide/svelte/icons/download";
@@ -14,6 +15,7 @@
     import LayoutGrid from "@lucide/svelte/icons/layout-grid";
     import Puzzle from "@lucide/svelte/icons/puzzle";
     import Package from "@lucide/svelte/icons/package";
+    import Sparkles from "@lucide/svelte/icons/sparkles";
     import Utensils from "@lucide/svelte/icons/utensils";
     import ChartLine from "@lucide/svelte/icons/chart-line";
     import Timer from "@lucide/svelte/icons/timer";
@@ -41,23 +43,49 @@
         "browser-extension": Puzzle,
         "connecting-apps": KeyRound,
         sdks: Package,
+        "ai-skills": Sparkles,
         "api-reference": Code2,
     };
 
     const isActive = (href: string) => {
         return page.url.pathname === href;
     };
+
+    const currentSection = $derived(
+        DOCS_NAV_SECTIONS.find((section) => section.items.some((item) => isActive(item.href)))?.id,
+    );
+
+    // Sections start closed, except the one that holds the current page. A section the reader
+    // opens or closes stays that way until they toggle it again.
+    let toggled = $state<Partial<Record<DocsSectionId, boolean>>>({});
+    const isOpen = (id: DocsSectionId) => toggled[id] ?? id === currentSection;
+
+    // Going to a page opens its section, also one the reader closed before.
+    $effect(() => {
+        const id = currentSection;
+        if (id) untrack(() => delete toggled[id]);
+    });
+
+    function toggle(event: MouseEvent, id: DocsSectionId) {
+        // The state sets `open`; without JavaScript the summary toggles the section itself.
+        event.preventDefault();
+        toggled[id] = !isOpen(id);
+    }
 </script>
 
-<nav class="space-y-6">
+<nav class="space-y-1">
     {#each DOCS_NAV_SECTIONS as section (section.id)}
         {@const Icon = ICONS[section.id]}
-        <div>
-            <div class="flex items-center gap-2 text-sm font-semibold text-foreground mb-2">
+        <details class="group" open={isOpen(section.id)}>
+            <summary
+                class="flex cursor-pointer list-none items-center gap-2 rounded-md py-1.5 text-sm font-semibold text-foreground hover:text-primary [&::-webkit-details-marker]:hidden"
+                onclick={(event) => toggle(event, section.id)}
+            >
                 <Icon class="w-4 h-4" />
-                {section.title}
-            </div>
-            <ul class="space-y-1 ml-6">
+                <span class="flex-1">{section.title}</span>
+                <ChevronRight class="size-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden="true" />
+            </summary>
+            <ul class="space-y-1 ml-6 mt-1 mb-3">
                 {#each section.items as item (item.href)}
                     <li>
                         <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- item.href is a ResolvedPathname from docs-nav.ts, checked against the route manifest -->
@@ -75,6 +103,6 @@
                     </li>
                 {/each}
             </ul>
-        </div>
+        </details>
     {/each}
 </nav>

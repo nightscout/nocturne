@@ -1,0 +1,102 @@
+import { ConnectorSyncReason } from "#lib/api/index.js";
+
+const reasonMessages: Record<ConnectorSyncReason, string> = {
+  [ConnectorSyncReason.Failed]: "The last sync failed. Try again, or check the connector settings.",
+  [ConnectorSyncReason.TurnedOff]: "The connector is turned off.",
+  [ConnectorSyncReason.NotSetUp]: "The connector is not configured. Enter the required settings.",
+  [ConnectorSyncReason.UnreadableSettings]:
+    "Nocturne cannot read the saved settings. Enter them again.",
+  [ConnectorSyncReason.UnreadableAddress]:
+    "Nocturne cannot read a saved address. Enter it again or clear it.",
+  [ConnectorSyncReason.SettingsNotSendable]:
+    "A saved setting cannot be sent to the service. Check the connector settings.",
+  [ConnectorSyncReason.SignInFailed]:
+    "Sign-in to the connector failed. Check the connector settings.",
+  [ConnectorSyncReason.FetchFailed]:
+    "Nocturne could not fetch data from the service. Try again later.",
+  [ConnectorSyncReason.PublishFailed]:
+    "Nocturne could not save the data it fetched. Try again later.",
+  [ConnectorSyncReason.RequestRefused]: "The service refused the request. Try again later.",
+  [ConnectorSyncReason.TimedOut]: "The sync took too long and was stopped. It will try again.",
+  [ConnectorSyncReason.Stalled]: "The sync stopped getting data. It will try again.",
+  [ConnectorSyncReason.AlreadyRunning]: "A sync is already running. Wait for it to finish.",
+  [ConnectorSyncReason.ConnectorUnavailable]:
+    "This connector is not configured, or it is turned off.",
+  [ConnectorSyncReason.InvalidRange]: "The date range is not valid. Choose a different range.",
+  [ConnectorSyncReason.GoogleHealthNotConnected]: "Connect Google Health first.",
+  [ConnectorSyncReason.GoogleHealthNoClient]:
+    "Google Health is not enabled on this Nocturne server.",
+  [ConnectorSyncReason.GoogleHealthClientChanged]:
+    "This server's Google client has changed since you connected. Connect Google Health again. Nocturne keeps your imported data.",
+  [ConnectorSyncReason.GoogleHealthInvalidCallback]:
+    "Google rejected this server's redirect URI. Ask your Nocturne operator to check the Google Health setup.",
+  [ConnectorSyncReason.GoogleHealthInvalidClientCredentials]:
+    "Google rejected this server's Google client. Ask your Nocturne operator to check the Google Health setup.",
+  [ConnectorSyncReason.GoogleHealthOauthScopeConfiguration]:
+    "Google rejected a requested Health scope.",
+  [ConnectorSyncReason.GoogleHealthOauthRequestInvalid]: "Google rejected the OAuth request.",
+  [ConnectorSyncReason.GoogleHealthInvalidTokenResponse]: "Google did not return a usable session.",
+  [ConnectorSyncReason.GoogleHealthAccountMismatch]:
+    "This is a different Google account. Purge the old import before switching.",
+  [ConnectorSyncReason.GoogleHealthExpiredSignin]: "The sign-in attempt expired. Start again.",
+  [ConnectorSyncReason.GoogleHealthOfflineAccessRequired]:
+    "Google did not grant background access. Revoke access and reconnect.",
+  [ConnectorSyncReason.GoogleHealthPartialConsent]: "Not every requested permission was granted.",
+  [ConnectorSyncReason.GoogleHealthPermissionDenied]: "Google denied access.",
+  [ConnectorSyncReason.GoogleHealthReconnectRequired]:
+    "Google access expired or was revoked. Reconnect.",
+  [ConnectorSyncReason.GoogleHealthRateLimited]:
+    "Google's request limit was reached. Nocturne will retry later.",
+  [ConnectorSyncReason.GoogleHealthGoogleUnavailable]:
+    "Google is temporarily unavailable. Existing data was preserved.",
+  [ConnectorSyncReason.GoogleHealthAccountNotLinked]:
+    "This Google account is not linked to Fitbit.",
+  [ConnectorSyncReason.GoogleHealthInvalidGoogleRequest]: "Google rejected the data request.",
+  [ConnectorSyncReason.GoogleHealthPreviewAccessDenied]:
+    "This account cannot access this API version.",
+  [ConnectorSyncReason.GoogleHealthGoogleResourceNotFound]:
+    "This data type is unavailable for this account.",
+  [ConnectorSyncReason.GoogleHealthDataAccessDenied]:
+    "Google does not permit this data type to be read.",
+  [ConnectorSyncReason.GoogleHealthInvalidTimeRange]:
+    "Google rejected this date range. Choose a later start date.",
+  [ConnectorSyncReason.GoogleHealthInvalidFilterOperator]:
+    "Google rejected Nocturne's time filter.",
+  [ConnectorSyncReason.GoogleHealthInvalidGoogleFilter]:
+    "Google rejected the filter for this data type.",
+  [ConnectorSyncReason.GoogleHealthInvalidGoogleDataType]:
+    "Google did not recognize this data type.",
+  [ConnectorSyncReason.GoogleHealthInvalidSourceFamily]: "Google could not reconcile the sources.",
+  [ConnectorSyncReason.GoogleHealthInvalidGoogleResponse]:
+    "Google returned an incomplete response.",
+  [ConnectorSyncReason.GoogleHealthUnsupportedType]:
+    "The saved selection contains an unsupported type.",
+  [ConnectorSyncReason.GoogleHealthRevokeInGoogle]:
+    "Disconnected locally. Revoke the app in Google as well.",
+  [ConnectorSyncReason.GoogleHealthHistoryTooLarge]:
+    "Google exceeded the pagination safety limit. Try a later start date, or report the technical code if this persists.",
+  [ConnectorSyncReason.GoogleHealthInvalidGoogleData]: "Google returned an unexpected data format.",
+  [ConnectorSyncReason.GoogleHealthPaginationFailed]: "Nocturne could not retrieve every page.",
+  [ConnectorSyncReason.GoogleHealthInternalSync]:
+    "Nocturne could not complete the import. Check the server log for the technical code and stage.",
+  [ConnectorSyncReason.GoogleHealthInternalSyncNativeWrite]:
+    "Nocturne downloaded the data, but could not store it locally. Retry the same range. If the problem continues, use the technical stage from the server log.",
+  [ConnectorSyncReason.GoogleHealthActivationFailed]:
+    "Google Health is connected, but Nocturne could not finish the set-up. Imports continue. Check the server log if this message stays.",
+};
+
+const reasonMessageByName: ReadonlyMap<string, string> = new Map(Object.entries(reasonMessages));
+
+/**
+ * The sentence for a reason the server stored, or the generic failed line for none or an unknown
+ * one.
+ */
+export function syncReasonText(reason: ConnectorSyncReason | string | null | undefined): string {
+  return knownSyncReasonText(reason) ?? reasonMessages[ConnectorSyncReason.Failed];
+}
+
+export function knownSyncReasonText(
+  reason: ConnectorSyncReason | string | null | undefined
+): string | undefined {
+  return reason ? reasonMessageByName.get(reason) : undefined;
+}

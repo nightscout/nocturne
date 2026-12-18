@@ -37,7 +37,7 @@
       {#if !isStale}
         <div class="flex items-center gap-1 {deltaColorClass(direction)}">
           <ArrowRight class="size-6 rotate-(--trend-angle)" style="--trend-angle: {trendAngle(delta)}deg" />
-          <span class="text-xl font-medium">{formatGlucoseDelta(delta, units)}</span>
+          <span class="text-xl font-medium">{formatGlucoseDelta(delta, units, "en")}</span>
         </div>
       {/if}
     </div>

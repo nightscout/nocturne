@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Platform;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -12,17 +13,20 @@ public sealed class MealReadService : IMealReadService
     private readonly ICarbIntakeRepository _carbIntakes;
     private readonly IBolusRepository _boluses;
     private readonly ITreatmentFoodService _treatmentFoods;
+    private readonly IConnectorFoodEntryRepository _connectorEntries;
     private readonly DemoReadScope _demoData;
 
     public MealReadService(
         ICarbIntakeRepository carbIntakes,
         IBolusRepository boluses,
         ITreatmentFoodService treatmentFoods,
+        IConnectorFoodEntryRepository connectorEntries,
         DemoReadScope demoData)
     {
         _carbIntakes = carbIntakes;
         _boluses = boluses;
         _treatmentFoods = treatmentFoods;
+        _connectorEntries = connectorEntries;
         _demoData = demoData;
     }
 
@@ -37,6 +41,8 @@ public sealed class MealReadService : IMealReadService
         var foodEntries = await _treatmentFoods.GetByCarbIntakeIdsAsync(carbIntakes.Select(c => c.Id), ct);
         var foodsByCarbIntake = foodEntries.ToLookup(f => f.CarbIntakeId);
         TreatmentFood.ApplyFoodTypes(carbIntakes, foodsByCarbIntake);
+        var entriesByCarbIntake = (await _connectorEntries.GetMatchedToAsync(carbIntakes.Select(c => c.Id).ToList(), ct))
+            .ToLookup(e => e.MatchedCarbIntakeId!.Value);
 
         var correlationIds = carbIntakes
             .Where(c => c.CorrelationId.HasValue)
@@ -56,11 +62,12 @@ public sealed class MealReadService : IMealReadService
                 group.Key,
                 group.ToList(),
                 bolusesByCorrelation.TryGetValue(group.Key, out var boluses) ? boluses : [],
-                foodsByCarbIntake));
+                foodsByCarbIntake,
+                entriesByCarbIntake));
         }
 
         foreach (var orphan in carbIntakes.Where(c => !c.CorrelationId.HasValue))
-            events.Add(BuildEvent(null, [orphan], [], foodsByCarbIntake));
+            events.Add(BuildEvent(null, [orphan], [], foodsByCarbIntake, entriesByCarbIntake));
 
         var matching = attributed.HasValue
             ? events.Where(e => e.IsAttributed == attributed.Value)
@@ -73,7 +80,8 @@ public sealed class MealReadService : IMealReadService
         Guid? correlationId,
         IReadOnlyList<CarbIntake> carbIntakes,
         Bolus[] boluses,
-        ILookup<Guid, TreatmentFood> foodsByCarbIntake)
+        ILookup<Guid, TreatmentFood> foodsByCarbIntake,
+        ILookup<Guid, ConnectorFoodEntry> entriesByCarbIntake)
     {
         var foods = carbIntakes
             .SelectMany(c => foodsByCarbIntake[c.Id])
@@ -94,6 +102,7 @@ public sealed class MealReadService : IMealReadService
             CarbIntakes = carbIntakes.ToArray(),
             Boluses = boluses,
             Foods = foods,
+            ConnectorEntries = carbIntakes.SelectMany(c => entriesByCarbIntake[c.Id]).OrderBy(e => e.ConsumedAt).ToArray(),
             TotalCarbs = totalCarbs,
             AttributedCarbs = attributedCarbs,
             UnspecifiedCarbs = totalCarbs - attributedCarbs,

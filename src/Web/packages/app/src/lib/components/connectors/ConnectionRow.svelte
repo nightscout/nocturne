@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
   import {
     ConnectionDirection,
     ConnectionKind,
@@ -81,9 +82,9 @@
         {/if}
       </span>
 
-      {#if connection.status === ConnectionStatus.Error && connection.errorMessage}
+      {#if connection.status === ConnectionStatus.Error}
         <span class="block text-sm text-destructive">
-          {connection.errorMessage}
+          {syncReasonText(connection.errorReason)}
         </span>
       {/if}
     </span>

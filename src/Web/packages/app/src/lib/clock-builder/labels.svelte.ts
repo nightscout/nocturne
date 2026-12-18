@@ -1,3 +1,4 @@
+import { DashboardVisibility } from "@nocturne/api-client";
 import type {
   ChartFeatureKey,
   ClockElementType,
@@ -5,7 +6,6 @@ import type {
   FontValue,
   FontWeightValue,
   ColorValue,
-  VisibilityValue,
   TrackerShowValue,
 } from "./types.js";
 
@@ -85,13 +85,14 @@ function colorLabels(): Record<ColorValue, string> {
   };
 }
 
-function visibilityLabels(): Record<VisibilityValue, string> {
+function visibilityLabels(): Record<DashboardVisibility, string> {
   return {
-    always: "Always show",
-    info: "Info or higher",
-    warn: "Warning or higher",
-    hazard: "Hazard or higher",
-    urgent: "Urgent only",
+    [DashboardVisibility.Off]: "Never show",
+    [DashboardVisibility.Always]: "Always show",
+    [DashboardVisibility.Info]: "Info or higher",
+    [DashboardVisibility.Warn]: "Warning or higher",
+    [DashboardVisibility.Hazard]: "Hazard or higher",
+    [DashboardVisibility.Urgent]: "Urgent only",
   };
 }
 
@@ -143,7 +144,7 @@ export function colorLabel(value: ColorValue): string {
   return colorLabels()[value];
 }
 
-export function visibilityLabel(value: VisibilityValue): string {
+export function visibilityLabel(value: DashboardVisibility): string {
   return visibilityLabels()[value];
 }
 

@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -17,8 +18,22 @@ public sealed record ServedRecord<TModel>(TModel Record, Guid RecordId, Guid Id,
     public bool ServedAsAnother => Id != RecordId;
 }
 
-/// <summary>When a member of a duplicate group was stored, and whether it is live.</summary>
+/// <summary>When a member of a duplicate group was stored, and whether it is live and may be served.</summary>
 internal readonly record struct GroupArrival(DateTime Arrived, bool Live);
+
+/// <summary>
+/// The page a read takes of the spans <see cref="DuplicateGroupServing.ReadShownPageAsync{TResult}"/> shows: the
+/// first <paramref name="Limit"/> in order of <paramref name="Key"/>, then the id.
+/// </summary>
+/// <param name="Key">What the page is ordered by.</param>
+/// <param name="Descending">Whether the latest key comes first.</param>
+/// <param name="Limit">How many spans the page takes.</param>
+/// <param name="Through">
+/// Given the key of the page's last span, the furthest key the read takes a span at, for a read that runs on past
+/// that span (<see cref="HistoryPage.Through"/>); the key itself when null.
+/// </param>
+public sealed record ShownPage(
+    Expression<Func<StateSpanEntity, DateTime>> Key, bool Descending, int Limit, Func<DateTime, DateTime>? Through = null);
 
 /// <summary>
 /// How v1 and v3 serve a duplicate group: as its primary, under the identity of its earliest-arrived
@@ -28,7 +43,7 @@ internal readonly record struct GroupArrival(DateTime Arrived, bool Live);
 /// and a client that already holds the group under one id must go on being sent that id, or it would
 /// count the record twice. A by-id read, update or delete that names that id reaches the primary
 /// (<see cref="ServedPrimaryIdsAsync{TEntity}"/>). A state span group is shown through a member the
-/// reading table serves (<see cref="ShownOnce"/>), which need not be its primary.
+/// reading table serves (<see cref="ReadShownOnceAsync{TResult}"/>), which need not be its primary.
 /// </summary>
 /// <remarks>
 /// A deleted record is served as itself, so its tombstone names the id it was served under. A delete or
@@ -82,38 +97,116 @@ public static class DuplicateGroupServing
     }
 
     /// <summary>
-    /// The state spans of <paramref name="rows"/> v1 and v3 show, one for each duplicate group: a span in no
-    /// group or a group's primary, and in a group whose live primary is not among <paramref name="shown"/>,
-    /// the member among them stored first, then the lowest id. A span table serves only some spans (those
-    /// written from a treatment), and a group may be led by one it does not serve, such as a device
-    /// status's copy of an override; the group is still shown, through a member the table serves, so v1
-    /// and v3 lose nothing when the primary moves to a device's own record. <see cref="ServeRowsAsync"/>
+    /// <paramref name="read"/> over the state spans of <paramref name="rows"/> v1 and v3 show, one for each
+    /// duplicate group: a span in no group or a group's primary, and in a group whose live primary is not among
+    /// <paramref name="shown"/>, the member among them stored first, then the lowest id. A span table serves
+    /// only some spans (those written from a treatment), and a group may be led by one it does not serve, such
+    /// as a device status's copy of an override; the group is still shown, through a member the table serves,
+    /// so v1 and v3 lose nothing when the primary moves to a device's own record. <see cref="ServeRowsAsync"/>
     /// then serves each under its group's identity.
     /// </summary>
     /// <param name="ctx">The read's context.</param>
     /// <param name="rows">The spans a read takes, from <paramref name="shown"/>, deleted ones included when it reads them.</param>
     /// <param name="shown">Every live span the reading table serves.</param>
     /// <param name="keepDeleted">Whether every deleted span passes, for a history read that delivers each delete.</param>
-    public static IQueryable<StateSpanEntity> ShownOnce(
-        NocturneDbContext ctx, IQueryable<StateSpanEntity> rows, IQueryable<StateSpanEntity> shown, bool keepDeleted)
+    /// <param name="read">The read, over the spans shown (<see cref="ShownAmong"/>).</param>
+    /// <param name="ct">Cancels the read.</param>
+    /// <remarks>
+    /// The live copies among <paramref name="rows"/> are read first, then their groups by id
+    /// (<see cref="DuplicateGroupPrimaries.GroupLinksAsync(NocturneDbContext, RecordType, Guid[], CancellationToken)"/>),
+    /// in a transaction planned for them when they are enough to hash: a history read from the start holds every
+    /// copy the table serves.
+    /// </remarks>
+    public static async Task<TResult> ReadShownOnceAsync<TResult>(
+        NocturneDbContext ctx, IQueryable<StateSpanEntity> rows, IQueryable<StateSpanEntity> shown, bool keepDeleted,
+        Func<IQueryable<StateSpanEntity>, CancellationToken, Task<TResult>> read, CancellationToken ct) =>
+        await ReadShownAsync(ctx, rows, await ArrivalsAsync(LiveCopies(rows), ct), shown, keepDeleted, read, ct);
+
+    /// <summary>
+    /// <see cref="ReadShownOnceAsync{TResult}"/> for a <paramref name="read"/> that takes one <paramref name="page"/>
+    /// of the spans shown.
+    /// </summary>
+    /// <remarks>
+    /// The spans <see cref="ShownAmong"/> passes with no copy shown are shown whatever is decided for the copies, so
+    /// the page's <see cref="ShownPage.Limit"/>th of them bounds it: the page holds that many spans up to it, and no
+    /// copy past it, or past where <see cref="ShownPage.Through"/> carries it, can be on the page. Only the copies up
+    /// to there have their groups read; a copy past there is left out of the read, which never reaches it. With
+    /// fewer such spans than the limit, every copy is decided.
+    /// </remarks>
+    public static async Task<TResult> ReadShownPageAsync<TResult>(
+        NocturneDbContext ctx, IQueryable<StateSpanEntity> rows, IQueryable<StateSpanEntity> shown, bool keepDeleted,
+        ShownPage page, Func<IQueryable<StateSpanEntity>, CancellationToken, Task<TResult>> read, CancellationToken ct)
     {
-        var key = RecordTypeKeys.Key(RecordType.StateSpan);
-        var links = ctx.LinkedRecords.Where(l => l.RecordType == key);
+        var always = ShownAmong(rows, keepDeleted, []);
+        var bound = await (page.Descending ? always.OrderByDescending(page.Key) : always.OrderBy(page.Key))
+            .Skip(Math.Max(page.Limit - 1, 0))
+            .Select(page.Key)
+            .Take(1)
+            .ToListAsync(ct);
+        if (bound is not [var last])
+            return await ReadShownOnceAsync(ctx, rows, shown, keepDeleted, read, ct);
+
+        var through = page.Through?.Invoke(last) ?? last;
+        var reached = page.Descending ? rows.InWindow(page.Key, through, null) : rows.InWindow(page.Key, null, through);
+        return await ReadShownAsync(ctx, rows, await ArrivalsAsync(LiveCopies(reached), ct), shown, keepDeleted, read, ct);
+    }
+
+    private readonly record struct CopyArrival(Guid Id, DateTime Arrived);
+
+    private static IQueryable<StateSpanEntity> LiveCopies(IQueryable<StateSpanEntity> spans) =>
+        spans.Where(s => s.IsDuplicate && s.DeletedAt == null);
+
+    private static Task<List<CopyArrival>> ArrivalsAsync(IQueryable<StateSpanEntity> spans, CancellationToken ct)
+    {
         var arrived = TableOf<StateSpanEntity>()!.ArrivedColumn;
-        return rows.Where(s => (keepDeleted && s.DeletedAt != null)
-            || !s.IsDuplicate
-            || (s.DeletedAt == null
-                && !links.Any(own => own.RecordId == s.Id
-                    && links.Any(other => other.CanonicalId == own.CanonicalId
-                        && shown.Any(m => m.Id == other.RecordId
-                            && (other.IsPrimary
-                                || EF.Property<DateTime>(m, arrived) < EF.Property<DateTime>(s, arrived)
-                                || (EF.Property<DateTime>(m, arrived) == EF.Property<DateTime>(s, arrived)
-                                    && m.Id.CompareTo(s.Id) < 0)))))));
+        return spans.Select(s => new CopyArrival(s.Id, EF.Property<DateTime>(s, arrived))).ToListAsync(ct);
+    }
+
+    /// <summary><see cref="ReadShownOnceAsync{TResult}"/>, deciding only for the live <paramref name="copies"/> given.</summary>
+    private static async Task<TResult> ReadShownAsync<TResult>(
+        NocturneDbContext ctx, IQueryable<StateSpanEntity> rows, List<CopyArrival> copies,
+        IQueryable<StateSpanEntity> shown, bool keepDeleted,
+        Func<IQueryable<StateSpanEntity>, CancellationToken, Task<TResult>> read, CancellationToken ct)
+    {
+        if (copies.Count == 0)
+            return await read(ShownAmong(rows, keepDeleted, []), ct);
+
+        var arrived = TableOf<StateSpanEntity>()!.ArrivedColumn;
+        return await ctx.ReadPlannedForAsync(copies.Count, async token =>
+        {
+            var links = await DuplicateGroupPrimaries.GroupLinksAsync(ctx, RecordType.StateSpan, [.. copies.Select(c => c.Id)], token);
+            Guid[] memberIds = [.. links.Select(l => l.RecordId).Distinct()];
+            var members = await shown.Where(m => memberIds.Contains(m.Id))
+                .Select(m => new { m.Id, Arrived = EF.Property<DateTime>(m, arrived) })
+                .ToDictionaryAsync(m => m.Id, m => m.Arrived, token);
+
+            var groupsOf = links.ToLookup(l => l.RecordId, l => l.CanonicalId);
+            var linksOf = links.ToLookup(l => l.CanonicalId);
+            bool Precedes(GroupLink other, Guid id, DateTime at) =>
+                members.TryGetValue(other.RecordId, out var memberAt)
+                && (other.IsPrimary || memberAt < at || (memberAt == at && other.RecordId.CompareTo(id) < 0));
+            Guid[] shownCopies =
+            [
+                .. copies
+                    .Where(c => !groupsOf[c.Id].Any(group => linksOf[group].Any(other => Precedes(other, c.Id, c.Arrived))))
+                    .Select(c => c.Id),
+            ];
+            return await read(ShownAmong(rows, keepDeleted, shownCopies), token);
+        }, ct);
     }
 
     /// <summary>
-    /// <paramref name="rows"/>, spans <see cref="ShownOnce"/> took, as v1 and v3 serve them: each as stored,
+    /// <paramref name="rows"/> as <see cref="ReadShownOnceAsync{TResult}"/> shows them, given the live copies
+    /// among them it shows, <paramref name="shownCopies"/>.
+    /// </summary>
+    public static IQueryable<StateSpanEntity> ShownAmong(
+        IQueryable<StateSpanEntity> rows, bool keepDeleted, Guid[] shownCopies) =>
+        rows.Where(s => (keepDeleted && s.DeletedAt != null)
+            || !s.IsDuplicate
+            || (s.DeletedAt == null && shownCopies.Contains(s.Id)));
+
+    /// <summary>
+    /// <paramref name="rows"/>, spans <see cref="ReadShownOnceAsync{TResult}"/> took, as v1 and v3 serve them: each as stored,
     /// under the identity of its live duplicate group (<see cref="IdentityOf"/>), and a second row of a group
     /// already served null. A span is never filled: every field of it (its end, its metadata) describes the
     /// state it records, which a copy never fills (<see cref="DuplicateCopyFill"/>). A deleted span is served
@@ -183,7 +276,7 @@ public static class DuplicateGroupServing
 
     /// <summary>
     /// The span a by-id read, update or delete naming each of <paramref name="recordIds"/> reaches, keyed by
-    /// the id named: for any live member of a duplicate group, the member <see cref="ShownOnce"/> shows the
+    /// the id named: for any live member of a duplicate group, the member <see cref="ReadShownOnceAsync{TResult}"/> shows the
     /// group as, since the group is served once; else the span itself, when it is among
     /// <paramref name="shown"/>. An id that reaches neither is absent.
     /// </summary>
@@ -200,7 +293,8 @@ public static class DuplicateGroupServing
         Guid[] members = [.. named.SelectMany(id => groups[id].Members.Select(m => m.Id)).Distinct()];
         var showing = members.Length == 0
             ? []
-            : await ShownOnce(ctx, shown, shown, keepDeleted: false).Where(s => members.Contains(s.Id)).ToListAsync(ct);
+            : await ReadShownOnceAsync(
+                ctx, shown.Where(s => members.Contains(s.Id)), shown, keepDeleted: false, (spans, token) => spans.ToListAsync(token), ct);
         foreach (var id in named)
         {
             var group = groups[id].Members.Select(m => m.Id).ToHashSet();
@@ -250,13 +344,9 @@ public static class DuplicateGroupServing
         NocturneDbContext ctx, Guid recordId, string source, CancellationToken ct)
     {
         var named = source.ToLowerInvariant();
-        var copies = await (
-                from own in ctx.LinkedRecords.AsNoTracking()
-                join copy in ctx.LinkedRecords.AsNoTracking()
-                    on new { own.CanonicalId, own.RecordType } equals new { copy.CanonicalId, copy.RecordType }
-                where own.RecordId == recordId && copy.RecordId != recordId && copy.DataSource.ToLower() == named
-                select new { copy.RecordType, copy.RecordId })
-            .ToListAsync(ct);
+        var copies = (await DuplicateGroupPrimaries.GroupLinksAsync(
+                ctx, [.. V4RecordTables.Deduplicated.Select(t => t.RecordType)], [recordId], ct))
+            .Where(l => l.RecordId != recordId && l.DataSource.ToLowerInvariant() == named);
 
         foreach (var ofType in copies.GroupBy(c => c.RecordType))
         {
@@ -318,7 +408,8 @@ public static class DuplicateGroupServing
 
     /// <summary>
     /// The live members of the duplicate group of each of <paramref name="ids"/> that has two or more, with
-    /// the identity it is served under and its primary when that is live, keyed by every live member.
+    /// the identity it is served under and its primary when that is live, keyed by every live member. A row
+    /// v1 and v3 never serve (<see cref="DeduplicatedTable{T}.NeverServed"/>) is not a member here.
     /// </summary>
     private static async Task<Dictionary<Guid, LiveMembers<TEntity>>> LiveMembersAsync<TEntity>(
         NocturneDbContext ctx, DeduplicatedTable<TEntity> table, Guid[] ids, CancellationToken ct)
@@ -334,6 +425,8 @@ public static class DuplicateGroupServing
         var live = await ctx.Set<TEntity>().AsNoTracking()
             .Where(e => memberIds.Contains(e.Id))
             .ToDictionaryAsync(e => e.Id, ct);
+        if (table.NeverServed is { } neverServed)
+            live = live.Where(row => !neverServed(row.Value)).ToDictionary();
 
         foreach (var group in groups)
         {

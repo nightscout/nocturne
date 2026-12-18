@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,15 +14,13 @@ const remote = vi.hoisted(() => ({
 vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
   getExerciseAdjustments: () => {
     remote.reads++;
-    return { current: remote.list, error: undefined, loading: false };
+    return remoteQuery(() => remote.list);
   },
   saveExerciseAdjustments: async (body: unknown) => {
     remote.saved.push(body);
     return remote.list;
   },
 }));
-
-vi.mock("$app/navigation", () => ({ goto: vi.fn(async () => {}) }));
 
 import ExerciseAdjustmentPicker from "./ExerciseAdjustmentPicker.svelte";
 

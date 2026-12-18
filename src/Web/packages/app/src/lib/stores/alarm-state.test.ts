@@ -35,33 +35,35 @@ vi.mock("#lib/audio/alarm-sounds.js", async () => {
     },
   };
 });
-// A test that answers with a bare profile gets an alarm that fires with sound, at the volumes
-// and vibration the profile stores, as the server serves them with the global volume at 100.
-vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
-  getEffectiveAlarm: (args: unknown) => {
-    let current: unknown;
-    return {
-      refresh: async () => {
-        const read = await mocks.read(args);
-        current =
-          read && "fire" in read
-            ? read
-            : {
-                profile: read,
-                fire: true,
-                playSound: true,
-                vibrate: read?.vibration?.enabled,
-                maxVolume: read?.audio?.maxVolume,
-                startVolume: read?.audio?.startVolume,
-                emergencyContacts: [],
-              };
-      },
-      get current() {
-        return current;
-      },
-    };
-  },
-}));
+// A test that answers with a bare profile gets an alarm that fires with sound, at the sound,
+// volumes and vibration the profile stores, with the global volume at 100. Unlike the server, it
+// serves no urgency default for a profile that names no sound.
+vi.mock("#lib/api/generated/uiSettings.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getEffectiveAlarm: (args: unknown) => {
+      let current: unknown;
+      return remoteQuery(() => current, {
+        refresh: async () => {
+          const read = await mocks.read(args);
+          current =
+            read && "fire" in read
+              ? read
+              : {
+                  profile: read,
+                  fire: true,
+                  playSound: true,
+                  soundId: read?.audio?.soundId,
+                  vibrate: read?.vibration?.enabled,
+                  maxVolume: read?.audio?.maxVolume,
+                  startVolume: read?.audio?.startVolume,
+                  emergencyContacts: [],
+                };
+        },
+      });
+    },
+  };
+});
 
 import * as alarmState from "./alarm-state.svelte";
 
@@ -106,6 +108,7 @@ const answer = (overrides: Partial<EffectiveAlarm> = {}): EffectiveAlarm => ({
   profile: profile(),
   fire: true,
   playSound: true,
+  soundId: overrides.profile?.audio?.soundId ?? "my-sound",
   vibrate: false,
   maxVolume: 60,
   startVolume: 10,
@@ -707,6 +710,14 @@ describe("alarm-state", () => {
       expect(mocks.play).not.toHaveBeenCalled();
     });
 
+    it("plays the sound the server served over the one the stored profile names", async () => {
+      mocks.read.mockResolvedValue(answer({ soundId: "served-sound" }));
+
+      await alarmState.trigger(urgentEvent);
+
+      expect(mocks.play.mock.calls[0][0]).toBe("served-sound");
+    });
+
     it("vibrates the served pattern without the sound when the answer mutes the sound and asks to vibrate", async () => {
       mocks.read.mockResolvedValue(
         answer({
@@ -853,12 +864,14 @@ describe("alarm-state", () => {
       expect(alarmState.getIsFlashing()).toBe(true);
     });
 
-    it("plays the urgency's default sound for a profile with no audio or vibration settings", async () => {
-      mocks.read.mockResolvedValue(answer({ profile: { id: "bare", name: "Bare" } }));
+    it("plays the sound the server served for a profile with no audio or vibration settings", async () => {
+      mocks.read.mockResolvedValue(
+        answer({ profile: { id: "bare", name: "Bare" }, soundId: "alarm-urgent" })
+      );
 
       await alarmState.trigger(urgentEvent);
 
-      expect(mocks.play).toHaveBeenCalledWith(null, {
+      expect(mocks.play).toHaveBeenCalledWith("alarm-urgent", {
         urgency: AlarmUrgency.Urgent,
         volume: 60,
         ascending: undefined,

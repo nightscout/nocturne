@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -62,14 +61,10 @@ public class LegacyIdCaseTombstonePlanTests(RlsCompletenessFixture fx)
         await using var conn = await fx.OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
         var capture = new QueryPlans.LastReaderCapture();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(capture)
-            .Options)
-        { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
 
         var tombstones = await new MeterGlucoseRepository(
-                new TestNocturneDbContextFactory(ctx), new Mock<IAuditContext>().Object,
+                new TestNocturneDbContextFactory(ctx), new TestAuditActor(),
                 NullLogger<MeterGlucoseRepository>.Instance)
             .GetTombstonesAsync(id);
 
@@ -125,7 +120,27 @@ public class LegacyIdCaseTombstonePlanTests(RlsCompletenessFixture fx)
         return tenant;
     }
 
-    /// <summary>One deleted row in each stored form: dashless upper case, dashed upper case and dashed lower case.</summary>
+    [Fact]
+    public async Task ALetterlessIdIsNotTakenForALowerCaseOne()
+    {
+        var tenant = await SeedAsync();
+        await using (var conn = await fx.OpenMigratorConnectionAsync())
+        {
+            await conn.PinTenantAsync(tenant);
+            await using var insert = conn.CreateCommand();
+            insert.CommandText = $"INSERT INTO meter_glucose {Columns} SELECT gen_random_uuid(), @tid, now(), 100, "
+                + "'00088284732644379889072072563215', now(), false, now(), now()";
+            insert.Parameters.AddWithValue("tid", tenant);
+            await insert.ExecuteNonQueryAsync();
+        }
+
+        (await DeletedRowsAsync(tenant)).Select(r => r.LegacyId).Should().NotContain("00088284732644379889072072563215");
+    }
+
+    /// <summary>
+    /// One deleted row in each stored form: dashless upper case, dashed upper case and dashed lower case.
+    /// An id with no letter reads the same in either case, so it names no form and is left out.
+    /// </summary>
     private async Task<List<(Guid RowId, string LegacyId)>> DeletedRowsAsync(Guid tenant)
     {
         await using var conn = await fx.OpenMigratorConnectionAsync();
@@ -133,7 +148,7 @@ public class LegacyIdCaseTombstonePlanTests(RlsCompletenessFixture fx)
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT DISTINCT ON (length(legacy_id), legacy_id = lower(legacy_id)) id, legacy_id
-            FROM meter_glucose WHERE deleted_at IS NOT NULL
+            FROM meter_glucose WHERE deleted_at IS NOT NULL AND legacy_id ~ '[A-Fa-f]'
             ORDER BY length(legacy_id), legacy_id = lower(legacy_id), id
             """;
         var rows = new List<(Guid, string)>();

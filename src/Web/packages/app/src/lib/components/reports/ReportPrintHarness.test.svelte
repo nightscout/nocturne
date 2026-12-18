@@ -1,6 +1,6 @@
 <!--
   A report under the reports layout's print context, which a test reads from `printContexts`. Given a title, the report
-  sits under the layout's print header and inside its content padding (`reports/+layout.svelte`), so a test measures
+  sits under the layout's print header and inside its content wrapper (`ReportContent.svelte`), so a test measures
   what the layout prints.
 -->
 <script module lang="ts">
@@ -12,6 +12,7 @@
 <script lang="ts">
   import type { Component } from "svelte";
   import { createReportPrintContext } from "./print/report-print.svelte.js";
+  import ReportContent from "./ReportContent.svelte";
   import ReportPrintHeader from "./print/ReportPrintHeader.svelte";
 
   let {
@@ -28,11 +29,11 @@
 </script>
 
 {#if title}
-  <div data-testid="printed-report">
+  <div class="@container" data-testid="printed-report">
     <ReportPrintHeader {title} {period} />
-    <div class="print:p-3">
+    <ReportContent padded>
       <Report />
-    </div>
+    </ReportContent>
   </div>
 {:else}
   <Report />

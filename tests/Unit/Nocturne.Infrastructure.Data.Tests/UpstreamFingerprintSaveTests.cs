@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Http;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Services;
@@ -10,8 +9,8 @@ namespace Nocturne.Infrastructure.Data.Tests;
 
 /// <summary>
 /// How <see cref="NocturneDbContext"/>'s save applies an open <see cref="UpstreamFingerprintScope"/>:
-/// only to the source and legacy id it names, never into an audit record, and without moving the
-/// update stamp v3 history clients page on.
+/// a publish only to the source and legacy id it names, a restatement to the legacy id whatever the
+/// source, never into an audit record, and without moving the update stamp v3 history clients page on.
 /// </summary>
 [Trait("Category", "Unit")]
 public class UpstreamFingerprintSaveTests : IDisposable
@@ -42,7 +41,7 @@ public class UpstreamFingerprintSaveTests : IDisposable
 
         await using (var ctx = _db.CreateContext())
         {
-            ctx.AttributedTo(new UserAuditContext());
+            ctx.AttributedTo(User());
             (await ctx.CarbIntakes.SingleAsync(c => c.Id == id)).Carbs = 50;
             using (Scope(Connector, "fingerprint-value"))
                 await ctx.SaveChangesAsync();
@@ -92,31 +91,45 @@ public class UpstreamFingerprintSaveTests : IDisposable
         (await verify.CarbIntakes.SingleAsync(c => c.Id == id)).UpstreamFingerprint.Should().Be("kept");
     }
 
+    [Fact]
+    public async Task A_restatement_clears_the_row_under_its_id_whatever_the_source_and_no_other()
+    {
+        var id = await SeedCarbAsync("another-uploader", fingerprint: "stale");
+        var other = await SeedCarbAsync("another-uploader", fingerprint: "kept", legacyId: "t-2");
+
+        await using (var ctx = _db.CreateContext())
+        {
+            foreach (var carb in await ctx.CarbIntakes.ToListAsync())
+                carb.Carbs = 50;
+            using (UpstreamFingerprintScope.OpenRestated(new HashSet<string> { "t-1" }))
+                await ctx.SaveChangesAsync();
+        }
+
+        await using var verify = _db.CreateContext();
+        (await verify.CarbIntakes.SingleAsync(c => c.Id == id)).UpstreamFingerprint.Should().BeNull();
+        (await verify.CarbIntakes.SingleAsync(c => c.Id == other)).UpstreamFingerprint.Should().Be("kept");
+    }
+
     private static IDisposable Scope(string source, string? fingerprint) =>
         UpstreamFingerprintScope.Open(new Dictionary<(string?, string), string?> { [(source, "t-1")] = fingerprint });
 
-    private async Task<Guid> SeedCarbAsync(string source, string? fingerprint = null)
+    private async Task<Guid> SeedCarbAsync(string source, string? fingerprint = null, string legacyId = "t-1")
     {
         var id = Guid.CreateVersion7();
         await using var ctx = _db.CreateContext();
         ctx.CarbIntakes.Add(new CarbIntakeEntity
         {
-            Id = id, TenantId = _tenantId, LegacyId = "t-1", DataSource = source, Carbs = 35,
-            Timestamp = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc), UpstreamFingerprint = fingerprint,
+            Id = id,
+            TenantId = _tenantId,
+            LegacyId = legacyId,
+            DataSource = source,
+            Carbs = 35,
+            Timestamp = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc),
+            UpstreamFingerprint = fingerprint,
         });
         await ctx.SaveChangesAsync();
         return id;
     }
 
-    private sealed class UserAuditContext : IAuditContext
-    {
-        public Guid? SubjectId => Guid.Empty;
-        public string? SubjectName => "tester";
-        public string? AuthType => "SessionCookie";
-        public string? IpAddress => "127.0.0.1";
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => "PUT /api/v4/carbs";
-        public bool IsSystem => false;
-    }
+    private static TestAuditActor User() => new() { SubjectName = "tester" };
 }

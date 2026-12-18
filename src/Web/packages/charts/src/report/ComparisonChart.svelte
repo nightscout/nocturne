@@ -8,13 +8,15 @@
   import { resolveChartColor } from "../colors.js";
   import { isChartColor } from "../enums.js";
   import type { ChartFormat } from "../format.js";
+  import { formatDisplayGlucoseText } from "@nocturne/ui/glucose";
+  import { formatPercent } from "@nocturne/ui/percent";
   import ComparisonRow from "./ComparisonRow.svelte";
   import StackedBar, { type StackedBarSegment } from "./StackedBar.svelte";
   import StaticComparison from "./static/StaticComparison.svelte";
   import type { StaticRender } from "../theme/static-theme.js";
   import { GLUCOSE_PATTERNS } from "./bar-layout.js";
   import { comparisonBar } from "./comparison.js";
-  import type { ComparisonFigureText, ReportPanel, ReportRow } from "./types.js";
+  import { glucoseUnitsOf, type ComparisonFigureText, type ReportPanel, type ReportRow } from "./types.js";
 
   interface Props {
     panel: ReportPanel;
@@ -35,8 +37,11 @@
   const num = (row: ReportRow, name: string) => (typeof row[name] === "number" ? Number(row[name]) : null);
 
   function withUnit(value: number, unit: string): string {
-    const shown = new Intl.NumberFormat(format.locale, { maximumFractionDigits: 2 }).format(value);
-    return unit === "" ? shown : unit === "%" ? `${shown}%` : `${shown} ${unit}`;
+    const glucose = glucoseUnitsOf({ unit });
+    const shown = glucose
+      ? formatDisplayGlucoseText(value, glucose, format.locale)
+      : new Intl.NumberFormat(format.locale, { maximumFractionDigits: 2 }).format(value);
+    return unit === "" ? shown : unit === "%" ? formatPercent(value, format.locale, { digits: { upTo: 2 } }) : `${shown} ${unit}`;
   }
 
 
@@ -88,6 +93,7 @@
 
 {#if still}
   <StaticComparison
+    locale={format.locale}
     {still}
     title={panel.title ?? ""}
     context={panel.context}
@@ -106,7 +112,7 @@
         <div class="flex flex-col gap-2" data-testid="comparison-side" data-side={side.side}>
           <p class="text-sm font-semibold">{side.name}</p>
           {#if side.segments.length > 0}
-            <StackedBar segments={side.segments} orientation="horizontal" keyOnScreen compact />
+            <StackedBar locale={format.locale} segments={side.segments} orientation="horizontal" keyOnScreen compact />
           {:else}
             <p class="text-xs text-muted-foreground">{emptyText}</p>
           {/if}

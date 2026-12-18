@@ -15,7 +15,8 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("$app/state", () => ({ page: state.page }));
-vi.mock("$app/navigation", () => ({
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   replaceState: state.replaceState,
   afterNavigate: (cb: (typeof state.afterNavigate)[number]) => state.afterNavigate.push(cb),
 }));

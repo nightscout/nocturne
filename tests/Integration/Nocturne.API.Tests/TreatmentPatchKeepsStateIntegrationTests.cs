@@ -151,7 +151,7 @@ public class TreatmentPatchKeepsStateIntegrationTests(ApiIntegrationTestFixture 
                 category: category, from: start.AddMinutes(-1).UtcDateTime, to: start.AddMinutes(1).UtcDateTime)).Single();
             span.Metadata!.Remove(StateSpanMetadataExtensions.UploadedDurationKey);
             span.EndTimestamp = start.AddMilliseconds(297_750).UtcDateTime;
-            return await spans.UpdateStateSpanAsync(span.Id!, span);
+            return await spans.UpdateStateSpanAsync(span.Id!, span, WriteOrigin.Live);
         });
         var span = (await StoredAroundAsync(start)).Single(t => t.EventType == eventType);
         span.DurationIsUploaded.Should().BeFalse();

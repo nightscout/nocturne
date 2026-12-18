@@ -184,14 +184,15 @@ public class TreatmentCreateServedIdReadsTests
         var service = new TreatmentReadService(
             projection.Object,
             decomposer.Object,
-            Table<ITempBasalRepository, TempBasal>().Object,
-            bolusRepository.Object,
-            carbRepository.Object,
-            Table<IBGCheckRepository, BGCheck>().Object,
-            Table<INoteRepository, Note>().Object,
-            Table<IDeviceEventRepository, DeviceEvent>().Object,
-            Table<IBolusCalculationRepository, BolusCalculation>().Object,
-            Table<IProfileActivationRepository, ProfileActivation>().Object,
+            TestLegacyRepositories.Of(
+                tempBasals: Table<ITempBasalRepository, TempBasal>().Object,
+                boluses: bolusRepository.Object,
+                carbIntakes: carbRepository.Object,
+                bgChecks: Table<IBGCheckRepository, BGCheck>().Object,
+                notes: Table<INoteRepository, Note>().Object,
+                deviceEvents: Table<IDeviceEventRepository, DeviceEvent>().Object,
+                bolusCalculations: Table<IBolusCalculationRepository, BolusCalculation>().Object,
+                profileActivations: Table<IProfileActivationRepository, ProfileActivation>().Object),
             Mock.Of<IStateSpanService>(),
             new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);

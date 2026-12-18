@@ -8,7 +8,7 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 
 public class ConnectorTokenCacheTests
 {
-    private readonly ConnectorTokenCache _cache = new();
+    private readonly ConnectorTokenCache _cache = new(TimeProvider.System);
 
     [Fact]
     public async Task GetAsync_ReturnsNull_WhenNoCachedSession()

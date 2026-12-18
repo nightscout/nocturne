@@ -94,23 +94,23 @@ public class TrackerTriggerServiceTests
         _repository
             .Setup(r => r.ExecuteUnderDefinitionLockAsync(
                 It.IsAny<Guid>(), It.IsAny<Func<ITrackerRepository, CancellationToken, Task<TrackerSuccessionResult>>>(),
-                It.IsAny<Func<ITrackerRepository, TrackerSuccessionResult, CancellationToken, Task<bool>>?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Func<TrackerSuccessionResult, bool>>(), It.IsAny<CancellationToken>()))
             .Returns((Guid _, Func<ITrackerRepository, CancellationToken, Task<TrackerSuccessionResult>> work,
-                Func<ITrackerRepository, TrackerSuccessionResult, CancellationToken, Task<bool>>? _, CancellationToken ct) => work(_repository.Object, ct));
+                Func<TrackerSuccessionResult, bool> _, CancellationToken ct) => work(_repository.Object, ct));
 
         _repository
             .Setup(r => r.ExecuteUnderDefinitionLockAsync(
                 It.IsAny<Guid>(), It.IsAny<Func<ITrackerRepository, CancellationToken, Task<List<TrackerInstance>>>>(),
-                It.IsAny<Func<ITrackerRepository, List<TrackerInstance>, CancellationToken, Task<bool>>?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Func<List<TrackerInstance>, bool>>(), It.IsAny<CancellationToken>()))
             .Returns((Guid _, Func<ITrackerRepository, CancellationToken, Task<List<TrackerInstance>>> work,
-                Func<ITrackerRepository, List<TrackerInstance>, CancellationToken, Task<bool>>? _, CancellationToken ct) => work(_repository.Object, ct));
+                Func<List<TrackerInstance>, bool> _, CancellationToken ct) => work(_repository.Object, ct));
 
         _repository
             .Setup(r => r.ExecuteUnderDefinitionLockAsync(
                 It.IsAny<Guid>(), It.IsAny<Func<ITrackerRepository, CancellationToken, Task<IReadOnlyList<TrackerInstance>>>>(),
-                It.IsAny<Func<ITrackerRepository, IReadOnlyList<TrackerInstance>, CancellationToken, Task<bool>>?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Func<IReadOnlyList<TrackerInstance>, bool>>(), It.IsAny<CancellationToken>()))
             .Returns((Guid _, Func<ITrackerRepository, CancellationToken, Task<IReadOnlyList<TrackerInstance>>> work,
-                Func<ITrackerRepository, IReadOnlyList<TrackerInstance>, CancellationToken, Task<bool>>? _, CancellationToken ct) => work(_repository.Object, ct));
+                Func<IReadOnlyList<TrackerInstance>, bool> _, CancellationToken ct) => work(_repository.Object, ct));
 
         _duplicates
             .Setup(d => d.GetSurvivorsAsync(
@@ -619,9 +619,9 @@ public class TrackerTriggerServiceTests
         _repository
             .Setup(r => r.ExecuteUnderDefinitionLockAsync(
                 It.IsAny<Guid>(), It.IsAny<Func<ITrackerRepository, CancellationToken, Task<TrackerStartRevert?>>>(),
-                It.IsAny<Func<ITrackerRepository, TrackerStartRevert?, CancellationToken, Task<bool>>?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Func<TrackerStartRevert?, bool>>(), It.IsAny<CancellationToken>()))
             .Returns((Guid _, Func<ITrackerRepository, CancellationToken, Task<TrackerStartRevert?>> work,
-                Func<ITrackerRepository, TrackerStartRevert?, CancellationToken, Task<bool>>? _, CancellationToken ct) => work(_repository.Object, ct));
+                Func<TrackerStartRevert?, bool> _, CancellationToken ct) => work(_repository.Object, ct));
         _repository
             .Setup(r => r.RevertStartAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid definitionId, string startTreatmentId, CancellationToken _) =>

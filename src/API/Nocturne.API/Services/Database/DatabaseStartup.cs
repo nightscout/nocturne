@@ -167,15 +167,27 @@ internal static class DatabaseStartup
             RunDataPasses: async ct =>
             {
                 await CredentialAtRestStartupTask.RunAsync(services, ct);
-                var unfinished = new List<string>();
                 var conditions = await ConditionSchemaMigration.RunAsync(services, ct);
-                if (conditions.TenantsFailed > 0)
-                    unfinished.Add($"the alert condition rewrite, which failed for {conditions.TenantsFailed} tenant(s) ({TenantIds(conditions.FailedTenants)})");
+                var usernames = await MemberUsernameBackfill.RunAsync(services, ct);
                 var sources = await MigrationSourceHashRewrite.RunAsync(services, ct);
-                if (sources.TenantsFailed > 0)
-                    unfinished.Add($"the migration source digests, which failed for {sources.TenantsFailed} tenant(s) ({TenantIds(sources.FailedTenants)})");
-                return unfinished;
+                return UnfinishedDataPasses(conditions, usernames, sources);
             });
+    }
+
+    /// <summary>What the data passes left, one entry for each pass that failed for a tenant.</summary>
+    internal static IReadOnlyList<string> UnfinishedDataPasses(
+        ConditionSchemaMigration.Summary conditions,
+        MemberUsernameBackfill.Summary usernames,
+        MigrationSourceHashRewrite.Summary sources)
+    {
+        var unfinished = new List<string>();
+        if (conditions.TenantsFailed > 0)
+            unfinished.Add($"the alert condition rewrite, which failed for {conditions.TenantsFailed} tenant(s) ({TenantIds(conditions.FailedTenants)})");
+        if (usernames.TenantsFailed > 0)
+            unfinished.Add($"the member username copy, which failed for {usernames.TenantsFailed} tenant(s) ({TenantIds(usernames.FailedTenants)})");
+        if (sources.TenantsFailed > 0)
+            unfinished.Add($"the migration source digests, which failed for {sources.TenantsFailed} tenant(s) ({TenantIds(sources.FailedTenants)})");
+        return unfinished;
     }
 
     /// <summary>Tenant ids only: a refusal is read in logs that must carry no tenant's name or data.</summary>

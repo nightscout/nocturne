@@ -5,6 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.Core.Models.Authorization;
 
@@ -20,6 +21,7 @@ namespace Nocturne.API.Controllers.V4.Identity;
 [Route("api/v4/setup-hub/alerts")]
 [Produces("application/json")]
 [Authorize]
+[SetupRefusalFilter]
 public class SetupAlertsController(AlertSetupService alerts) : ControllerBase
 {
     [HttpGet]
@@ -101,14 +103,6 @@ public class SetupAlertsController(AlertSetupService alerts) : ControllerBase
         catch (KeyNotFoundException)
         {
             return NotFound();
-        }
-        catch (ArgumentException e)
-        {
-            return this.BadRequestProblem(e.Message);
-        }
-        catch (AlertSetupConflictException e)
-        {
-            return Problem(detail: e.Message, statusCode: 409, title: "Conflict");
         }
         catch (SecretEncryptionNotConfiguredException)
         {

@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Authorization;
 using Nocturne.API.Services.Platform;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Interceptors;
@@ -31,11 +30,11 @@ public class ClockFaceServiceAuditTests : IDisposable
     public ClockFaceServiceAuditTests()
     {
         _db = TestDbContextFactory.CreateInMemoryContext(null, new MutationAuditInterceptor(_key));
-        _db.AttributedTo(new MemberAuditContext());
+        _db.AttributedTo(Member());
         _db.TenantId = Guid.CreateVersion7();
         _service = new ClockFaceService(
             _db.AsFactory(),
-            new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             TimeProvider.System,
             NullLogger<ClockFaceService>.Instance);
     }
@@ -121,15 +120,11 @@ public class ClockFaceServiceAuditTests : IDisposable
             .Keys.Should().Equal("Name");
     }
 
-    private sealed class MemberAuditContext : IAuditContext
+    private static TestAuditActor Member() => new()
     {
-        public Guid? SubjectId => MemberId;
-        public string? SubjectName => "Member";
-        public string? AuthType => "SessionCookie";
-        public string? IpAddress => null;
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => "PUT /api/v4/clockfaces";
-        public bool IsSystem => false;
-    }
+        SubjectId = MemberId,
+        SubjectName = "Member",
+        AuthType = "SessionCookie",
+        Endpoint = "PUT /api/v4/clockfaces",
+    };
 }

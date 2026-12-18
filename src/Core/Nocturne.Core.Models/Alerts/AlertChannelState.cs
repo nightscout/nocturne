@@ -21,6 +21,14 @@ public enum AlertChannelState
     /// <summary>A channel whose destination was typed in, past the end of the access of the member who added it.</summary>
     [EnumMember(Value = "stopped"), JsonStringEnumMemberName("stopped")]
     Stopped,
+
+    /// <summary>
+    /// The channel sends through Nocturne Relay, which does not deliver now: the relay is not
+    /// reachable, its sends fail, or the plan of this server has ended. The fallback channels get
+    /// the alert instead.
+    /// </summary>
+    [EnumMember(Value = "relay_unavailable"), JsonStringEnumMemberName("relay_unavailable")]
+    RelayUnavailable,
 }
 
 /// <summary>A channel a test fire did not send, by its place in the channel list it fired through.</summary>

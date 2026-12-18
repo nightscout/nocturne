@@ -21,8 +21,12 @@
   import { fingerprintArtwork } from "#lib/watercolour-icons.js";
   import type { OidcProviderResponse } from "#lib/api/index.js";
   import ProviderIcon from "#lib/components/auth/ProviderIcon.svelte";
+  import MessageBanner from "#lib/forms/MessageBanner.svelte";
+
+  import type { Message } from "#lib/hooks/message-state.svelte.js";
 
   interface Props {
+    message: Message | null;
     providers: OidcProviderResponse[];
     configManaged: boolean;
     loading: boolean;
@@ -33,8 +37,17 @@
     onToggle: (provider: OidcProviderResponse) => void;
   }
 
-  let { providers, configManaged, loading, error, onAdd, onEdit, onDelete, onToggle }: Props =
-    $props();
+  let {
+    message,
+    providers,
+    configManaged,
+    loading,
+    error,
+    onAdd,
+    onEdit,
+    onDelete,
+    onToggle,
+  }: Props = $props();
 </script>
 
 {#if !configManaged}
@@ -50,7 +63,8 @@
           Add provider
         </Button>
       </CardHeader>
-      <CardContent>
+      <CardContent class="space-y-3">
+        <MessageBanner {message} />
         {#if loading}
           <div class="flex items-center justify-center py-8">
             <Loader2 class="h-6 w-6 animate-spin text-muted-foreground" />

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Identity;
 using Nocturne.Connectors.Core.Utilities;
@@ -696,7 +697,7 @@ public class TeamsController(
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
     private string LinkUrl(string path, string token) =>
-        $"{Request.PublicScheme()}://{Request.Host}{path}?{TokenQueryParameter}={Uri.EscapeDataString(token)}";
+        $"{HttpContext.PublicSiteOrigin()}{path}?{TokenQueryParameter}={Uri.EscapeDataString(token)}";
 
     private TeamAccessApproverCredential? ApproverCredential() =>
         HttpContext.GetSubjectId() is { } subjectId && HttpContext.GetAuthContext() is { } auth

@@ -338,7 +338,7 @@ internal sealed class ConnectorResetJob : IConnectorResetProgress
                 status.CreatedAt,
                 status.StartedAt,
                 status.CompletedAt,
-                status.ErrorMessage is { Length: > 1000 } e ? e[..1000] : status.ErrorMessage,
+                status.ErrorMessage,
                 status.TotalConnectors,
                 status.CompletedConnectors,
                 JsonSerializer.Serialize(status.Connectors)), ct);
@@ -394,7 +394,7 @@ internal sealed class ConnectorResetJob : IConnectorResetProgress
         {
             ConnectorName = result.ConnectorName,
             State = state,
-            Message = result.Result.Message,
+            Reason = result.Result.Reason,
             Result = result.Result,
         };
     }
@@ -506,8 +506,8 @@ public record ConnectorResetConnectorProgress
     /// <summary>The connector's current state in this job.</summary>
     public ConnectorResetConnectorState State { get; init; }
 
-    /// <summary>A human-readable message for the outcome, once the connector has completed.</summary>
-    public string? Message { get; init; }
+    /// <summary>Why the connector failed, once it has completed and did.</summary>
+    public ConnectorSyncReason? Reason { get; init; }
 
     /// <summary>The full sync result, once the connector has completed.</summary>
     public SyncResult? Result { get; init; }

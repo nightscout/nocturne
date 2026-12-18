@@ -102,7 +102,7 @@ public class GuestLinkService : IGuestLinkService
         var now = Now();
         var expiresAt = expiresNoLaterThan is { } cap && cap < now + LinkLifetime ? cap : now + LinkLifetime;
 
-        var grantId = await _grants.CreateAsync(
+        var grantId = await _grants.CreateMadeAsync(
             new NewOAuthGrant(
                 ClientEntityId: null,
                 dataOwnerSubjectId,

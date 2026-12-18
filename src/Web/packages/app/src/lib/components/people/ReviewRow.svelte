@@ -10,7 +10,7 @@
   import ReviewChange from "./ReviewChange.svelte";
   import ReviewNotice from "./ReviewNotice.svelte";
   import ReviewProfile from "./ReviewProfile.svelte";
-  import { onePlacePercent, wholePercent } from "./review-format.js";
+  import { onePlacePercent, wholePercent } from "#lib/utils/formatting.js";
   import { isNotReliable, type ReviewCell } from "./review-lens.js";
   import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
   import { ROW_GRID, ROW_ITEM } from "./row-grid.js";

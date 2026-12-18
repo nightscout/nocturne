@@ -129,10 +129,10 @@ public sealed partial class TeamStaffAnnouncer(
                     await FileWaitingAsync(notifications, owner.ToString(), team, waiting?.TeamName, count);
                 if (recount && waiting is { Trusted: true })
                     await notifications.ArchiveBySourceAsync(
-                        owner.ToString(), InAppNotificationType.TeamStaffJoined.ToWireString(), SourceOf(team), NotificationArchiveReason.ConditionMet, CancellationToken.None);
+                        owner.ToString(), InAppNotificationType.TeamStaffJoined, SourceOf(team), NotificationArchiveReason.ConditionMet, CancellationToken.None);
                 if (joined && waiting is { Trusted: false })
                     await notifications.CreateNotificationUnlessActiveAsync(
-                        owner.ToString(), InAppNotificationType.TeamStaffJoined.ToWireString(), NotificationLabel.TeamStaffJoined.ToWireString(), SourceOf(team),
+                        owner.ToString(), InAppNotificationType.TeamStaffJoined, NotificationLabel.TeamStaffJoined.ToWireString(), SourceOf(team),
                         metadata: new Dictionary<string, object> { [TeamKey] = waiting.TeamName, [TeamIdKey] = team },
                         cancellationToken: CancellationToken.None);
             }
@@ -150,7 +150,7 @@ public sealed partial class TeamStaffAnnouncer(
         if (count == 0)
         {
             if (live is not null)
-                await notifications.ArchiveBySourceAsync(user, InAppNotificationType.TeamStaffWaiting.ToWireString(), source, NotificationArchiveReason.ConditionMet, CancellationToken.None);
+                await notifications.ArchiveBySourceAsync(user, InAppNotificationType.TeamStaffWaiting, source, NotificationArchiveReason.ConditionMet, CancellationToken.None);
             return;
         }
 
@@ -159,11 +159,11 @@ public sealed partial class TeamStaffAnnouncer(
             if (int.TryParse(live.Metadata?.GetValueOrDefault(CountKey)?.ToString(), out var standing) && standing == count)
                 return;
 
-            await notifications.ArchiveBySourceAsync(user, InAppNotificationType.TeamStaffWaiting.ToWireString(), source, NotificationArchiveReason.Superseded, CancellationToken.None);
+            await notifications.ArchiveBySourceAsync(user, InAppNotificationType.TeamStaffWaiting, source, NotificationArchiveReason.Superseded, CancellationToken.None);
         }
 
         await notifications.CreateNotificationUnlessActiveAsync(
-            user, InAppNotificationType.TeamStaffWaiting.ToWireString(), NotificationLabel.TeamStaffWaiting.ToWireString(), source,
+            user, InAppNotificationType.TeamStaffWaiting, NotificationLabel.TeamStaffWaiting.ToWireString(), source,
             metadata: new Dictionary<string, object>
             {
                 [TeamKey] = teamName ?? string.Empty,

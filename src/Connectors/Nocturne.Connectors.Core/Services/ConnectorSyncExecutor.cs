@@ -4,6 +4,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -32,8 +33,9 @@ public class ConnectorSyncExecutor<TService, TConfig> : IConnectorSyncExecutor
         var config = await loader.LoadForTenantAsync(ct);
         if (!config.Enabled)
         {
-            var reason = config.NotSyncingReason ?? BaseConnectorConfiguration.TurnedOffMessage;
-            return new SyncResult { Success = false, Message = reason, Errors = { reason } };
+            var reason = config.NotSyncingReason ?? ConnectorSyncReason.TurnedOff;
+            var detail = config.NotSyncingDetail ?? "Not syncing: the connector is turned off.";
+            return new SyncResult { Success = false, Reason = reason, Message = detail, Errors = { detail } };
         }
 
         var tenantId = scopeProvider.GetService<ITenantAccessor>()?.TenantId ?? Guid.Empty;

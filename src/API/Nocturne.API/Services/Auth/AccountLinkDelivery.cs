@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Configuration;
@@ -10,26 +11,37 @@ namespace Nocturne.API.Services.Auth;
 public enum AccountLinkKind
 {
     /// <summary>Start a recovery session, which enrols one way to sign in.</summary>
-    [JsonStringEnumMemberName("recovery")]
+    [EnumMember(Value = "recovery"), JsonStringEnumMemberName("recovery")]
     Recovery,
 
     /// <summary>Confirm the address the link was sent to.</summary>
-    [JsonStringEnumMemberName("email_confirmation")]
+    [EnumMember(Value = "email_confirmation"), JsonStringEnumMemberName("email_confirmation")]
     EmailConfirmation,
+
+    /// <summary>
+    /// A notice that an identity provider was added as a way to sign in. The link opens the
+    /// account's sign-in methods and carries no code.
+    /// </summary>
+    [EnumMember(Value = "sign_in_method_added"), JsonStringEnumMemberName("sign_in_method_added")]
+    SignInMethodAdded,
 }
 
 /// <summary>
 /// One account link on its way to an inbox. It holds what the message needs and nothing that
 /// identifies the account inside Nocturne; the only secret is the code inside <see cref="Link"/>.
 /// </summary>
+/// <param name="ExpiresAt">When the code in the link expires; null for a notice, whose link has none.</param>
+/// <param name="ProviderName">The identity provider a <see cref="AccountLinkKind.SignInMethodAdded"/>
+/// notice names; null, and left out of the body, for every other kind.</param>
 public sealed record AccountLinkMessage(
     AccountLinkKind Kind,
     string Email,
     string Link,
-    DateTime ExpiresAt,
+    DateTime? ExpiresAt,
     string SiteSlug,
     string SiteDisplayName,
-    string AccountDisplayName);
+    string AccountDisplayName,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProviderName = null);
 
 /// <summary>
 /// Delivers account links to an address. Nocturne mints and verifies every link; a delivery only

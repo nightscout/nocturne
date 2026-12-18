@@ -4,7 +4,6 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
@@ -53,7 +52,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         }
     }
 
-    private SourceOwnedDataRepository Repository(Guid scope) => new(new SuppliedContextFactory(() => Context(scope)), new UserAuditContext());
+    private SourceOwnedDataRepository Repository(Guid scope) => new(new SuppliedContextFactory(() => Context(scope)), User());
 
     private async Task<Guid> InsertTenantAsync()
     {
@@ -317,7 +316,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             await db.SaveChangesAsync();
         }
         var changes = new RecordingRecordChanges();
-        var repository = new SourceOwnedDataRepository(new SuppliedContextFactory(() => Context(tenant)), new UserAuditContext(), changes);
+        var repository = new SourceOwnedDataRepository(new SuppliedContextFactory(() => Context(tenant)), User(), changes);
 
         await repository.SoftDeleteAsync(RecordSelector.ForSource(OtherSource), CancellationToken.None);
         var untouched = changes.Changes.Select(c => c.RecordType).ToList();
@@ -345,7 +344,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         var purged = await SeedStatusAsync(tenant, Source, Source, Source);
         await Repository(tenant).SoftDeleteAsync(RecordSelector.ForSource(Source), CancellationToken.None);
         var extrasRepository = new DeviceStatusExtrasRepository(
-            new SuppliedContextFactory(() => Context(tenant)), new UserAuditContext(), NullLogger<DeviceStatusExtrasRepository>.Instance);
+            new SuppliedContextFactory(() => Context(tenant)), User(), NullLogger<DeviceStatusExtrasRepository>.Instance);
         var resent = new DeviceStatusExtras
         {
             CorrelationId = purged,
@@ -514,7 +513,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
     {
         var capture = new QueryCapture();
         var repository = new SourceOwnedDataRepository(
-            new SuppliedContextFactory(() => Context(tenant, capture)), new UserAuditContext());
+            new SuppliedContextFactory(() => Context(tenant, capture)), User());
 
         foreach (var source in sources)
         {
@@ -663,15 +662,5 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         HeldAgainstReimport(extras[shared]).Should().BeTrue();
     }
 
-    private sealed class UserAuditContext : IAuditContext
-    {
-        public Guid? SubjectId => Guid.Empty;
-        public string? SubjectName => "tester";
-        public string? AuthType => "SessionCookie";
-        public string? IpAddress => "127.0.0.1";
-        public Guid? TokenId => null;
-        public string? TraceId => null;
-        public string? Endpoint => "DELETE /api/v4/data-sources";
-        public bool IsSystem => false;
-    }
+    private static TestAuditActor User() => new() { SubjectName = "tester" };
 }

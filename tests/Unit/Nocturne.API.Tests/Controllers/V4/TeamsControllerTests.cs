@@ -8,9 +8,10 @@ using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Nocturne.API.Controllers.V4.Identity;
+using Nocturne.API.Extensions;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Tests.Infrastructure;
@@ -490,6 +491,19 @@ public class TeamsControllerTests
     }
 
     [Fact]
+    public async Task A_new_access_link_names_the_configured_site_origin()
+    {
+        _teams.Setup(t => t.CreateAccessLinkAsync(TeamId, Caller, It.IsAny<NewTeamAccessLink>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Guid.CreateVersion7());
+
+        var result = await Controller(Session(), "nocturne.run:8443", "clinic.nocturne.run").CreateAccessLink(
+            TeamId, new CreateTeamAccessLinkRequest("Clinic", RoleSeeds.Viewer, true, null), default);
+
+        result.Should().BeOfType<ObjectResult>().Which.Value.Should().BeOfType<TeamAccessLinkCreated>()
+            .Which.LinkUrl.Should().Be($"https://clinic.nocturne.run:8443{TeamsController.AccessPath}?token=minted-token");
+    }
+
+    [Fact]
     public async Task A_new_access_link_returns_its_token_once_and_stores_its_hash_and_suggestion()
     {
         NewTeamAccessLink? stored = null;
@@ -664,25 +678,28 @@ public class TeamsControllerTests
         SessionId = LiveSession.Id,
     };
 
-    private TeamsController Controller(AuthContext auth)
+    private TeamsController Controller(AuthContext auth, string baseDomain = "", string host = "example.test")
     {
         var jwt = new Mock<IJwtService>();
         jwt.Setup(j => j.GenerateRefreshToken()).Returns("minted-token");
-        var httpContext = HttpContext(auth);
-        httpContext.Request.Scheme = "https";
-        httpContext.Request.Host = new HostString("example.test");
+        var httpContext = HttpContext(auth, baseDomain);
+        httpContext.Request.Scheme = "http";
+        httpContext.Request.Host = new HostString(host);
+        if (baseDomain.Length > 0)
+            httpContext.SetTenantContext(new TenantContext(Guid.NewGuid(), "clinic", "Clinic", true, false));
         return new TeamsController(_teams.Object, _policies.Object, jwt.Object, TimeProvider.System)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
     }
 
-    private DefaultHttpContext HttpContext(AuthContext auth)
+    private DefaultHttpContext HttpContext(AuthContext auth, string baseDomain = "")
     {
         var services = new ServiceCollection();
         services.AddMvcCore();
         services.AddSingleton(_subjects.Object);
         services.AddLiveSession();
+        services.AddBaseDomain(baseDomain);
         var httpContext = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
         httpContext.Items["AuthContext"] = auth;
         return httpContext;

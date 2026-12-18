@@ -2,6 +2,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Nocturne.API.Authorization;
+using Nocturne.API.Helpers;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Contracts.Multitenancy;
 
@@ -60,7 +61,7 @@ public sealed class LimitDelegatedConnectorSyncAttribute : Attribute, IAsyncActi
         if (executor is null)
         {
             context.Result = ((ControllerBase)context.Controller).Problem(
-                detail: $"Connector not found: {connectorId}",
+                detail: $"Connector not found: {LogText.Quote(connectorId)}",
                 statusCode: StatusCodes.Status404NotFound,
                 title: "Not Found");
             return;

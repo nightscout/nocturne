@@ -3,6 +3,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.API.Services.Connectors;
 
@@ -73,13 +74,13 @@ public interface IConnectorResetProgress
 /// <param name="IsHealthy">Whether the connector last reported healthy.</param>
 /// <param name="LastSuccessfulSync">When the connector last completed a successful sync.</param>
 /// <param name="LastSyncAttempt">When the connector last attempted a sync.</param>
-/// <param name="LastErrorMessage">The most recent error message, if any.</param>
+/// <param name="LastErrorReason">Why the most recent sync failed, if it did.</param>
 public record TenantConnectorSummary(
     string ConnectorName,
     bool IsHealthy,
     DateTime? LastSuccessfulSync,
     DateTime? LastSyncAttempt,
-    string? LastErrorMessage);
+    ConnectorSyncReason? LastErrorReason);
 
 /// <summary>A tenant and the connectors it has configured.</summary>
 /// <param name="TenantId">The tenant id.</param>
@@ -217,7 +218,7 @@ public class ConnectorCursorResetService : IConnectorCursorResetService
                 c.IsHealthy,
                 c.LastSuccessfulSync,
                 c.LastSyncAttempt,
-                c.LastErrorMessage))
+                c.LastErrorReason))
             .ToList();
 
         return new TenantConnectorsDto(tenant.Id, tenant.Slug, connectors);

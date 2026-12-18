@@ -8,10 +8,15 @@ namespace Nocturne.Core.Models.Connectors;
 /// address it failed on, so only the category it maps to leaves the instance.
 /// </summary>
 /// <remarks>
-/// The mapping reads the message for HTTP status codes, exception names and the phrases the connector
-/// base writes (<c>AuthTokenProviderBase</c>, <c>ConnectorBackgroundService</c>). Rules are tried in
-/// order and the first match wins, so a status code decides before a word that several kinds share.
-/// A message nothing matches is <see cref="Unknown"/>.
+/// A stored <see cref="ConnectorSyncReason"/> decides the category alone, except the two that name no
+/// cause, <see cref="ConnectorSyncReason.Failed"/> and <see cref="ConnectorSyncReason.FetchFailed"/>:
+/// those read the message like a row with no reason does. The exception is deliberate and temporary.
+/// The writers store one of the two for almost every failure, so text is the only source of the cause
+/// until they store specific reasons (#5808). A message is read for HTTP status codes, exception names
+/// and the phrases the connector base writes (<c>AuthTokenProviderBase</c>,
+/// <c>ConnectorBackgroundService</c>). Rules are tried in order and the first match wins, so a status
+/// code decides before a word that several kinds share. A message nothing matches is
+/// <see cref="Unknown"/>.
 /// </remarks>
 public static partial class ConnectorErrorCategory
 {
@@ -35,12 +40,19 @@ public static partial class ConnectorErrorCategory
     ];
 
     /// <summary>
-    /// The category of a connector's current error. A healthy connector with no message has none; an
-    /// unhealthy one with no message is <see cref="Unknown"/>.
+    /// The category of a connector's current error. A stored reason decides, except
+    /// <see cref="ConnectorSyncReason.Failed"/> and <see cref="ConnectorSyncReason.FetchFailed"/>, which
+    /// name no cause and read the message until the writers store specific reasons (#5808); with no
+    /// message, or one no rule matches, they give <see cref="OfReason"/>. A healthy connector with no reason and no message has
+    /// none; an unhealthy one with neither is <see cref="Unknown"/>.
     /// </summary>
-    public static string Classify(bool isHealthy, string? lastErrorMessage)
+    public static string Classify(bool isHealthy, ConnectorSyncReason? lastErrorReason, string? lastErrorMessage)
     {
-        if (string.IsNullOrWhiteSpace(lastErrorMessage))
+        var hasText = !string.IsNullOrWhiteSpace(lastErrorMessage);
+        if (lastErrorReason is { } reason && !(hasText && NamesNoCause(reason)))
+            return OfReason(reason);
+
+        if (!hasText)
             return isHealthy ? None : Unknown;
 
         foreach (var (category, pattern) in Rules)
@@ -49,8 +61,71 @@ public static partial class ConnectorErrorCategory
                 return category;
         }
 
-        return Unknown;
+        return lastErrorReason is { } catchAll ? OfReason(catchAll) : Unknown;
     }
+
+    private static bool NamesNoCause(ConnectorSyncReason reason) =>
+        reason is ConnectorSyncReason.Failed or ConnectorSyncReason.FetchFailed;
+
+    /// <summary>
+    /// Every member is mapped by name, so a member added to <see cref="ConnectorSyncReason"/> throws here
+    /// until it is given a category, and the test over every member fails first.
+    /// </summary>
+    internal static string OfReason(ConnectorSyncReason reason) =>
+        reason switch
+        {
+            ConnectorSyncReason.Failed => Unknown,
+            ConnectorSyncReason.TurnedOff => Config,
+            ConnectorSyncReason.NotSetUp => Config,
+            ConnectorSyncReason.UnreadableSettings => Config,
+            ConnectorSyncReason.UnreadableAddress => Config,
+            ConnectorSyncReason.SettingsNotSendable => Config,
+            ConnectorSyncReason.SignInFailed => Auth,
+            ConnectorSyncReason.FetchFailed => Upstream,
+            ConnectorSyncReason.PublishFailed => Unknown,
+            ConnectorSyncReason.RequestRefused => Config,
+            ConnectorSyncReason.TimedOut => Network,
+            ConnectorSyncReason.Stalled => Config,
+            ConnectorSyncReason.AlreadyRunning => Unknown,
+            ConnectorSyncReason.ConnectorUnavailable => Config,
+            ConnectorSyncReason.InvalidRange => Config,
+            ConnectorSyncReason.GoogleHealthNotConnected => Auth,
+            ConnectorSyncReason.GoogleHealthNoClient => Config,
+            ConnectorSyncReason.GoogleHealthClientChanged => Auth,
+            ConnectorSyncReason.GoogleHealthInvalidCallback => Auth,
+            ConnectorSyncReason.GoogleHealthInvalidClientCredentials => Auth,
+            ConnectorSyncReason.GoogleHealthOauthScopeConfiguration => Config,
+            ConnectorSyncReason.GoogleHealthOauthRequestInvalid => Config,
+            ConnectorSyncReason.GoogleHealthInvalidTokenResponse => Upstream,
+            ConnectorSyncReason.GoogleHealthAccountMismatch => Auth,
+            ConnectorSyncReason.GoogleHealthExpiredSignin => Auth,
+            ConnectorSyncReason.GoogleHealthOfflineAccessRequired => Auth,
+            ConnectorSyncReason.GoogleHealthPartialConsent => Auth,
+            ConnectorSyncReason.GoogleHealthPermissionDenied => Auth,
+            ConnectorSyncReason.GoogleHealthReconnectRequired => Auth,
+            ConnectorSyncReason.GoogleHealthRateLimited => RateLimited,
+            ConnectorSyncReason.GoogleHealthGoogleUnavailable => Upstream,
+            ConnectorSyncReason.GoogleHealthAccountNotLinked => Auth,
+            ConnectorSyncReason.GoogleHealthInvalidGoogleRequest => Upstream,
+            ConnectorSyncReason.GoogleHealthPreviewAccessDenied => Auth,
+            ConnectorSyncReason.GoogleHealthGoogleResourceNotFound => Upstream,
+            ConnectorSyncReason.GoogleHealthDataAccessDenied => Auth,
+            ConnectorSyncReason.GoogleHealthInvalidTimeRange => Upstream,
+            ConnectorSyncReason.GoogleHealthInvalidFilterOperator => Upstream,
+            ConnectorSyncReason.GoogleHealthInvalidGoogleFilter => Upstream,
+            ConnectorSyncReason.GoogleHealthInvalidGoogleDataType => Upstream,
+            ConnectorSyncReason.GoogleHealthInvalidSourceFamily => Upstream,
+            ConnectorSyncReason.GoogleHealthInvalidGoogleResponse => Upstream,
+            ConnectorSyncReason.GoogleHealthUnsupportedType => Upstream,
+            ConnectorSyncReason.GoogleHealthRevokeInGoogle => Auth,
+            ConnectorSyncReason.GoogleHealthHistoryTooLarge => Upstream,
+            ConnectorSyncReason.GoogleHealthInvalidGoogleData => Upstream,
+            ConnectorSyncReason.GoogleHealthPaginationFailed => Upstream,
+            ConnectorSyncReason.GoogleHealthInternalSync => Unknown,
+            ConnectorSyncReason.GoogleHealthInternalSyncNativeWrite => Unknown,
+            ConnectorSyncReason.GoogleHealthActivationFailed => Unknown,
+            _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, null),
+        };
 
     [GeneratedRegex(@"\b429\b|too many requests|rate[ -]?limit|throttl", RegexOptions.IgnoreCase)]
     private static partial Regex RateLimitedPattern();

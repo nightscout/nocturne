@@ -153,6 +153,14 @@ public static class NpgsqlTestCommands
         return await conn.QueryAsync(sql, read, parameters);
     }
 
+    /// <summary>Opens a connection from <paramref name="source"/> and pins it to <paramref name="tenant"/>.</summary>
+    public static async Task<NpgsqlConnection> OpenPinnedAsync(this NpgsqlDataSource source, Guid tenant)
+    {
+        var conn = await source.OpenConnectionAsync();
+        await conn.PinTenantAsync(tenant);
+        return conn;
+    }
+
     public static async Task<NpgsqlConnection> OpenAsync(string connectionString)
     {
         var conn = new NpgsqlConnection(connectionString);

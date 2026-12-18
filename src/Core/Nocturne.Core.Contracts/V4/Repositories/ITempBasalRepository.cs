@@ -101,6 +101,18 @@ public interface ITempBasalRepository
     );
 
     /// <summary>
+    /// The legacy ids of the rows <see cref="SoftDeleteAbsentBySourceAndDateRangeAsync"/> would soft-delete
+    /// with the same arguments. A row without one is left out.
+    /// </summary>
+    Task<IReadOnlyList<string>> GetAbsentLegacyIdsAsync(
+        string source,
+        DateTime from,
+        DateTime to,
+        IReadOnlySet<string> keepLegacyIds,
+        CancellationToken ct = default
+    );
+
+    /// <summary>
     /// Returns the <see cref="TempBasal"/> active at <paramref name="at"/>
     /// (<c>StartTimestamp &lt;= at &lt; EndTimestamp</c>), or <c>null</c> if no
     /// temp is active. When multiple records overlap the instant, the one with

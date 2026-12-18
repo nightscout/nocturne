@@ -128,7 +128,6 @@ public class DeviceStatus : ProcessableDocumentBase
     private int? _uploaderBattery;
 
     [JsonPropertyName("device")]
-    [Sanitizable]
     public string Device { get; set; } = string.Empty;
 
     /// <summary>

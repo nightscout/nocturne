@@ -29,7 +29,7 @@ public class AuthTokenProviderBaseTenantGuardTests
         using var httpClient = new HttpClient();
         var provider = new TestTokenProvider(
             httpClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             NoOpResolver,
             tenantAccessor,
             NullLogger<TestTokenProvider>.Instance);
@@ -50,7 +50,7 @@ public class AuthTokenProviderBaseTenantGuardTests
         using var httpClient = new HttpClient();
         var provider = new TestTokenProvider(
             httpClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             NoOpResolver,
             tenantAccessor,
             NullLogger<TestTokenProvider>.Instance);

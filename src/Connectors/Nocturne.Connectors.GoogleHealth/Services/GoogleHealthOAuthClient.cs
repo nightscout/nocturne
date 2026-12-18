@@ -5,9 +5,9 @@ using System.Text.Json;
 
 namespace Nocturne.Connectors.GoogleHealth.Services;
 
-public sealed class GoogleHealthOAuthClient(HttpClient http, TimeProvider? timeProvider = null)
+public sealed class GoogleHealthOAuthClient(HttpClient http, TimeProvider timeProvider)
 {
-    private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider clock = timeProvider;
 
     public Task<JsonElement> ExchangeAuthorizationCodeAsync(
         Dictionary<string, string> form,

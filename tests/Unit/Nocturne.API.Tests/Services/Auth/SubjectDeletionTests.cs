@@ -266,7 +266,7 @@ public class SubjectDeletionTests : IDisposable
             NullLogger<AuthAuditService>.Instance);
         var deletion = new SubjectDeletion(
             dbContext.AsFactory(),
-            new SubjectRepository(dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
             audit,

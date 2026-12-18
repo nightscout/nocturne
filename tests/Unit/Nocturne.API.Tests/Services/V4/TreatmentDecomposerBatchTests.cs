@@ -100,8 +100,8 @@ public class TreatmentDecomposerBatchTests : IDisposable
 
         // StateSpanService returns a new StateSpan
         _stateSpanServiceMock
-            .Setup(x => x.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((StateSpan span, CancellationToken _) => span);
+            .Setup(x => x.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StateSpan span, WriteOrigin _, CancellationToken _) => span);
 
         // UpdateAsync returns the input bolus (for linking pass)
         _bolusRepoMock
@@ -324,6 +324,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
         _stateSpanServiceMock.Verify(
             x => x.UpsertStateSpanAsync(
                 It.Is<StateSpan>(s => s.Category == StateSpanCategory.TemporaryTarget),
+                It.IsAny<WriteOrigin>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
 
@@ -576,7 +577,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
         result.CreatedRecords.OfType<V4Models.ProfileActivation>().Should().ContainSingle()
             .Which.LegacyId.Should().Be("ps-1");
         _stateSpanServiceMock.Verify(
-            x => x.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()),
+            x => x.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
 
         _tempBasalRepoMock.Verify(
@@ -764,7 +765,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
         decomposition.Rejected.Keys.Should().Equal(0);
         decomposition.StoredRecords.OfType<V4Models.DeviceEvent>().Select(e => e.LegacyId).Should().Equal("site");
         _stateSpanServiceMock.Verify(
-            s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()), Times.Never);
+            s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     /// <summary>
@@ -893,8 +894,8 @@ public class TreatmentDecomposerBatchTests : IDisposable
     public async Task DecomposeBatchAsync_AFailureWhileWritingSpansOneAtATime_KeepsTheSpansWrittenBeforeIt()
     {
         _stateSpanServiceMock
-            .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<StateSpan> spans, CancellationToken _) => spans switch
+            .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<StateSpan> spans, WriteOrigin _, CancellationToken _) => spans switch
             {
                 [{ OriginalId: "target-1" } span] => (IReadOnlyList<StateSpanUpsert>)[new StateSpanUpsert(span, UpsertOutcome.Created)],
                 [{ OriginalId: "target-2" }] => throw new TimeoutException(),
@@ -1024,7 +1025,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
         const string legacyId = "loop-sync-3a7c";
         _bolusRepoMock
             .Setup(x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string> { legacyId });
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { legacyId }, new HashSet<string>()));
         _bolusRepoMock
             .Setup(x => x.GetLegacyIdsWriteBackMaySendAsync(
                 It.IsAny<IReadOnlyCollection<string>>(), "nightscout-connector", It.IsAny<CancellationToken>()))
@@ -1067,7 +1068,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
         var sent = PulledBolus("66f0a1b2c3d4e0f6a7b8c9d0", legacyId);
         _bolusRepoMock
             .Setup(x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string> { legacyId });
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { legacyId }, new HashSet<string>()));
         _bolusRepoMock
             .Setup(x => x.GetLegacyIdsWriteBackMaySendAsync(
                 It.IsAny<IReadOnlyCollection<string>>(), "nightscout-connector", It.IsAny<CancellationToken>()))
@@ -1103,7 +1104,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
         var sending = PulledBolus("66f0a1b2c3d4e0f6a7b8c9d0", legacyId, 3.0);
         _bolusRepoMock
             .Setup(x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string> { legacyId });
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { legacyId }, new HashSet<string>()));
         _bolusRepoMock
             .Setup(x => x.GetLegacyIdsWriteBackMaySendAsync(
                 It.IsAny<IReadOnlyCollection<string>>(), "nightscout-connector", It.IsAny<CancellationToken>()))
@@ -1136,7 +1137,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
         var sent = PulledBolus("66f0a1b2c3d4e0f6a7b8c9d0", legacyId);
         _bolusRepoMock
             .Setup(x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string> { legacyId });
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { legacyId }, new HashSet<string>()));
         _bolusRepoMock
             .Setup(x => x.GetLegacyIdsWriteBackMaySendAsync(
                 It.IsAny<IReadOnlyCollection<string>>(), "nightscout-connector", It.IsAny<CancellationToken>()))

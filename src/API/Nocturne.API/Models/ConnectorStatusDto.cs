@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.API.Models;
 
@@ -51,9 +52,9 @@ public class ConnectorStatusDto
     public string State { get; set; } = "Idle";
 
     /// <summary>
-    /// Optional message providing detail about the current state (e.g. error description).
+    /// Why the connector's last sync failed, when it did. The web app words it.
     /// </summary>
-    public string? StateMessage { get; set; }
+    public ConnectorSyncReason? StateReason { get; set; }
 
     /// <summary>
     /// Why the connector sends no write-back, or null when it does. Reading from the source is not

@@ -23,11 +23,11 @@ public class TandemAuthTokenProvider(
     ITenantAccessor tenantAccessor,
     ILogger<TandemAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
-    TimeProvider? timeProvider = null)
+    TimeProvider timeProvider)
     : AuthTokenProviderBase<TandemConnectorConfiguration>(
         httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     /// <summary>Metadata key under which the resolved pumper id is cached alongside the token.</summary>
     public const string PumperIdKey = "PumperId";

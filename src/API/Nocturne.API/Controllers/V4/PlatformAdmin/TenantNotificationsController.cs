@@ -17,10 +17,11 @@ namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 /// key; each notice shows the operator's name.
 /// </summary>
 /// <remarks>
-/// A notice is information only: it stays in the notification tray, with no banner, push or sound.
-/// The operator is not rate limited. The connected-app counterpart is
-/// <see cref="Monitoring.ExternalNotificationsController"/>, and both send through
-/// <see cref="IExternalNotificationService"/>.
+/// A notice is information unless the operator says otherwise: it stays in the notification tray,
+/// with no banner, push or sound. A notice sent with the urgency <c>warn</c> is a reminder, which
+/// is also sent to the registered devices of each member it is for. The operator is not rate
+/// limited. The connected-app counterpart is <see cref="Monitoring.ExternalNotificationsController"/>,
+/// and both send through <see cref="IExternalNotificationService"/>.
 /// </remarks>
 [ApiController]
 [ErrorEnvelope]
@@ -44,6 +45,7 @@ public class TenantNotificationsController(
     /// Needs the instance key. Refused with 409 <c>operator_not_configured</c> while
     /// <c>Operator:Name</c> is unset, since every notice shows it. A link must be on a domain of
     /// <c>Operator:NotificationLinkDomains</c>, or of the operator's support URLs while that is empty.
+    /// The <c>urgency</c> may be <c>info</c>, the default, or <c>warn</c>.
     /// </remarks>
     [HttpPost]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]

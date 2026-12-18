@@ -18,7 +18,7 @@ public sealed class GoogleHealthAuthTokenProvider(
     IGoogleHealthPlatformSettings platformOptions,
     ILogger<GoogleHealthAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
-    TimeProvider? timeProvider = null)
+    TimeProvider timeProvider)
     : AuthTokenProviderBase<GoogleHealthConnectorConfiguration>(
         httpClient,
         tokenCache,
@@ -30,7 +30,7 @@ public sealed class GoogleHealthAuthTokenProvider(
     private const string RefreshTokenKey = "RefreshToken";
     private const string ScopesKey = "Scopes";
     private const string ExpiresAtKey = "AccessTokenExpiresAt";
-    private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider clock = timeProvider;
     private readonly GoogleHealthOAuthClient oauth = new(httpClient, timeProvider);
 
     protected override int TokenLifetimeBufferMinutes => 1;

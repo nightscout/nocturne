@@ -351,6 +351,7 @@ public class NightscoutPagerBoundaryTests
                 registration.Object,
                 _lookups,
                 SettableTenantAccessor.Resolved(),
+                TimeProvider.System,
                 publisher.Object);
         }
 

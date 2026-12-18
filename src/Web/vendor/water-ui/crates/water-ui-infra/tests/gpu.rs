@@ -10,7 +10,7 @@ use water_ui_core::domain::optics::RenderParams;
 use water_ui_core::domain::paper::{PaperField, render_pixel_scale};
 use water_ui_core::domain::sim::SimParams;
 use water_ui_core::domain::{
-    Background, CompositeMode, Palette, Paper, Scene, Seed, SimResolution, swirl,
+    Background, CompositeMode, Palette, Paper, Scene, Seed, SimResolution,
 };
 use water_ui_infra::authoring::ArtworkCatalogue;
 use water_ui_infra::export::linear_to_srgb;
@@ -663,13 +663,14 @@ fn gpu_matches_cpu_on_the_velocity_a_stroke_injects() {
     );
 }
 
-/// The tick hands the pressure correction and the suspended pigment between
-/// `state` and `scratch` by parity, and the shipped parameters (8 Jacobi
-/// iterations, 6 swirl substeps) take only the even branch; this runs the
-/// odd one of each against the CPU reference. Its blur is wider than the
-/// one-dispatch `blur` holds, so it also runs `blur_h` then `blur_v`.
+/// The tick hands the pressure correction between `state` and `scratch` by
+/// parity, and the shipped parameters (8 Jacobi iterations) take only the
+/// even branch; this runs the odd one against the CPU reference. Its blur is
+/// wider than the one-dispatch `blur_advect` holds, so it also runs `blur_h`,
+/// `blur_v` and the per-cell `advect`, which works out each neighbour's
+/// pigment share and swirl itself instead of reading them from tile memory.
 #[test]
-fn gpu_matches_cpu_with_odd_jacobi_iterations_and_swirl_substeps() {
+fn gpu_matches_cpu_with_odd_jacobi_iterations_and_a_separable_blur() {
     let Some(template) = gpu() else { return };
     let params = SimParams {
         jacobi_iterations: 7,
@@ -677,9 +678,6 @@ fn gpu_matches_cpu_with_odd_jacobi_iterations_and_swirl_substeps() {
         blur_radius: BLUR_MAX_RADIUS + 1,
         ..SimParams::default()
     };
-    let substeps =
-        swirl::Geometry::new(128, 1.0, params.swirl_speed, params.swirl_frequency).substeps;
-    assert_eq!(substeps % 2, 1, "{substeps} swirl substeps is not odd");
     let gpu = GpuEngine::with_params(template.context().clone(), params, RenderParams::default())
         .unwrap();
     let scene = small_scene("wash");

@@ -9,6 +9,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Extensions;
+using Nocturne.API.Multitenancy;
 using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.CareLink.Services;
 using Nocturne.Connectors.Core.Extensions;
@@ -238,7 +239,7 @@ public partial class CareLinkConnectController : ControllerBase
             tenantId: tenantId,
             lifetime: DesktopTokenLifetime);
 
-        var serverUrl = $"{Request.PublicScheme()}://{Request.Host.Value}";
+        var serverUrl = HttpContext.PublicSiteOrigin();
 
         _logger.LogInformation(
             "CareLink desktop link code minted for tenant {Tenant} by subject {Subject}",

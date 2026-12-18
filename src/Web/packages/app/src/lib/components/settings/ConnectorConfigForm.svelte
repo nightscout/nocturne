@@ -84,7 +84,8 @@
      * required field) as one flat list, for a form that sits inside a setup or migration step.
      */
     variant?: "settings" | "setup";
-    onSave: (config: Record<string, unknown>, secrets: Record<string, string>) => Promise<void>;
+    /** Resolves true when the configuration was saved. False keeps what was typed. */
+    onSave: (config: Record<string, unknown>, secrets: Record<string, string>) => Promise<boolean>;
   }
 
   let {
@@ -397,10 +398,11 @@
       for (const [key, value] of Object.entries(secrets)) {
         if (value && value.trim()) nonEmptySecrets[key] = value;
       }
-      await onSave(sentConfiguration(), nonEmptySecrets);
-      initialConfiguration = { ...configuration };
-      secrets = {};
-      changingAddresses.clear();
+      if (await onSave(sentConfiguration(), nonEmptySecrets)) {
+        initialConfiguration = { ...configuration };
+        secrets = {};
+        changingAddresses.clear();
+      }
     } catch {
       // The parent has shown the failure; the form stays dirty for a retry.
     } finally {

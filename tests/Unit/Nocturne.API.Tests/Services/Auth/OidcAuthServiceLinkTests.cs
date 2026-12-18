@@ -10,6 +10,8 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Xunit;
+using Nocturne.API.Services.Relay;
+using Nocturne.API.Tests.TestDoubles;
 
 namespace Nocturne.API.Tests.Services.Auth;
 
@@ -44,6 +46,8 @@ public class OidcAuthServiceLinkTests
             new Mock<ITenantRepository>().Object,
             new SignInCompletion(new Mock<ITotpService>().Object, _tenantMemberService.Object,
                 _sessionService.Object, _subjectService.Object, new Mock<IAuthAuditService>().Object),
+            Mock.Of<IRelaySignIn>(),
+            PendingIdentityLinks.OfferingNothing(),
             new EphemeralDataProtectionProvider(),
             options,
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example.com" }),

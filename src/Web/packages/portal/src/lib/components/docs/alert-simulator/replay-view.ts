@@ -4,6 +4,7 @@ import {
 	AlertRuleSeverity,
 	type AlertReplayResult,
 	type AlertRuleResponse,
+	type ChartThresholdsDto,
 	type DashboardChartData,
 	type FactSnapshotPoint,
 } from "@nocturne/api-client";
@@ -112,6 +113,10 @@ export function replayResult(
 	};
 }
 
+/** The cut-points the chart-data endpoint sends with a series (`ChartThresholdsBuilder`). */
+// Stryker disable next-line ObjectLiteral: the chart resolves an empty cut-point set to these same four numbers
+const THRESHOLDS: ChartThresholdsDto = { veryLow: 54, low: 70, high: 180, veryHigh: 250 };
+
 /** The scenario as the app's chart-data endpoint would return it, transformed as the app does. */
 export function chartData(scenario: Scenario): TransformedChartData {
 	const series = (of: (s: Scenario, t: number) => number) =>
@@ -133,6 +138,7 @@ export function chartData(scenario: Scenario): TransformedChartData {
 		maxIob: Math.max(1, ...iobSeries.map((p) => p.value)),
 		maxCob: Math.max(10, ...cobSeries.map((p) => p.value)),
 		maxBasalRate: 0,
+		thresholds: THRESHOLDS,
 	};
 	return transformChartData(dto);
 }

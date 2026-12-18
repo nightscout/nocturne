@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import Sunrise from "@lucide/svelte/icons/sunrise";
-  import { bg, bgDelta, bgLabel, formatLocale, toDate } from "#lib/utils/formatting.js";
+  import { bgDelta, bgLabel, formatLocale, toDate, bgText } from "#lib/utils/formatting.js";
   import type { SleepDawnPhenomenon } from "#lib/api/index.js";
 
   interface Props {
@@ -32,7 +32,7 @@
       </p>
     {/if}
     <p class="text-lg font-medium tabular-nums">
-      Trough {bg(dawnPhenomenon.troughBg ?? 0)} &rarr; peak {bg(dawnPhenomenon.peakBg ?? 0)}
+      Trough {bgText(dawnPhenomenon.troughBg ?? 0)} &rarr; peak {bgText(dawnPhenomenon.peakBg ?? 0)}
     </p>
     <div class="grid grid-cols-2 gap-4 text-sm">
       <div>

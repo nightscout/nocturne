@@ -32,6 +32,16 @@ public readonly record struct ConnectorLegacyIds(string Prefix)
     public string Of(params object?[] parts) => $"{Prefix}_{string.Join('_', parts.Select(part => $"{part}"))}";
 
     /// <summary>
+    ///     What follows <paramref name="kind"/> in a key <see cref="Of"/> built with it as the first part, or
+    ///     null for any other key.
+    /// </summary>
+    public string? KeyAfter(string kind, string legacyId)
+    {
+        var lead = $"{Of(kind)}_";
+        return legacyId.StartsWith(lead, StringComparison.Ordinal) ? legacyId[lead.Length..] : null;
+    }
+
+    /// <summary>
     ///     The prefix and a SHA-1 of <see cref="Of"/>, for a record the vendor gives no id of its own,
     ///     whose key is built from its time and content.
     /// </summary>

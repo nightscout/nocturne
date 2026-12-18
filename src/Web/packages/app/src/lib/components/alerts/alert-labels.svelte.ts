@@ -38,6 +38,10 @@ export function glucoseBucketLabel(bucket: GlucoseBucket): string {
   }
 }
 
+export function unnamedLabel(): string {
+  return "Unnamed";
+}
+
 export function forecastCurveLabel(curve: ForecastCurve): string {
   switch (curve) {
     case ForecastCurve.Default:

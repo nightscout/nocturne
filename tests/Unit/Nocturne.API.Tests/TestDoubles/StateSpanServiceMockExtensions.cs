@@ -1,6 +1,7 @@
 using Moq;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -53,11 +54,11 @@ internal static class StateSpanServiceMockExtensions
                     .Select(e => Copy(rowsById[e.Id]))];
             });
         mock
-            .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<StateSpan> spans, CancellationToken _) => Upsert(rows, deleted, spans));
+            .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<StateSpan> spans, WriteOrigin _, CancellationToken _) => Upsert(rows, deleted, spans));
         mock
-            .Setup(s => s.UpdateStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<StateSpan> spans, CancellationToken _) => Update(rows, spans));
+            .Setup(s => s.UpdateStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<StateSpan> spans, WriteOrigin _, CancellationToken _) => Update(rows, spans));
         return rows;
     }
 
@@ -77,21 +78,21 @@ internal static class StateSpanServiceMockExtensions
                 (IReadOnlyList<StateSpan>)[.. await mock.Object.GetStateSpansAsync(
                     category, PumpModeState.Suspended.ToString(), null, null, null, true, 1, 0, true, ct) ?? []]);
         mock
-            .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<CancellationToken>()))
-            .Returns(async (IReadOnlyList<StateSpan> spans, CancellationToken ct) =>
+            .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IReadOnlyList<StateSpan> spans, WriteOrigin _, CancellationToken ct) =>
             {
                 var written = new List<StateSpanUpsert>();
                 foreach (var span in spans)
-                    written.Add(new StateSpanUpsert(await mock.Object.UpsertStateSpanAsync(span, ct) ?? span, UpsertOutcome.Created));
+                    written.Add(new StateSpanUpsert(await mock.Object.UpsertStateSpanAsync(span, WriteOrigin.Live, ct) ?? span, UpsertOutcome.Created));
                 return (IReadOnlyList<StateSpanUpsert>)written;
             });
         mock
-            .Setup(s => s.UpdateStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<CancellationToken>()))
-            .Returns(async (IReadOnlyList<StateSpan> spans, CancellationToken ct) =>
+            .Setup(s => s.UpdateStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IReadOnlyList<StateSpan> spans, WriteOrigin _, CancellationToken ct) =>
             {
                 var written = new List<StateSpan?>();
                 foreach (var span in spans)
-                    written.Add(await mock.Object.UpsertStateSpanAsync(span, ct) ?? span);
+                    written.Add(await mock.Object.UpsertStateSpanAsync(span, WriteOrigin.Live, ct) ?? span);
                 return (IReadOnlyList<StateSpan?>)written;
             });
         return mock;

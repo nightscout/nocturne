@@ -259,12 +259,12 @@ public class MigrationJobService : IMigrationJobService
 
     private StartMigrationRequest? ReadRequest(MigrationRunEntity run)
     {
-        if (string.IsNullOrEmpty(run.RequestEncrypted) || !_secrets.CanDecrypt(run.RequestEncrypted))
+        if (string.IsNullOrEmpty(run.RequestEncrypted) || !_secrets.TryDecrypt(run.RequestEncrypted, out var request))
             return null;
 
         try
         {
-            return System.Text.Json.JsonSerializer.Deserialize<StartMigrationRequest>(_secrets.Decrypt(run.RequestEncrypted));
+            return System.Text.Json.JsonSerializer.Deserialize<StartMigrationRequest>(request);
         }
         catch (System.Text.Json.JsonException)
         {
@@ -1467,14 +1467,15 @@ internal class MigrationJob
             httpClient.DefaultRequestHeaders.Add("api-secret", HashApiSecret(_request.NightscoutApiSecret));
         }
 
-        await using var dbContext = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync(ct);
+        var contexts = scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>();
+        await using var dbContext = await contexts.CreateAsync(ct);
 
         // Build the list of collections to migrate
         // A dated collection is read once per pass; the others hold no time to split on.
         var allCollections = new (string name, bool dated, Func<HttpClient, ImportPass, CancellationToken, Task> migrate)[]
         {
             ("subjects", false, (client, _, token) => MigrateSubjectsViaApiAsync(
-                client, dbContext, scope.ServiceProvider.GetRequiredService<IOAuthGrantRepository>(),
+                client, contexts, dbContext, scope.ServiceProvider.GetRequiredService<IOAuthGrantRepository>(),
                 scope.ServiceProvider.GetRequiredService<IRoleRepository>(),
                 scope.ServiceProvider.GetRequiredService<ITenantRepository>(), token)),
             ("entries", true, (client, pass, token) => MigratePagedCollectionAsync(client, s_entriesCollection, pass, token)),
@@ -2076,7 +2077,12 @@ internal class MigrationJob
         (sp, _) =>
         {
             var decomposer = sp.GetRequiredService<IActivityDecomposer>();
-            return async (page, ct) => await decomposer.DecomposeBatchAsync(page, WriteOrigin.Backfill, ct);
+            var processing = sp.GetRequiredService<Nocturne.Core.Contracts.Legacy.IDocumentProcessingService>();
+            return async (page, ct) =>
+            {
+                processing.PurifyDocuments(page);
+                return await decomposer.DecomposeBatchAsync(page, WriteOrigin.Backfill, ct);
+            };
         });
 
     /// <summary>
@@ -2348,6 +2354,7 @@ internal class MigrationJob
 
         using var scope = CreateTenantScope();
         var decomposer = scope.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.V4.IProfileDecomposer>();
+        var processing = scope.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.Legacy.IDocumentProcessingService>();
 
         foreach (var profile in profiles)
         {
@@ -2355,6 +2362,7 @@ internal class MigrationJob
 
             try
             {
+                processing.PurifyDocument(profile);
                 if (string.IsNullOrEmpty(profile.Id))
                 {
                     profile.Id = Guid.CreateVersion7().ToString();
@@ -2526,7 +2534,12 @@ internal class MigrationJob
                 case "activity":
                     await MigrateMongoDecomposedCollectionAsync(database, s_activityCollection, ct);
                     break;
-                case "devicestatus" or "profile" or "food":
+                case "devicestatus":
+                    // Stryker disable once Statement : only the direct MongoDB import reaches this method; MongoMigrationTests pins it, and the mutate gate runs no integration test
+                    await MigrateMongoDecomposedCollectionAsync(database, s_deviceStatusCollection, ct);
+                    break;
+                // Stryker disable once String : only the direct MongoDB import reaches this method; MongoMigrationTests pins it, and the mutate gate runs no integration test
+                case "profile" or "food":
                     await MigrateMongoCollectionAsync(
                         database, collectionName, dbContext, scope.ServiceProvider.GetRequiredService<IFoodService>(), ct);
                     break;
@@ -2552,14 +2565,6 @@ internal class MigrationJob
 
     private static bool ImportableFromMongo(string collection) =>
         collection is "entries" or "treatments" or "devicestatus" or "profile" or "food" or "activity";
-
-    /// <summary>The instant of a stored created_at, which MongoDB holds as a string or as a date.</summary>
-    private bool CreatedAtWithinWindow(BsonValue createdAt) => createdAt switch
-    {
-        { IsString: true } => BackwardTimePager.CreatedAtWithin(createdAt.AsString, _window.From, _window.To),
-        { IsValidDateTime: true } => _window.Holds(createdAt.ToUniversalTime()),
-        _ => true,
-    };
 
     /// <summary>
     /// Streams a MongoDB collection through the parsing and decomposer of the API path's
@@ -2587,7 +2592,8 @@ internal class MigrationJob
 
         using var cursor = await source.FindAsync(
             FilterDefinition<BsonDocument>.Empty,
-            new FindOptions<BsonDocument> { BatchSize = ApiPageSize },
+            // Stryker disable once Initializer : only the direct MongoDB import reaches this method; MongoMigrationTests pins it, and the mutate gate runs no integration test
+            new FindOptions<BsonDocument> { BatchSize = collection.PageSize },
             ct);
 
         for (var batchNumber = 1; await cursor.MoveNextAsync(ct); batchNumber++)
@@ -2687,8 +2693,6 @@ internal class MigrationJob
 
         var totalMigrated = 0L;
         var totalFailed = 0L;
-        var outsideWindow = 0L;
-        var windowed = collectionName == "devicestatus";
         var batchSize = 1000;
 
         var findOptions = new FindOptions<BsonDocument> { BatchSize = batchSize };
@@ -2702,12 +2706,6 @@ internal class MigrationJob
         {
             foreach (var doc in cursor.Current)
             {
-                if (windowed && doc.TryGetValue("created_at", out var createdAt) && !CreatedAtWithinWindow(createdAt))
-                {
-                    outsideWindow++;
-                    continue;
-                }
-
                 try
                 {
                     await TransformAndSaveDocumentAsync(collectionName, doc, dbContext, foodService, ct);
@@ -2728,7 +2726,8 @@ internal class MigrationJob
 
             _collectionProgress[collectionName] = Progress(collectionName) with
             {
-                TotalDocuments = Math.Max(totalDocs - outsideWindow, totalMigrated + totalFailed),
+                // Stryker disable once Linq,Arithmetic : the finished total replaces this in-flight one, and a test sees only the finished one
+                TotalDocuments = Math.Max(totalDocs, totalMigrated + totalFailed),
                 DocumentsMigrated = totalMigrated,
                 DocumentsFailed = totalFailed,
                 IsComplete = false,
@@ -2763,9 +2762,6 @@ internal class MigrationJob
     {
         switch (collectionName)
         {
-            case "devicestatus":
-                await TransformDeviceStatusAsync(doc, dbContext, ct);
-                break;
             case "profile":
                 await TransformProfileAsync(doc, dbContext, ct);
                 break;
@@ -2775,21 +2771,6 @@ internal class MigrationJob
             default:
                 throw new ArgumentOutOfRangeException(nameof(collectionName), collectionName, null);
         }
-    }
-
-    private async Task TransformDeviceStatusAsync(
-        BsonDocument doc,
-        NocturneDbContext dbContext,
-        CancellationToken ct
-    )
-    {
-        var status = ReadDocument<DeviceStatus>(ToNightscoutJson(doc));
-        if (status == null)
-            return;
-
-        using var scope = CreateTenantScope();
-        await scope.ServiceProvider.GetRequiredService<IDeviceStatusService>()
-            .CreateDeviceStatusesAsync([status], ImportSource, WriteOrigin.Backfill, ct);
     }
 
     private async Task TransformProfileAsync(
@@ -2812,6 +2793,8 @@ internal class MigrationJob
 
         using var scope = CreateTenantScope();
         var decomposer = scope.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.V4.IProfileDecomposer>();
+        // Stryker disable once Statement : only the direct MongoDB import reaches this method; MongoMigrationTests pins it, and the mutate gate runs no integration test
+        scope.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.Legacy.IDocumentProcessingService>().PurifyDocument(profile);
         await decomposer.DecomposeBatchAsync([profile], WriteOrigin.Backfill, ct);
     }
 
@@ -2875,22 +2858,9 @@ internal class MigrationJob
         return Convert.ToHexStringLower(bytes);
     }
 
-    /// <summary>
-    /// The maker the run record holds for the tokens it adopts. It is read from the record, not from
-    /// <see cref="Starter"/>, so a resumed run stamps the end captured at start, lowered by any cap
-    /// since (<see cref="MemberCreations.CapAsync"/>); null for a run that recorded no starter.
-    /// </summary>
-    private async Task<CredentialMaker?> ReadStarterAsync(NocturneDbContext dbContext, CancellationToken ct)
-    {
-        var run = await dbContext.MigrationRuns.AsNoTracking()
-            .Where(r => r.Id == _id && r.TenantId == _tenantId)
-            .Select(r => new { r.StartedBySubjectId, r.StarterAccessEndsAt })
-            .FirstOrDefaultAsync(ct);
-        return run?.StartedBySubjectId is { } subjectId ? new CredentialMaker(subjectId, run.StarterAccessEndsAt) : null;
-    }
-
     private async Task MigrateSubjectsViaApiAsync(
         HttpClient httpClient,
+        INocturneDbContextFactory contexts,
         NocturneDbContext dbContext,
         IOAuthGrantRepository grants,
         IRoleRepository roleCatalogue,
@@ -2951,7 +2921,6 @@ internal class MigrationJob
             : HashApiSecret(_request.NightscoutApiSecret);
 
         Guid? deviceSubjectId = null;
-        var starter = await ReadStarterAsync(dbContext, ct);
 
         foreach (var subject in subjects)
         {
@@ -3006,16 +2975,24 @@ internal class MigrationJob
 
                 // Both spellings the source instance would have accepted: the token verbatim, and
                 // any other digest prefix. Existing AAPS and xDrip setups keep uploading.
-                await grants.AdoptLegacyCredentialAsync(
-                    new AdoptedLegacyCredential(
-                        deviceSubjectId.Value,
-                        subject.Name ?? "Unnamed",
-                        [.. scopes],
-                        TokenHash: tokenHash,
-                        LegacyTokenDigest: legacyDigest,
-                        CreatedBySubjectId: starter?.SubjectId,
-                        ExpiresAt: starter?.AccessEndsAt),
-                    ct);
+                await using var unit = await DbUnitOfWork.OpenAsync(contexts, ct);
+                var adopted = new OAuthGrantRepository(unit);
+                await unit.CommitAsync(async token =>
+                {
+                    var starter = await MemberCreations.LockImportStarterAsync(unit, _id, token);
+                    var grantId = await adopted.AdoptLegacyCredentialAsync(
+                        new AdoptedLegacyCredential(
+                            deviceSubjectId.Value,
+                            subject.Name ?? "Unnamed",
+                            [.. scopes],
+                            TokenHash: tokenHash,
+                            LegacyTokenDigest: legacyDigest,
+                            CreatedBySubjectId: starter?.SubjectId,
+                            ExpiresAt: starter?.AccessEndsAt),
+                        token);
+                    await unit.Context.SaveChangesAsync(token);
+                    return grantId;
+                }, adopted.LandedAsync, ct: ct);
 
                 existingHashes.Add(tokenHash);
                 totalMigrated++;

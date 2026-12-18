@@ -9,11 +9,11 @@
 
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
-import { bg, bgLabel, formatCarbDisplay, formatInsulinDisplay } from "#lib/utils/formatting.js";
+import { bgLabel, formatCarbDisplay, formatInsulinDisplay, bgText } from "#lib/utils/formatting.js";
 
 /** A fingerstick reading in the person's glucose unit. */
 function bgCheckText(mgdl: number): string {
-  return `${bg(mgdl)} ${bgLabel()}`;
+  return `${bgText(mgdl)} ${bgLabel()}`;
 }
 
 /**

@@ -13,12 +13,11 @@ use std::fs;
 use std::path::PathBuf;
 
 use water_ui_core::application::{Exporter, Playback, Renderer};
-use water_ui_core::domain::{Background, Image, Palette, Rgb, Seed};
-use water_ui_infra::authoring::{ArtworkCatalogue, DEFAULT_INTENSITY, DetailLevel};
+use water_ui_core::domain::{Background, Image, Palette, Rgb};
+use water_ui_infra::authoring::{ArtworkCatalogue, DEFAULT_INTENSITY, DEFAULT_SEED, DetailLevel};
 use water_ui_infra::export::{PngExporter, srgb_to_linear};
 use water_ui_infra::gpu::{GpuContext, GpuEngine};
 
-const SEED: Seed = Seed(1610);
 const GUTTER: u32 = 12;
 
 fn hex(rgb: u32) -> Rgb {
@@ -80,7 +79,7 @@ fn main() {
         for (background, ground) in grounds {
             let scene = ArtworkCatalogue::by_id_for(
                 id,
-                SEED,
+                DEFAULT_SEED,
                 &palette,
                 DEFAULT_INTENSITY,
                 detail,

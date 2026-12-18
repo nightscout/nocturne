@@ -131,8 +131,6 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         if (entries.Count == 0)
             return result;
 
-        using var restated = OpenRestatedScope(entries.Select(e => (e.DataSource, e.Id)));
-
         var sensor = new EntryTable<SensorGlucose>(_sensorGlucoseRepository, (entry, id) => BuildSensorGlucoseAsync(entry, id, ct));
         var meter = new EntryTable<MeterGlucose>(_meterGlucoseRepository, (entry, id) => Task.FromResult(MapToMeterGlucose(entry, id)));
         var calibration = new EntryTable<Calibration>(_calibrationRepository, (entry, id) => Task.FromResult(MapToCalibration(entry, id)));
@@ -195,6 +193,14 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         await AttributeAsync(sensor.Models, DeviceAttributionCategories.SensorGlucose, ct);
         await AttributeAsync(meter.Models, DeviceAttributionCategories.MeterGlucose, ct);
 
+        // An entry can name its reading by another id, so the ids are those the models are written under.
+        using var restated = OpenRestatedScope(
+        [
+            .. sensor.Models.Select(m => m.LegacyId),
+            .. meter.Models.Select(m => m.LegacyId),
+            .. calibration.Models.Select(m => m.LegacyId),
+        ]);
+
         using (SystemAttributedBatchWrites(_auditContext))
         {
             await sensor.SettleInvalidAsync(result, origin, ct);
@@ -252,7 +258,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         return echoes;
     }
 
-    private static bool PulledFromNightscout(Entry entry) => entry.DataSource == DataSources.NightscoutConnector;
+    private static bool PulledFromNightscout(Entry entry) => DataSources.IsNightscoutConnector(entry.DataSource);
 
     private async Task AttributeAsync<TRecord>(
         List<TRecord> records, IReadOnlyList<DeviceCategory> categories, CancellationToken ct)
@@ -320,9 +326,9 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         /// <summary>
         /// Whether <paramref name="id"/> is the 24-hex form <see cref="MongoObjectId.FromGuid"/> gave a
         /// stored reading that has no legacy id, sent by an uploader other than the Nightscout
-        /// connector. Such a reading is often a connector's, keyed by its sync key alone: taking the
-        /// id onto it would rewrite its source and sync key, and the connector's next poll would store
-        /// it again. A pulled copy of it is pointed at it instead
+        /// connector. The upload is a read echoed back, so it says nothing the reading does not already
+        /// hold, and taking it would overwrite a connector's reading with the fields a v1 read serves. A
+        /// pulled copy of it is pointed at it instead
         /// (<see cref="PointEntriesAtStoredRecordsAsync"/>).
         /// </summary>
         public bool Echoes(string? id) => id is not null && ByPrefix(id) is { LegacyId: null };

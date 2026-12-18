@@ -1319,7 +1319,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             .Returns(Task.CompletedTask);
         tenant.Notifications
             .Setup(n => n.CreateNotificationAsync(
-                member.ToString(), notificationType.ToWireString(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
+                member.ToString(), notificationType, It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
                 It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
@@ -1331,7 +1331,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             .ReturnsAsync(new InAppNotificationDto());
         tenant.Notifications
             .Setup(n => n.ArchiveBySourceAsync(
-                member.ToString(), notificationType.ToWireString(), It.IsAny<string>(),
+                member.ToString(), notificationType, It.IsAny<string>(),
                 It.IsAny<NotificationArchiveReason>(), It.IsAny<CancellationToken>()))
             .Callback(() => events.Enqueue("archived"))
             .ReturnsAsync(true);

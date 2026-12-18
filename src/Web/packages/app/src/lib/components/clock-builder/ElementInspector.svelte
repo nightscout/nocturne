@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { oneOfOr } from "#lib/utils/type-guards.js";
+  import { DashboardVisibility } from "@nocturne/api-client";
+  import { isStringEnumMember } from "#lib/utils/type-guards.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
@@ -25,7 +26,6 @@
   } from "#lib/components/clock/clock-face-data.svelte.js";
   import {
     elementInfo,
-    VISIBILITY_VALUES,
     TRACKER_SHOW_VALUES,
     TRACKER_CATEGORIES,
     WEB_ONLY_CHART_FEATURES,
@@ -35,6 +35,7 @@
     isShowOptionChecked,
     isCategoryChecked,
     getTrackerName,
+    storedVisibility,
   } from "#lib/clock-builder/index.js";
   import {
     chartFeatureLabel,
@@ -46,7 +47,6 @@
   import { trackerCategoryLabel } from "#lib/components/trackers/category-labels.svelte.js";
   import { hoursText, minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { colorModeLabel, predictionModeLabel } from "#lib/utils/chart-option-labels.svelte.js";
-  import { isStringEnumMember } from "#lib/components/alerts/types.js";
   import TextStyleControls from "./TextStyleControls.svelte";
 
   interface Props {
@@ -238,14 +238,14 @@
           <Label>Visibility threshold</Label>
           <Select.Root
             type="single"
-            value={element.visibilityThreshold || "always"}
+            value={storedVisibility(element.visibilityThreshold)}
             onValueChange={(v) => onUpdateElement({ visibilityThreshold: v })}
           >
             <Select.Trigger>
-              {visibilityLabel(oneOfOr(VISIBILITY_VALUES, element.visibilityThreshold, "always"))}
+              {visibilityLabel(storedVisibility(element.visibilityThreshold))}
             </Select.Trigger>
             <Select.Content>
-              {#each VISIBILITY_VALUES as value (value)}
+              {#each Object.values(DashboardVisibility) as value (value)}
                 <Select.Item {value}>{visibilityLabel(value)}</Select.Item>
               {/each}
             </Select.Content>
@@ -275,14 +275,14 @@
           <Label>Visibility threshold</Label>
           <Select.Root
             type="single"
-            value={element.visibilityThreshold || "always"}
+            value={storedVisibility(element.visibilityThreshold)}
             onValueChange={(v) => onUpdateElement({ visibilityThreshold: v })}
           >
             <Select.Trigger>
-              {visibilityLabel(oneOfOr(VISIBILITY_VALUES, element.visibilityThreshold, "always"))}
+              {visibilityLabel(storedVisibility(element.visibilityThreshold))}
             </Select.Trigger>
             <Select.Content>
-              {#each VISIBILITY_VALUES as value (value)}
+              {#each Object.values(DashboardVisibility) as value (value)}
                 <Select.Item {value}>{visibilityLabel(value)}</Select.Item>
               {/each}
             </Select.Content>

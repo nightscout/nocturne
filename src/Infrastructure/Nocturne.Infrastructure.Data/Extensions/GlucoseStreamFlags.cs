@@ -234,13 +234,15 @@ internal static class GlucoseStreamFlags
         var froms = runs.Select(r => r.From).ToArray();
         var tos = runs.Select(r => r.To).ToArray();
         var tenant = ctx.TenantId;
-        return await Project(ctx.SensorGlucose.FromSql($"""
+        return await Project(ctx.SensorGlucose.FromSql(LiveRows.Apply(tenant, $"""
                 SELECT g.* FROM unnest({froms}::timestamptz[], {tos}::timestamptz[]) AS run(from_at, to_at)
                 CROSS JOIN LATERAL (
-                    SELECT * FROM sensor_glucose
-                    WHERE tenant_id = {tenant} AND deleted_at IS NULL AND NOT is_duplicate
+                    SELECT * FROM sensor_glucose sg
+                    WHERE LIVE_ROWS(sg) AND NOT is_duplicate
                       AND timestamp >= run.from_at AND timestamp < run.to_at) AS g
-                """).AsNoTracking().ExcludeDuplicates())
+                """,
+                // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+                "sg")).AsNoTracking().ExcludeDuplicates())
             .ToListAsync(ct);
     }
 

@@ -55,6 +55,9 @@ public class DataPassPinTests
             credentials at rest: bcd0c429d681623f
             storage parameters: 7df19af30bcf6e19
             """),
+        ("20261212052757_CopyMemberUsernamesFromSubjects", """
+            member usernames: da5c50d01de49537
+            """),
         ("20261212094023_KeyTheMigrationSourceDigests", """
             migration source digests: caf29af7869823a9
             """),
@@ -106,6 +109,7 @@ public class DataPassPinTests
         discrepancy_details: c839543e8502bb44
         dnd_windows: 37a3021c2233a7f5
         exercise_adjustment_settings: 15ccb14a3b8b3d3c
+        fluid_intakes: 27c248f1eb883197
         foods: 708577cb71efc241
         goal_events: 5c409dde2f8f5382
         goals: cb9de038495d2732
@@ -288,6 +292,7 @@ public class DataPassPinTests
         {
             ["condition schema"] = ConditionSchema.Version.ToString(),
             ["alert condition rewrite"] = SourceHash("src/API/Nocturne.API/Services/Alerts/ConditionSchemaMigration.cs"),
+            ["member usernames"] = SourceHash("src/API/Nocturne.API/Services/Auth/MemberUsernameBackfill.cs"),
             ["credentials at rest"] = SourceHash(
                 "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/CredentialAtRestInitializationExtensions.cs",
                 "src/API/Nocturne.API/Services/Auth/CredentialAtRestStartupTask.cs"),

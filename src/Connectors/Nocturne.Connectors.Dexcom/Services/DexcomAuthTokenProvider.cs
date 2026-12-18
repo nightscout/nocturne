@@ -20,13 +20,13 @@ public class DexcomAuthTokenProvider(
     ITenantAccessor tenantAccessor,
     ILogger<DexcomAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
-    TimeProvider? timeProvider = null)
+    TimeProvider timeProvider)
     : AuthTokenProviderBase<DexcomConnectorConfiguration>(
         httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
     private const string DexcomApplicationId = "d89443d2-327c-4a6f-89e5-496bbb0317db";
 
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     /// <summary>
     ///     Dexcom sessions typically last 24 hours, but we refresh at 23 hours.

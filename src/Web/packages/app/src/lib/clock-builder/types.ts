@@ -204,10 +204,6 @@ export type ColorValue = (typeof COLOR_VALUES)[number];
 
 export const COLOR_VALUES = ["dynamic", "muted", CUSTOM_COLOR_OPTION] as const;
 
-export type VisibilityValue = (typeof VISIBILITY_VALUES)[number];
-
-export const VISIBILITY_VALUES = ["always", "info", "warn", "hazard", "urgent"] as const;
-
 export type TrackerShowValue = (typeof TRACKER_SHOW_VALUES)[number];
 
 export const TRACKER_SHOW_VALUES = ["name", "icon", "remaining"] as const;

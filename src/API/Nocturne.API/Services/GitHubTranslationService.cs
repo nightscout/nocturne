@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Translations;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Translations;
 
 namespace Nocturne.API.Services;
@@ -142,9 +143,7 @@ public class GitHubTranslationService(
             // close it.
             foreach (var entry in result.Unmatched.Take(50))
             {
-                var display = entry.MsgId.Replace("\r", "").Replace("\n", "\\n").Replace("`", "");
-                if (display.Length > 120)
-                    display = display[..120] + "…";
+                var display = ColumnText.Cut(entry.MsgId.Replace("\r", "").Replace("\n", "\\n").Replace("`", ""), 120, "…");
                 var context = entry.Context.Length == 0
                     ? ""
                     : $" (context: {GitHubPrClient.SanitizeMetadata(entry.Context)})";

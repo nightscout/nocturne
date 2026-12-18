@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Glucose;
@@ -15,6 +16,7 @@ public interface IDataExclusionService
         long startMills,
         long endMills,
         string source,
+        WriteOrigin origin,
         IReadOnlyDictionary<string, object>? metadata = null,
         CancellationToken cancellationToken = default);
 
@@ -24,8 +26,8 @@ public interface IDataExclusionService
     /// mark, so it is not found.
     /// </summary>
     /// <exception cref="ArgumentException">The end is not after the start.</exception>
-    Task<StateSpan?> UpdateMarkAsync(string id, long startMills, long endMills, CancellationToken cancellationToken = default);
+    Task<StateSpan?> UpdateMarkAsync(string id, long startMills, long endMills, WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>Deletes a <see cref="DataExclusionState.UserMarked"/> span; false when no such span has the id.</summary>
-    Task<bool> DeleteMarkAsync(string id, CancellationToken cancellationToken = default);
+    Task<bool> DeleteMarkAsync(string id, WriteOrigin origin, CancellationToken cancellationToken = default);
 }

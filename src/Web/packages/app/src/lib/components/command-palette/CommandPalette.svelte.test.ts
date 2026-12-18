@@ -19,7 +19,10 @@ const store = $state({
   trackerInstances: [] as unknown[],
 });
 
-vi.mock("$app/navigation", () => ({ goto }));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  goto,
+}));
 
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   getRealtimeStore: () => store,

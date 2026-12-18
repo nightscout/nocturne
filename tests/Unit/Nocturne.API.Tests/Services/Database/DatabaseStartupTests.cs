@@ -1,5 +1,8 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Database;
+using Nocturne.API.Services.Migration;
 using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Tests.Shared.Logging;
 
@@ -102,6 +105,50 @@ public class DatabaseStartupTests
         (await start.Should().ThrowAsync<InvalidOperationException>())
             .Which.Message.Should().Contain("the alert condition rewrite, which failed for 1 tenant(s)")
             .And.Contain("fix their rows, or start this instance with PostgreSql:StartupMigrations=Apply");
+    }
+
+    private static readonly Guid FailedTenant = new(7, 0, 0, new byte[8]);
+
+    private static ConditionSchemaMigration.Summary Conditions(params Guid[] failed) =>
+        new(3, 10, 4, 0, 0, 0, failed);
+
+    private static MemberUsernameBackfill.Summary Usernames(params Guid[] failed) =>
+        new(3, 5, 0, failed);
+
+    private static MigrationSourceHashRewrite.Summary Sources(params Guid[] failed) =>
+        new(3, 2, failed);
+
+    [Fact]
+    public void Data_passes_that_failed_for_no_tenant_leave_nothing_unfinished()
+    {
+        DatabaseStartup.UnfinishedDataPasses(Conditions(), Usernames(), Sources()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_condition_rewrite_that_failed_for_a_tenant_is_unfinished_work_naming_it()
+    {
+        DatabaseStartup.UnfinishedDataPasses(Conditions(FailedTenant), Usernames(), Sources()).Should().ContainSingle()
+            .Which.Should().Contain("alert condition rewrite").And.Contain("1 tenant(s)").And.Contain(FailedTenant.ToString());
+    }
+
+    [Fact]
+    public void A_member_username_copy_that_failed_for_a_tenant_is_unfinished_work_naming_it()
+    {
+        DatabaseStartup.UnfinishedDataPasses(Conditions(), Usernames(FailedTenant), Sources()).Should().ContainSingle()
+            .Which.Should().Contain("member username copy").And.Contain("1 tenant(s)").And.Contain(FailedTenant.ToString());
+    }
+
+    [Fact]
+    public void A_migration_source_rewrite_that_failed_for_a_tenant_is_unfinished_work_naming_it()
+    {
+        DatabaseStartup.UnfinishedDataPasses(Conditions(), Usernames(), Sources(FailedTenant)).Should().ContainSingle()
+            .Which.Should().Contain("migration source digests").And.Contain("1 tenant(s)").And.Contain(FailedTenant.ToString());
+    }
+
+    [Fact]
+    public void Every_pass_failing_is_unfinished_work()
+    {
+        DatabaseStartup.UnfinishedDataPasses(Conditions(FailedTenant), Usernames(FailedTenant), Sources(FailedTenant)).Should().HaveCount(3);
     }
 
     [Fact]

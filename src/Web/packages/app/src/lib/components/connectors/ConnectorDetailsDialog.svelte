@@ -6,6 +6,11 @@
 </script>
 
 <script lang="ts">
+  import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
+  import {
+    writeBackPauseReason,
+    writeBackPauseRemedy,
+  } from "#lib/connectors/write-back-pause.svelte.js";
   import { ConnectorState, ConnectorReachability } from "#lib/constants/connector-states.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -28,11 +33,7 @@
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Database from "@lucide/svelte/icons/database";
   import Wrench from "@lucide/svelte/icons/wrench";
-  import {
-    ConnectorWriteBackPause,
-    SyncDataType,
-    type ConnectorCapabilities,
-  } from "@nocturne/api-client";
+  import { SyncDataType, type ConnectorCapabilities } from "@nocturne/api-client";
   import type { SyncRequestInput } from "@nocturne/api-client/schemas";
   import { formatNumber } from "#lib/utils/formatting.js";
   import ConnectionTime from "./ConnectionTime.svelte";
@@ -163,7 +164,7 @@
           {:else}
             <Badge variant="destructive">
               <AlertCircle class="h-3 w-3 mr-1" />
-              {selectedConnector.stateMessage ?? selectedConnector.state ?? "Error"}
+              {syncReasonText(selectedConnector.stateReason)}
             </Badge>
           {/if}
         </div>
@@ -233,16 +234,12 @@
               <span class="font-medium">Write-back is paused</span>
             </div>
             <p class="text-sm text-muted-foreground mt-1">
-              {#if selectedConnector.writeBackPause === ConnectorWriteBackPause.NeedsApiSecret}
-                The source refused a write because no API secret is set.
-              {:else}
-                The source refused the API secret.
-              {/if}
+              {writeBackPauseReason(selectedConnector.writeBackPause)}
               {#if selectedConnector.isHealthy}
                 Reading from the source still works.
               {/if}
-              Nocturne does not send the records it saves while write-back is paused. Save the connector
-              settings with the correct API secret to start write-back again.
+              Nocturne does not send the records it saves while write-back is paused.
+              {writeBackPauseRemedy()}
             </p>
           </div>
         {/if}

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
@@ -76,21 +77,21 @@ public class AlertChannelNoticeTests
         notifications.Setup(n => n.GetActiveNotificationsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string owner, CancellationToken _) => _active[owner].ToList());
         notifications.Setup(n => n.CreateNotificationUnlessActiveAsync(
-                It.IsAny<string>(), InAppNotificationType.AlertChannelNotSending.ToWireString(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), InAppNotificationType.AlertChannelNotSending, It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string owner, string type, string title, string sourceId, NotificationCategory? _, string? _,
+            .ReturnsAsync((string owner, InAppNotificationType type, string title, string sourceId, NotificationCategory? _, string? _,
                 string? _, Dictionary<string, object>? metadata, CancellationToken _) =>
             {
                 _created.Add((owner, sourceId, title));
                 _metadata[sourceId] = metadata;
-                _active[owner].Add(new InAppNotificationDto { Type = type, SourceId = sourceId, Title = title });
+                _active[owner].Add(new InAppNotificationDto { Type = type.ToWireString(), SourceId = sourceId, Title = title });
                 return true;
             });
         notifications.Setup(n => n.ArchiveBySourceAsync(
-                It.IsAny<string>(), InAppNotificationType.AlertChannelNotSending.ToWireString(), It.IsAny<string>(),
+                It.IsAny<string>(), InAppNotificationType.AlertChannelNotSending, It.IsAny<string>(),
                 NotificationArchiveReason.ConditionMet, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string owner, string _, string sourceId, NotificationArchiveReason _, CancellationToken _) =>
+            .ReturnsAsync((string owner, InAppNotificationType _, string sourceId, NotificationArchiveReason _, CancellationToken _) =>
             {
                 _archived.Add((owner, sourceId));
                 _active[owner].RemoveAll(n => n.SourceId == sourceId);
@@ -126,6 +127,7 @@ public class AlertChannelNoticeTests
     private Task<RuleChannelStates> ReadAsync(IReadOnlyList<AlertRuleSnapshot> enabled) => RuleChannelStates.LoadAsync(
         [.. enabled.Select(r => r.Id)], _rules.Object, Tenant, _clock.GetUtcNow().UtcDateTime, _members.Object,
         new TestNocturneDbContextFactory(TestDbContextFactory.CreateInMemoryContext($"channel_notice_{Guid.NewGuid()}")),
+        TestRelayGate.Off,
         CancellationToken.None);
 
     /// <summary>Lets the next run read the owners' notifications again rather than trust the last reconcile.</summary>

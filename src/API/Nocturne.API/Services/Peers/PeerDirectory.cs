@@ -412,7 +412,7 @@ public class PeerDirectory(
                 return await LookupAsync(db, address, (await LoadAsync(db, address, forUpdate: false, token))?.Peer, token);
             },
             standsWithoutCheck: result => result.Peer is null,
-            ct);
+            ct: ct);
     }
 
     /// <summary>Every server this one has linked with, for the operator.</summary>

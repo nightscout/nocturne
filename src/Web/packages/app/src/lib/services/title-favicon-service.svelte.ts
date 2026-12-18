@@ -6,12 +6,12 @@
  */
 
 import { browser } from "$app/env";
-import type { TitleFaviconSettings } from "#lib/stores/serverSettings.js";
+import type { TitleFaviconSettings } from "#lib/components/settings/title-favicon-settings.js";
 import { bg as formatBg, bgDelta as formatBgDelta } from "#lib/utils/formatting.js";
 import { directionGlyph, type GlucoseTileVariant } from "@nocturne/ui/glucose";
 import { renderGlucoseIcon } from "@nocturne/ui/glucose-icon";
 import type { AlarmVisualSettings, GlucoseStatus } from "@nocturne/api-client";
-import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
+import { getGlucoseTileVariant, getGlucoseVariantProperty } from "#lib/utils/glucose-status.js";
 import { getEngineHost } from "water-ui";
 
 /** Resolve CSS variable to its computed value */
@@ -20,15 +20,9 @@ function resolveCssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-/** Color palette for different glucose statuses - resolves from CSS variables */
-const STATUS_COLORS: Record<GlucoseTileVariant, () => string> = {
-  "very-high": () => resolveCssVar("--glucose-very-high"),
-  high: () => resolveCssVar("--glucose-high"),
-  "in-range": () => resolveCssVar("--glucose-in-range"),
-  low: () => resolveCssVar("--glucose-low"),
-  "very-low": () => resolveCssVar("--glucose-very-low"),
-  neutral: () => resolveCssVar("--muted-foreground"),
-};
+/** The resolved colour of a status variant; neutral takes the muted colour. */
+const statusColor = (variant: GlucoseTileVariant) =>
+  resolveCssVar(getGlucoseVariantProperty(variant) ?? "--muted-foreground");
 
 /** Disconnected/stale state color - resolves from CSS variable */
 const DISCONNECTED_COLOR = () => resolveCssVar("--muted-foreground");
@@ -169,7 +163,7 @@ export class TitleFaviconService {
   private redrawFavicon(): void {
     if (!this.lastFavicon || this.flashInterval || !this.linkElement) return;
     const { bg, variant, muted } = this.lastFavicon;
-    const color = muted ? DISCONNECTED_COLOR() : STATUS_COLORS[variant]();
+    const color = muted ? DISCONNECTED_COLOR() : statusColor(variant);
     this.paintFavicon(() => this.generateFaviconDataUrl(bg, color));
   }
 
@@ -235,7 +229,7 @@ export class TitleFaviconService {
       // Update favicon with alarm color
       if (this.canvas && this.ctx && this.linkElement && this.currentAlarmVisual) {
         const bg = this.currentBg;
-        const color = this.currentAlarmVisual.flashColor || STATUS_COLORS[this.currentStatus]();
+        const color = this.currentAlarmVisual.flashColor || statusColor(this.currentStatus);
         this.paintFavicon(() => this.generateFaviconDataUrl(bg, color));
       }
     } else {

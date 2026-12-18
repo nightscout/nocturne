@@ -1,3 +1,4 @@
+import { contextQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -14,33 +15,38 @@ const report = vi.hoisted(() => ({
 
 vi.mock("#lib/api/reports.remote.js", () => ({
   getReadingCount: vi.fn(),
-  getReportsAnalysis: vi.fn(),
+  getReportRange: vi.fn(),
 }));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({ dateRangeInput: {} }),
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
   useResourceContext: () => {},
-  contextResource: () => ({
-    date: { dayCount: 14 },
-    current: {
-      readingCount: 0,
-      timeZoneUnavailableReason: report.reason,
-      analysis: {
-        reliability: { meetsReliabilityCriteria: false, daysOfData: 3, recommendedMinimumDays: 14 },
-        basicStats: { mean: 154 },
-        glycemicVariability: report.variability,
-        clinicalAssessment: {
-          cvAssessment: { status: report.cvStatus },
-          targets: { targetTIR: 70, maxTBR: 4, maxTAR: 25 },
+  contextResource: () =>
+    contextQuery(
+      () => ({
+        readingCount: 0,
+        timeZoneUnavailableReason: report.reason,
+        analysis: {
+          reliability: {
+            meetsReliabilityCriteria: false,
+            daysOfData: 3,
+            recommendedMinimumDays: 14,
+          },
+          basicStats: { mean: 154 },
+          glycemicVariability: report.variability,
+          clinicalAssessment: {
+            cvAssessment: { status: report.cvStatus },
+            targets: { targetTIR: 70, maxTBR: 4, maxTAR: 25 },
+          },
+          timeInRange: {
+            thresholds: report.thresholds,
+            percentages: { target: 70, low: 3, veryLow: 1, belowRange: 4, aboveRange: 26 },
+          },
         },
-        timeInRange: {
-          thresholds: report.thresholds,
-          percentages: { target: 70, low: 3, veryLow: 1, belowRange: 4, aboveRange: 26 },
-        },
-      },
-    },
-  }),
+      }),
+      { date: { dayCount: 14 } }
+    ),
 }));
 
 import ExecutiveSummary from "./+page.svelte";
@@ -185,4 +191,24 @@ it("shows the reliability badge without a note when range analytics carries no r
   await expect
     .element(page.getByText("Days of data are counted on UTC days."))
     .not.toBeInTheDocument();
+});
+
+it("writes the percentages of the figure strip with the viewer's decimal mark", async () => {
+  applyPreferences({ regionFormat: "de-DE" });
+  try {
+    render(ExecutiveSummary);
+    await expect.element(page.getByText("4,0", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("26,0", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("4.0", { exact: true })).not.toBeInTheDocument();
+  } finally {
+    applyPreferences({ regionFormat: "" });
+  }
+});
+
+it("shows no CV target when the assessment gave none", async () => {
+  report.variability = { coefficientOfVariation: 31.6 };
+  const { container } = render(ExecutiveSummary);
+  const cvCard = cardWith(container, "Glucose stability");
+  await expect.element(cvCard.getByText("32%", { exact: true })).toBeVisible();
+  await expect.element(cvCard.getByText(/^Target:/)).not.toBeInTheDocument();
 });

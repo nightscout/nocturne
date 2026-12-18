@@ -1258,6 +1258,28 @@ fn time_since_bolus_model(c: &Case) -> Verdict {
     time_since_model(c, "last_bolus_at")
 }
 
+/// No fluid record is unknown, not infinitely long ago: fluid is only what a person logs.
+fn time_since_fluid_model(c: &Case) -> Verdict {
+    ago(&c.ctx, "last_fluid_at").map_or_else(|| unknown("absent"), |at| measured(c, at))
+}
+
+family!(
+    time_since_last_fluid_measures_minutes_and_reads_no_drink_as_unknown,
+    ConditionKind::TimeSinceLastFluid,
+    near_bound(
+        "last_fluid_at",
+        leaf(whole_compare_payload("minutes", 0..=5))
+    ),
+    time_since_fluid_model,
+    [
+        "true:measured",
+        "false:measured",
+        "true:bound",
+        "false:bound",
+        "unknown:absent"
+    ]
+);
+
 family!(
     time_since_last_carb_measures_minutes_and_reads_no_carb_as_infinitely_long_ago,
     ConditionKind::TimeSinceLastCarb,
@@ -2066,6 +2088,7 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         target_high,
         last_carb_at,
         last_bolus_at,
+        last_fluid_at,
         tenant_time_zone_id,
         active_pump_modes,
         active_state_spans,
@@ -2118,6 +2141,7 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         ("target_high", target_high.is_some()),
         ("last_carb_at", last_carb_at.is_some()),
         ("last_bolus_at", last_bolus_at.is_some()),
+        ("last_fluid_at", last_fluid_at.is_some()),
         ("tenant_time_zone_id", tenant_time_zone_id.is_some()),
         ("active_pump_modes", !active_pump_modes.is_empty()),
         ("active_state_spans", !active_state_spans.is_empty()),

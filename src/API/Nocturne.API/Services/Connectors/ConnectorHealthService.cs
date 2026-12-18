@@ -100,6 +100,7 @@ public class ConnectorHealthService(
                 LastSyncAttempt = dbConfig.LastSyncAttempt,
                 LastSuccessfulSync = dbConfig.LastSuccessfulSync,
                 LastErrorMessage = dbConfig.LastErrorMessage,
+                LastErrorReason = dbConfig.LastErrorReason,
                 LastErrorAt = dbConfig.LastErrorAt,
                 IsHealthy = dbConfig.IsHealthy
             };
@@ -143,7 +144,7 @@ public class ConnectorHealthService(
                 HasDatabaseConfig = hasDatabaseConfig,
                 HasSecrets = hasSecrets,
                 IsHealthy = false,
-                StateMessage = healthState?.LastErrorMessage,
+                StateReason = healthState?.LastErrorReason,
                 LastSyncAttempt = healthState?.LastSyncAttempt,
                 LastSuccessfulSync = healthState?.LastSuccessfulSync,
                 LastErrorAt = healthState?.LastErrorAt,
@@ -208,10 +209,8 @@ public class ConnectorHealthService(
             HasSecrets = hasSecrets,
             IsHealthy = healthy,
             State = state,
-            StateMessage = healthState?.LastErrorMessage,
-            WriteBackPause = writeBackPauses
-                .Select(pauses => pauses.Get(connector.Id, tenantAccessor.TenantId))
-                .FirstOrDefault(pause => pause is not null),
+            StateReason = healthState?.LastErrorReason,
+            WriteBackPause = writeBackPauses.Get(connector.Id, tenantAccessor.TenantId),
             LastSyncAttempt = healthState?.LastSyncAttempt,
             LastSuccessfulSync = healthState?.LastSuccessfulSync,
             LastErrorAt = healthState?.LastErrorAt,

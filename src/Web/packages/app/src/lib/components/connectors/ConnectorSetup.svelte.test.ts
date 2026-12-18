@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { page as pageState } from "$app/state";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 /** When each query answers: the mocks read this, so a test can make one arrive after the others. */
 const loads = $state({
@@ -40,120 +40,120 @@ const grant = vi.hoisted(() => ({
   refusedAsDemoSubject: false,
 }));
 
-vi.mock("#lib/api/generated/myPermissions.generated.remote.js", () => ({
-  getMyPermissions: () => ({
-    get current() {
-      return loads.permissions ? { ...grant } : undefined;
-    },
-    get loading() {
-      return !loads.permissions;
-    },
-  }),
-}));
+vi.mock("#lib/api/generated/myPermissions.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getMyPermissions: () =>
+      remoteQuery(() => (loads.permissions ? { ...grant } : undefined), {
+        loading: () => !loads.permissions,
+      }),
+  };
+});
 
-vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
-  getAllConnectorStatus: () => ({
-    get current() {
-      return loads.status === "answered" || loads.status === "reloading"
-        ? [{ connectorName: "nightscout", hasSecrets: status.hasSecrets }]
-        : undefined;
-    },
-    get loading() {
-      return loads.status === "loading" || loads.status === "reloading";
-    },
-    get error() {
-      return loads.status === "failed" ? { status: 500, message: "Internal Error" } : undefined;
-    },
-  }),
-  getSchema: () => ({
-    loading: false,
-    current: {
-      type: "object",
-      properties: {
-        url: stored.address
-          ? { type: "string", title: "URL", format: "uri", "x-address": true }
-          : stored.noDefaults
-            ? { type: "string", title: "URL" }
-            : { type: "string", title: "URL", default: "https://old.example" },
-        ...(stored.address ? { pollingInterval: { type: "integer", default: 300 } } : {}),
-        ...(secretsSave.withSecretField
-          ? { apiSecret: { type: "string", title: "API secret", "x-secret": true } }
-          : {}),
-      },
-      ...(secretsSave.withSecretField ? { secrets: ["apiSecret"] } : {}),
-    },
-  }),
-  getConfiguration: () => ({
-    get current() {
-      return loads.configuration === "loaded"
-        ? { configuration: stored.configuration, lockedKeys: stored.lockedKeys }
-        : undefined;
-    },
-    get loading() {
-      return loads.configuration === "loading";
-    },
-    get error() {
-      return typeof loads.configuration === "number"
-        ? {
-            status: loads.configuration,
-            message: loads.configuration === 404 ? "Not found" : "Internal Error",
-          }
-        : undefined;
-    },
-  }),
-  getEffectiveConfiguration: () => ({ current: {}, loading: false }),
-  saveConfiguration: ({ request }: { request: Record<string, unknown> }) => {
-    calls.saved++;
-    calls.request = request;
-    return calls.refusal ? Promise.reject(calls.refusal) : Promise.resolve({});
-  },
-  saveSecrets: () => Promise.resolve(secretsSave.result),
-  setActive: () => {
-    calls.activated++;
-    return calls.failActivation
-      ? Promise.reject(new Error("activation failed"))
-      : Promise.resolve({});
-  },
-  deleteConfiguration: () => Promise.resolve({}),
-}));
+vi.mock("#lib/api/generated/configurations.generated.remote.js", async () => {
+  const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getAllConnectorStatus: () =>
+      remoteQuery(
+        () =>
+          loads.status === "answered" || loads.status === "reloading"
+            ? [{ connectorName: "nightscout", hasSecrets: status.hasSecrets }]
+            : undefined,
+        {
+          loading: () => loads.status === "loading" || loads.status === "reloading",
+          error: () =>
+            loads.status === "failed" ? { status: 500, message: "Internal Error" } : undefined,
+        }
+      ),
+    getSchema: () =>
+      remoteQuery(() => ({
+        type: "object",
+        properties: {
+          url: stored.address
+            ? { type: "string", title: "URL", format: "uri", "x-address": true }
+            : stored.noDefaults
+              ? { type: "string", title: "URL" }
+              : { type: "string", title: "URL", default: "https://old.example" },
+          ...(stored.address ? { pollingInterval: { type: "integer", default: 300 } } : {}),
+          ...(secretsSave.withSecretField
+            ? { apiSecret: { type: "string", title: "API secret", "x-secret": true } }
+            : {}),
+        },
+        ...(secretsSave.withSecretField ? { secrets: ["apiSecret"] } : {}),
+      })),
+    getConfiguration: () =>
+      remoteQuery(
+        () =>
+          loads.configuration === "loaded"
+            ? { configuration: stored.configuration, lockedKeys: stored.lockedKeys }
+            : undefined,
+        {
+          loading: () => loads.configuration === "loading",
+          error: () =>
+            typeof loads.configuration === "number"
+              ? {
+                  status: loads.configuration,
+                  message: loads.configuration === 404 ? "Not found" : "Internal Error",
+                }
+              : undefined,
+        }
+      ),
+    getEffectiveConfiguration: () => remoteQuery(() => ({})),
+    saveConfiguration: remoteCommand((arg) => {
+      calls.saved++;
+      calls.request = (arg as { request: Record<string, unknown> }).request;
+      return calls.refusal ? Promise.reject(calls.refusal) : Promise.resolve({});
+    }),
+    saveSecrets: remoteCommand(() => Promise.resolve(secretsSave.result)),
+    setActive: remoteCommand(() => {
+      calls.activated++;
+      return calls.failActivation
+        ? Promise.reject(new Error("activation failed"))
+        : Promise.resolve({});
+    }),
+    deleteConfiguration: remoteCommand(() => Promise.resolve({})),
+  };
+});
 
-vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
-  getServicesOverview: () => ({
-    loading: false,
-    current: {
-      availableConnectors: [
-        { id: "nightscout", name: "Nightscout" },
-        { id: "carelink", name: "CareLink" },
-      ],
-    },
-  }),
-  getConnectorCapabilities: () => ({
-    get current() {
-      return loads.capabilities === "answered" || loads.capabilities === "reloading"
-        ? {
-            supportedDataTypes: ["Glucose", "Treatments"],
-            supportsHistoricalSync: capabilities.supportsHistoricalSync,
-            historyReach: { unit: "Months", amount: 6 },
-            supportsManualSync: false,
-            savedSecretStopsAt: capabilities.savedSecretStopsAt,
-            savedSecretMakesNoCredential: capabilities.savedSecretMakesNoCredential,
-            adoptsSecret: capabilities.adoptsSecret,
-          }
-        : undefined;
-    },
-    get loading() {
-      return loads.capabilities === "loading" || loads.capabilities === "reloading";
-    },
-  }),
-  getConnectorDataSummary: () => ({ current: { total: 0 }, loading: false }),
-  deleteConnectorData: () => Promise.resolve({}),
-}));
+vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
+  const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getServicesOverview: () =>
+      remoteQuery(() => ({
+        availableConnectors: [
+          { id: "nightscout", name: "Nightscout" },
+          { id: "carelink", name: "CareLink" },
+        ],
+      })),
+    getConnectorCapabilities: () =>
+      remoteQuery(
+        () =>
+          loads.capabilities === "answered" || loads.capabilities === "reloading"
+            ? {
+                supportedDataTypes: ["Glucose", "Treatments"],
+                supportsHistoricalSync: capabilities.supportsHistoricalSync,
+                historyReach: { unit: "Months", amount: 6 },
+                supportsManualSync: false,
+                savedSecretStopsAt: capabilities.savedSecretStopsAt,
+                savedSecretMakesNoCredential: capabilities.savedSecretMakesNoCredential,
+                adoptsSecret: capabilities.adoptsSecret,
+              }
+            : undefined,
+        { loading: () => loads.capabilities === "loading" || loads.capabilities === "reloading" }
+      ),
+    getConnectorDataSummary: () => remoteQuery(() => ({ total: 0 })),
+    deleteConnectorData: remoteCommand(() => Promise.resolve({})),
+  };
+});
 
-vi.mock("#lib/api/generated/careLinkConnects.generated.remote.js", () => ({
-  start: () => Promise.resolve({}),
-  complete: () => Promise.resolve({}),
-  desktopToken: () => Promise.resolve({}),
-}));
+vi.mock("#lib/api/generated/careLinkConnects.generated.remote.js", async () => {
+  const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    start: remoteCommand(() => Promise.resolve({})),
+    complete: remoteCommand(() => Promise.resolve({})),
+    desktopToken: remoteCommand(() => Promise.resolve({})),
+  };
+});
 
 import ConnectorSetup from "./ConnectorSetup.svelte";
 
@@ -412,6 +412,52 @@ describe("ConnectorSetup", () => {
       renderManaged();
 
       await expectReadOnly();
+    });
+  });
+
+  describe("status messages", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("keeps a newer message for its full time when an earlier message's timer runs out", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      render(ConnectorSetup, {
+        props: { connectorId: "nightscout", showToggle: true, primaryAction: "save-only" },
+      });
+
+      await page.getByRole("textbox").first().fill("https://new.example");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.element(page.getByText("Configuration saved")).toBeVisible();
+
+      await vi.advanceTimersByTimeAsync(4000);
+      await page.getByRole("switch").click();
+      await expect.element(page.getByText("Connector enabled")).toBeVisible();
+
+      await vi.advanceTimersByTimeAsync(1500);
+      await expect.element(page.getByText("Connector enabled")).toBeVisible();
+
+      await vi.advanceTimersByTimeAsync(3600);
+      await expect.element(page.getByText("Connector enabled")).not.toBeInTheDocument();
+    });
+
+    it("keeps a failed save's message past an earlier message's timer", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      render(ConnectorSetup, {
+        props: { connectorId: "nightscout", showToggle: true, primaryAction: "save-only" },
+      });
+
+      await page.getByRole("switch").click();
+      await expect.element(page.getByText("Connector enabled")).toBeVisible();
+
+      await vi.advanceTimersByTimeAsync(2000);
+      calls.refusal = { status: 500, body: { message: "Internal Error" } };
+      await page.getByRole("textbox").first().fill("https://new.example");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.element(page.getByText("Failed to save configuration")).toBeVisible();
+
+      await vi.advanceTimersByTimeAsync(4000);
+      await expect.element(page.getByText("Failed to save configuration")).toBeVisible();
     });
   });
 

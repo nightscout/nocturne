@@ -31,6 +31,13 @@ public class TrackerInstanceDto
     /// </summary>
     public TrackerThresholdTimeDto[] Schedule { get; set; } = [];
 
+    /// <summary>
+    /// When the run starts showing at its definition's dashboard visibility, by
+    /// <see cref="TrackerSchedule.ShownFrom"/>; null when it never does. A client shows the run once
+    /// the clock reaches it, and never maps the visibility to an urgency itself.
+    /// </summary>
+    public DateTime? ShownFrom { get; set; }
+
     /// <summary>The run as a client reads it, its age measured at <paramref name="now"/>.</summary>
     public static TrackerInstanceDto From(TrackerInstance instance, DateTime now) =>
         new()
@@ -51,6 +58,7 @@ public class TrackerInstanceDto
             IsActive = instance.IsActive,
             LastAckedAt = instance.LastAckedAt,
             AckSnoozeMins = instance.AckSnoozeMins,
+            ShownFrom = TrackerSchedule.ShownFrom(instance, instance.Definition.DashboardVisibility),
             Schedule =
             [
                 .. instance.Definition.NotificationThresholds

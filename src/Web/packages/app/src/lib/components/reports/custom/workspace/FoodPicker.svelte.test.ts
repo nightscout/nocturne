@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -5,13 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const foodRead = vi.hoisted(() => ({ error: undefined as unknown }));
 
 vi.mock("#lib/api/generated/foods.generated.remote.js", () => ({
-  getFood: () => ({
-    current: undefined,
-    get error() {
-      return foodRead.error;
-    },
-  }),
-  getFoods: () => ({ current: [], error: undefined }),
+  getFood: () => remoteQuery(() => undefined, { error: () => foodRead.error }),
+  getFoods: () => remoteQuery(() => []),
 }));
 
 import FoodPicker from "./FoodPicker.svelte";

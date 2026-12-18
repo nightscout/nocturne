@@ -32,6 +32,18 @@ public enum NotificationLabel
     [EnumMember(Value = "instance_key_changed_platform"), JsonStringEnumMemberName("instance_key_changed_platform")]
     InstanceKeyChangedPlatform,
 
+    [EnumMember(Value = "relay_ending"), JsonStringEnumMemberName("relay_ending")]
+    RelayEnding,
+
+    [EnumMember(Value = "relay_down"), JsonStringEnumMemberName("relay_down")]
+    RelayDown,
+
+    [EnumMember(Value = "relay_restored"), JsonStringEnumMemberName("relay_restored")]
+    RelayRestored,
+
+    [EnumMember(Value = "relay_discord_not_linked"), JsonStringEnumMemberName("relay_discord_not_linked")]
+    RelayDiscordNotLinked,
+
     [EnumMember(Value = "open_connectors"), JsonStringEnumMemberName("open_connectors")]
     OpenConnectors,
 
@@ -55,6 +67,13 @@ public enum NotificationLabel
 
     [EnumMember(Value = "alert_held_closed_subtitle"), JsonStringEnumMemberName("alert_held_closed_subtitle")]
     AlertHeldClosedSubtitle,
+
+    /// <summary>
+    /// The subtitle of the notice that a rule reads the forecast and there is none, which the web app
+    /// words with the missing setting the notification's <c>missingSetting</c> metadata names.
+    /// </summary>
+    [EnumMember(Value = "alert_forecast_off_subtitle"), JsonStringEnumMemberName("alert_forecast_off_subtitle")]
+    AlertForecastOffSubtitle,
 
     [EnumMember(Value = "alert_channel_stopped"), JsonStringEnumMemberName("alert_channel_stopped")]
     AlertChannelStopped,
@@ -138,6 +157,18 @@ public enum NotificationLabel
     /// <summary>The label served on an <c>ack</c> action that mutes the alert for the caller only.</summary>
     [EnumMember(Value = "mute_for_me"), JsonStringEnumMemberName("mute_for_me")]
     MuteForMe,
+
+    [EnumMember(Value = "accept"), JsonStringEnumMemberName("accept")]
+    Accept,
+
+    [EnumMember(Value = "manage_keys"), JsonStringEnumMemberName("manage_keys")]
+    ManageKeys,
+
+    [EnumMember(Value = "membership_approved"), JsonStringEnumMemberName("membership_approved")]
+    MembershipApproved,
+
+    [EnumMember(Value = "membership_denied"), JsonStringEnumMemberName("membership_denied")]
+    MembershipDenied,
 }
 
 public static class NotificationLabelExtensions
