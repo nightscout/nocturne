@@ -3288,21 +3288,22 @@ public class StateSpanRepositoryTests : IDisposable
         changes.Announced.Should().BeEmpty();
     }
 
+    // Two minutes apart, past FoldTolerance, so every suspension stays its own span.
     private async Task SeedKeyedSuspensionsAsync(StateSpanRepository repository, int count)
     {
         for (var i = 0; i < count; i++)
         {
             var snapshot = new PumpSnapshotEntity
             {
-                Id = Guid.CreateVersion7(), Timestamp = BatchDay.AddMinutes(i), SysUpdatedAt = BatchDay.AddMinutes(i),
+                Id = Guid.CreateVersion7(), Timestamp = BatchDay.AddMinutes(2 * i), SysUpdatedAt = BatchDay.AddMinutes(2 * i),
             };
             _context.PumpSnapshots.Add(snapshot);
             await repository.UpsertStateSpanAsync(new StateSpan
             {
                 Category = StateSpanCategory.PumpMode,
                 State = PumpModeState.Suspended.ToString(),
-                StartTimestamp = BatchDay.AddMinutes(i),
-                EndTimestamp = BatchDay.AddMinutes(i).AddSeconds(30),
+                StartTimestamp = BatchDay.AddMinutes(2 * i),
+                EndTimestamp = BatchDay.AddMinutes(2 * i).AddSeconds(30),
                 Source = "pump",
                 // SQLite renders a Guid in upper case where the key is built in the query.
                 OriginalId = PumpSuspensionSpanKeys.StatusPrefix + snapshot.Id.ToString().ToUpperInvariant(),
