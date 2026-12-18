@@ -31,8 +31,8 @@ public sealed class ConnectorAttentionNotifier(
     ILogger<ConnectorAttentionNotifier> logger)
     : IConnectorAttentionNotifier
 {
-    private static readonly string ReconnectRequiredType = InAppNotificationType.ConnectorReconnectRequired.ToWireString();
-    private static readonly string ReconnectSoonType = InAppNotificationType.ConnectorReconnectSoon.ToWireString();
+    private const InAppNotificationType ReconnectRequiredType = InAppNotificationType.ConnectorReconnectRequired;
+    private const InAppNotificationType ReconnectSoonType = InAppNotificationType.ConnectorReconnectSoon;
 
     /// <inheritdoc />
     public async Task ApplyAsync(Guid tenantId, string connectorId, string connectorDisplayName, ConnectorAttention? attention, CancellationToken cancellationToken = default)
@@ -49,7 +49,7 @@ public sealed class ConnectorAttentionNotifier(
 
             var active = await notifications.GetActiveNotificationsAsync(ownerSubjectId, cancellationToken);
 
-            var wanted = attention?.Kind switch
+            InAppNotificationType? wanted = attention?.Kind switch
             {
                 ConnectorAttentionKind.ReconnectRequired => ReconnectRequiredType,
                 ConnectorAttentionKind.ReconnectSoon => ReconnectSoonType,
@@ -58,7 +58,7 @@ public sealed class ConnectorAttentionNotifier(
 
             foreach (var type in new[] { ReconnectRequiredType, ReconnectSoonType })
             {
-                var standing = active.Any(n => n.Type == type && string.Equals(n.SourceId, connectorId, StringComparison.OrdinalIgnoreCase));
+                var standing = active.Any(n => n.Type == type.ToWireString() && string.Equals(n.SourceId, connectorId, StringComparison.OrdinalIgnoreCase));
 
                 if (type == wanted && !standing)
                     await FileAsync(notifications, ownerSubjectId, connectorId, connectorDisplayName, attention!, cancellationToken);
@@ -87,8 +87,8 @@ public sealed class ConnectorAttentionNotifier(
         return notifications.CreateNotificationAsync(
             userId: ownerSubjectId,
             type: soon
-                ? InAppNotificationType.ConnectorReconnectSoon.ToWireString()
-                : InAppNotificationType.ConnectorReconnectRequired.ToWireString(),
+                ? InAppNotificationType.ConnectorReconnectSoon
+                : InAppNotificationType.ConnectorReconnectRequired,
             title: soon
                 ? NotificationLabel.ConnectorReconnectSoon.ToWireString()
                 : NotificationLabel.ConnectorReconnectRequired.ToWireString(),
