@@ -714,6 +714,44 @@ public abstract class WriteBackPulledRecordsNightscoutIntegrationTests<TNightsco
     }
 
     /// <summary>
+    /// An entry Nightscout holds twice, under its id and as the <c>identifier</c> of another copy. A refused edit
+    /// that moves it off both keeps both as what Nightscout holds, each a send of its own and not the halves of a
+    /// split, so a pull of either changes nothing and a later change made at Nightscout to one of them is applied.
+    /// </summary>
+    [Fact]
+    public async Task AnEntryHeldTwice_WhoseEditNightscoutRefused_TakesALaterChangeAtNightscout()
+    {
+        var kind = Kinds["sgv"];
+        await WriteUpstreamAsync(kind, kind.Document(_at, 40));
+        await SyncAsync();
+        var id = (string)(await UpstreamAsync(kind)).Single()["_id"]!;
+        await WriteUpstreamAsync(kind, And(kind.Document(_at.AddMinutes(-1), 40), d => d["identifier"] = id));
+        await SyncAsync();
+        var edit = kind.With((await StoredAsync(kind)).Should().ContainSingle().Subject, 45);
+        var to = _at.AddMinutes(7);
+        edit["date"] = to.ToUnixTimeMilliseconds();
+        edit["mills"] = to.ToUnixTimeMilliseconds();
+        edit["dateString"] = Iso(to);
+        _upstream.Refuses = _ => true;
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, $"/api/v1/entries/{id}", edit);
+
+        _upstream.Refuses = null;
+        var kept = (await KeptAsync()).Should().ContainSingle(k => k != null).Subject!;
+        WriteBackFingerprint.SendAccepted(kept).Should().BeFalse();
+        WriteBackFingerprint.Sends(kept).Should().HaveCount(3).And.OnlyContain(send => send.Length == 1);
+        await SyncAsync();
+        (await OneStoredAsync(kind)).Should().Be(45);
+        var held = (await UpstreamAsync(kind)).Single(d => (string)d["_id"]! == id);
+        await WriteUpstreamAsync(kind, Without(kind.With(held, 50), "_id"));
+
+        await SyncAsync();
+
+        (await OneStoredAsync(kind)).Should().Be(50);
+        _upstream.Writes.Should().BeEmpty();
+    }
+
+    /// <summary>
     /// A send Nightscout refused leaves the edit in Nocturne, and the copy it was to replace is kept as what
     /// Nightscout holds. A pull of that copy, by any sync, is an echo and changes nothing. A change made at
     /// Nightscout is applied over the edit, and the next edit is sent.

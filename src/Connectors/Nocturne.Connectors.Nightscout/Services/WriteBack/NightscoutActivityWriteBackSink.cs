@@ -63,7 +63,7 @@ public class NightscoutActivityWriteBackSink(
             return false;
         }
 
-        await ReplacesAsync(item, [WriteBackFingerprint.Of(copy.Read<Activity>())], ct);
+        await ReplacesAsync(item, WriteBackFingerprint.Of(copy.Read<Activity>()), ct);
         return await SendAsync(
             config, HttpMethod.Put, UpstreamIdentityJson.Payload(item, copy.Id, copy.Identifier), null, ct);
     }

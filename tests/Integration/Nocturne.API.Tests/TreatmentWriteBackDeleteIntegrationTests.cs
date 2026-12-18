@@ -1,9 +1,11 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
@@ -50,8 +52,12 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false),
         "test:treatment-write-back-delete");
 
+    private Task<T> WithWriteBackAsync<T>(
+        HttpMessageHandler upstream, Func<ITreatmentService, Task<T>> act, bool writeBackEnabled = true) =>
+        WithWriteBackAsync(upstream, (service, _) => act(service), writeBackEnabled);
+
     private async Task<T> WithWriteBackAsync<T>(
-        HttpMessageHandler upstream, Func<ITreatmentService, Task<T>> act, bool writeBackEnabled = true)
+        HttpMessageHandler upstream, Func<ITreatmentService, IServiceProvider, Task<T>> act, bool writeBackEnabled = true)
     {
         await using var scope = OpenTenantScope();
 
@@ -71,8 +77,10 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
             scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
-        return await act(ActivatorUtilities.CreateInstance<TreatmentService>(
-            scope.ServiceProvider, (IDataEventSink<Treatment>)sink, (ITreatmentUpstreamDeletion)sink));
+        return await act(
+            ActivatorUtilities.CreateInstance<TreatmentService>(
+                scope.ServiceProvider, (IDataEventSink<Treatment>)sink, (ITreatmentUpstreamDeletion)sink),
+            scope.ServiceProvider);
     }
 
     private Task CreateAsync(HttpMessageHandler upstream, Treatment treatment, bool writeBackEnabled = true) =>
@@ -250,6 +258,50 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         var slot = UniqueSlot();
         var legacyId = MongoObjectId.NewObjectId();
         var upstream = Upstream(slot);
+        await ImportAndRefuseAnEditAsync(upstream, legacyId, slot, heldUnderIdentifier);
+
+        (await DeleteAsync(upstream, legacyId)).Should().BeTrue();
+
+        Deletes(upstream).Should().Be(0);
+        Identifiers(upstream).Should().BeEquivalentTo(heldUnderIdentifier ? [legacyId, AnotherClient] : [null, AnotherClient]);
+    }
+
+    /// <summary>
+    /// The same record, changed at Nightscout after the edit was refused. The pull applies the change, but
+    /// Nocturne wrote none of it, so upstream has still accepted no send of the record, and the delete leaves
+    /// the document.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnImportedTreatmentWhoseEditUpstreamRefused_ThenChangedThereAndPulled_DeletedByItsId_SendsNothingUpstream(
+        bool heldUnderIdentifier)
+    {
+        var slot = UniqueSlot();
+        var legacyId = MongoObjectId.NewObjectId();
+        var upstream = Upstream(slot);
+        await ImportAndRefuseAnEditAsync(upstream, legacyId, slot, heldUnderIdentifier);
+        var held = upstream.Documents.Select(d => d.Document).Single(d => (string?)d["identifier"] != AnotherClient);
+        held["insulin"] = 2.5;
+
+        (await PullAsync(upstream, held)).Should().BeTrue();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            (await db.Boluses.Where(b => b.LegacyId == legacyId).Select(b => b.Insulin).SingleAsync()).Should().Be(2.5);
+        WriteBackFingerprint.SendAccepted(await KeptAsync(legacyId)).Should().BeFalse();
+
+        (await DeleteAsync(upstream, legacyId)).Should().BeTrue();
+
+        Deletes(upstream).Should().Be(0);
+        Identifiers(upstream).Should().BeEquivalentTo(heldUnderIdentifier ? [legacyId, AnotherClient] : [null, AnotherClient]);
+    }
+
+    /// <summary>
+    /// Imports the uploader's document under <paramref name="legacyId"/> and edits it in Nocturne, an edit
+    /// upstream refuses, which keeps the document it was to replace.
+    /// </summary>
+    private async Task ImportAndRefuseAnEditAsync(
+        FakeNightscoutTreatments upstream, string legacyId, DateTimeOffset slot, bool heldUnderIdentifier)
+    {
         HoldUploadersDocument(upstream, legacyId, slot, heldUnderIdentifier);
         await WithWriteBackAsync(upstream, async s =>
         {
@@ -264,11 +316,17 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
             return true;
         });
         (await KeptAsync(legacyId)).Should().NotBeNull("the edit keeps the document it was to replace");
+    }
 
-        (await DeleteAsync(upstream, legacyId)).Should().BeTrue();
-
-        Deletes(upstream).Should().Be(0);
-        Identifiers(upstream).Should().BeEquivalentTo(heldUnderIdentifier ? [legacyId, AnotherClient] : [null, AnotherClient]);
+    /// <summary>Publishes <paramref name="served"/> as the Nightscout connector's pull does.</summary>
+    private Task<bool> PullAsync(FakeNightscoutTreatments upstream, JsonObject served)
+    {
+        var pulled = JsonSerializer.Deserialize<Treatment>(served.ToJsonString(), UpstreamIdentityJson.ReadOptions)!;
+        pulled.UpstreamIdentifier = (string?)served["identifier"];
+        pulled.DataSource = DataSources.NightscoutConnector;
+        return WithWriteBackAsync(upstream, (service, services) =>
+            ConnectorStoreFailures<ITreatmentPublisher>.Over(ActivatorUtilities.CreateInstance<TreatmentPublisher>(services, service))
+                .PublishTreatmentsAsync([pulled], DataSources.NightscoutConnector, WriteOrigin.Live));
     }
 
     /// <summary>Stores the document an uploader posted under <paramref name="legacyId"/>, with or without an <c>identifier</c>.</summary>

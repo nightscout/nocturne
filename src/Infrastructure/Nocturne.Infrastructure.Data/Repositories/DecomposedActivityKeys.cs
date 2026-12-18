@@ -237,6 +237,10 @@ public sealed class DecomposedActivityKeys(
         => StampAsync(records, WriteBackFingerprint.Accepted, ct);
 
     /// <inheritdoc />
+    public Task RecordAppliedAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
+        => StampAsync(records, WriteBackFingerprint.Applied, ct);
+
+    /// <inheritdoc />
     public Task RecordSendingAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
         => StampAsync(records, WriteBackFingerprint.Sending, ct);
 

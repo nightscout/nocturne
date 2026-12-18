@@ -80,7 +80,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
 
     /// <inheritdoc />
     public Task RecordAppliedAsync(IReadOnlyList<Activity> upstreamEdits, CancellationToken ct = default)
-        => _keys.RecordSentAsync(
+        => _keys.RecordAppliedAsync(
             [.. upstreamEdits.Select(a => new WriteBackSentRecord(a.Id, null, [WriteBackFingerprint.Of(a)]))], ct);
 
     private async Task<Dictionary<Activity, PlannedIdentity>> PlanAsync(IReadOnlyList<Activity> activities, CancellationToken ct)

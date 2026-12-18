@@ -233,7 +233,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             await calibration.WriteAsync(result, origin, ct);
         }
 
-        await _keys.RecordSentAsync(
+        await _keys.RecordAppliedAsync(
             [.. upstreamEdits.Select(e => new WriteBackSentRecord(e.Id, null, [WriteBackFingerprint.Of(e)]))], ct);
 
         return result;

@@ -494,7 +494,7 @@ public class EntryDecomposerBatchTests : IDisposable
 
         written.Should().ContainSingle().Which.Should().Match<SensorGlucose>(r => r.LegacyId == "entry-1" && r.DataSource == "xdrip");
         _keysMock.Verify(
-            x => x.RecordSentAsync(
+            x => x.RecordAppliedAsync(
                 It.Is<IReadOnlyList<WriteBackSentRecord>>(records => records.Single().LegacyId == "entry-1"
                     && records.Single().Documents.SequenceEqual(new[] { WriteBackFingerprint.Of(edited) })),
                 It.IsAny<CancellationToken>()),

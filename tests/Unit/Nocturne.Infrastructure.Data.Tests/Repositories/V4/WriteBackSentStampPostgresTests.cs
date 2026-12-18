@@ -349,6 +349,35 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     }
 
     /// <summary>
+    /// An upstream edit a pull applies is kept as what upstream holds, but Nocturne wrote none of it, so a row
+    /// whose edit upstream refused still holds no send upstream accepted, and one that held one still does.
+    /// </summary>
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("span")]
+    [InlineData("bolus")]
+    [InlineData("sleep")]
+    public async Task An_applied_upstream_edit_leaves_whether_upstream_accepted_a_send(string table)
+    {
+        const string applied = "applied-upstream-edit";
+        var refused = Row(table, "refused");
+        var accepted = Row(table, "accepted");
+        await StoreAsync(refused, accepted);
+        var keys = Keys(table);
+        await keys.RecordSendingAsync([new WriteBackSentRecord("refused", null, [Sent], Replaced)]);
+        await keys.RecordSentAsync([new WriteBackSentRecord("accepted", null, [Sent])]);
+
+        await keys.RecordAppliedAsync([new WriteBackSentRecord("refused", null, [applied]), new WriteBackSentRecord("accepted", null, [applied])]);
+
+        var keptRefused = await KeptAsync(table, refused);
+        WriteBackFingerprint.SendAccepted(keptRefused).Should().BeFalse();
+        WriteBackFingerprint.Sends(keptRefused!).First().Should().Equal(applied);
+        var keptAccepted = await KeptAsync(table, accepted);
+        WriteBackFingerprint.SendAccepted(keptAccepted).Should().BeTrue();
+        WriteBackFingerprint.Sends(keptAccepted!).First().Should().Equal(applied);
+    }
+
+    /// <summary>
     /// A sleep session is replaced by a delete and an insert that carries over what it keeps. A stamp under way
     /// when it is replaced commits first, so what the stamp writes is what is carried over.
     /// </summary>

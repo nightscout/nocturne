@@ -133,19 +133,27 @@ public class NightscoutEntryWriteBackSinkTests
         ((string?)Posted(upstream)["identifier"]).Should().Be(Id);
     }
 
-    /// <summary>Each copy the edit writes onto or deletes may come back in a pull that read it before the edit.</summary>
-    [Fact]
-    public async Task An_edit_keeps_every_copy_it_replaces_with_what_it_sends()
+    /// <summary>
+    /// Each copy the edit writes onto or deletes may come back in a pull that read it before the edit. The copies
+    /// are of one record held twice, not the halves of a split meal, so each is kept as a send of its own, and two
+    /// that read alike as one.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_edit_keeps_every_copy_it_replaces_with_what_it_sends(bool copiesReadAlike)
     {
         var upstream = new HeldUpstream
         {
             ById = Held(date: At - 60_000, sysTime: "2026-12-01T07:59:00.250Z"),
-            ByIdentifier = Held(OtherId, identifier: Id),
+            ByIdentifier = Held(OtherId, date: copiesReadAlike ? At - 60_000 : null, identifier: Id),
         };
 
         await Sink(upstream).OnUpdatedAsync(Edited());
 
-        var replaced = WriteBackFingerprint.Stored([Fingerprint(upstream.ById), Fingerprint(upstream.ByIdentifier)]);
+        var replaced = copiesReadAlike
+            ? WriteBackFingerprint.Replaced([[Fingerprint(upstream.ById)]])
+            : WriteBackFingerprint.Replaced([[Fingerprint(upstream.ById)], [Fingerprint(upstream.ByIdentifier)]]);
         upstream.Sending.Select(s => s.Record.Replaced).Should().Equal(null, replaced);
         upstream.Sent.Should().ContainSingle().Which.Replaced.Should().Be(replaced);
     }

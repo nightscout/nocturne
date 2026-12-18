@@ -33,7 +33,7 @@ public abstract class NightscoutRecordedWriteBackSink<T>(
     : NightscoutWriteBackSink<T>(httpClient, configLoader, circuitBreaker, tenant, logger)
     where T : ProcessableDocumentBase
 {
-    private readonly Dictionary<T, List<string>> _replaced = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<T, List<List<string>>> _replaced = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<T, List<string>> _stillHeld = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>The stored records <paramref name="item"/> goes upstream as, each with its documents.</summary>
@@ -44,19 +44,32 @@ public abstract class NightscoutRecordedWriteBackSink<T>(
     protected abstract Task<bool> SendEditAsync(NightscoutConnectorConfiguration config, T item, CancellationToken ct);
 
     /// <summary>
-    /// Notes that <paramref name="item"/> takes the place of the upstream documents of <paramref name="fingerprints"/>,
-    /// and keeps them on the item's rows with the send about to go (<see cref="IWriteBackSends.RecordSendingAsync"/>).
+    /// Notes that <paramref name="item"/> takes the place of the upstream document of <paramref name="fingerprint"/>,
+    /// one of those upstream holds the record as, and keeps it on the item's rows with the send about to go
+    /// (<see cref="IWriteBackSends.RecordSendingAsync"/>). Each document noted this way is part of one send, as the
+    /// two halves of a split meal are.
     /// </summary>
-    protected async Task ReplacesAsync(T item, IEnumerable<string> fingerprints, CancellationToken ct)
+    protected Task ReplacesAsync(T item, string fingerprint, CancellationToken ct) =>
+        ReplacesAsync(item, sends =>
+        {
+            if (sends.Count == 0)
+                sends.Add([]);
+            sends[0].Add(fingerprint);
+        }, ct);
+
+    /// <summary>
+    /// Notes that <paramref name="item"/> takes the place of the upstream documents of <paramref name="copies"/>, which
+    /// upstream holds of the record apart from each other, each a send of its own, and keeps them as
+    /// <see cref="ReplacesAsync(T, string, CancellationToken)"/> does.
+    /// </summary>
+    protected Task ReplacesCopiesAsync(T item, IEnumerable<string> copies, CancellationToken ct) =>
+        ReplacesAsync(item, sends => sends.AddRange(copies.Distinct().Select(copy => new List<string> { copy })), ct);
+
+    private async Task ReplacesAsync(T item, Action<List<List<string>>> note, CancellationToken ct)
     {
         if (!_replaced.TryGetValue(item, out var replaced))
             _replaced[item] = replaced = [];
-        foreach (var fingerprint in fingerprints)
-        {
-            if (!replaced.Contains(fingerprint))
-                replaced.Add(fingerprint);
-        }
-
+        note(replaced);
         await sends.RecordSendingAsync([.. SentRecords(item, replaced)], ct);
     }
 
@@ -71,8 +84,8 @@ public abstract class NightscoutRecordedWriteBackSink<T>(
         held.Add(fingerprint);
     }
 
-    private IEnumerable<WriteBackSentRecord> SentRecords(T item, List<string>? replaced) =>
-        SentRecords(item).Select(record => record with { Replaced = replaced is null ? null : WriteBackFingerprint.Stored(replaced) });
+    private IEnumerable<WriteBackSentRecord> SentRecords(T item, List<List<string>>? replaced) =>
+        SentRecords(item).Select(record => record with { Replaced = replaced is null ? null : WriteBackFingerprint.Replaced(replaced) });
 
     protected override async Task<IReadOnlyList<T>> PrepareAsync(
         NightscoutConnectorConfiguration config, IReadOnlyList<T> batch, CancellationToken ct)

@@ -197,6 +197,63 @@ public class WriteBackFingerprintTests
         WriteBackFingerprint.SendAccepted(WriteBackFingerprint.Accepted(null, ["e"], Now, "o")).Should().BeTrue();
     }
 
+    /// <summary>
+    /// A pull that applies an edit made upstream makes it the confirmed send, but Nocturne wrote none of it, so
+    /// whether upstream accepted a send of Nocturne's stays as it was.
+    /// </summary>
+    [Fact]
+    public void AnAppliedUpstreamEdit_LeavesWhetherASendWasAccepted()
+    {
+        var refused = WriteBackFingerprint.Sending(null, ["e"], Now, "o");
+        var applied = WriteBackFingerprint.Applied(refused, ["y"], Now);
+
+        WriteBackFingerprint.SendAccepted(applied).Should().BeFalse();
+        SendsOf(applied).Should().BeEquivalentTo(new[] { new[] { "y" }, ["e"] }, o => o.WithStrictOrdering());
+        WriteBackFingerprint.MayBeSent(applied, "o", Now).Should().BeTrue();
+        WriteBackFingerprint.MayBeSent(applied, "x", Now).Should().BeFalse();
+
+        WriteBackFingerprint.Applied("w", ["y"], Now).Should().Be(WriteBackFingerprint.Accepted("w", ["y"], Now));
+        WriteBackFingerprint.SendAccepted(WriteBackFingerprint.Applied("w", ["y"], Now)).Should().BeTrue();
+
+        var unkept = WriteBackFingerprint.Applied(null, ["y"], Now);
+        WriteBackFingerprint.SendAccepted(unkept).Should().BeFalse();
+        SendsOf(unkept).Should().BeEquivalentTo(new[] { new[] { "y" } });
+        WriteBackFingerprint.SendAccepted(WriteBackFingerprint.Accepted(applied, ["f"], Now)).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// The copies upstream holds of one record apart (by its id and by its identifier) are each a send of their own,
+    /// so a row that keeps only them is not read as a split meal, while the two halves of a split meal stay one send.
+    /// </summary>
+    [Fact]
+    public void TheCopiesAnEditReplaces_AreEachASend_AndTheHalvesOfASplitMealOne()
+    {
+        var copies = WriteBackFingerprint.Replaced([["a"], ["b"]]);
+        var halves = WriteBackFingerprint.Replaced([["b", "c"]]);
+
+        SendsOf(WriteBackFingerprint.Sending(null, ["e"], Now, copies))
+            .Should().BeEquivalentTo(new[] { new[] { "a" }, ["b"], ["e"] }, o => o.WithStrictOrdering());
+        SendsOf(WriteBackFingerprint.Sending(null, ["e"], Now, halves))
+            .Should().BeEquivalentTo(new[] { new[] { "b", "c" }, ["e"] }, o => o.WithStrictOrdering());
+
+        var unheld = WriteBackFingerprint.Sending("w", ["e"], Now, copies);
+        SendsOf(unheld).Should().BeEquivalentTo(new[] { new[] { "w" }, ["e"] }, o => o.WithStrictOrdering());
+        foreach (var copy in (string[])["a", "b"])
+        {
+            WriteBackFingerprint.MayBeSent(unheld!, copy, Now).Should().BeTrue(copy);
+            WriteBackFingerprint.MayBeSent(unheld!, copy, Now + WriteBackFingerprint.EarlierSendLife).Should().BeFalse(copy);
+        }
+
+        foreach (var accepted in (string[])[
+            WriteBackFingerprint.Accepted(null, ["e"], Now, copies),
+            WriteBackFingerprint.Accepted(WriteBackFingerprint.Sending(null, ["e"], Now, copies), ["e"], Now)])
+        {
+            SendsOf(accepted).Should().BeEquivalentTo(new[] { new[] { "e" } }, o => o.WithStrictOrdering());
+            foreach (var copy in (string[])["a", "b"])
+                WriteBackFingerprint.MayBeSent(accepted, copy, Now).Should().BeTrue(copy);
+        }
+    }
+
     [Fact]
     public void ACopyASendReplaces_ThatTheRowDoesNotHold_BecomesAnEarlierSend()
     {

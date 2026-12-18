@@ -76,7 +76,7 @@ public class NightscoutEntryWriteBackSink(
             return false;
 
         if (held.Count > 0)
-            await ReplacesAsync(item, held.Select(Fingerprint), ct);
+            await ReplacesCopiesAsync(item, held.Select(Fingerprint), ct);
         var named = held.FirstOrDefault();
         var target = held.FirstOrDefault(copy => InPlace(copy, item));
         var payload = UpstreamIdentityJson.Payload(item, id: null, target is null ? id : target.Identifier);

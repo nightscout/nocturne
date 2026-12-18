@@ -182,15 +182,23 @@ public static class WriteBackFingerprint
     /// </summary>
     /// <remarks>
     /// A row stores a list of sends: the confirmed one (the last upstream accepted, or the upstream
-    /// edit the pull last applied), then those begun after it, oldest first (<see cref="Sends"/>);
-    /// then the earlier sends, each with the time another took its place, newest first; then, once an
-    /// earlier send was let go before its time, the time until which every pulled document reads as an
-    /// echo. It leads with <see cref="NoSendAccepted"/> until upstream accepts a send. Every fingerprint in it is of a document Nocturne sent or began sending, or of the
-    /// upstream edit the pull already applied, so a pulled document that matches one is always an
-    /// echo: applying it could only revert or remove what Nocturne holds on the strength of what
-    /// Nocturne itself sent.
+    /// edit the pull last applied, <see cref="Applied"/>), then those begun after it, oldest first
+    /// (<see cref="Sends"/>); then the earlier sends, each with the time another took its place, newest
+    /// first; then, once an earlier send was let go before its time, the time until which every pulled
+    /// document reads as an echo. It leads with <see cref="NoSendAccepted"/> until upstream accepts a
+    /// send, and an applied upstream edit leaves that mark as it was. Every fingerprint in it is of a
+    /// document Nocturne sent or began sending, or of the upstream edit the pull already applied, so a
+    /// pulled document that matches one is always an echo: applying it could only revert or remove what
+    /// Nocturne holds on the strength of what Nocturne itself sent.
     /// </remarks>
     public static string Stored(IReadOnlyList<string> documents) => string.Join(DocumentSeparator, documents);
+
+    /// <summary>
+    /// The upstream documents an edit takes the place of, as <see cref="Sending"/> and <see cref="Accepted"/> read
+    /// them: each send upstream holds the record as, a copy it holds apart from another (by its id and by its
+    /// identifier) being a send of its own, and the two halves of a split meal one send.
+    /// </summary>
+    public static string Replaced(IEnumerable<IReadOnlyList<string>> sends) => string.Join(SendSeparator, sends.Select(Stored));
 
     /// <summary>
     /// What a row stores once upstream has accepted its record as <paramref name="documents"/>, from
@@ -198,19 +206,28 @@ public static class WriteBackFingerprint
     /// then each send begun after it. The confirmed send and those begun before this one become
     /// earlier sends, which a pull that read them before this send can still bring back. A row that
     /// stores nothing takes the upstream documents the send took the place of (<paramref name="replaced"/>,
-    /// as <see cref="Stored"/> lists them) as its confirmed send.
+    /// as <see cref="Replaced"/> lists them) as earlier sends.
     /// </summary>
-    public static string Accepted(string? stored, IReadOnlyList<string> documents, DateTimeOffset now, string? replaced = null)
+    public static string Accepted(string? stored, IReadOnlyList<string> documents, DateTimeOffset now, string? replaced = null) =>
+        Confirmed(stored, documents, now, replaced, accepted: true);
+
+    /// <summary>
+    /// What a row stores once a pull has applied an edit made upstream, as <paramref name="documents"/>: as
+    /// <see cref="Accepted"/>, but whether upstream accepted a send of Nocturne's stays as it was
+    /// (<see cref="SendAccepted"/>, none for a row that stores nothing), since Nocturne wrote none of the edit.
+    /// </summary>
+    public static string Applied(string? stored, IReadOnlyList<string> documents, DateTimeOffset now, string? replaced = null) =>
+        Confirmed(stored, documents, now, replaced, accepted: false);
+
+    private static string Confirmed(string? stored, IReadOnlyList<string> documents, DateTimeOffset now, string? replaced, bool accepted)
     {
         var send = Stored(documents);
-        var history = SendHistory.Parse(stored ?? replaced, now);
-        if (history.Current.Count == 0)
-            return send;
-
+        var history = SendHistory.Parse(stored ?? Sending(null, documents, now, replaced), now);
         var at = history.Current.LastIndexOf(send);
         var superseded = history.Current.Take(Math.Max(at, 1));
-        var after = at < 0 ? history.Current.Skip(1) : history.Current.Skip(at + 1);
-        return (history with { Current = [send, .. after], Accepted = true }).Supersede(superseded, send, now).Format();
+        var after = history.Current.Skip(Math.Max(at, 0) + 1);
+        return (history with { Current = [send, .. after], Accepted = accepted || SendAccepted(stored) })
+            .Supersede(superseded, send, now).Format();
     }
 
     /// <summary>
@@ -220,10 +237,10 @@ public static class WriteBackFingerprint
     /// already begun moves to the latest, so accepting it lets go of those begun before it.
     /// </summary>
     /// <remarks>
-    /// The upstream documents the send takes the place of (<paramref name="replaced"/>, as <see cref="Stored"/>
+    /// The upstream documents the send takes the place of (<paramref name="replaced"/>, as <see cref="Replaced"/>
     /// lists them) read as echoes too: a pull may have read one before the send and store it after, which
     /// would undo the edit here while upstream holds it. A row that stores nothing takes them as its
-    /// confirmed send, and stays so with none, marked as accepted by no send (<see cref="SendAccepted"/>):
+    /// sends, the first as the confirmed one, marked as accepted by no send (<see cref="SendAccepted"/>):
     /// upstream may still refuse the edit. Any of them a row does not hold becomes an earlier send.
     /// </remarks>
     public static string? Sending(string? stored, IReadOnlyList<string> documents, DateTimeOffset now, string? replaced = null)
@@ -246,7 +263,8 @@ public static class WriteBackFingerprint
             changed = true;
         }
 
-        List<string> unheld = [.. (replaced ?? "").Split(DocumentSeparator, StringSplitOptions.RemoveEmptyEntries).Where(d => !history.Holds(d))];
+        List<string> unheld =
+            [.. (replaced ?? "").Split([DocumentSeparator, SendSeparator], StringSplitOptions.RemoveEmptyEntries).Where(d => !history.Holds(d))];
         if (unheld.Count > 0)
         {
             history = history.Supersede(unheld, send, now);

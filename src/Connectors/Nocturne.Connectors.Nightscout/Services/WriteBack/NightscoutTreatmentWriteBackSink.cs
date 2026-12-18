@@ -351,7 +351,7 @@ public class NightscoutTreatmentWriteBackSink(
         if (Preferred(copies, forms) is { } copy)
         {
             var identifier = copy.Identifier!;
-            await ReplacesAsync(edited, [WriteBackFingerprint.Of(copy.Read<Treatment>())], ct);
+            await ReplacesAsync(edited, WriteBackFingerprint.Of(copy.Read<Treatment>()), ct);
             // A read serves an ObjectId as lowercase hex, so any other _id is a string.
             if (!MongoObjectId.IsObjectId(copy.Id))
                 return await PostAsync(config, item, copy.Id, identifier, ct);
@@ -371,7 +371,7 @@ public class NightscoutTreatmentWriteBackSink(
             return false;
         if (byId.FirstOrDefault() is { } original)
         {
-            await ReplacesAsync(edited, [WriteBackFingerprint.Of(original.Read<Treatment>())], ct);
+            await ReplacesAsync(edited, WriteBackFingerprint.Of(original.Read<Treatment>()), ct);
             return await PutAsync(config, item, key, original.Identifier, ct);
         }
 
@@ -381,7 +381,7 @@ public class NightscoutTreatmentWriteBackSink(
                 return false;
             if (byStringId.FirstOrDefault(c => LegacyIdCase.NamesUpstream(c.Id, legacyId)) is { } imported)
             {
-                await ReplacesAsync(edited, [WriteBackFingerprint.Of(imported.Read<Treatment>())], ct);
+                await ReplacesAsync(edited, WriteBackFingerprint.Of(imported.Read<Treatment>()), ct);
                 return await PostAsync(config, item, imported.Id, imported.Identifier ?? imported.Id, ct);
             }
         }

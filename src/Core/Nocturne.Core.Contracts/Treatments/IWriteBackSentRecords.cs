@@ -20,6 +20,13 @@ public interface IWriteBackSends
     Task RecordSentAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default);
 
     /// <summary>
+    /// Stamps the live rows of each of <paramref name="records"/> with the documents a pull applied an edit made
+    /// upstream as (<see cref="WriteBackFingerprint.Applied"/>). Whether upstream accepted a send of the record
+    /// stays as it was: Nocturne wrote none of the edit.
+    /// </summary>
+    Task RecordAppliedAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default);
+
+    /// <summary>
     /// Adds the documents each of <paramref name="records"/> is about to go upstream as to its live rows
     /// (<see cref="WriteBackFingerprint.Sending"/>), before the send, so a pull during it, or after it fails
     /// part way, reads them as echoes, and those of <see cref="WriteBackSentRecord.Replaced"/> too. A row
@@ -66,7 +73,7 @@ public interface IWriteBackSentRecords : IWriteBackSends
 /// </param>
 /// <param name="Replaced">
 /// The <see cref="WriteBackFingerprint"/> of each upstream document the send takes the place of, as
-/// <see cref="WriteBackFingerprint.Stored"/> lists them: a pull that read one before the send can still bring it back.
+/// <see cref="WriteBackFingerprint.Replaced"/> lists them: a pull that read one before the send can still bring it back.
 /// </param>
 public sealed record WriteBackSentRecord(
     string? LegacyId, Guid? RecordId, IReadOnlyList<string> Documents, string? Replaced = null);

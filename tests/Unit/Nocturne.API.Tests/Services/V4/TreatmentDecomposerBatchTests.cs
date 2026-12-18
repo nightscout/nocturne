@@ -1162,18 +1162,21 @@ public class TreatmentDecomposerBatchTests : IDisposable
         await _decomposer.DecomposeBatchAsync([edited], WriteOrigin.Live);
 
         written.Should().ContainSingle().Which.Insulin.Should().Be(4.0);
-        _keys.Sent.Should().ContainSingle().Which.Should().BeEquivalentTo(
+        _keys.Applied.Should().ContainSingle().Which.Should().BeEquivalentTo(
             new WriteBackSentRecord(legacyId, null, [WriteBackFingerprint.Of(edited)]));
     }
 
-    /// <summary>The real keys, recording what is stamped as sent instead of writing it.</summary>
+    /// <summary>The real keys, recording what is stamped as an applied upstream edit instead of writing it.</summary>
     private sealed class SentRecordingKeys(IDecomposedTreatmentKeys keys) : IDecomposedTreatmentKeys
     {
-        public List<WriteBackSentRecord> Sent { get; } = [];
+        public List<WriteBackSentRecord> Applied { get; } = [];
 
         public Task RecordSentAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
+            => keys.RecordSentAsync(records, ct);
+
+        public Task RecordAppliedAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
         {
-            Sent.AddRange(records);
+            Applied.AddRange(records);
             return Task.CompletedTask;
         }
 

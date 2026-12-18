@@ -1671,7 +1671,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             });
         }
 
-        await _keys.RecordSentAsync(
+        await _keys.RecordAppliedAsync(
             [.. upstreamEdits
                 .Where(e => !result.Rejected.ContainsKey(e.Index))
                 .Select(e => new WriteBackSentRecord(e.Treatment.Id, null, [WriteBackFingerprint.Of(e.Treatment)]))],
