@@ -13020,9 +13020,8 @@ msgstr "<0/> Download xDrip+"
 #~ msgid "Connect a Data Source - Setup - Nocturne"
 #~ msgstr "Connect a Data Source - Setup - Nocturne"
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "An authentication error occurred"
-msgstr "An authentication error occurred"
+#~ msgid "An authentication error occurred"
+#~ msgstr "An authentication error occurred"
 
 #~ msgid "Session Expired"
 #~ msgstr "Session Expired"
@@ -43151,7 +43150,9 @@ msgstr "Search signals"
 #~ msgid "{0} signals need"
 #~ msgstr "{0} signals need"
 
+#. 0: offered.name
 #. 0: rangeLabel(need.preset.id)
+#: src/lib/components/patient/InsulinFormFields.svelte
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
 msgid "Use {0}"
 msgstr "Use {0}"
@@ -45408,6 +45409,7 @@ msgstr "<0/> Send link"
 msgid "An administrator of this site can also issue a recovery code. <0>Enter a recovery code</0>"
 msgstr "An administrator of this site can also issue a recovery code. <0>Enter a recovery code</0>"
 
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
 #: src/routes/(unauthenticated)/auth/recovery/passkey/+page.svelte
 msgid "The recovery session has ended."
 msgstr "The recovery session has ended."
@@ -59137,10 +59139,8 @@ msgid_plural "# parts of the period have readings that a person or the sensor ma
 msgstr[0] "One part of the period has readings that a person or the sensor marked as not accurate."
 msgstr[1] "# parts of the period have readings that a person or the sensor marked as not accurate."
 
-#. 0: plural(excluded.periods ?? 0, [ "One part of the period has readings that a person or the sensor marked as not accurate.", "# parts of the period have readings that a person or the sensor marked as not accurate.", ])
-#: src/lib/components/reports/ExcludedTimeNotice.svelte
-msgid "{0} The figures in this report do not use these readings. Nocturne keeps them. <0>See data quality</0>"
-msgstr "{0} The figures in this report do not use these readings. Nocturne keeps them. <0>See data quality</0>"
+#~ msgid "{0} The figures in this report do not use these readings. Nocturne keeps them. <0>See data quality</0>"
+#~ msgstr "{0} The figures in this report do not use these readings. Nocturne keeps them. <0>See data quality</0>"
 
 #. 0: duration
 #: src/lib/components/reports/ExcludedTimeNotice.svelte
@@ -61479,9 +61479,8 @@ msgstr "Nocturne could not fetch data from the service. Try again later."
 msgid "Nocturne could not save the data it fetched. Try again later."
 msgstr "Nocturne could not save the data it fetched. Try again later."
 
-#: src/lib/connectors/connector-sync-reason.svelte.ts
-msgid "The service refused the request. Try again later."
-msgstr "The service refused the request. Try again later."
+#~ msgid "The service refused the request. Try again later."
+#~ msgstr "The service refused the request. Try again later."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The sync took too long and was stopped. It will try again."
@@ -63754,6 +63753,7 @@ msgid "Nocturne Relay cannot deliver to this chat service now."
 msgstr "Nocturne Relay cannot deliver to this chat service now."
 
 #: src/lib/components/alerts/relayText.svelte.ts
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "The Nocturne Relay plan of this server has ended."
 msgstr "The Nocturne Relay plan of this server has ended."
 
@@ -64069,3 +64069,139 @@ msgstr "Nocturne Relay added the Nocturne bot to your Discord server. Run <0/> t
 #: src/lib/components/members/CreateInviteCard.svelte
 msgid "Your own access to this site ended, so you cannot create an invite. Ask an owner of the site for access."
 msgstr "Your own access to this site ended, so you cannot create an invite. Ask an owner of the site for access."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not accept the sign-in. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account."
+msgstr "The service did not accept the sign-in. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not accept the API secret or token. Enter the correct value in the connector settings."
+msgstr "The service did not accept the API secret or token. Enter the correct value in the connector settings."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service locked the account after too many failed sign-ins. Wait, then sign in on the website of the service to unlock the account."
+msgstr "The service locked the account after too many failed sign-ins. Wait, then sign in on the website of the service to unlock the account."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The saved sign-in is not valid now. Sign in again in the connector settings."
+msgstr "The saved sign-in is not valid now. Sign in again in the connector settings."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The account needs your action before Nocturne can sign in. Sign in on the app or website of the service and do the steps that it shows."
+msgstr "The account needs your action before Nocturne can sign in. Sign in on the app or website of the service and do the steps that it shows."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not accept the sign-in on the selected server. Set the server to Automatic, or check the sign-in details."
+msgstr "The service did not accept the sign-in on the selected server. Set the server to Automatic, or check the sign-in details."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service, or a firewall in front of it, blocked Nocturne. Make sure that it accepts connections from Nocturne."
+msgstr "The service, or a firewall in front of it, blocked Nocturne. Make sure that it accepts connections from Nocturne."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not answer at the saved address. Check the address in the connector settings."
+msgstr "The service did not answer at the saved address. Check the address in the connector settings."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne cannot use the saved account. Remove the connector and configure it again."
+msgstr "Nocturne cannot use the saved account. Remove the connector and configure it again."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne could not sign in to the service. This problem is usually temporary. The next sync will try again."
+msgstr "Nocturne could not sign in to the service. This problem is usually temporary. The next sync will try again."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne did not send the request to the service. Check the connector settings."
+msgstr "Nocturne did not send the request to the service. Check the connector settings."
+
+#: src/lib/components/patient/InsulinFormFields.svelte
+msgid "Keep as my own"
+msgstr "Keep as my own"
+
+#. 0: offered.name
+#: src/lib/components/patient/InsulinFormFields.svelte
+msgid "This name is in the catalog as {0}."
+msgstr "This name is in the catalog as {0}."
+
+#: src/lib/components/reports/ExcludedTimeNotice.svelte
+msgid "See data quality"
+msgstr "See data quality"
+
+#. 0: plural(excluded.periods ?? 0, [ "One part of the period has readings that a person or the sensor marked as not accurate.", "# parts of the period have readings that a person or the sensor marked as not accurate.", ])
+#: src/lib/components/reports/ExcludedTimeNotice.svelte
+msgid "{0} The figures in this report do not use these readings. Nocturne keeps them. <0/>"
+msgstr "{0} The figures in this report do not use these readings. Nocturne keeps them. <0/>"
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in request is not valid or has expired."
+msgstr "The sign-in request is not valid or has expired."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "This provider account is linked to another Nocturne user."
+msgstr "This provider account is linked to another Nocturne user."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in was not allowed."
+msgstr "The sign-in was not allowed."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in request is not valid."
+msgstr "The sign-in request is not valid."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in request is not allowed."
+msgstr "The sign-in request is not allowed."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in provider is not configured correctly."
+msgstr "The sign-in provider is not configured correctly."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in requested a permission that is not valid."
+msgstr "The sign-in requested a permission that is not valid."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The server could not finish the sign-in."
+msgstr "The server could not finish the sign-in."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in service is not available now."
+msgstr "The sign-in service is not available now."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in did not finish."
+msgstr "The sign-in did not finish."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in provider returned an error."
+msgstr "The sign-in provider returned an error."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Sign-in with a provider is turned off."
+msgstr "Sign-in with a provider is turned off."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in through Nocturne Relay was stopped on the consent page."
+msgstr "The sign-in through Nocturne Relay was stopped on the consent page."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "This server does not accept new Nocturne Relay sign-ins now."
+msgstr "This server does not accept new Nocturne Relay sign-ins now."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Nocturne Relay cannot sign you in now."
+msgstr "Nocturne Relay cannot sign you in now."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The account provider refused the sign-in."
+msgstr "The account provider refused the sign-in."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "An owner must add a passkey before they link Nocturne Relay sign-in."
+msgstr "An owner must add a passkey before they link Nocturne Relay sign-in."
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Nocturne Relay refused the sign-in."
+msgstr "Nocturne Relay refused the sign-in."
