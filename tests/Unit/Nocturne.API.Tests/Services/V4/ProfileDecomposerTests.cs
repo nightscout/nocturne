@@ -984,7 +984,7 @@ public class ProfileDecomposerTests
             .Setup(m => m.BeforeWriteAsync(It.IsAny<TherapySettings>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(move);
 
-        var act = () => repos.Decomposer.ReplaceDocumentAsync(Moving(), WriteOrigin.Live);
+        var act = () => repos.Decomposer.ReplaceBatchAsync([Moving()], WriteOrigin.Live, RemoteControlStamp.Received);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
         repos.Moves.Verify(m => m.AfterWriteAsync(move, It.IsAny<TherapySettings>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -1041,7 +1041,7 @@ public class ProfileDecomposerTests
             .Setup(m => m.BeforeWriteAsync(It.IsAny<TherapySettings>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(move);
 
-        (await repos.Decomposer.ReplaceDocumentAsync(Moving(), WriteOrigin.Live)).Should().BeTrue();
+        (await repos.Decomposer.ReplaceBatchAsync([Moving()], WriteOrigin.Live, RemoteControlStamp.Received)).Refused.Should().BeEmpty();
 
         repos.Moves.Verify(m => m.AfterWriteAsync(move, It.IsAny<TherapySettings>(), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -1057,7 +1057,7 @@ public class ProfileDecomposerTests
         var document = Moving();
         document.Store["Night"] = document.Store["Default"];
 
-        (await repos.Decomposer.ReplaceDocumentAsync(document, WriteOrigin.Live)).Should().BeFalse();
+        (await repos.Decomposer.ReplaceBatchAsync([document], WriteOrigin.Live, RemoteControlStamp.Received)).Refused.Should().BeEmpty();
 
         repos.Moves.Verify(m => m.AfterWriteAsync(move, It.IsAny<TherapySettings>(), It.IsAny<CancellationToken>()), Times.Once);
     }

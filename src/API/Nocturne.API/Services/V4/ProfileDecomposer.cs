@@ -257,7 +257,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         CancellationToken ct)
     {
         var documents = profiles
-            .Where(profile => profile.Id is not null && profile.Store.Keys.Any(store => !IsProfileSwitchStoreName(store)))
+            .Where(profile => profile.Id is not null && CarriesWritableStore(profile))
             .GroupBy(profile => profile.Id!, StringComparer.Ordinal)
             .ToList();
         if (documents.Count == 0)
@@ -310,6 +310,13 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// which is the switch's <see cref="V4Models.ProfileActivation"/> snapshot here and no profile.
     /// </summary>
     internal static bool IsProfileSwitchStoreName(string storeName) => ProfileSwitchStoreName.IsMatch(storeName);
+
+    /// <summary>
+    /// Whether <paramref name="profile"/> carries a store a decomposition writes, which is any but a
+    /// profile-switch snapshot (<see cref="IsProfileSwitchStoreName"/>). The one rule for "nothing to write".
+    /// </summary>
+    internal static bool CarriesWritableStore(Profile profile) =>
+        profile.Store.Keys.Any(store => !IsProfileSwitchStoreName(store));
 
     private static readonly Regex ProfileSwitchStoreName = new("@@@@@[0-9]+$", RegexOptions.Compiled);
 
@@ -928,10 +935,6 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     #endregion
 
     /// <inheritdoc />
-    public async Task<bool> ReplaceDocumentAsync(Profile profile, WriteOrigin origin, CancellationToken ct = default) =>
-        (await ReplaceWritingAsync([profile], origin, StampOf(origin), new V4Models.InvalidatingDecomposition<Profile>(), read: null, ct)).Contains(profile.Id!);
-
-    /// <inheritdoc />
     public async Task<V4Models.InvalidatingDecomposition<Profile>> ReplaceBatchAsync(
         IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp, CancellationToken ct = default)
     {
@@ -960,8 +963,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// deleted and rewritten: the recreation guard would then refuse every store it rewrote. A document
     /// one of whose stores was refused (a user deleted that identity) deletes nothing.
     /// </remarks>
-    /// <returns>The ids of the documents replaced.</returns>
-    private async Task<HashSet<string>> ReplaceWritingAsync(
+    private async Task ReplaceWritingAsync(
         IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp,
         V4Models.InvalidatingDecomposition<Profile> result, StoredRows? read, CancellationToken ct)
     {
@@ -970,7 +972,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             .GroupBy(profile => profile.Id!, StringComparer.Ordinal)
             .Select(document => (
                 Id: document.Key,
-                Written: document.LastOrDefault(profile => profile.Store.Keys.Any(store => !IsProfileSwitchStoreName(store))),
+                Written: document.LastOrDefault(CarriesWritableStore),
                 All: document.ToList()))
             .ToList();
         foreach (var document in documents)
@@ -1004,13 +1006,12 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         }
 
         if (replacing.Count == 0)
-            return [];
+            return;
 
         var stored = (read ?? await ReadStoredAsync(replacing, ct))
             .Where(document => carried.ContainsKey(document.Key))
             .ToDictionary(document => document.Key, document => document.Value);
         var moves = await BeginMovesAsync(replacing, stored, ct);
-        HashSet<string> replaced;
         try
         {
             var changes = new ScheduleChanges();
@@ -1036,7 +1037,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             var written = result.StoredRecords.OfType<V4Models.TherapySettings>()
                 .Select(row => row.LegacyId)
                 .ToHashSet(StringComparer.Ordinal);
-            replaced = carried
+            var replaced = carried
                 .Where(document => document.Value.All(written.Contains))
                 .Select(document => document.Key)
                 .ToHashSet(StringComparer.Ordinal);
@@ -1064,8 +1065,6 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         {
             await EndMovesAsync(moves);
         }
-
-        return replaced;
     }
 
     /// <inheritdoc />
