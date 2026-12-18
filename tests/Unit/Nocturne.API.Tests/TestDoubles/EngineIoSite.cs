@@ -46,7 +46,8 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
     {
         _refuseHandshakes = refuseHandshakes;
         _openSessions.Clear();
-        using var stopped = Interlocked.Exchange(ref _running, new CancellationTokenSource());
+        using var stopped = _running;
+        _running = new CancellationTokenSource();
         stopped.Cancel();
     }
 

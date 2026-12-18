@@ -515,8 +515,11 @@ public class NightscoutConnectorBackgroundService
     /// <inheritdoc />
     public async Task StopRealtimeListenersAsync()
     {
-        using (var stopped = Interlocked.Exchange(ref _reconnects, new CancellationTokenSource()))
+        using (var stopped = _reconnects)
+        {
+            _reconnects = new CancellationTokenSource();
             await stopped.CancelAsync();
+        }
 
         foreach (var (tenantId, client) in _socketClients)
         {
