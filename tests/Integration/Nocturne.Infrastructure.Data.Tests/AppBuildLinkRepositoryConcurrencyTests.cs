@@ -7,6 +7,7 @@ using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Tests.Rls;
 using Nocturne.Infrastructure.Data.Tests.V4Goldens;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests;
@@ -33,8 +34,8 @@ public class AppBuildLinkRepositoryConcurrencyTests(RlsCompletenessFixture fx) :
     {
         _provider = TenantReaderData.BuildProvider(fx.AppConnectionString, services =>
         {
-            services.AddScoped<TestAuditContext>();
-            services.AddScoped<IAuditContext>(sp => sp.GetRequiredService<TestAuditContext>());
+            services.AddScoped(_ => new TestAuditActor { IsSystem = true });
+            services.AddScoped<IAuditContext>(sp => sp.GetRequiredService<TestAuditActor>());
         });
         return Task.CompletedTask;
     }
@@ -69,7 +70,7 @@ public class AppBuildLinkRepositoryConcurrencyTests(RlsCompletenessFixture fx) :
 
         await using var scope = _provider.CreateAsyncScope();
         TenantReaderData.Resolve(scope.ServiceProvider, tenant);
-        scope.ServiceProvider.GetRequiredService<TestAuditContext>().AttributeToUser(Guid.NewGuid());
+        scope.ServiceProvider.GetRequiredService<TestAuditActor>().AttributeToUser(Guid.NewGuid());
         var repository = new AppBuildLinkRepository(scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>());
         var save = repository.SaveAsync(new AppBuildLink("aaps", 2, "alice", false, null,
             ["alice/my-aaps"], Guid.NewGuid(), "alice", 2, default, default), CancellationToken.None);
@@ -102,7 +103,7 @@ public class AppBuildLinkRepositoryConcurrencyTests(RlsCompletenessFixture fx) :
             {
                 await using var scope = _provider.CreateAsyncScope();
                 TenantReaderData.Resolve(scope.ServiceProvider, tenant);
-                scope.ServiceProvider.GetRequiredService<TestAuditContext>().AttributeToUser(Guid.NewGuid());
+                scope.ServiceProvider.GetRequiredService<TestAuditActor>().AttributeToUser(Guid.NewGuid());
                 var repository = new AppBuildLinkRepository(scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>());
                 start.Wait();
                 await repository.SaveAsync(new AppBuildLink("aaps", installation, "alice", false, null,
