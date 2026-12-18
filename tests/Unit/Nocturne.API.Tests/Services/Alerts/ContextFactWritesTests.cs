@@ -98,9 +98,15 @@ public class ContextFactWritesTests
     [InlineData(typeof(TargetRangeSchedule))]
     [InlineData(typeof(ProfileActivation))]
     [InlineData(typeof(TherapySettings))]
+    [InlineData(typeof(PatientRecord))]
     public void EachWriteThatMovesTheTargetRangeAnnouncesIt(Type recordType) =>
         ContextFactWrites.MovedIn(RecordsChanged.Written([recordType])).Facts
             .Should().Contain(ContextFactWrites.TargetRange);
+
+    [Fact]
+    public void APatientRecordWriteMovesTheTimeZoneAndTheTargetRangeEntryReadInIt() =>
+        ContextFactWrites.MovedIn(RecordsChanged.Written([typeof(PatientRecord)])).Facts
+            .Should().BeEquivalentTo([ContextFactWrites.TimeZone, ContextFactWrites.TargetRange]);
 
     [Fact]
     public void ASensorStateReportWriteMovesOnlyTheSensorState() =>

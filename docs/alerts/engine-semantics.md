@@ -1395,9 +1395,11 @@ Every other wall-clock rule keeps the 30 s cadence:
 - `insulin`, `carbs`, `pump`, `predictions` and `time_zone` move with the clock whatever
   announces: insulin and carbs on board decay, the reservoir estimate depletes by the basal
   delivered, a forecast ages, and the calendar and the target-range schedule entry follow the
-  tenant's local time. A `glucose_bucket` rule reads `time_zone`, so it never waits.
-- `target_range` is moved by a target-range schedule, a profile activation or a therapy settings
-  write, each of which announces itself, and with the clock at each schedule boundary. The engine
+  tenant's local time. A `glucose_bucket` rule reads `time_zone`, so it never waits. A profile
+  activation, a therapy settings write and a change of the patient's timezone (a patient record save
+  that leaves it as it was announces nothing) each announce a move of `time_zone`.
+- `target_range` is moved by a target-range schedule, a profile activation, a therapy settings
+  write or a change of the patient's timezone, each of which announces itself, and with the clock at each schedule boundary. The engine
   knows no boundary and reports none, so a rule whose limit names `target_low` or `target_high`
   never waits; only such rules lose the wait, and a rule whose limit is a number or names
   `latest_glucose` reads only `glucose` and `sensor_state` for it. A target rule that is not

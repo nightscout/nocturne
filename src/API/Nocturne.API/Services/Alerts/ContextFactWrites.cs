@@ -106,7 +106,8 @@ internal static class ContextFactWrites
     /// the <see cref="TrackerDefinition"/> and <see cref="TrackerInstance"/> the trackers read, a
     /// <see cref="SleepSession"/>, a <see cref="FluidIntake"/>, an <see cref="AlertExcursion"/>, and a Do Not Disturb window
     /// (<see cref="DndWindowRecord"/>) or the schedule in the tenant's alert settings
-    /// (<see cref="TenantAlertSettingsSnapshot"/>).
+    /// (<see cref="TenantAlertSettingsSnapshot"/>). A <see cref="PatientRecord"/> announces only when its
+    /// timezone changes, the one field of it a fact reads.
     /// </remarks>
     public static readonly IReadOnlyDictionary<Type, string[]> MovedBy = new Dictionary<Type, string[]>
     {
@@ -139,6 +140,7 @@ internal static class ContextFactWrites
         [typeof(AlertExcursion)] = [ActiveAlerts],
         [typeof(DndWindowRecord)] = [DoNotDisturb],
         [typeof(TenantAlertSettingsSnapshot)] = [DoNotDisturb],
+        [typeof(PatientRecord)] = [TimeZone, TargetRange],
     };
 
     /// <summary>
