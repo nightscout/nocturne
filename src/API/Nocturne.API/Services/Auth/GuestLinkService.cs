@@ -78,11 +78,10 @@ public class GuestLinkService : IGuestLinkService
     /// <inheritdoc />
     public async Task<GuestLinkCreationResult> CreateGuestLinkAsync(
         Guid dataOwnerSubjectId,
-        Guid createdBySubjectId,
+        CredentialMaker creator,
         string label,
         string baseUrl,
         IReadOnlySet<string> creatorScopes,
-        DateTime? expiresNoLaterThan,
         IEnumerable<string>? scopes = null,
         bool limitTo24Hours = false,
         CancellationToken ct = default)
@@ -100,8 +99,6 @@ public class GuestLinkService : IGuestLinkService
 
         var code = GenerateCode();
         var hash = CredentialHash.GuestCode(code);
-        var now = Now();
-        var expiresAt = expiresNoLaterThan is { } cap && cap < now + LinkLifetime ? cap : now + LinkLifetime;
 
         var grantId = await _grants.CreateMadeAsync(
             new NewOAuthGrant(
@@ -112,9 +109,9 @@ public class GuestLinkService : IGuestLinkService
                 label,
                 TokenHash: hash,
                 LegacySecretHash: null,
-                ExpiresAt: expiresAt,
-                limitTo24Hours,
-                CreatedBySubjectId: createdBySubjectId),
+                ExpiresAt: Now() + LinkLifetime,
+                limitTo24Hours),
+            creator,
             ct);
         var grant = await _grants.GetAsync(grantId, ct)
             ?? throw new InvalidOperationException($"Guest link {grantId} is not readable after its save.");
@@ -125,7 +122,7 @@ public class GuestLinkService : IGuestLinkService
 
         _logger.LogInformation(
             "Guest link created for data owner {DataOwnerSubjectId} by {CreatedBySubjectId}, expires {ExpiresAt}",
-            dataOwnerSubjectId, createdBySubjectId, grant.ExpiresAt);
+            dataOwnerSubjectId, creator.SubjectId, grant.ExpiresAt);
 
         return new GuestLinkCreationResult(formatted, fullUrl, info);
     }

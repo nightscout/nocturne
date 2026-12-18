@@ -1,3 +1,5 @@
+using Nocturne.Core.Models;
+
 namespace Nocturne.API.Services.Auth;
 
 /// <summary>
@@ -51,7 +53,7 @@ internal static class DeviceLabel
             (not null, not null) => $"{browser} on {platform}",
             (not null, null) => browser,
             (null, not null) => platform,
-            _ => userAgent.Length > MaxLength ? userAgent[..MaxLength] : userAgent,
+            _ => ColumnText.Fit(userAgent, MaxLength),
         };
     }
 

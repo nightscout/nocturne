@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Security;
 
@@ -54,7 +55,8 @@ public class ShareRlsPolicyTests
     public void BuildPolicySql_UnsafeScope_Throws()
     {
         var act = () => ShareRlsPolicy.BuildPolicySql("boluses", "treatments.read'; DROP POLICY x");
-        act.Should().Throw<ArgumentException>();
+        act.Should().Throw<ArgumentException>().WithMessage("*'treatments.read'; DROP POLICY x'*")
+            .Which.ParamName.Should().Be("governingScope");
     }
 
     [Fact]
@@ -116,6 +118,39 @@ public class ShareRlsPolicyTests
             " OR current_setting('app.history_clamped', true) IS NOT DISTINCT FROM 'true')));");
         ShareDataCategories.SpanEndColumnFor("dnd_windows").Should().Be("ends_at");
         ShareDataCategories.SpanEarlyEndColumnFor("dnd_windows").Should().Be("cleared_at");
+    }
+
+    [Fact]
+    public void BuildPolicySql_SharedRows_ShowsAShareOnlyThoseRowsAndOnlyWithTheirScope()
+    {
+        var sql = ShareRlsPolicy.BuildPolicySql(
+            "state_spans", null, spanEndColumn: "end_timestamp",
+            sharedRows: new SharedRows("category", StateSpanCategory.DataExclusion, Scope.GlucoseRead));
+
+        sql.Should().Contain(
+            "USING ((current_setting('app.is_share', true) IS DISTINCT FROM 'true'" +
+            " OR (\"category\" = 'DataExclusion'" +
+            " AND 'glucose.read' = ANY(string_to_array(current_setting('app.visible_categories', true), ','))))" +
+            " AND ((\"end_timestamp\" IS NULL OR \"end_timestamp\" >= now() - interval '24 hours')" +
+            " OR NOT (");
+    }
+
+    [Fact]
+    public void BuildPolicySql_SharedRowsOfATableAScopeGoverns_Throws()
+    {
+        var act = () => ShareRlsPolicy.BuildPolicySql(
+            "boluses", Scope.TreatmentsRead, sharedRows: new SharedRows("bolus_kind", StateSpanCategory.DataExclusion, Scope.TreatmentsRead));
+        act.Should().Throw<ArgumentException>().WithMessage("*shows a share every row*");
+    }
+
+    [Theory]
+    [InlineData("category\"; DROP TABLE x", "glucose.read")]
+    [InlineData("category", "glucose.read'; DROP TABLE x")]
+    public void BuildPolicySql_UnsafeSharedRows_Throws(string column, string scope)
+    {
+        var act = () => ShareRlsPolicy.BuildPolicySql(
+            "state_spans", null, sharedRows: new SharedRows(column, StateSpanCategory.DataExclusion, scope));
+        act.Should().Throw<ArgumentException>().Which.ParamName.Should().Be("sharedRows");
     }
 
     [Fact]
@@ -278,6 +313,7 @@ public class ShareRlsPolicyTests
             Expect(ShareDataCategories.SpanEndColumnFor(table), "span end", timestamp);
             Expect(ShareDataCategories.SpanEarlyEndColumnFor(table), "span early end", timestamp);
             Expect(ShareDataCategories.OpenSpanBoundFor(table)?.StartColumn, "open-span start", timestamp);
+            Expect(ShareDataCategories.SharedRowsFor(table)?.Column, "shared rows", typeof(string));
             if (ShareDataCategories.ParentRecencyFor(table) is { } parent)
             {
                 Expect(parent.ForeignKeyColumn, "foreign key", typeof(Guid));

@@ -391,13 +391,13 @@ public class AuthorizationService : IAuthorizationService, IDisposable
                 deviceSubjectId,
                 label,
                 [.. scopes],
-                expiresAt: maker?.AccessEndsAt,
+                expiresAt: null,
                 // A clamped caller may not mint a token wider than itself; see
                 // HttpContextExtensions.IsCallerHistoryClamped.
                 limitTo24Hours: _categoryReadContext.IsHistoryClamped,
                 ipAddress: null,
                 userAgent: null,
-                createdBySubjectId: maker?.SubjectId);
+                maker: maker);
 
             if (result.Response is not { } created)
             {
@@ -417,7 +417,7 @@ public class AuthorizationService : IAuthorizationService, IDisposable
                 AccessToken = created.Token,
             };
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not MemberAccessChangedException)
         {
             _logger.LogError(ex, "Error creating subject: {Name}", subject.Name);
             throw;

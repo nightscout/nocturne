@@ -621,11 +621,28 @@ public class ConfigurationController : ControllerBase
         _logger.LogInformation("Saving secrets for connector {ConnectorName} by {ModifiedBy}",
             connectorName, modifiedBy);
 
-        var ceiling = HttpContext.CallerGrantCeiling() ?? GrantCeiling.Nothing;
-        var saver = adopts && await HttpContext.CredentialMakerAsync(ct) is { } maker
-            ? new ConnectorSecretSaver(maker, ceiling.Scopes, ceiling.HistoryClamped)
-            : null;
+        var saver = adopts ? await SecretSaverAsync(ct) : null;
         return Ok(await _configService.SaveSecretsAsync(connectorName, secrets, modifiedBy, saver, ct));
+    }
+
+    /// <summary>
+    /// The caller saving a Nightscout API secret, or null when no subject is authenticated. A caller whose
+    /// presented credential lost its access before the save (<see cref="MemberAccessChangedException"/>)
+    /// saves as one with no maker, who may not adopt: the secret is saved and no credential is made.
+    /// </summary>
+    private async Task<ConnectorSecretSaver?> SecretSaverAsync(CancellationToken ct)
+    {
+        var ceiling = HttpContext.CallerGrantCeiling() ?? GrantCeiling.Nothing;
+        try
+        {
+            return await HttpContext.CredentialMakerAsync(ct) is { } maker
+                ? new ConnectorSecretSaver(maker, ceiling.Scopes, ceiling.HistoryClamped)
+                : null;
+        }
+        catch (MemberAccessChangedException)
+        {
+            return new ConnectorSecretSaver(null, ceiling.Scopes, ceiling.HistoryClamped);
+        }
     }
 
     /// <summary>

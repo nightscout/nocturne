@@ -191,8 +191,16 @@ public class AuthorizationController : ControllerBase
         // Clear ID to ensure new object
         subject.Id = null;
 
-        var createdSubject = await _authorizationService.CreateSubjectAsync(
-            subject, await HttpContext.CredentialMakerAsync(HttpContext.RequestAborted));
+        Subject createdSubject;
+        try
+        {
+            createdSubject = await _authorizationService.CreateSubjectAsync(
+                subject, await HttpContext.CredentialMakerAsync(HttpContext.RequestAborted));
+        }
+        catch (MemberAccessChangedException)
+        {
+            return this.CallerAccessChangedProblem();
+        }
 
         _logger.LogDebug(
             "Successfully created subject: {Name} with ID: {Id}",

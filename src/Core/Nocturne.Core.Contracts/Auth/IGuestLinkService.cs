@@ -7,19 +7,20 @@ namespace Nocturne.Core.Contracts.Auth;
 /// </summary>
 public interface IGuestLinkService
 {
-    /// <param name="expiresNoLaterThan">
-    /// The latest the link may expire: the creator's own access end, so a link cannot outlast the
-    /// membership of the person who made it. The link is stored with the earlier of this and the
-    /// creator's access end read again under their lock (<see cref="IOAuthGrantRepository.CreateMadeAsync"/>),
-    /// so null leaves the link its normal lifetime only while the creator's access has no end.
+    /// <param name="creator">
+    /// Who makes the link, with the latest it may expire: the end of what they may give, so a link cannot
+    /// outlast the membership of the person who made it. The link is stored with the earliest of its normal
+    /// lifetime, this end and the creator's access end read again under their lock
+    /// (<see cref="IOAuthGrantRepository.CreateMadeAsync"/>), so no end leaves the link its normal lifetime only
+    /// while the creator's access has no end.
     /// </param>
+    /// <exception cref="MemberAccessChangedException">The creator was removed before the link was stored.</exception>
     Task<GuestLinkCreationResult> CreateGuestLinkAsync(
         Guid dataOwnerSubjectId,
-        Guid createdBySubjectId,
+        CredentialMaker creator,
         string label,
         string baseUrl,
         IReadOnlySet<string> creatorScopes,
-        DateTime? expiresNoLaterThan,
         IEnumerable<string>? scopes = null,
         bool limitTo24Hours = false,
         CancellationToken ct = default);

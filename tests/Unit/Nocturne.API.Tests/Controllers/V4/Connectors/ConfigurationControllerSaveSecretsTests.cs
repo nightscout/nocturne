@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Extensions;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Authorization;
 
@@ -64,7 +65,7 @@ public class ConfigurationControllerSaveSecretsTests
         Assert.IsType<OkObjectResult>(result);
         _configService.Verify(s => s.SaveSecretsAsync(
             "Nightscout", It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(),
-            It.Is<ConnectorSecretSaver?>(saver => saver != null && saver.Maker.SubjectId == _subjectId && saver.MayAdopt),
+            It.Is<ConnectorSecretSaver?>(saver => saver != null && saver.Maker != null && saver.Maker.SubjectId == _subjectId && saver.MayAdopt),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -80,7 +81,7 @@ public class ConfigurationControllerSaveSecretsTests
         Assert.IsType<OkObjectResult>(result);
         _configService.Verify(s => s.SaveSecretsAsync(
             "Nightscout", It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(),
-            It.Is<ConnectorSecretSaver?>(saver => saver != null && saver.Maker.SubjectId == _subjectId && !saver.MayAdopt),
+            It.Is<ConnectorSecretSaver?>(saver => saver != null && saver.Maker != null && saver.Maker.SubjectId == _subjectId && !saver.MayAdopt),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -97,7 +98,7 @@ public class ConfigurationControllerSaveSecretsTests
         Assert.IsType<OkObjectResult>(result);
         _configService.Verify(s => s.SaveSecretsAsync(
             "Nightscout", It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(),
-            It.Is<ConnectorSecretSaver?>(saver => saver != null && saver.Maker.SubjectId == _subjectId && !saver.MayAdopt),
+            It.Is<ConnectorSecretSaver?>(saver => saver != null && saver.Maker != null && saver.Maker.SubjectId == _subjectId && !saver.MayAdopt),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -105,12 +106,30 @@ public class ConfigurationControllerSaveSecretsTests
     [InlineData(AuthType.InstanceKey)]
     [InlineData(AuthType.PlatformAccess)]
     [InlineData(AuthType.ApiKey)]
-    public async Task OtherConnectorCredentials_FromAnyCredential_AreSaved(AuthType authType)
+    public async Task OtherConnectorCredentials_FromAnyCredential_AreSavedWithNoSaver(AuthType authType)
     {
         var result = await Controller(authType).SaveSecrets(
             "dexcom", new Dictionary<string, string> { ["password"] = "s" }, CancellationToken.None);
 
         Assert.IsType<OkObjectResult>(result);
+        _configService.Verify(s => s.SaveSecretsAsync(
+            "dexcom", It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(), null, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task NightscoutApiSecret_FromASessionWhoseGrantWasRevokedAfterItWasRead_IsSavedByASaverWithNoMakerWhoMayNotAdopt()
+    {
+        var controller = Controller(AuthType.SessionCookie);
+        controller.HttpContext.PresentRevokedGrant(_subjectId);
+
+        var result = await controller.SaveSecrets(
+            "Nightscout", new Dictionary<string, string> { ["ApiSecret"] = "s" }, CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(result);
+        _configService.Verify(s => s.SaveSecretsAsync(
+            "Nightscout", It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(),
+            It.Is<ConnectorSecretSaver?>(saver => saver != null && saver.Maker == null && !saver.MayAdopt),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

@@ -238,6 +238,17 @@ export function replaceWindow(
       ...[...fresh].sort((a, b) => a.startTime.getTime() - b.startTime.getTime()),
     ];
   };
+  // The server returns every marked period that reaches into the window, so an older copy that
+  // reaches into it goes: the period was removed, or it ended and, without an id of its own, came
+  // back under another key.
+  const swapDataExclusions = (
+    older: TransformedChartData["dataExclusionSpans"],
+    fresh: TransformedChartData["dataExclusionSpans"]
+  ) =>
+    swapSpans(
+      older.filter((s) => s.endTime != null && s.endTime.getTime() <= startTime),
+      fresh
+    );
   const peak = (floor: number, values: Iterable<number | null | undefined>) =>
     Math.max(floor, ...Array.from(values, (v) => v ?? 0));
   const trough = (ceiling: number, values: Iterable<number | null | undefined>) =>
@@ -310,7 +321,7 @@ export function replaceWindow(
     overrideSpans: swapSpans(current.overrideSpans, recent.overrideSpans),
     temporaryTargetSpans: swapSpans(current.temporaryTargetSpans, recent.temporaryTargetSpans),
     activitySpans: swapSpans(current.activitySpans, recent.activitySpans),
-    dataExclusionSpans: swapSpans(current.dataExclusionSpans, recent.dataExclusionSpans),
+    dataExclusionSpans: swapDataExclusions(current.dataExclusionSpans, recent.dataExclusionSpans),
     tempBasalSpans: swapSpans(current.tempBasalSpans, recent.tempBasalSpans),
     basalDeliverySpans: swapSpans(current.basalDeliverySpans, recent.basalDeliverySpans),
     lastPumpSyncMills: highestOf(current.lastPumpSyncMills, recent.lastPumpSyncMills),

@@ -32,7 +32,7 @@ public class OpenStateSpansFromSourcePostgresTests(OpenStateSpansFromSourcePostg
         }
 
         await using var db = TestContexts.Context(database.AppConnectionString, tenant);
-        var open = await LegacyTreatmentTables.OpenStateSpansFromSource(db, Source)
+        var open = await LegacyTreatmentTables.OpenStateSpansFromSource(db, Source, new DateTime(2026, 12, 1, 9, 0, 0, DateTimeKind.Utc))
             .Select(s => s.LegacyId)
             .ToListAsync();
 
@@ -44,6 +44,7 @@ public class OpenStateSpansFromSourcePostgresTests(OpenStateSpansFromSourcePostg
     {
         var tenant = Guid.NewGuid();
         await NpgsqlTestCommands.SeedTenantAsync(database.MigratorConnectionString, tenant);
+        const string trio = "\"eventType\":\"Exercise\"";
         var ended = new DateTime(2026, 12, 1, 9, 0, 0, DateTimeKind.Utc);
         await using (var seed = TestContexts.Context(database.AppConnectionString, tenant))
         {
@@ -52,16 +53,22 @@ public class OpenStateSpansFromSourcePostgresTests(OpenStateSpansFromSourcePostg
                 Override(tenant, "zero-duration", ended, Indefinite, Duration(0)),
                 Override(tenant, "given-duration", ended, Indefinite, Duration(30)),
                 Override(tenant, "finite", ended, Duration(0)),
+                Override(tenant, "outside-grace", ended.AddHours(-1), trio),
+                Override(tenant, "recently-ended-trio", ended.AddMinutes(-59), trio),
+                Override(tenant, "ending-trio", ended, trio),
+                Override(tenant, "running-trio", ended.AddMinutes(1), trio),
+                Override(tenant, "other-finite", ended.AddMinutes(1)),
                 Override(tenant, "running", null));
             await seed.SaveChangesAsync();
         }
 
         await using var db = TestContexts.Context(database.AppConnectionString, tenant);
-        var open = await LegacyTreatmentTables.OpenStateSpansFromSource(db, Source)
+        var open = await LegacyTreatmentTables.OpenStateSpansFromSource(db, Source, ended)
             .Select(s => s.LegacyId)
             .ToListAsync();
 
-        open.Should().BeEquivalentTo(["no-duration", "zero-duration", "running"]);
+        open.Should().BeEquivalentTo(
+            ["no-duration", "zero-duration", "running", "recently-ended-trio", "ending-trio", "running-trio"]);
     }
 
     private const string Indefinite = "\"durationType\":\"indefinite\"";

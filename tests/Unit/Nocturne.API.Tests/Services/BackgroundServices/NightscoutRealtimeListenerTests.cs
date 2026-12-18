@@ -247,22 +247,6 @@ public class NightscoutRealtimeListenerTests
         };
 
     /// <summary>
-    /// SocketIOClient bounds the whole connect-with-retries operation with
-    /// <c>new CancellationTokenSource(ReconnectionAttempts * ReconnectionDelayMax)</c>, evaluated in
-    /// int arithmetic. A product above <see cref="int.MaxValue"/> wraps negative and ConnectAsync
-    /// throws ArgumentOutOfRangeException before attempting a single connection, so every tenant
-    /// silently loses its real-time listener.
-    /// </summary>
-    [Fact]
-    public void ReconnectionBudget_FitsWithinInt()
-    {
-        var product = (long)NightscoutConnectorBackgroundService.ReconnectionAttempts
-            * NightscoutConnectorBackgroundService.ReconnectionDelayMaxMs;
-
-        Assert.InRange(product, 1, int.MaxValue);
-    }
-
-    /// <summary>
     /// A tenant with an enabled connector pointing at an unreachable instance must fall back to
     /// polling. Regression test for the reconnection-budget overflow: the resulting
     /// ArgumentOutOfRangeException was swallowed by the per-tenant catch, so the only visible
@@ -360,8 +344,8 @@ public class NightscoutRealtimeListenerTests
     }
 
     /// <summary>
-    /// A socket that exhausts its reconnection budget stops trying and reports Connected == false, but
-    /// stays in the tracking dictionary. A repeat listener-startup pass must evict and dispose it so a
+    /// A socket that lost its connection reports Connected == false, but stays in the tracking
+    /// dictionary. A repeat listener-startup pass must evict and dispose it so a
     /// fresh client can take its place, rather than treating the tenant as already covered.
     /// </summary>
     [Fact]
@@ -652,6 +636,160 @@ public class NightscoutRealtimeListenerTests
             logger.Entries.Should().Contain(e => e.Message.Contains("WebSocket upgrade failed"));
             logger.Entries.Should().NotContain(e => e.Message.Contains("Failed to connect Socket.IO"));
             AssertEachRequestWentThroughTheRealtimeClient(site, sent);
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// A site that restarts forgets the listener's session and answers each poll of it 400. The
+    /// listener must give the session up rather than poll it again as fast as the site answers.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_SiteForgetsThePollingSession_StopsPollingIt()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var site = new EngineIoSite(refuseWebSockets: true);
+        await using var app = await site.StartAsync();
+        var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
+        var clock = new FakeTimeProvider();
+        var sut = NewRefusedUpgradeService(db, config, clock);
+
+        try
+        {
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            var client = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            client.Connected.Should().BeTrue();
+
+            var before = site.Requests.Count;
+            site.Restart(refuseHandshakes: true);
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            var sent = site.Requests.Count - before;
+
+            sent.Should().BeLessThanOrEqualTo(3, $"the site was sent {sent} requests in two seconds");
+            client.Connected.Should().BeFalse();
+
+            // A connection lost this soon counts as a failed connect: the tenant is held.
+            before = site.Requests.Count;
+            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+            site.Requests.Count.Should().Be(before);
+            SocketClients(sut).Should().BeEmpty();
+
+            clock.Advance(RealtimeReconnectBackoff.FirstDelay);
+            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+            site.Requests.Count.Should().Be(before + 1, "the hold has passed, and the refused handshake fails at once");
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// A site that answers the handshake 400 fails the connect at once, and is asked again only after
+    /// a hold that doubles with each failure in a row, not on every supervision pass.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_SiteRefusingTheHandshake_IsAskedAgainOnlyAfterAGrowingHold()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var site = new EngineIoSite();
+        site.Restart(refuseHandshakes: true);
+        await using var app = await site.StartAsync();
+        var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
+        var clock = new FakeTimeProvider();
+        var sut = NewRefusedUpgradeService(db, config, clock);
+
+        async Task<int> PassAsync()
+        {
+            var before = site.Requests.Count;
+            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+            return site.Requests.Count - before;
+        }
+
+        (await PassAsync()).Should().Be(1);
+        (await PassAsync()).Should().Be(0);
+
+        clock.Advance(RealtimeReconnectBackoff.FirstDelay / 2 - TimeSpan.FromSeconds(1));
+        (await PassAsync()).Should().Be(0);
+        clock.Advance(RealtimeReconnectBackoff.FirstDelay / 2 + TimeSpan.FromSeconds(1));
+        (await PassAsync()).Should().Be(1);
+
+        clock.Advance(RealtimeReconnectBackoff.FirstDelay - TimeSpan.FromSeconds(1));
+        (await PassAsync()).Should().Be(0);
+        clock.Advance(RealtimeReconnectBackoff.FirstDelay + TimeSpan.FromSeconds(1));
+        (await PassAsync()).Should().Be(1);
+
+        SocketClients(sut).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A connection that lasted and is then lost, as when the site restarts, is connected again within
+    /// seconds, without waiting for the next supervision pass.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_ConnectionThatLastedIsLost_ConnectsAgainSoon()
+    {
+        var tenantId = Guid.NewGuid();
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(tenantId, "test-tenant");
+        var site = new EngineIoSite(refuseWebSockets: true);
+        await using var app = await site.StartAsync();
+        var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
+        var clock = new FakeTimeProvider();
+        var sut = NewRefusedUpgradeService(db, config, clock);
+
+        try
+        {
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            var lost = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            clock.Advance(RealtimeReconnectBackoff.StableConnection);
+
+            site.Restart();
+            var lostAt = clock.GetUtcNow();
+            await Eventually.UntilAsync("the listener to see the session is gone", () => !lost.Connected);
+            await Eventually.UntilAsync("the listener to connect again", () =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(1));
+                return SocketClients(sut).TryGetValue(tenantId, out var client) && client != lost && client.Connected;
+            });
+
+            (clock.GetUtcNow() - lostAt).Should().BeLessThan(ConnectorRealtimeSupervisor.SupervisionInterval / 2);
+            site.WebSocketRequests.Should().Be(1, "the site's upgrade is known to fail");
+        }
+        finally
+        {
+            await InvokeStopRealtimeListenersAsync(sut);
+        }
+    }
+
+    /// <summary>
+    /// Two passes that overlap connect a tenant once: the second leaves it to the first.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_PassesOverlap_ConnectsTheTenantOnce()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var site = new EngineIoSite(refuseWebSockets: true);
+        await using var app = await site.StartAsync();
+        var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
+        var clock = new FakeTimeProvider();
+        var sut = NewRefusedUpgradeService(db, config, clock);
+
+        try
+        {
+            var first = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+            await Eventually.UntilAsync("the WebSocket handshake to be refused", () => site.WebSocketRequests > 0);
+
+            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+            first.IsCompleted.Should().BeFalse();
+
+            clock.Advance(sut.ConnectTimeout);
+            await first.WaitAsync(Eventually.DefaultPatience);
+
+            site.WebSocketRequests.Should().Be(1);
+            SocketClients(sut).Values.Should().ContainSingle().Which.Connected.Should().BeTrue();
         }
         finally
         {
