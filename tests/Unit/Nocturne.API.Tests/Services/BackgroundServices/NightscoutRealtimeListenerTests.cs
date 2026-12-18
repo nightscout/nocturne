@@ -786,16 +786,15 @@ public class NightscoutRealtimeListenerTests
 
             site.Restart(refuseHandshakes: true);
             var lostAt = clock.GetUtcNow();
-            for (var attempt = 0; attempt < 2; attempt++)
-            {
-                var before = site.Requests.Count;
-                await PassQuickRetryAsync(logger, clock, attempt);
-                await Eventually.UntilAsync(
-                    $"retry {attempt + 1} to be refused", () => site.Requests.Count > before);
-            }
+            var before = site.Requests.Count;
+            await PassQuickRetryAsync(logger, clock, attempt: 0);
+            await PassQuickRetryAsync(logger, clock, attempt: 1);
 
+            // Retry 3 is scheduled only once retry 2 was refused, so the site comes back after both.
+            await QuickRetryScheduledAsync(logger, attempt: 2);
+            site.Requests.Count.Should().BeGreaterThanOrEqualTo(before + 2, "each retry was a refused handshake");
             site.Restart();
-            await PassQuickRetryAsync(logger, clock, attempt: 2);
+            clock.Advance(RealtimeReconnectBackoff.QuickRetryWait(2, jitter: 1));
             await ConnectedAgainAsync(sut, tenantId, lost);
 
             (clock.GetUtcNow() - lostAt).Should().BeLessThan(TimeSpan.FromMinutes(2));
@@ -1365,11 +1364,18 @@ public class NightscoutRealtimeListenerTests
     private static async Task PassQuickRetryAsync(
         ListLogger logger, FakeTimeProvider clock, int attempt, int occurrence = 1)
     {
-        await Eventually.UntilAsync(
-            $"retry {attempt + 1} to be scheduled",
-            () => logger.Messages.Count(m => m.Contains("again in") && m.Contains($"(attempt {attempt + 1})")) >= occurrence);
+        await QuickRetryScheduledAsync(logger, attempt, occurrence);
         clock.Advance(RealtimeReconnectBackoff.QuickRetryWait(attempt, jitter: 1));
     }
+
+    /// <summary>
+    /// Waits until the listener has scheduled quick retry <paramref name="attempt"/> (from 0) for the
+    /// <paramref name="occurrence"/>th time.
+    /// </summary>
+    private static Task QuickRetryScheduledAsync(ListLogger logger, int attempt, int occurrence = 1) =>
+        Eventually.UntilAsync(
+            $"retry {attempt + 1} to be scheduled",
+            () => logger.Messages.Count(m => m.Contains("again in") && m.Contains($"(attempt {attempt + 1})")) >= occurrence);
 
     /// <summary>The tenant's listener once a client other than <paramref name="lost"/> is connected.</summary>
     private static async Task<SocketIO> ConnectedAgainAsync(

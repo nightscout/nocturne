@@ -318,10 +318,13 @@ public class NightscoutConnectorBackgroundService
         // forgets it on every reconnect. It answers authorize with a full dataUpdate, so each
         // (re)connect syncs once: the catch-up for whatever changed while the socket was down.
         var authorize = AuthorizeMessage(apiSecret, address.Token);
+        // Stamped by whichever comes first: the library raises OnConnected in the background, which can
+        // run after ConnectAsync has returned.
         long connectedAtTicks = 0;
+        void StampConnected() => Interlocked.CompareExchange(ref connectedAtTicks, Clock.GetUtcNow().UtcTicks, 0);
         client.OnConnected += (_, _) =>
         {
-            Volatile.Write(ref connectedAtTicks, Clock.GetUtcNow().UtcTicks);
+            StampConnected();
             Observe(AuthorizeAsync(client, authorize, tenantSlug), tenantSlug);
         };
         client.OnDisconnected += (_, reason) =>
@@ -340,6 +343,7 @@ public class NightscoutConnectorBackgroundService
             using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
 
             await client.ConnectAsync(connectCts.Token);
+            StampConnected();
             return (client, false);
         }
         catch (Exception ex)
