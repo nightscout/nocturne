@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Services.Migration;
 using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
@@ -172,19 +173,24 @@ internal static class DatabaseStartup
                 await CredentialAtRestStartupTask.RunAsync(services, ct);
                 var conditions = await ConditionSchemaMigration.RunAsync(services, ct);
                 var usernames = await MemberUsernameBackfill.RunAsync(services, ct);
-                return UnfinishedDataPasses(conditions, usernames);
+                var sources = await MigrationSourceHashRewrite.RunAsync(services, ct);
+                return UnfinishedDataPasses(conditions, usernames, sources);
             });
     }
 
     /// <summary>What the data passes left, one entry for each pass that failed for a tenant.</summary>
     internal static IReadOnlyList<string> UnfinishedDataPasses(
-        ConditionSchemaMigration.Summary conditions, MemberUsernameBackfill.Summary usernames)
+        ConditionSchemaMigration.Summary conditions,
+        MemberUsernameBackfill.Summary usernames,
+        MigrationSourceHashRewrite.Summary sources)
     {
         var unfinished = new List<string>();
         if (conditions.TenantsFailed > 0)
             unfinished.Add($"the alert condition rewrite, which failed for {conditions.TenantsFailed} tenant(s) ({TenantIds(conditions.FailedTenants)})");
         if (usernames.TenantsFailed > 0)
             unfinished.Add($"the member username copy, which failed for {usernames.TenantsFailed} tenant(s) ({TenantIds(usernames.FailedTenants)})");
+        if (sources.TenantsFailed > 0)
+            unfinished.Add($"the migration source digests, which failed for {sources.TenantsFailed} tenant(s) ({TenantIds(sources.FailedTenants)})");
         return unfinished;
     }
 
