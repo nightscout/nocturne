@@ -118,8 +118,7 @@ public partial class StatisticsControllerTests
                 _tempBasalRepoMock.Object,
                 _deviceEventRepoMock.Object,
                 _glucoseRepoMock.Object,
-                _targetRangeScheduleRepoMock.Object,
-                _activeProfileResolverMock.Object,
+                TargetRangeResolvers.Over(_activeProfileResolverMock.Object, _targetRangeScheduleRepoMock.Object),
                 statistics,
                 _aidMetricsServiceMock.Object,
                 new DeviceDateClockResolver(
@@ -127,7 +126,7 @@ public partial class StatisticsControllerTests
                     tenantClock,
                     readContext,
                     new ShareClockDouble(_therapySettingsResolverMock.Object)),
-                TimeProvider.System),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<AidSystemMetricsReader>.Instance),
             new RangeAnalyticsReader(
                 _glucoseRepoMock.Object,
                 _bolusRepoMock.Object,
@@ -135,10 +134,8 @@ public partial class StatisticsControllerTests
                 _patientDeviceRepoMock.Object,
                 statistics,
                 tenantClock,
-                _activeProfileResolverMock.Object,
-                _targetRangeScheduleRepoMock.Object,
+                TargetRangeResolvers.Over(_activeProfileResolverMock.Object, _targetRangeScheduleRepoMock.Object),
                 insulinDelivery,
-                clock,
                 Mock.Of<ILogger<RangeAnalyticsReader>>()),
             insulinDelivery,
             new PunchCardReader(_glucoseRepoMock.Object, _carbIntakeRepoMock.Object, insulinDelivery, statistics, clock),
@@ -418,12 +415,9 @@ public partial class StatisticsControllerTests
         {
             new() { Time = "00:00", TimeAsSeconds = 0, Low = 80, High = 160 },
         };
-        _activeProfileResolverMock
-            .Setup(r => r.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("Default");
         _targetRangeScheduleRepoMock
-            .Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TargetRangeSchedule { Entries = scheduleEntries });
+            .Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TargetRangeSchedule { Entries = scheduleEntries }]);
         _therapySettingsResolverMock
             .Setup(r => r.GetTimezoneAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync("UTC");
@@ -457,12 +451,9 @@ public partial class StatisticsControllerTests
         {
             new() { Time = "00:00", TimeAsSeconds = 0, Low = 80, High = 160 },
         };
-        _activeProfileResolverMock
-            .Setup(r => r.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("Default");
         _targetRangeScheduleRepoMock
-            .Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TargetRangeSchedule { Entries = scheduleEntries });
+            .Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TargetRangeSchedule { Entries = scheduleEntries }]);
         _therapySettingsResolverMock
             .Setup(r => r.GetTimezoneAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync("UTC");
@@ -490,11 +481,8 @@ public partial class StatisticsControllerTests
         SetupEmptyTreatments();
         SetupAnalysis();
 
-        _activeProfileResolverMock
-            .Setup(r => r.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("Default");
         _targetRangeScheduleRepoMock
-            .Setup(r => r.GetActiveAtAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetByProfileNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new Npgsql.NpgsqlException("db down"));
 
         var controller = CreateController();
@@ -603,12 +591,9 @@ public partial class StatisticsControllerTests
         SetupGlucose(new List<SensorGlucose>());
         SetupEmptyTreatments();
         SetupAnalysis();
-        _activeProfileResolverMock
-            .Setup(r => r.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("Default");
         _targetRangeScheduleRepoMock
-            .Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TargetRangeSchedule { Entries = schedule });
+            .Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TargetRangeSchedule { Entries = schedule }]);
         _therapySettingsResolverMock
             .Setup(r => r.GetTimezoneAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(timezone);
@@ -679,12 +664,9 @@ public partial class StatisticsControllerTests
         SetupGlucose(new List<SensorGlucose>());
         SetupEmptyTreatments();
         SetupAnalysis();
-        _activeProfileResolverMock
-            .Setup(r => r.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("Default");
         _targetRangeScheduleRepoMock
-            .Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TargetRangeSchedule { Entries = schedule });
+            .Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TargetRangeSchedule { Entries = schedule }]);
         _therapySettingsResolverMock
             .Setup(r => r.GetTimezoneAsync(null, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("db down"));
@@ -739,12 +721,9 @@ public partial class StatisticsControllerTests
         {
             new() { Time = "00:00", TimeAsSeconds = 0, Low = 80, High = 160 },
         };
-        _activeProfileResolverMock
-            .Setup(r => r.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("Default");
         _targetRangeScheduleRepoMock
-            .Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TargetRangeSchedule { Entries = scheduleEntries });
+            .Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TargetRangeSchedule { Entries = scheduleEntries }]);
         _therapySettingsResolverMock
             .Setup(r => r.GetTimezoneAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync("Europe/Stockholm");
@@ -3252,7 +3231,7 @@ public partial class StatisticsControllerTests
         using var cts = new CancellationTokenSource();
 
         _activeProfileResolverMock
-            .Setup(r => r.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetPermanentActiveAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException(cts.Token));
 
         var act = async () => await CreateController()
@@ -3345,8 +3324,8 @@ public partial class StatisticsControllerTests
         var start = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
 
         _activeProfileResolverMock
-            .Setup(r => r.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("no active profile"));
+            .Setup(r => r.GetPermanentActiveAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Npgsql.NpgsqlException("db down"));
         SetupAidMetricsEcho();
 
         var result = await CreateController()

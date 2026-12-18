@@ -346,12 +346,13 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         (await request.Cache.GlucoseAsync(request, cancellationToken), await request.Cache.AnalysisAsync(request, cancellationToken));
 
     /// <summary>
-    /// The target range schedule in force (<see cref="RangeAnalyticsReader.ReadScheduleAsync"/>), read once per run
-    /// (<see cref="ReportRunCache.ScheduleAsync"/>).
+    /// The target range schedule in force at the range's end (<see cref="RangeAnalyticsReader.ReadScheduleAsync"/>), read
+    /// once per run and end (<see cref="ReportRunCache.ScheduleAsync"/>).
     /// </summary>
     private static Task<TargetRangeSchedule?> ScheduleAsync(ReportDatasetRequest request, CancellationToken cancellationToken) =>
         request.Cache.ScheduleAsync(
-            request, () => request.Services.GetRequiredService<RangeAnalyticsReader>().ReadScheduleAsync(null, cancellationToken));
+            request,
+            () => request.Services.GetRequiredService<RangeAnalyticsReader>().ReadScheduleAsync(request.To.UtcDateTime, cancellationToken));
 
     /// <summary>
     /// The person's own target range (<see cref="ScheduleAsync"/>) and the time <paramref name="entries"/> spent against
@@ -366,6 +367,7 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
             return null;
 
         var schedule = await ScheduleAsync(request, cancellationToken);
+        // The schedule is local clock time, so it is placed in the tenant clock's zone.
         var zone = (await request.Cache.ClockAsync(request, cancellationToken)).Zone;
         var own = request.Services.GetRequiredService<RangeAnalyticsReader>().PersonalRange(schedule, entries, zone);
         if (own is not null)

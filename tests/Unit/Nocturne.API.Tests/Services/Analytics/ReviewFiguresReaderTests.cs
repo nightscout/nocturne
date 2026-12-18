@@ -120,8 +120,7 @@ public class ReviewFiguresReaderTests
             Mock.Of<IPatientDeviceRepository>(),
             statistics,
             clock,
-            Mock.Of<IActiveProfileResolver>(),
-            Mock.Of<ITargetRangeScheduleRepository>(),
+            Mock.Of<ITargetRangeResolver>(),
             new InsulinDeliveryReader(
                 Mock.Of<IBolusRepository>(),
                 Mock.Of<ICarbIntakeRepository>(),
@@ -131,7 +130,6 @@ public class ReviewFiguresReaderTests
                 MockBasalSegments.None().Object,
                 statistics,
                 TimeProvider.System),
-            TimeProvider.System,
             NullLogger<RangeAnalyticsReader>.Instance);
         var lean = new ReviewFiguresReader(
             provider.GetRequiredService<ScopeConnection>(), records.Object, glucose.Object, clock, statistics);
