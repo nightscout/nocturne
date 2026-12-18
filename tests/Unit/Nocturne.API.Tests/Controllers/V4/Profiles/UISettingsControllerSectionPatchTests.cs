@@ -146,6 +146,19 @@ public class UISettingsControllerSectionPatchTests
     }
 
     [Fact]
+    public async Task ALongUnknownPatchKey_IsQuotedCutToTheBoundInTheRefusal()
+    {
+        var controller = NewController();
+        var key = new string('k', 500);
+
+        var result = await controller.PatchFeatures("{\"" + key + "\":{\"enabled\":true}}");
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject.Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Detail.Should().Contain($"{new string('k', 61)}... is not a property of")
+            .And.NotContain(new string('k', 62));
+    }
+
+    [Fact]
     public async Task APatchKeyInsideAListItem_IsCheckedToo()
     {
         var controller = NewController();

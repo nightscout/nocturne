@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services;
 using Nocturne.Core.Contracts.Translations;
 using Nocturne.Core.Models.Translations;
@@ -161,7 +162,7 @@ public partial class TranslationsController(
         if (HttpContext.GetSubjectId() is null)
             return Unauthorized();
         if (!LocalePattern().IsMatch(locale))
-            return this.BadRequestProblem($"Invalid locale: {locale}");
+            return this.BadRequestProblem($"Invalid locale: {LogText.Quote(locale)}");
 
         return Ok(await draftService.GetDraftsAsync(locale, ct));
     }
@@ -181,7 +182,7 @@ public partial class TranslationsController(
         if (HttpContext.GetSubjectId() is null)
             return Unauthorized();
         if (!LocalePattern().IsMatch(request.Locale))
-            return this.BadRequestProblem($"Invalid locale: {request.Locale}");
+            return this.BadRequestProblem($"Invalid locale: {LogText.Quote(request.Locale)}");
         var entriesError = ValidateEntries(request.Entries, allowEmptyTranslations: true);
         if (entriesError is not null)
             return entriesError;
@@ -206,7 +207,7 @@ public partial class TranslationsController(
         if (HttpContext.GetSubjectId() is null)
             return Unauthorized();
         if (!LocalePattern().IsMatch(locale))
-            return this.BadRequestProblem($"Invalid locale: {locale}");
+            return this.BadRequestProblem($"Invalid locale: {LogText.Quote(locale)}");
 
         await draftService.ClearDraftsAsync(locale, ct);
         return NoContent();
@@ -225,7 +226,7 @@ public partial class TranslationsController(
         if (HttpContext.GetSubjectId() is null)
             return Unauthorized();
         if (!LocalePattern().IsMatch(request.Locale))
-            return this.BadRequestProblem($"Invalid locale: {request.Locale}");
+            return this.BadRequestProblem($"Invalid locale: {LogText.Quote(request.Locale)}");
         var contributorError = ValidateContributor(request.Contributor, request.Note);
         if (contributorError is not null)
             return contributorError;
@@ -258,7 +259,7 @@ public partial class TranslationsController(
     internal ObjectResult? Validate(TranslationContributionRequest request, int maxEntries = MaxEntries)
     {
         if (!LocalePattern().IsMatch(request.Locale))
-            return this.BadRequestProblem($"Invalid locale: {request.Locale}");
+            return this.BadRequestProblem($"Invalid locale: {LogText.Quote(request.Locale)}");
 
         return ValidateEntries(request.Entries, allowEmptyTranslations: false, maxEntries)
             ?? ValidateContributor(request.Contributor, request.Note);

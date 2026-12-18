@@ -12,7 +12,12 @@
 //! same [`super::pipelines`] data, and the [`Warmed`] handles must outlive
 //! wgpu's creates: Dawn's caches hold their entries weakly.
 
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::rc::Rc;
+
 use js_sys::{Array, Function, Object, Reflect};
+use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
@@ -83,14 +88,22 @@ impl Warmup {
             (Some(Some(module)), Some(Some(layout))) => Some((module.clone(), layout.clone())),
             _ => None,
         };
-        for desc in &plan.compute {
-            if let Some((module, layout)) = pair(desc.module, desc.layout) {
-                self.compute(desc, &module, &layout);
-            }
-        }
+        // Dawn's workers take the requests in order and there are fewer of
+        // them than pipelines, so the last one asked for finishes last
+        // however long it takes. The display shader is the slowest compile by
+        // a wide margin (about 130 ms against 25-110 ms) and a plan lists it
+        // and its other heavy passes last, so the requests go out in reverse:
+        // asked for first, it bounds the batch at its own length instead of
+        // at a queue's wait plus that (205 ms against 154 ms, measured cold
+        // in Chrome 158 on D3D12).
         for desc in &plan.render {
             if let Some((module, layout)) = pair(desc.module, desc.layout) {
                 self.fullscreen(desc.pipeline, &module, &layout, desc.format);
+            }
+        }
+        for desc in plan.compute.iter().rev() {
+            if let Some((module, layout)) = pair(desc.module, desc.layout) {
+                self.compute(desc, &module, &layout);
             }
         }
     }
@@ -208,24 +221,113 @@ pub(super) fn preferred_canvas_format() -> Option<wgpu::TextureFormat> {
     }
 }
 
-/// Resolves in a later task (`setTimeout(0)`), so the device calls made
-/// before it reach the GPU process as a command batch of their own.
+thread_local! {
+    static TASKS: Option<TaskQueue> = TaskQueue::new();
+}
+
+/// One `MessageChannel` whose messages each start a task and resolve the
+/// oldest waiting [`next_task`].
+struct TaskQueue {
+    port: JsValue,
+    post: Function,
+    waiting: Rc<RefCell<VecDeque<Function>>>,
+    _on_message: Closure<dyn FnMut()>,
+}
+
+impl TaskQueue {
+    fn new() -> Option<TaskQueue> {
+        let constructor: Function =
+            Reflect::get(&js_sys::global(), &JsValue::from_str("MessageChannel"))
+                .ok()?
+                .dyn_into()
+                .ok()?;
+        let channel = Reflect::construct(&constructor, &Array::new()).ok()?;
+        let receiver = Reflect::get(&channel, &JsValue::from_str("port1")).ok()?;
+        let port = Reflect::get(&channel, &JsValue::from_str("port2")).ok()?;
+        let post: Function = Reflect::get(&port, &JsValue::from_str("postMessage"))
+            .ok()?
+            .dyn_into()
+            .ok()?;
+        let waiting: Rc<RefCell<VecDeque<Function>>> = Rc::default();
+        let queue = Rc::clone(&waiting);
+        let on_message = Closure::<dyn FnMut()>::new(move || {
+            let next = queue.borrow_mut().pop_front();
+            if let Some(resolve) = next {
+                let _ = resolve.call0(&JsValue::UNDEFINED);
+            }
+        });
+        Reflect::set(
+            &receiver,
+            &JsValue::from_str("onmessage"),
+            on_message.as_ref(),
+        )
+        .ok()?;
+        Some(TaskQueue {
+            port,
+            post,
+            waiting,
+            _on_message: on_message,
+        })
+    }
+
+    fn schedule(&self, resolve: &Function) -> bool {
+        self.waiting.borrow_mut().push_back(resolve.clone());
+        if self.post.call1(&self.port, &JsValue::NULL).is_ok() {
+            return true;
+        }
+        self.waiting.borrow_mut().pop_back();
+        false
+    }
+}
+
+fn set_timeout(resolve: &Function) -> bool {
+    let global = js_sys::global();
+    Reflect::get(&global, &JsValue::from_str("setTimeout"))
+        .ok()
+        .and_then(|f| f.dyn_into::<Function>().ok())
+        .is_some_and(|set_timeout| {
+            set_timeout
+                .call2(&global, resolve, &JsValue::from(0))
+                .is_ok()
+        })
+}
+
+/// Resolves in a later task, so the device calls made before it reach the
+/// GPU process as a command batch of their own. The task is a
+/// `MessageChannel` message: a chain of `setTimeout(0)` is clamped to 4 ms a
+/// step once it nests five deep, which cost the engine's twenty-odd creates
+/// 100 ms of waiting (measured in Chrome 158). `setTimeout` is the fallback.
 pub(super) async fn next_task() {
     let promise = js_sys::Promise::new(&mut |resolve, _reject| {
-        let global = js_sys::global();
-        let scheduled = Reflect::get(&global, &JsValue::from_str("setTimeout"))
-            .ok()
-            .and_then(|f| f.dyn_into::<Function>().ok())
-            .is_some_and(|set_timeout| {
-                set_timeout
-                    .call2(&global, &resolve, &JsValue::from(0))
-                    .is_ok()
-            });
-        if !scheduled {
+        let scheduled = TASKS
+            .try_with(|tasks| tasks.as_ref().is_some_and(|tasks| tasks.schedule(&resolve)))
+            .unwrap_or(false);
+        if !scheduled && !set_timeout(&resolve) {
             let _ = resolve.call0(&JsValue::UNDEFINED);
         }
     });
     let _ = JsFuture::from(promise).await;
+}
+
+/// Compiles `plans` in the background, then runs each of `creates` in a task
+/// of its own while the warmed objects are alive. Each is expected to make
+/// one of wgpu's synchronous creates for a pipeline of `plans` (and to do
+/// nothing if the pipeline was needed, and so built, in the meantime).
+pub(super) fn warm_deferred(
+    device: &wgpu::Device,
+    plans: Vec<Plan>,
+    creates: Vec<Box<dyn FnOnce()>>,
+) {
+    let device = device.clone();
+    wasm_bindgen_futures::spawn_local(async move {
+        let refs: Vec<&Plan> = plans.iter().collect();
+        let warmed = warm(&device, &refs).await;
+        for create in creates {
+            next_task().await;
+            create();
+        }
+        drop(warmed);
+    });
 }
 
 fn format_name(format: wgpu::TextureFormat) -> Option<&'static str> {

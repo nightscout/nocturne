@@ -259,6 +259,7 @@ public class NightscoutAuthFailureTests
             registration.Object,
             new NightscoutLookups(),
             SettableTenantAccessor.Resolved(),
+            TimeProvider.System,
             Mock.Of<IConnectorPublisher>());
     }
 

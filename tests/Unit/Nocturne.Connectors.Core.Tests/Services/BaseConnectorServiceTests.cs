@@ -29,7 +29,7 @@ public class BaseConnectorServiceTests
             IRetryDelayStrategy? retryDelayStrategy = null)
             : base(httpClient,
                 new ConnectorServerResolver<TestConfig>(null, null, null),
-                logger, retryDelayStrategy ?? new RecordingRetryDelayStrategy(), publisher, timeProvider)
+                logger, retryDelayStrategy ?? new RecordingRetryDelayStrategy(), timeProvider ?? TimeProvider.System, publisher)
         {
         }
 
@@ -90,7 +90,7 @@ public class BaseConnectorServiceTests
             new HttpClient(),
             new ConnectorServerResolver<TestConfig>(null, null, null),
             NullLogger<WindowProbe>.Instance,
-            new RecordingRetryDelayStrategy())
+            new RecordingRetryDelayStrategy(), timeProvider: TimeProvider.System)
     {
         public SyncRequest? Handed { get; private set; }
 
@@ -111,7 +111,7 @@ public class BaseConnectorServiceTests
             new HttpClient(),
             new ConnectorServerResolver<TestConfig>(null, null, null),
             new RecordedLogger<RefusedRun>(logger),
-            new RecordingRetryDelayStrategy())
+            new RecordingRetryDelayStrategy(), timeProvider: TimeProvider.System)
     {
         protected override string ConnectorSource => "test";
         public override string ServiceName => "Test";
@@ -155,7 +155,7 @@ public class BaseConnectorServiceTests
             new HttpClient(),
             new ConnectorServerResolver<TestConfig>(null, null, null),
             new RecordedLogger<ErrorProbe>(logger),
-            new RecordingRetryDelayStrategy())
+            new RecordingRetryDelayStrategy(), timeProvider: TimeProvider.System)
     {
         protected override string ConnectorSource => "test";
         public override string ServiceName => "Test";
@@ -424,8 +424,8 @@ public class BaseConnectorServiceTests
             new ConnectorServerResolver<TestConfig>(null, null, null),
             NullLogger<FirstSyncProbe>.Instance,
             new RecordingRetryDelayStrategy(),
-            publisher,
-            clock)
+            clock ?? TimeProvider.System,
+            publisher)
     {
         public Dictionary<ResumeFamily, DateTime?> Points { get; } = [];
 
@@ -547,6 +547,7 @@ public class BaseConnectorServiceTests
             new ConnectorServerResolver<TestConfig>(null, null, null),
             NullLogger<ScriptedConnectorService>.Instance,
             new RecordingRetryDelayStrategy(),
+            TimeProvider.System,
             publisher)
     {
         protected override string ConnectorSource => "test";

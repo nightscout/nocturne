@@ -20,7 +20,7 @@ public class LibreLinkAuthTokenProvider(
     ITenantAccessor tenantAccessor,
     ILogger<LibreLinkAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
-    TimeProvider? timeProvider = null
+    TimeProvider timeProvider
 ) : AuthTokenProviderBase<LibreLinkUpConnectorConfiguration>(
     httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
@@ -29,7 +29,7 @@ public class LibreLinkAuthTokenProvider(
         PropertyNameCaseInsensitive = true
     };
 
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     /// <summary>
     ///     LibreLinkUp tokens typically last 24 hours.

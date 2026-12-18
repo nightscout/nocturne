@@ -134,7 +134,7 @@ public class MyFitnessPalUserIdHeaderTests
         source.Paths.Should().Equal(MyFitnessPalConstants.Endpoints.Token);
         result.Success.Should().BeFalse();
         result.Reason.Should().Be(ConnectorSyncReason.SignInSavedAccountUnusable);
-        ConnectorErrorCategory.Classify(false, result.Message).Should().Be(ConnectorErrorCategory.Config);
+        ConnectorErrorCategory.Classify(false, null, result.Message).Should().Be(ConnectorErrorCategory.Config);
         fixture.Config.RefreshToken.Should().Be("refresh");
         ShouldHaveStored(fixture, refreshToken: "refresh", userId: "12\r\n345");
     }

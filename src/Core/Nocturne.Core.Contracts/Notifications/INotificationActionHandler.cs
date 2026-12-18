@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Notifications;
@@ -31,14 +32,12 @@ public readonly record struct NotificationActionResult(
 }
 
 /// <summary>
-/// Handles notification-specific actions. Registered per notification type string.
+/// Handles notification-specific actions. Registered per notification type.
 /// </summary>
 public interface INotificationActionHandler
 {
-    /// <summary>
-    /// The notification type string this handler is responsible for (e.g., "SuggestedMealMatch")
-    /// </summary>
-    string NotificationType { get; }
+    /// <summary>The notification type this handler is responsible for.</summary>
+    InAppNotificationType NotificationType { get; }
 
     /// <summary>
     /// The scope a caller needs, beyond the gate on the action endpoint, for this handler to run
@@ -51,12 +50,16 @@ public interface INotificationActionHandler
     /// <param name="notificationId">The notification ID being acted on.</param>
     /// <param name="actionId">The specific action to execute (e.g., "accept", "dismiss").</param>
     /// <param name="userId">The user executing the action.</param>
+    /// <param name="caller">
+    /// The authority the orchestrator admitted the run with. A handler acts with it and reads no other.
+    /// </param>
     /// <param name="sourceId">The source entity ID from the notification, if any.</param>
     /// <param name="metadata">Notification-specific metadata, if any.</param>
     Task<NotificationActionResult> HandleAsync(
         Guid notificationId,
         string actionId,
         string userId,
+        AlertAcknowledgementAuthority caller,
         string? sourceId,
         Dictionary<string, object>? metadata,
         CancellationToken cancellationToken = default);

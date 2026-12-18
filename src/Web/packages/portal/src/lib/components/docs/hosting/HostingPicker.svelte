@@ -1,7 +1,8 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { resolve } from "$app/paths";
-    import { RadioGroup, RadioGroupCard } from "@nocturne/ui/ui/radio-group";
+    import { RadioGroup } from "@nocturne/ui/ui/radio-group";
+    import ChoiceCard from "@nocturne/app/components/wizard/ChoiceCard.svelte";
     import { hosting, type Hosting } from "./hosting.svelte.js";
 
     interface Props {
@@ -72,9 +73,11 @@
             class="sm:grid-cols-2"
         >
             {#each OPTIONS as option (option.value)}
-                <RadioGroupCard value={option.value}>
-                    {@render card(option)}
-                </RadioGroupCard>
+                <ChoiceCard value={option.value}>
+                    <span class="flex flex-col gap-2 pr-7">
+                        {@render card(option)}
+                    </span>
+                </ChoiceCard>
             {/each}
         </RadioGroup>
         <p class="text-sm text-muted-foreground mt-3 mb-0">

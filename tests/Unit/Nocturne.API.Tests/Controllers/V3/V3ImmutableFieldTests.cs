@@ -602,7 +602,7 @@ public class V3ImmutableFieldTests
         var projection = new Mock<IProfileProjectionService>();
         projection.Setup(p => p.GetProfileByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _profileWrites.Setup(w => w.UpdateProfileAsync(Id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(stored);
+            .ReturnsAsync(new ProfileUpdate(stored, null));
         return WithRequest(new ProfileController(
             projection.Object, _profileWrites.Object, Mock.Of<IDocumentProcessingService>(),
             NullLogger<ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>()), body);
@@ -1085,7 +1085,7 @@ public class V3ImmutableFieldTests
         var projection = new Mock<IProfileProjectionService>();
         projection.Setup(p => p.GetProfileByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync((Profile?)null);
         _profileWrites.Setup(w => w.UpdateProfileAsync(Id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Profile { Id = Id });
+            .ReturnsAsync(new ProfileUpdate(new Profile { Id = Id }, null));
         var controller = WithRequest(
             new ProfileController(
                 projection.Object, _profileWrites.Object, Mock.Of<IDocumentProcessingService>(),

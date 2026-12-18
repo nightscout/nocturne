@@ -177,7 +177,7 @@ describe("summarizeCondition", () => {
         type: "threshold",
         threshold: { operator: "<", value_from: { fact: AlertLimitFact.TargetLow, offset: -18 } },
       })
-    ).toBe("Glucose below target low minus 1 mmol/L");
+    ).toBe("Glucose below target low minus 1.0 mmol/L");
     glucoseUnits.current = "mg/dl";
   });
 
@@ -255,7 +255,7 @@ describe("summarizeCondition", () => {
         type: "threshold",
         threshold: { operator: "<", value: 72, clear_margin: 18 },
       });
-      expect(summary).toBe("Glucose below 4 mmol/L, clear margin 1 mmol/L");
+      expect(summary).toBe("Glucose below 4.0 mmol/L, clear margin 1.0 mmol/L");
     } finally {
       glucoseUnits.current = "mg/dl";
     }
@@ -563,6 +563,12 @@ describe("summarizeCondition", () => {
         time_since_last_bolus: { operator: AlertComparisonOperator.Gt, minutes: 120 },
       })
     ).toBe("Time since last bolus > 2 hours");
+    expect(
+      summarizeCondition({
+        type: "time_since_last_fluid",
+        time_since_last_fluid: { operator: AlertComparisonOperator.Gte, minutes: 180 },
+      })
+    ).toBe("Time since last fluid ≥ 3 hours");
     const transmitterAge = (value: number, clear_margin?: number): ConditionNode => ({
       type: "transmitter_battery",
       transmitter_battery: {

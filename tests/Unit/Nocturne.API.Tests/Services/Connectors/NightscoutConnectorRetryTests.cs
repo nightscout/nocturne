@@ -42,7 +42,7 @@ public class NightscoutConnectorRetryTests
             Mock.Of<IRetryDelayStrategy>(),
             new ConnectorRegistration<NightscoutConnectorConfiguration>(config, "Nightscout"),
             new NightscoutLookups(),
-            SettableTenantAccessor.Resolved());
+            SettableTenantAccessor.Resolved(), timeProvider: TimeProvider.System);
 
         return (service, config);
     }

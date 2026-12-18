@@ -86,11 +86,7 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
         clamped.Signals.Single(s => s.Signal == "eHbA1c").State.Should().Be(ReportSignalAvailability.None);
         overview.Invocations.Count.Should().Be(reads);
     }
-    private static readonly string[] Everything =
-    [
-        Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead, Scope.TherapyRead, Scope.HeartRateRead, Scope.StepCountRead,
-        Scope.SleepRead, Scope.AlertsRead,
-    ];
+    private static readonly string[] Everything = ReportCatalogueTests.AllScopes;
 
     public sealed class Database() : MigratedDatabase("report_availability")
     {
@@ -232,10 +228,11 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
     internal static ReportSourceRepositories Repositories(INocturneDbContextFactory factory) => new(
         new HeartRateRepository(factory, TimeProvider.System),
         new StepCountRepository(factory, TimeProvider.System),
+        new FluidIntakeRepository(factory, TimeProvider.System),
         new BodyWeightRepository(factory, TimeProvider.System),
-        new SleepSessionRepository(factory),
-        new DndWindowRepository(factory),
-        new TrackerRepository(factory));
+        new SleepSessionRepository(factory, time: TimeProvider.System),
+        new DndWindowRepository(factory, time: TimeProvider.System),
+        new TrackerRepository(factory, timeProvider: TimeProvider.System));
 
     private static CategoryReadContext Clamped()
     {

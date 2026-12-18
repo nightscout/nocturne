@@ -41,10 +41,10 @@ public class MyFitnessPalConnectorService
         IRetryDelayStrategy retryDelayStrategy,
         MyFitnessPalAuthTokenProvider tokenProvider,
         [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService,
-        IConnectorPublisher? publisher = null,
-        TimeProvider? timeProvider = null
+        TimeProvider timeProvider,
+        IConnectorPublisher? publisher = null
     )
-        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, publisher, timeProvider)
+        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, timeProvider, publisher)
     {
         _configService = configService ?? throw new ArgumentNullException(nameof(configService));
         _mapper = new MyFitnessPalFoodEntryMapper(logger);
@@ -507,7 +507,7 @@ public class MyFitnessPalConnectorService
             _logger.LogError(
                 "MyFitnessPal GraphQL returned HTTP {StatusCode}: {ResponseBody}",
                 (int)response.StatusCode,
-                body.Length > 500 ? body[..500] : body);
+                ColumnText.Fit(body, 500));
             throw new HttpRequestException(
                 $"MyFitnessPal GraphQL returned HTTP {(int)response.StatusCode}",
                 null,

@@ -96,7 +96,7 @@ public class NightscoutClientSpanTests
                 services.GetRequiredService<IHttpClientFactory>(),
                 Options.Create(new CompatibilityProxyConfiguration()),
                 new NightscoutConnectorConfiguration { Url = $"http://127.0.0.1:{port}/{ShortSecret}?token={Token}" },
-                new NightscoutCircuitBreaker(),
+                new NightscoutCircuitBreaker(TimeProvider.System),
                 Mock.Of<ITenantAccessor>(),
                 Mock.Of<ICorrelationService>(),
                 CredentialRouteRedactor.Create(),

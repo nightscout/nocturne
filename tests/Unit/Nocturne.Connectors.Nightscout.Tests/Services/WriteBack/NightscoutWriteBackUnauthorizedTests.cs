@@ -27,7 +27,7 @@ public class NightscoutWriteBackUnauthorizedTests
         WriteBackEnabled = true,
     };
 
-    private readonly NightscoutCircuitBreaker _breaker = new();
+    private readonly NightscoutCircuitBreaker _breaker = new(TimeProvider.System);
 
     private NightscoutEntryWriteBackSink CreateSink(
         RecordingHttpMessageHandler handler,

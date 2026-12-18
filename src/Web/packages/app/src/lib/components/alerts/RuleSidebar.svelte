@@ -29,6 +29,7 @@
   import Moon from "@lucide/svelte/icons/moon";
   import Ban from "@lucide/svelte/icons/ban";
   import Timer from "@lucide/svelte/icons/timer";
+  import GlassWater from "@lucide/svelte/icons/glass-water";
   import type { AlertRuleResponse } from "@nocturne/api-client";
   import type { ConditionNode } from "./types";
   import { composeRuleTruth, type LeafTransitionLog } from "./leafEval";
@@ -138,6 +139,7 @@
     "calendar-days": CalendarDays,
     moon: Moon,
     timer: Timer,
+    "glass-water": GlassWater,
   };
 
   // Pin the rule under edit to the top so it's always visible. Other rules

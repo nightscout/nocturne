@@ -5,6 +5,7 @@ import {
   getGlucoseStatusClass,
   getGlucoseStatusColor,
   getGlucoseTileVariant,
+  getGlucoseVariantProperty,
 } from "./glucose-status";
 import { glucoseTileVariant } from "@nocturne/ui/glucose";
 
@@ -50,6 +51,22 @@ describe("getGlucoseTileVariant", () => {
   it("is neutral for a missing status or one this build does not know", () => {
     expect(getGlucoseTileVariant(undefined)).toBe("neutral");
     expect(getGlucoseTileVariant("SomethingNew" as GlucoseStatus)).toBe("neutral");
+  });
+});
+
+describe("getGlucoseVariantProperty", () => {
+  it.each([
+    ["very-low", "--glucose-very-low"],
+    ["low", "--glucose-low"],
+    ["in-range", "--glucose-in-range"],
+    ["high", "--glucose-high"],
+    ["very-high", "--glucose-very-high"],
+  ] as const)("names the custom property of %s", (variant, property) => {
+    expect(getGlucoseVariantProperty(variant)).toBe(property);
+  });
+
+  it("names none for the neutral fill", () => {
+    expect(getGlucoseVariantProperty("neutral")).toBeUndefined();
   });
 });
 

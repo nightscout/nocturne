@@ -2,7 +2,7 @@
 import { getRequestEvent, query } from "$app/server";
 import { z } from "zod";
 import { error } from "@sveltejs/kit";
-import { PREDICTIONS_UNAVAILABLE } from "#lib/api/predictions-messages.js";
+import { predictionsUnavailable } from "#lib/api/predictions-messages.svelte.js";
 import { errorStatus } from "#lib/forms/submit-error.js";
 import { toPredictionData } from "./prediction-data";
 
@@ -31,7 +31,7 @@ export const getPredictions = query(getPredictionsSchema, async (props) => {
     }
     if (errorStatus(err) === 401) locals.answerUnauthorizedQuery();
     console.error("Error loading predictions:", err);
-    throw error(500, PREDICTIONS_UNAVAILABLE);
+    throw error(500, predictionsUnavailable());
   }
 });
 

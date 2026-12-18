@@ -83,7 +83,7 @@ public class DemoSessionTrimPostgresTests(DemoSessionTrimPostgresTests.Database 
         new(Contexts(interceptors));
 
     private async Task<Guid> SubjectAsync(bool isDemoSubject) =>
-        await new SubjectRepository(Contexts(), AccountLinkRoutes.Off).CreateAsync(
+        await new SubjectRepository(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(
             new NewSubject($"visitor-{Guid.NewGuid():N}", IsDemoSubject: isDemoSubject), CancellationToken.None);
 
     /// <summary>Token hashes are unique across the database the test class shares.</summary>

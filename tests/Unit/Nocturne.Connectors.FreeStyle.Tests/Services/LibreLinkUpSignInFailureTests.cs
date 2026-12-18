@@ -77,17 +77,17 @@ public class LibreLinkUpSignInFailureTests
 
         using var provider = new LibreLinkAuthTokenProvider(
             authClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             resolver,
             ResolvedTenant.Accessor(),
             NullLogger<LibreLinkAuthTokenProvider>.Instance,
-            Mock.Of<IRetryDelayStrategy>());
+            Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
         var service = new LibreConnectorService(
             serviceClient,
             resolver,
             NullLogger<LibreConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            provider);
+            provider, timeProvider: TimeProvider.System);
 
         return await service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Glucose] },

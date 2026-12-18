@@ -18,7 +18,7 @@ public class AuthenticationFailureReasonTests
             : base(new HttpClient(),
                 new ConnectorServerResolver<TestConfig>(null, null, null),
                 NullLogger<TestConnectorService>.Instance,
-                new RecordingRetryDelayStrategy())
+                new RecordingRetryDelayStrategy(), timeProvider: TimeProvider.System)
         {
         }
 
@@ -89,7 +89,7 @@ public class AuthenticationFailureReasonTests
         result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
         result.Message.Should().Be("Sign-in failed: SignInUnavailable");
         result.Errors.Should().ContainSingle().Which.Should().Be(result.Message);
-        ConnectorErrorCategory.Classify(false, result.Message).Should().Be(
+        ConnectorErrorCategory.Classify(false, null, result.Message).Should().Be(
             ConnectorErrorCategory.Upstream, "the stored message is classified as the outage it is");
     }
 }

@@ -90,17 +90,17 @@ public class DexcomSignInFailureTests
 
         using var provider = new DexcomAuthTokenProvider(
             authClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             resolver,
             ResolvedTenant.Accessor(),
             NullLogger<DexcomAuthTokenProvider>.Instance,
-            Mock.Of<IRetryDelayStrategy>());
+            Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
         var service = new DexcomConnectorService(
             serviceClient,
             resolver,
             NullLogger<DexcomConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            provider);
+            provider, timeProvider: TimeProvider.System);
 
         return await service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Glucose] },

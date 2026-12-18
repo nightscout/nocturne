@@ -41,7 +41,7 @@ public class SubjectRepositoryPostgresTests(SubjectRepositoryPostgresTests.Datab
             await conn.SeedTenantAsync(tenant, $"{slug}-{tenant:N}", "subject-repo-test");
         }
 
-        var subjects = new SubjectRepository(new SuppliedContextFactory(() => Context(tenant)), AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(new SuppliedContextFactory(() => Context(tenant)), AccountLinkRoutes.Off, time: TimeProvider.System);
         var credentialed = await subjects.CreateAsync(new NewSubject($"{slug}-credentialed"), CancellationToken.None);
         var orphan = await subjects.CreateAsync(new NewSubject($"{slug}-orphan"), CancellationToken.None);
         // A flag that reads true when the row is visible, so a hidden row is told from a false one.
@@ -64,8 +64,8 @@ public class SubjectRepositoryPostgresTests(SubjectRepositoryPostgresTests.Datab
     {
         var a = await SeedTenantAsync("a");
         var b = await SeedTenantAsync("b");
-        var readingAsB = new SubjectRepository(new SuppliedContextFactory(() => Context(b.Tenant)), AccountLinkRoutes.Off);
-        var readingAsNoOne = new SubjectRepository(new SuppliedContextFactory(() => Context(Guid.Empty)), AccountLinkRoutes.Off);
+        var readingAsB = new SubjectRepository(new SuppliedContextFactory(() => Context(b.Tenant)), AccountLinkRoutes.Off, time: TimeProvider.System);
+        var readingAsNoOne = new SubjectRepository(new SuppliedContextFactory(() => Context(Guid.Empty)), AccountLinkRoutes.Off, time: TimeProvider.System);
 
         (await readingAsB.TenantHasCredentialedMemberAsync(a.Tenant, CancellationToken.None)).Should().BeTrue();
         (await readingAsNoOne.TenantHasCredentialedMemberAsync(a.Tenant, CancellationToken.None)).Should().BeTrue();
@@ -110,11 +110,11 @@ public class SubjectRepositoryPostgresTests(SubjectRepositoryPostgresTests.Datab
     {
         var a = await SeedTenantAsync("c");
         var factory = new SubjectScopedFactory(Context, scopeSubject: a.Orphan);
-        var subjects = new SubjectRepository(factory, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System);
 
         // Read as the scope, the credentialed subject's row is hidden by subject_pin; the repository
         // reaches it only by pinning the read to that subject.
-        (await new SubjectRepository(new SuppliedContextFactory(() => Context(Guid.Empty)), AccountLinkRoutes.Off).IsPlatformAdminAsync(a.Credentialed, CancellationToken.None))
+        (await new SubjectRepository(new SuppliedContextFactory(() => Context(Guid.Empty)), AccountLinkRoutes.Off, time: TimeProvider.System).IsPlatformAdminAsync(a.Credentialed, CancellationToken.None))
             .Should().BeTrue("unpinned, the flag is there to read");
         (await subjects.IsPlatformAdminAsync(a.Credentialed, CancellationToken.None)).Should().BeFalse("the scope's reader is another subject");
         (await subjects.GetSignInStateAsync(a.Credentialed, CancellationToken.None)).Should().Be(new SubjectSignInState(true, true, Nocturne.Core.Models.Authorization.SubjectKind.Local));
@@ -127,7 +127,7 @@ public class SubjectRepositoryPostgresTests(SubjectRepositoryPostgresTests.Datab
     {
         await ClearPlatformAdminsAsync();
 
-        var subjects = new SubjectRepository(Platform(), AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(Platform(), AccountLinkRoutes.Off, time: TimeProvider.System);
         var demoted = await subjects.CreateAsync(new NewSubject("lock-demoted"), CancellationToken.None);
         var last = await subjects.CreateAsync(new NewSubject("lock-last"), CancellationToken.None);
         await subjects.GrantPlatformAdminAsync([demoted, last], CancellationToken.None);
@@ -150,7 +150,7 @@ public class SubjectRepositoryPostgresTests(SubjectRepositoryPostgresTests.Datab
     public async Task TwoConcurrentDemotionsOfTheLastTwoActiveAdminsLeaveOne()
     {
         await ClearPlatformAdminsAsync();
-        var subjects = new SubjectRepository(Platform(), AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(Platform(), AccountLinkRoutes.Off, time: TimeProvider.System);
         var a = await subjects.CreateAsync(new NewSubject("race-a"), CancellationToken.None);
         var b = await subjects.CreateAsync(new NewSubject("race-b"), CancellationToken.None);
         await subjects.GrantPlatformAdminAsync([a, b], CancellationToken.None);

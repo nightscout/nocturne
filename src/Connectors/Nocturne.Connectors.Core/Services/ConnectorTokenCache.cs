@@ -9,9 +9,9 @@ namespace Nocturne.Connectors.Core.Services;
 ///     Thread-safe, tenant-keyed cache for connector authentication sessions.
 ///     Registered as singleton. Per-tenant locking prevents duplicate auth requests.
 /// </summary>
-public class ConnectorTokenCache(TimeProvider? timeProvider = null) : IConnectorTokenCache
+public class ConnectorTokenCache(TimeProvider timeProvider) : IConnectorTokenCache
 {
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ConcurrentDictionary<(string ConnectorName, Guid TenantId), ConnectorSession> _sessions = new();
     private readonly ConcurrentDictionary<(string ConnectorName, Guid TenantId), SemaphoreSlim> _locks = new();
     private readonly ConcurrentDictionary<(string ConnectorName, Guid TenantId), ConnectorSyncReason> _signInFailures = new();

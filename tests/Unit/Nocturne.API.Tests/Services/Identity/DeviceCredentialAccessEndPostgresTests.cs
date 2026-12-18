@@ -1,5 +1,4 @@
 using System.Data.Common;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -11,8 +10,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
-using Nocturne.API.Configuration;
 using Nocturne.API.Hubs;
 using Nocturne.API.Extensions;
 using Nocturne.API.Middleware;
@@ -23,11 +20,10 @@ using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Migration;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Migration;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.Core.Contracts.Audit;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -36,13 +32,11 @@ using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
-using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
-using Xunit;
 using AuthRoleModel = Nocturne.Core.Models.Authorization.Role;
 using LegacySubject = Nocturne.Core.Models.Subject;
 
@@ -81,7 +75,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         var members = new TenantMembershipRepository(contexts, AccountLinkRoutes.Off);
         await members.SeedRolesAsync(tenant, CancellationToken.None);
         var caretaker = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Caretaker, CancellationToken.None))!.Value;
-        var maker = await new SubjectRepository(contexts, AccountLinkRoutes.Off)
+        var maker = await new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject($"{slug}-maker"), CancellationToken.None);
         (await members.AddMemberAsync(new NewTenantMember(tenant, maker, [caretaker], AccessEndsAt: accessEndsAt) { How = MembershipJoinHow.Direct, By = null }, CancellationToken.None))
             .Should().BeTrue();
@@ -112,8 +106,8 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         Seeded seeded, string secret, ConnectorSecretSaver saver, DateTimeOffset at)
     {
         var service = new ConnectorConfigurationService(
-            new ConnectorConfigurationRepository(seeded.Contexts),
-            new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off),
+            new ConnectorConfigurationRepository(seeded.Contexts, time: TimeProvider.System),
+            new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             new OAuthGrantRepository(seeded.Contexts),
             Encryption().Object,
             Mock.Of<ISignalRBroadcastService>(),
@@ -163,7 +157,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
                 seeded.Contexts, Mock.Of<IAuthAuditService>(), Revocation(Sessions()), TimeProvider.System, NullLogger<DirectGrantService>.Instance),
             new OAuthGrantRepository(seeded.Contexts),
             Mock.Of<IJwtService>(),
-            new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             Mock.Of<ICategoryReadContext>(),
             new FakeTimeProvider(Now));
 
@@ -175,7 +169,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         (await new OAuthGrantRepository(seeded.Contexts).GetAsync(id, CancellationToken.None))!;
 
     private async Task<Guid> DeviceSubjectAsync(Seeded seeded) =>
-        (await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off).FindDeviceSubjectAsync(CancellationToken.None))!.Value;
+        (await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System).FindDeviceSubjectAsync(CancellationToken.None))!.Value;
 
     private static GuestSessionCacheService Sessions() => new(new MemoryCache(new MemoryCacheOptions()));
 
@@ -276,7 +270,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
             .ReturnsAsync(new TenantMemberAccess(new HashSet<string> { Scope.FullAccess }, false, null));
         return new ServiceCollection()
             .AddSingleton<INocturneDbContextFactory>(seeded.Contexts)
-            .AddSingleton<ISubjectRepository>(new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off))
+            .AddSingleton<ISubjectRepository>(new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System))
             .AddSingleton<ITenantRepository>(new TenantRepository(seeded.Contexts))
             .AddSingleton<IOAuthGrantRepository>(new OAuthGrantRepository(seeded.Contexts))
             .AddSingleton<IFirstPartyTokenRepository>(new EfFirstPartyTokenRepository(seeded.Contexts))
@@ -316,19 +310,10 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
             .ProveAsync(admitted, tenant)).Should().BeFalse();
     }
 
-    private TenantService Service(INocturneDbContextFactory contexts, GuestSessionCacheService sessions) => new(
+    private TenantService Service(INocturneDbContextFactory contexts, GuestSessionCacheService sessions) => TestTenantService.Build(
         contexts,
-        new TenantRepository(contexts),
-        new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off),
-        new MemoryCache(new MemoryCacheOptions()),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions())),
-        new FakeTimeProvider(Now),
-        Mock.Of<ILogger<TenantService>>(),
-        AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+        revocation: new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions())),
+        time: new FakeTimeProvider(Now));
 
     private async Task<Guid> MemberIdAsync(Seeded seeded) =>
         (await new TenantMembershipRepository(seeded.Contexts, AccountLinkRoutes.Off)
@@ -379,7 +364,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
     public async Task ACapLeavesTheDeviceCredentialsAnotherMemberMade()
     {
         var seeded = await SeedAsync("cap-scope", accessEndsAt: null);
-        var other = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off)
+        var other = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject("cap-scope-other"), CancellationToken.None);
         var theirs = (await MintTokenAsync(seeded, new CredentialMaker(other, null))).Id;
 
@@ -625,7 +610,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
             DirectGrants(seeded),
             new OAuthGrantRepository(seeded.Contexts),
             Jwt(clock),
-            new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             Mock.Of<ICategoryReadContext>(),
             clock);
         return (await service.GenerateJwtFromAccessTokenAsync(token))!;
@@ -766,7 +751,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         var seeded = await SeedAsync("readopt-open", Now.UtcDateTime.AddHours(1));
         var secret = $"secret-{Guid.NewGuid():N}";
         await AdoptSecretAsync(seeded, secret, MakerOf(seeded, Now.UtcDateTime.AddHours(1)));
-        var owner = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off)
+        var owner = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject("readopt-owner"), CancellationToken.None);
 
         (await SaveSecretAsync(seeded, secret, SettingsHolder(new CredentialMaker(owner, null)), Now.AddHours(2)))
@@ -1127,7 +1112,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         var end = Now.UtcDateTime.AddDays(10);
         var seeded = await SeedAsync("import-scope", end);
         var elsewhere = await SeedAsync("import-scope-elsewhere", accessEndsAt: null);
-        var other = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off)
+        var other = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject("import-scope-other"), CancellationToken.None);
         var theirs = await StartImportAsync(seeded, new CredentialMaker(other, end));
         var startersElsewhere = await StartImportAsync(elsewhere, MakerOf(seeded, end));

@@ -85,17 +85,17 @@ public class EversenseSignInFailureTests
 
         using var provider = new EversenseAuthTokenProvider(
             authClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             resolver,
             ResolvedTenant.Accessor(),
             NullLogger<EversenseAuthTokenProvider>.Instance,
-            Mock.Of<IRetryDelayStrategy>());
+            Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
         var service = new EversenseConnectorService(
             serviceClient,
             resolver,
             NullLogger<EversenseConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            provider);
+            provider, timeProvider: TimeProvider.System);
 
         return await service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Glucose] },

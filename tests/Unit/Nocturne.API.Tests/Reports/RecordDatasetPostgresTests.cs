@@ -242,9 +242,9 @@ public class RecordDatasetPostgresTests(RecordDatasetPostgresTests.Database data
         var factory = seed.AsFactory();
         await using var services = new ServiceCollection().AddSingleton(factory)
             .AddSingleton<Nocturne.Core.Contracts.Repositories.ISystemEventRepository>(new SystemEventRepository(factory))
-            .AddSingleton<Nocturne.Core.Contracts.Alerts.IDndWindowRepository>(new DndWindowRepository(factory))
-            .AddSingleton<Nocturne.Core.Contracts.Repositories.ISleepSessionRepository>(new SleepSessionRepository(factory))
-            .AddSingleton<Nocturne.Core.Contracts.Repositories.ITrackerRepository>(new TrackerRepository(factory))
+            .AddSingleton<Nocturne.Core.Contracts.Alerts.IDndWindowRepository>(new DndWindowRepository(factory, time: TimeProvider.System))
+            .AddSingleton<Nocturne.Core.Contracts.Repositories.ISleepSessionRepository>(new SleepSessionRepository(factory, time: TimeProvider.System))
+            .AddSingleton<Nocturne.Core.Contracts.Repositories.ITrackerRepository>(new TrackerRepository(factory, timeProvider: TimeProvider.System))
             .AddSingleton(settings.Object)
             .AddSingleton<Nocturne.Core.Contracts.Repositories.IBodyWeightRepository>(
                 new Nocturne.Infrastructure.Data.Repositories.Health.BodyWeightRepository(factory, TimeProvider.System))

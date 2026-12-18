@@ -10,6 +10,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.API.Services.Relay;
 
 namespace Nocturne.API.Tests.Services.Auth;
 
@@ -31,13 +32,14 @@ public class OidcProviderServiceOAuth2Tests
             NullLogger<OidcProviderService>.Instance,
             new EphemeralDataProtectionProvider(),
             options,
-            SyncedIds(providers));
+            SyncedIds(providers), Mock.Of<IRelaySignIn>());
     }
 
     private static ConfiguredOidcProviderIds SyncedIds(IEnumerable<OidcProviderConfig> providers)
     {
         var ids = new ConfiguredOidcProviderIds();
-        ids.Replace(providers.ToDictionary(p => OidcIssuer.Stored(p.IssuerUrl), _ => Guid.CreateVersion7()));
+        var served = providers.ToDictionary(p => OidcIssuer.Stored(p.IssuerUrl), _ => Guid.CreateVersion7());
+        ids.Replace(served.Keys, served);
         return ids;
     }
 

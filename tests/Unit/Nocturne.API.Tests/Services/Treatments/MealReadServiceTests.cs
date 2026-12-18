@@ -5,6 +5,7 @@ using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -52,7 +53,19 @@ public class MealReadServiceTests : IDisposable
             new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance),
             new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance),
             _foodServiceMock.Object,
+            _connectorEntries.Object,
             new DemoReadScope(_demoModeMock.Object, new SettableTenantAccessor()));
+    }
+
+    private readonly Mock<IConnectorFoodEntryRepository> _connectorEntries = MatchedTo();
+
+    private static Mock<IConnectorFoodEntryRepository> MatchedTo(params ConnectorFoodEntry[] matched)
+    {
+        var entries = new Mock<IConnectorFoodEntryRepository>();
+        entries
+            .Setup(r => r.GetMatchedToAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(matched);
+        return entries;
     }
 
     public void Dispose()
@@ -122,6 +135,30 @@ public class MealReadServiceTests : IDisposable
 
         events.SelectMany(e => e.CarbIntakes).ToDictionary(c => c.Id, c => c.FoodType)
             .Should().Equal(new Dictionary<Guid, string?> { [labelled.Id] = "Rice, taco", [plain.Id] = null });
+    }
+
+    [Fact]
+    public async Task A_meal_carries_the_connector_food_entries_matched_to_its_carb_entries_in_the_order_eaten()
+    {
+        var now = DateTime.UtcNow;
+        var carbs = SeedCarbIntake(now.AddHours(-1), 30);
+        var unmatched = SeedCarbIntake(now.AddHours(-3), 10);
+        ConnectorFoodEntry Entry(string id, int minutesAgo) => new()
+        {
+            Id = Guid.CreateVersion7(), ConnectorSource = "google-health", ExternalEntryId = id,
+            ConsumedAt = now.AddMinutes(-minutesAgo), MatchedCarbIntakeId = carbs.Id,
+        };
+        var later = Entry("b", 55);
+        var earlier = Entry("a", 60);
+        _connectorEntries
+            .Setup(r => r.GetMatchedToAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([later, earlier]);
+
+        var events = await GetMeals(now.AddHours(-12), now);
+
+        events.Single(e => e.CarbIntakes.Any(c => c.Id == carbs.Id)).ConnectorEntries!.Select(e => e.ExternalEntryId)
+            .Should().Equal("a", "b");
+        events.Single(e => e.CarbIntakes.Any(c => c.Id == unmatched.Id)).ConnectorEntries.Should().BeEmpty();
     }
 
     [Fact]

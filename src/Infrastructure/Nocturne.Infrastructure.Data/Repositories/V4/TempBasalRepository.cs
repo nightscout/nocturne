@@ -91,21 +91,41 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         // tenant. Soft-delete only the window's rows whose legacy id the source no longer reports;
         // a row with no legacy id can't be matched against the incoming set, so treat it as absent.
         var deleted = await ctx.AuditedSoftDeleteAsync(
-            AbsentFromSource(ctx, source, from, to, keepLegacyIds),
+            AbsentFromSource(ctx, source, from, to, LegacyIdCase.LookupForms(keepLegacyIds)),
             AuditContext, $"data_source={source}", ct: ct);
         if (deleted > 0)
             await ReportWrittenAsync();
         return deleted;
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> GetAbsentLegacyIdsAsync(
+        string source,
+        DateTime from,
+        DateTime to,
+        IReadOnlySet<string> keepLegacyIds,
+        CancellationToken ct = default
+    )
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var keep = LegacyIdCase.LookupForms(keepLegacyIds);
+        return await ctx.ReadPlannedForAsync(
+            keep.Length,
+            token => AbsentFromSource(ctx, source, from, to, keep)
+                .Where(e => e.LegacyId != null)
+                .Select(e => e.LegacyId!)
+                .ToListAsync(token),
+            ct);
+    }
+
     /// <summary>
-    /// The rows <see cref="SoftDeleteAbsentBySourceAndDateRangeAsync"/> removes. The set is bound as
-    /// an array for the reason given on <see cref="Services.Deduplication.DuplicateReconciler.PrimariesOf"/>.
+    /// The rows <see cref="SoftDeleteAbsentBySourceAndDateRangeAsync"/> removes, given the lookup forms of the
+    /// legacy ids to keep. The set is bound as an array for the reason given on
+    /// <see cref="Services.Deduplication.DuplicateReconciler.PrimariesOf"/>.
     /// </summary>
     internal static IQueryable<TempBasalEntity> AbsentFromSource(
-        NocturneDbContext ctx, string source, DateTime from, DateTime to, IReadOnlySet<string> keepLegacyIds)
+        NocturneDbContext ctx, string source, DateTime from, DateTime to, string[] keep)
     {
-        var keep = LegacyIdCase.LookupForms(keepLegacyIds);
         return ctx.TempBasals.Where(e => e.DataSource == source
             && e.Timestamp >= from && e.Timestamp <= to
             && (e.LegacyId == null || !keep.Contains(e.LegacyId)));

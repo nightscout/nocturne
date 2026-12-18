@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -21,13 +22,14 @@ public sealed record RuleChannelStates(
         DateTime now,
         ITenantMembershipRepository members,
         INocturneDbContextFactory contexts,
+        IRelayChannelGate relay,
         CancellationToken ct)
     {
         var channels = ruleIds.Count == 0
             ? new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>()
             : await rules.GetChannelsAsync(ruleIds, ct);
         var states = await AlertChannelStates.LoadAsync(
-            channels.Values.SelectMany(c => c), tenantId, now, members, contexts, ct);
+            channels.Values.SelectMany(c => c), tenantId, now, members, contexts, relay, ct);
         return new RuleChannelStates(channels, states);
     }
 }

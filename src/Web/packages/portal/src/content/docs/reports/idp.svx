@@ -1,5 +1,5 @@
 ---
-title: Insulin Dosing Profile
+title: Insulin dosing profile
 ---
 
 <script>
@@ -8,9 +8,9 @@ title: Insulin Dosing Profile
   import Cite from '#lib/components/docs/Cite.svelte';
 </script>
 
-# Insulin Dosing Profile
+# Insulin dosing profile
 
-The Insulin Dosing Profile (IDP) answers the question "how do my insulin and my
+The Insulin dosing profile (IDP) answers the question "how do my insulin and my
 glucose look together?". It puts your insulin use, your glucose and your pump
 settings on one page, ready for a clinic visit.
 
@@ -20,39 +20,39 @@ settings on one page, ready for a clinic visit.
 
 ### The key figures
 
-The strip at the top shows your **Avg Total Daily Dose**, your **Average**
+The strip at the top shows your **Avg total daily dose**, your **Average**
 glucose, your **eHbA1c** and your **CV**. The CV target on the page is 36% or
 less. It is from <Cite id="battelino2019" />.
 
-### Insulin Summary
+### Insulin summary
 
 - A bar that splits your daily insulin into basal and bolus, in units per day
   and as a percentage.
-- **Avg Delivered Basal** and **Avg Scheduled Basal**, in units per day. If the
+- **Avg delivered basal** and **Avg scheduled basal**, in units per day. If the
   two are different, your loop or your temp basals changed the basal from your
   schedule.
-- **Boluses/Day**, **Avg Bolus Size**, **Meal Boluses/Day** and **Correction
-  Boluses/Day**.
+- **Boluses/Day**, **Avg bolus size**, **Meal boluses/day** and **Correction
+  boluses/day**.
 
-### Glucose Metrics
+### Glucose metrics
 
 A bar shows how your time divides across five ranges: very low, low, in range
 (70-180 mg/dL), high and very high.
 
-### AID System Use
+### AID system use
 
 This card shows the devices and how much you used your automated insulin
 delivery (AID) system:
 
 - **CGM** and **Pump**: the names of your devices.
-- **CGM Active** and **AID Active**: the part of the period that each one was
+- **CGM active** and **AID active**: the part of the period that each one was
   active.
 - **Target**: the target range from your profile.
-- **Site Changes**: the number of site changes in the period.
+- **Site changes**: the number of site changes in the period.
 
-### Glycemic Risk Index
+### Glycemia Risk Index
 
-The Glycemic Risk Index (GRI) puts the risk of lows and highs into one score,
+The Glycemia Risk Index (GRI) puts the risk of lows and highs into one score,
 from 0 to 100. A lower score means less risk. The GRI is from
 <Cite id="klonoff2023" />.
 
@@ -61,15 +61,15 @@ of the risk that comes from lows. The vertical axis is the part that comes from
 highs. The shaded zones run from A (0-20) to E (81-100). The panel next to the
 chart shows your score and its zone.
 
-### Glucose Pattern
+### Glucose pattern
 
 This card has three charts, one under the other:
 
 - **The glucose pattern**: your median glucose over 24 hours, with bands from
   the 25th to the 75th and from the 10th to the 90th percentile. It is like the
   chart on the [AGP](/docs/reports/agp).
-- **Scheduled Basal Rate**: the basal rate in your profile at each hour.
-- **User-Initiated Boluses Per Day**: how many boluses you give at each hour,
+- **Scheduled basal rate**: the basal rate in your profile at each hour.
+- **User-initiated boluses per day**: how many boluses you give at each hour,
   on an average day.
 
 Under the charts, the report shows the schedules from your profile.
@@ -82,7 +82,7 @@ Before a clinic visit, set the period that your care team requests:
 
 1. At the top of the report, select the date range.
 2. Select a period, for example **30 Days**.
-3. Select **Apply Filters**. The whole report loads again for that period.
+3. Select **Apply filters**. The whole report loads again for that period.
 4. Select **Print** to print the report.
 
 ## Good to know
@@ -91,7 +91,9 @@ Before a clinic visit, set the period that your care team requests:
   show it.
 - If the period has too few days with readings, a badge under the figures shows
   how many days the report uses.
-- **Scheduled Basal Rate** shows the first basal schedule in your profile.
+- **Scheduled basal rate** shows the basal schedule of each profile that was
+  active in the period. If more than one profile was active, each one shows
+  with its name.
 
 <Callout type="warning" title="Talk to your care team first">
 

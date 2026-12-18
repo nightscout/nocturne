@@ -44,15 +44,17 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     // like the timestamp memo above.
     private ISyncProgressReporter? _progressReporter;
 
-    /// <param name="httpClient">Owned by IHttpClientFactory; never disposed here.</param>
-    /// <param name="publisher"><c>null</c> when running detached, e.g. dry-run tooling.</param>
+    /// <remarks>
+    ///     <paramref name="httpClient"/> is owned by IHttpClientFactory and never disposed here.
+    ///     <paramref name="publisher"/> is <c>null</c> when running detached, e.g. dry-run tooling.
+    /// </remarks>
     protected BaseConnectorService(
         HttpClient httpClient,
         IConnectorServerResolver<TConfig> serverResolver,
         ILogger logger,
         IRetryDelayStrategy retryDelayStrategy,
-        IConnectorPublisher? publisher = null,
-        TimeProvider? timeProvider = null
+        TimeProvider timeProvider,
+        IConnectorPublisher? publisher = null
     )
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
@@ -60,7 +62,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         RetryDelayStrategy = retryDelayStrategy ?? throw new ArgumentNullException(nameof(retryDelayStrategy));
         _publisher = publisher;
-        Clock = timeProvider ?? TimeProvider.System;
+        Clock = timeProvider;
     }
 
     /// <summary>
@@ -118,6 +120,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             async () =>
             {
                 _pendingReset = request.IsReset ? request : null;
+                _recorrecting = request.IsRecorrection;
                 using var budget = ArmBackfillBudget(request.IsCatchUp);
                 if (!await EnsureAuthenticatedAsync(config, cancellationToken))
                     return AuthenticationFailedResult();
@@ -191,6 +194,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         _resumeState = null;
         _resetCrawled = null;
         _pendingReset = null;
+        _recorrecting = false;
+        _redatedRecordTypes.Clear();
         _resumedFrom = null;
         _requestRefusal = null;
         var skippedBefore = _publisher?.SkippedDeleted ?? 0;
@@ -636,7 +641,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
     /// <summary>The default initial backfill window: <see cref="ConnectorRunLimits.DefaultInitialSyncMonths"/> before now.</summary>
     protected DateTime DefaultInitialSyncFloor() =>
-        Clock.GetUtcNow().UtcDateTime.AddMonths(-ConnectorRunLimits.DefaultInitialSyncMonths);
+        ConnectorRunLimits.InitialSyncFloor(Clock.GetUtcNow().UtcDateTime);
 
     /// <summary>
     ///     Where a scheduled sync of a family with nothing stored starts: the later of
@@ -746,6 +751,11 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     Publishes one record type's batch through its <see cref="PublishRoutes"/> entry when the
     ///     type is active, reporting progress and recording the outcome through <see cref="RecordPublishOutcome"/>.
     /// </summary>
+    /// <param name="result">The run's result, which the count and any failure are recorded on.</param>
+    /// <param name="activeTypes">The types the tenant enabled; an inactive type publishes nothing.</param>
+    /// <param name="records">The batch to publish.</param>
+    /// <param name="config">The configuration the route's preparation step reads.</param>
+    /// <param name="cancellationToken">Cancels the publish.</param>
     /// <param name="dataType">The type to gate and count under when more than one governs the record type.</param>
     /// <param name="context">
     ///     Detail about this batch — where it came from, or what it held — appended to the success log
@@ -795,8 +805,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             cancellationToken);
 
         var success = await DispatchAsync(route, records, config, false,
-            (publisher, resolved) => (publish ?? route.Publish)(publisher, records, ConnectorSource, resolved, cancellationToken),
-            origin);
+            (publisher, resolved) => (publish ?? PublishOf(route))(publisher, records, ConnectorSource, resolved, cancellationToken),
+            origin,
+            publish is null ? RedateFor(route, records, cancellationToken) : null);
         RecordPublishOutcome(result, type, records.Count, success, context);
         return success;
     }
@@ -814,8 +825,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     {
         var route = PublishRoutes.For<T>();
         return await DispatchAsync(route, records, config, false,
-            (publisher, resolved) => route.Publish(publisher, records, ConnectorSource, resolved, cancellationToken),
-            origin);
+            (publisher, resolved) => PublishOf(route)(publisher, records, ConnectorSource, resolved, cancellationToken),
+            origin,
+            RedateFor(route, records, cancellationToken));
     }
 
     /// <summary>
@@ -855,14 +867,21 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     <see cref="ConnectorRecordIdentity"/>, the route's preparation step is run and its origin
     ///     family is resolved. Every record of one dispatch is stamped with one instant.
     /// </summary>
+    /// <param name="route">The record type's route: its preparation step and origin family.</param>
+    /// <param name="records">The batch, stamped before it is written.</param>
+    /// <param name="config">The configuration the route's preparation step reads.</param>
     /// <param name="unavailable">What a caller gets when the publisher is unavailable.</param>
+    /// <param name="publish">Writes the batch under the origin resolved for it.</param>
+    /// <param name="originOverride">The origin to write with in place of the route's family.</param>
+    /// <param name="redate">Moves the stored rows first, when the run re-corrects (<see cref="RedateFor{T}"/>); a failure is a failed publish.</param>
     private async Task<TOut> DispatchAsync<T, TOut>(
         PublishRoute<T> route,
         IEnumerable<T> records,
         TConfig config,
         TOut unavailable,
         Func<IConnectorPublisher, WriteOrigin, Task<TOut>> publish,
-        WriteOrigin? originOverride = null) where T : class
+        WriteOrigin? originOverride = null,
+        Func<IConnectorPublisher, Task<bool>>? redate = null) where T : class
     {
         if (_publisher is not { IsAvailable: true } publisher)
         {
@@ -885,8 +904,30 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             PublishOriginFamily.Activity => await ActivityPublishOriginAsync(),
             _ => WriteOrigin.Live,
         };
+
+        if (redate is not null && !await redate(publisher))
+            return unavailable;
+
         return await publish(publisher, origin);
     }
+
+    /// <summary>
+    ///     The publish a run uses for <paramref name="route"/>: the route's re-correction publish, which
+    ///     deletes nothing, while the run re-corrects and one is named.
+    /// </summary>
+    private Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<bool>> PublishOf<T>(
+        PublishRoute<T> route) where T : class =>
+        _recorrecting && route.PublishRecorrection is { } publish ? publish : route.Publish;
+
+    /// <summary>
+    ///     What a re-correction does with the stored rows of <paramref name="records"/> before they are
+    ///     published, for a record type whose route names one, and nothing for any other run.
+    /// </summary>
+    private Func<IConnectorPublisher, Task<bool>>? RedateFor<T>(
+        PublishRoute<T> route, IEnumerable<T> records, CancellationToken cancellationToken) where T : class =>
+        _recorrecting && !_redatedRecordTypes.Contains(route.RecordType) && route.Redate is { } redate
+            ? publisher => redate(publisher, records, ConnectorSource, cancellationToken)
+            : null;
 
     /// <summary>
     ///     The bookkeeping every published record type owes the run: the per-type count the tenant's
@@ -904,6 +945,10 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     the batch it handed over — the count is what reached the publisher, not what the publisher
     ///     accepted. What it withheld as deleted is <see cref="SyncResult.ItemsSkipped"/>.
     /// </remarks>
+    /// <param name="result">The run's result, which the count and any failure are recorded on.</param>
+    /// <param name="dataType">The type the count is recorded under.</param>
+    /// <param name="count">The records handed to the publisher.</param>
+    /// <param name="success">Whether the publisher reported success; a failure fails the run.</param>
     /// <param name="context">
     ///     Detail about this batch — where it came from, or what it held — appended to the success log
     ///     in parentheses.
@@ -942,6 +987,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     nothing else. The failure is sticky rather than fatal: whatever the run already fetched
     ///     still publishes.
     /// </remarks>
+    /// <param name="result">The run's result, which the failure is recorded on.</param>
+    /// <param name="dataType">The type whose fetch failed.</param>
+    /// <param name="activeTypes">The types the tenant enabled; the failure of any other is only logged.</param>
     /// <param name="error">
     ///     What the source said, in place of "Failed to fetch {type}". The same error from several
     ///     types is recorded once.
@@ -975,6 +1023,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     that was never read, so the gap outlives the failure instead of being repaired. A source
     ///     with nothing left to give answers with an empty payload; that is what ends a crawl.
     /// </remarks>
+    /// <param name="operationName">What was fetched, as the message names it.</param>
     /// <param name="detail">
     ///     What the source did, when the caller knows it and the reader would otherwise have to read
     ///     the connector logs to find out — which a hosted tenant cannot do.
@@ -1339,10 +1388,13 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     failure. See <see cref="ConnectorRetryLoop.RunAsync{T}"/> for the attempt-budget and
     ///     delay contract.
     /// </summary>
+    /// <param name="operation">One attempt. Its result is returned as it is; a failure is an exception it throws.</param>
     /// <param name="reAuthenticateOnUnauthorized">
     ///     Called on a 401, or on a refusal <see cref="RefusesSession"/> recognises; <c>true</c> retries at once.
     /// </param>
     /// <param name="maxRetries">Total attempts, not retries on top of a first try; clamped to a floor of one.</param>
+    /// <param name="operationName">Names the operation in log messages; "operation" when null.</param>
+    /// <param name="cancellationToken">Cancels the attempts and the delays between them.</param>
     /// <returns><c>default</c> when the operation failed.</returns>
     /// <exception cref="SourceRefusedAccessException">
     ///     A refusal <see cref="RefusesSession"/> recognises came back again on the session the

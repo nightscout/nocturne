@@ -20,11 +20,11 @@ public class EversenseAuthTokenProvider(
     ITenantAccessor tenantAccessor,
     ILogger<EversenseAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
-    TimeProvider? timeProvider = null)
+    TimeProvider timeProvider)
     : AuthTokenProviderBase<EversenseConnectorConfiguration>(
         httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     protected override int TokenLifetimeBufferMinutes => 5;
 

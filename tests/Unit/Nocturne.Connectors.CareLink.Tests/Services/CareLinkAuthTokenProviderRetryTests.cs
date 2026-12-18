@@ -187,7 +187,7 @@ public class CareLinkAuthTokenProviderRetryTests
         var retryDelay = new Mock<IRetryDelayStrategy>();
         retryDelay.Setup(r => r.ApplyRetryDelayAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
-        var cache = new ConnectorTokenCache();
+        var cache = new ConnectorTokenCache(TimeProvider.System);
         using var provider = new TestableProvider(
             new HttpClient(handler),
             cache,

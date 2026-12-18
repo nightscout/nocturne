@@ -10,7 +10,7 @@
   import Clock from "@lucide/svelte/icons/clock";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import type { AidSystemMetrics } from "#lib/api/index.js";
-  import { bgRange } from "#lib/utils/formatting.js";
+  import { bgRange, wholePercent } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
 
   let { metrics }: { metrics: AidSystemMetrics | undefined } = $props();
@@ -58,13 +58,13 @@
       <div>
         <div class="text-muted-foreground">CGM active</div>
         <div class="font-semibold text-lg">
-          {metrics?.cgmActivePercent != null ? `${Math.round(metrics.cgmActivePercent)}%` : "--"}
+          {metrics?.cgmActivePercent != null ? wholePercent(metrics.cgmActivePercent) : "--"}
         </div>
       </div>
       <div>
         <div class="text-muted-foreground">AID active</div>
         <div class="font-semibold text-lg">
-          {metrics?.aidActivePercent != null ? `${Math.round(metrics.aidActivePercent)}%` : "--"}
+          {metrics?.aidActivePercent != null ? wholePercent(metrics.aidActivePercent) : "--"}
         </div>
       </div>
       <div>

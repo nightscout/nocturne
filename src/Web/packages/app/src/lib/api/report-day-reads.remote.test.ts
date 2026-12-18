@@ -202,6 +202,7 @@ describe("report reads of picked days", () => {
       expect(await getReportRange(FORTNIGHT)).toEqual({
         startDate: "2025-05-31T23:00:00.000Z",
         endDate: "2025-06-14T22:59:59.999Z",
+        reachesToday: expect.any(Boolean),
       });
     });
 
@@ -211,6 +212,32 @@ describe("report reads of picked days", () => {
       expect(await getReportRange(FORTNIGHT)).toEqual({
         startDate: "2025-06-01T00:00:00.000Z",
         endDate: "2025-06-14T23:59:59.999Z",
+        reachesToday: expect.any(Boolean),
+      });
+    });
+
+    describe("whether it reaches the patient's today", () => {
+      afterEach(() => vi.useRealTimers());
+
+      it.each([
+        ["a range ending yesterday", "2025-06-13", false],
+        ["a range ending today", "2025-06-14", true],
+        ["a range ending tomorrow", "2025-06-15", true],
+      ])("is decided by days, for %s", async (_name, to, expected) => {
+        vi.useFakeTimers({ now: new Date("2025-06-14T10:30:00.000Z") });
+
+        expect((await getReportRange({ from: "2025-06-01", to })).reachesToday).toBe(expected);
+      });
+
+      it("reads today in the patient's zone: past midnight in London while UTC is still the 14th", async () => {
+        vi.useFakeTimers({ now: new Date("2025-06-14T23:30:00.000Z") });
+        const reaches = async (to: string) =>
+          (await getReportRange({ from: "2025-06-01", to })).reachesToday;
+
+        expect(await reaches("2025-06-14")).toBe(false);
+        expect(await reaches("2025-06-15")).toBe(true);
+        patientIn(null);
+        expect(await reaches("2025-06-14")).toBe(true);
       });
     });
   });

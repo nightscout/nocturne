@@ -56,6 +56,7 @@ public class TotpController : ControllerBase
 
     private readonly ITotpService _totpService;
     private readonly ITrustedDeviceService _trustedDevices;
+    private readonly IRecoveryCodeService _recoveryCodeService;
     private readonly SignInCompletion _signIn;
     private readonly ISubjectService _subjectService;
     private readonly IAuthAuditService _auditService;
@@ -70,6 +71,7 @@ public class TotpController : ControllerBase
     public TotpController(
         ITotpService totpService,
         ITrustedDeviceService trustedDevices,
+        IRecoveryCodeService recoveryCodeService,
         SignInCompletion signIn,
         ISubjectService subjectService,
         IAuthAuditService auditService,
@@ -80,6 +82,7 @@ public class TotpController : ControllerBase
     {
         _totpService = totpService;
         _trustedDevices = trustedDevices;
+        _recoveryCodeService = recoveryCodeService;
         _signIn = signIn;
         _subjectService = subjectService;
         _auditService = auditService;
@@ -267,9 +270,13 @@ public class TotpController : ControllerBase
     /// wrong codes across its tokens refuse further codes, with the rate-limit response, until the
     /// window ends.
     /// On success: issues session cookies, updates last login time, and logs
-    /// <see cref="AuthAuditEventType.Login"/>. On failure: logs <see cref="AuthAuditEventType.FailedAuth"/>.
+    /// <see cref="AuthAuditEventType.Login"/>. A member who holds a passkey and has never held
+    /// recovery codes gets them in the response when the caller shows them
+    /// (<see cref="TotpLoginRequest.ShowsRecoveryCodes"/>,
+    /// <see cref="IRecoveryCodeService.GenerateFirstCodesForSignInAsync"/>). On failure: logs <see cref="AuthAuditEventType.FailedAuth"/>.
     /// </remarks>
-    /// <response code="200">Login successful with access token.</response>
+    /// <response code="200">Login successful with access token, and the first recovery codes when this
+    /// sign-in issued them.</response>
     /// <response code="400">Invalid step-up token or code.</response>
     /// <response code="403">Both factors passed, but this host does not admit the subject;
     /// <c>detail</c> is <c>not_a_member</c>.</response>
@@ -357,6 +364,8 @@ public class TotpController : ControllerBase
             Success = true,
             AccessToken = signedIn.Session.AccessToken,
             ExpiresIn = signedIn.Session.ExpiresInSeconds,
+            RecoveryCodes = await _recoveryCodeService.GenerateFirstCodesForSignInAsync(
+                result.SubjectId, request.ShowsRecoveryCodes),
         });
     }
 
@@ -463,6 +472,12 @@ public class TotpLoginRequest
     /// trusted devices are turned off.
     /// </summary>
     public bool TrustDevice { get; set; }
+
+    /// <summary>
+    /// Whether the caller shows the recovery codes of its <see cref="TotpLoginResponse"/> to the person.
+    /// Only such a caller is given first codes: codes it dropped would be stored and never seen.
+    /// </summary>
+    public bool ShowsRecoveryCodes { get; set; }
 }
 
 /// <summary>
@@ -482,6 +497,12 @@ public class TotpLoginResponse
     public bool Success { get; set; }
     public string AccessToken { get; set; } = string.Empty;
     public int ExpiresIn { get; set; }
+
+    /// <summary>
+    /// The member's first recovery codes, when this sign-in issued them
+    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesForSignInAsync"/>). They are shown nowhere else.
+    /// </summary>
+    public List<string>? RecoveryCodes { get; set; }
 }
 
 #endregion

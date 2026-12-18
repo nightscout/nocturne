@@ -60,7 +60,7 @@ internal static class ConnectorFoodEntryRaceData
         TenantReaderData.Resolve(scope, tenant);
         return new ConnectorFoodEntryRepository(
             scope.GetRequiredService<INocturneDbContextFactory>(),
-            NullLogger<ConnectorFoodEntryRepository>.Instance);
+            NullLogger<ConnectorFoodEntryRepository>.Instance, time: TimeProvider.System);
     }
 
     public static TreatmentFood Row(Guid carbIntakeId) => new()

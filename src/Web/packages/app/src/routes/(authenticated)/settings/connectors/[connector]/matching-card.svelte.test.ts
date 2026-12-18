@@ -2,11 +2,16 @@ import { render } from "vitest-browser-svelte";
 import { page as browser } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { page } from "$app/state";
-import { fakeRemoteQuery } from "#lib/api/fake-remote-query.svelte.js";
+import {
+  deferredQuery,
+  remoteQuery,
+  remoteQueryError,
+  type RemoteQueryStub,
+} from "#lib/test-stubs/remote-resource.js";
 import type { MyFitnessPalMatchingSettings } from "@nocturne/api-client";
 
 const server = vi.hoisted(() => ({
-  query: undefined as unknown as () => unknown,
+  query: undefined as unknown as RemoteQueryStub<unknown>,
   reads: 0,
   saved: [] as unknown[],
   scopes: ["tenant.settings"] as string[],
@@ -15,7 +20,7 @@ const server = vi.hoisted(() => ({
 vi.mock("#lib/api/generated/myFitnessPalSettings.generated.remote.js", () => ({
   getMyFitnessPalSettings: () => {
     server.reads++;
-    return server.query();
+    return server.query;
   },
   saveMyFitnessPalSettings: async (settings: unknown) => {
     server.saved.push(settings);
@@ -23,9 +28,8 @@ vi.mock("#lib/api/generated/myFitnessPalSettings.generated.remote.js", () => ({
   },
 }));
 vi.mock("#lib/api/generated/myPermissions.generated.remote.js", () => ({
-  getMyPermissions: () => ({
-    current: { scopes: server.scopes, refusedAsDemoSubject: false },
-  }),
+  getMyPermissions: () =>
+    remoteQuery(() => ({ scopes: server.scopes, refusedAsDemoSubject: false })),
 }));
 vi.mock("#lib/components/connectors/ConnectorSetup.svelte", async () => ({
   default: (await import("#lib/test-stubs/ConnectorSetup.test-stub.svelte")).default,
@@ -44,9 +48,9 @@ const stored: MyFitnessPalMatchingSettings = {
   enableMatchNotifications: true,
 };
 
-function openPage(connector: string, read: () => Promise<unknown> = async () => stored) {
+function openPage(connector: string, query: RemoteQueryStub<unknown> = remoteQuery(() => stored)) {
   page.params = { connector };
-  server.query = fakeRemoteQuery(read) as never;
+  server.query = query;
   return render(ConnectorPage);
 }
 
@@ -58,7 +62,9 @@ describe("MyFitnessPal match settings on the connector page", () => {
   });
 
   it("shows the switch and window the read returned", async () => {
-    openPage("myfitnesspal");
+    const read = deferredQuery<MyFitnessPalMatchingSettings>();
+    openPage("myfitnesspal", read.query);
+    read.settle(stored);
 
     await expect.element(browser.getByLabelText("Tell me about a possible match")).toBeChecked();
     await expect.element(browser.getByLabelText("Match window in minutes")).toHaveValue(45);
@@ -153,12 +159,13 @@ describe("MyFitnessPal match settings on the connector page", () => {
   });
 
   it("shows the server's message and offers no save when the read fails", async () => {
-    openPage("myfitnesspal", async () => {
-      throw {
+    openPage(
+      "myfitnesspal",
+      remoteQueryError({
         status: 503,
         message: "Settings could not be read and have not been changed. Try again.",
-      };
-    });
+      })
+    );
 
     await expect
       .element(browser.getByTestId("myfitnesspal-matching-read-error"))

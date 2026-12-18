@@ -63,7 +63,7 @@ internal static class V4RecordTables
         TimeSeries<BolusEntity>(SourceDataTypes.Boluses, typeof(Bolus), V4RecordKind.Treatment, db => db.Boluses)
             .LinkedAs(RecordType.Bolus, MatchCriteriaMapper.From),
         TimeSeries<CarbIntakeEntity>(SourceDataTypes.CarbIntake, typeof(CarbIntake), V4RecordKind.Treatment, db => db.CarbIntakes)
-            .LinkedAs(RecordType.CarbIntake, MatchCriteriaMapper.From),
+            .LinkedAs(RecordType.CarbIntake, MatchCriteriaMapper.From, Repositories.V4.CarbIntakeRepository.HeldFromLoops),
         TimeSeries<BolusCalculationEntity>(SourceDataTypes.BolusCalculations, typeof(BolusCalculation), V4RecordKind.Treatment, db => db.BolusCalculations)
             .LinkedAs(RecordType.BolusCalculation, MatchCriteriaMapper.From),
         TimeSeries<DeviceEventEntity>(SourceDataTypes.DeviceEvents, typeof(DeviceEvent), V4RecordKind.Treatment, db => db.DeviceEvents)
@@ -91,6 +91,7 @@ internal static class V4RecordTables
         TimeSeries<ProfileActivationEntity>(SourceDataTypes.StateSpans, typeof(ProfileActivation), V4RecordKind.StateSpan, db => db.ProfileActivations, discovered: false),
         TimeSeries<HeartRateEntity>(SourceDataTypes.HeartRate, typeof(HeartRate), V4RecordKind.Activity, db => db.HeartRates),
         TimeSeries<StepCountEntity>(SourceDataTypes.Steps, typeof(StepCount), V4RecordKind.Activity, db => db.StepCounts),
+        TimeSeries<FluidIntakeEntity>(SourceDataTypes.Hydration, typeof(FluidIntake), V4RecordKind.Activity, db => db.FluidIntakes),
         new V4RecordTable<BodyWeightEntity>(
             SourceDataTypes.BodyWeight, typeof(BodyWeight), V4RecordKind.Activity, db => db.BodyWeights,
             SourceFilter.For<BodyWeightEntity>, SourceFilter.Parts<BodyWeightEntity>, e => e.DataSource,
@@ -349,11 +350,12 @@ internal static class V4RecordTables
             e => e.DataSource, e => e.Timestamp, NewestStamp, buckets: null, writerBuckets: null);
 
     private static V4RecordTable<T> LinkedAs<T>(
-        this V4RecordTable<T> table, RecordType recordType, Func<T, MatchCriteria> criteria)
+        this V4RecordTable<T> table, RecordType recordType, Func<T, MatchCriteria> criteria,
+        Expression<Func<T, bool>>? neverServed = null)
         where T : class, ITenantScoped, ISoftDeletable, ILegacyIdentified, IDuplicateFlagged, ISystemTimestamped, IWriterStamped =>
         table.WithDeduplication(t => new DeduplicatedTable<T>(
             recordType, t, e => e.SysCreatedAt, criteria, spanEnd: null,
-            DuplicateGroupPrimaries.ByUpdate, DuplicateGroupPrimaries.Touch));
+            DuplicateGroupPrimaries.ByUpdate, DuplicateGroupPrimaries.Touch, neverServed));
 
     /// <summary>
     /// The property <paramref name="member"/> reads. One query shape serves every entity type, so a
@@ -831,8 +833,8 @@ internal abstract class DeduplicatedTable(RecordType recordType)
     public abstract Task<HashSet<Guid>> LiveIdsAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct);
 
     /// <summary>
-    /// When each of <paramref name="ids"/> was stored and whether it is live, soft-deleted rows included:
-    /// what a duplicate group's served identity is picked by (<see cref="DuplicateGroupServing.IdentityOf"/>).
+    /// When each of <paramref name="ids"/> was stored and whether it is live and may be served, soft-deleted
+    /// rows included: what a duplicate group's served identity is picked by (<see cref="DuplicateGroupServing.IdentityOf"/>).
     /// </summary>
     public abstract Task<Dictionary<Guid, GroupArrival>> ArrivalsAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct);
 
@@ -845,7 +847,8 @@ internal abstract class DeduplicatedTable(RecordType recordType)
 /// <c>createdAt</c> is the insert stamp <see cref="LinkedRecordTypes.SingletonLinkRetention"/> is
 /// measured on. <c>spanEnd</c> is how a row ended, for a table of spans; every other row reads as the
 /// default. <c>pages</c> is the walk <see cref="DuplicateGroupPrimaries.DisagreeingPagesAsync"/> takes
-/// over the table, and <c>touch</c> stamps a promoted copy.
+/// over the table, and <c>touch</c> stamps a promoted copy. <c>neverServed</c> names the live rows v1 and v3
+/// never serve: such a row is neither a group's identity nor one of the copies the group is filled from.
 /// </remarks>
 internal sealed class DeduplicatedTable<T>(
     RecordType recordType,
@@ -854,7 +857,8 @@ internal sealed class DeduplicatedTable<T>(
     Func<T, MatchCriteria> criteria,
     Func<T, SpanEnd>? spanEnd,
     Func<NocturneDbContext, DbSet<T>, RecordType, int, CancellationToken, IAsyncEnumerable<DisagreeingRow[]>> pages,
-    Func<IQueryable<T>, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>> touch)
+    Func<IQueryable<T>, IReadOnlyList<Guid>, DateTime, CancellationToken, Task<int>> touch,
+    Expression<Func<T, bool>>? neverServed = null)
     : DeduplicatedTable(recordType)
     where T : class, ITenantScoped, ISoftDeletable, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
 {
@@ -886,6 +890,9 @@ internal sealed class DeduplicatedTable<T>(
     public override Task<HashSet<Guid>> LiveIdsAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct) =>
         DuplicateGroupPrimaries.Live(Table.Set(ctx), ids, ct);
 
+    /// <summary>Whether v1 and v3 never serve a live row; null when they serve every one.</summary>
+    public Func<T, bool>? NeverServed { get; } = neverServed?.Compile();
+
     /// <summary>When a row was stored, as <see cref="ArrivalsAsync"/> reads it.</summary>
     public Func<T, DateTime> Arrived { get; } = createdAt.Compile();
 
@@ -893,14 +900,20 @@ internal sealed class DeduplicatedTable<T>(
     public string ArrivedColumn { get; } = V4RecordTables.MemberName(createdAt);
 
     public override async Task<Dictionary<Guid, GroupArrival>> ArrivalsAsync(
-        NocturneDbContext ctx, Guid[] ids, CancellationToken ct) =>
-        ids.Length == 0
+        NocturneDbContext ctx, Guid[] ids, CancellationToken ct)
+    {
+        if (ids.Length == 0)
+            return [];
+
+        var rows = Table.Set(ctx).AsNoTracking().IncludingDeleted().Where(e => ids.Contains(e.Id));
+        var unserved = neverServed is null
             ? []
-            : (await Table.Set(ctx).AsNoTracking().IncludingDeleted()
-                    .Where(e => ids.Contains(e.Id))
-                    .Select(e => new { e.Id, Arrived = EF.Property<DateTime>(e, ArrivedColumn), e.DeletedAt })
-                    .ToListAsync(ct))
-                .ToDictionary(e => e.Id, e => new GroupArrival(e.Arrived, e.DeletedAt == null));
+            : (await rows.Where(neverServed).Select(e => e.Id).ToListAsync(ct)).ToHashSet();
+        return (await rows
+                .Select(e => new { e.Id, Arrived = EF.Property<DateTime>(e, ArrivedColumn), e.DeletedAt })
+                .ToListAsync(ct))
+            .ToDictionary(e => e.Id, e => new GroupArrival(e.Arrived, e.DeletedAt == null && !unserved.Contains(e.Id)));
+    }
 
     public override async Task<Dictionary<Guid, string>> SourcesAsync(
         NocturneDbContext ctx, Guid[] ids, CancellationToken ct)

@@ -277,27 +277,486 @@ public class InstallScriptsTests
     [Trait("Category", "Guard")]
     public void TheInstallerFillsTheSecretsOfAnEnvSavedWithWindowsLineEndings()
     {
+        var env = ShippedEnvFile("EDGE=caddy", "BASE_DOMAIN=\r\nINSTANCE_KEY=\r\nPOSTGRES_PASSWORD=\r\n");
+
+        env.Should().NotContain("\r");
+        env.Should().MatchRegex("(?m)^INSTANCE_KEY=[0-9a-f]{48}$")
+            .And.MatchRegex("(?m)^POSTGRES_PASSWORD=[0-9a-f]{48}$")
+            .And.Contain("BASE_DOMAIN=nocturne.example.com\n");
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("0")]
+    [InlineData("70000")]
+    [InlineData("08080")]
+    [InlineData("abc")]
+    [InlineData("80 80")]
+    public void AProxyPortThatIsNotAPortNumberStopsTheInstaller(string port)
+    {
+        var result = ShippedInstaller($"PROXY_PORT='{port}' EDGE=proxy\nnormalise_edge");
+
+        result.Should().Contain("status=1").And.Contain("PROXY_PORT must be a port number from 1 to 65535");
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("1")]
+    [InlineData("9090")]
+    [InlineData("65535")]
+    public void AProxyPortInRangeIsKept(string port)
+    {
+        ShippedInstaller($"PROXY_PORT={port} EDGE=proxy\nnormalise_edge\necho \"port=$PROXY_PORT\"")
+            .Should().Contain($"port={port}\n").And.Contain("status=0");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheProxyPortDefaultsToTheStacksProxyPort()
+    {
+        ShippedInstaller("EDGE=proxy\nnormalise_edge\necho \"port=$PROXY_PORT\"")
+            .Should().Contain($"port={PublishedStack.ProxyPort}\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheProxyPortIsRememberedAndTheRememberedOneIsRestored()
+    {
+        var output = ShippedInstaller(
+            "INSTALL_ENV=$PWD/install.env\n" +
+            "BASE_DOMAIN=nocturne.example.com NOCTURNE_VERSION=v1.0.0 EDGE=proxy PROXY_PORT=9090\n" +
+            "normalise_edge\nsave_install_env\ncat install.env\n" +
+            "PROXY_PORT=\nPROXY_BIND=\nload_install_env\necho \"restored=$PROXY_PORT\"");
+
+        output.Should().Contain("\nPROXY_PORT=9090\n").And.Contain("restored=9090\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AProxyPortTheCallerGaveWinsOverTheRememberedOne()
+    {
+        var output = ShippedInstaller(
+            "INSTALL_ENV=$PWD/install.env\nprintf 'PROXY_PORT=9090\\n' > install.env\n" +
+            "PROXY_PORT=9191\nload_install_env unset\necho \"port=$PROXY_PORT\"");
+
+        output.Should().Contain("port=9191\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheProxyPortIsWrittenToTheEnvFileForAProxyEdgeOnly()
+    {
+        var proxy = ShippedEnvFile("EDGE=proxy PROXY_PORT=9090");
+        var caddy = ShippedEnvFile("EDGE=caddy PROXY_PORT=9090");
+
+        proxy.Should().Contain("NOCTURNE_PROXY_PORT=9090\n");
+        caddy.Should().NotContain("NOCTURNE_PROXY_PORT");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void EveryMessageAndTheHealthWaitNameTheConfiguredPort()
+    {
+        var install = File.ReadAllText(Path.Combine(RepoTree.Root, "deploy", "install", "install.sh")).ReplaceLineEndings("\n");
+        var messages = install.Split('\n')
+            .Where(line => line.Contains("info \"") || line.Contains("log \"") || line.Contains("/api/v1/status.json"));
+
+        messages.Should().NotContain(line => line.Contains("8080"));
+        install.Should().Contain("http://$(gateway_host):$PROXY_PORT/api/v1/status.json");
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData(false, "NOCTURNE_PROXY_BIND only", 4, "cannot publish port 9090")]
+    [InlineData(true, "NOCTURNE_PROXY_BIND only", 0, "status=0")]
+    [InlineData(false, "NOCTURNE_PROXY_BIND NOCTURNE_PROXY_PORT", 0, "status=0")]
+    [InlineData(true, "nothing", 4, "cannot keep port {port} to PROXY_BIND")]
+    public void ABundleThatCannotTakeTheProxyPortIsUsedOnTheDefaultOnly(bool defaultPort, string bundle, int status, string message)
+    {
+        var port = defaultPort ? PublishedStack.ProxyPort.ToString() : "9090";
+        var contents = bundle == "nothing" ? "ports: [8080]" : "# " + bundle.Replace(" only", "");
+        var output = ShippedInstaller(
+            $"printf '%s\\n' '{contents}' > bundle.yaml\n" +
+            $"EDGE=proxy PROXY_PORT={port} NOCTURNE_VERSION=v1.0.0\n(require_proxy_settings bundle.yaml)");
+
+        output.Should().Contain($"status={status}").And.Contain(message.Replace("{port}", port));
+    }
+
+    private const string EarlierSettings = "EDGE=caddy\\nPROXY_PORT=8080\\nBASE_DOMAIN=old.example.com\\nORACLE=1\\n";
+
+    /// <summary>
+    /// run_install with everything outside it stubbed: the converge it runs is a script that prints the
+    /// install.env it finds and exits with the given status, or for 4 is the real converge with a bundle
+    /// the check refuses, and systemctl logs what it was asked.
+    /// failedRunsBefore runs it that many times first with a converge that fails before the bundle
+    /// check, stubs go in place before the last run, and afterwards runs after it.
+    /// Ends with the file as it is left.
+    /// </summary>
+    private static string RunInstall(
+        bool hadEarlierFile,
+        int convergeStatus,
+        bool staleEarlierCopy = false,
+        int failedRunsBefore = 0,
+        string stubs = "",
+        string afterwards = "")
+        => ShippedInstaller(
+            "mkdir opt\n" +
+            (staleEarlierCopy ? "printf 'STALE=1\\n' > opt/install.env.earlier\n" : "") +
+            (hadEarlierFile ? $"printf '{EarlierSettings}' > opt/install.env\n" : "") +
+            "INSTALL_DIR=$PWD/opt INSTALL_ENV=$PWD/opt/install.env SELF_PATH=$PWD/nocturne-up\n" +
+            "cat > nocturne-up <<'CONVERGE_EOF'\n#!/usr/bin/env bash\ncd \"$(dirname \"$0\")\"\n" +
+            "echo 'converge sees:'; cat opt/install.env 2>&1\n" +
+            "status=$(cat converge.status)\n[[ $status == 4 ]] || exit $status\n" +
+            $"NOCTURNE_INSTALL_LIB=1 source '{Installer}'\n" +
+            "INSTALL_DIR=$PWD/opt INSTALL_ENV=$PWD/opt/install.env\n" +
+            ConvergeStubs + BundleCheckRefuses + "converge\nCONVERGE_EOF\nchmod +x nocturne-up\n" +
+            "require_server() { :; }\nrequire_dns_wait() { :; }\nrequire_public_ip() { :; }\nnormalise_version() { :; }\n" +
+            "ask_source() { :; }\nresolve_version() { :; }\ninstall_self() { :; }\nsummary() { :; }\nwait_for_nocturne() { :; }\n" +
+            "caddy_ports_notice() { :; }\nSYSTEMCTL_LOG=$PWD/systemctl.log\nsystemctl() { echo \"systemctl $*\" >> \"$SYSTEMCTL_LOG\"; }\n" +
+            "export SYSTEMCTL_LOG\nexport -f systemctl\n" +
+            "BASE_DOMAIN=new.example.com NOCTURNE_VERSION=v1.0.0 EDGE=proxy PROXY_PORT=9090 PROXY_BIND=127.0.0.1\n" +
+            $"for _ in $(seq 1 {failedRunsBefore}); do echo 1 > converge.status; (set -e; run_install) > /dev/null; done\n" +
+            stubs + "\n" +
+            $"echo {convergeStatus} > converge.status\n" +
+            "(set -e; run_install); echo \"run_install=$?\"\n" +
+            ConvergeStubs + afterwards + "\n" +
+            "echo 'left:'; cat opt/install.env 2>&1\nls opt\necho 'systemctl calls:'; cat systemctl.log");
+
+    private const string ConvergeStubs =
+        "LOCK_FILE=$PWD/lock\nflock() { :; }\ndocker() { :; }\nensure_firewall() { :; }\nensure_docker() { :; }\n" +
+        "ensure_compose() { :; }\nensure_env() { :; }\n";
+
+    private const string BundleCheckRefuses = "ensure_bundle() { require_proxy_settings /dev/null; }\n";
+
+    private const string BundleCheckPasses = "ensure_bundle() { :; }\n";
+
+    private const string RunConverge = "(set -e; converge); echo \"converge=$?\"\n";
+
+    /// <summary>converge with the steps outside it stubbed, in a directory holding the install.env of a stack behind a proxy.</summary>
+    private static string Converge(string edge, string stubs)
+        => ShippedInstaller(
+            "mkdir opt\n" +
+            $"printf 'BASE_DOMAIN=a.example.com\\nEDGE={edge}\\nPROXY_PORT=9090\\nNOCTURNE_VERSION=v1.0.0\\n' > opt/install.env\n" +
+            "INSTALL_DIR=$PWD/opt INSTALL_ENV=$PWD/opt/install.env\n" +
+            ConvergeStubs + stubs + RunConverge);
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData(3, "bash -c 'exit 3'")]
+    [InlineData(4, "bash -c 'exit 4'")]
+    [InlineData(3, "local reply; reply=$(bash -c 'exit 3')")]
+    [InlineData(4, "local reply; reply=$(bash -c 'exit 4')")]
+    public void ACommandFailingWithTheStatusOfADeliberateExitEndsConvergeWithOne(int status, string command)
+    {
+        var output = Converge("proxy", $"ensure_docker() {{ {command}; }}\n");
+
+        output.Should().Contain("converge=1\n", $"a stray {status} is not a wait for DNS or a refused setting");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheDnsWaitEndsConvergeWithItsOwnStatus()
+    {
+        Converge("caddy", "wait_for_dns() { return 1; }\n" + BundleCheckPasses).Should().Contain("converge=3\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ARefusedSettingEndsConvergeWithItsOwnStatus()
+    {
+        Converge("proxy", BundleCheckRefuses).Should().Contain("converge=4\n").And.Contain("cannot keep port 9090");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ACommandFailingWithTheStatusOfADeliberateExitOutsideTheConvergeEndsARunWithOne()
+    {
+        var output = RunInstall(hadEarlierFile: true, convergeStatus: 0, stubs: "install_self() { bash -c 'exit 3'; }");
+
+        output.Should().Contain("run_install=1\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AFailedReleaseLookupSaysWhatFailedAndHowToGoOn()
+    {
+        var output = ShippedInstaller(
+            "curl() { return 6; }\nunset NOCTURNE_VERSION\n(set -e; reserve_exit_statuses; resolve_version); echo \"lookup=$?\"");
+
+        output.Should().Contain("could not look up the latest Nocturne release; set NOCTURNE_VERSION").And.Contain("lookup=1\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AConvergeReadsTheSettingsSavedWhileItWaitedForTheLock()
+    {
+        var output = Converge(
+            "caddy", "flock() { echo EDGE=proxy >> \"$INSTALL_ENV\"; }\nensure_bundle() { echo \"edge=$EDGE\"; }\n");
+
+        output.Should().Contain("edge=proxy\n").And.Contain("converge=0\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AConvergeWhoseSettingsWereTakenAwayWhileItWaitedForTheLockConfiguresNothing()
+    {
+        var output = Converge(
+            "proxy", "flock() { rm \"$INSTALL_ENV\"; }\nensure_firewall() { echo \"firewall for $EDGE\"; }\n");
+
+        output.Should().Contain("does not exist").And.Contain("converge=1\n").And.NotContain("firewall for");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ARunThatWaitsForDnsEndsWithThatStatus()
+    {
+        var output = RunInstall(hadEarlierFile: true, convergeStatus: 3, stubs: "PUBLIC_IP=203.0.113.1");
+
+        output.Should().Contain("run_install=3\n");
+        output[output.IndexOf("left:\n", StringComparison.Ordinal)..].Should().Contain("PROXY_PORT=9090");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AConvergeTheBundleCheckRefusesAfterARunThatFailedBeforeItRestoresTheSettingsFromBeforeTheRun()
+    {
+        var output = RunInstall(hadEarlierFile: true, convergeStatus: 1, afterwards: BundleCheckRefuses + RunConverge);
+
+        output.Should().Contain("converge=4\n");
+        output[output.IndexOf("left:\n", StringComparison.Ordinal)..]
+            .Should().StartWith("left:\n" + EarlierSettings.Replace("\\n", "\n")).And.NotContain("earlier");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AConvergeTheBundleCheckRefusesAfterAFailedFirstInstallLeavesNoInstallEnvAndDisablesTheUnit()
+    {
+        var output = RunInstall(hadEarlierFile: false, convergeStatus: 1, afterwards: BundleCheckRefuses + RunConverge);
+
+        output.Should().Contain("converge=4\n");
+        output[output.IndexOf("left:\n", StringComparison.Ordinal)..].Should().Contain("No such file").And.NotContain("PROXY_PORT=9090");
+        output[output.IndexOf("systemctl calls:\n", StringComparison.Ordinal)..].Should().Contain("systemctl disable nocturne.service");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ARefusalAfterTwoFailedRunsRestoresTheSettingsFromBeforeTheFirst()
+    {
+        var output = RunInstall(
+            hadEarlierFile: true, convergeStatus: 1, failedRunsBefore: 1, afterwards: BundleCheckRefuses + RunConverge);
+
+        output[output.IndexOf("left:\n", StringComparison.Ordinal)..]
+            .Should().StartWith("left:\n" + EarlierSettings.Replace("\\n", "\n")).And.NotContain("new.example.com");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AConvergeThatPassesTheBundleCheckRemovesTheEarlierCopy()
+    {
+        var output = RunInstall(hadEarlierFile: true, convergeStatus: 1, afterwards: BundleCheckPasses + RunConverge);
+
+        var left = output[output.IndexOf("left:\n", StringComparison.Ordinal)..];
+        left.Should().Contain("PROXY_PORT=9090").And.NotContain("earlier");
+        output.Should().Contain("converge=0\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ARunTheBundleCheckRefusesLeavesAnEarlierInstallEnvAsItWasAndStartsTheUnit()
+    {
+        var output = RunInstall(hadEarlierFile: true, convergeStatus: 4);
+
+        var left = output[output.IndexOf("left:\n", StringComparison.Ordinal)..];
+        left.Should().StartWith("left:\n" + EarlierSettings.Replace("\\n", "\n"))
+            .And.Contain("install.env\n")
+            .And.NotContain("earlier").And.NotContain("PROXY_PORT=9090");
+        var calls = output[output.IndexOf("systemctl calls:\n", StringComparison.Ordinal)..];
+        calls.Should().Contain("systemctl start --no-block nocturne.service").And.NotContain("systemctl disable");
+        output.Should().Contain("install.env is as it was before this run").And.Contain("run_install=1\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ARunThatFailsForAnotherReasonKeepsItsSettingsAndTheEarlierCopyAndStartsTheUnit()
+    {
+        var output = RunInstall(hadEarlierFile: true, convergeStatus: 1);
+
+        output[output.IndexOf("left:\n", StringComparison.Ordinal)..]
+            .Should().Contain("PROXY_PORT=9090").And.Contain("install.env.earlier")
+            .And.Contain("systemctl start --no-block nocturne.service").And.NotContain("systemctl disable");
+        output.Should().Contain("run_install=1\n").And.NotContain("install.env is as it was before this run");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ARunTheBundleCheckRefusesOnAFirstInstallLeavesNoInstallEnvAndDoesNotStartTheUnit()
+    {
+        var output = RunInstall(hadEarlierFile: false, convergeStatus: 4);
+
+        output[output.IndexOf("left:\n", StringComparison.Ordinal)..].Should().Contain("No such file").And.NotContain("PROXY_PORT=9090");
+        var calls = output[output.IndexOf("systemctl calls:\n", StringComparison.Ordinal)..];
+        calls.Should().Contain("systemctl disable nocturne.service").And.NotContain("systemctl start");
+        output.Should().Contain("run_install=1\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ARunTheBundleCheckRefusesOnAFirstInstallDoesNotRestoreAStaleCopyFromAKilledRun()
+    {
+        var output = RunInstall(hadEarlierFile: false, convergeStatus: 4, staleEarlierCopy: true);
+
+        var left = output[output.IndexOf("left:\n", StringComparison.Ordinal)..];
+        left.Should().Contain("No such file").And.NotContain("STALE=1");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ADownloadedBundleThatCannotTakeTheProxyPortEndsTheRunWithTheRefusedStatusAndKeepsNoNewFiles()
+    {
+        var output = ShippedInstaller(
+            "download_files() { local file; shift; for file; do echo 'ports: [8080]' > \"$file.new\"; done; }\n" +
+            "EDGE=proxy PROXY_PORT=9090 PROXY_BIND=127.0.0.1 NOCTURNE_VERSION=v1.0.0\n" +
+            "(ensure_bundle); refused=$?\n" +
+            "echo \"new files: $(ls | grep -c '\\.new$')\"; exit $refused");
+
+        output.Should().Contain("cannot keep port 9090 to PROXY_BIND").And.Contain("new files: 0").And.Contain("status=4");
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARunTheBundleCheckAcceptsSavesItsSettingsBeforeConvergeAndStartsTheUnit(bool hadEarlierFile)
+    {
+        var output = RunInstall(hadEarlierFile, convergeStatus: 0);
+
+        var converge = output.IndexOf("converge sees:\n", StringComparison.Ordinal);
+        var saved = output.IndexOf("PROXY_PORT=9090", converge, StringComparison.Ordinal);
+        var left = output.IndexOf("left:\n", StringComparison.Ordinal);
+        converge.Should().BeGreaterThanOrEqualTo(0);
+        saved.Should().BeGreaterThan(converge).And.BeLessThan(left);
+        output[left..].Should().Contain("PROXY_PORT=9090");
+        if (hadEarlierFile)
+            output[left..].Should().Contain("ORACLE=1");
+        output[output.IndexOf("systemctl calls:\n", StringComparison.Ordinal)..]
+            .Should().Contain("systemctl start --no-block nocturne.service").And.NotContain("systemctl disable");
+        output.Should().Contain("run_install=0\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AnOlderBundleIsNotCheckedForAnEdgeThatIsNotAProxy()
+    {
+        ShippedInstaller("printf 'ports: [8080]\\n' > bundle.yaml\nEDGE=caddy PROXY_PORT=9090\n(require_proxy_settings bundle.yaml)")
+            .Should().Contain("status=0");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheProxmoxScriptPassesTheRequestedProxyPortToTheContainerOnly()
+    {
+        var proxmox = File.ReadAllText(Path.Combine(RepoTree.Root, "deploy", "proxmox", "proxmox-install.sh")).ReplaceLineEndings("\n");
+
+        proxmox.Should().Contain("REQUESTED_PROXY_PORT=\"${PROXY_PORT:-}\"")
+            .And.Contain("[[ -z \"$REQUESTED_PROXY_PORT\" ]] || printf 'PROXY_PORT=%s\\n' \"$REQUESTED_PROXY_PORT\"")
+            .And.Contain("[[ -z \"$REQUESTED_PROXY_PORT\" ]] || require_proxy_port");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void OracleSavesTheDefaultProxyPortWhateverTheCallerSet()
+    {
+        var oracle = File.ReadAllText(Path.Combine(RepoTree.Root, "deploy", "oracle-cloud", "oracle-cloud-install.sh"))
+            .ReplaceLineEndings("\n");
+        var prelude = oracle.Split('\n').Single(line => line.StartsWith("EDGE=caddy PROXY_BIND=", StringComparison.Ordinal));
+
+        var output = ShippedInstaller(
+            "unset PROXY_PORT\n" + prelude + "\n" +
+            "BASE_DOMAIN=nocturne.example.com NOCTURNE_VERSION=v1.0.0\ninstall_env\n" +
+            "PROXY_PORT=abc\n" + prelude + "\ninstall_env");
+
+        output.Should().Contain($"PROXY_PORT={PublishedStack.ProxyPort}\n").And.NotContain("PROXY_PORT=abc");
+        output.Should().NotContain("unbound").And.EndWith("status=0\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AnInstallerThatOnlyNamesTheProxyPortIsUnknownToTheOneThatRemembersIt()
+    {
+        var output = ShippedInstaller(ReleaseInstaller(remembersProxyPort: false));
+
+        output.Should().Contain("unknown=[ PROXY_PORT]");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AnInstallerThatRemembersEverySettingIsKnownToTheOneThatRemembersThem()
+    {
+        var output = ShippedInstaller(ReleaseInstaller(remembersProxyPort: true));
+
+        output.Should().Contain("unknown=[]");
+    }
+
+    /// <summary>
+    /// A release installer that has the proxy port as a constant and in a message, and remembers
+    /// it or not, then the settings the shipped installer would save that it does not remember.
+    /// </summary>
+    private static string ReleaseInstaller(bool remembersProxyPort)
+    {
+        var remembered = remembersProxyPort ? "PROXY_PORT=%s\\n" : "";
+        var port = remembersProxyPort ? " p" : "";
+        return $$"""
+            BASE_DOMAIN=a.example PUBLIC_IP= NOCTURNE_VERSION=v1.0.0 EDGE=proxy PROXY_BIND=127.0.0.1 PROXY_PORT=9090
+            cat > release.sh <<'RELEASE_EOF'
+            PROXY_PORT=8080
+            echo "$BASE_DOMAIN $PUBLIC_IP $NOCTURNE_VERSION $EDGE $PROXY_BIND $PROXY_PORT"
+            install_env() {
+              printf 'BASE_DOMAIN=%s\nPUBLIC_IP=%s\nNOCTURNE_VERSION=%s\nEDGE=%s\nPROXY_BIND=%s\n{{remembered}}' a b c d e{{port}}
+            }
+            RELEASE_EOF
+            printf 'unknown=[%s]\n' "$(settings_unknown_to release.sh)"
+            """;
+    }
+
+    private static readonly string Installer = Path.Combine(RepoTree.Root, "deploy", "install", "install.sh").Replace('\\', '/');
+
+    /// <summary>
+    /// Runs a script after sourcing the shipped installer as a library, in a scratch directory, and
+    /// returns its output with the status of the last command appended.
+    /// </summary>
+    private static string ShippedInstaller(string script)
+    {
+        var directory = Directory.CreateTempSubdirectory("nocturne-install-");
+        try
+        {
+            return Bash(
+                $"NOCTURNE_INSTALL_LIB=1 source '{Installer}'\n" +
+                $"cd '{directory.FullName.Replace('\\', '/')}'\n" +
+                "set +e\n( " + script + "\n) 2>&1\n" +
+                "echo \"status=$?\"\n");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static string ShippedEnvFile(string settings, string template = "BASE_DOMAIN=\nINSTANCE_KEY=\nPOSTGRES_PASSWORD=\n")
+    {
         var directory = Directory.CreateTempSubdirectory("nocturne-env-");
         try
         {
-            const string template = "BASE_DOMAIN=\r\nINSTANCE_KEY=\r\nPOSTGRES_PASSWORD=\r\n";
             File.WriteAllText(Path.Combine(directory.FullName, "default.env.example"), template);
             File.WriteAllText(Path.Combine(directory.FullName, ".env"), template);
-            var install = Path.Combine(RepoTree.Root, "deploy", "install", "install.sh").Replace('\\', '/');
-            var work = directory.FullName.Replace('\\', '/');
 
             Bash(
-                $"NOCTURNE_INSTALL_LIB=1 source '{install}'\n" +
-                $"cd '{work}'\n" +
-                "EDGE=caddy BASE_DOMAIN=nocturne.example.com\n" +
+                $"NOCTURNE_INSTALL_LIB=1 source '{Installer}'\n" +
+                $"cd '{directory.FullName.Replace('\\', '/')}'\n" +
+                $"BASE_DOMAIN=nocturne.example.com {settings}\n" +
                 "GENERATED_SECRETS=(INSTANCE_KEY POSTGRES_PASSWORD)\n" +
-                "ensure_env >/dev/null\n");
+                "normalise_edge\nensure_env >/dev/null\n");
 
-            var env = File.ReadAllText(Path.Combine(directory.FullName, ".env"));
-            env.Should().NotContain("\r");
-            env.Should().MatchRegex("(?m)^INSTANCE_KEY=[0-9a-f]{48}$")
-                .And.MatchRegex("(?m)^POSTGRES_PASSWORD=[0-9a-f]{48}$")
-                .And.Contain("BASE_DOMAIN=nocturne.example.com\n");
+            return File.ReadAllText(Path.Combine(directory.FullName, ".env"));
         }
         finally
         {

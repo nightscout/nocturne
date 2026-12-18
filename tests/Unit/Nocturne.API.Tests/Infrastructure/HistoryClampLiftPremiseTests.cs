@@ -70,6 +70,8 @@ public class HistoryClampLiftPremiseTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/RecreationBlockStore.cs",
         // alert_evaluated_readings is unclamped, and its upsert runs as a plain command in a job scope.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertEvaluatedReadingRepository.cs",
+        // relay_link_proofs is a platform table no policy covers, and its upsert runs as a plain command.
+        "src/API/Nocturne.API/Services/Relay/RelayDiscordStore.cs",
         // google_health_work has no recency column, so no clamp reads it, and its upserts run as plain
         // commands.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/GoogleHealthWorkRepository.cs",

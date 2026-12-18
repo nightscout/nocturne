@@ -134,11 +134,11 @@ public class GlookoAuthTokenProviderV3CodeTests
 
         var provider = new GlookoAuthTokenProvider(
             httpClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
             tenantAccessor,
             NullLogger<GlookoAuthTokenProvider>.Instance,
-            retryDelay.Object);
+            retryDelay.Object, timeProvider: TimeProvider.System);
 
         var config = new GlookoConnectorConfiguration
         {

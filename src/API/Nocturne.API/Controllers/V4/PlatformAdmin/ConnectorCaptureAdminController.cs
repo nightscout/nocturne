@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Core.Contracts.Connectors;
@@ -196,7 +197,7 @@ public class ConnectorCaptureAdminController(
 
     private ObjectResult TargetNotFound(Guid tenantId, string connectorId) =>
         Problem(
-            detail: $"No tenant {tenantId} with a connector '{ConnectorNames.Canonical(connectorId)}' exists.",
+            detail: $"No tenant {tenantId} with a connector '{LogText.Quote(ConnectorNames.Canonical(connectorId))}' exists.",
             statusCode: StatusCodes.Status404NotFound, title: "Not Found");
 }
 

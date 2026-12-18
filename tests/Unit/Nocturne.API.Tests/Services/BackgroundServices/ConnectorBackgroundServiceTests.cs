@@ -162,7 +162,7 @@ public class ConnectorBackgroundServiceTests
 
         // Registered unconditionally, as production does: a harness that leaves it out would let
         // every test that does not pass one run down a path production never takes.
-        services.AddSingleton(tokenCache ?? new ConnectorTokenCache());
+        services.AddSingleton(tokenCache ?? new ConnectorTokenCache(TimeProvider.System));
 
         db.AddToServices(services);
 
@@ -505,7 +505,7 @@ public class ConnectorBackgroundServiceTests
     {
         var (tenant, db) = Tenant();
         using var _ = db;
-        var tokenCache = new ConnectorTokenCache();
+        var tokenCache = new ConnectorTokenCache(TimeProvider.System);
         tokenCache.SetSignInFailure("TestConnector", tenant, ConnectorSyncReason.SignInAccountLocked);
         var configServiceMock = BuildEnabledConfigMock();
         var sut = new TestConnectorBackgroundService(new SyncResult { Success = true, Message = "OK" }, NullLogger.Instance);
@@ -528,7 +528,7 @@ public class ConnectorBackgroundServiceTests
         using var db = TestDbContextFactory.CreateSqlite()
             .SeedTenant(tenantIds[0], "tenant-a")
             .SeedTenant(tenantIds[1], "tenant-b");
-        var tokenCache = new ConnectorTokenCache();
+        var tokenCache = new ConnectorTokenCache(TimeProvider.System);
         tokenCache.SetSignInFailure("TestConnector", tenantIds[0], ConnectorSyncReason.SignInUnavailable);
         var configServiceMock = BuildEnabledConfigMock();
         var root = BuildServiceProvider(db, configServiceMock, Enabled(), tokenCache: tokenCache);
@@ -555,7 +555,7 @@ public class ConnectorBackgroundServiceTests
     {
         var (tenant, db) = Tenant();
         using var _ = db;
-        var tokenCache = new ConnectorTokenCache();
+        var tokenCache = new ConnectorTokenCache(TimeProvider.System);
         var configServiceMock = BuildEnabledConfigMock();
         var sut = new TestConnectorBackgroundService(
             new SyncResult { Success = true, Message = "OK" },
@@ -581,7 +581,7 @@ public class ConnectorBackgroundServiceTests
     {
         var (tenant, db) = Tenant();
         using var _ = db;
-        var tokenCache = new ConnectorTokenCache();
+        var tokenCache = new ConnectorTokenCache(TimeProvider.System);
         var configServiceMock = BuildEnabledConfigMock();
         var root = BuildServiceProvider(db, configServiceMock, Enabled(), tokenCache: tokenCache);
 

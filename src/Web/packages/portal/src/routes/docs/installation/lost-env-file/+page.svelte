@@ -1,7 +1,5 @@
 <script lang="ts">
-    import { ArtworkHero } from "water-ui";
     import { resolve } from "$app/paths";
-    import { DOCS_HERO } from "#lib/data/docs-artwork.js";
     import Callout from "@nocturne/cms/components/Callout.svelte";
     import CodeBlock from "#lib/components/docs/CodeBlock.svelte";
     import EnvFileGenerator from "#lib/components/docs/EnvFileGenerator.svelte";
@@ -15,7 +13,6 @@
     import { createInstallGuide } from "#lib/components/docs/install/guide.svelte.js";
     import envExample from "#lib/release/docker-compose/default.env.example?raw";
 
-    const hero = DOCS_HERO["installation/lost-env-file"];
 
     const guide = createInstallGuide({ id: "lost-env-file", envTemplate: envExample });
     const installScript = $derived(guide.choice("install", "install-script") === "install-script");
@@ -90,16 +87,6 @@
 </script>
 
 <div class="max-w-3xl">
-    {#if hero}
-        <ArtworkHero
-            artwork={hero.artwork}
-            palette={hero.palette}
-            motion="auto"
-            autoplay="once"
-            size={400}
-            wrap={hero.wrap ?? true}
-        />
-    {/if}
     <h1 class="text-4xl font-bold tracking-tight mb-4">Lost the .env file</h1>
     <p class="text-lg text-muted-foreground mb-8">
         The <code class={CODE}>.env</code> file holds the instance key and the database passwords

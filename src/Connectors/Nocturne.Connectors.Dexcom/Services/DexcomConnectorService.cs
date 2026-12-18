@@ -27,10 +27,10 @@ public class DexcomConnectorService
         ILogger<DexcomConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         DexcomAuthTokenProvider tokenProvider,
-        IConnectorPublisher? publisher = null,
-        TimeProvider? timeProvider = null
+        TimeProvider timeProvider,
+        IConnectorPublisher? publisher = null
     )
-        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, publisher, timeProvider)
+        : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, timeProvider, publisher)
     {
         _sensorGlucoseMapper = new DexcomSensorGlucoseMapper(logger);
     }

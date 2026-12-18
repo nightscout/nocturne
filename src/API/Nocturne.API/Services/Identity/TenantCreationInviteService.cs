@@ -139,8 +139,7 @@ public class TenantCreationInviteService(
 
     /// <inheritdoc/>
     public async Task<TenantInviteOutcome<TenantCreationInviteRedeemed>> CreateTenantAsync(
-        Guid claimedInviteId, string slug, string displayName, Guid ownerSubjectId, string? ownerUsername,
-        CancellationToken ct)
+        Guid claimedInviteId, string slug, string displayName, Guid ownerSubjectId, CancellationToken ct)
     {
         // The use is already taken, so nothing past this point may be cancelled by the caller: a
         // disconnect would leave the link spent with no tenant. Every exit that creates no tenant
@@ -166,8 +165,7 @@ public class TenantCreationInviteService(
 
             try
             {
-                created = await tenantService.CreateWithOwnerAsync(
-                    slug, name, ownerSubjectId, ownerUsername, CancellationToken.None);
+                created = await tenantService.CreateWithOwnerAsync(slug, name, ownerSubjectId, CancellationToken.None);
             }
             catch (Exception ex) when (StoreFailure.Is(ex))
             {

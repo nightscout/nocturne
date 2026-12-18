@@ -16,7 +16,7 @@ any screen. This page explains what each one does and when to reach for it. Each
 one then has its own page with the step-by-step detail.
 
 All of them but the clock are managed in one place: **Site settings > Sharing &
-Privacy**. That page is where you switch the public link on or off, hand out
+privacy**. That page is where you switch the public link on or off, hand out
 guest links, see everyone you have invited along with what each of them is
 allowed to do, and choose whether people may ask you for access. Clocks are their
 own thing, kept in the **Clock** section. Nothing is shared until you turn it on,
@@ -42,6 +42,8 @@ member account instead of waiting for you to send them an invite. See
 [Member accounts and invites](/docs/sharing/members#membership-requests).
 
 ## Which one do I use?
+
+Find the situation that is closest to yours:
 
 - **One-off, short-lived look** (a single appointment):
   [temporary guest link](/docs/sharing/guest-links). It cleans itself up 48 hours
@@ -71,7 +73,7 @@ member account instead of waiting for you to send them an invite. See
 ## Turning access back off
 
 Every option here is reversible, and all but the clock are reversed from
-**Site settings > Sharing & Privacy**:
+**Site settings > Sharing & privacy**:
 
 - **Public share link**: switch public access off, or **Regenerate** it. Either
   one stops the old link working immediately.

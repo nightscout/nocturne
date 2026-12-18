@@ -24,15 +24,14 @@ public class PatientInsulinRepository : IPatientInsulinRepository
     /// </summary>
     /// <param name="contextFactory">The tenant database context factory.</param>
     /// <param name="logger">The logger instance.</param>
-    /// <param name="time">The clock; defaults to the system clock.</param>
     public PatientInsulinRepository(
         INocturneDbContextFactory contextFactory,
         ILogger<PatientInsulinRepository> logger,
-        TimeProvider? time = null)
+        TimeProvider time)
     {
         _contextFactory = contextFactory;
         _logger = logger;
-        _time = time ?? TimeProvider.System;
+        _time = time;
     }
 
     /// <summary>

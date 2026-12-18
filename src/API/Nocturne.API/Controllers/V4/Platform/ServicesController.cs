@@ -5,6 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Connectors;
@@ -156,7 +157,7 @@ public class ServicesController : ControllerBase
         var dataSource = await _dataSourceService.GetDataSourceInfoAsync(id, cancellationToken);
         if (dataSource == null)
         {
-            return Problem(detail: $"Data source not found: {id}", statusCode: 404, title: "Not Found");
+            return Problem(detail: $"Data source not found: {LogText.Quote(id)}", statusCode: 404, title: "Not Found");
         }
         return Ok(dataSource);
     }
@@ -198,7 +199,7 @@ public class ServicesController : ControllerBase
             id, Scope.Satisfies(HttpContext.GetGrantedScopes(), Scope.ConnectorsRead), cancellationToken);
         if (capabilities == null)
         {
-            return Problem(detail: $"Connector not found: {id}", statusCode: 404, title: "Not Found");
+            return Problem(detail: $"Connector not found: {LogText.Quote(id)}", statusCode: 404, title: "Not Found");
         }
 
         capabilities.AdoptsSecret = ConnectorConfigurationService.AdoptsSecret(id);
@@ -276,7 +277,7 @@ public class ServicesController : ControllerBase
 
         if (app == null)
         {
-            return Problem(detail: $"Uploader app not found: {appId}", statusCode: 404, title: "Not Found");
+            return Problem(detail: $"Uploader app not found: {LogText.Quote(appId)}", statusCode: 404, title: "Not Found");
         }
 
         var baseUrl = HttpContext.PublicSiteOrigin();
@@ -363,7 +364,7 @@ public class ServicesController : ControllerBase
         {
             if (result.ErrorCode == DataSourceDeleteError.NotFound)
             {
-                return Problem(detail: $"Data source not found: {id}", statusCode: 404, title: "Not Found");
+                return Problem(detail: $"Data source not found: {LogText.Quote(id)}", statusCode: 404, title: "Not Found");
             }
             return StatusCode(500, result);
         }
@@ -465,7 +466,7 @@ public class ServicesController : ControllerBase
         {
             if (result.ErrorCode == DataSourceDeleteError.NotFound)
             {
-                return Problem(detail: $"Connector not found: {id}", statusCode: 404, title: "Not Found");
+                return Problem(detail: $"Connector not found: {LogText.Quote(id)}", statusCode: 404, title: "Not Found");
             }
             if (result.ErrorCode == DataSourceDeleteError.SyncRunning)
             {
@@ -622,7 +623,7 @@ public class ServicesController : ControllerBase
 
         if (ConnectorMetadataService.GetRegistrationByConnectorId(id)?.DataSourceId is not { Length: > 0 } dataSource)
         {
-            return Problem(detail: $"Unknown connector '{id}'", statusCode: 404, title: "Not Found");
+            return Problem(detail: $"Unknown connector '{LogText.Quote(id)}'", statusCode: 404, title: "Not Found");
         }
 
         // Get latest timestamps from V4 glucose tables

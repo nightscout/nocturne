@@ -5,6 +5,7 @@ using Fido2NetLib.Serialization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Nocturne.API.Helpers;
 using Nocturne.API.Multitenancy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -102,7 +103,7 @@ public class PasskeyService : IPasskeyService
             return null;
 
         return $"Passkeys on this server are set up for '{_fido2Config.RPID}', but this "
-            + $"page is served from '{requestHost}'. A browser will only create or use a passkey "
+            + $"page is served from '{LogText.Quote(requestHost)}'. A browser will only create or use a passkey "
             + "when those match. Whoever runs this server needs to set "
             + $"{BaseDomainOptions.ConfigKey} to the address people browse to, then restart it.";
     }
@@ -304,7 +305,7 @@ public class PasskeyService : IPasskeyService
     public async Task<PasskeyAssertionOptions> GenerateAssertionOptionsAsync(string username, Guid tenantId)
     {
         var subject = await _subjects.FindMemberByUsernameAsync(tenantId, username, activeOnly: true, _time.GetUtcNow().UtcDateTime, CancellationToken.None)
-            ?? throw new PasskeyRefusedException($"No active subject found with username '{username}' in this tenant.");
+            ?? throw new PasskeyRefusedException($"No active subject found with username '{LogText.Quote(username)}' in this tenant.");
 
         var credentials = (await _passkeys.GetCredentialIdsAsync(subject.Id, CancellationToken.None))
             .Select(id => new PublicKeyCredentialDescriptor(id))

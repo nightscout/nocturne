@@ -24,6 +24,8 @@ Assistant Core cannot install apps.
 
 ## Before you start
 
+You need:
+
 - **A domain name.** Nocturne gives each site its own subdomain, so the DNS provider
   must support wildcard records. If you do not have a domain, a free one from
   [DuckDNS](https://www.duckdns.org) is sufficient. Nocturne needs a domain of its
@@ -39,7 +41,7 @@ Assistant Core cannot install apps.
 
 If you open Home Assistant in this browser, use this link to add the repository:
 [add the Nocturne repository to Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fnightscout%2Fnocturne%23home-assistant).
-Then go to step 4. Otherwise, do these steps:
+Then do step 4 of the list below. Otherwise, do these steps:
 
 1. In Home Assistant, go to **Settings**, then **Apps**, then the app store.
 2. Open the menu at the top right, then select **Repositories**.

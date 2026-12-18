@@ -2,7 +2,6 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Nocturne.Core.Models;
-using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -35,7 +34,10 @@ public class TrackerRestoreGuardTests
     [Fact]
     public void TheMapperStillRestoresDefinitions()
     {
-        File.ReadAllText(Path.Combine(RepoTree.Root, Mapper)).Should().Contain("TrackerDefinition.Restore(");
+        var scan = Restores(RepoCompilation.Under("src"), RepoSources.Src.Single(file => file.Path == Mapper).Tree);
+
+        scan.Unbound.Should().BeEmpty("a Restore the scan cannot bind may be the tracker's");
+        scan.Calls.Should().BePositive("the scan has to see the restore it allows, or it has stopped seeing restores");
     }
 
     [Theory]

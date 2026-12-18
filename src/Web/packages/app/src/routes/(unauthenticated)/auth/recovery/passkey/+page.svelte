@@ -49,7 +49,10 @@
   const username = $derived(page.url.searchParams.get("username") ?? "");
 
   const providersQuery = getOidcProviders();
-  const providers = $derived(providersQuery.current?.providers ?? []);
+  // Recovery is for an owner, who keeps a passkey beside Nocturne Relay sign-in.
+  const providers = $derived(
+    (providersQuery.current?.providers ?? []).filter((p) => !p.isNocturneRelay)
+  );
   const authStatusQuery = getAuthStatus();
   const emailRecoveryOffered = $derived(authStatusQuery.current?.emailRecoveryOffered ?? false);
 

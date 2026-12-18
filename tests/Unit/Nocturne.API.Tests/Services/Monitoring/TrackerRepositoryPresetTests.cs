@@ -24,7 +24,7 @@ public class TrackerRepositoryPresetTests
         };
         db.TrackerDefinitions.Add(definition);
         await db.SaveChangesAsync();
-        var repository = new TrackerRepository(new TestNocturneDbContextFactory(db));
+        var repository = new TrackerRepository(new TestNocturneDbContextFactory(db), timeProvider: TimeProvider.System);
 
         var created = await repository.CreatePresetAsync(
             new TrackerPreset { CreatedBy = "user", Name = "Weekend", DefinitionId = definition.Id });

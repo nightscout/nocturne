@@ -1,8 +1,8 @@
-using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Treatments;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
@@ -39,14 +39,14 @@ public class TreatmentReadServiceDeleteByIdTests
         _service = new TreatmentReadService(
             _projection.Object,
             _decomposer.Object,
-            _tempBasalRepo.Object,
-            _bolusRepo.Object,
-            _carbIntakeRepo.Object,
-            _bgCheckRepo.Object,
-            _noteRepo.Object,
-            _deviceEventRepo.Object,
-            _bolusCalcRepo.Object,
-            Mock.Of<IProfileActivationRepository>(),
+            TestLegacyRepositories.Of(
+                tempBasals: _tempBasalRepo.Object,
+                boluses: _bolusRepo.Object,
+                carbIntakes: _carbIntakeRepo.Object,
+                bgChecks: _bgCheckRepo.Object,
+                notes: _noteRepo.Object,
+                deviceEvents: _deviceEventRepo.Object,
+                bolusCalculations: _bolusCalcRepo.Object),
             _stateSpans.Object,
             _sentRecords.Object,
             NullLogger<TreatmentReadService>.Instance);

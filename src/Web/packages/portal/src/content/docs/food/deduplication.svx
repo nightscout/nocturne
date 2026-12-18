@@ -9,8 +9,8 @@ title: When the same carbs arrive twice
 
 # When the same carbs arrive twice
 
-Log 45 g of carbs in your loop, and have both the loop and a second app upload
-to Nocturne, and two records arrive describing one plate of food. Nocturne
+Log 45 g of carbs in your loop, and if both the loop and a second app upload
+to Nocturne, two records arrive describing one plate of food. Nocturne
 notices, groups them, and shows you one meal. This page explains when that
 happens, when it deliberately does not, and what to do about the leftovers.
 
@@ -90,8 +90,8 @@ Three times, so that a duplicate is caught whichever way it arrives:
   recently created links and merges groups that ingest could not have seen,
   most often because two connectors synced out of order, and the second copy
   arrived hours after the first.
-- **On demand, as a full pass.** Under **Site settings > Data Quality**, the
-  **Run Deduplication** action walks your entire history. It reports how many
+- **On demand, as a full pass.** Under **Site settings > Data quality**, the
+  **Run deduplication** action walks your entire history. It reports how many
   records it processed, how many groups it created and how many duplicates it
   found, and it can be canceled while it runs.
 
@@ -117,7 +117,7 @@ Worth knowing so the leftovers make sense:
 - **Amounts that disagree by more than a gram, more than 30 seconds apart.**
   Your pump says 45 g and your food app says 47 g, ten minutes apart: not merged.
   The drift rule requires exact equality, and 45 is not 47.
-- **Two records with no identifiable source.** A source that names no app cannot
+- **Two records with no identifiable source.** A record that names no app cannot
   establish that two records came from different places, so the drift rule
   refuses it.
 - **Anything ambiguous.** Where two candidate groups are in range, no merge

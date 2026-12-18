@@ -64,12 +64,18 @@ the Lucide element list itself, which is already a JSON document.
 
 ### Mapping
 
+> Superseded. This section records the spike's first mapping, which guessed
+> solidity from path topology. The library now paints Lucide icons as ink and
+> wash (see the Lucide paragraph in [architecture.md](architecture.md)): the
+> results table, the two failure modes and the hint pass below describe the
+> old mapping, and all but one of its hints are gone.
+
 `authoring/svg.rs` flattens the seven Lucide element kinds (`path`, `circle`,
 `rect`, `line`, `ellipse`, `polyline`, `polygon`; path grammar `M L H V C S Q T
 A Z` absolute and relative) into subpaths tagged closed or open, maps the 24
 grid into `0.1..0.9` of the square frame, and paints:
 
-- each **closed** subpath as a `stencil_body` in `BaseWash` (mask, hatch fill,
+- each **closed** subpath as a `stencil_body` in `BaseWash` (mask, inside-out wash,
   glaze, clear), in sequence;
 - each **open** subpath as one wet-on-dry `Shadow` brush stroke at the Lucide
   stroke half-width (`0.8/24`, `MARK_RADIUS_FACTOR` 1.0);
@@ -104,7 +110,7 @@ hand-authoring:
 ### Cost
 
 Scene build is under 0.1 ms per icon. Simulation and render cost match the
-hand-authored icons at the same detail tier (both hatch a 256 grid at `Large`;
+hand-authored icons at the same detail tier (both fill a 256 grid at `Large`;
 `render_lucide` reports 300-540 ms GPU sim + ~100 ms render at 512 px, the same
 band as `render_catalogue`). Flattened outlines are 18-84 points, well inside
 the mask rasteriser's comfort zone after the acceleration below.

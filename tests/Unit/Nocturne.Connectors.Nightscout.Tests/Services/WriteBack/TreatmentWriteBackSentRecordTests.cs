@@ -54,7 +54,7 @@ public class TreatmentWriteBackSentRecordTests
             .Returns(Task.CompletedTask);
         records.Setup(r => r.GetPulledCopyLegacyIdAsync(RecordId, It.IsAny<CancellationToken>())).ReturnsAsync(pulledCopy);
         return new NightscoutTreatmentWriteBackSink(
-            new HttpClient(new Counting(this) { InnerHandler = upstream }), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<ITenantAccessor>(), records.Object,
+            new HttpClient(new Counting(this) { InnerHandler = upstream }), loader.Object, new NightscoutCircuitBreaker(TimeProvider.System), Mock.Of<ITenantAccessor>(), records.Object,
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
     }
 
@@ -153,7 +153,7 @@ public class TreatmentWriteBackSentRecordTests
             .ReturnsAsync(new NightscoutConnectorConfiguration { WriteBackEnabled = false });
         var records = new Mock<IWriteBackSentRecords>(MockBehavior.Strict);
         var sink = new NightscoutTreatmentWriteBackSink(
-            new HttpClient(new Refusing()), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<ITenantAccessor>(), records.Object,
+            new HttpClient(new Refusing()), loader.Object, new NightscoutCircuitBreaker(TimeProvider.System), Mock.Of<ITenantAccessor>(), records.Object,
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
         await sink.OnUpdatedAsync(Meal(preBolus: null));

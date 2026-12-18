@@ -22,6 +22,7 @@ export const KNOWN_FACTS = [
   "aps_determination",
   "target_range",
   "glucose_series",
+  "fluid",
 ] as const;
 
 export const KNOWN_REASONS = [
@@ -76,6 +77,8 @@ function factName(fact: KnownFact): string {
       return "Target range";
     case "glucose_series":
       return "Recent glucose readings";
+    case "fluid":
+      return "Fluid data";
     default: {
       const unhandled: never = fact;
       return unhandled;

@@ -3,7 +3,7 @@ import {
   type AppliedExerciseAdjustments,
   type ExerciseAdjustmentRow,
 } from "#lib/api/index.js";
-import { bgLabel, bgRange, bgText, formatList } from "#lib/utils/formatting.js";
+import { bgLabel, bgRange, bgText, formatList, typedPercent } from "#lib/utils/formatting.js";
 import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
 import { plural } from "#lib/utils/plural.js";
 
@@ -19,7 +19,7 @@ export function adjustmentValues(row: ExerciseAdjustmentRow): string | null {
   const high = row.targetHighMgdl ?? row.targetLowMgdl;
   if (low != null && high != null)
     parts.push(low === high ? `${bgText(low)} ${bgLabel()}` : bgRange(low, high));
-  if (row.insulinPercent != null) parts.push(`${row.insulinPercent}% insulin`);
+  if (row.insulinPercent != null) parts.push(`${typedPercent(row.insulinPercent)} insulin`);
   return parts.length > 0 ? parts.join(", ") : null;
 }
 

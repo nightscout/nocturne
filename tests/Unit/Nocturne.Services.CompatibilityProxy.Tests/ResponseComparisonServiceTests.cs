@@ -148,6 +148,31 @@ public class ResponseComparisonServiceTests
     }
 
     [Fact]
+    public async Task CompareResponsesAsync_LongTextBodies_AreCutWithoutSplittingAnEmojiAtTheCut()
+    {
+        var kept = new string('a', 199);
+        TargetResponse Text(string target, string body) =>
+            new()
+            {
+                Target = target,
+                StatusCode = 200,
+                IsSuccess = true,
+                ContentType = "text/plain",
+                Body = Encoding.UTF8.GetBytes(body),
+            };
+
+        var result = await _service.CompareResponsesAsync(
+            Text("Nightscout", kept + "\U0001F600 nightscout"),
+            Text("Nocturne", kept + "\U0001F600 nocturne"),
+            "test-correlation"
+        );
+
+        var discrepancy = Assert.Single(result.Discrepancies);
+        Assert.Equal(kept + "...", discrepancy.NightscoutValue);
+        Assert.Equal(kept + "...", discrepancy.NocturneValue);
+    }
+
+    [Fact]
     public async Task CompareResponsesAsync_JsonWithExcludedFields_ShouldIgnoreExcludedFields()
     {
         // Arrange

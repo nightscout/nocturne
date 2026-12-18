@@ -2,7 +2,8 @@ import { untrack } from "svelte";
 import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { getChartData } from "#lib/api/chart-data.remote.js";
 import { remoteErrorMessage } from "#lib/api/remote-error.js";
-import { PREDICTIONS_UNAVAILABLE } from "#lib/api/predictions-messages.js";
+import { chartReadError } from "./chart-read-error.svelte.js";
+import { predictionsUnavailable } from "#lib/api/predictions-messages.svelte.js";
 import {
   getPredictions,
   getPredictionStatus,
@@ -264,7 +265,7 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
       .catch((err) => {
         if (!cancelled) {
           console.error("Failed to fetch predictions:", err);
-          predictionError = remoteErrorMessage(err, PREDICTIONS_UNAVAILABLE);
+          predictionError = remoteErrorMessage(err, predictionsUnavailable());
           predictionData = null;
         }
       });
@@ -327,7 +328,7 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
         if (!cancelled) {
           console.error("Failed to fetch chart data:", err);
           serverChartData = null;
-          chartDataError = remoteErrorMessage(err, "The chart data could not be loaded.");
+          chartDataError = chartReadError(err);
         }
       });
 
@@ -507,6 +508,11 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
       get glucoseData() {
         return glucoseData;
       },
+      // Stryker disable next-line BlockStatement: only browser tests mount the engine
+      get dataLoaded() {
+        // Stryker disable next-line ConditionalExpression,LogicalOperator: only browser tests mount the engine
+        return realtimeOnly && realtimeStore.currentReadingLoaded;
+      },
       get thresholdsOverride() {
         return realtimeThresholds;
       },
@@ -518,9 +524,6 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
       },
       get chartDataError() {
         return chartDataError;
-      },
-      get predictionServiceAvailable() {
-        return predictionServiceAvailable;
       },
       get predictionAvailability() {
         return predictionAvailability;

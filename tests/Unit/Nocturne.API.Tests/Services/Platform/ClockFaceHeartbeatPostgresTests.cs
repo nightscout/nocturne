@@ -45,7 +45,7 @@ public class ClockFaceHeartbeatPostgresTests(ClockFaceHeartbeatPostgresTests.Dat
 
         var factory = new SuppliedContextFactory(Context);
         var service = new ClockFaceService(
-            factory, new SubjectRepository(factory, AccountLinkRoutes.Off), _time, NullLogger<ClockFaceService>.Instance);
+            factory, new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System), _time, NullLogger<ClockFaceService>.Instance);
         return new Tenant(tenant, service, Context);
     }
 

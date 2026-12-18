@@ -84,19 +84,19 @@ public class TwiistSignInFailureTests
 
         using var provider = new TwiistAuthTokenProvider(
             authClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             resolver,
             ResolvedTenant.Accessor(),
             NullLogger<TwiistAuthTokenProvider>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            Mock.Of<IConnectorConfigurationService>());
+            Mock.Of<IConnectorConfigurationService>(), timeProvider: TimeProvider.System);
         var service = new TwiistConnectorService(
             serviceClient,
             resolver,
             NullLogger<TwiistConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             provider,
-            Mock.Of<IConnectorConfigurationService>());
+            Mock.Of<IConnectorConfigurationService>(), timeProvider: TimeProvider.System);
 
         return await service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Glucose] },

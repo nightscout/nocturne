@@ -69,7 +69,7 @@ public class CareLinkSignInFailureTests
 
         using var provider = new TestableProvider(
             authClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             resolver,
             ResolvedTenant.Accessor(),
             NullLogger<CareLinkAuthTokenProvider>.Instance,
@@ -85,7 +85,7 @@ public class CareLinkSignInFailureTests
             provider,
             configService.Object,
             NullLogger<CareLinkConnectorService>.Instance,
-            Mock.Of<IRetryDelayStrategy>());
+            Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
 
         try
         {

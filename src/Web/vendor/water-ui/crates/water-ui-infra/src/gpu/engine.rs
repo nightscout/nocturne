@@ -28,7 +28,7 @@ use super::context::GpuContext;
 use super::interpolation::{BlendPipelines, Interpolation};
 use super::layout::StateLayout;
 use super::pipelines::{
-    ComputeDesc, FullscreenDesc, GroupDesc, LayoutDesc, ModuleDesc, Plan, RenderDesc,
+    ComputeDesc, FullscreenDesc, GroupDesc, LayoutDesc, LazyCompute, ModuleDesc, Plan, RenderDesc,
 };
 use super::surface::PresentSurface;
 use super::timer::GpuTimer;
@@ -60,9 +60,21 @@ const RENDER_PIXELS_PER_DISPATCH: u64 = 1 << 20;
 
 const WORKGROUP: u32 = 256;
 
-/// `BLUR_MAX_RADIUS` in `flow.wgsl`: the widest blur the one-dispatch `blur`
-/// holds in workgroup memory; a wider one runs as `blur_h` then `blur_v`.
+/// `BLUR_MAX_RADIUS` in `flow.wgsl`: the widest blur `blur_advect` holds in
+/// workgroup memory; a wider one runs as `blur_h`, `blur_v`, then `advect`.
 pub const BLUR_MAX_RADIUS: u32 = 8;
+
+/// Jacobi iterations `velocity_solve` runs with the velocity update
+/// (`velocity.wgsl`).
+const SOLVE_HEAD_ITERATIONS: u32 = 2;
+
+/// `TAIL_MAX` in `pressure.wgsl`: the most Jacobi iterations `solve_tail`
+/// holds a halo for.
+const SOLVE_TAIL_MAX: u32 = 6;
+
+/// Side of a `velocity_solve` / `solve_tail` tile; the other tiled passes
+/// cover 16x16.
+const SOLVE_TILE: u32 = 32;
 
 /// `Stroke.kind` for a dab, whose coverage `apply.wgsl` evaluates from its
 /// `DabStamp` instead of reading an uploaded stamp.
@@ -129,7 +141,7 @@ struct ParamsUniform {
     mask_evaporation: f32,
     dt: f32,
     max_water_depth: f32,
-    max_suspended: f32,
+    _pad0: f32,
     wet_threshold: f32,
     _pad: f32,
     wet_settle: f32,
@@ -137,7 +149,7 @@ struct ParamsUniform {
     carry: f32,
     lift_still: f32,
     lift_flow_gain: f32,
-    max_deposited: f32,
+    _pad1: f32,
     carry_min: f32,
     carry_reach: f32,
     swirl_drift: f32,
@@ -150,9 +162,9 @@ struct ParamsUniform {
     swirl_step_x: f32,
     swirl_step_y: f32,
     swirl_scale: f32,
+    jacobi_tail: u32,
     _pad2: f32,
     _pad3: f32,
-    _pad4: f32,
 }
 
 impl ParamsUniform {
@@ -192,7 +204,7 @@ impl ParamsUniform {
             mask_evaporation: p.mask_evaporation,
             dt: sim::DT,
             max_water_depth: sim::MAX_WATER_DEPTH,
-            max_suspended: sim::MAX_SUSPENDED,
+            _pad0: 0.0,
             wet_threshold: WET_THRESHOLD,
             _pad: 0.0,
             wet_settle: p.wet_settle,
@@ -200,7 +212,7 @@ impl ParamsUniform {
             carry: p.carry,
             lift_still: p.lift_still,
             lift_flow_gain: p.lift_flow_gain,
-            max_deposited: sim::MAX_DEPOSITED,
+            _pad1: 0.0,
             carry_min: sim::CARRY_MIN,
             carry_reach: sim::CARRY_REACH,
             swirl_drift: p.swirl_drift,
@@ -212,9 +224,9 @@ impl ParamsUniform {
             swirl_step_x: geo.step_x,
             swirl_step_y: geo.step_y,
             swirl_scale: geo.scale,
+            jacobi_tail: solve_tail_iterations(p).unwrap_or(0),
             _pad2: 0.0,
             _pad3: 0.0,
-            _pad4: 0.0,
         }
     }
 }
@@ -326,28 +338,21 @@ struct RenderUniform {
     surface_k1: f32,
     surface_k2: f32,
     surface_coverage_gain: f32,
-    _p2: f32,
-    _p3: f32,
+    paper_tooth: f32,
+    paper_relief: f32,
     crop: [f32; 4],
 }
 
 #[derive(Clone)]
 struct SimPipelines {
     layout: wgpu::BindGroupLayout,
-    velocity_divergence: wgpu::ComputePipeline,
-    /// By `SolverPass as usize`; only the passes [`solver_passes`] runs for
-    /// the engine's params are built.
+    /// By `SolverPass as usize`; only the passes [`solver_passes_used`]
+    /// names for the engine's params are built.
     solver: [Option<wgpu::ComputePipeline>; SolverPass::ALL.len()],
-    advect: wgpu::ComputePipeline,
     swirl_distance_h: wgpu::ComputePipeline,
-    swirl_distance_v: wgpu::ComputePipeline,
     swirl_stream: wgpu::ComputePipeline,
-    swirl_from_scratch: wgpu::ComputePipeline,
-    swirl_from_state: wgpu::ComputePipeline,
     transfer: wgpu::ComputePipeline,
-    transfer_g_scratch: wgpu::ComputePipeline,
     capillary: wgpu::ComputePipeline,
-    capillary_wet: wgpu::ComputePipeline,
     apply_brush: wgpu::ComputePipeline,
     apply_water: wgpu::ComputePipeline,
     apply_lift: wgpu::ComputePipeline,
@@ -364,7 +369,8 @@ struct PaperPipeline {
 #[derive(Clone)]
 struct RenderPipeline {
     layout: wgpu::BindGroupLayout,
-    pipeline: wgpu::ComputePipeline,
+    /// `render`: the readback and export path, which no presented frame runs.
+    pipeline: LazyCompute,
     /// `presence_taps`: group 0 is the uniform and state, group 1 the
     /// presence buffer it writes.
     presence_inputs: wgpu::BindGroupLayout,
@@ -382,6 +388,19 @@ struct PresentPipeline {
     pipeline_layout: wgpu::PipelineLayout,
     module: wgpu::ShaderModule,
     cached: Arc<Mutex<Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>>>,
+}
+
+impl PresentPipeline {
+    /// The pipeline into `format`, built on the first call for it.
+    fn get(&self, device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+        let mut cache = self.cached.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((_, pipeline)) = cache.iter().find(|(f, _)| *f == format) {
+            return pipeline.clone();
+        }
+        let pipeline = PRESENT.create(device, &self.module, &self.pipeline_layout, format);
+        cache.push((format, pipeline.clone()));
+        pipeline
+    }
 }
 
 /// The crop window of an uncropped render.
@@ -523,10 +542,9 @@ struct Loaded {
     bind_group: wgpu::BindGroup,
     checkpoints: HashMap<CheckpointId, wgpu::Buffer>,
     render_cache: Option<RenderTarget>,
-    /// `swirl::Geometry::substeps` for this scene.
-    swirl_substeps: u32,
     /// `false` only while the host knows no cell is wet (after load, after
-    /// `DryAll`), so the swirl passes can be skipped without a readback.
+    /// `DryAll`), so the swirl's stream passes can be skipped without a
+    /// readback: the gather reads the stream function only at wet cells.
     maybe_wet: bool,
 }
 
@@ -734,88 +752,129 @@ const PRESENCE_LAYOUT: usize = 2;
 const PRESENT_LAYOUT: usize = 3;
 const PAPER_LAYOUT: usize = 4;
 
-/// The pressure solve and velocity blur passes, whose choice depends on
-/// `SimParams`.
+/// The passes whose choice depends on `SimParams`: the velocity update and
+/// pressure solve, and the blur and advection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SolverPass {
+    VelocitySolve,
+    SolveTail,
+    VelocityDivergence,
     JacobiPairA,
     JacobiPairB,
     JacobiA,
     JacobiB,
     Project,
     ProjectQ2,
-    Blur,
+    BlurAdvect,
     BlurH,
     BlurV,
+    Advect,
 }
 
 impl SolverPass {
-    const ALL: [SolverPass; 9] = [
+    const ALL: [SolverPass; 13] = [
+        SolverPass::VelocitySolve,
+        SolverPass::SolveTail,
+        SolverPass::VelocityDivergence,
         SolverPass::JacobiPairA,
         SolverPass::JacobiPairB,
         SolverPass::JacobiA,
         SolverPass::JacobiB,
         SolverPass::Project,
         SolverPass::ProjectQ2,
-        SolverPass::Blur,
+        SolverPass::BlurAdvect,
         SolverPass::BlurH,
         SolverPass::BlurV,
+        SolverPass::Advect,
     ];
 
     fn entry_point(self) -> &'static str {
         match self {
+            SolverPass::VelocitySolve => "velocity_solve",
+            SolverPass::SolveTail => "solve_tail",
+            SolverPass::VelocityDivergence => "velocity_divergence",
             SolverPass::JacobiPairA => "jacobi_pair_a",
             SolverPass::JacobiPairB => "jacobi_pair_b",
             SolverPass::JacobiA => "jacobi_a",
             SolverPass::JacobiB => "jacobi_b",
             SolverPass::Project => "project",
             SolverPass::ProjectQ2 => "project_q2",
-            SolverPass::Blur => "blur",
+            SolverPass::BlurAdvect => "blur_advect",
             SolverPass::BlurH => "blur_h",
             SolverPass::BlurV => "blur_v",
+            SolverPass::Advect => "advect",
         }
     }
 
-    /// One workgroup per 16x16 tile rather than per [`WORKGROUP`] cells.
-    fn tiled(self) -> bool {
-        matches!(
-            self,
-            SolverPass::JacobiPairA | SolverPass::JacobiPairB | SolverPass::Blur
-        )
+    /// Side of the tile one workgroup covers, or `None` for a pass run per
+    /// [`WORKGROUP`] cells.
+    fn tile(self) -> Option<u32> {
+        match self {
+            SolverPass::VelocitySolve | SolverPass::SolveTail => Some(SOLVE_TILE),
+            SolverPass::VelocityDivergence
+            | SolverPass::JacobiPairA
+            | SolverPass::JacobiPairB
+            | SolverPass::BlurAdvect => Some(16),
+            _ => None,
+        }
+    }
+
+    /// `true` for the pass that opens the blur and advection, which the
+    /// swirl's stream function has to be ready for.
+    fn opens_the_flow(self) -> bool {
+        matches!(self, SolverPass::BlurAdvect | SolverPass::BlurH)
     }
 }
 
-/// Calls `pass` with one tick's solver passes in dispatch order. The
-/// correction alternates between q and q2, and a pair of iterations moves it
-/// once, as a single iteration does.
+/// Jacobi iterations `solve_tail` runs after `velocity_solve`'s
+/// [`SOLVE_HEAD_ITERATIONS`], or `None` when the count is one the pair does
+/// not cover and the one-rule passes run instead.
+fn solve_tail_iterations(params: &SimParams) -> Option<u32> {
+    params
+        .jacobi_iterations
+        .checked_sub(SOLVE_HEAD_ITERATIONS)
+        .filter(|&tail| tail <= SOLVE_TAIL_MAX)
+}
+
+/// Calls `pass` with one tick's passes from the velocity update through
+/// advection, in dispatch order. In the one-rule solve the correction
+/// alternates between q and q2, and a pair of iterations moves it once, as a
+/// single iteration does.
 fn solver_passes(params: &SimParams, mut pass: impl FnMut(SolverPass)) {
-    let mut in_q = true;
-    for _ in 0..params.jacobi_iterations / 2 {
-        pass(if in_q {
-            SolverPass::JacobiPairA
-        } else {
-            SolverPass::JacobiPairB
-        });
-        in_q = !in_q;
-    }
-    if params.jacobi_iterations % 2 == 1 {
-        pass(if in_q {
-            SolverPass::JacobiA
-        } else {
-            SolverPass::JacobiB
-        });
-        in_q = !in_q;
-    }
-    pass(if in_q {
-        SolverPass::Project
+    if solve_tail_iterations(params).is_some() {
+        pass(SolverPass::VelocitySolve);
+        pass(SolverPass::SolveTail);
     } else {
-        SolverPass::ProjectQ2
-    });
+        pass(SolverPass::VelocityDivergence);
+        let mut in_q = true;
+        for _ in 0..params.jacobi_iterations / 2 {
+            pass(if in_q {
+                SolverPass::JacobiPairA
+            } else {
+                SolverPass::JacobiPairB
+            });
+            in_q = !in_q;
+        }
+        if params.jacobi_iterations % 2 == 1 {
+            pass(if in_q {
+                SolverPass::JacobiA
+            } else {
+                SolverPass::JacobiB
+            });
+            in_q = !in_q;
+        }
+        pass(if in_q {
+            SolverPass::Project
+        } else {
+            SolverPass::ProjectQ2
+        });
+    }
     if params.blur_radius <= BLUR_MAX_RADIUS {
-        pass(SolverPass::Blur);
+        pass(SolverPass::BlurAdvect);
     } else {
         pass(SolverPass::BlurH);
         pass(SolverPass::BlurV);
+        pass(SolverPass::Advect);
     }
 }
 
@@ -827,23 +886,22 @@ fn solver_passes_used(params: &SimParams) -> [bool; SolverPass::ALL.len()] {
 }
 
 /// The sim module's entry points other than the [`SolverPass`]es.
-const SIM_ENTRY_POINTS: [&str; 15] = [
-    "velocity_divergence",
-    "advect",
+const SIM_ENTRY_POINTS: [&str; 8] = [
     "swirl_distance_h",
-    "swirl_distance_v",
     "swirl_stream",
-    "swirl_from_scratch",
-    "swirl_from_state",
     "transfer",
-    "transfer_g_scratch",
     "capillary",
-    "capillary_wet",
     "apply_brush",
     "apply_water",
     "apply_lift",
     "dry_all",
 ];
+
+/// Entry points of [`plan`] that no first frame runs. [`GpuEngine::build`]
+/// holds each as a [`LazyCompute`], compiled on first use (and, in the
+/// browser, in the background once the engine is up) instead of with the
+/// engine.
+const DEFERRED_ENTRY_POINTS: [&str; 1] = ["render"];
 
 /// `fs_render` in `render.wgsl`; see [`PresentPipeline`].
 const PRESENT: FullscreenDesc = FullscreenDesc {
@@ -1032,8 +1090,9 @@ impl GpuEngine {
         Ok(engine)
     }
 
-    /// Creates every pipeline of [`plan`] and hands back the validation
-    /// result, so sync and async constructors share the work. In the browser
+    /// Creates the pipelines of [`plan`] a first frame runs and hands back
+    /// the validation result, so sync and async constructors share the work.
+    /// [`DEFERRED_ENTRY_POINTS`] are left to their first use. In the browser
     /// the pipelines are first compiled asynchronously (see [`super::warm`]),
     /// and each create then runs in a task of its own: a browser whose cache
     /// misses compiles on the presenting thread, and one create per batch
@@ -1048,19 +1107,13 @@ impl GpuEngine {
         #[cfg(target_arch = "wasm32")]
         let surface_format = super::warm::preferred_canvas_format();
         #[cfg(target_arch = "wasm32")]
-        let present_formats: Vec<wgpu::TextureFormat> = surface_format
-            .into_iter()
-            .chain(surface_format.map(|_| wgpu::TextureFormat::Rgba16Float))
-            .collect();
+        let present_formats: Vec<wgpu::TextureFormat> = surface_format.into_iter().collect();
         #[cfg(not(target_arch = "wasm32"))]
         let present_formats: Vec<wgpu::TextureFormat> = Vec::new();
-        let plan = plan(&params, &present_formats);
+        let mut plan = plan(&params, &present_formats);
+        let deferred = plan.split_off(&DEFERRED_ENTRY_POINTS);
         #[cfg(target_arch = "wasm32")]
-        let warmed = {
-            let blend = surface_format.map(super::interpolation::blend_plan);
-            let plans: Vec<&Plan> = std::iter::once(&plan).chain(blend.as_ref()).collect();
-            super::warm::warm(ctx.device(), &plans).await
-        };
+        let warmed = super::warm::warm(ctx.device(), &[&plan]).await;
 
         let device = ctx.device();
         let mut checks = Vec::new();
@@ -1079,6 +1132,21 @@ impl GpuEngine {
             checks.push(scope.pop());
             compute.insert(c.entry, pipeline);
         }
+        let mut lazy: HashMap<&str, LazyCompute> = deferred
+            .compute
+            .iter()
+            .map(|c| {
+                let pipeline =
+                    LazyCompute::new(c.clone(), &modules[c.module], &layouts[c.layout].1);
+                (c.entry, pipeline)
+            })
+            .collect();
+        #[cfg(target_arch = "wasm32")]
+        let lazy_pipelines: Vec<LazyCompute> = lazy.values().cloned().collect();
+        let mut take_lazy = |entry: &str| {
+            lazy.remove(entry)
+                .expect("every deferred entry point taken is in the plan")
+        };
         let solver = SolverPass::ALL.map(|pass| compute.remove(pass.entry_point()));
         let mut take = |entry: &str| {
             compute
@@ -1088,18 +1156,11 @@ impl GpuEngine {
         let mut groups = |layout: usize| std::mem::take(&mut layouts[layout].0);
 
         let sim = SimPipelines {
-            velocity_divergence: take("velocity_divergence"),
             solver,
-            advect: take("advect"),
             swirl_distance_h: take("swirl_distance_h"),
-            swirl_distance_v: take("swirl_distance_v"),
             swirl_stream: take("swirl_stream"),
-            swirl_from_scratch: take("swirl_from_scratch"),
-            swirl_from_state: take("swirl_from_state"),
             transfer: take("transfer"),
-            transfer_g_scratch: take("transfer_g_scratch"),
             capillary: take("capillary"),
-            capillary_wet: take("capillary_wet"),
             apply_brush: take("apply_brush"),
             apply_water: take("apply_water"),
             apply_lift: take("apply_lift"),
@@ -1109,7 +1170,7 @@ impl GpuEngine {
         let mut presence = groups(PRESENCE_LAYOUT);
         let render = RenderPipeline {
             layout: groups(RENDER_LAYOUT).remove(0),
-            pipeline: take("render"),
+            pipeline: take_lazy("render"),
             presence_output: presence.remove(1),
             presence_inputs: presence.remove(0),
             presence: take("presence_taps"),
@@ -1159,17 +1220,9 @@ impl GpuEngine {
             checks.push(scope.pop());
         }
         #[cfg(target_arch = "wasm32")]
-        if let Some(format) = surface_format {
-            super::warm::next_task().await;
-            let scope = engine
-                .ctx
-                .device()
-                .push_error_scope(wgpu::ErrorFilter::Validation);
-            engine.blend.get(engine.ctx.device(), format);
-            checks.push(scope.pop());
-        }
-        #[cfg(target_arch = "wasm32")]
         drop(warmed);
+        #[cfg(target_arch = "wasm32")]
+        engine.warm_deferred(deferred, lazy_pipelines, surface_format);
         let validation = async move {
             for check in checks {
                 if let Some(err) = check.await {
@@ -1179,6 +1232,44 @@ impl GpuEngine {
             None
         };
         (engine, validation)
+    }
+
+    /// Compiles in the background what [`Self::build`] left for first use:
+    /// the deferred entry points and, for tick blending, the present pipeline
+    /// into `Rgba16Float` and the blend into the canvas format. Whichever of
+    /// them a frame needs before this has finished is created synchronously
+    /// by that frame, as it is natively.
+    #[cfg(target_arch = "wasm32")]
+    fn warm_deferred(
+        &self,
+        mut deferred: Plan,
+        lazy: Vec<LazyCompute>,
+        surface_format: Option<wgpu::TextureFormat>,
+    ) {
+        let mut plans = Vec::new();
+        let mut creates: Vec<Box<dyn FnOnce()>> = Vec::new();
+        if let Some(format) = surface_format {
+            let tick_image = wgpu::TextureFormat::Rgba16Float;
+            deferred.render.push(RenderDesc {
+                pipeline: &PRESENT,
+                module: RENDER_MODULE,
+                layout: PRESENT_LAYOUT,
+                format: tick_image,
+            });
+            plans.push(super::interpolation::blend_plan(format));
+            let (present, device) = (self.present.clone(), self.ctx.device().clone());
+            creates.push(Box::new(move || drop(present.get(&device, tick_image))));
+            let (blend, device) = (self.blend.clone(), self.ctx.device().clone());
+            creates.push(Box::new(move || drop(blend.get(&device, format))));
+        }
+        for pipeline in lazy {
+            let device = self.ctx.device().clone();
+            creates.push(Box::new(move || {
+                pipeline.get(&device);
+            }));
+        }
+        plans.insert(0, deferred);
+        super::warm::warm_deferred(self.ctx.device(), plans, creates);
     }
 
     /// A second engine on the same device sharing this one's compiled
@@ -1504,9 +1595,8 @@ impl GpuEngine {
     /// `common.wgsl`), so a tick needs no copies.
     fn encode_tick(&self, pass: &mut wgpu::ComputePass<'_>, l: &Loaded) {
         let cells = (groups(l.layout.n as u32), 1);
-        // One workgroup per 16x16 tile, for the tiled passes (`velocity_divergence`,
-        // `jacobi_pair_*`, `blur`).
-        let tiles = (l.width.div_ceil(16), l.height.div_ceil(16));
+        // One workgroup per tile, for the tiled passes.
+        let tiles = |side: u32| (l.width.div_ceil(side), l.height.div_ceil(side));
         let mut dispatches = 0;
         let mut dispatch = |pipeline: &wgpu::ComputePipeline, (x, y): (u32, u32)| {
             pass.set_pipeline(pipeline);
@@ -1514,45 +1604,31 @@ impl GpuEngine {
             dispatches += 1;
         };
         let sim = &self.sim;
-
-        dispatch(&sim.velocity_divergence, tiles);
-        solver_passes(&self.params, |solver| {
+        let solver = |solver: SolverPass| {
             #[allow(clippy::expect_used)]
-            let pipeline = sim.solver[solver as usize]
+            sim.solver[solver as usize]
                 .as_ref()
-                .expect("build creates every solver pass the params run");
-            dispatch(pipeline, if solver.tiled() { tiles } else { cells });
-        });
-        dispatch(&sim.advect, cells);
+                .expect("build creates every solver pass the params run")
+        };
 
-        let mut g_in_scratch = true;
-        if self.params.swirl_speed > 0.0 && l.maybe_wet {
-            dispatch(&sim.swirl_distance_h, cells);
-            dispatch(&sim.swirl_distance_v, cells);
-            dispatch(
-                &sim.swirl_stream,
-                (groups(l.layout.corner_count() as u32), 1),
-            );
-            for _ in 0..l.swirl_substeps {
+        // Leaves the projected velocity, the advected water and the
+        // suspended pigment in scratch. The swirl's stream function goes in
+        // between the solve, whose divergence slot its distance pass
+        // borrows, and the gather that reads it.
+        let swirls = self.params.swirl_speed > 0.0 && l.maybe_wet;
+        solver_passes(&self.params, |pass| {
+            if swirls && pass.opens_the_flow() {
+                dispatch(&sim.swirl_distance_h, cells);
+                // One workgroup per 16x16 tile of cell corners.
                 dispatch(
-                    if g_in_scratch {
-                        &sim.swirl_from_scratch
-                    } else {
-                        &sim.swirl_from_state
-                    },
-                    cells,
+                    &sim.swirl_stream,
+                    ((l.width + 1).div_ceil(16), (l.height + 1).div_ceil(16)),
                 );
-                g_in_scratch = !g_in_scratch;
             }
-        }
-
-        if g_in_scratch {
-            dispatch(&sim.transfer_g_scratch, cells);
-        } else {
-            dispatch(&sim.transfer, cells);
-        }
+            dispatch(solver(pass), pass.tile().map_or(cells, tiles));
+        });
+        dispatch(&sim.transfer, cells);
         dispatch(&sim.capillary, cells);
-        dispatch(&sim.capillary_wet, cells);
         CommandCounter::add(&self.counter.dispatches, dispatches);
     }
 
@@ -2090,8 +2166,8 @@ impl GpuEngine {
             surface_k1: self.render_params.surface_k1,
             surface_k2: self.render_params.surface_k2,
             surface_coverage_gain: self.render_params.surface_coverage_gain,
-            _p2: 0.0,
-            _p3: 0.0,
+            paper_tooth: self.render_params.paper_tooth,
+            paper_relief: self.render_params.paper_relief,
             crop: self.crop,
         }
     }
@@ -2160,7 +2236,7 @@ impl GpuEngine {
                         .filter(|_| last)
                         .map(|t| t.compute_writes(false, true)),
                 });
-                pass.set_pipeline(&self.render.pipeline);
+                pass.set_pipeline(self.render.pipeline.get(self.ctx.device()));
                 pass.set_bind_group(0, &readback.bind_group, &[]);
                 pass.dispatch_workgroups(width.div_ceil(16), rows.div_ceil(16), 1);
             }
@@ -2521,26 +2597,7 @@ impl GpuEngine {
     }
 
     fn present_pipeline(&self, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
-        let mut cache = self
-            .present
-            .cached
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        if let Some((_, pipeline)) = cache.iter().find(|(f, _)| *f == format) {
-            return pipeline.clone();
-        }
-        let pipeline = self.build_present_pipeline(format);
-        cache.push((format, pipeline.clone()));
-        pipeline
-    }
-
-    fn build_present_pipeline(&self, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
-        PRESENT.create(
-            self.ctx.device(),
-            &self.present.module,
-            &self.present.pipeline_layout,
-            format,
-        )
+        self.present.get(self.ctx.device(), format)
     }
 
     /// Zero when the budget is below one checkpoint: a playback then holds
@@ -2723,13 +2780,6 @@ impl Simulator for GpuEngine {
             bind_group,
             checkpoints: HashMap::new(),
             render_cache: None,
-            swirl_substeps: swirl::Geometry::new(
-                res,
-                grid.aspect,
-                self.params.swirl_speed,
-                self.params.swirl_frequency,
-            )
-            .substeps,
             maybe_wet: false,
         });
         Ok(())
@@ -3137,36 +3187,42 @@ mod tests {
     }
 
     #[test]
-    fn default_params_run_the_paired_solve_and_the_one_dispatch_blur() {
+    fn default_params_run_the_two_dispatch_solve_and_the_blur_with_advect() {
         use SolverPass::*;
         assert_eq!(
             passes(&SimParams::default()),
-            [
-                JacobiPairA,
-                JacobiPairB,
-                JacobiPairA,
-                JacobiPairB,
-                Project,
-                Blur
-            ]
+            [VelocitySolve, SolveTail, BlurAdvect]
         );
+        assert_eq!(passes(&with(2, 5)), [VelocitySolve, SolveTail, BlurAdvect]);
     }
 
     #[test]
-    fn an_odd_count_ends_on_a_single_iteration_and_projects_from_where_it_lands() {
+    fn a_count_the_two_dispatch_solve_does_not_cover_runs_one_rule_per_dispatch() {
         use SolverPass::*;
-        assert_eq!(passes(&with(1, 5)), [JacobiA, ProjectQ2, Blur]);
-        assert_eq!(passes(&with(2, 5)), [JacobiPairA, ProjectQ2, Blur]);
         assert_eq!(
-            passes(&with(7, 5)),
+            passes(&with(0, 5)),
+            [VelocityDivergence, Project, BlurAdvect]
+        );
+        assert_eq!(
+            passes(&with(1, 5)),
+            [VelocityDivergence, JacobiA, ProjectQ2, BlurAdvect]
+        );
+        assert_eq!(
+            passes(&with(9, 5)),
             [
+                VelocityDivergence,
                 JacobiPairA,
                 JacobiPairB,
                 JacobiPairA,
-                JacobiB,
-                Project,
-                Blur
+                JacobiPairB,
+                JacobiA,
+                ProjectQ2,
+                BlurAdvect
             ]
+        );
+        assert_eq!(
+            passes(&with(10, 5))[5..],
+            [JacobiPairA, ProjectQ2, BlurAdvect]
         );
     }
 
@@ -3174,10 +3230,10 @@ mod tests {
     fn a_blur_wider_than_workgroup_memory_runs_separably() {
         use SolverPass::*;
         assert_eq!(
-            passes(&with(8, BLUR_MAX_RADIUS + 1))[4..],
-            [Project, BlurH, BlurV]
+            passes(&with(8, BLUR_MAX_RADIUS + 1))[2..],
+            [BlurH, BlurV, Advect]
         );
-        assert_eq!(passes(&with(8, BLUR_MAX_RADIUS))[4..], [Project, Blur]);
+        assert_eq!(passes(&with(8, BLUR_MAX_RADIUS))[2..], [BlurAdvect]);
     }
 
     #[test]
@@ -3186,15 +3242,63 @@ mod tests {
             plan(params, &[]).compute.iter().map(|c| c.entry).collect()
         };
         let default = entries(&SimParams::default());
-        assert_eq!(default.len(), 22);
-        for unused in ["jacobi_a", "jacobi_b", "project_q2", "blur_h", "blur_v"] {
+        assert_eq!(default.len(), 14);
+        for unused in [
+            "velocity_divergence",
+            "jacobi_pair_a",
+            "jacobi_a",
+            "project",
+            "blur_h",
+            "advect",
+        ] {
             assert!(!default.contains(&unused), "{unused} is built");
         }
-        let odd = entries(&with(7, BLUR_MAX_RADIUS + 1));
-        for used in ["jacobi_b", "project", "blur_h", "blur_v"] {
+        let odd = entries(&SimParams {
+            jacobi_iterations: 9,
+            blur_radius: BLUR_MAX_RADIUS + 1,
+            ..SimParams::default()
+        });
+        for used in [
+            "velocity_divergence",
+            "jacobi_a",
+            "project_q2",
+            "blur_h",
+            "blur_v",
+            "advect",
+        ] {
             assert!(odd.contains(&used), "{used} is not built");
         }
-        assert!(!odd.contains(&"blur"));
-        assert!(!odd.contains(&"jacobi_a"));
+        for unused in ["blur_advect", "jacobi_b", "solve_tail"] {
+            assert!(!odd.contains(&unused), "{unused} is built");
+        }
+    }
+
+    #[test]
+    fn splitting_the_plan_moves_only_the_deferred_entry_points() {
+        let mut first = plan(&SimParams::default(), &[]);
+        let all = first.compute.len();
+        let deferred = first.split_off(&DEFERRED_ENTRY_POINTS);
+        let entries: Vec<&str> = deferred.compute.iter().map(|c| c.entry).collect();
+        assert_eq!(entries, DEFERRED_ENTRY_POINTS);
+        assert_eq!(first.compute.len() + deferred.compute.len(), all);
+        assert!(first.compute.iter().all(|c| !entries.contains(&c.entry)));
+        // The indices of a deferred pipeline hold in its own plan.
+        assert_eq!(deferred.modules.len(), first.modules.len());
+        assert_eq!(deferred.layouts.len(), first.layouts.len());
+    }
+
+    #[test]
+    fn a_deferred_pipeline_compiles_on_first_use_and_forks_share_it() {
+        let Some(ctx) = GpuContext::try_new().expect("gpu context") else {
+            println!("no GPU adapter; skipping");
+            return;
+        };
+        let engine = GpuEngine::new(ctx.clone()).expect("gpu engine");
+        let fork = engine.fork();
+        assert!(!engine.render.pipeline.is_compiled());
+        fork.render.pipeline.get(ctx.device());
+        assert!(engine.render.pipeline.is_compiled());
+        assert!(engine.fork().render.pipeline.is_compiled());
+        ctx.wait_idle().expect("the deferred pipeline is valid");
     }
 }

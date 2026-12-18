@@ -6,6 +6,7 @@ using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Services.ConnectorPublishing;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
@@ -83,12 +84,16 @@ public class TreatmentStoragePurificationTests
     private static TreatmentPublisher PublisherOver(TreatmentService service) =>
         new(
             service,
-            Mock.Of<IBolusRepository>(), Mock.Of<ICarbIntakeRepository>(), Mock.Of<IBGCheckRepository>(),
-            Mock.Of<IBolusCalculationRepository>(), Mock.Of<ITempBasalRepository>(),
-            Mock.Of<IBasalInjectionRepository>(), Mock.Of<INoteRepository>(), Mock.Of<IDeviceEventRepository>(),
-            Mock.Of<IPatientInsulinRepository>(), Mock.Of<IBasalRateResolver>(),
-            Mock.Of<IPatientDeviceStamper>(), new TestAuditActor(), new PublishSkipTally(),
-            new SettableTenantAccessor(), Processing, NullLogger<TreatmentPublisher>.Instance);
+            TestLegacyRepositories.Of(),
+            Mock.Of<IBasalInjectionRepository>(),
+            Mock.Of<IPatientInsulinRepository>(),
+            Mock.Of<IBasalRateResolver>(),
+            Mock.Of<IPatientDeviceStamper>(),
+            new TestAuditActor(),
+            new PublishSkipTally(),
+            new SettableTenantAccessor(),
+            Processing,
+            NullLogger<TreatmentPublisher>.Instance);
 
     private static Treatment NewTreatment(string text) =>
         new() { Id = "t1", EventType = "Note", Mills = 1770000000000, Notes = text, EnteredBy = text };

@@ -1,10 +1,12 @@
 <script lang="ts">
   import prefetchScript from "#lib/stores/initial-reads.prefetch.js?raw";
 
-  let { enabled }: { enabled: boolean } = $props();
+  let { enabled, shareHost = false }: { enabled: boolean; shareHost?: boolean } = $props();
 
   // Split so the closing tag does not end this component's own script block.
-  const markup = `<script>${prefetchScript}</${"script"}>`;
+  const markup = $derived(
+    `<script>${shareHost ? "window.__nocturneShareHost=true;" : ""}${prefetchScript}</${"script"}>`
+  );
 </script>
 
 <svelte:head>

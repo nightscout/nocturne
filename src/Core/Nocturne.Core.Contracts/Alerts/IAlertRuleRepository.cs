@@ -94,6 +94,12 @@ public interface IAlertRuleRepository
     Task<IReadOnlySet<string>> GetInAppDestinationsAsync(CancellationToken ct);
 
     /// <summary>
+    /// The scope class of the rule an alert instance was raised for, null when the instance, its
+    /// excursion or its rule is gone or the rule was never classified.
+    /// </summary>
+    Task<RuleScopeClass?> GetScopeClassOfInstanceAsync(Guid alertInstanceId, CancellationToken ct);
+
+    /// <summary>
     /// Sets <paramref name="scopeClass"/> on each of <paramref name="rules"/> of <paramref name="tenantId"/>
     /// that still holds the condition type and params it was classified from, and returns how many rows it
     /// wrote. A rule edited since is left to the class its editor's save stored. Stamps nothing else: a

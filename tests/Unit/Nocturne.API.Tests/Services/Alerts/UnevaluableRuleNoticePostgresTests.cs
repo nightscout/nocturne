@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
@@ -261,6 +262,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
                 Now,
                 Members ?? new TenantMembershipRepository(new SuppliedContextFactory(Context), AccountLinkRoutes.Off),
                 new SuppliedContextFactory(Context),
+                TestRelayGate.Off,
                 ct);
             await notice.CheckAsync(enabled, channels, ct);
         }

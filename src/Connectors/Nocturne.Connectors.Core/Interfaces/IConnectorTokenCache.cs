@@ -24,5 +24,6 @@ public interface IConnectorTokenCache : IConnectorCacheInvalidator
     ConnectorSyncReason? GetSignInFailure(string connectorName, Guid tenantId);
 
     /// <inheritdoc cref="GetSignInFailure"/>
+    /// <remarks><paramref name="reason"/> is null when the sign-in succeeded.</remarks>
     void SetSignInFailure(string connectorName, Guid tenantId, ConnectorSyncReason? reason);
 }

@@ -99,7 +99,7 @@ public class GlookoFetchRetryTests
             NullLogger<GlookoConnectorService>.Instance,
             delays.Object,
             new StaticGlookoTokenProvider(),
-            endpointPause: TimeSpan.Zero);
+            endpointPause: TimeSpan.Zero, timeProvider: TimeProvider.System);
 
         return (service, delays);
     }

@@ -77,18 +77,18 @@ public class MyFitnessPalSignInFailureTests
 
         using var provider = new MyFitnessPalAuthTokenProvider(
             authClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             resolver,
             ResolvedTenant.Accessor(),
             NullLogger<MyFitnessPalAuthTokenProvider>.Instance,
-            Mock.Of<IRetryDelayStrategy>());
+            Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
         var service = new MyFitnessPalConnectorService(
             serviceClient,
             resolver,
             NullLogger<MyFitnessPalConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             provider,
-            Mock.Of<IConnectorConfigurationService>());
+            Mock.Of<IConnectorConfigurationService>(), timeProvider: TimeProvider.System);
 
         return await service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Food] },

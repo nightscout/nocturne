@@ -2,23 +2,23 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TimeZoneUnavailableReason } from "#lib/api/index.js";
+import { contextQuery } from "#lib/test-stubs/remote-resource.js";
 
 const resource = vi.hoisted(() => ({ current: undefined as unknown }));
 
-vi.mock("#lib/api/idp.remote.js", () => ({ getIdpData: vi.fn() }));
+vi.mock("#lib/hooks/report-range-read.js", () => ({
+  readOverReportRange: vi.fn(),
+  allOf: vi.fn(),
+  refusedAs: vi.fn(),
+}));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({ dateRangeInput: {} }),
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
-  contextResource: () => ({
-    get current() {
-      return resource.current;
-    },
-    date: { from: new Date(2026, 2, 1), to: new Date(2026, 2, 14), dayCount: 14 },
-    loading: false,
-    error: null,
-    refresh: () => {},
-  }),
+  contextResource: () =>
+    contextQuery(() => resource.current, {
+      date: { from: new Date(2026, 2, 1), to: new Date(2026, 2, 14), dayCount: 14 },
+    }),
 }));
 vi.mock("#lib/components/reports/TIRStackedChart.svelte", async () => ({
   default: (await import("#lib/components/reports/LineChartStub.test.svelte")).default,
@@ -39,18 +39,21 @@ const BOLUS_HOURS = "This chart cannot show boluses by hour of day.";
 
 function respond(timeZoneUnavailableReason?: TimeZoneUnavailableReason) {
   resource.current = {
-    readingCount: 0,
-    hourlyBolusCounts: [],
-    hourlyTimeZoneUnavailableReason: timeZoneUnavailableReason,
+    readings: { data: [], pagination: { total: 0 } },
+    hourlyDelivery: { hours: [], timeZoneUnavailableReason },
+    insulinDeliveryStats: {},
     activeSchedules: [],
-    analysis: {
-      reliability: { meetsReliabilityCriteria: false, daysOfData: 3, recommendedMinimumDays: 14 },
-      basicStats: {},
-      glycemicVariability: {},
-      timeInRange: { percentages: {} },
+    rangeAnalytics: {
+      analysis: {
+        reliability: { meetsReliabilityCriteria: false, daysOfData: 3, recommendedMinimumDays: 14 },
+        basicStats: {},
+        glycemicVariability: {},
+        timeInRange: { percentages: {} },
+      },
+      averagedStats: [],
+      timeZoneUnavailableReason,
     },
-    averagedStats: [],
-    timeZoneUnavailableReason,
+    aidSystemMetrics: {},
     dateRange: { from: "2026-03-01", to: "2026-03-14", lastUpdated: "2026-03-14T00:00:00Z" },
   };
 }

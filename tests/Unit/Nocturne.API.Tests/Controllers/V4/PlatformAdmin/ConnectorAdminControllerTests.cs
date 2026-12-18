@@ -73,7 +73,7 @@ public class ConnectorAdminControllerTests
             Mock.Of<ILogger<ConnectorAdminController>>());
 
     private static ConnectorCursorResetService Engine(NocturneDbContext db) =>
-        new(new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)), new TenantRepository(new TestNocturneDbContextFactory(db)), Mock.Of<IConnectorSyncService>(), new SettableTenantAccessor(),
+        new(new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db), time: TimeProvider.System), new TenantRepository(new TestNocturneDbContextFactory(db)), Mock.Of<IConnectorSyncService>(), new SettableTenantAccessor(),
             TimeProvider.System,
             Mock.Of<ILogger<ConnectorCursorResetService>>());
 

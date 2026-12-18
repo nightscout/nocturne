@@ -1,12 +1,18 @@
 ---
-title: Step Count
+title: Step count
 ---
+
+<script>
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
+</script>
 
 # Step Count
 
-The Step Count report answers the question "how active am I, and what does my
+The Step count report answers the question "how active am I, and what does my
 glucose do at the same time?". It shows your steps through each day, with your
 glucose on the same row.
+
+<Screenshot id="report-steps" />
 
 ## What it shows
 
@@ -15,7 +21,7 @@ glucose on the same row.
 The strip at the top shows the **Total steps** in the period, the **Daily
 average**, and the length of the **Period** in days.
 
-### Step Count Actogram
+### Step count actogram
 
 The actogram has one row for each day. The newest day is at the top.
 
@@ -49,7 +55,7 @@ down arrow key to move one day. Hold Shift to move one week, or Alt to move 30
 days.
 
 To change the period, select the date range at the top of the report, select a
-period, and then select **Apply Filters**.
+period, and then select **Apply filters**.
 
 ## Good to know
 

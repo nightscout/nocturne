@@ -50,11 +50,12 @@ public class TenantControllerEmailConfirmationTests : IDisposable
         seed.SaveChanges();
 
         _subjectService = new SubjectService(
-            new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             _audit.Object,
             Mock.Of<IRecoveryCodeService>(),
             NullLogger<SubjectService>.Instance,
-            TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>());
+            TimeProvider.System,
+            Mock.Of<IEmailConfirmedNotifier>());
 
         _tenantService
             .Setup(s => s.GetByIdAsync(_tenantId, It.IsAny<CancellationToken>()))

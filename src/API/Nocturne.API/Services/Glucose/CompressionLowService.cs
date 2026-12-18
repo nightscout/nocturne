@@ -293,7 +293,7 @@ public class CompressionLowService : ICompressionLowService
 
             await _notificationService.ArchiveBySourceAsync(
                 userId: ownerId,
-                type: InAppNotificationType.GlucoseCompressionLowReview.ToWireString(),
+                type: InAppNotificationType.GlucoseCompressionLowReview,
                 sourceId: CompressionLowDetectionService.NotificationSourceId(nightOf),
                 reason: NotificationArchiveReason.Completed,
                 cancellationToken: cancellationToken);

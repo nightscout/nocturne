@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.NotificationActionHandlers;
 using Nocturne.API.Services.Notifications;
@@ -36,14 +35,13 @@ public class NotificationActionAccessTests
         var tenant = new Mock<ITenantAccessor>();
         tenant.SetupGet(t => t.TenantId).Returns(Tenant);
         return new NotificationActionAccess(
-            [
+            new NotificationActionHandlerTable([
                 MealMatchHandler,
                 new AlertActionHandler(
                     _acknowledgements.Object,
                     tenant.Object,
-                    Mock.Of<IHttpContextAccessor>(),
                     NullLogger<AlertActionHandler>.Instance),
-            ],
+            ]),
             _acknowledgements.Object,
             tenant.Object);
     }

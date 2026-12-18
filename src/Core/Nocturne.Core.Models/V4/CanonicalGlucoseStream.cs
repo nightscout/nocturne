@@ -29,7 +29,7 @@ namespace Nocturne.Core.Models.V4;
 /// <c>(DataSource, Device)</c>. Registered devices order by <see cref="PatientDevice.Rank"/>
 /// ascending (nulls last), then most recent <see cref="PatientDevice.StartDate"/>, then
 /// <see cref="PatientDevice.CreatedAt"/> descending. Pseudo-devices rank below every registered
-/// device, a relay's (<see cref="DataSources.IsRelay"/>) below every other, then by key for
+/// device, a relay's (<see cref="DataSources.IsGlucoseRelay"/>) below every other, then by key for
 /// determinism. A user with a single stream, the common case, gets their readings back unchanged.
 /// </para>
 /// </remarks>
@@ -147,7 +147,7 @@ public static class CanonicalGlucoseStream
             priority.TryAdd(rankedDeviceKeys[i], i);
 
         var unknown = readings
-            .Select(r => (Key: StreamKey(r), Relay: DataSources.IsRelay(r.DataSource)))
+            .Select(r => (Key: StreamKey(r), Relay: DataSources.IsGlucoseRelay(r.DataSource)))
             .Where(s => !priority.ContainsKey(s.Key))
             .DistinctBy(s => s.Key, StringComparer.Ordinal)
             .OrderBy(s => s.Relay)

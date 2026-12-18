@@ -1,13 +1,9 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { TimeZoneUnavailableReason } from "#lib/api/index.js";
 import DailyProfileBody from "./DailyProfileBody.svelte";
 import { profileResponse } from "./daily-profile.test-fixtures";
-
-vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
-  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(await importOriginal())
-);
 
 const focused = () => document.activeElement?.getAttribute("aria-label");
 
@@ -253,6 +249,29 @@ describe("DailyProfileBody", () => {
       .toBeVisible();
     expect(page.getByText("Active target range").elements()).toHaveLength(0);
     await expect.element(page.getByRole("switch", { name: "Manual temp" })).toBeDisabled();
+  });
+
+  it("keeps the glucose panel, and says the range has no readings", async () => {
+    const response = profileResponse();
+    for (const slot of response.primary!.slots!) slot.glucose = undefined;
+    render(DailyProfileBody, { props: { response } });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-panel-glucose"))
+      .toHaveTextContent("No glucose readings in this range");
+    await expect.element(page.getByRole("slider", { name: "Basal", exact: true })).toBeVisible();
+  });
+
+  it("keeps the glucose panel, and says the access does not include it", async () => {
+    render(DailyProfileBody, {
+      props: {
+        response: profileResponse({ scopes: ["treatments.read", "therapy.read", "reports.read"] }),
+      },
+    });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-panel-glucose"))
+      .toHaveTextContent("Hidden: your access does not include this data");
   });
 
   it("reads an unknown count of net loop correction days as no count, not as 0 days", async () => {

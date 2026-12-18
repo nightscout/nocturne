@@ -35,7 +35,7 @@ public class SubjectOwnerGuardTests : IDisposable
 
     private TenantMembershipRepository Members() => new(new TestNocturneDbContextFactory(_db.CreateContext(_home)), AccountLinkRoutes.Off);
 
-    private SubjectRepository Subjects() => new(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)), AccountLinkRoutes.Off);
+    private SubjectRepository Subjects() => new(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)), AccountLinkRoutes.Off, time: TimeProvider.System);
 
     private Task<SubjectChange> DeleteAsync(Guid subjectId) =>
         SubjectDeletions.DeleteAsync(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)), AccountLinkRoutes.Off, subjectId, CancellationToken.None);
@@ -208,7 +208,7 @@ public class SubjectOwnerGuardTests : IDisposable
 
         await using var unit = DbUnitOfWork.Own(_db.CreateContext(Guid.Empty));
         var change = await unit.CommitAsync(ct =>
-            new SubjectRepository(unit, AccountLinkRoutes.Off).UpdateAsync(owner, new SubjectEdit(IsActive: false), ct));
+            new SubjectRepository(unit, AccountLinkRoutes.Off, time: TimeProvider.System).UpdateAsync(owner, new SubjectEdit(IsActive: false), ct));
 
         RefusedTenants(change).Should().Equal(new LastOwnerTenant(_home, "home"));
         (await IsActiveAsync(owner)).Should().BeTrue();

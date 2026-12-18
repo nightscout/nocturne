@@ -80,7 +80,7 @@ public class TrackerLostCommitPostgresTests(TrackerLostCommitPostgresTests.Datab
             database.AppConnectionString, tenant, interceptors, o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)));
 
     private TrackerRepository Repository(Guid tenant, params IInterceptor[] interceptors) =>
-        new(new SuppliedContextFactory(() => Context(tenant, interceptors)));
+        new(new SuppliedContextFactory(() => Context(tenant, interceptors)), timeProvider: TimeProvider.System);
 
     private async Task<Guid> SeedTenantAsync()
     {
@@ -189,12 +189,12 @@ public class TrackerLostCommitPostgresTests(TrackerLostCommitPostgresTests.Datab
     private DeviceSetupService DeviceSetup(Guid tenant, params IInterceptor[] interceptors)
     {
         var factory = new SuppliedContextFactory(() => Context(tenant, interceptors));
-        var trackers = new TrackerRepository(factory);
+        var trackers = new TrackerRepository(factory, timeProvider: TimeProvider.System);
         return new DeviceSetupService(
             factory,
-            new ConnectorConfigurationRepository(factory),
-            new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance),
-            new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance),
+            new ConnectorConfigurationRepository(factory, time: TimeProvider.System),
+            new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System),
+            new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance, time: TimeProvider.System),
             new PatientRecordRepository(factory, NullLogger<PatientRecordRepository>.Instance),
             Mock.Of<IDeviceReattributionService>(),
             trackers,

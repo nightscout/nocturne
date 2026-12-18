@@ -27,7 +27,7 @@ describe.each(["steps", "heart-rate"] as const)("%s actogram", (metric) => {
     for (const [index, value] of [targets.targetLow, targets.targetHigh].entries()) {
       await expect
         .poll(() => Number(limits.nth(index).element().getAttribute("y1")))
-        .toBeCloseTo(64 * (1 - value / 300));
+        .toBeCloseTo(64 * (1 - value / (250 * 1.05)));
     }
   });
 });

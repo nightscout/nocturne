@@ -21,7 +21,8 @@ vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
   createTeam: (arg: unknown) => remoteCommand(mocks.createTeam)(arg),
 }));
 
-vi.mock("$app/navigation", () => ({
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   goto: (...args: unknown[]) => mocks.goto(...args),
 }));
 

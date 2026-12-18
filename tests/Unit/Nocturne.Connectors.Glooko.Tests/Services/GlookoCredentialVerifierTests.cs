@@ -305,7 +305,7 @@ public class GlookoCredentialVerifierTests
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
             new SettableTenantAccessor(),
             NullLogger<GlookoAuthTokenProvider>.Instance,
-            retryDelay.Object);
+            retryDelay.Object, timeProvider: TimeProvider.System);
 
         if (configService == null)
         {

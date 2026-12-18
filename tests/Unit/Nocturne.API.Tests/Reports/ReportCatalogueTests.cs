@@ -22,6 +22,11 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
 {
     private IReportDatasetRegistry Registry => factory.Services.GetRequiredService<IReportDatasetRegistry>();
 
+    /// <summary>The scopes of a member who may read every field of every dataset.</summary>
+    internal static readonly string[] AllScopes =
+        [.. ReportSpecValidatorTests.Registry.All
+            .SelectMany(d => d.Fields.Select(f => f.Scope).Prepend(d.RequiredScope)).OfType<string>().Distinct()];
+
     internal static CustomReportCatalogue Catalogue(bool useMmol = false, params string[] scopes) =>
         new ReportCatalogue(ReportSpecValidatorTests.Registry, Validator, null!, null!, null!, null!)
             .Build(new HashSet<string>(scopes), useMmol);
@@ -52,7 +57,7 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
     [
         "aid_use", "alert_excursions", "alert_instances", "basal_delivery", "body_weight", "compression_lows", "current_status",
         "daily_profile", "daily_summary", "device_events", "device_status", "dnd_windows", "ehba1c", "event_occurrence",
-        "event_outcome_spread", "event_outcomes", "event_response", "glucose_distribution", "glucose_distribution_by_hour",
+        "event_outcome_spread", "event_outcomes", "event_response", "fluid_days", "fluid_intake", "glucose_distribution", "glucose_distribution_by_hour",
         "glucose_episodes", "glucose_series", "glucose_statistics", "goals", "heart_rate", "lab_hba1c", "meal_habits", "meter_glucose",
         "period_comparison", "rolling_figures", "sensor_detail", "settings_evidence", "sleep", "sleep_biometrics",
         "sleep_nights", "sleep_stages", "state_spans", "steps", "system_events", "trackers", "treatments",

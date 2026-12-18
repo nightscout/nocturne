@@ -5,14 +5,30 @@
 
 use water_ui_core::application::Reveal;
 use water_ui_core::domain::{
-    Background, Palette, Paper, PigmentRole, Point, Scene, SceneId, Seed, SimResolution, SizeHint,
+    Background, Operation, Palette, Paper, PigmentRole, Point, Scene, SceneId, Seed, SimResolution,
+    SizeHint,
 };
 
 use super::geometry::{Crescent, Frame, Hills, Notch, WaterBody};
 use super::{
-    DEFAULT_INTENSITY, DetailLevel, Painting, SQUARE, Style, brush, choreograph_scene,
-    granulating_role, lift, role, tapered, water,
+    DEFAULT_INTENSITY, DetailLevel, MAX_AUTHORED_TICKS, Painting, SQUARE, Style, brush,
+    choreograph_scene, granulating_role, lift, rect_outline, role, tapered, wash_stroke, water,
 };
+
+/// Ticks a wide scene is authored over at `Large`. They lay more marks than
+/// anything else in the catalogue and were authored over 520-640 ticks, which
+/// left 255-318 of brushwork for a paint phase that affords 216, so they drew
+/// slow at `Large` and slower at `ExtraLarge`. This is the most the budget
+/// allows; see [`MAX_AUTHORED_TICKS`].
+const WIDE_SCENE_TICKS: u32 = MAX_AUTHORED_TICKS;
+
+/// Evaporation while the overlapping shapes are laid, as a multiple of the
+/// base rate. Each shape has to be dry enough by the time the next is glazed
+/// over it for the overlap to keep a crisp edge, and it has five eighths of
+/// the ticks to do it in that it had when the scene was authored over 640, so
+/// the sheet dries eight fifths as fast. At the base rate the third shape
+/// bled into the second where they overlap.
+const SHAPES_DRY_RATE: f32 = 1.6;
 
 pub(super) const WIDE_16_9: SizeHint = SizeHint {
     width: 512,
@@ -110,7 +126,10 @@ pub(super) fn overlapping_shapes(style: &Style, palette: &Palette) -> Scene {
 
 fn shapes_scene(id: &str, style: &Style, palette: &Palette, shapes: &[Shape]) -> Scene {
     let frame = Frame::new(SQUARE);
-    let mut p = Painting::new(style.ticks(160 + 160 * shapes.len() as u32));
+    // A share for each glazed shape and one more to settle in. Three shapes
+    // come to 400, just under `MAX_AUTHORED_TICKS`: every tick over that is
+    // brushwork the reveal's paint phase cannot afford.
+    let mut p = Painting::new(style.ticks(100 + 100 * shapes.len() as u32));
     let phase = 0.9 / shapes.len() as f32;
     for (i, &(cx, cy, r, which)) in shapes.iter().enumerate() {
         let pigment = role(palette, which);
@@ -118,16 +137,23 @@ fn shapes_scene(id: &str, style: &Style, palette: &Palette, shapes: &[Shape]) ->
         if i > 0 {
             p.glaze(f, 0.1);
         }
-        let rows = if style.fine() { 9 } else { 5 };
-        let radius = frame.hatch_radius(cy - r, cy + r, rows);
-        // The stencil owns the silhouette; the body only has to deliver pigment
-        // inside it. Hatch the pigment in so the reveal has a path to pace;
-        // the turns sit outside the mask.
         p.at(
             f,
-            brush(
-                frame.hatch(cx - r - radius, cx + r + radius, cy - r, cy + r, rows),
-                radius,
+            Operation::Dry {
+                rate: SHAPES_DRY_RATE,
+            },
+        );
+        let rows = if style.fine() { 9 } else { 5 };
+        // The stencil owns the silhouette; the body only has to deliver pigment
+        // inside it. Work the pigment outward from the middle of the shape
+        // so the reveal has a path to pace.
+        p.at(
+            f,
+            wash_stroke(
+                &frame,
+                style,
+                &rect_outline(cx - r, cy - r, cx + r, cy + r),
+                rows,
                 pigment,
                 style.conc(0.55 * 0.9),
                 style.water(0.6),
@@ -194,7 +220,7 @@ pub(super) fn moonlit_shoreline(style: &Style, palette: &Palette) -> Scene {
         hw: [0.09, 0.03],
         seed: style.seed(),
     };
-    let mut p = Painting::new(style.ticks(520));
+    let mut p = Painting::new(style.ticks(WIDE_SCENE_TICKS));
     let water_poly = if style.fine() {
         body.with_notch(&frame, &notch)
     } else {
@@ -427,7 +453,7 @@ pub(super) fn distant_mountains(style: &Style, palette: &Palette) -> Scene {
     } else {
         vec![(&far, base, 0.5, 5), (&near, shadow, 0.6, 5)]
     };
-    let mut p = Painting::new(style.ticks(560));
+    let mut p = Painting::new(style.ticks(WIDE_SCENE_TICKS));
     let fill = |pigment: usize, conc: f32, rows: usize| {
         let radius = frame.hatch_radius(0.1, base_y, rows);
         // The stencil owns the silhouette; the body only has to deliver
@@ -471,7 +497,9 @@ pub(super) fn distant_mountains(style: &Style, palette: &Palette) -> Scene {
                     frame.line(0.1, base_y - 0.04, 1.9, base_y - 0.04),
                     0.03,
                     pigment,
-                    style.conc(0.3),
+                    // Three ridges each darken the waterline; more than
+                    // this and they add up to a bar across the picture.
+                    style.conc(0.2),
                     style.water(0.25),
                     1.0,
                 ),
@@ -522,7 +550,9 @@ pub(super) fn distant_mountains(style: &Style, palette: &Palette) -> Scene {
         );
     }
     p.mask(reflect, union, 0.1);
-    let mirror_floor: Vec<Point> = (0..=24)
+    // From a little way in: at the left edge the far ridge's reflection is
+    // a sliver, and a lift along it bares a wedge of paper under the mirror.
+    let mirror_floor: Vec<Point> = (4..=24)
         .map(|i| {
             let x = 2.0 * i as f32 / 24.0;
             let y = ridges
@@ -629,7 +659,7 @@ pub(super) fn connected_shores(style: &Style, palette: &Palette) -> Scene {
         Point::new(1.8, 0.6),
         Point::new(2.0, 0.62),
     ]);
-    let mut p = Painting::new(style.ticks(560));
+    let mut p = Painting::new(style.ticks(WIDE_SCENE_TICKS));
     p.mask(0.0, water_poly, 0.012);
     let rows = if style.fine() { 8 } else { 5 };
     let radius = frame.hatch_radius(body.top, body.bottom, rows);

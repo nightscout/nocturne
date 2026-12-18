@@ -1,9 +1,11 @@
 using FluentAssertions;
 using Moq;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Migration;
 using Nocturne.API.Services.SetupHub;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Configuration;
@@ -57,7 +59,7 @@ public class AlertSetupServiceTests : IDisposable
             .Returns(async (Guid id, CancellationToken ct) => (await tenants.GetAsync(id, ct))?.DefaultGlucoseUnits);
         var units = new TenantGlucoseUnits(SettableTenantAccessor.Resolved(TenantId), appearance.Object, setup.Object);
 
-        return new(_factory, tenants, units, new TenantMembershipRepository(_factory, AccountLinkRoutes.Off), new SubjectRepository(_factory, AccountLinkRoutes.Off), new AlertRuleRepository(_factory, TimeProvider.System), null!, null!, null!, null!, null!, TimeProvider.System);
+        return new(_factory, tenants, units, new TenantMembershipRepository(_factory, AccountLinkRoutes.Off), new SubjectRepository(_factory, AccountLinkRoutes.Off, time: TimeProvider.System), new AlertRuleRepository(_factory, TimeProvider.System), Mock.Of<IRuleScopeClassifier>(), null!, null!, null!, null!, TimeProvider.System, TestRelayGate.Off);
     }
 
     private async Task MigrationRun(

@@ -209,7 +209,7 @@ public class TandemAuthTokenProviderRetryTests
             new ConnectorServerResolver<TandemConnectorConfiguration>(null, null, null),
             NullLogger<TandemConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            provider);
+            provider, timeProvider: TimeProvider.System);
 
         return await service.SyncDataAsync(new SyncRequest(), SignInConfig(3), CancellationToken.None);
     }

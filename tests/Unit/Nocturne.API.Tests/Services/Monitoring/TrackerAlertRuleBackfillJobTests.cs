@@ -66,7 +66,7 @@ public sealed class TrackerAlertRuleBackfillJobTests : IDisposable
         var services = new ServiceCollection();
         services.AddSingleton<INocturneDbContextFactory>(TestDbContextFactory.ForOptions(_options, _tenantId));
         services.AddSingleton(sync);
-        services.AddSingleton<ITrackerRepository>(sp => new TrackerRepository(sp.GetRequiredService<INocturneDbContextFactory>()));
+        services.AddSingleton<ITrackerRepository>(sp => new TrackerRepository(sp.GetRequiredService<INocturneDbContextFactory>(), timeProvider: TimeProvider.System));
         await using var provider = services.BuildServiceProvider();
 
         var job = new TrackerAlertRuleBackfillJob(NullLogger<TrackerAlertRuleBackfillJob>.Instance);
