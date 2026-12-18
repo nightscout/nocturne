@@ -419,6 +419,15 @@ public interface IStateSpanRepository
         DateTime notAfter,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The live spans of <paramref name="category"/> that <paramref name="source"/> stored with no end, by
+    /// legacy id, each with its start. A span the duplicate linker hides is one of them.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, DateTime>> GetOpenFromSourceAsync(
+        string source,
+        StateSpanCategory category,
+        CancellationToken cancellationToken = default);
+
     /// <returns>The activity <see cref="StateSpan"/> if found, or <c>null</c>.</returns>
     Task<StateSpan?> GetActivityStateSpanByIdAsync(
         string id,

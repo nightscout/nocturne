@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Configurations.Constants;
 using Nocturne.Connectors.MyLife.Services;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Logging;
@@ -133,7 +134,7 @@ public class MyLifeAuthTokenProviderRetryTests
         var token = await provider.GetValidTokenAsync(config, CancellationToken.None);
 
         token.Should().BeNull();
-        provider.SignInFailureReason.Should().Contain("did not accept this sign-in");
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
     [Fact]
@@ -146,8 +147,7 @@ public class MyLifeAuthTokenProviderRetryTests
         var token = await provider.GetValidTokenAsync(config, CancellationToken.None);
 
         token.Should().BeNull();
-        provider.SignInFailureReason.Should().Contain("usually temporary")
-            .And.NotContain("did not accept this sign-in");
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     private static async Task<string?> AuthenticateAsync(

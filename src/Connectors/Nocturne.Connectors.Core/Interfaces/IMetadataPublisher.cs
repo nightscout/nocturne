@@ -78,6 +78,15 @@ public interface IMetadataPublisher
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The state spans of <paramref name="category"/> that <paramref name="source"/> stored and that have
+    /// not ended, by legacy id, each with its start.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, DateTime>> GetOpenStateSpansAsync(
+        string source,
+        StateSpanCategory category,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Upserts the active-program readings a connector reports as effective
     /// <see cref="ProfileActivation"/>s, keyed by their <see cref="ProfileActivation.SyncIdentifier"/>.
     /// </summary>

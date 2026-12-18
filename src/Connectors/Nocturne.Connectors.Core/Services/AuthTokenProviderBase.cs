@@ -1,5 +1,4 @@
 using System.Net;
-using System.Reflection;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Extensions;
@@ -7,6 +6,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.Core.Services;
@@ -42,17 +42,17 @@ public abstract class AuthTokenProviderBase<TConfig>(
     private bool _disposed;
 
     /// <summary>
-    ///     What a login that ended without a token lets us say, when another attempt could not have
-    ///     changed it. Null while a login has not failed that way — including one that merely ran out
-    ///     of attempts, which <see cref="ExecuteWithRetryAsync{T}"/> also reports as a null token.
+    ///     Why a login ended without a token, when another attempt could not have changed it. Null
+    ///     while a login has not failed that way, including one that merely ran out of attempts,
+    ///     which <see cref="ExecuteWithRetryAsync{T}"/> also reports as a null token.
     /// </summary>
-    private SignInFailure? _signInFailure;
+    private ConnectorSyncReason? _signInFailure;
 
     /// <summary>
-    ///     Whether the last answer judged in the current login attempt refused the credentials; see
-    ///     <see cref="RecordLoginAnswer(bool)"/>.
+    ///     The refusal the last answer judged in the current login attempt proved, or null when it
+    ///     proved none; see <see cref="RecordLoginAnswer(ConnectorSyncReason)"/>.
     /// </summary>
-    private bool _attemptRefusedCredentials;
+    private ConnectorSyncReason? _attemptRefusal;
 
     /// <summary>
     ///     Whether any request sent by <see cref="SendSignInRequestAsync"/> in the current login attempt
@@ -60,36 +60,6 @@ public abstract class AuthTokenProviderBase<TConfig>(
     ///     already retried.
     /// </summary>
     private bool _attemptSpentByRetryHandler;
-
-    /// <summary>
-    ///     What the provider found out about a refusal during the current login, added to the refused
-    ///     message; see <see cref="RecordRefusalHint"/>.
-    /// </summary>
-    private string? _refusalHint;
-
-    /// <summary>
-    ///     What the tenant is told about the login that ended the current one in its own words: the
-    ///     message of the final <see cref="OutboundRefusedException"/>, or the reason a provider
-    ///     recorded through <see cref="RecordSignInFailure"/>.
-    /// </summary>
-    private string? _requestRefused;
-
-    /// <summary>
-    ///     How much a failed login says about the credentials. Only a source that refused them earns
-    ///     the wording that sends someone to their password: telling a person to change a working one
-    ///     during a source's outage costs them their data while they chase a fault that is not theirs.
-    /// </summary>
-    private enum SignInFailure
-    {
-        /// <summary>The source could not be signed in to. Says nothing about the credentials.</summary>
-        Unavailable,
-
-        /// <summary>
-        ///     The source rejected the credentials: it answered 401 or 403, or its provider recorded
-        ///     an equivalent refusal through <see cref="RecordLoginAnswer(bool)"/>.
-        /// </summary>
-        CredentialsRefused,
-    }
 
     /// <summary>
     ///     Default token lifetime buffer in minutes.
@@ -162,8 +132,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
             _logger.LogDebug("Token expired or missing, acquiring new token for {ProviderName}", GetType().Name);
 
             _signInFailure = null;
-            _refusalHint = null;
-            _requestRefused = null;
+            _tokenCache.SetSignInFailure(ConnectorName, tenantId, null);
             var result = await AcquireTokenAsync(config, cancellationToken);
 
             if (result.Token != null)
@@ -171,7 +140,6 @@ public abstract class AuthTokenProviderBase<TConfig>(
                 var expiresAt = result.ExpiresAt.AddMinutes(-TokenLifetimeBufferMinutes);
                 await _tokenCache.SetAsync(ConnectorName, tenantId,
                     new ConnectorSession(result.Token, expiresAt, result.Metadata));
-                _tokenCache.SetSignInFailure(ConnectorName, tenantId, null);
 
                 _logger.LogInformation(
                     "Successfully acquired token for {ProviderName}, expires at {ExpiresAt}",
@@ -181,7 +149,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
             }
 
             if (_signInFailure is { } failure)
-                _tokenCache.SetSignInFailure(ConnectorName, tenantId, SignInFailureMessage(failure));
+                _tokenCache.SetSignInFailure(ConnectorName, tenantId, failure);
 
             _logger.LogWarning("Failed to acquire token for {ProviderName}", GetType().Name);
             return null;
@@ -189,7 +157,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
         catch (OutboundRefusedException ex) when (ex.IsFinal && !RethrowTokenAcquisitionExceptions)
         {
             _logger.LogError("Token acquisition for {ProviderName} was not sent: {Reason}", GetType().Name, ex.Message);
-            EndLoginOnRefusal(ex);
+            EndLoginOnRefusal();
             _tokenCache.SetSignInFailure(ConnectorName, tenantId, SignInFailureReason);
             return null;
         }
@@ -208,15 +176,16 @@ public abstract class AuthTokenProviderBase<TConfig>(
     }
 
     /// <summary>
-    ///     What the tenant is told about the last <see cref="GetValidTokenAsync(TConfig, CancellationToken)"/>
-    ///     that returned no token, for the connector service to pass to its sync result.
+    ///     Why the last <see cref="GetValidTokenAsync(TConfig, CancellationToken)"/> returned no
+    ///     token, for the connector service to pass to its sync result.
     /// </summary>
     /// <remarks>
     ///     Unlike the cached sign-in failure, a login that ran out of attempts or threw is reported
-    ///     here too, as the source being unavailable: that run did fail, and only a refusal may send
-    ///     the tenant to their credentials. Read it only right after the null token it explains.
+    ///     here too, as <see cref="ConnectorSyncReason.SignInUnavailable"/>: that run did fail, and
+    ///     only a refusal may send the tenant to their credentials. Read it only right after the null
+    ///     token it explains.
     /// </remarks>
-    public string SignInFailureReason => SignInFailureMessage(_signInFailure ?? SignInFailure.Unavailable);
+    public ConnectorSyncReason SignInFailureReason => _signInFailure ?? ConnectorSyncReason.SignInUnavailable;
 
     /// <summary>
     ///     Attempts a live authentication with the supplied configuration, bypassing the
@@ -234,8 +203,6 @@ public abstract class AuthTokenProviderBase<TConfig>(
         TConfig config, CancellationToken cancellationToken = default)
     {
         _signInFailure = null;
-        _refusalHint = null;
-        _requestRefused = null;
         try
         {
             var result = await AcquireTokenAsync(config, cancellationToken);
@@ -247,7 +214,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
         catch (OutboundRefusedException ex) when (ex.IsFinal)
         {
             _logger.LogWarning("Credential verification for {ProviderName} was not sent: {Reason}", GetType().Name, ex.Message);
-            EndLoginOnRefusal(ex);
+            EndLoginOnRefusal();
             return ConnectorCredentialVerificationResult.Failed(SignInFailureReason);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
@@ -290,39 +257,6 @@ public abstract class AuthTokenProviderBase<TConfig>(
         TConfig config, CancellationToken cancellationToken);
 
     /// <summary>
-    ///     The source's name as the tenant knows it. <see cref="ConnectorName"/> is a cache-key
-    ///     prefix, which is not always what the UI calls the connector.
-    /// </summary>
-    private string ConnectorDisplayName =>
-        typeof(TConfig).GetCustomAttribute<ConnectorRegistrationAttribute>(inherit: false)?.DisplayName
-        ?? ConnectorName;
-
-    /// <summary>
-    ///     The settings a refused sign-in depends on, as the refused message tells the tenant to check
-    ///     them. A provider whose sign-in depends on more than the username and password names them.
-    /// </summary>
-    protected virtual string SignInSettings => "the username and password";
-
-    /// <summary>
-    ///     What the tenant is told when a login gets no token. Deliberately carries no status code
-    ///     and none of the source's own error text: the reader is managing their own diabetes data,
-    ///     and the sign-in details they entered are the only part they could act on — so only a
-    ///     refusal names them, and everything else says to wait.
-    /// </summary>
-    private string SignInFailureMessage(SignInFailure failure) => failure switch
-    {
-        SignInFailure.CredentialsRefused =>
-            $"{ConnectorDisplayName} did not accept this sign-in. Check {SignInSettings} in "
-            + $"the connector settings and save them again. If they are correct, the account may need "
-            + $"attention on {ConnectorDisplayName}'s own site."
-            + (_refusalHint is null ? "" : $" {_refusalHint}"),
-        _ =>
-            _requestRefused
-            ?? $"Could not sign in to {ConnectorDisplayName}. This is usually temporary; the next sync "
-            + "will try again.",
-    };
-
-    /// <summary>
     ///     The number of login attempts a token acquisition makes.
     ///     <see cref="BaseConnectorConfiguration.MaxRetryAttempts"/> counts total attempts and
     ///     permits 0; authenticating at all needs one.
@@ -330,14 +264,24 @@ public abstract class AuthTokenProviderBase<TConfig>(
     protected static int LoginAttempts(TConfig config) => Math.Max(1, config.MaxRetryAttempts);
 
     /// <summary>
-    ///     Records whether an answer the login got refused the credentials, for an attempt that then
-    ///     ends with a null token and no retry. The last answer recorded in an attempt wins, so a
-    ///     rejected refresh token followed by a password grant failing another way is not reported
-    ///     as a refused password. <see cref="HandleErrorResponseAsync"/> records every status it sees;
-    ///     a provider calls this itself for a status it handles inline or for a refusal the source
-    ///     answers in a success body.
+    ///     Records the refusal an answer the login got proved, for an attempt that then ends with a
+    ///     null token and no retry. The last answer recorded in an attempt wins, so a rejected refresh
+    ///     token followed by a password grant failing another way is not reported as a refused
+    ///     password. <see cref="HandleErrorResponseAsync"/> records every status it sees; a provider
+    ///     calls this itself for a status it handles inline, for a refusal the source answers in a
+    ///     success body, or for a body that proves more than the status (a locked account).
     /// </summary>
-    protected void RecordLoginAnswer(bool credentialsRefused) => _attemptRefusedCredentials = credentialsRefused;
+    protected void RecordLoginAnswer(ConnectorSyncReason refusal) => _attemptRefusal = refusal;
+
+    /// <summary>
+    ///     Records whether an answer refused the credentials; one that did not proves nothing, and an
+    ///     attempt ending on it is <see cref="ConnectorSyncReason.SignInUnavailable"/>.
+    /// </summary>
+    protected void RecordLoginAnswer(bool credentialsRefused) =>
+        _attemptRefusal = credentialsRefused ? ConnectorSyncReason.SignInCredentialsRefused : null;
+
+    /// <summary>Whether the last answer recorded in the current login attempt refused the credentials.</summary>
+    protected bool AttemptRefusedCredentials => _attemptRefusal == ConnectorSyncReason.SignInCredentialsRefused;
 
     /// <summary>
     ///     Records a failed status: 401 and 403 are the only answers about the credentials themselves.
@@ -349,38 +293,16 @@ public abstract class AuthTokenProviderBase<TConfig>(
 
     /// <summary>
     ///     Records that the source refused the sign-in, for an acquisition that ends with a null token
-    ///     without running <see cref="ExecuteWithRetryAsync{T}"/> — e.g. a revoked refresh token with
+    ///     without running <see cref="ExecuteWithRetryAsync{T}"/>, such as a revoked refresh token with
     ///     no password to fall back on, which only the tenant can clear.
     /// </summary>
-    protected void RecordSignInRefused() => _signInFailure = SignInFailure.CredentialsRefused;
-
-    /// <summary>
-    ///     Records what the tenant is told for an acquisition that ends with a null token for a reason
-    ///     the provider words itself, such as a stored credential that only the tenant can renew. It
-    ///     is cached as the sign-in failure, like a refusal.
-    /// </summary>
-    protected void RecordSignInFailure(string reason)
-    {
-        _signInFailure = SignInFailure.Unavailable;
-        _requestRefused = reason;
-    }
+    protected void RecordSignInRefused(ConnectorSyncReason refusal) => _signInFailure = refusal;
 
     /// <summary>
     ///     Ends the current login on a request that was not sent and would be refused again
-    ///     (<see cref="OutboundRefusedException.IsFinal"/>), whose message is then what the tenant is told.
+    ///     (<see cref="OutboundRefusedException.IsFinal"/>).
     /// </summary>
-    private void EndLoginOnRefusal(OutboundRefusedException refusal)
-    {
-        _signInFailure = SignInFailure.Unavailable;
-        _requestRefused = refusal.Message;
-    }
-
-    /// <summary>
-    ///     Adds a sentence to the refused message for this login, for a provider that found a likely
-    ///     cause of the refusal the tenant can act on, such as a setting that names the wrong server.
-    ///     It is shown only if the login ends refused, and it is cleared when the next login starts.
-    /// </summary>
-    protected void RecordRefusalHint(string hint) => _refusalHint = hint;
+    private void EndLoginOnRefusal() => _signInFailure = ConnectorSyncReason.RequestRefused;
 
     /// <summary>
     ///     Attempts <paramref name="operation"/> under the shared connector retry loop; see
@@ -410,7 +332,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
         return await ConnectorRetryLoop.RunAsync<T>(
             async (attempt, _) =>
             {
-                _attemptRefusedCredentials = false;
+                _attemptRefusal = null;
                 _attemptSpentByRetryHandler = false;
                 try
                 {
@@ -423,9 +345,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
 
                     // The source answered with something no further attempt can change. Only an answer
                     // the provider recorded as a refusal says the credentials were the problem.
-                    _signInFailure = _attemptRefusedCredentials
-                        ? SignInFailure.CredentialsRefused
-                        : SignInFailure.Unavailable;
+                    _signInFailure = _attemptRefusal ?? ConnectorSyncReason.SignInUnavailable;
                     return RetryStep<T>.Complete(default);
                 }
                 catch (OutboundRefusedException ex) when (ex.IsFinal)
@@ -436,7 +356,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
                         attempt + 1,
                         ex.Message);
 
-                    EndLoginOnRefusal(ex);
+                    EndLoginOnRefusal();
                     return RetryStep<T>.Complete(default);
                 }
                 catch (HttpRequestException ex)
@@ -458,9 +378,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
                         return RetryOrStop();
 
                     RecordLoginAnswer(ex.StatusCode!.Value);
-                    _signInFailure = _attemptRefusedCredentials
-                        ? SignInFailure.CredentialsRefused
-                        : SignInFailure.Unavailable;
+                    _signInFailure = _attemptRefusal ?? ConnectorSyncReason.SignInUnavailable;
 
                     return RetryStep<T>.Complete(default);
                 }

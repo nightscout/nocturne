@@ -7,6 +7,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Eversense.Configurations;
 using Nocturne.Connectors.Eversense.Services;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 
@@ -25,9 +26,7 @@ public class EversenseSignInFailureTests
         var result = await SyncAgainst(_ => throw new HttpRequestException("No such host is known"));
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("usually temporary")
-            .And.NotContain("password")
-            .And.NotBe("Authentication failed");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     /// <summary>
@@ -49,7 +48,7 @@ public class EversenseSignInFailureTests
         });
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("did not accept this sign-in");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
         requests.Should().Be(1);
     }
 
@@ -60,7 +59,7 @@ public class EversenseSignInFailureTests
     [Theory]
     [InlineData(HttpStatusCode.BadRequest)]
     [InlineData(HttpStatusCode.InternalServerError)]
-    public async Task Sync_WhenEversenseHasLockedTheAccount_SignsInOnceAndBlamesTheCredentials(HttpStatusCode status)
+    public async Task Sync_WhenEversenseHasLockedTheAccount_SignsInOnceAndSaysTheAccountIsLocked(HttpStatusCode status)
     {
         var requests = 0;
         var result = await SyncAgainst(_ =>
@@ -74,7 +73,7 @@ public class EversenseSignInFailureTests
         });
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("did not accept this sign-in");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInAccountLocked);
         requests.Should().Be(1);
     }
 

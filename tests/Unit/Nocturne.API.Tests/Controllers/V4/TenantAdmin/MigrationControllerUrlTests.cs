@@ -5,9 +5,11 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.TenantAdmin;
+using Nocturne.API.Extensions;
 using Nocturne.API.Middleware;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Services.Migration;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -173,6 +175,30 @@ public class MigrationControllerUrlTests
     }
 
     [Fact]
+    public async Task A_start_by_a_session_whose_grant_was_revoked_after_it_was_read_is_refused_and_no_job_starts()
+    {
+        ConnectorUrl("https://ns.example");
+        var http = new DefaultHttpContext();
+        http.PresentRevokedGrant(Guid.CreateVersion7());
+        var controller = Controller(http);
+        controller.ProblemDetailsFactory = new EchoingProblemDetailsFactory();
+
+        var started = await controller.StartMigration(
+            new StartMigrationRequest { Mode = MigrationMode.Api, NightscoutUrl = "https://ns.example" }, CancellationToken.None);
+        var fromConnector = await controller.StartFromConnector("nightscout", CancellationToken.None);
+
+        foreach (var result in new[] { started.Result, fromConnector.Result })
+        {
+            var problem = result.Should().BeOfType<ObjectResult>().Subject;
+            problem.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+            problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(HttpContextExtensions.CallerAccessChangedDetail);
+        }
+        _migrations.Verify(
+            m => m.StartMigrationAsync(It.IsAny<StartMigrationRequest>(), It.IsAny<TenantContext?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
     public async Task Each_start_names_the_caller_and_their_access_end_as_the_starter()
     {
         ConnectorUrl("https://ns.example");
@@ -193,7 +219,7 @@ public class MigrationControllerUrlTests
             m => m.StartMigrationAsync(
                 It.IsAny<StartMigrationRequest>(),
                 It.IsAny<TenantContext?>(),
-                new CredentialMaker(subjectId, end),
+                new CredentialMaker(subjectId, end, ReadAsMember: true),
                 It.IsAny<CancellationToken>()),
             Times.Exactly(2));
     }

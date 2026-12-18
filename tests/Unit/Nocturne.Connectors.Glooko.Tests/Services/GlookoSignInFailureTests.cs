@@ -7,6 +7,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 
@@ -25,9 +26,16 @@ public class GlookoSignInFailureTests
         var result = await SyncAgainst(_ => throw new HttpRequestException("No such host is known"));
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("usually temporary")
-            .And.NotContain("password")
-            .And.NotBe("Authentication failed");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+    }
+
+    [Fact]
+    public async Task Sync_WhenGlookoAnswersAServerError_DoesNotBlameTheCredentials()
+    {
+        var result = await SyncAgainst(_ => Answer(HttpStatusCode.ServiceUnavailable, "{}"));
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     [Fact]
@@ -36,8 +44,7 @@ public class GlookoSignInFailureTests
         var result = await SyncAgainst(_ => Answer(HttpStatusCode.Unauthorized, "{}"));
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("did not accept this sign-in")
-            .And.Contain("email, password, and server region");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
     private static async Task<SyncResult> SyncAgainst(Func<HttpRequestMessage, HttpResponseMessage> answer)

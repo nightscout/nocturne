@@ -13,8 +13,8 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// <summary>
 /// A public share link with full history reads <c>/api/v1/treatments</c> through the same
 /// recent-treatments cache as the tenant's members, in the partition of its own categories.
-/// Row level security hides <c>notes</c> and <c>state_spans</c> from every share, so the share and
-/// the owner must never be served each other's cached list.
+/// Row level security hides <c>notes</c> and the state spans behind treatments from every share, so
+/// the share and the owner must never be served each other's cached list.
 /// </summary>
 /// <remarks>
 /// The cache only serves skip 0, no find and a count of 10, 50 or 100, so a read with
@@ -66,7 +66,7 @@ public class ShareLinkTreatmentCacheIntegrationTests : ApiIntegrationTestBase
         var control = await GetTreatmentsAsync(share, UncachedRead);
         control.Should().Contain(t => IsBolus(t), "the share was granted treatments.read");
         control.Should().NotContain(t => IsPrivateNote(t), "row level security hides notes from every share");
-        control.Should().NotContain(t => IsTemporaryTarget(t), "row level security hides state spans from every share");
+        control.Should().NotContain(t => IsTemporaryTarget(t), "row level security hides temporary targets from every share");
 
         var owner = await GetTreatmentsAsync(AuthenticatedClient, CachedRead);
         owner.Should().Contain(t => IsPrivateNote(t)).And.Contain(t => IsTemporaryTarget(t));

@@ -434,6 +434,7 @@ public class GlookoConnectorService
                     if (!await session.ReauthenticateAsync())
                     {
                         result.Success = false;
+                        result.Reason = SignInFailure;
                         result.Message = "Re-authentication failed after Glooko denied data access";
                         result.Errors.Add("Re-authentication failed after Glooko rejected the session");
                         break;

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -11,6 +12,7 @@ using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.Nightscout.Services;
@@ -93,8 +95,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                         ConnectorSource,
                         _address.Origin);
                     TrackFailedAuthentication(
-                        "Your Nightscout instance is behind a firewall (e.g. Cloudflare) that is blocking Nocturne from syncing. " +
-                        "Please add a WAF bypass rule for API paths (e.g. /api/*) or allowlist the Nocturne server IP.");
+                        ConnectorSyncReason.SignInBlocked, "a firewall in front of Nightscout answered with a challenge page");
                     return false;
                 }
 
@@ -103,9 +104,11 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     ConnectorSource,
                     (int)response.StatusCode,
                     body);
-                TrackFailedAuthentication(NightscoutMessages.ForStatus(
-                    response.StatusCode, "the connection check", NightscoutRead.ConnectorProbe,
-                    secretSent: _apiSecretHash is not null));
+                TrackFailedAuthentication(
+                    SignInReasonFor(response.StatusCode),
+                    NightscoutMessages.ForStatus(
+                        response.StatusCode, "the connection check", NightscoutRead.ConnectorProbe,
+                        secretSent: _apiSecretHash is not null));
                 return false;
             }
 
@@ -126,12 +129,14 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         // can. A cancellation the caller asked for is the run being withdrawn, not a failure.
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
-            TrackFailedAuthentication(ex switch
-            {
-                OutboundRefusedException => ex.Message,
-                HttpRequestException or OperationCanceledException => NightscoutMessages.Unreachable,
-                _ => NightscoutMessages.CheckFailed,
-            });
+            TrackFailedAuthentication(
+                ex is OutboundRefusedException ? ConnectorSyncReason.RequestRefused : ConnectorSyncReason.SignInUnavailable,
+                ex switch
+                {
+                    OutboundRefusedException => ex.Message,
+                    HttpRequestException or OperationCanceledException => NightscoutMessages.Unreachable,
+                    _ => NightscoutMessages.CheckFailed,
+                });
             _logger.LogError(ex,
                 "[{ConnectorSource}] Failed to connect to Nightscout instance at {Url}",
                 ConnectorSource,
@@ -139,6 +144,19 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             return false;
         }
     }
+
+    /// <summary>
+    ///     The sign-in reason for a status the connection check got. Nightscout sends 401 for a secret
+    ///     it does not recognise or a missing one; a 403 is as likely to come from a firewall, proxy or IP
+    ///     rule in front of the site (see <see cref="NightscoutMessages.Refused"/>).
+    /// </summary>
+    private static ConnectorSyncReason SignInReasonFor(HttpStatusCode status) => status switch
+    {
+        HttpStatusCode.Unauthorized => ConnectorSyncReason.SignInSecretRefused,
+        HttpStatusCode.Forbidden => ConnectorSyncReason.SignInBlocked,
+        HttpStatusCode.NotFound => ConnectorSyncReason.SignInWrongAddress,
+        _ => ConnectorSyncReason.SignInUnavailable,
+    };
 
     protected override Task<bool> EnsureAuthenticatedAsync(
         TConfig config,

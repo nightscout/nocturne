@@ -18,7 +18,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// <item><c>step_counts</c>: categorised (<c>stepcount.read</c>), one row now and one 30 hours old.</item>
 /// <item><c>foods</c>: catalogue (<c>food.read</c>), no recency column, one row.</item>
 /// <item><c>notes</c>: hidden from shares, clamped by recency, one row now and one 30 hours old.</item>
-/// <item><c>state_spans</c>: hidden from shares, clamped by overlap: one span still running since
+/// <item><c>state_spans</c> no share reads (none is a marked period), clamped by overlap: one span still running since
 /// three days ago, one that ended two days ago, one that ended an hour ago.</item>
 /// </list>
 /// </remarks>

@@ -294,6 +294,13 @@ public class StateSpanService : IStateSpanService
         => _repository.GetLatestNonActivityTimestampAsync(source, notAfter, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, DateTime>> GetOpenFromSourceAsync(
+        string source,
+        StateSpanCategory category,
+        CancellationToken cancellationToken = default)
+        => _repository.GetOpenFromSourceAsync(source, category, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<Activity?> GetActivityByIdAsync(
         string id,
         CancellationToken cancellationToken = default)

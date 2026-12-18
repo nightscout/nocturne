@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Security;
 
@@ -108,6 +109,30 @@ public class ShareDataCategoriesGuardTests
         ShareDataCategories.GovernedTables.Values.SelectMany(t => t)
             .Where(t => !real.Contains(t))
             .Should().BeEmpty("GovernedTables must not reference a non-ITenantScoped table");
+    }
+
+    [Fact]
+    public void PartlySharedTables_OnlyReferenceRealTenantScopedTables()
+    {
+        var real = TenantScopedTables.Value;
+
+        ShareDataCategories.PartlySharedTables.Keys
+            .Where(t => !real.Contains(t))
+            .Should().BeEmpty("a table a share reads part of must not be a stale, non-ITenantScoped one");
+    }
+
+    [Fact]
+    public void EveryPartlySharedTable_IsHiddenFromAShareByTheDataOverview()
+    {
+        using var context = OfflineDbContext.Create();
+        var hidden = V4RecordTables.All
+            .Where(t => t.PartlyShared)
+            .Select(t => context.Model.FindEntityType(t.Entity)?.GetTableName())
+            .ToHashSet(StringComparer.Ordinal);
+
+        ShareDataCategories.PartlySharedTables.Keys
+            .Where(t => !hidden.Contains(t))
+            .Should().BeEmpty("a table a share reads part of must be one the overview and last change tell it nothing of");
     }
 
     [Fact]

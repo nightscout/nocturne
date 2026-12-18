@@ -77,7 +77,11 @@ describe("ManualSyncDialog", () => {
 
     await expect.element(page.getByText("Sync finished with 1 failed")).toBeVisible();
     await expect
-      .element(page.getByText("The service refused the request. Try again later."))
+      .element(
+        page.getByText(
+          "Nocturne did not send the request to the service. Check the connector settings."
+        )
+      )
       .toBeVisible();
     await expect.element(page.getByText("40ms")).toBeVisible();
   });
