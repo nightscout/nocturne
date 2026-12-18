@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests.Services;
@@ -63,7 +64,7 @@ public class SyncTerminalPhaseTests
 
         public bool AuthenticationSucceeds { get; init; } = true;
 
-        public string? AuthenticationFailureReason { get; init; }
+        public ConnectorSyncReason? AuthenticationFailureReason { get; init; }
 
         public int EnsureAuthenticatedCalls { get; private set; }
 
@@ -84,8 +85,8 @@ public class SyncTerminalPhaseTests
 
         private void RecordAuthenticationFailure()
         {
-            if (!AuthenticationSucceeds && AuthenticationFailureReason is not null)
-                TrackFailedAuthentication(AuthenticationFailureReason);
+            if (!AuthenticationSucceeds && AuthenticationFailureReason is { } reason)
+                TrackFailedAuthentication(reason, "Could not reach the source");
         }
 
         protected override async Task<SyncResult> PerformSyncInternalAsync(
@@ -364,7 +365,7 @@ public class SyncTerminalPhaseTests
         // Assert
         result.Success.Should().BeFalse();
         reported.Should().ContainSingle().Which.Phase.Should().Be(SyncPhase.Failed);
-        reported[0].ErrorMessage.Should().Be("Authentication failed for test");
+        reported[0].ErrorMessage.Should().Be("Sign-in failed: SignInUnavailable");
     }
 
     /// <summary>
@@ -380,13 +381,14 @@ public class SyncTerminalPhaseTests
         var service = new TestConnectorService(_ => Task.CompletedTask)
         {
             AuthenticationSucceeds = false,
-            AuthenticationFailureReason = "Could not reach the source",
+            AuthenticationFailureReason = ConnectorSyncReason.SignInUnavailable,
         };
 
         // Act
         var result = await service.SyncDataAsync(new TestConfig(), CancellationToken.None, null, reporter.Object);
 
         // Assert
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
         result.Message.Should().Be("Could not reach the source");
         result.Errors.Should().ContainSingle().Which.Should().Be("Could not reach the source");
         reported.Should().ContainSingle().Which.ErrorMessage.Should().Be("Could not reach the source");
@@ -399,7 +401,7 @@ public class SyncTerminalPhaseTests
         var service = new TestConnectorService(_ => Task.CompletedTask)
         {
             AuthenticationSucceeds = false,
-            AuthenticationFailureReason = "Could not reach the source",
+            AuthenticationFailureReason = ConnectorSyncReason.SignInUnavailable,
         };
 
         // Act
@@ -407,6 +409,7 @@ public class SyncTerminalPhaseTests
             new SyncRequest { DataTypes = [SyncDataType.Glucose] }, new TestConfig(), CancellationToken.None);
 
         // Assert
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
         result.Message.Should().Be("Could not reach the source");
     }
 
@@ -448,7 +451,7 @@ public class SyncTerminalPhaseTests
         result.Success.Should().BeFalse();
         syncRan.Should().BeFalse();
         reported.Should().ContainSingle().Which.Phase.Should().Be(SyncPhase.Failed);
-        reported[0].ErrorMessage.Should().Be("Authentication failed for test");
+        reported[0].ErrorMessage.Should().Be("Sign-in failed: SignInUnavailable");
     }
 
     [Fact]
@@ -519,11 +522,12 @@ public class SyncTerminalPhaseTests
         result.Message.Should().Be("Sync failed while fetching data");
     }
 
+    /// <summary>
+    /// A sign-in that failed with nothing recorded proves nothing about the credentials.
+    /// </summary>
     [Fact]
-    public async Task AuthenticationFailure_KeepsItsOwnSummary()
+    public async Task AuthenticationFailure_WithNothingRecorded_SaysNothingAboutTheCredentials()
     {
-        // Arrange: the authentication result carries both halves already, and its message is the
-        // one the tenant can act on — not the source-qualified detail meant for the error list.
         var (reporter, _) = BuildReporter();
         var service = new TestConnectorService(_ => Task.CompletedTask) { AuthenticationSucceeds = false };
 
@@ -535,7 +539,7 @@ public class SyncTerminalPhaseTests
             reporter.Object);
 
         // Assert
-        result.Message.Should().Be("Authentication failed");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     [Fact]
