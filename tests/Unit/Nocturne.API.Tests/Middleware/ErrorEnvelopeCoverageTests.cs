@@ -21,6 +21,7 @@ namespace Nocturne.API.Tests.Middleware;
 /// by controller, so a new action on one of those passes until its controller is converted.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ErrorEnvelopeCoverageTests
 {
     private const string ControllersNamespace = "Nocturne.API.Controllers.";

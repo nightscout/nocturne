@@ -5,6 +5,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -49,6 +50,7 @@ public class GlookoConnectorServiceFetchFailureTests
         // The whole batch is fetched before anything publishes, so a publish rejection can never be
         // the failure that named the run.
         result.Message.Should().Be("Sync failed while fetching data");
+        result.Reason.Should().Be(ConnectorSyncReason.FetchFailed);
         result.Errors
             .Where(error => error.StartsWith("Failed to fetch ", StringComparison.Ordinal))
             .Should().BeEquivalentTo(
@@ -132,6 +134,7 @@ public class GlookoConnectorServiceFetchFailureTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle().Which.Should().Be("Failed to fetch CarbIntake");
         result.Message.Should().Be("Sync failed while fetching data");
+        result.Reason.Should().Be(ConnectorSyncReason.FetchFailed);
     }
 
     /// <summary>

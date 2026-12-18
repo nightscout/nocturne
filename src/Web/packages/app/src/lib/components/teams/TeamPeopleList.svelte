@@ -42,15 +42,19 @@
   const shown = $derived(
     query.trim() === ""
       ? filtered
-      : filtered.filter((s) => (s.displayName ?? "").toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())),
+      : filtered.filter((s) =>
+          (s.displayName ?? "").toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+        )
   );
   const groupsOf = $derived(
     new Map(
       sites.map((s) => [
         s.tenantId ?? "",
-        groups.filter((g) => (g.people ?? []).some((p) => p.tenantId === s.tenantId)).map((g) => g.name ?? ""),
-      ]),
-    ),
+        groups
+          .filter((g) => (g.people ?? []).some((p) => p.tenantId === s.tenantId))
+          .map((g) => g.name ?? ""),
+      ])
+    )
   );
   const openSite = $derived(sites.find((s) => s.tenantId === openId));
 
@@ -88,7 +92,12 @@
           <InputGroup.Addon>
             <Search aria-hidden="true" />
           </InputGroup.Addon>
-          <InputGroup.Input type="search" bind:value={query} placeholder="Search people" aria-label="Search people" />
+          <InputGroup.Input
+            type="search"
+            bind:value={query}
+            placeholder="Search people"
+            aria-label="Search people"
+          />
         </InputGroup.Root>
       {/if}
     </div>
@@ -119,7 +128,12 @@
           {@const declined = site.declinedStaffCount ?? 0}
           {@const siteGroups = groupsOf.get(site.tenantId ?? "") ?? []}
           <li>
-            <Item.Root variant="row" size="flush" aria-haspopup="dialog" onclick={(e) => open(site, e.currentTarget)}>
+            <Item.Root
+              variant="row"
+              size="flush"
+              aria-haspopup="dialog"
+              onclick={(e) => open(site, e.currentTarget)}
+            >
               <span class="min-w-0 flex-1 space-y-0.5">
                 <span class="flex flex-wrap items-center gap-2">
                   <span class="truncate font-medium">{site.displayName}</span>
@@ -138,10 +152,16 @@
                       The team decides which staff can see this person.
                     {/if}
                     {#if pending > 0}
-                      {plural(pending, ["# staff member waits for approval.", "# staff members wait for approval."])}
+                      {plural(pending, [
+                        "# staff member waits for approval.",
+                        "# staff members wait for approval.",
+                      ])}
                     {/if}
                     {#if declined > 0}
-                      {plural(declined, ["The site declined # staff member.", "The site declined # staff members."])}
+                      {plural(declined, [
+                        "The site declined # staff member.",
+                        "The site declined # staff members.",
+                      ])}
                     {/if}
                   </span>
                 {/if}

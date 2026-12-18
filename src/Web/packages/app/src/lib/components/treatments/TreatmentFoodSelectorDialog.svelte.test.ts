@@ -6,7 +6,10 @@ let favoriteFoods: unknown[] = [];
 let recentFoods: unknown[] = [];
 let allFoods: unknown[] = [];
 
-const { addFavorite, toastError } = vi.hoisted(() => ({ addFavorite: vi.fn(), toastError: vi.fn() }));
+const { addFavorite, toastError } = vi.hoisted(() => ({
+  addFavorite: vi.fn(),
+  toastError: vi.fn(),
+}));
 vi.mock("svelte-sonner", () => ({ toast: { error: toastError, success: vi.fn() } }));
 
 vi.mock("#lib/api/generated/foods.generated.remote.js", () => ({
@@ -77,7 +80,11 @@ describe("TreatmentFoodSelectorDialog", () => {
     await log.click();
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(onSubmit.mock.calls[0][0]).toMatchObject({ foodId: undefined, carbs: 40, note: "Birthday cake" });
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      foodId: undefined,
+      carbs: 40,
+      note: "Birthday cake",
+    });
     expect(onSubmit.mock.calls[0][1]).toBe("Birthday cake");
   });
 

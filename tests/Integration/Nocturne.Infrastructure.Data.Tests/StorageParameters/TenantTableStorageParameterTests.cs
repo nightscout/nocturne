@@ -59,7 +59,7 @@ public class TenantTableStorageParameterTests
     [Fact]
     public async Task Reconcile_OverAReconciledDatabase_AltersNothing()
     {
-        var altered = await ReconcileAsync();
+        var altered = (await ReconcileAsync()).Altered;
 
         altered.Should().Be(0, "a steady-state startup must issue no DDL");
     }
@@ -71,7 +71,7 @@ public class TenantTableStorageParameterTests
         await ExecuteAsMigratorAsync($"ALTER TABLE {ProbeTable} SET ({parameter} = 0.2)");
         (await ReadStoredValueAsync(ProbeTable, parameter)).Should().Be("0.2");
 
-        var altered = await ReconcileAsync();
+        var altered = (await ReconcileAsync()).Altered;
 
         altered.Should().Be(1);
         (await ReadStoredValueAsync(ProbeTable, parameter)).Should().Be(CeilingOf(parameter));
@@ -85,7 +85,7 @@ public class TenantTableStorageParameterTests
         await ExecuteAsMigratorAsync($"ALTER TABLE {ProbeTable} SET ({parameter} = {stricter})");
         try
         {
-            var altered = await ReconcileAsync();
+            var altered = (await ReconcileAsync()).Altered;
 
             altered.Should().Be(0, "an operator's lower value is under the ceiling and must be kept");
             (await ReadStoredValueAsync(ProbeTable, parameter)).Should().Be(stricter);
@@ -105,7 +105,7 @@ public class TenantTableStorageParameterTests
         await ExecuteAsMigratorAsync($"ALTER TABLE {ProbeTable} RESET ({vacuum})");
         try
         {
-            (await ReconcileAsync()).Should().Be(1);
+            (await ReconcileAsync()).Altered.Should().Be(1);
 
             (await ReadStoredValueAsync(ProbeTable, vacuum))
                 .Should().Be(TenantTableStorageParameters.VacuumScaleFactor.Ceiling);
@@ -131,13 +131,14 @@ public class TenantTableStorageParameterTests
 
         var whileHeld = await ReconcileAsync();
 
-        whileHeld.Should().Be(0, "the lock_timeout must skip the table instead of waiting or throwing");
+        whileHeld.Should().Be(new DatabaseInitializationExtensions.StorageParameterReconciliation(0, 1),
+            "the lock_timeout must skip the table instead of waiting or throwing, and report it as not done");
         foreach (var parameter in TenantTableStorageParameters.All)
             (await ReadStoredValueAsync(ProbeTable, parameter.Name)).Should().BeNull();
 
         await holding.RollbackAsync();
 
-        (await ReconcileAsync()).Should().Be(1, "the skipped table is picked up on the next run");
+        (await ReconcileAsync()).Altered.Should().Be(1, "the skipped table is picked up on the next run");
         foreach (var parameter in TenantTableStorageParameters.All)
             (await ReadStoredValueAsync(ProbeTable, parameter.Name)).Should().Be(parameter.Ceiling);
     }
@@ -149,7 +150,7 @@ public class TenantTableStorageParameterTests
         foreach (var parameter in TenantTableStorageParameters.All)
             (await ReadStoredValueAsync(ProbeTable, parameter.Name)).Should().BeNull("RESET removes the parameter entirely");
 
-        var altered = await ReconcileAsync();
+        var altered = (await ReconcileAsync()).Altered;
 
         altered.Should().Be(1, "both parameters are set by one statement per table");
         foreach (var parameter in TenantTableStorageParameters.All)
@@ -164,7 +165,7 @@ public class TenantTableStorageParameterTests
         await ResetProbeTableAsync();
         try
         {
-            (await ReconcileAsync()).Should().Be(1);
+            (await ReconcileAsync()).Altered.Should().Be(1);
 
             (await ReadStoredValueAsync(ProbeTable, "autovacuum_vacuum_cost_limit")).Should().Be("500");
         }
@@ -192,7 +193,7 @@ public class TenantTableStorageParameterTests
         await ReconcileAsync();
     }
 
-    private Task<int> ReconcileAsync() =>
+    private Task<DatabaseInitializationExtensions.StorageParameterReconciliation> ReconcileAsync() =>
         DatabaseInitializationExtensions.ReconcileTenantTableStorageParametersAsync(
             _fx.MigratorConnectionString, NullLogger.Instance);
 

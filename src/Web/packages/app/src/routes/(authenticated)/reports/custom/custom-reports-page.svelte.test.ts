@@ -22,7 +22,13 @@ describe("custom reports list", () => {
     pageState.data.isHandedOffSession = false;
     removed.length = 0;
     reports = [
-      { id: "a1", name: "Lunch on weekdays", updatedAt: "2026-10-29T10:00:00Z", panelCount: 2, canEdit: false },
+      {
+        id: "a1",
+        name: "Lunch on weekdays",
+        updatedAt: "2026-10-29T10:00:00Z",
+        panelCount: 2,
+        canEdit: false,
+      },
       { id: "b2", name: "Nights", updatedAt: "2026-10-28T10:00:00Z", panelCount: 1, canEdit: true },
     ];
   });
@@ -30,8 +36,12 @@ describe("custom reports list", () => {
   it("lists each saved report with a link to it and its panel count", async () => {
     render(CustomReportsPage, {});
 
-    await expect.element(page.getByRole("link", { name: "Lunch on weekdays" })).toHaveAttribute("href", "/reports/custom/a1");
-    await expect.element(page.getByRole("link", { name: "Nights" })).toHaveAttribute("href", "/reports/custom/b2");
+    await expect
+      .element(page.getByRole("link", { name: "Lunch on weekdays" }))
+      .toHaveAttribute("href", "/reports/custom/a1");
+    await expect
+      .element(page.getByRole("link", { name: "Nights" }))
+      .toHaveAttribute("href", "/reports/custom/b2");
     await expect.element(page.getByRole("cell", { name: "2", exact: true })).toBeVisible();
   });
 
@@ -47,14 +57,18 @@ describe("custom reports list", () => {
     render(CustomReportsPage, {});
 
     await expect.element(page.getByRole("button", { name: "Delete Nights" })).toBeVisible();
-    expect(page.getByRole("button", { name: "Delete Lunch on weekdays" }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Delete Lunch on weekdays" }).elements()).toHaveLength(
+      0
+    );
   });
 
   it("deletes a report only after the reader confirms", async () => {
     render(CustomReportsPage, {});
 
     await page.getByRole("button", { name: "Delete Nights" }).click();
-    await expect.element(page.getByText('Nocturne will delete "Nights"', { exact: false })).toBeVisible();
+    await expect
+      .element(page.getByText('Nocturne will delete "Nights"', { exact: false }))
+      .toBeVisible();
     expect(removed).toEqual([]);
 
     await page.getByRole("button", { name: "Delete", exact: true }).click();
@@ -64,7 +78,8 @@ describe("custom reports list", () => {
   it("drops drafts older than the time a draft is kept, and keeps the rest", async () => {
     const old = "nocturne.member.custom-report-draft.dev.subject-1.a1";
     const recent = "nocturne.member.custom-report-draft.dev.subject-1.b2";
-    const draft = (writtenAt: number) => JSON.stringify({ version: 1, savedAt: null, writtenAt, state: {} });
+    const draft = (writtenAt: number) =>
+      JSON.stringify({ version: 1, savedAt: null, writtenAt, state: {} });
     localStorage.setItem(old, draft(Date.now() - 15 * 24 * 60 * 60 * 1000));
     localStorage.setItem(recent, draft(Date.now()));
     render(CustomReportsPage, {});
@@ -79,7 +94,9 @@ describe("custom reports list", () => {
     render(CustomReportsPage, {});
 
     await expect.element(page.getByRole("link", { name: "Nights" })).toBeVisible();
-    await expect.element(page.getByText("Sign in again to make, change, or delete a report.")).toBeVisible();
+    await expect
+      .element(page.getByText("Sign in again to make, change, or delete a report."))
+      .toBeVisible();
     expect(page.getByRole("link", { name: "New report" }).elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: "Delete Nights" }).elements()).toHaveLength(0);
   });

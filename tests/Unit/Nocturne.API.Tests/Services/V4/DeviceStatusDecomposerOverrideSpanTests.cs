@@ -132,7 +132,7 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
             Source = "Loop",
             OriginalId = $"treatment-{slot}",
             Metadata = metadata,
-        });
+        }, WriteOrigin.Live);
     }
 
     [Fact]
@@ -612,7 +612,7 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
                 [StateSpanMetadataExtensions.UploadedDurationKey] = 90,
                 ["enteredBy"] = "Loop",
             },
-        });
+        }, WriteOrigin.Live);
 
         var nextCycle = Snapshot(0, null);
         nextCycle.Id = "ds-0-next-cycle";
@@ -695,6 +695,17 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
         await _decomposer.DeleteStoredAsync("ds-0", WriteOrigin.Live);
 
         (await OverrideSpansAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DeleteStoredAsync_CountsTheSpanItDeletesAndNothingForOneItKeeps()
+    {
+        await DecomposeEachAsync([Snapshot(0, "Exercise"), Snapshot(1, null)]);
+
+        var keepsSpan = await _decomposer.DeleteStoredAsync("ds-1", WriteOrigin.Live);
+        var deletesSpan = await _decomposer.DeleteStoredAsync("ds-0", WriteOrigin.Live);
+
+        deletesSpan.Should().Be(keepsSpan + 1, "the span the delete took is one more record it deleted");
     }
 
     [Fact]

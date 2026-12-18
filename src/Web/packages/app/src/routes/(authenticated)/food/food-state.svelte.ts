@@ -1,10 +1,10 @@
-import { toast } from 'svelte-sonner';
-import { SvelteSet } from 'svelte/reactivity';
-import { distinct } from '#lib/utils/collections.js';
-import type { Food } from '#lib/api/index.js';
-import type { SortMode } from './types.js';
-import { foodCategoryMap } from '#lib/components/food/food-constants.js';
-import { giFromInt, type GiLevel } from '#lib/components/food/gi.js';
+import { toast } from "svelte-sonner";
+import { SvelteSet } from "svelte/reactivity";
+import { distinct } from "#lib/utils/collections.js";
+import type { Food } from "#lib/api/index.js";
+import type { SortMode } from "./types.js";
+import { foodCategoryMap } from "#lib/components/food/food-constants.js";
+import { giFromInt, type GiLevel } from "#lib/components/food/gi.js";
 import {
   getFoods,
   createFood as createFoodRemote,
@@ -13,19 +13,19 @@ import {
   addFavorite as addFavoriteRemote,
   removeFavorite as removeFavoriteRemote,
   getFoodAttributionCount,
-} from '#lib/api/generated/foods.generated.remote.js';
-import { deleteFood as deleteFoodRemote } from './data.remote';
-import { remoteErrorMessage } from '#lib/api/remote-error.js';
+} from "#lib/api/generated/foods.generated.remote.js";
+import { deleteFood as deleteFoodRemote } from "./data.remote";
+import { remoteErrorMessage } from "#lib/api/remote-error.js";
 import { fresh } from "#lib/api/fresh-query.js";
 
 export class FoodState {
   foods = $state<Food[]>([]);
   favorites = $state(new SvelteSet<string>());
-  query = $state('');
+  query = $state("");
   categoryFilter = $state<string | null>(null);
   giFilter = $state<GiLevel | null>(null);
   favoritesOnly = $state(false);
-  sort = $state<SortMode>('name');
+  sort = $state<SortMode>("name");
   expandedId = $state<string | null>(null);
   composerOpen = $state(false);
   loading = $state(false);
@@ -62,11 +62,11 @@ export class FoodState {
     }
 
     list = [...list];
-    if (this.sort === 'name') {
-      list.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
-    } else if (this.sort === 'carbs') {
+    if (this.sort === "name") {
+      list.sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+    } else if (this.sort === "carbs") {
       list.sort((a, b) => (b.carbs ?? 0) - (a.carbs ?? 0));
-    } else if (this.sort === 'recent') {
+    } else if (this.sort === "recent") {
       list.sort((a, b) => {
         const ta = a.created_at ? Date.parse(a.created_at) : 0;
         const tb = b.created_at ? Date.parse(b.created_at) : 0;
@@ -87,8 +87,8 @@ export class FoodState {
       this.foods = foods ?? [];
       this.setFavorites(favs);
     } catch (err) {
-      console.error('Failed to load food data:', err);
-      toast.error(remoteErrorMessage(err, 'Failed to load food database'));
+      console.error("Failed to load food data:", err);
+      toast.error(remoteErrorMessage(err, "Failed to load food database"));
     } finally {
       this.loading = false;
     }
@@ -122,12 +122,12 @@ export class FoodState {
   }
 
   /**
-   * The composer confirms the add itself, so this posts no success toast.
-   * Rejects when the create fails; the caller reports it.
+   * The composer confirms the add itself, so this posts no success toast. Rejects when the create
+   * fails; the caller reports it.
    */
   async addFood(food: Food): Promise<Food> {
     const result = await createFoodRemote(food);
-    if (!result?._id) throw new Error('The server returned no food');
+    if (!result?._id) throw new Error("The server returned no food");
     this.foods = [result, ...this.foods];
     return result;
   }
@@ -139,7 +139,7 @@ export class FoodState {
     if (result) {
       this.foods = this.foods.map((f) => (f._id === food._id ? result : f));
       this.expandedId = null;
-      toast.success('Food updated');
+      toast.success("Food updated");
     }
   }
 
@@ -154,16 +154,16 @@ export class FoodState {
   }
 
   /** Rejects when the delete fails; the caller reports it. */
-  async deleteFood(foodId: string, attributionMode: 'clear' | 'remove' = 'clear') {
+  async deleteFood(foodId: string, attributionMode: "clear" | "remove" = "clear") {
     await deleteFoodRemote({ foodId, attributionMode });
     this.foods = this.foods.filter((f) => f._id !== foodId);
     this.favorites.delete(foodId);
     this.expandedId = null;
-    toast.success('Food deleted');
+    toast.success("Food deleted");
   }
 
   clearFilters() {
-    this.query = '';
+    this.query = "";
     this.categoryFilter = null;
     this.giFilter = null;
     this.favoritesOnly = false;

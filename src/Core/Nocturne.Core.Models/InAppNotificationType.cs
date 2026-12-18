@@ -52,6 +52,24 @@ public enum InAppNotificationType
     [EnumMember(Value = "system.instance_key_changed_platform"), JsonStringEnumMemberName("system.instance_key_changed_platform")]
     SystemInstanceKeyChangedPlatform,
 
+    /// <summary>The notice that Nocturne Relay, and every alert sent through it, stops soon. Sent to owners and platform admins.</summary>
+    [EnumMember(Value = "system.relay_ending"), JsonStringEnumMemberName("system.relay_ending")]
+    SystemRelayEnding,
+
+    /// <summary>
+    /// The message that Nocturne Relay stopped delivering alerts, or delivers them again. Sent to the
+    /// members an alert falls back to in-app, else the owners.
+    /// </summary>
+    [EnumMember(Value = "system.relay_outage"), JsonStringEnumMemberName("system.relay_outage")]
+    SystemRelayOutage,
+
+    /// <summary>
+    /// The notice that Nocturne Relay holds no link for a member's Discord account, so their Discord
+    /// alerts fall back. Sent to that member; its metadata holds the code to type after <c>/connect</c>.
+    /// </summary>
+    [EnumMember(Value = "system.relay_discord_not_linked"), JsonStringEnumMemberName("system.relay_discord_not_linked")]
+    SystemRelayDiscordNotLinked,
+
     [EnumMember(Value = "data.rejected_uploads"), JsonStringEnumMemberName("data.rejected_uploads")]
     DataRejectedUploads,
 
@@ -72,21 +90,6 @@ public enum InAppNotificationType
     /// <summary>An app's notices.</summary>
     [EnumMember(Value = "external.app"), JsonStringEnumMemberName("external.app")]
     ExternalApp,
-
-    [EnumMember(Value = "tracker.unconfigured"), JsonStringEnumMemberName("tracker.unconfigured")]
-    TrackerUnconfigured,
-
-    [EnumMember(Value = "tracker.alert"), JsonStringEnumMemberName("tracker.alert")]
-    TrackerAlert,
-
-    [EnumMember(Value = "system.statistics_summary"), JsonStringEnumMemberName("system.statistics_summary")]
-    SystemStatisticsSummary,
-
-    [EnumMember(Value = "system.help_response"), JsonStringEnumMemberName("system.help_response")]
-    SystemHelpResponse,
-
-    [EnumMember(Value = "glucose.predicted_low"), JsonStringEnumMemberName("glucose.predicted_low")]
-    GlucosePredictedLow,
 
     /// <summary>Tells a member who can decide it that a request was filed. The title names the requester and the subtitle is the requester's message.</summary>
     [EnumMember(Value = "membership.requested"), JsonStringEnumMemberName("membership.requested")]

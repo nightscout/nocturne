@@ -434,7 +434,6 @@ public class ClearInventedInsulinCurvesFromRecordsCatalogueTests
 
     private static List<InsulinFormulation> Carrying(double dia, int peak, string curve) =>
         InsulinCatalog.GetAll()
-            .Where(f => f.Id != InsulinCatalog.CustomId
-                && f.DefaultDia == dia && f.DefaultPeak == peak && f.Curve == curve && f.Concentration == 100)
+            .Where(f => f.DefaultDia == dia && f.DefaultPeak == peak && f.Curve == curve && f.Concentration == 100)
             .ToList();
 }

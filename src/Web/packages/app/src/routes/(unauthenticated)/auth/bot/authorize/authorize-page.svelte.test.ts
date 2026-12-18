@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page as browser_page } from "vitest/browser";
@@ -6,12 +7,12 @@ import { page } from "$app/state";
 const { claim_link } = vi.hoisted(() => ({ claim_link: vi.fn() }));
 
 vi.mock("../bot.remote", () => ({
-  getBotAuthorizeContext: () => ({ current: { mode: "tenant", isAuthenticated: true } }),
+  getBotAuthorizeContext: () => remoteQuery(() => ({ mode: "tenant", isAuthenticated: true })),
   buildTenantRedirectUrl: vi.fn(),
 }));
 
 vi.mock("#lib/api/generated/chatIdentities.generated.remote.js", () => ({
-  getPending: () => ({ current: { platform: "discord" }, error: undefined }),
+  getPending: () => remoteQuery(() => ({ platform: "discord" })),
   claimLink: claim_link,
 }));
 
@@ -19,7 +20,9 @@ import AuthorizePage from "./+page.svelte";
 
 describe("confirming a chat link", () => {
   beforeEach(() => {
-    page.url = new URL("http://localhost/auth/bot/authorize?state=pending-token") as typeof page.url;
+    page.url = new URL(
+      "http://localhost/auth/bot/authorize?state=pending-token"
+    ) as typeof page.url;
     page.data.isHandedOffSession = false;
     claim_link.mockReset();
   });
@@ -42,7 +45,9 @@ describe("confirming a chat link", () => {
     page.data.isHandedOffSession = true;
     render(AuthorizePage);
 
-    await expect.element(browser_page.getByText("Sign in again to connect your chat account.")).toBeVisible();
+    await expect
+      .element(browser_page.getByText("Sign in again to connect your chat account."))
+      .toBeVisible();
     expect(browser_page.getByRole("button", { name: "Connect" }).elements()).toHaveLength(0);
     expect(claim_link).not.toHaveBeenCalled();
   });

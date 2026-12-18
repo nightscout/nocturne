@@ -5,9 +5,9 @@ using System.Text.Json.Serialization;
 namespace Nocturne.Core.Models;
 
 /// <summary>
-/// An informational notice from a sender outside Nocturne, for the notification tray of a tenant's
-/// members. Plain text only. It is always shown as information: it raises no banner, no push and no
-/// sound, and it has no buttons but its link and dismiss.
+/// A notice from a sender outside Nocturne, for the notification tray of a tenant's members. Plain
+/// text only, with no buttons but its link and dismiss. It is shown as information, with no banner,
+/// no push and no sound, unless the operator sends it as a reminder (<see cref="Urgency"/>).
 /// </summary>
 public class ExternalNotificationRequest
 {
@@ -41,6 +41,12 @@ public class ExternalNotificationRequest
     /// days from now.
     /// </summary>
     public DateTimeOffset? ExpiresAt { get; set; }
+
+    /// <summary>
+    /// How strongly the notice asks for attention. Defaults to <c>info</c>. Only the operator may
+    /// send <c>warn</c>; from an app it is refused.
+    /// </summary>
+    public ExternalNotificationUrgency? Urgency { get; set; }
 }
 
 /// <summary>The link an external notice offers.</summary>
@@ -70,6 +76,26 @@ public enum ExternalNotificationAudience
     /// <summary>Every member of the tenant who is a person and whose access has not ended.</summary>
     [EnumMember(Value = "members"), JsonStringEnumMemberName("members")]
     Members,
+}
+
+/// <summary>
+/// How strongly an external notice asks for attention. The levels above <see cref="Warn"/> of
+/// <see cref="NotificationUrgency"/> belong to glucose and pump alarms, and no sender outside
+/// Nocturne can raise them.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ExternalNotificationUrgency>))]
+public enum ExternalNotificationUrgency
+{
+    /// <summary>Information: the notice stays in the tray, with no banner, no push and no sound.</summary>
+    [EnumMember(Value = "info"), JsonStringEnumMemberName("info")]
+    Info,
+
+    /// <summary>
+    /// A reminder the member should not miss: it is also sent to the member's registered devices,
+    /// as every notification of <see cref="NotificationUrgency.Warn"/> is.
+    /// </summary>
+    [EnumMember(Value = "warn"), JsonStringEnumMemberName("warn")]
+    Warn,
 }
 
 /// <summary>What sending an external notice did.</summary>

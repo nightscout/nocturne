@@ -1,0 +1,179 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+require('./setup');
+const { Feeder, Phase, Notice, displayUrl } = require('../src/pkjs/feeder');
+const { NocturneClient } = require('../src/pkjs/nocturne');
+const { NetworkError } = require('../src/pkjs/http');
+const { SettingKey, UnitsSetting } = require('../src/pkjs/settings');
+const { Key, Source } = require('../src/pkjs/wire');
+const { memoryStore, scriptedServer, manualTimers, recordingOutbox, settle } = require('./fakes');
+
+const SERVER = 'https://you.nocturne.run';
+const NOW = Date.UTC(2026, 11, 10, 12, 0, 0);
+
+const routes = {
+  'POST /api/oauth/register': { status: 200, json: { client_id: 'client-1' } },
+  'POST /api/oauth/device': {
+    status: 200,
+    json: { device_code: 'dev-1', user_code: 'ABCD-EFGH', verification_uri: `${SERVER}/oauth/device`, interval: 5, expires_in: 600 }
+  },
+  'POST /api/oauth/token': [
+    { status: 400, json: { error: 'authorization_pending' } },
+    { status: 200, json: { access_token: 'at', refresh_token: 'rt', expires_in: 3600 } }
+  ],
+  'GET /api/v1/status': { status: 200, json: { settings: { units: 'mmol' } } },
+  'GET /api/v4/summary': {
+    status: 200,
+    json: { current: { sgv: 117, direction: 'Flat', delta: 0, mills: NOW - 60 * 1000, status: 'InRange' }, history: [] }
+  }
+};
+
+function setup(options) {
+  const store = memoryStore(Object.assign({}, options.store, options.settings ? { 'clay-settings': options.settings } : {}));
+  const server = scriptedServer(options.routes || routes);
+  const timers = manualTimers();
+  const outbox = recordingOutbox();
+  const feeder = new Feeder({
+    client: new NocturneClient(server.request, store, () => NOW),
+    outbox,
+    store,
+    schedule: timers.schedule,
+    cancel: timers.cancel,
+    now: () => NOW
+  });
+  return { feeder, server, timers, outbox, store };
+}
+
+const configured = { [SettingKey.ServerUrl]: 'you.nocturne.run', [SettingKey.Units]: UnitsSetting.Server };
+
+test('with no server set, the watch is told where to set one', () => {
+  const { feeder, outbox } = setup({});
+  feeder.start();
+  assert.equal(feeder.phase(), Phase.NoServer);
+  assert.deepEqual(outbox.sent, [{ [Key.Notice]: Notice.NoServer }]);
+});
+
+test('signing in shows the code on the watch, then the reading replaces it', async () => {
+  const { feeder, outbox, timers } = setup({ settings: configured });
+  feeder.start();
+  await settle();
+  assert.equal(feeder.phase(), Phase.SigningIn);
+  assert.deepEqual(outbox.sent[0], { [Key.AuthCode]: 'ABCD-EFGH', [Key.AuthUrl]: 'you.nocturne.run/oauth/device' });
+  assert.deepEqual(timers.delays(), [5000]);
+
+  await timers.runAll(); // pending
+  await timers.runAll(); // approved
+  assert.equal(feeder.phase(), Phase.Reading);
+  assert.ok(outbox.sent.some((m) => m[Key.AuthCode] === '' && m[Key.AuthUrl] === ''));
+  const reading = outbox.sent[outbox.sent.length - 1];
+  assert.equal(reading[Key.ValueText], '6.5');
+  assert.equal(reading[Key.Notice], Notice.None);
+  assert.deepEqual(timers.delays(), [4.5 * 60 * 1000]);
+});
+
+test('a refused sign-in stops until the settings are saved again', async () => {
+  const { feeder, outbox, timers } = setup({
+    settings: configured,
+    routes: Object.assign({}, routes, { 'POST /api/oauth/token': { status: 400, json: { error: 'access_denied' } } })
+  });
+  feeder.start();
+  await settle();
+  await timers.runAll();
+  assert.equal(feeder.phase(), Phase.Refused);
+  assert.deepEqual(outbox.sent[outbox.sent.length - 1], { [Key.Notice]: Notice.SignInRefused });
+  assert.deepEqual(timers.delays(), []);
+});
+
+test('a watch that asks again during sign-in gets the code again', async () => {
+  const { feeder, outbox } = setup({ settings: configured });
+  feeder.start();
+  await settle();
+  const before = outbox.sent.length;
+  feeder.refresh();
+  assert.deepEqual(outbox.sent[before], { [Key.AuthCode]: 'ABCD-EFGH', [Key.AuthUrl]: 'you.nocturne.run/oauth/device' });
+});
+
+test('an unreachable server is reported and read again later', async () => {
+  const { feeder, outbox, timers } = setup({
+    settings: Object.assign({}, configured, { [SettingKey.Units]: UnitsSetting.MgDl }),
+    store: { 'nocturne.session': { server: SERVER, clientId: 'c', accessToken: 'at', refreshToken: 'rt', expiresAt: NOW + 3_600_000 } },
+    routes: { 'GET /api/v4/summary': new NetworkError('network') }
+  });
+  feeder.start();
+  await settle();
+  assert.deepEqual(outbox.sent, [{ [Key.Notice]: Notice.Unreachable }]);
+  assert.deepEqual(timers.delays(), [60 * 1000]);
+});
+
+test('saving with sign-out revokes the session and starts a new sign-in', async () => {
+  const { feeder, server, store } = setup({
+    settings: Object.assign({}, configured, { [SettingKey.SignOut]: true }),
+    store: { 'nocturne.session': { server: SERVER, clientId: 'c', accessToken: 'at', refreshToken: 'rt', expiresAt: NOW + 1 } }
+  });
+  await feeder.settingsSaved(SERVER);
+  await settle();
+  assert.ok(server.requests.some((r) => r.route === 'POST /api/oauth/revoke'));
+  assert.equal(store.get('clay-settings')[SettingKey.SignOut], false);
+  assert.equal(feeder.phase(), Phase.SigningIn);
+});
+
+const signedIn = { 'nocturne.session': { server: SERVER, clientId: 'c', accessToken: 'at', refreshToken: 'rt', expiresAt: NOW + 3_600_000 } };
+
+test('a refresh while a read is under way starts no second read', async () => {
+  const { feeder, server } = setup({ settings: configured, store: signedIn });
+  feeder.start();
+  feeder.refresh();
+  await settle();
+  assert.equal(server.requests.filter((r) => r.route === 'GET /api/v4/summary').length, 1);
+  feeder.refresh();
+  await settle();
+  assert.equal(server.requests.filter((r) => r.route === 'GET /api/v4/summary').length, 2);
+});
+
+test('every reading repeats the clear of the sign-in code', async () => {
+  const { feeder, outbox } = setup({ settings: configured, store: signedIn });
+  feeder.start();
+  await settle();
+  assert.equal(outbox.sent[outbox.sent.length - 1][Key.AuthCode], '');
+});
+
+test('a read of the old server that finishes after a server change is not sent', async () => {
+  const { feeder, outbox, store } = setup({ settings: configured, store: signedIn });
+  let answerRead;
+  let answerSignOut;
+  feeder._client.summary = () => new Promise((resolve) => { answerRead = resolve; });
+  feeder._client.signOut = () => new Promise((resolve) => { answerSignOut = resolve; });
+  feeder.start();
+  await settle();
+
+  store.set('clay-settings', Object.assign({}, configured, { [SettingKey.ServerUrl]: 'other.nocturne.run' }));
+  const saved = feeder.settingsSaved(SERVER);
+  answerRead(routes['GET /api/v4/summary'].json); // the old server answers while the sign-out is slow
+  await settle();
+  answerSignOut();
+  await saved;
+
+  const forgetAt = outbox.sent.findIndex((m) => m[Key.Forget] === Source.Nocturne);
+  assert.ok(forgetAt >= 0);
+  assert.equal(outbox.sent.slice(forgetAt).filter((m) => m[Key.ValueText] === '6.5').length, 0);
+});
+
+test('a new server or a sign-out makes the watch forget the server reading', async () => {
+  const forgets = (outbox) => outbox.sent.filter((m) => m[Key.Forget] === Source.Nocturne).length;
+
+  const moved = setup({ settings: configured, store: signedIn });
+  await moved.feeder.settingsSaved('https://old.nocturne.run');
+  assert.equal(forgets(moved.outbox), 1);
+
+  const same = setup({ settings: configured, store: signedIn });
+  await same.feeder.settingsSaved(SERVER);
+  assert.equal(forgets(same.outbox), 0, 'saving the same server keeps the reading');
+
+  const signedOut = setup({ settings: Object.assign({}, configured, { [SettingKey.SignOut]: true }), store: signedIn });
+  await signedOut.feeder.settingsSaved(SERVER);
+  assert.equal(forgets(signedOut.outbox), 1);
+});
+
+test('the sign-in address drops its scheme to fit the watch', () => {
+  assert.equal(displayUrl('https://you.nocturne.run/oauth/device'), 'you.nocturne.run/oauth/device');
+});

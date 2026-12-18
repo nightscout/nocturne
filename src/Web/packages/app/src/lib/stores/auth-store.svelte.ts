@@ -1,8 +1,9 @@
 /**
  * Auth Store - Svelte 5 Runes-based store for OIDC authentication
  *
- * This store manages authentication state and provides reactive state
- * that can be shared across the application with support for:
+ * This store manages authentication state and provides reactive state that can be shared across the
+ * application with support for:
+ *
  * - OIDC provider authentication
  * - Session management
  * - User info
@@ -31,15 +32,13 @@ const AUTH_STORE_KEY = "nocturne:app:auth-store";
 const EXPIRY_CHECK_INTERVAL_MS = 30_000;
 
 /**
- * How far ahead of expiry the session is refreshed. Kept well above the check
- * interval so a throttled background tab (Chrome clamps timers to once a
- * minute) still refreshes before the session lapses.
+ * How far ahead of expiry the session is refreshed. Kept well above the check interval so a
+ * throttled background tab (Chrome clamps timers to once a minute) still refreshes before the
+ * session lapses.
  */
 const REFRESH_LEAD_MS = 3 * 60_000;
 
-/**
- * User information from the current session
- */
+/** User information from the current session */
 export interface AuthUser {
   subjectId: string;
   name: string;
@@ -51,9 +50,7 @@ export interface AuthUser {
   avatarUrl?: string;
 }
 
-/**
- * Session information from the API
- */
+/** Session information from the API */
 export interface SessionInfo {
   isAuthenticated: boolean;
   subjectId?: string;
@@ -67,9 +64,7 @@ export interface SessionInfo {
 
 export type AuthState = "idle" | "loading" | "authenticated" | "unauthenticated" | "error";
 
-/**
- * Authentication Store class using Svelte 5 runes
- */
+/** Authentication Store class using Svelte 5 runes */
 export class AuthStore {
   // Core state
   private _state = $state<AuthState>("idle");
@@ -103,14 +98,14 @@ export class AuthStore {
     }
   }
 
-  /**
-   * Check the IsAuthenticated cookie for quick client-side auth status
-   */
+  /** Check the IsAuthenticated cookie for quick client-side auth status */
   private checkAuthCookie(): void {
     if (!browser) return;
 
     const cookies = document.cookie.split(";");
-    const authCookie = cookies.find((c) => c.trim().startsWith(`${AUTH_COOKIE_NAMES.isAuthenticated}=`));
+    const authCookie = cookies.find((c) =>
+      c.trim().startsWith(`${AUTH_COOKIE_NAMES.isAuthenticated}=`)
+    );
 
     if (authCookie) {
       // Nothing on first paint reads the session (the layout's server data carries the user and
@@ -125,9 +120,7 @@ export class AuthStore {
     }
   }
 
-  /**
-   * Start monitoring session expiry
-   */
+  /** Start monitoring session expiry */
   private startExpiryCheck(): void {
     if (!browser || this.expiryCheckInterval) return;
 
@@ -135,9 +128,7 @@ export class AuthStore {
     document.addEventListener("visibilitychange", this.refreshIfExpiring);
   }
 
-  /**
-   * Stop monitoring session expiry
-   */
+  /** Stop monitoring session expiry */
   private stopExpiryCheck(): void {
     if (this.expiryCheckInterval) {
       clearInterval(this.expiryCheckInterval);
@@ -155,9 +146,7 @@ export class AuthStore {
     void this.refreshSession();
   };
 
-  /**
-   * Load the current session from the API
-   */
+  /** Load the current session from the API */
   async loadSession(): Promise<void> {
     if (!browser) return;
 
@@ -202,6 +191,7 @@ export class AuthStore {
 
   /**
    * Logout the current user
+   *
    * @param providerId - Optional provider ID for RP-initiated logout
    */
   async logout(providerId?: string): Promise<void> {
@@ -234,9 +224,7 @@ export class AuthStore {
     goto(resolve(""));
   }
 
-  /**
-   * Refresh the current session
-   */
+  /** Refresh the current session */
   async refreshSession(): Promise<boolean> {
     if (!browser) return false;
     this.refreshInFlight ??= this.performRefresh().finally(() => {
@@ -282,18 +270,14 @@ export class AuthStore {
     return false;
   }
 
-  /**
-   * Update the avatar URL after upload or deletion
-   */
+  /** Update the avatar URL after upload or deletion */
   updateAvatarUrl(url: string | undefined): void {
     if (this._user) {
       this._user = { ...this._user, avatarUrl: url };
     }
   }
 
-  /**
-   * Cleanup when the store is destroyed
-   */
+  /** Cleanup when the store is destroyed */
   destroy(): void {
     this.cancelSessionLoad?.();
     this.cancelSessionLoad = null;
@@ -301,18 +285,14 @@ export class AuthStore {
   }
 }
 
-/**
- * Create an auth store and set it in context
- */
+/** Create an auth store and set it in context */
 export function createAuthStore(): AuthStore {
   const store = new AuthStore();
   setContext(AUTH_STORE_KEY, store);
   return store;
 }
 
-/**
- * Get the auth store from context
- */
+/** Get the auth store from context */
 export function getAuthStore(): AuthStore {
   const store = getContext<AuthStore>(AUTH_STORE_KEY);
   if (!store) {
@@ -323,9 +303,7 @@ export function getAuthStore(): AuthStore {
   return store;
 }
 
-/**
- * Format session expiry time for display
- */
+/** Format session expiry time for display */
 export function formatSessionExpiry(seconds: number | null): string {
   if (seconds === null || seconds <= 0) return "Expired";
 

@@ -43,7 +43,7 @@ public class ConnectorStateStoreTests
         _db.SaveChanges();
 
         _store = new ConnectorStateStore(
-            new ConnectorConfigurationRepository(_db.AsFactory()), NullLogger<ConnectorStateStore>.Instance);
+            new ConnectorConfigurationRepository(_db.AsFactory(), time: TimeProvider.System), NullLogger<ConnectorStateStore>.Instance);
     }
 
     private ConnectorConfigurationEntity Row(string name)

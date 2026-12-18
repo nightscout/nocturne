@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -182,9 +183,10 @@ public static class SoftDeleteDedupExtensions
         if (legacyIds.Count == 0)
             return RecreationBlocks<string>.None;
 
+        var forms = LegacyIdCase.LookupForms(legacyIds);
         var blocking = await ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
             .Where(e => e.LegacyId != null
-                     && legacyIds.Contains(e.LegacyId))
+                     && forms.Contains(e.LegacyId))
             .Where(within)
             .WhereBlocksRecreation()
             .Select(e => new { Key = e.LegacyId!, Live = e.DeletedAt == null })
@@ -292,9 +294,10 @@ public static class SoftDeleteDedupExtensions
             return [];
 
         var ids = legacyIds.ToList();
+        var forms = LegacyIdCase.LookupForms(ids);
         var rows = await ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
             .Where(e => e.LegacyId != null
-                     && ids.Contains(e.LegacyId))
+                     && forms.Contains(e.LegacyId))
             .WhereBlocksRecreation()
             .Select(e => new
             {
@@ -391,6 +394,10 @@ public static class SoftDeleteDedupExtensions
         CancellationToken ct)
         where TEntity : class
         => ctx.WithStoredBlocksAsync<TEntity, Guid>(RecreationBlockKind.CorrelationId, correlationIds, rows, ct);
+
+    /// <summary>The blocked legacy ids, as the key readers answer them.</summary>
+    public static HeldLegacyIds ToHeldLegacyIds(this RecreationBlocks<string> blocks) =>
+        new(blocks.Held, blocks.DeletedByUser);
 }
 
 /// <summary>

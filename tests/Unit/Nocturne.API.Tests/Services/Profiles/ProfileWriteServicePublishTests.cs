@@ -3,12 +3,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Npgsql;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
@@ -35,10 +37,21 @@ public class ProfileWriteServicePublishTests
             .Setup(p => p.GetProfileByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string id, CancellationToken _) => _stored.GetValueOrDefault(id));
         _projection
-            .Setup(p => p.ResolveDocumentIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string id, CancellationToken _) => id);
+            .Setup(p => p.GetProfilesByIdAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => (IReadOnlyDictionary<string, Profile>)ids
+                .Where(_stored.ContainsKey)
+                .Distinct(StringComparer.Ordinal)
+                .ToDictionary(id => id, id => _stored[id], StringComparer.Ordinal));
+        _projection
+            .Setup(p => p.GetStoredProfileByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => _stored.GetValueOrDefault(id));
+        _projection
+            .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => (IReadOnlyDictionary<string, string>)ids
+                .Distinct(StringComparer.Ordinal)
+                .ToDictionary(id => id, id => id, StringComparer.Ordinal));
         _decomposer
-            .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Setup(d => d.ReplaceBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new InvalidatingDecomposition<Profile>());
     }
 
@@ -48,6 +61,7 @@ public class ProfileWriteServicePublishTests
         _therapySettings.Object,
         _changes,
         Mock.Of<IDataEventSink<Profile>>(),
+        Mock.Of<IDocumentProcessingService>(),
         NullLogger<ProfileWriteService>.Instance);
 
     private static Profile Document(string id = Id, string defaultProfile = "Default") => new()
@@ -71,6 +85,90 @@ public class ProfileWriteServicePublishTests
     }
 
     [Fact]
+    public async Task ABatch_IsReadBackInOneRead_NotADocumentAtATime()
+    {
+        string[] ids = ["5f8d0c1e8a7b4c3d9e5f0001", "5f8d0c1e8a7b4c3d9e5f0002", "5f8d0c1e8a7b4c3d9e5f0003"];
+        var served = ids.Select(Store).ToList();
+
+        await Service().CreateProfilesAsync(ids.Select(id => Document(id)).ToList());
+
+        _changes.Created.Should().Equal(served);
+        _projection.Verify(
+            p => p.GetProfilesByIdAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _projection.Verify(p => p.GetProfileByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AReplace_WritesUnderTheStampItWasGiven_UnderTheIdsItWasSent()
+    {
+        var served = Store();
+
+        await Service().ReplaceProfilesAsync([Document()], RemoteControlStamp.DocumentTime);
+
+        _decomposer.Verify(d => d.ReplaceBatchAsync(
+            It.Is<IReadOnlyList<Profile>>(p => p.Single().Id == Id), WriteOrigin.Live, RemoteControlStamp.DocumentTime, It.IsAny<CancellationToken>()), Times.Once);
+        _projection.Verify(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _changes.Created.Should().ContainSingle().Which.Should().BeSameAs(served);
+    }
+
+    [Fact]
+    public async Task ASupersededVersion_IsNeitherPublishedNorSentToTheEventSink()
+    {
+        Store();
+        var earlier = Document();
+        var last = Document();
+        var decomposition = new InvalidatingDecomposition<Profile>();
+        decomposition.AddSuperseded(earlier);
+        _decomposer
+            .Setup(d => d.ReplaceBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(decomposition);
+        var events = new Mock<IDataEventSink<Profile>>();
+        var service = new ProfileWriteService(
+            _decomposer.Object, _projection.Object, _therapySettings.Object, _changes, events.Object,
+            Mock.Of<IDocumentProcessingService>(), NullLogger<ProfileWriteService>.Instance);
+
+        var written = await service.CreateProfilesAsync([earlier, last]);
+
+        written.Should().Equal(earlier, last);
+        _changes.Created.Should().ContainSingle();
+        events.Verify(e => e.OnCreatedAsync(
+            It.Is<IReadOnlyList<Profile>>(items => items.Count == 1 && ReferenceEquals(items[0], last)),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AnUpdate_ReplacesTheDocumentTheIdResolvesTo()
+    {
+        const string served = "5f8d0c1e8a7b4c3d9e5f00ff";
+        _projection
+            .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string> { [served] = Id });
+        _decomposer
+            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        await Service().UpdateProfileAsync(served, Document(served));
+
+        _decomposer.Verify(d => d.ReplaceDocumentAsync(
+            It.Is<Profile>(p => p.Id == Id), WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ACreate_WritesAsReceived_UnderTheIdTheDocumentItNamesIsStoredUnder()
+    {
+        const string served = "5f8d0c1e8a7b4c3d9e5f00ff";
+        _projection
+            .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string> { [served] = Id });
+
+        await Service().CreateProfilesAsync([Document(served)]);
+
+        _decomposer.Verify(d => d.ReplaceBatchAsync(
+            It.Is<IReadOnlyList<Profile>>(p => p.Single().Id == Id), WriteOrigin.Live, RemoteControlStamp.Received, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task ACreateThatCannotBeReadBack_IsNotPublished()
     {
         await Service().CreateProfilesAsync([Document()]);
@@ -89,6 +187,91 @@ public class ProfileWriteServicePublishTests
         await Service().UpdateProfileAsync(Id, Document());
 
         _changes.Updated.Should().ContainSingle().Which.Should().BeSameAs(served);
+    }
+
+    [Fact]
+    public async Task AnUpdate_AnswersTheDocumentItReadBackToPublishIt()
+    {
+        var served = Store();
+        _decomposer
+            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var sent = Document();
+
+        var update = await Service().UpdateProfileAsync(Id, sent);
+
+        update!.Saved.Should().BeSameAs(sent);
+        update.ReadBack.Should().BeSameAs(served);
+        _projection.Verify(
+            p => p.GetProfilesByIdAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Once);
+        _projection.Verify(p => p.GetProfileByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AnUpdateThatCannotBeReadBack_AnswersWhatItSavedAndNoReadBack()
+    {
+        _decomposer
+            .Setup(d => d.ReplaceDocumentAsync(It.IsAny<Profile>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var sent = Document();
+
+        var update = await Service().UpdateProfileAsync(Id, sent);
+
+        update!.Saved.Should().BeSameAs(sent);
+        update.ReadBack.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ACreateOfADocumentEveryStoreOfWhichWasRefused_IsNeitherAnnouncedNorReadBackNorWarnedOf()
+    {
+        const string refusedId = "5f8d0c1e8a7b4c3d9e5f0002";
+        var served = Store();
+        var refused = Document(refusedId);
+        var decomposition = new InvalidatingDecomposition<Profile>();
+        decomposition.AddRefused(refused);
+        _decomposer
+            .Setup(d => d.ReplaceBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(decomposition);
+        var events = new Mock<IDataEventSink<Profile>>();
+        var logger = new ListLogger<ProfileWriteService>();
+        var service = new ProfileWriteService(
+            _decomposer.Object, _projection.Object, _therapySettings.Object, _changes, events.Object,
+            Mock.Of<IDocumentProcessingService>(), logger);
+        var sent = Document();
+
+        var written = await service.CreateProfilesAsync([sent, refused]);
+
+        events.Verify(
+            e => e.OnCreatedAsync(It.Is<IReadOnlyList<Profile>>(p => p.Single() == sent), It.IsAny<CancellationToken>()), Times.Once);
+        _projection.Verify(
+            p => p.GetProfilesByIdAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.Single() == Id), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _changes.Created.Should().ContainSingle().Which.Should().BeSameAs(served);
+        logger.Warnings.Should().BeEmpty();
+        written.Should().Equal(sent, refused);
+        written.SkippedDeleted.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ACreateOfOnlyRefusedDocuments_AnnouncesAndPublishesNothing()
+    {
+        var refused = Document();
+        var decomposition = new InvalidatingDecomposition<Profile>();
+        decomposition.AddRefused(refused);
+        _decomposer
+            .Setup(d => d.ReplaceBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(decomposition);
+        var events = new Mock<IDataEventSink<Profile>>();
+        var service = new ProfileWriteService(
+            _decomposer.Object, _projection.Object, _therapySettings.Object, _changes, events.Object,
+            Mock.Of<IDocumentProcessingService>(), NullLogger<ProfileWriteService>.Instance);
+
+        await service.CreateProfilesAsync([refused]);
+
+        events.Verify(e => e.OnCreatedAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _projection.Verify(
+            p => p.GetProfilesByIdAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _changes.Batches.Should().BeEmpty();
     }
 
     [Fact]
@@ -154,7 +337,7 @@ public class ProfileWriteServicePublishTests
         var decomposition = new InvalidatingDecomposition<Profile>();
         decomposition.AddInvalidated(invalid);
         _decomposer
-            .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Setup(d => d.ReplaceBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(decomposition);
 
         await Service().CreateProfilesAsync([Document(), invalid]);
@@ -172,7 +355,7 @@ public class ProfileWriteServicePublishTests
             .ThrowsAsync(new NpgsqlException("connection refused"));
         var service = new ProfileWriteService(
             _decomposer.Object, _projection.Object, _therapySettings.Object, _changes, events.Object,
-            NullLogger<ProfileWriteService>.Instance);
+            Mock.Of<IDocumentProcessingService>(), NullLogger<ProfileWriteService>.Instance);
 
         var written = await service.CreateProfilesAsync([Document()]);
 
@@ -187,7 +370,7 @@ public class ProfileWriteServicePublishTests
         string[] ids = ["5f8d0c1e8a7b4c3d9e5f0001", "5f8d0c1e8a7b4c3d9e5f0002", "5f8d0c1e8a7b4c3d9e5f0003"];
         _therapySettings.Setup(t => t.GetDocumentIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ids);
         _projection
-            .Setup(p => p.GetProfileByIdAsync(ids[1], It.IsAny<CancellationToken>()))
+            .Setup(p => p.GetStoredProfileByIdAsync(ids[1], It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NpgsqlException("connection refused"));
         _decomposer
             .Setup(d => d.DeleteDocumentAsync(It.IsAny<string>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
@@ -196,5 +379,21 @@ public class ProfileWriteServicePublishTests
         (await Service().PruneProfilesAsync(keep: 1)).Should().Be(2);
 
         _decomposer.Verify(d => d.DeleteDocumentAsync(ids[2], WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ADelete_AnnouncesTheDocumentAsStored_NotWithTheRegistrationAReadLaysOverIt()
+    {
+        var stored = Store();
+        _projection
+            .Setup(p => p.GetProfileByIdAsync(Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Profile { Id = Id, DeviceToken = "fake-token" });
+        _decomposer
+            .Setup(d => d.DeleteDocumentAsync(Id, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1);
+
+        (await Service().DeleteProfileAsync(Id)).Should().BeTrue();
+
+        _changes.Deleted.Should().ContainSingle().Which.Should().BeSameAs(stored);
     }
 }

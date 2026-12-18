@@ -92,6 +92,23 @@ public class V4SummaryResponse
     public V4Predictions? Predictions { get; set; }
 
     /// <summary>
+    /// The bounds <see cref="Current"/>'s <see cref="V4GlucoseReading.Status"/> was classified
+    /// against: the tenant's enabled threshold alert rules over the configured defaults, or the
+    /// defaults alone on a public share. Null when there is no current reading, the thresholds
+    /// could not be read, or the caller may not read glucose.
+    /// </summary>
+    [JsonPropertyName("thresholds")]
+    public V4GlucoseThresholds? Thresholds { get; set; }
+
+    /// <summary>
+    /// How old the newest reading may be, in milliseconds, before the server classifies it as
+    /// <see cref="V4.GlucoseStatus.Stale"/>. A display that keeps a reading on screen between
+    /// polls, or after it loses its connection, ages the reading against this.
+    /// </summary>
+    [JsonPropertyName("staleAfterMills")]
+    public long StaleAfterMills { get; set; }
+
+    /// <summary>
     /// Server timestamp when this response was generated in milliseconds since Unix epoch.
     /// Useful for calculating data freshness on the client.
     /// </summary>

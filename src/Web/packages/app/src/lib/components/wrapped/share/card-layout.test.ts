@@ -43,7 +43,8 @@ vi.mock("#lib/stores/appearance-store.svelte.js", async (importOriginal) => ({
 }));
 
 /** A width for text that grows with its length and its size, like a real face. */
-const measure = (text: string, font: string) => text.length * Number(font.match(/(\d+)px/)?.[1] ?? 16) * 0.56;
+const measure = (text: string, font: string) =>
+  text.length * Number(font.match(/(\d+)px/)?.[1] ?? 16) * 0.56;
 
 const K = WrappedSlideKind;
 
@@ -60,7 +61,8 @@ const dots: FieldDot[] = Array.from({ length: 1200 }, (_, i) => ({
   mgdl: 60 + ((i * 37) % 200),
 }));
 
-const slideOf = (kind: WrappedSlideKind): WrappedSlide => ({ kind, seconds: 7, ...PAYLOADS[kind] }) as WrappedSlide;
+const slideOf = (kind: WrappedSlideKind): WrappedSlide =>
+  ({ kind, seconds: 7, ...PAYLOADS[kind] }) as WrappedSlide;
 
 const story: WrappedStory = {
   year: 2026,
@@ -75,7 +77,11 @@ const story: WrappedStory = {
 
 /** Dots spread over the box with a few past its edges, as some formations place them. */
 const spread: Build = ({ w, h, dots: all }) =>
-  all.map((_, i) => (i % 5 === 0 ? null : { x: ((i * 37) % (w + 40)) - 20, y: ((i * 53) % (h + 40)) - 20, r: 2, c: "range", a: 1 }));
+  all.map((_, i) =>
+    i % 5 === 0
+      ? null
+      : { x: ((i * 37) % (w + 40)) - 20, y: ((i * 53) % (h + 40)) - 20, r: 2, c: "range", a: 1 }
+  );
 
 const base = {
   size: STORY,
@@ -88,14 +94,17 @@ const base = {
 };
 
 /** The card's text, its lines run together as a reader takes them. */
-const words = (layout: CardLayout) => layout.lines.map((line) => line.runs.map((r) => r.text).join("")).join(" ");
+const words = (layout: CardLayout) =>
+  layout.lines.map((line) => line.runs.map((r) => r.text).join("")).join(" ");
 
 /** The title, the chapter's hour and the wordmark, which sit outside the card's body. */
 const FRAME_LINES = 3;
 
 /** A slide's card at `size`, by the placer that size takes. */
-const slideCard = (input: SlideCardInput) => (input.size === PREVIEW ? layoutPreviewCard(input) : layoutSlideCard(input));
-const summaryCard = (input: SummaryCardInput) => (input.size === PREVIEW ? layoutPreviewCard(input) : layoutSummaryCard(input));
+const slideCard = (input: SlideCardInput) =>
+  input.size === PREVIEW ? layoutPreviewCard(input) : layoutSlideCard(input);
+const summaryCard = (input: SummaryCardInput) =>
+  input.size === PREVIEW ? layoutPreviewCard(input) : layoutSummaryCard(input);
 
 function expectInsideCard(layout: CardLayout, size: CardSize = STORY) {
   const { w, h, pad, top, bottom } = size;
@@ -113,7 +122,8 @@ function expectInsideCard(layout: CardLayout, size: CardSize = STORY) {
     expect(line.y).toBeLessThanOrEqual(bottom + 0.5);
     expect(line.x).toBeGreaterThanOrEqual(pad - 0.5);
     expect(line.x + line.width).toBeLessThanOrEqual(w - pad + 0.5);
-    if (layout.plot && size === PREVIEW) expect(line.x + line.width).toBeLessThanOrEqual(layout.plot.x + 0.5);
+    if (layout.plot && size === PREVIEW)
+      expect(line.x + line.width).toBeLessThanOrEqual(layout.plot.x + 0.5);
   }
   for (const dot of layout.dots) {
     expect(dot.x).toBeGreaterThanOrEqual(0);
@@ -133,7 +143,12 @@ function expectInsideCard(layout: CardLayout, size: CardSize = STORY) {
 /** Every word of the lead and every figure is on the card, whole and in order. */
 function expectEveryWord(layout: CardLayout, text: NonNullable<ReturnType<typeof cardText>>) {
   const flat = (s: string) => s.replace(/\s+/g, " ").trim();
-  const body = flat(layout.lines.slice(FRAME_LINES).map((line) => line.runs.map((r) => r.text).join("")).join(" "));
+  const body = flat(
+    layout.lines
+      .slice(FRAME_LINES)
+      .map((line) => line.runs.map((r) => r.text).join(""))
+      .join(" ")
+  );
   expect(body).toContain(flat(text.lead));
   for (const figure of text.figures.slice(0, 2)) {
     expect(body).toContain(figure.value);
@@ -180,7 +195,13 @@ describe("slide cards", () => {
           const bare = slideCard({ ...base, size, text: text!, plot: null });
           expectInsideCard(bare, size);
           expectEveryWord(bare, text!);
-          const noted = slideCard({ ...base, size, text: text!, note: LONG_NOTE, plot: { build: spread, box: BOXES[0]!, labels: NIGHT_LABELS } });
+          const noted = slideCard({
+            ...base,
+            size,
+            text: text!,
+            note: LONG_NOTE,
+            plot: { build: spread, box: BOXES[0]!, labels: NIGHT_LABELS },
+          });
           expectInsideCard(noted, size);
           expectEveryWord(noted, text!);
         });
@@ -192,7 +213,9 @@ describe("slide cards", () => {
     const dropped = (size: CardSize) =>
       SLIDE_KINDS.filter((kind) => {
         const text = cardText(slideOf(kind), story)!;
-        return slideCard({ ...base, size, text, plot: { build: spread, box: BOXES[0]! } }).plot === null;
+        return (
+          slideCard({ ...base, size, text, plot: { build: spread, box: BOXES[0]! } }).plot === null
+        );
       });
     expect(dropped(STORY)).toEqual([]);
     expect(dropped(FEED)).toEqual([]);
@@ -202,19 +225,37 @@ describe("slide cards", () => {
   it("draws the slide's chart in its plot box, larger than on screen", () => {
     const text = cardText(slideOf(K.Readings), story)!;
     const box = { w: 330, h: 330 };
-    const layout = layoutSlideCard({ ...base, chapter: "Numbers", text, plot: { build: yearRing(365), box } });
+    const layout = layoutSlideCard({
+      ...base,
+      chapter: "Numbers",
+      text,
+      plot: { build: yearRing(365), box },
+    });
     expectInsideCard(layout);
     const plot = layout.plot!;
     expect(plot.w).toBeGreaterThan(box.w);
     expect(plot.w / plot.h).toBeCloseTo(1);
-    const inPlot = layout.dots.filter((d) => d.x >= plot.x && d.x <= plot.x + plot.w && d.y >= plot.y && d.y <= plot.y + plot.h);
+    const inPlot = layout.dots.filter(
+      (d) => d.x >= plot.x && d.x <= plot.x + plot.w && d.y >= plot.y && d.y <= plot.y + plot.h
+    );
     expect(inPlot.length).toBeGreaterThanOrEqual(dots.length * 0.95);
   });
 
   it("keeps the slide's colours and sends the dots the formation leaves out to the sky", () => {
     const text = cardText(slideOf(K.Decisions), story)!;
-    const build = waffles([{ n: 40, c: "insulin" }, { n: 30, c: "carbs" }], 16);
-    const layout = layoutSlideCard({ ...base, chapter: "Numbers", text, plot: { build, box: { w: 342, h: 220 } } });
+    const build = waffles(
+      [
+        { n: 40, c: "insulin" },
+        { n: 30, c: "carbs" },
+      ],
+      16
+    );
+    const layout = layoutSlideCard({
+      ...base,
+      chapter: "Numbers",
+      text,
+      plot: { build, box: { w: 342, h: 220 } },
+    });
     expect(layout.dots.filter((d) => d.c === "insulin")).toHaveLength(40);
     expect(layout.dots.filter((d) => d.c === "carbs")).toHaveLength(30);
     expect(layout.dots.filter((d) => d.c === "white").length).toBeGreaterThan(1000);
@@ -222,38 +263,62 @@ describe("slide cards", () => {
 
   it("lights stars where the card's sky has them", () => {
     const text = cardText(slideOf(K.Compression), story)!;
-    const layout = layoutSlideCard({ ...base, chapter: "Nights", text, plot: { build: litStars(23), box: { w: 342, h: 640 } } });
+    const layout = layoutSlideCard({
+      ...base,
+      chapter: "Nights",
+      text,
+      plot: { build: litStars(23), box: { w: 342, h: 640 } },
+    });
     expectInsideCard(layout);
     expect(layout.dots.filter((d) => d.c === "accent").length).toBeGreaterThanOrEqual(23);
   });
 
   it("scales a formation drawn in a small box, such as the sensors", () => {
     const text = cardText(slideOf(K.Kit), story)!;
-    const layout = layoutSlideCard({ ...base, chapter: "Numbers", text, plot: { build: sensors(36), box: { w: 342, h: 300 } } });
+    const layout = layoutSlideCard({
+      ...base,
+      chapter: "Numbers",
+      text,
+      plot: { build: sensors(36), box: { w: 342, h: 300 } },
+    });
     expectInsideCard(layout);
   });
 
-  it.each(CARD_SIZES.map((size) => [`${size.w} x ${size.h}`, size] as const))("keeps a long lead and long labels off the wordmark at %s", (_, size) => {
-    const long = "This lead runs on and on as a long translation might, with many words in it that all need room ".repeat(4);
-    const label = "A label under the figure that also runs on for a long while as a translation might ".repeat(3);
-    const text = {
-      lead: `${long}and ends here.`,
-      marks: ["ends here"],
-      figures: [
-        { value: "98,765", label },
-        { value: "54,321", label },
-      ],
-      figureFirst: false,
-    };
-    for (const box of BOXES) {
-      const layout = slideCard({ ...base, size, text, plot: { build: spread, box } });
-      expectInsideCard(layout, size);
-      expect(words(layout)).toContain("and ends here.");
+  it.each(CARD_SIZES.map((size) => [`${size.w} x ${size.h}`, size] as const))(
+    "keeps a long lead and long labels off the wordmark at %s",
+    (_, size) => {
+      const long =
+        "This lead runs on and on as a long translation might, with many words in it that all need room ".repeat(
+          4
+        );
+      const label =
+        "A label under the figure that also runs on for a long while as a translation might ".repeat(
+          3
+        );
+      const text = {
+        lead: `${long}and ends here.`,
+        marks: ["ends here"],
+        figures: [
+          { value: "98,765", label },
+          { value: "54,321", label },
+        ],
+        figureFirst: false,
+      };
+      for (const box of BOXES) {
+        const layout = slideCard({ ...base, size, text, plot: { build: spread, box } });
+        expectInsideCard(layout, size);
+        expect(words(layout)).toContain("and ends here.");
+      }
     }
-  });
+  );
 
   it("shrinks a word wider than the card until it fits", () => {
-    const text = { lead: `Supercalifragilistic${"x".repeat(60)} is one word.`, marks: [], figures: [], figureFirst: false };
+    const text = {
+      lead: `Supercalifragilistic${"x".repeat(60)} is one word.`,
+      marks: [],
+      figures: [],
+      figureFirst: false,
+    };
     expectInsideCard(layoutSlideCard({ ...base, text, plot: null }));
   });
 
@@ -262,12 +327,21 @@ describe("slide cards", () => {
     (_, size) => {
       const text = cardText(slideOf(K.BestNight), story)!;
       const box = { w: 342, h: 200 };
-      const layout = layoutSlideCard({ ...base, size, chapter: "Nights", text, note: NIGHT_NOTE, plot: { build: spread, box, labels: NIGHT_LABELS } });
+      const layout = layoutSlideCard({
+        ...base,
+        size,
+        chapter: "Nights",
+        text,
+        note: NIGHT_NOTE,
+        plot: { build: spread, box, labels: NIGHT_LABELS },
+      });
       expectInsideCard(layout, size);
       const plot = layout.plot!;
       const scale = plot.w / box.w;
 
-      const note = layout.lines.filter((l) => l.runs.some((r) => NIGHT_NOTE.includes(r.text.trim()) && r.text.trim().length > 4));
+      const note = layout.lines.filter((l) =>
+        l.runs.some((r) => NIGHT_NOTE.includes(r.text.trim()) && r.text.trim().length > 4)
+      );
       expect(note.length).toBeGreaterThan(0);
       for (const line of note) expect(line.y).toBeGreaterThan(plot.y + plot.h);
       // The labels are the chart's, so the image's text alternative reads the note and not them.
@@ -279,13 +353,17 @@ describe("slide cards", () => {
         expect(line.y).toBeCloseTo(plot.y + label.y * scale);
         expect(line.runs[0]!.size).toBe(Math.round(label.size * scale));
       }
-    },
+    }
   );
 
   it("leaves a chart's labels off where they would be too small to read", () => {
     const text = cardText(slideOf(K.BestNight), story)!;
     const tiny = NIGHT_LABELS.map((l, i) => ({ ...l, text: `tick ${i}`, size: 4 }));
-    const layout = layoutSlideCard({ ...base, text, plot: { build: spread, box: { w: 342, h: 200 }, labels: tiny } });
+    const layout = layoutSlideCard({
+      ...base,
+      text,
+      plot: { build: spread, box: { w: 342, h: 200 }, labels: tiny },
+    });
     expect(layout.plot).not.toBeNull();
     expect(words(layout)).not.toContain("tick");
   });
@@ -309,13 +387,19 @@ describe("slide cards", () => {
   });
 
   it("leaves the sites off the kit card when none were changed, as the slide does", () => {
-    const text = cardText({ kind: K.Kit, seconds: 7, kit: { sensors: 12, sites: 0 } } as WrappedSlide, story)!;
+    const text = cardText(
+      { kind: K.Kit, seconds: 7, kit: { sensors: 12, sites: 0 } } as WrappedSlide,
+      story
+    )!;
     expect(text.lead).toBe("You changed 12 sensors.");
     expect(text.marks).toEqual(["12 sensors"]);
   });
 
   it("counts one sensor and one site in the singular", () => {
-    const text = cardText({ kind: K.Kit, seconds: 7, kit: { sensors: 1, sites: 1 } } as WrappedSlide, story)!;
+    const text = cardText(
+      { kind: K.Kit, seconds: 7, kit: { sensors: 1, sites: 1 } } as WrappedSlide,
+      story
+    )!;
     expect(text.lead).toBe("You changed 1 sensor and 1 site.");
   });
 
@@ -348,49 +432,86 @@ describe("slide cards", () => {
 describe("the coda's card", () => {
   const coda: WrappedSlide = {
     kind: K.Coda,
-    coda: { archetype: WrappedArchetype.SteadyHand, tirPercent: 73, readings: 98_765, headlines: [K.FullDays, K.Favourite, K.Growth] },
+    coda: {
+      archetype: WrappedArchetype.SteadyHand,
+      tirPercent: 73,
+      readings: 98_765,
+      headlines: [K.FullDays, K.Favourite, K.Growth],
+    },
   };
 
-  it.each(CARD_SIZES.map((size) => [`${size.w} x ${size.h}`, size] as const))("lays the summary out inside %s", (_, size) => {
-    const summary = summaryText(coda.coda!, story);
-    for (const box of BOXES) {
-      const layout = summaryCard({ ...base, size, chapter: "Coda", summary, plot: { build: yearRing(365, 0.9), box } });
-      expectInsideCard(layout, size);
-      expect(layout.plot).not.toBeNull();
-      expect(words(layout)).toContain("The Steady Hand");
-      for (const fact of summary.facts) expect(words(layout)).toContain(fact.value);
+  it.each(CARD_SIZES.map((size) => [`${size.w} x ${size.h}`, size] as const))(
+    "lays the summary out inside %s",
+    (_, size) => {
+      const summary = summaryText(coda.coda!, story);
+      for (const box of BOXES) {
+        const layout = summaryCard({
+          ...base,
+          size,
+          chapter: "Coda",
+          summary,
+          plot: { build: yearRing(365, 0.9), box },
+        });
+        expectInsideCard(layout, size);
+        expect(layout.plot).not.toBeNull();
+        expect(words(layout)).toContain("The Steady Hand");
+        for (const fact of summary.facts) expect(words(layout)).toContain(fact.value);
+      }
+      expectInsideCard(summaryCard({ ...base, size, chapter: "Coda", summary, plot: null }), size);
     }
-    expectInsideCard(summaryCard({ ...base, size, chapter: "Coda", summary, plot: null }), size);
-  });
+  );
 
-  it.each(CARD_SIZES.map((size) => [`${size.w} x ${size.h}`, size] as const))("keeps five facts with long labels off the wordmark at %s", (_, size) => {
-    const label = "A headline label that runs on for a long while as a translation might";
-    const summary = { ...summaryText(coda.coda!, story) };
-    summary.facts = Array.from({ length: 5 }, (_, i) => ({ value: `${98_765 + i}`, label }));
-    for (const plot of [{ build: yearRing(365, 0.9), box: { w: 330, h: 330 } }, null]) {
-      const layout = summaryCard({ ...base, size, chapter: "Coda", summary, plot });
-      expectInsideCard(layout, size);
-      for (const fact of summary.facts) expect(words(layout)).toContain(fact.value);
+  it.each(CARD_SIZES.map((size) => [`${size.w} x ${size.h}`, size] as const))(
+    "keeps five facts with long labels off the wordmark at %s",
+    (_, size) => {
+      const label = "A headline label that runs on for a long while as a translation might";
+      const summary = { ...summaryText(coda.coda!, story) };
+      summary.facts = Array.from({ length: 5 }, (_, i) => ({ value: `${98_765 + i}`, label }));
+      for (const plot of [{ build: yearRing(365, 0.9), box: { w: 330, h: 330 } }, null]) {
+        const layout = summaryCard({ ...base, size, chapter: "Coda", summary, plot });
+        expectInsideCard(layout, size);
+        for (const fact of summary.facts) expect(words(layout)).toContain(fact.value);
+      }
     }
-  });
+  );
 
   it("sets the preview's ring to the right of the words", () => {
     const summary = summaryText(coda.coda!, story);
-    const layout = layoutPreviewCard({ ...base, size: PREVIEW, chapter: "Coda", summary, plot: { build: yearRing(365, 0.9), box: { w: 330, h: 330 } } });
+    const layout = layoutPreviewCard({
+      ...base,
+      size: PREVIEW,
+      chapter: "Coda",
+      summary,
+      plot: { build: yearRing(365, 0.9), box: { w: 330, h: 330 } },
+    });
     const right = Math.max(...layout.lines.slice(FRAME_LINES).map((l) => l.x + l.width));
     expect(layout.plot!.x).toBeGreaterThanOrEqual(right);
     expect(layout.plot!.w / layout.plot!.h).toBeCloseTo(1);
   });
 
   it("names the archetype and the headline facts", () => {
-    const text = words(layoutSummaryCard({ ...base, chapter: "Coda", summary: summaryText(coda.coda!, story), plot: null }));
+    const text = words(
+      layoutSummaryCard({
+        ...base,
+        chapter: "Coda",
+        summary: summaryText(coda.coda!, story),
+        plot: null,
+      })
+    );
     expect(text).toContain("The Steady Hand");
     expect(text).toContain("98,765");
     expect(text).toContain("58% to 70%");
   });
 
   it("leaves the year's time in range off", () => {
-    const text = words(layoutSummaryCard({ ...base, chapter: "Coda", summary: summaryText(coda.coda!, story), plot: null }));
+    const text = words(
+      layoutSummaryCard({
+        ...base,
+        chapter: "Coda",
+        summary: summaryText(coda.coda!, story),
+        plot: null,
+      })
+    );
     expect(text).not.toContain("73%");
   });
 });
@@ -398,8 +519,8 @@ describe("the coda's card", () => {
 /**
  * The glucose figures a card must leave off, as each unit shows them: the meal cards' rise after a
  * walk (36 mg/dL), the milestone reading (99), the flattest hour's movement (4) and the busy
- * night's wake reading (110). In mg/dL the flattest hour's 4 is left to the unit check, as its
- * date holds a 4.
+ * night's wake reading (110). In mg/dL the flattest hour's 4 is left to the unit check, as its date
+ * holds a 4.
  */
 const UNITS = [
   {
@@ -424,23 +545,42 @@ const UNITS = [
 describe.each(UNITS)("what a card may show, in $unit", ({ unit, meals, hidden }) => {
   const inUnit: WrappedStory = { ...story, unit };
   const cardWords = (kind: WrappedSlideKind) =>
-    words(layoutSlideCard({ ...base, text: cardText(slideOf(kind), inUnit)!, plot: { build: spread, box: BOXES[0]! } }));
+    words(
+      layoutSlideCard({
+        ...base,
+        text: cardText(slideOf(kind), inUnit)!,
+        plot: { build: spread, box: BOXES[0]! },
+      })
+    );
 
   it("counts the crew and names nobody", () => {
     const text = cardWords(K.Crew);
     expect(text).toContain("3 people");
-    for (const name of ["Alex", "Moreno", "Sam", "Okafor", "Priya", "Shah"]) expect(text).not.toContain(name);
+    for (const name of ["Alex", "Moreno", "Sam", "Okafor", "Priya", "Shah"])
+      expect(text).not.toContain(name);
   });
 
   it("never counts fewer people than the names it holds", () => {
     const crew = { ...PAYLOADS[K.Crew]!.crew, total: 0 } as WrappedCrewPayload;
-    const text = words(layoutSlideCard({ ...base, text: cardText({ kind: K.Crew, crew } as WrappedSlide, inUnit)!, plot: null }));
+    const text = words(
+      layoutSlideCard({
+        ...base,
+        text: cardText({ kind: K.Crew, crew } as WrappedSlide, inUnit)!,
+        plot: null,
+      })
+    );
     expect(text).toContain("3 people");
   });
 
   it("counts everyone who followed, past the names the story holds", () => {
     const crew = { ...PAYLOADS[K.Crew]!.crew, total: 12 } as WrappedCrewPayload;
-    const text = words(layoutSlideCard({ ...base, text: cardText({ kind: K.Crew, crew } as WrappedSlide, inUnit)!, plot: null }));
+    const text = words(
+      layoutSlideCard({
+        ...base,
+        text: cardText({ kind: K.Crew, crew } as WrappedSlide, inUnit)!,
+        plot: null,
+      })
+    );
     expect(text).toContain("12 people");
   });
 
@@ -472,7 +612,13 @@ describe.each(UNITS)("what a card may show, in $unit", ({ unit, meals, hidden })
 
 describe("the figures a card shows", () => {
   const cardWords = (kind: WrappedSlideKind) =>
-    words(layoutSlideCard({ ...base, text: cardText(slideOf(kind), story)!, plot: { build: spread, box: BOXES[0]! } }));
+    words(
+      layoutSlideCard({
+        ...base,
+        text: cardText(slideOf(kind), story)!,
+        plot: { build: spread, box: BOXES[0]! },
+      })
+    );
 
   it("shows the glucose value on the favorite number card, with its unit", () => {
     expect(cardWords(K.Favourite)).toContain("5.8 mmol/L");
@@ -481,7 +627,8 @@ describe("the figures a card shows", () => {
 
 /** WCAG 2 relative luminance and contrast ratio. */
 const luminance = ([r, g, b]: Rgb) => {
-  const lin = (c: number) => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+  const lin = (c: number) =>
+    c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4;
   return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 };
 const contrast = (a: Rgb, b: Rgb) => {
@@ -504,7 +651,12 @@ function runContrasts(layout: CardLayout, chapter: ChapterId, size: CardSize) {
       for (let x = x0; x <= x0 + run.width; x += 12) {
         for (let y = line.y - run.size * 0.8; y <= line.y; y += 6) {
           const sky = skyColourAt(chapter, size, x, y);
-          const ink = run.tone === "accent" ? accent : run.tone === "muted" ? mixRgb(sky, INK, MUTED_ALPHA) : INK;
+          const ink =
+            run.tone === "accent"
+              ? accent
+              : run.tone === "muted"
+                ? mixRgb(sky, INK, MUTED_ALPHA)
+                : INK;
           ratio = Math.min(ratio, contrast(ink, sky));
         }
       }
@@ -519,7 +671,9 @@ describe("contrast on every chapter's sky", () => {
   const chapters = Object.keys(CHAPTERS) as ChapterId[];
   const kinds = [K.Kit, K.BestDay, K.SharedWork, K.Archetype, K.ComingBack, K.Crew];
 
-  const cases = chapters.flatMap((chapter) => CARD_SIZES.map((size) => [chapter, `${size.w} x ${size.h}`, size] as const));
+  const cases = chapters.flatMap((chapter) =>
+    CARD_SIZES.map((size) => [chapter, `${size.w} x ${size.h}`, size] as const)
+  );
 
   it.each(cases)("keeps every run on %s legible at %s, the wordmark too", (chapter, _, size) => {
     const layouts = kinds.map((kind) =>
@@ -530,16 +684,23 @@ describe("contrast on every chapter's sky", () => {
         text: cardText(slideOf(kind), story)!,
         note: NIGHT_NOTE,
         plot: { build: spread, box: BOXES[0]!, labels: NIGHT_LABELS },
-      }),
+      })
     );
     layouts.push(
       summaryCard({
         ...base,
         size,
         chapter,
-        summary: summaryText({ archetype: WrappedArchetype.SteadyHand, readings: 98_765, headlines: [K.FullDays, K.Growth] }, story),
+        summary: summaryText(
+          {
+            archetype: WrappedArchetype.SteadyHand,
+            readings: 98_765,
+            headlines: [K.FullDays, K.Growth],
+          },
+          story
+        ),
         plot: null,
-      }),
+      })
     );
     for (const layout of layouts) {
       expect(layout.lines.some((l) => l.runs.some((r) => r.text === "Nocturne"))).toBe(true);
@@ -550,7 +711,9 @@ describe("contrast on every chapter's sky", () => {
   });
 
   it("darkens a light chapter's sky with the scrim and leaves full night alone", () => {
-    expect(luminance(skyColourAt("Coda", STORY, 0, 0))).toBeLessThan(luminance(hexRgb(CHAPTERS.Coda.sky.top)));
+    expect(luminance(skyColourAt("Coda", STORY, 0, 0))).toBeLessThan(
+      luminance(hexRgb(CHAPTERS.Coda.sky.top))
+    );
     expect(skyColourAt("Nights", STORY, 0, 0)).toEqual(hexRgb(CHAPTERS.Nights.sky.top));
   });
 });

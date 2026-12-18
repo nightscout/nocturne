@@ -26,7 +26,7 @@ internal sealed class DashboardChartDataAssembler : IChartDataAssembler
             GlucoseData = context.GlucoseData,
             GlucoseGapLimitMinutes = context.GlucoseGapLimitMinutes,
             InvalidGlucoseData = context.InvalidGlucoseData,
-            Thresholds = context.Thresholds with { GlucoseYMax = context.GlucoseYMax },
+            Thresholds = context.Thresholds,
             BolusMarkers = context.BolusMarkers,
             CarbMarkers = context.CarbMarkers,
             DeviceEventMarkers = context.DeviceEventMarkers,
@@ -45,6 +45,7 @@ internal sealed class DashboardChartDataAssembler : IChartDataAssembler
             TrackerMarkers = context.TrackerMarkers,
             HeartRateSeries = context.HeartRateSeries,
             StepSeries = context.StepSeries,
+            FluidMarkers = context.FluidMarkers,
         };
     }
 }

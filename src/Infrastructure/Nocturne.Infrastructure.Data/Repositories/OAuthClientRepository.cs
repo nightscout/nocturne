@@ -157,19 +157,25 @@ public class OAuthClientRepository : IOAuthClientRepository
         }
     }
 
-    private static OAuthClientRecord? ToRecord(OAuthClientEntity? client) =>
-        client is null ? null : new OAuthClientRecord(
+    private static OAuthClientRecord? ToRecord(OAuthClientEntity? client)
+    {
+        if (client is null)
+            return null;
+
+        var shown = client.Presented();
+        return new OAuthClientRecord(
             client.Id,
             client.TenantId,
             client.ClientId,
             client.SoftwareId,
-            client.ClientName,
-            client.ClientUri,
-            client.LogoUri,
+            shown.ClientName,
+            shown.ClientUri,
+            shown.LogoUri,
             client.CreatedFromIp,
-            client.DisplayName,
+            shown.DisplayName,
             client.IsKnown,
             DeserializeRedirectUris(client.RedirectUris),
             client.CreatedAt,
             client.UpdatedAt);
+    }
 }

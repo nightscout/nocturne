@@ -4,13 +4,7 @@
 -->
 <script lang="ts">
   import { Now } from "#lib/hooks/now.svelte.js";
-  import {
-    chartLineColor,
-    chartLineColorMode,
-    predictionDisplayMode,
-    predictionMinutes,
-    type GlucoseUnits,
-  } from "#lib/stores/appearance-store.svelte.js";
+  import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import GlucoseChartShell from "#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte";
   import { mergeRealtimeGlucose } from "#lib/components/dashboard/glucose-chart/engine/merge-glucose.js";
   import {
@@ -24,16 +18,19 @@
     TrackerMarkers,
     type LegendState,
   } from "@nocturne/charts";
-  import type { ClockChartConfig } from "#lib/api/index.js";
-  import { DEFAULT_ELEMENT_HOURS, getClockFaceDataSource } from "./clock-face-data.svelte";
+  import { ChartColorMode, PredictionDisplayMode, type ClockChartConfig } from "#lib/api/index.js";
+  import { getClockFaceDataSource, type ClockDefaults } from "./clock-face-data.svelte";
+  import { isStringEnumMember } from "#lib/utils/type-guards.js";
 
   interface Props {
     chartConfig: ClockChartConfig | undefined;
     hours: number | undefined;
     glucoseUnits: GlucoseUnits;
+    /** What the chart draws for a setting its config does not name. */
+    defaults: ClockDefaults;
   }
 
-  let { chartConfig, hours, glucoseUnits }: Props = $props();
+  let { chartConfig, hours, glucoseUnits, defaults }: Props = $props();
 
   const source = getClockFaceDataSource();
   const HOUR_MS = 60 * 60 * 1000;
@@ -41,19 +38,38 @@
   const now = new Now(30_000);
 
   const nowMinute = $derived(Math.floor(now.current / 60000) * 60000);
-  const lookbackHours = $derived(hours || DEFAULT_ELEMENT_HOURS);
-  const showPredictions = $derived(
-    (chartConfig?.showPredictions ?? false) && source.predictions !== null
+  const predictionMinutes = $derived(
+    chartConfig?.predictionMinutes ?? defaults.chart.predictionMinutes
   );
+  const predictionDisplayMode = $derived.by(() => {
+    const named = chartConfig?.predictionDisplayMode;
+    if (isStringEnumMember(PredictionDisplayMode, named)) return named;
+    const served = defaults.chart.predictionDisplayMode;
+    return isStringEnumMember(PredictionDisplayMode, served) ? served : undefined;
+  });
+  const lineColorMode = $derived.by(() => {
+    const named = chartConfig?.lineColorMode;
+    if (isStringEnumMember(ChartColorMode, named)) return named;
+    const served = defaults.chart.lineColorMode;
+    return isStringEnumMember(ChartColorMode, served) ? served : undefined;
+  });
+  const lineColor = $derived(chartConfig?.lineColor ?? defaults.chart.lineColor);
+  const lookbackHours = $derived(hours || defaults.hours);
+  const showPredictions = $derived(
+    (chartConfig?.showPredictions ?? defaults.chart.showPredictions) && source.predictions !== null
+  );
+  const predictions = $derived({
+    show: showPredictions,
+    displayMode: predictionDisplayMode ?? PredictionDisplayMode.Cone,
+    enabled: true,
+  });
   const displayDateRange = $derived({
     from: new Date(nowMinute - lookbackHours * HOUR_MS),
     to: new Date(nowMinute),
   });
   const withPredictions = $derived({
     from: displayDateRange.from,
-    to: showPredictions
-      ? new Date(nowMinute + predictionMinutes.current * 60 * 1000)
-      : displayDateRange.to,
+    to: showPredictions ? new Date(nowMinute + predictionMinutes * 60 * 1000) : displayDateRange.to,
   });
 
   const view = createChartDataView({
@@ -72,9 +88,9 @@
       return source.predictions;
     },
     predictionError: null,
-    chartDataError: null,
-    get predictionServiceAvailable() {
-      return source.predictions !== null;
+    // Not over a chart that is drawn: a failed poll keeps the last answer on screen.
+    get chartDataError() {
+      return source.chart === null ? source.chartError : null;
     },
     get predictionAvailability() {
       return source.predictions !== null ? "available" : "unavailable";
@@ -105,14 +121,14 @@
   // The tracks this chart draws. The face's chart window holds the tracks of every chart on the
   // face, so each chart picks its own out of it.
   const legend = $derived<LegendState>({
-    iob: chartConfig?.showIob ?? false,
-    cob: chartConfig?.showCob ?? false,
-    basal: chartConfig?.showBasal ?? false,
-    bolus: chartConfig?.showBolus ?? true,
-    carbs: chartConfig?.showCarbs ?? true,
-    deviceEvents: chartConfig?.showDeviceEvents ?? false,
+    iob: chartConfig?.showIob ?? defaults.chart.showIob,
+    cob: chartConfig?.showCob ?? defaults.chart.showCob,
+    basal: chartConfig?.showBasal ?? defaults.chart.showBasal,
+    bolus: chartConfig?.showBolus ?? defaults.chart.showBolus,
+    carbs: chartConfig?.showCarbs ?? defaults.chart.showCarbs,
+    deviceEvents: chartConfig?.showDeviceEvents ?? defaults.chart.showDeviceEvents,
     alarms: false,
-    scheduledTrackers: chartConfig?.showTrackers ?? false,
+    scheduledTrackers: chartConfig?.showTrackers ?? defaults.chart.showTrackers,
     basalInjections: false,
     overrideSpans: false,
     profileSpans: false,
@@ -124,27 +140,28 @@
   const drawsOnBoard = $derived(legend.bolus || legend.carbs || legend.iob || legend.cob);
 </script>
 
-<GlucoseChartShell engine={view} {legend} heightClass="h-full" {glucoseUnits}>
+<GlucoseChartShell
+  engine={view}
+  {legend}
+  {predictions}
+  heightClass="h-full"
+  {glucoseUnits}
+  errorPlacement={chartConfig?.asBackground ? "bottom" : "center"}
+>
   {#snippet tracks()}
-    {#if chartConfig?.showBasal ?? false}
+    {#if legend.basal}
       <BasalTrack />
     {/if}
     <ThresholdRules />
-    <GlucoseTrack
-      showPoints={false}
-      lineColorMode={chartLineColorMode.current}
-      lineColor={chartLineColor.current}
-    />
-    {#if showPredictions}
-      <PredictionTrack displayMode={predictionDisplayMode.current} enabled />
-    {/if}
+    <GlucoseTrack showPoints={false} {lineColorMode} {lineColor} />
+    <PredictionTrack />
     {#if drawsOnBoard}
       <IobCobTrack />
     {/if}
-    {#if chartConfig?.showDeviceEvents ?? false}
+    {#if legend.deviceEvents}
       <DeviceEventMarkers />
     {/if}
-    {#if chartConfig?.showTrackers ?? false}
+    {#if legend.scheduledTrackers}
       <TrackerMarkers />
     {/if}
   {/snippet}

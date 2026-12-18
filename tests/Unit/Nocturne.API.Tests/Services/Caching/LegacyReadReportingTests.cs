@@ -190,11 +190,11 @@ public class LegacyReadReportingTests : IDisposable
     public async Task Replacing_a_sources_state_spans_replaces_only_its_own_and_reports()
     {
         var repository = StateSpans();
-        await repository.ReplaceBySourceAsync("seed", [Span("seed", "old")]);
-        await repository.ReplaceBySourceAsync("other", [Span("other", "kept")]);
+        await repository.ReplaceBySourceAsync("seed", [Span("seed", "old")], WriteOrigin.Live);
+        await repository.ReplaceBySourceAsync("other", [Span("other", "kept")], WriteOrigin.Live);
         _written.Models.Clear();
 
-        await repository.ReplaceBySourceAsync("seed", [Span("seed", "new")]);
+        await repository.ReplaceBySourceAsync("seed", [Span("seed", "new")], WriteOrigin.Live);
 
         (await _context.StateSpans.Select(s => s.State).OrderBy(state => state).ToListAsync())
             .Should().Equal("kept", "new");
@@ -205,10 +205,10 @@ public class LegacyReadReportingTests : IDisposable
     public async Task Replacing_state_spans_with_none_reports_the_rows_it_removed()
     {
         var repository = StateSpans();
-        await repository.ReplaceBySourceAsync("seed", [Span("seed", "old")]);
+        await repository.ReplaceBySourceAsync("seed", [Span("seed", "old")], WriteOrigin.Live);
         _written.Models.Clear();
 
-        await repository.ReplaceBySourceAsync("seed", []);
+        await repository.ReplaceBySourceAsync("seed", [], WriteOrigin.Live);
 
         (await _context.StateSpans.AnyAsync()).Should().BeFalse();
         _written.Models.Should().Equal(typeof(StateSpan));
@@ -217,7 +217,7 @@ public class LegacyReadReportingTests : IDisposable
     [Fact]
     public async Task Replacing_state_spans_that_do_not_exist_reports_nothing()
     {
-        await StateSpans().ReplaceBySourceAsync("seed", []);
+        await StateSpans().ReplaceBySourceAsync("seed", [], WriteOrigin.Live);
 
         _written.Models.Should().BeEmpty();
     }
@@ -294,14 +294,14 @@ public class LegacyReadReportingTests : IDisposable
     public async Task A_state_span_replace_that_fails_while_inserting_keeps_the_purged_spans_and_reports_nothing()
     {
         var repository = StateSpans();
-        await repository.ReplaceBySourceAsync("seed", [Span("seed", "old")]);
+        await repository.ReplaceBySourceAsync("seed", [Span("seed", "old")], WriteOrigin.Live);
         _written.Models.Clear();
         var id = Guid.CreateVersion7().ToString();
         var clash = new[] { Span("seed", "new"), Span("seed", "new") };
         clash[0].Id = id;
         clash[1].Id = id;
 
-        await FluentActions.Awaiting(() => repository.ReplaceBySourceAsync("seed", clash))
+        await FluentActions.Awaiting(() => repository.ReplaceBySourceAsync("seed", clash, WriteOrigin.Live))
             .Should().ThrowAsync<Exception>();
 
         (await _context.StateSpans.Select(s => s.State).ToListAsync()).Should().Equal("old");

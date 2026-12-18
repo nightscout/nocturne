@@ -18,11 +18,18 @@ export function openWrapped(allowed: () => boolean) {
   const availability = $derived(query?.current);
 
   return {
+    /**
+     * Whether `year` is the answer rather than a placeholder: the viewer may not read reports, or
+     * the server has answered.
+     */
+    get known(): boolean {
+      return !allowed() || availability !== undefined || query?.error !== undefined;
+    },
     /** The review's year while it is open, else null. */
     get year(): number | null {
       return availability?.available && availability.year ? availability.year : null;
     },
-    /** Whether the open review is the full year's rather than the year to date. */
+    /** Whether the open review's period is over, so its numbers no longer change. */
     get final(): boolean {
       return availability?.final ?? false;
     },

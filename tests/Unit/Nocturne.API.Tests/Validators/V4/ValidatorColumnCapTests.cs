@@ -31,6 +31,7 @@ namespace Nocturne.API.Tests.Validators.V4;
 /// at most at its column.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ValidatorColumnCapTests
 {
     private static readonly IModel Model =
@@ -50,6 +51,7 @@ public class ValidatorColumnCapTests
         ["ApplyPreset"] = ["TrackerInstance"],
         ["NotificationThreshold"] = ["TrackerNotificationThreshold"],
         ["ConnectorFoodEntryImport"] = ["ConnectorFoodEntry"],
+        ["FoodNutrient"] = ["ConnectorFoodEntry"],
         ["ConnectorFoodImport"] = ["Food"],
         ["TimezoneEntry"] = ["TimezoneTimeline"],
         ["CoachMark"] = ["CoachMarkState"],
@@ -73,6 +75,7 @@ public class ValidatorColumnCapTests
         ["UpsertActivityRequest.EnteredBy"] = "Source",
         ["UpsertHeartRateRequest.App"] = "EnteredBy",
         ["UpsertStepCountRequest.App"] = "EnteredBy",
+        ["UpsertFluidIntakeRequest.App"] = "EnteredBy",
         ["ApplyPresetRequest.OverrideNotes"] = "StartNotes",
         ["ConnectorFoodImport.BrandName"] = "Category",
         ["DismissSetupStripRequest.Revision"] = "SetupStripDismissedRevision",
@@ -140,6 +143,8 @@ public class ValidatorColumnCapTests
         ["CompressionLowController.TriggerDetection"] = NotStored,
         ["ContentContributionsController.AcceptRelayedContribution"] = NotStored,
         ["ContentContributionsController.SubmitContribution"] = NotStored,
+        ["RelayChatController.SendRelayChatDiscord"] = NotStored,
+        ["RelayDiscordController.AuthorizeRelayDiscord"] = NotStored,
         ["DemoAdminController.SeedExtras"] = NotStored,
         ["GlucoseProcessingSettingsController.SetPreference"] = NotStored,
         ["SetupTherapyController.EnterTherapySettings"] = NotStored,
@@ -160,6 +165,7 @@ public class ValidatorColumnCapTests
         ["CustomReportsController.CreateCustomReport"] = CappedByTheAction,
         ["CustomReportsController.UpdateCustomReport"] = CappedByTheAction,
         ["ExternalNotificationsController.Send"] = CappedByTheAction,
+        ["RelayDiscordController.ReadRelayDiscordClaim"] = CappedByTheAction,
         ["TenantNotificationsController.Send"] = CappedByTheAction,
         ["TranslationsController.UpsertDrafts"] = CappedByTheAction,
         ["DevAdminController.CreateTenant"] = DevelopmentOnly,
@@ -219,18 +225,25 @@ public class ValidatorColumnCapTests
 
     private static readonly Dictionary<string, string> NotStoredInAColumn = new()
     {
+        ["MarkFailedRequest.RelayError"] = "read to tell the member whose Discord account Nocturne Relay holds no link for, and never stored",
         ["CreateLabHbA1cResultRequest.Unit"] = "refused unless it is percent or mmol/mol, and converted to the stored percent value",
         ["Food.CreatedAt"] = "read back from the food's own created timestamp and never stored from the body",
         ["BodyWeight.UpstreamIdentifier"] = "read from an upstream document and never mapped onto the body weight entity",
         ["CreateProfileActivationRequest.Notes"] = "kept in the activation's additional properties, which are jsonb",
+        ["UpsertProfileActivationRequest.Notes"] = "kept in the activation's additional properties, which are jsonb",
         ["UpsertActivityRequest.Description"] = "kept in the state span's metadata, which is jsonb",
         ["UpsertActivityRequest.Intensity"] = "kept in the state span's metadata, which is jsonb",
         ["UpsertActivityRequest.Notes"] = "kept in the state span's metadata, which is jsonb",
         ["UpsertActivityRequest.DistanceUnits"] = "kept in the state span's metadata, which is jsonb",
         ["UpsertActivityRequest.EnergyUnits"] = "kept in the state span's metadata, which is jsonb",
         ["UpsertActivityRequest.Name"] = "kept in the state span's metadata, which is jsonb",
+        ["FoodNutrient.Nutrient"] = "kept in the food entry's nutrient list, which is jsonb",
+        ["FoodNutrient.Unit"] = "kept in the food entry's nutrient list, which is jsonb",
         ["Food.Foods"] = StoredWhole,
         ["PeopleViewRequest.Query"] = StoredWhole,
+        ["RemoteControlRegistration.OverridePresets"] = StoredWhole,
+        ["RemoteControlRegistration.ProfileEditLimits"] = StoredWhole,
+        ["RemoteControlRegistration.ScheduledSwitches"] = StoredWhole,
         ["CreateClockFaceRequest.Config"] = StoredWhole,
         ["UpdateClockFaceRequest.Config"] = StoredWhole,
         ["CreateNotificationRequest.Actions"] = StoredWhole,
@@ -239,7 +252,6 @@ public class ValidatorColumnCapTests
         ["CarbRatioSchedule.Entries"] = StoredWhole,
         ["SensitivitySchedule.Entries"] = StoredWhole,
         ["TargetRangeSchedule.Entries"] = StoredWhole,
-        ["MarkFailedRequest.Error"] = "stored as the delivery's last error, an unbounded text column",
         ["UpsertApsSnapshotRequest.SuggestedJson"] = StoredWhole,
         ["UpsertApsSnapshotRequest.EnactedJson"] = StoredWhole,
         ["UpsertApsSnapshotRequest.PredictedDefaultJson"] = StoredWhole,

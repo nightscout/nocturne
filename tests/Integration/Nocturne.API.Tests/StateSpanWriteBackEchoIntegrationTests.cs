@@ -77,7 +77,8 @@ public class StateSpanWriteBackEchoIntegrationTests(ApiIntegrationTestFixture fi
         var sink = new NightscoutTreatmentWriteBackSink(
             new HttpClient(upstream, disposeHandler: false),
             loader.Object,
-            new NightscoutCircuitBreaker(),
+            new NightscoutCircuitBreaker(TimeProvider.System),
+            Mock.Of<ITenantAccessor>(),
             scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 

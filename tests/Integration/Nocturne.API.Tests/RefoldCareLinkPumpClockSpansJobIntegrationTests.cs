@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -256,7 +257,7 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : PumpModeRefoldInt
         {
             var statuses = scope.ServiceProvider.GetRequiredService<IDeviceStatusService>();
             foreach (var id in await SnapshotIdsByArrivalAsync(tenant))
-                await statuses.ReplayPumpModesAsync([id]);
+                await statuses.ReplayPumpModesAsync([id], WriteOrigin.Live);
         }
 
         await RunJobFromAsync(tenant, start: cursor);
@@ -363,18 +364,18 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : PumpModeRefoldInt
         var store = scope.ServiceProvider.GetRequiredService<IStateSpanRepository>();
         var statuses = scope.ServiceProvider.GetRequiredService<IDeviceStatusService>();
         const PumpFoldSpans spans = PumpFoldSpans.SuspensionsAndLoopModes;
-        await store.ResetPumpModeSpansAsync(from, spans);
+        await store.ResetPumpModeSpansAsync(from, WriteOrigin.Live, spans);
         foreach (var record in await statuses.GetPumpSuspensionInputsAsync(from, null, 1_000))
         {
-            var opened = new Dictionary<string, DateTime>(await statuses.ReplayPumpModesAsync([record.Id]))
+            var opened = new Dictionary<string, DateTime>(await statuses.ReplayPumpModesAsync([record.Id], WriteOrigin.Live))
             {
                 [PumpSuspensionSpanKeys.OfStatus(record.Id)] = record.ArrivedAt,
                 [PumpModeSpanKeys.Of(record.Id)] = record.ArrivedAt,
             };
-            await store.CarryPumpModeSpansAsync(opened, spans);
+            await store.CarryPumpModeSpansAsync(opened, WriteOrigin.Live, spans);
         }
 
-        await store.KeepPumpModeSpanEndsAsync(from, spans, moveWithStart: true);
+        await store.KeepPumpModeSpanEndsAsync(from, WriteOrigin.Live, spans, moveWithStart: true);
     }
 
     private static RefoldCareLinkPumpClockSpansJob Job() =>

@@ -91,25 +91,27 @@
               {#if target === RULE_OWNER_APPROVES}
                 <span class="block">
                   {#if narrows}
-                    Each new staff member of {team.teamName} in a group with this site waits for your approval.
-                    Approved staff stay approved.
+                    Each new staff member of {team.teamName} in a group with this site waits for your
+                    approval. Approved staff stay approved.
                   {:else}
-                    Each new staff member of {team.teamName} waits for your approval. Approved staff keep their access.
+                    Each new staff member of {team.teamName} waits for your approval. Approved staff keep
+                    their access.
                   {/if}
                 </span>
               {:else if target === RULE_TEAM_TRUSTED}
                 <span class="block">
                   {#if narrows && anyStopped}
-                    Every staff member of {team.teamName} that you did not stop and that is in a group with this site
-                    can see this site. You get no notices about them.
+                    Every staff member of {team.teamName} that you did not stop and that is in a group
+                    with this site can see this site. You get no notices about them.
                   {:else if narrows}
-                    Every staff member of {team.teamName} that is in a group with this site can see this site. You get
-                    no notices about them.
+                    Every staff member of {team.teamName} that is in a group with this site can see this
+                    site. You get no notices about them.
                   {:else if anyStopped}
-                    Every staff member of {team.teamName} that you did not stop can see this site. You get no notices
-                    about them.
+                    Every staff member of {team.teamName} that you did not stop can see this site. You
+                    get no notices about them.
                   {:else}
-                    Every staff member of {team.teamName} can see this site. You get no notices about them.
+                    Every staff member of {team.teamName} can see this site. You get no notices about
+                    them.
                   {/if}
                 </span>
                 {#if waiting > 0}
@@ -131,15 +133,18 @@
               {:else}
                 <span class="block">
                   {#if narrows}
-                    New staff of {team.teamName} can see this site as soon as the team puts them in a group with this
-                    site.
+                    New staff of {team.teamName} can see this site as soon as the team puts them in a
+                    group with this site.
                   {:else}
                     New staff of {team.teamName} can see this site at once.
                   {/if}
                 </span>
                 {#if waiting > 0}
                   <span class="block">
-                    {plural(waiting, ["# waiting staff member is approved.", "# waiting staff members are approved."])}
+                    {plural(waiting, [
+                      "# waiting staff member is approved.",
+                      "# waiting staff members are approved.",
+                    ])}
                   </span>
                 {/if}
               {/if}
@@ -170,21 +175,27 @@
   </div>
 {:else if current === RULE_TEAM_TRUSTED && narrows && anyStopped}
   <p class="text-sm text-muted-foreground">
-    This site trusts the whole team. Every staff member that the site did not stop and that is in a group with this
-    site can see this site.
+    This site trusts the whole team. Every staff member that the site did not stop and that is in a
+    group with this site can see this site.
   </p>
 {:else if current === RULE_TEAM_TRUSTED && narrows}
   <p class="text-sm text-muted-foreground">
-    This site trusts the whole team. Every staff member that is in a group with this site can see this site.
+    This site trusts the whole team. Every staff member that is in a group with this site can see
+    this site.
   </p>
 {:else if current === RULE_TEAM_TRUSTED && anyStopped}
   <p class="text-sm text-muted-foreground">
-    This site trusts the whole team. Every staff member that the site did not stop can see this site.
+    This site trusts the whole team. Every staff member that the site did not stop can see this
+    site.
   </p>
 {:else if current === RULE_TEAM_TRUSTED}
-  <p class="text-sm text-muted-foreground">This site trusts the whole team. Every staff member can see this site.</p>
+  <p class="text-sm text-muted-foreground">
+    This site trusts the whole team. Every staff member can see this site.
+  </p>
 {:else if current === RULE_TEAM_DECIDES}
   <p class="text-sm text-muted-foreground">The team decides who on its staff can see this site.</p>
 {:else}
-  <p class="text-sm text-muted-foreground">An owner of this site approves each staff member of this team.</p>
+  <p class="text-sm text-muted-foreground">
+    An owner of this site approves each staff member of this team.
+  </p>
 {/if}

@@ -14,7 +14,14 @@
   import BiometricsCard from "#lib/components/reports/sleep/single-night/BiometricsCard.svelte";
   import OvernightLowsCard from "#lib/components/reports/sleep/single-night/OvernightLowsCard.svelte";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
-  import { bg, bgLabel, formatLocale, time, toDate } from "#lib/utils/formatting.js";
+  import {
+    bgLabel,
+    formatLocale,
+    time,
+    toDate,
+    bgText,
+    percentFigure,
+  } from "#lib/utils/formatting.js";
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
 
   const date = $derived(page.params.date ?? "");
@@ -30,7 +37,12 @@
 
   const formatNightDate = (options: Intl.DateTimeFormatOptions) =>
     startTime
-      ? new Intl.DateTimeFormat(formatLocale(), { weekday: "long", month: "long", day: "numeric", ...options }).format(startTime)
+      ? new Intl.DateTimeFormat(formatLocale(), {
+          weekday: "long",
+          month: "long",
+          day: "numeric",
+          ...options,
+        }).format(startTime)
       : "";
   const dateDisplay = $derived(formatNightDate({}));
   // Paper is read away from the app's own date context, so its period names the year.
@@ -54,7 +66,9 @@
     period: printedDate && timeSpan ? { label: `${printedDate}, ${timeSpan}` } : undefined,
   }));
 
-  const scoreBadgeLabel = $derived(report?.scoreSource === SleepScoreSource.Device ? "Device" : "Estimated");
+  const scoreBadgeLabel = $derived(
+    report?.scoreSource === SleepScoreSource.Device ? "Device" : "Estimated"
+  );
 
   const timeAsleepMinutes = $derived.by(() => {
     const b = report?.stageBreakdown;
@@ -66,13 +80,20 @@
   const figures = $derived.by((): Figure[] => {
     const list: Figure[] = [];
     if (report?.score != null) {
-      list.push({ label: "Sleep score", value: Math.round(report.score).toString(), note: scoreBadgeLabel });
+      list.push({
+        label: "Sleep score",
+        value: Math.round(report.score).toString(),
+        note: scoreBadgeLabel,
+      });
     }
     if (timeAsleepMinutes != null) {
       list.push({ label: "Time asleep", value: formatMinutesDuration(timeAsleepMinutes) });
     }
     if (session?.efficiency != null) {
-      list.push({ label: "Efficiency", value: Math.round(session.efficiency).toString(), unit: "%" });
+      list.push({
+        label: "Efficiency",
+        value: percentFigure(session.efficiency, 0),
+      });
     }
     return list;
   });
@@ -140,7 +161,8 @@
               <TIRStackedChart percentages={tirPercentages} />
             </div>
             <p class="text-center text-sm text-muted-foreground tabular-nums">
-              Mean {bg(report.overnightTir?.meanBg ?? 0)} {bgLabel()}
+              Mean {bgText(report.overnightTir?.meanBg ?? 0)}
+              {bgLabel()}
             </p>
           {:else}
             <p class="text-sm text-muted-foreground">No CGM data overlapped this session</p>

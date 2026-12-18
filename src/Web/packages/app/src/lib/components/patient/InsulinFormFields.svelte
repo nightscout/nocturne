@@ -6,7 +6,10 @@
   import { Textarea } from "#lib/components/ui/textarea/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { type InsulinFormulation } from "#lib/api/index.js";
-  import type { createInsulin, updateInsulin } from "#lib/api/generated/patientRecords.generated.remote.js";
+  import type {
+    createInsulin,
+    updateInsulin,
+  } from "#lib/api/generated/patientRecords.generated.remote.js";
   import {
     insulinCategoryLabels,
     insulinCategoryDescriptions,
@@ -26,6 +29,10 @@
     dia?: number | null;
     peak?: number | null;
     concentration?: number | null;
+    isOwnInsulin?: boolean;
+
+    /** An insulin not saved yet: typing a name with no formulation marks it as the person's own. */
+    isNew?: boolean;
 
     // Data
     formulations?: InsulinFormulation[];
@@ -55,6 +62,8 @@
     dia = $bindable(null),
     peak = $bindable(null),
     concentration = $bindable(null),
+    isOwnInsulin = $bindable(false),
+    isNew = false,
     formulations = [],
     catalog = [],
     startDate = $bindable(""),
@@ -73,15 +82,28 @@
       value,
       label,
       description: labelFor(insulinCategoryDescriptions, value) ?? "",
-    })),
+    }))
   );
+
+  let ownChosen = $state(false);
 
   function handleCategoryChange() {
     onCategoryChange?.();
+    ownChosen = false;
   }
 
   function handleFormulationChange() {
+    if (formulationId) isOwnInsulin = false;
     onFormulationChange?.();
+  }
+
+  function handleOwnInsulinChange(checked: boolean) {
+    ownChosen = true;
+    if (checked) formulationId = "";
+  }
+
+  function handleNameInput() {
+    if (isNew && !ownChosen && !formulationId && name.trim()) isOwnInsulin = true;
   }
 </script>
 
@@ -97,9 +119,7 @@
         onValueChange={handleCategoryChange}
       >
         <Select.Trigger id="insulin-category">
-          {category
-            ? (labelFor(insulinCategoryLabels, category) ?? category)
-            : "Select category"}
+          {category ? (labelFor(insulinCategoryLabels, category) ?? category) : "Select category"}
         </Select.Trigger>
         <Select.Content>
           {#each insulinCategoryItems as cat (cat.value)}
@@ -124,7 +144,7 @@
         >
           <Select.Trigger id="insulin-formulation">
             {formulationId
-              ? (catalog.find(f => f.id === formulationId)?.name ?? "Select formulation")
+              ? (catalog.find((f) => f.id === formulationId)?.name ?? "Select formulation")
               : "Select formulation"}
           </Select.Trigger>
           <Select.Content>
@@ -144,12 +164,6 @@
                 </div>
               </Select.Item>
             {/each}
-            <Select.Item value="" label="Custom">
-              <div>
-                <div>Custom</div>
-                <div class="text-xs text-muted-foreground">Enter a custom insulin name</div>
-              </div>
-            </Select.Item>
           </Select.Content>
         </Select.Root>
       </div>
@@ -164,8 +178,9 @@
         name={fields.name.as("text").name}
         id="insulin-name"
         bind:value={name}
+        oninput={handleNameInput}
         placeholder="e.g. Humalog, Lantus, Fiasp"
-        readonly={!!formulationId}
+        readonly={!!formulationId && !isOwnInsulin}
       />
     </div>
 
@@ -191,6 +206,16 @@
     </div>
   </div>
 
+  <div class="flex items-center gap-2">
+    <Checkbox
+      id="insulin-own"
+      name={fields.isOwnInsulin.as("checkbox").name}
+      bind:checked={isOwnInsulin}
+      onCheckedChange={handleOwnInsulinChange}
+    />
+    <Label for="insulin-own">This is my own insulin, not a catalog one</Label>
+  </div>
+
   <!-- DIA, Peak, Concentration -->
   <div class="grid gap-4 @sm:grid-cols-3">
     <div class="space-y-2">
@@ -212,14 +237,7 @@
     <div class="space-y-2">
       <Label for="insulin-peak">Peak</Label>
       <div class="flex items-center gap-2">
-        <Input
-          id="insulin-peak"
-          type="number"
-          bind:value={peak}
-          step={5}
-          min={0}
-          class="flex-1"
-        />
+        <Input id="insulin-peak" type="number" bind:value={peak} step={5} min={0} class="flex-1" />
         <span class="text-sm text-muted-foreground whitespace-nowrap">min</span>
       </div>
     </div>

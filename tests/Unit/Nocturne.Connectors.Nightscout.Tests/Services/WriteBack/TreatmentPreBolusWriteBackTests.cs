@@ -9,6 +9,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Xunit;
@@ -45,6 +46,7 @@ public class TreatmentPreBolusWriteBackTests
             new HttpClient(upstream) { BaseAddress = new Uri(_config.Url) },
             loader.Object,
             new NightscoutCircuitBreaker(new FakeTimeProvider(DateTimeOffset.Parse(BolusTime, CultureInfo.InvariantCulture))),
+            Mock.Of<ITenantAccessor>(),
             Mock.Of<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
     }
@@ -224,6 +226,27 @@ public class TreatmentPreBolusWriteBackTests
         await sink.OnUpdatedAsync(MealBolus(carbs: 45, preBolus: 20));
 
         ShouldHoldTheMealSplit(upstream, v15_0_8, carbs: 45, carbsAt: "2026-09-30T10:20:00.000Z");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_edited_meal_whose_carbs_went_up_under_the_upper_case_of_its_uuid_edits_that_copy(bool v15_0_8)
+    {
+        const string uuid = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
+        var bolus = MongoObjectId.Coerce(uuid);
+        var carbs = MongoObjectId.Coerce(PreBolusSplit.WriteBackCarbsIdLookupForms(uuid)[1]);
+        var upstream = new PreBolusSplittingNightscout(v15_0_8);
+        upstream.Post(JsonNode.Parse($$"""
+            [{"_id":"{{bolus}}","identifier":"{{bolus}}","eventType":"Meal Bolus","created_at":"{{BolusTime}}","insulin":2},
+             {"_id":"{{carbs}}","identifier":"{{carbs}}","eventType":"Meal Bolus","created_at":"2026-09-30T10:20:00.000Z","carbs":30,"notes":"lunch"}]
+            """)!.AsArray());
+
+        await Sink(upstream).OnUpdatedAsync(MealBolus(carbs: 45, preBolus: 20, id: uuid));
+
+        upstream.Documents.Should().HaveCount(2);
+        upstream.Documents.Where(d => d["carbs"] is not null).Should().ContainSingle()
+            .Which["carbs"]!.GetValue<double>().Should().Be(45);
     }
 
     [Theory]

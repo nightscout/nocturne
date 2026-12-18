@@ -56,6 +56,12 @@ public class OidcProviderConfig
     /// <summary>Whether this provider is enabled for login.</summary>
     public bool IsEnabled { get; set; } = true;
 
+    /// <summary>
+    /// Whether this provider's verified email may find an existing account for an identity no
+    /// account holds yet. Unset, it follows <see cref="OidcEmailTrust.IsTrustedByDefault"/>.
+    /// </summary>
+    public bool? TrustEmailForAccountMatching { get; set; }
+
     /// <summary>Display order in the login UI (lower numbers appear first).</summary>
     public int DisplayOrder { get; set; } = 0;
 

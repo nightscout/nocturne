@@ -1,14 +1,7 @@
 import type { Bolus, CarbIntake } from "#lib/api/index.js";
 
-/**
- * Sort options for treatments
- */
-export type TreatmentSortField =
-  | "time"
-  | "eventType"
-  | "insulin"
-  | "carbs"
-  | "enteredBy";
+/** Sort options for treatments */
+export type TreatmentSortField = "time" | "eventType" | "insulin" | "carbs" | "enteredBy";
 
 export type SortDirection = "asc" | "desc";
 
@@ -21,13 +14,11 @@ export type TreatmentRow = BolusRow | CarbIntakeRow;
 export const V4_CATEGORIES = {
   bolus: {
     id: "bolus" as const,
-    name: "Bolus",
     colorClass: "text-entry-bolus",
     badge: "entry-bolus" as const,
   },
   carbs: {
     id: "carbs" as const,
-    name: "Carbs",
     colorClass: "text-entry-carbs",
     badge: "entry-carbs" as const,
   },
@@ -43,7 +34,10 @@ export interface V4TreatmentCounts {
 
 export function mergeTreatmentRows(boluses: Bolus[], carbIntakes: CarbIntake[]): TreatmentRow[] {
   const bolusRows: BolusRow[] = boluses.map((b) => ({ ...b, rowType: "bolus" as const }));
-  const carbRows: CarbIntakeRow[] = carbIntakes.map((c) => ({ ...c, rowType: "carbIntake" as const }));
+  const carbRows: CarbIntakeRow[] = carbIntakes.map((c) => ({
+    ...c,
+    rowType: "carbIntake" as const,
+  }));
   return [...bolusRows, ...carbRows].sort((a, b) => (b.mills ?? 0) - (a.mills ?? 0));
 }
 

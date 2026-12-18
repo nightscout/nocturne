@@ -180,18 +180,6 @@ public static class HttpContextExtensions
     }
 
     /// <summary>
-    /// The scopes <paramref name="caller"/>'s grant allows, for a tenantless endpoint that resolves each tenant's scopes
-    /// itself. MemberScopeMiddleware has not applied the membership restriction there: the service resolves it per
-    /// tenant through MemberScopeResolver, which needs the credential type to know whether the token's scopes are a
-    /// ceiling at all. PlatformAccess is a superuser auth type, matching MemberScopeMiddleware's handling: it never
-    /// reaches membership resolution there, so it stands in a full-access grant.
-    /// </summary>
-    public static IReadOnlySet<string> GetTenantlessTokenScopes(this HttpContext context, AuthContext caller) =>
-        caller.AuthType is AuthType.PlatformAccess
-            ? new HashSet<string> { Scope.FullAccess }
-            : context.GetGrantedScopes();
-
-    /// <summary>
     /// Check if the current request has a specific OAuth scope.
     /// Handles readwrite implying read, and * implying everything.
     /// </summary>
@@ -253,13 +241,6 @@ public static class HttpContextExtensions
             NoDirectReason => null,
             _ => new GrantCeiling(context.GetGrantedScopes(), context.CallerAccessEndsAt(), context.IsCallerHistoryClamped()),
         };
-
-    /// <summary>
-    /// What bounds the scopes of a grant the caller edits: everything they hold for their own app, and
-    /// <see cref="CallerGrantCeiling"/> as well for a guest link, which gives another person access.
-    /// </summary>
-    public static GrantScopeBounds GrantScopeBounds(this HttpContext context) =>
-        new(context.GetGrantedScopes(), context.CallerGrantCeiling()?.Scopes);
 
     /// <summary>Records what the member the request resolved may give: <see cref="CallerGrantCeiling"/>.</summary>
     internal static void SetGrantCeiling(this HttpContext context, GrantCeiling? ceiling) =>

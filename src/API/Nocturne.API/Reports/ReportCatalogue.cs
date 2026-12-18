@@ -9,6 +9,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using MvcJsonOptions = Microsoft.AspNetCore.Mvc.JsonOptions;
 using Nocturne.API.Services.Identity;
+using Nocturne.Core.Models.Identity;
 
 namespace Nocturne.API.Reports;
 
@@ -50,6 +51,10 @@ public sealed record CustomReportCatalogue(
 /// </param>
 /// <param name="Scopes">Every scope a caller needs to judge it for a person: the dataset's, the field's own, and reports.read for a period fact.</param>
 /// <param name="MaxDays">The longest range a condition on it takes, in days; null for a live fact.</param>
+/// <param name="Glucose">
+/// What the fact measures in glucose. A level is held in mg/dL and a rate in mg/dL per minute, as the field's unit says,
+/// and a reader sees both in their own unit.
+/// </param>
 /// <param name="Band">For a time-in-band figure, the band whose share of the time it is, with its edges; null for any other fact.</param>
 public sealed record CustomReportFlagFact(
     [property: Required] string Dataset,
@@ -58,6 +63,7 @@ public sealed record CustomReportFlagFact(
     string? Range,
     [property: Required] IReadOnlyList<string> Scopes,
     int? MaxDays,
+    [property: Required] FlagFactGlucose Glucose,
     CustomReportFlagFactBand? Band = null);
 
 /// <summary>
@@ -248,14 +254,16 @@ public interface ICustomReportCatalogue
 
 /// <summary>
 /// Builds the catalogue from the registered datasets, marks and ops. It reads no data: what it says
-/// is the same for every caller but whether the caller may read each dataset and field, and the glucose unit.
+/// is the same for every caller but whether the caller may read each dataset and field, the glucose unit and the
+/// caller's HbA1c unit.
 /// </summary>
 internal sealed class ReportCatalogue(
     IReportDatasetRegistry registry,
     ReportSpecValidator validator,
     IHttpContextAccessor httpContextAccessor,
     ITenantGlucoseUnits glucoseUnits,
-    IOptions<MvcJsonOptions> jsonOptions) : ICustomReportCatalogue
+    IOptions<MvcJsonOptions> jsonOptions,
+    ReportRenderer renderer) : ICustomReportCatalogue
 {
     private static readonly IReadOnlyList<CustomReportChoice> Orientations =
         [new CustomReportChoice("vertical", "Vertical"), new CustomReportChoice("horizontal", "Horizontal")];
@@ -263,7 +271,8 @@ internal sealed class ReportCatalogue(
     public async Task<CustomReportCatalogue> CatalogueAsync(CancellationToken cancellationToken) =>
         Build(
             httpContextAccessor.HttpContext?.GetGrantedScopes() ?? new HashSet<string>(),
-            await glucoseUnits.UsesMmolAsync(cancellationToken));
+            await glucoseUnits.UsesMmolAsync(cancellationToken),
+            await renderer.ReadsA1cInMmolMolAsync(cancellationToken));
 
     public async Task<IReadOnlyList<CustomReportTemplate>> TemplatesAsync(CancellationToken cancellationToken)
     {
@@ -275,7 +284,7 @@ internal sealed class ReportCatalogue(
             JsonSerializer.SerializeToElement(t.Spec, jsonOptions.Value.JsonSerializerOptions)))];
     }
 
-    internal CustomReportCatalogue Build(IReadOnlySet<string> grantedScopes, bool useMmol) => new(
+    internal CustomReportCatalogue Build(IReadOnlySet<string> grantedScopes, bool useMmol, bool a1cMmolMol = false) => new(
         ReportSpec.MaxPanels,
         ReportSpec.MaxTracks,
         ReportSpec.MaxLayers,
@@ -293,8 +302,8 @@ internal sealed class ReportCatalogue(
             [.. ReportMarks.XKinds(m).Select(EnumWireNames<ReportXKind>.Of)],
             [.. ReportMarks.Slots(m).Select(s => new CustomReportMarkSlot(s.Key, s.Label, s.Input, s.Accepts, s.Counts, s.Required))]))],
         [.. ReportDerivedOps.All.Select(Op)],
-        [.. registry.All.Select(dataset => Describe(dataset, grantedScopes, useMmol))],
-        ReportWorkspace.Build(registry, grantedScopes),
+        [.. registry.All.Select(dataset => Describe(dataset, grantedScopes, useMmol, a1cMmolMol))],
+        ReportWorkspace.Build(registry, grantedScopes, a1cMmolMol),
         FlagFactEntries(registry, grantedScopes));
 
     /// <summary>
@@ -309,6 +318,7 @@ internal sealed class ReportCatalogue(
             field.FlagFact.Range == ReportRangeFamily.None ? null : EnumWireNames<ReportRangeFamily>.Of(field.FlagFact.Range),
             FlagFacts.Scopes(dataset, field),
             field.FlagFact.Kind == ReportFlagFactKind.Period ? FlagFacts.MaxDays : null,
+            field.Glucose,
             field.FlagFact.Band)))];
 
     internal static string PanelKindLabel(ReportPanelKind kind) => kind switch
@@ -341,7 +351,7 @@ internal sealed class ReportCatalogue(
             [.. op.Marks(spec).Select(m => new CustomReportOpMark(EnumWireNames<ReportMark>.Of(m), Wire(op.DefaultBindings(m, spec))))]);
     }
 
-    private CustomReportDataset Describe(IReportDataset dataset, IReadOnlySet<string> granted, bool useMmol)
+    private CustomReportDataset Describe(IReportDataset dataset, IReadOnlySet<string> granted, bool useMmol, bool a1cMmolMol)
     {
         var permitted = Scope.Satisfies(granted, dataset.RequiredScope);
         var chartFields = dataset.FieldsFor(ReportPanelKind.Chart).Where(f => !f.Companion).ToList();
@@ -352,7 +362,7 @@ internal sealed class ReportCatalogue(
             dataset.RequiredScope,
             permitted,
             ReportParametersSchema.For(dataset.ParametersType),
-            [.. dataset.Fields.Select(f => Field(f.ResolveUnit(useMmol), dataset, granted))],
+            [.. dataset.Fields.Select(f => Field(f.ResolveUnit(useMmol, a1cMmolMol), dataset, granted))],
             [.. dataset.Marks.SelectMany(ReportMarks.XKinds).Distinct()
                 .Where(k => chartFields.Any(f => f.AxisKind == k)).Select(EnumWireNames<ReportXKind>.Of)],
             [.. dataset.PanelKinds.Select(k => new CustomReportDatasetPanelKind(

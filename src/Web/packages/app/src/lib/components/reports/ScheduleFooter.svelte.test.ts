@@ -2,16 +2,13 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, afterEach } from "vitest";
 import type { ActiveProfileSchedules } from "@nocturne/api-client";
-import {
-  glucoseUnits,
-  timeFormat,
-} from "#lib/stores/appearance-store.svelte.js";
+import { glucoseUnits, timeFormat } from "#lib/stores/appearance-store.svelte.js";
 import ScheduleFooter from "./ScheduleFooter.svelte";
 
 const profile = (
   profileName: string,
   share: number,
-  carbRatio: number,
+  carbRatio: number
 ): ActiveProfileSchedules => ({
   profileName,
   share,
@@ -52,9 +49,7 @@ describe("ScheduleFooter", () => {
       ],
     });
 
-    await expect
-      .element(page.getByText("3.9–10.0", { exact: true }))
-      .toBeVisible();
+    await expect.element(page.getByText("3.9–10.0", { exact: true })).toBeVisible();
   });
 
   it("names no profile when the window read only one", async () => {
@@ -85,11 +80,14 @@ describe("ScheduleFooter", () => {
   it.each([
     { applied: true, wording: /at 80%.*already in the schedules shown/ },
     { applied: false, wording: /at 80%.*not applied to the schedules shown/ },
-  ])("says whether the percentage is in the schedules (applied: $applied)", async ({ applied, wording }) => {
-    render(ScheduleFooter, {
-      profiles: [{ ...profile("Default", 1, 10), percentage: 80, adjustmentApplied: applied }],
-    });
+  ])(
+    "says whether the percentage is in the schedules (applied: $applied)",
+    async ({ applied, wording }) => {
+      render(ScheduleFooter, {
+        profiles: [{ ...profile("Default", 1, 10), percentage: 80, adjustmentApplied: applied }],
+      });
 
-    await expect.element(page.getByText(wording)).toBeVisible();
-  });
+      await expect.element(page.getByText(wording)).toBeVisible();
+    }
+  );
 });

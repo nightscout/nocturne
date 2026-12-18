@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Demo;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -61,14 +62,15 @@ public class DataSourceServiceStatsTests : IDisposable
     private NocturneDbContext NewContext() => _db.CreateContext(TenantId);
 
     private DataSourceService CreateService(NocturneDbContext context) => new(
-        new SourceOwnedDataRepository(context.AsFactory(), Mock.Of<IAuditContext>()),
-        new SourceOwnedDataRepository(context.AsFactory(), Mock.Of<IAuditContext>()),
+        new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor()),
+        new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor()),
         new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>()),
-        new ConnectorConfigurationRepository(context.AsFactory()),
+        new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
         _sensorGlucose.Object,
         _meterGlucose.Object,
         _calibrations.Object,
-        Mock.Of<IAuditContext>(),
+        Mock.Of<IRemoteControlRegistrationPurge>(),
+        new TestAuditActor(),
         _connectorConfig.Object,
         Nocturne.API.Tests.Infrastructure.ProfileActivationTestDeps.Writer(context),
         [],

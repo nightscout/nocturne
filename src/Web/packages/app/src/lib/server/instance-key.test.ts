@@ -60,9 +60,7 @@ describe("isTrustedInstanceRequest", () => {
 
   it("rejects a request with no instance key header", () => {
     expect(
-      isTrustedInstanceRequest(
-        makeRequest({ [INSTANCE_SERVICE_HEADER]: "nocturne-api" }),
-      ),
+      isTrustedInstanceRequest(makeRequest({ [INSTANCE_SERVICE_HEADER]: "nocturne-api" }))
     ).toBe(false);
     expect(isTrustedInstanceRequest(makeRequest({}))).toBe(false);
   });
@@ -75,16 +73,16 @@ describe("isTrustedInstanceRequest", () => {
         makeRequest({
           [INSTANCE_KEY_HEADER]: wrong,
           [INSTANCE_SERVICE_HEADER]: "nocturne-api",
-        }),
-      ),
+        })
+      )
     ).toBe(false);
     expect(
       isTrustedInstanceRequest(
         makeRequest({
           [INSTANCE_KEY_HEADER]: DIGEST.slice(0, 32),
           [INSTANCE_SERVICE_HEADER]: "nocturne-api",
-        }),
-      ),
+        })
+      )
     ).toBe(false);
   });
 
@@ -94,15 +92,13 @@ describe("isTrustedInstanceRequest", () => {
         makeRequest({
           [INSTANCE_KEY_HEADER]: INSTANCE_KEY,
           [INSTANCE_SERVICE_HEADER]: "nocturne-api",
-        }),
-      ),
+        })
+      )
     ).toBe(false);
   });
 
   it("rejects a valid digest with no service marker", () => {
-    expect(
-      isTrustedInstanceRequest(makeRequest({ [INSTANCE_KEY_HEADER]: DIGEST })),
-    ).toBe(false);
+    expect(isTrustedInstanceRequest(makeRequest({ [INSTANCE_KEY_HEADER]: DIGEST }))).toBe(false);
   });
 
   it("rejects everything when no instance key is configured", () => {
@@ -113,16 +109,16 @@ describe("isTrustedInstanceRequest", () => {
         makeRequest({
           [INSTANCE_KEY_HEADER]: DIGEST,
           [INSTANCE_SERVICE_HEADER]: "nocturne-api",
-        }),
-      ),
+        })
+      )
     ).toBe(false);
     expect(
       isTrustedInstanceRequest(
         makeRequest({
           [INSTANCE_KEY_HEADER]: "",
           [INSTANCE_SERVICE_HEADER]: "nocturne-api",
-        }),
-      ),
+        })
+      )
     ).toBe(false);
   });
 });

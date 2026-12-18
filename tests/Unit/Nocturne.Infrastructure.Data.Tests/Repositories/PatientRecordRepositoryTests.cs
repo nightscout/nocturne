@@ -1,4 +1,8 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -13,12 +17,13 @@ public class PatientRecordRepositoryTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
     private readonly PatientRecordRepository _repo;
+    private readonly Mock<IRecordChangePublisher> _publisher = new();
 
     public PatientRecordRepositoryTests()
     {
         _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
         _context = _db.CreateContext();
-        _repo = new PatientRecordRepository(new TestNocturneDbContextFactory(_context), NullLogger<PatientRecordRepository>.Instance);
+        _repo = new PatientRecordRepository(new TestNocturneDbContextFactory(_context), NullLogger<PatientRecordRepository>.Instance, _publisher.Object);
     }
 
     public void Dispose()
@@ -68,5 +73,61 @@ public class PatientRecordRepositoryTests : IDisposable
 
         await _repo.SetTakesNoInsulinAsync(false);
         _context.PatientRecords.AsNoTracking().Single().TakesNoInsulin.Should().BeFalse();
+    }
+
+    private async Task StoreTimezoneAsync(string? timezone)
+    {
+        var record = await _repo.GetOrCreateAsync();
+        record.Timezone = timezone;
+        await _repo.UpdateAsync(record, WriteOrigin.Live);
+        _publisher.Invocations.Clear();
+    }
+
+    private void VerifyPublished(int times) =>
+        _publisher.Verify(
+            p => p.PublishAsync(
+                It.Is<RecordsChanged>(b => b.Changes.Count == 1 && b.Changes[0].RecordType == typeof(PatientRecord)),
+                It.IsAny<CancellationToken>()),
+            Times.Exactly(times));
+
+    [Theory]
+    [InlineData(null, "Australia/Sydney")]
+    [InlineData("", "Australia/Sydney")]
+    [InlineData("Australia/Sydney", "Europe/London")]
+    [InlineData("Australia/Sydney", null)]
+    [InlineData("Australia/Sydney", "")]
+    [InlineData("Australia/Sydney", "australia/sydney")]
+    public async Task Update_ThatChangesTheTimezone_PublishesThePatientRecordOnce(string? stored, string? edited)
+    {
+        await StoreTimezoneAsync(stored);
+
+        await _repo.UpdateAsync(new PatientRecord { Timezone = edited }, WriteOrigin.Live);
+
+        VerifyPublished(1);
+        _publisher.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(null, "")]
+    [InlineData("", null)]
+    [InlineData("Australia/Sydney", "Australia/Sydney")]
+    public async Task Update_ThatLeavesTheTimezone_PublishesNothing(string? stored, string? edited)
+    {
+        await StoreTimezoneAsync(stored);
+
+        await _repo.UpdateAsync(new PatientRecord { Timezone = edited, PreferredName = "Sam" }, WriteOrigin.Live);
+
+        _publisher.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task TheSettersAndGetOrCreate_PublishNothing()
+    {
+        await _repo.GetOrCreateAsync();
+        await _repo.SetCarbAbsorptionRateAsync(30);
+        await _repo.SetTakesNoInsulinAsync(true);
+
+        _publisher.VerifyNoOtherCalls();
     }
 }

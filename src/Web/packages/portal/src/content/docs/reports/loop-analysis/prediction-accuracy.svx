@@ -12,11 +12,13 @@ Your loop predicts your glucose, and it makes its decisions from these
 predictions. This page compares the predictions with the readings that followed
 them, at 30, 60, 90 and 120 minutes ahead.
 
-The [Loop Analysis overview](/docs/reports/loop-analysis) tells you about the
+The [Loop analysis overview](/docs/reports/loop-analysis) tells you about the
 filters, net loop correction and how to read the charts. They are the same on
 all the pages.
 
 <Screenshot id="loop-analysis-predictions" />
+
+The page shows these figures:
 
 - **Bias** is the average of _prediction minus reading_. A positive bias means
   that the predictions were too high. A negative bias means that they were too
@@ -68,8 +70,7 @@ Two curves select the predictions that the report can check:
   increases above the target. So its long horizons come only from predictions
   that did not increase above the target.
 
-If your access does not include treatments, the report hides the curves that
-it checks only in some contexts: IOB, zero temp and COB. The page names these
-curves.
-The contexts come from treatments.
+The contexts come from treatments. If your access does not include treatments,
+the report hides the curves that it checks only in some contexts: IOB, zero temp
+and COB. The page names these curves.
 

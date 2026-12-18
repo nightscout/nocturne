@@ -14,6 +14,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// string, so a match on the literal is enough: longer text such as a label does not match.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class PublicSubjectNameGuardTests
 {
     private const string FilterPath =

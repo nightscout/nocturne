@@ -1,7 +1,9 @@
+using Nocturne.API.Helpers;
 using Nocturne.Core.Constants;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Identity;
 using Nocturne.Core.Clinical.LoopAnalysis;
 
 namespace Nocturne.API.Controllers.V4.Base;
@@ -140,7 +142,7 @@ public static class V4ReadLimits
         descending = sort == "timestamp_desc";
         return sort is "timestamp_desc" or "timestamp_asc"
             ? null
-            : controller.BadRequestProblem($"Invalid sort value '{sort}'. Must be 'timestamp_asc' or 'timestamp_desc'.");
+            : controller.BadRequestProblem($"Invalid sort value '{LogText.Quote(sort)}'. Must be 'timestamp_asc' or 'timestamp_desc'.");
     }
 
     /// <summary>
@@ -244,6 +246,10 @@ public static class V4Problems
     /// <summary>The 400 problem a V4 action answers a refused request with.</summary>
     public static ObjectResult BadRequestProblem(this ControllerBase controller, string? detail) =>
         controller.Problem(detail: detail, statusCode: 400, title: "Bad Request");
+
+    /// <summary>The 400 problem an enrolment answers with when a member of the tenant holds its username.</summary>
+    public static ObjectResult UsernameTaken(this ControllerBase controller) =>
+        controller.BadRequestProblem(UsernameRules.TakenMessage);
 
     /// <summary>
     /// The 400 problem a V4 action answers refused fields with, each field's reasons under its name.

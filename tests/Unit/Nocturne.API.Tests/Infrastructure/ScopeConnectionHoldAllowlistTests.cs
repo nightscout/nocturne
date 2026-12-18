@@ -9,6 +9,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// listed file is not covered by its neighbour. A new caller is added here deliberately or not at all.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ScopeConnectionHoldAllowlistTests
 {
     private static readonly AllowlistFence Holders = new(

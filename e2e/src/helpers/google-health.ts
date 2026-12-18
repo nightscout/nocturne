@@ -3,7 +3,7 @@ import { ApiClient, eventually } from "./http.ts";
 import { instanceKeyHeaders } from "./instance-key.ts";
 import type { Tenant } from "./tenant.ts";
 
-export const googleTypes = ["steps", "heart-rate", "weight", "sleep"];
+export const googleTypes = ["steps", "heart-rate", "weight", "sleep", "nutrition-log", "hydration-log"];
 
 export interface GoogleStatus {
   connected: boolean;
@@ -55,7 +55,7 @@ export async function waitForGoogleSync(tenant: Tenant, previous?: string | null
   }, { timeoutMs: 45_000, what: "Google Health import completion" });
 }
 
-interface Reading { _id: string; mills: number; bpm?: number; metric?: number; weightKg?: number }
+interface Reading { _id: string; mills: number; bpm?: number; metric?: number; weightKg?: number; volumeMl?: number }
 interface Sleep { id: string; startTime: string; endTime: string; durationMs: number }
 
 export async function googleReadings(tenant: Tenant) {
@@ -63,7 +63,8 @@ export async function googleReadings(tenant: Tenant) {
   const steps = await tenant.api.ok<Reading[]>("GET", "/api/v4/StepCount?count=100");
   const weight = await tenant.api.ok<Reading[]>("GET", "/api/v4/body-weight?count=100");
   const sleep = await tenant.api.ok<{ data: Sleep[] }>("GET", "/api/v4/sleep/sessions");
-  return { heart, steps, weight, sleep: sleep.data };
+  const fluid = await tenant.api.ok<Reading[]>("GET", "/api/v4/FluidIntake?count=100");
+  return { heart, steps, weight, sleep: sleep.data, fluid };
 }
 
 // Upserts can refresh storage metadata; compare the stored health records themselves.
@@ -73,5 +74,6 @@ export function googleRecordSnapshot(readings: Awaited<ReturnType<typeof googleR
     steps: readings.steps.map(({ _id, mills, metric }) => ({ _id, mills, metric })).sort((a, b) => a._id.localeCompare(b._id)),
     weight: readings.weight.map(({ _id, mills, weightKg }) => ({ _id, mills, weightKg })).sort((a, b) => a._id.localeCompare(b._id)),
     sleep: readings.sleep.map(({ id, startTime, endTime, durationMs }) => ({ id, startTime, endTime, durationMs })).sort((a, b) => a.id.localeCompare(b.id)),
+    fluid: readings.fluid.map(({ _id, mills, volumeMl }) => ({ _id, mills, volumeMl })).sort((a, b) => a._id.localeCompare(b._id)),
   };
 }

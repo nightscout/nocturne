@@ -41,7 +41,7 @@ public class TreatmentDecomposerDeviceEventReactionTests : IDisposable
             .Returns(Task.CompletedTask);
 
         _decomposer = TreatmentDecomposerDoubles.Stored(
-            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), Mock.Of<IAuditContext>(), deviceEventReactor: reactor.Object);
+            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new TestAuditActor(), deviceEventReactor: reactor.Object);
     }
 
     public void Dispose()

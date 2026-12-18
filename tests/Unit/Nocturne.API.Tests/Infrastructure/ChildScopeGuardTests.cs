@@ -24,6 +24,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// a delegate or a reflection call that names none of these.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public partial class ChildScopeGuardTests
 {
     private const string JobScope = nameof(TenantJobScope);
@@ -56,6 +57,7 @@ public partial class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Compatibility/DiscrepancyMaintenanceService.cs: DiscrepancyMaintenanceService.PerformMaintenanceAsync",
         "src/API/Nocturne.API/Services/Connectors/Tandem/TandemDedupeSnapshotsCommand.cs: TandemDedupeSnapshotsCommand.RunAsync",
         "src/API/Nocturne.API/Services/Connectors/Tandem/TandemRedateCommand.cs: TandemRedateCommand.RunAsync",
+        "src/API/Nocturne.API/Services/Database/DatabaseStartup.cs: DatabaseStartup.Production",
         "src/API/Nocturne.API/Services/Health/GoogleHealth/GoogleHealthWorker.cs: GoogleHealthWorker.ProcessRequestsAsync",
         "src/API/Nocturne.API/Services/Health/GoogleHealth/GoogleHealthWorker.cs: GoogleHealthWorker.SyncTenantAsync",
         "src/API/Nocturne.API/Services/Health/GoogleHealth/PostgresGoogleHealthGrantHolders.cs: PostgresGoogleHealthGrantHolders.AdoptAsync",
@@ -64,6 +66,13 @@ public partial class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyChangeService.cs: InstanceKeyChangeService.ReconcilePlatformAsync",
         "src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyChangeService.cs: InstanceKeyChangeService.ReconcileTenantAsync",
         "src/API/Nocturne.API/Services/Platform/Releases/ReleaseNoticeJob.cs: ReleaseNoticeJob.NotifyOwnersAsync",
+        "src/API/Nocturne.API/Services/Alerts/RelayDeliveryWatch.cs: RelayDeliveryWatch.CheckAsync",
+        "src/API/Nocturne.API/Services/Relay/RelayDiscordNoticeSweep.cs: RelayDiscordNoticeSweep.ClearLinkedAsync",
+        "src/API/Nocturne.API/Services/Relay/RelayDiscordNoticeSweep.cs: RelayDiscordNoticeSweep.OpenTenantScope",
+        "src/API/Nocturne.API/Services/Relay/RelayDiscordNoticeSweep.cs: RelayDiscordNoticeSweep.SweepAsync",
+        "src/API/Nocturne.API/Services/Relay/RelayEndingNoticeJob.cs: RelayEndingNoticeJob.CheckAsync",
+        "src/API/Nocturne.API/Services/Relay/RelayEndingNoticeJob.cs: RelayEndingNoticeJob.RecipientsAsync",
+        "src/API/Nocturne.API/Services/Relay/RelayOutageNoticeJob.cs: RelayOutageNoticeJob.NotifyAsync",
         "src/API/Nocturne.API/Services/Seeding/SampleDataLiveFeedService.cs: SampleDataLiveFeedService.AdvanceAllAsync",
         "src/API/Nocturne.API/Services/V4/RawMmolProfileNotifier.cs: RawMmolProfileNotifier.NotifyAsync",
 
@@ -111,8 +120,8 @@ public partial class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Migration/MigrationJobService.cs: MigrationJob.MigrateMongoDecomposedCollectionAsync",
         "src/API/Nocturne.API/Services/Migration/MigrationJobService.cs: MigrationJob.MigratePagedCollectionAsync",
         "src/API/Nocturne.API/Services/Migration/MigrationJobService.cs: MigrationJob.MigrateProfilesViaApiAsync",
-        "src/API/Nocturne.API/Services/Migration/MigrationJobService.cs: MigrationJob.TransformDeviceStatusAsync",
         "src/API/Nocturne.API/Services/Migration/MigrationJobService.cs: MigrationJob.TransformProfileAsync",
+        "src/API/Nocturne.API/Services/Profiles/ProfileMoveStamper.cs: ProfileMoveStamper.RunAsync",
         "src/API/Nocturne.API/Services/Seeding/SampleDataSeeder.cs: SampleDataSeeder.SeedInTenantScopeAsync",
         "src/API/Nocturne.API/Services/V4/LoopClosedLoopStamper.cs: LoopClosedLoopStamper.RunAsync",
         "src/API/Nocturne.API/Services/V4/TempBasalRateReresolver.cs: TempBasalRateReresolver.RunAsync",

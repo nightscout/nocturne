@@ -1,10 +1,10 @@
-using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Treatments;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -26,7 +26,7 @@ public class TreatmentReadServiceFindWindowTests
     [Fact]
     public async Task ReadService_PushesWindowDownToProjection()
     {
-        var projection = new Mock<IV4ToLegacyProjectionService>();
+        var projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
         projection.SetupWindowRead(Array.Empty<Treatment>());
 
         await NewReadService(projection.Object, NullLogger<TreatmentReadService>.Instance).QueryAsync(
@@ -48,7 +48,7 @@ public class TreatmentReadServiceFindWindowTests
         var projected = Enumerable.Range(0, maxFilterFetch)
             .Select(i => new Treatment { EventType = "Note", Mills = i })
             .ToList();
-        var projection = new Mock<IV4ToLegacyProjectionService>();
+        var projection = new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups();
         projection.SetupWindowRead(projected, range => range.Limit == maxFilterFetch);
         var logger = new Mock<ILogger<TreatmentReadService>>();
 
@@ -64,9 +64,11 @@ public class TreatmentReadServiceFindWindowTests
 
     private static TreatmentReadService NewReadService(
         IV4ToLegacyProjectionService projection, ILogger<TreatmentReadService> logger) =>
-        new(projection, Mock.Of<ITreatmentDecomposer>(),
-            Mock.Of<ITempBasalRepository>(), Mock.Of<IBolusRepository>(), Mock.Of<ICarbIntakeRepository>(),
-            Mock.Of<IBGCheckRepository>(), Mock.Of<INoteRepository>(), Mock.Of<IDeviceEventRepository>(),
-            Mock.Of<IBolusCalculationRepository>(), Mock.Of<IProfileActivationRepository>(), Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(), logger);
+        new(
+            projection,
+            Mock.Of<ITreatmentDecomposer>(),
+            TestLegacyRepositories.Of(),
+            Mock.Of<IStateSpanService>(),
+            new NeverSentUpstream(),
+            logger);
 }

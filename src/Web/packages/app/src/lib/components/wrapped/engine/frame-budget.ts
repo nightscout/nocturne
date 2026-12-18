@@ -16,7 +16,10 @@ export class FrameBudget {
   #overSince: number | undefined;
   #tripped = false;
 
-  /** Records a frame drawn at `now`. True from the frame the average has been over budget long enough. */
+  /**
+   * Records a frame drawn at `now`. True from the frame the average has been over budget long
+   * enough.
+   */
   frame(now: number): boolean {
     if (this.#tripped) return true;
     const last = this.#last;

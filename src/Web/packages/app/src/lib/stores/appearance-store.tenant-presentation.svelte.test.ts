@@ -22,7 +22,8 @@ function storedCookie(store: Store) {
 
 /**
  * A guest is drawn with the tenant owner's presentation only where the guest has set nothing, and
- * nothing the guest did not choose, the owner's values or the defaults, is stored as the guest's own.
+ * nothing the guest did not choose, the owner's values or the defaults, is stored as the guest's
+ * own.
  */
 describe("applyTenantPresentation", () => {
   beforeEach(() => {
@@ -157,7 +158,8 @@ describe("presentOwnerPreferences", () => {
 
 /**
  * The base-domain cookie reaches every tenant on a shared device, but a tenant has default units of
- * its own, so this device's units are kept per tenant host and the base-domain cookie carries none.
+ * its own, so this device's units are kept per tenant host and the base-domain cookie carries
+ * none.
  */
 describe("glucose units on a device shared across tenants", () => {
   beforeEach(() => {
@@ -197,7 +199,10 @@ describe("glucose units on a device shared across tenants", () => {
     const store = await loadStore();
     const writes: string[] = [];
     const cookie = Object.getOwnPropertyDescriptor(Document.prototype, "cookie")!;
-    vi.spyOn(Document.prototype, "cookie", "set").mockImplementation(function (this: Document, value: string) {
+    vi.spyOn(Document.prototype, "cookie", "set").mockImplementation(function (
+      this: Document,
+      value: string
+    ) {
       writes.push(value);
       cookie.set!.call(this, value);
     });
@@ -210,10 +215,12 @@ describe("glucose units on a device shared across tenants", () => {
     }
 
     expect(writes).toContain("nocturne-glucose-units=mmol;path=/;max-age=31536000;SameSite=Lax");
-    expect(writes.filter((write) => write.startsWith("nocturne-glucose-units="))).not.toContainEqual(
-      expect.stringContaining("domain=")
+    expect(
+      writes.filter((write) => write.startsWith("nocturne-glucose-units="))
+    ).not.toContainEqual(expect.stringContaining("domain="));
+    expect(writes).toContainEqual(
+      expect.stringMatching(/^nocturne-prefs=.+;domain=\.nocturne\.run$/)
     );
-    expect(writes).toContainEqual(expect.stringMatching(/^nocturne-prefs=.+;domain=\.nocturne\.run$/));
   });
 });
 

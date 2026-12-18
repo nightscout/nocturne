@@ -199,6 +199,30 @@ public class AlertDeliveryTimeoutTests
         row.LastError.Should().Contain("did not answer");
     }
 
+    [Fact]
+    public async Task A_fire_records_the_reason_the_chat_dispatch_route_refused_it_for()
+    {
+        var channel = new AlertRuleChannelSnapshot(
+            Guid.NewGuid(), Guid.NewGuid(), ChannelType.DiscordChannel, "123456789012345678", null, 0);
+        var seam = await SeamAsync(chatBot: new RefusesDispatch());
+
+        await seam.Service.DispatchAsync(seam.InstanceId, [channel], Payload(), CancellationToken.None);
+
+        var row = await seam.RowAsync();
+        row.Status.Should().Be("failed");
+        row.LastError.Should().Be("400: Invalid alert dispatch");
+    }
+
+    private sealed class RefusesDispatch : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent("""{ "error": "Invalid alert dispatch" }"""),
+            });
+    }
+
     private const string WebhookRequestSenderName = Nocturne.API.Services.Alerts.Webhooks.WebhookRequestSender.HttpClientName;
 
     /// <summary>Refuses <c>refuse</c>, never answers the <c>hang</c> URLs, and answers 200 to the rest.</summary>
@@ -277,7 +301,8 @@ public class AlertDeliveryTimeoutTests
         }
     }
 
-    private static async Task<Seam> SeamAsync(TimeSpan? webhookTimeout = null, TimeSpan? chatBotTimeout = null)
+    private static async Task<Seam> SeamAsync(
+        TimeSpan? webhookTimeout = null, TimeSpan? chatBotTimeout = null, HttpMessageHandler? chatBot = null)
     {
         IDbContextFactory<NocturneDbContext> db = TestDbContextFactory.ForInMemoryDatabase($"delivery_timeout_{Guid.NewGuid()}", Tenant);
 
@@ -301,7 +326,7 @@ public class AlertDeliveryTimeoutTests
                 WebhookTestHarness.Sender(new NeverAnswers(), webhookTimeout),
                 WebhookTestHarness.Encryption(),
                 NullLogger<WebhookProvider>.Instance))
-            .AddSingleton(ChatBot(new NeverAnswers(), chatBotTimeout))
+            .AddSingleton(ChatBot(chatBot ?? new NeverAnswers(), chatBotTimeout))
             .BuildServiceProvider();
 
         var service = DeliveryServices.Build(

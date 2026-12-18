@@ -349,10 +349,10 @@ function donorOutline(doc: SceneDocument): [number, number][] {
  * with `unpacked` items still to go.
  */
 export function packingSuitcaseScene(
-  module: Pick<WasmModule, 'catalogueScene'>,
+  module: Pick<WasmModule, 'catalogueScene' | 'defaultSeed'>,
   width: number,
   height: number,
-  { packed, unpacked, seed = 0, dpr = 1 }: PackingSuitcaseOptions,
+  { packed, unpacked, seed = module.defaultSeed(), dpr = 1 }: PackingSuitcaseOptions,
 ): PackingSuitcaseScene {
   const simResolution = Math.min(MAX_SIM_RESOLUTION, dropSimResolution(Math.round(Math.max(width, height) * dpr)));
   const doc = JSON.parse(

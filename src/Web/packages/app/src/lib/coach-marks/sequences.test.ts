@@ -10,12 +10,24 @@ const SRC = fileURLToPath(new URL("../..", import.meta.url));
 /** Keys attached with no sequence around them. Each one is eligible on every page load. */
 const STANDALONE_KEYS: readonly string[] = [];
 
-/** Its `coachmark` call attaches the key passed to `loopAnalysisMark`, so the scan reads those calls. */
-const KEY_FORWARDER = join("lib", "components", "reports", "loop-analysis", "loop-analysis-tour.svelte.ts");
+/**
+ * Its `coachmark` call attaches the key passed to `loopAnalysisMark`, so the scan reads those
+ * calls.
+ */
+const KEY_FORWARDER = join(
+  "lib",
+  "components",
+  "reports",
+  "loop-analysis",
+  "loop-analysis-tour.svelte.ts"
+);
 
 interface Attachment {
   file: string;
-  /** The literal key of each attachment in the call, by `key:` or `coachFor`; null for one that is not a literal. */
+  /**
+   * The literal key of each attachment in the call, by `key:` or `coachFor`; null for one that is
+   * not a literal.
+   */
   keys: (string | null)[];
 }
 
@@ -42,7 +54,7 @@ export function findAttachments(source: string, file: string): Attachment[] {
     const keyAt = match[1] === "coachmark" ? /\b(?:key:|coachFor\()\s*/ : /^\s*/;
     const literal = /(?:"([^"]*)"|'([^']*)'|(\S))/;
     const keys = [...body.matchAll(new RegExp(keyAt.source + literal.source, "g"))].map(
-      ([, double, single]) => double ?? single ?? null,
+      ([, double, single]) => double ?? single ?? null
     );
     // The forwarder's own coachmark call, its signature and its doc comment carry the key by name.
     if (file === KEY_FORWARDER && keys.every((key) => key === null)) continue;
@@ -57,9 +69,7 @@ function scanApp(): Attachment[] {
     skip: ["generated"],
   })
     .filter((path) => !/\.test\./.test(basename(path)))
-    .flatMap((path) =>
-      findAttachments(readFileSync(path, "utf8"), relative(SRC, path))
-    );
+    .flatMap((path) => findAttachments(readFileSync(path, "utf8"), relative(SRC, path)));
 }
 
 const attachments = scanApp();
@@ -85,7 +95,7 @@ describe("coach mark keys and their attachment sites", () => {
   it("attaches no key outside a sequence unless it is declared standalone", () => {
     const steps = new Set(sequenceSteps);
     const stray = [...attachedKeys].filter(
-      (key) => key !== null && !steps.has(key) && !STANDALONE_KEYS.includes(key),
+      (key) => key !== null && !steps.has(key) && !STANDALONE_KEYS.includes(key)
     );
     expect(stray).toEqual([]);
   });
@@ -94,7 +104,7 @@ describe("coach mark keys and their attachment sites", () => {
     const dashboard = new Set(
       attachments
         .filter((a) => a.file === join("routes", "(authenticated)", "+page.svelte"))
-        .flatMap((a) => a.keys),
+        .flatMap((a) => a.keys)
     );
     expect(sequences["quick-tour"].steps.filter((key) => !dashboard.has(key))).toEqual([]);
   });
@@ -105,7 +115,7 @@ describe("the attachment scan", () => {
     const found = findAttachments(
       `<div {@attach coachmark({ key: "tour.one", title: "a (b" })}></div>
        <div {@attach coachmark([{ key: 'tour.two', title: "x" }, { key: "tour.three" }])}></div>`,
-      "fixture.svelte",
+      "fixture.svelte"
     ).flatMap((a) => a.keys);
 
     expect(found).toEqual(["tour.one", "tour.two", "tour.three"]);
@@ -116,7 +126,7 @@ describe("the attachment scan", () => {
     const found = findAttachments(
       `<div {@attach coachmark({ ...coachFor("tour.one"), completeOn: { event: "click" } })}></div>
        <div {@attach loopAnalysisMark("tour.two")}></div>`,
-      "fixture.svelte",
+      "fixture.svelte"
     ).flatMap((a) => a.keys);
 
     expect(found).toEqual(["tour.one", "tour.two"]);

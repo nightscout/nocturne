@@ -3,6 +3,7 @@
   import { getGlucoseChartContext } from "../context.svelte.js";
   import { getGlucoseColor } from "../colors.js";
   import { markerKey } from "../keys.js";
+  import { markerHover } from "../marker-hover.js";
 
   /**
    * Outline each diamond in the foreground colour instead of cutting it out of the chart, for a
@@ -24,7 +25,7 @@
       {@const yPos = chartCtx.yScale(glucoseScale(marker.glucose))}
       {@const color = getGlucoseColor(marker.glucose, thresholds)}
       <!-- Diamond marker for fingerprick BG readings -->
-      <Group x={xPos} y={yPos}>
+      <Group x={xPos} y={yPos} {...markerHover(chartCtx, ctx, marker.time)}>
         <polygon
           points="0,-7 7,0 0,7 -7,0"
           fill={color}

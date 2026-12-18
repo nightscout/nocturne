@@ -17,10 +17,9 @@ function load(): string[] {
 }
 
 /**
- * Alarms someone pressed Seen on from this device. A public link is one viewer
- * to the server however many screens open it, so its receipt cannot say which
- * screen saw the alarm; this does. Kept in localStorage so a tablet that
- * reloads does not show the alarm again.
+ * Alarms someone pressed Seen on from this device. A public link is one viewer to the server
+ * however many screens open it, so its receipt cannot say which screen saw the alarm; this does.
+ * Kept in localStorage so a tablet that reloads does not show the alarm again.
  */
 const seenOnThisDevice = new SvelteSet<string>(load());
 
@@ -31,9 +30,9 @@ export function markSeenOnThisDevice(id: string): void {
 }
 
 /**
- * Whether a viewer without an account has already seen this alarm here. A
- * guest link is one device, so its own receipt also counts; a public link's
- * receipt may come from another screen, so only this device's press does.
+ * Whether a viewer without an account has already seen this alarm here. A guest link is one device,
+ * so its own receipt also counts; a public link's receipt may come from another screen, so only
+ * this device's press does.
  */
 export function seenHere(
   alert: ActiveExcursionResponse,

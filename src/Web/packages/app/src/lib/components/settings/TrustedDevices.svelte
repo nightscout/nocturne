@@ -1,21 +1,17 @@
 <script lang="ts">
-  import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
+  import { createMessageState } from "#lib/hooks/message-state.svelte.js";
+  import MessageBanner from "#lib/forms/MessageBanner.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import MonitorSmartphone from "@lucide/svelte/icons/monitor-smartphone";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Clock from "@lucide/svelte/icons/clock";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { formatMediumDate } from "#lib/utils/formatting.js";
-  import {
-    list,
-    revoke,
-    revokeAll,
-  } from "#lib/api/generated/trustedDevices.generated.remote.js";
+  import { list, revoke, revokeAll } from "#lib/api/generated/trustedDevices.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
 
@@ -24,49 +20,34 @@
 
   let isRemoving = $state<string | null>(null);
   let isRemovingAll = $state(false);
-  let errorMessage = $state<string | null>(null);
-  let successMessage = $state<string | null>(null);
 
-  function clearMessages() {
-    setTimeout(() => {
-      successMessage = null;
-      errorMessage = null;
-    }, 3000);
-  }
+  const message = createMessageState({ clearAfterMs: 3000 });
 
   async function handleRemove(id: string) {
     isRemoving = id;
-    errorMessage = null;
+    message.clear();
     try {
       await revoke(id);
-      successMessage = "Device removed.";
+      message.success("Device removed.", { wash: false });
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
-      errorMessage = describeSubmitError(
-        err,
-        "Could not remove the device. Try again."
-      );
+      message.error(describeSubmitError(err, "Could not remove the device. Try again."));
     } finally {
       isRemoving = null;
-      clearMessages();
     }
   }
 
   async function handleRemoveAll() {
     isRemovingAll = true;
-    errorMessage = null;
+    message.clear();
     try {
       await revokeAll();
-      successMessage = "All trusted devices removed.";
+      message.success("All trusted devices removed.", { wash: false });
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
-      errorMessage = describeSubmitError(
-        err,
-        "Could not remove the trusted devices. Try again."
-      );
+      message.error(describeSubmitError(err, "Could not remove the trusted devices. Try again."));
     } finally {
       isRemovingAll = false;
-      clearMessages();
     }
   }
 </script>
@@ -103,25 +84,14 @@
           </Button>
         {/snippet}
         {#snippet description()}
-          The next sign-in on each device will need an authenticator code.
-          The devices stay signed in.
+          The next sign-in on each device will need an authenticator code. The devices stay signed
+          in.
         {/snippet}
       </ConfirmDialog>
     {/if}
   </div>
 
-  {#if errorMessage}
-    <div
-      class="flex items-start gap-3 rounded-md border border-destructive/20 bg-destructive/5 p-3"
-    >
-      <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-      <p class="text-sm text-destructive">{errorMessage}</p>
-    </div>
-  {/if}
-
-  {#if successMessage}
-    <SuccessBanner wash={false}>{successMessage}</SuccessBanner>
-  {/if}
+  <MessageBanner message={message.current} />
 
   {#if devices.length === 0}
     <EmptyState
@@ -147,15 +117,11 @@
                     {device.deviceDescription ?? "Unknown device"}
                   </span>
                   {#if device.isCurrent}
-                    <Badge variant="secondary" class="shrink-0">
-                      This device
-                    </Badge>
+                    <Badge variant="secondary" class="shrink-0">This device</Badge>
                   {/if}
                 </Card.Title>
                 <Card.Description>
-                  <span
-                    class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
-                  >
+                  <span class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                     {#if device.createdAt}
                       <span>Trusted {formatMediumDate(device.createdAt)}</span>
                     {/if}

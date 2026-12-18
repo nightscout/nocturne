@@ -69,8 +69,20 @@
 
 <nav aria-label="What the chart shows" class="space-y-4" data-testid="event-view-rail">
   {#if ws.show === "each"}
-    {@render list("rail-up", "Up", ws.upChoices.map((o) => ({ id: o.id, label: outcomeLabel(o.id) })), ws.up, pickUp)}
-    {@render list("rail-along", "Along", ws.alongChoices.map((a) => ({ id: a, label: alongLabel(a) })), ws.along, pickAlong)}
+    {@render list(
+      "rail-up",
+      "Up",
+      ws.upChoices.map((o) => ({ id: o.id, label: outcomeLabel(o.id) })),
+      ws.up,
+      pickUp
+    )}
+    {@render list(
+      "rail-along",
+      "Along",
+      ws.alongChoices.map((a) => ({ id: a, label: alongLabel(a) })),
+      ws.along,
+      pickAlong
+    )}
     {#if ws.fitApplies}
       <div class="flex items-center gap-2 px-2">
         <Switch
@@ -81,10 +93,18 @@
         <Label for="rail-fit" variant="option">Line through the points</Label>
       </div>
     {:else}
-      <p class="px-2 text-xs text-muted-foreground" data-testid="no-fit">No line along the time of day</p>
+      <p class="px-2 text-xs text-muted-foreground" data-testid="no-fit">
+        No line along the time of day
+      </p>
     {/if}
   {:else if ws.show === "spread"}
-    {@render list("rail-figure", "Figure", ws.figureChoices.map((o) => ({ id: o.id, label: outcomeLabel(o.id) })), ws.figure, pickFigure)}
+    {@render list(
+      "rail-figure",
+      "Figure",
+      ws.figureChoices.map((o) => ({ id: o.id, label: outcomeLabel(o.id) })),
+      ws.figure,
+      pickFigure
+    )}
   {:else if ws.show === "when"}
     {@render list("rail-when", "Count the events", whens, ws.event.when, pickWhen)}
   {/if}

@@ -206,6 +206,18 @@ internal sealed class TotpStepUpTokenEntityConfiguration : IEntityTypeConfigurat
     }
 }
 
+internal sealed class PendingIdentityLinkEntityConfiguration : IEntityTypeConfiguration<PendingIdentityLinkEntity>
+{
+    public void Configure(EntityTypeBuilder<PendingIdentityLinkEntity> entity)
+    {
+        entity.HasIndex(e => e.SubjectId);
+        // The cleanup sweep deletes by expiry.
+        entity.HasIndex(e => e.ExpiresAt);
+        entity.HasOne(e => e.Subject).WithMany().HasForeignKey(e => e.SubjectId).OnDelete(DeleteBehavior.Cascade);
+        entity.HasOne(e => e.Provider).WithMany().HasForeignKey(e => e.ProviderId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 internal sealed class SpentPasskeyChallengeEntityConfiguration : IEntityTypeConfiguration<SpentPasskeyChallengeEntity>
 {
     public void Configure(EntityTypeBuilder<SpentPasskeyChallengeEntity> entity)

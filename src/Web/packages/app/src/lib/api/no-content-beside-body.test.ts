@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  ProfileActivationsClient,
-  TransmitterStatusClient,
-} from "@nocturne/api-client";
+import { ProfileActivationsClient, TransmitterStatusClient } from "@nocturne/api-client";
 
 const answering = (body: string) => ({
   fetch: async () =>
@@ -13,8 +10,7 @@ const answering = (body: string) => ({
 });
 
 describe("the transmitter status through the generated client", () => {
-  const client = (body: string) =>
-    new TransmitterStatusClient("http://api.test", answering(body));
+  const client = (body: string) => new TransmitterStatusClient("http://api.test", answering(body));
 
   it.each(['{"status":null}', "{}"])(
     "answers no status as an empty status, not an error: %s",
@@ -36,8 +32,7 @@ describe("the transmitter status through the generated client", () => {
 });
 
 describe("the active profile activation through the generated client", () => {
-  const client = (body: string) =>
-    new ProfileActivationsClient("http://api.test", answering(body));
+  const client = (body: string) => new ProfileActivationsClient("http://api.test", answering(body));
 
   it.each(['{"activation":null}', "{}"])(
     "answers no activation as an empty activation, not an error: %s",

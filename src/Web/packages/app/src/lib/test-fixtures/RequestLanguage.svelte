@@ -5,7 +5,10 @@
 -->
 <script lang="ts" generics="P extends object">
   import type { Component } from "svelte";
-  import { setPreferencesContext, type SupportedLocale } from "#lib/stores/appearance-store.svelte.js";
+  import {
+    setPreferencesContext,
+    type SupportedLocale,
+  } from "#lib/stores/appearance-store.svelte.js";
 
   interface Props {
     language: SupportedLocale;

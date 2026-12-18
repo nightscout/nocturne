@@ -34,17 +34,20 @@ public class OperatorConfiguration
     /// delivered:
     /// <code>
     /// {
-    ///   "kind": "recovery" | "email_confirmation",
+    ///   "kind": "recovery" | "email_confirmation" | "sign_in_method_added",
     ///   "email": "the recipient address",
     ///   "link": "https://{slug}.{base domain}/auth/recovery?code=...",
     ///   "expiresAt": "2026-11-21T10:30:00Z",
     ///   "siteSlug": "the site's slug",
     ///   "siteDisplayName": "the site's display name",
-    ///   "accountDisplayName": "the display name of the account the link is for"
+    ///   "accountDisplayName": "the display name of the account the link is for",
+    ///   "providerName": "the identity provider added, for sign_in_method_added only"
     /// }
     /// </code>
     /// The link is a bearer secret until it expires: the receiver must send it only to the address
-    /// named and must not log it.
+    /// named and must not log it. A <c>sign_in_method_added</c> message is a notice that an identity
+    /// provider was added to the account as a way to sign in: its link is the account page
+    /// (<c>/settings/account</c>) with no code, and its <c>expiresAt</c> is null.
     /// </summary>
     public string? AccountLinkWebhookUrl { get; set; }
 
@@ -58,6 +61,27 @@ public class OperatorConfiguration
     /// means no link. The link must be https on the base domain or a domain of <see cref="NotificationLinkDomains"/>.
     /// </summary>
     public string? ReferralLinkWebhookUrl { get; set; }
+
+    /// <summary>
+    /// Optional webhook URL told when a member who owns a site confirms their own email address: by
+    /// following the confirmation link, by a provider sign-in that completed with the address
+    /// verified, or by linking a provider whose verified address is the one on the account. While it
+    /// is unset nothing is sent. When configured, Nocturne POSTs the confirmed address and the time it
+    /// was confirmed as the account holds them when the message is sent:
+    /// <code>
+    /// { "subjectId": "...", "email": "the confirmed address", "confirmedAt": "2026-11-21T10:30:00.123456Z" }
+    /// </code>
+    /// and reads only the status of the answer. Delivery is best effort: it runs off the request, is
+    /// tried a few times in this process and then given up and logged, and a restart drops what is
+    /// pending. Messages can arrive out of order, so a receiver must drop one whose
+    /// <c>confirmedAt</c> is older than the last it stored for that subject. Only an owner of a site
+    /// is sent, since the people who own sites are the ones an operator bills. An address the
+    /// operator sets or confirms through the admin API is not sent, so an operator that writes the
+    /// address back on this call does not receive its own write. Like every operator webhook the
+    /// request carries no credential of its own: the receiver authenticates it by a secret in the
+    /// URL it configured here.
+    /// </summary>
+    public string? EmailConfirmedWebhookUrl { get; set; }
 
     /// <summary>
     /// Whether <paramref name="url"/> is unset or an absolute http or https URL, the only webhook

@@ -108,6 +108,12 @@ public class PostgreSqlConfiguration
     public int HistoryCommitMarginMilliseconds { get; set; } = (int)HistoryCommitMargin.Default.TotalMilliseconds;
 
     /// <summary>
+    /// Whether startup applies the pending migrations or only checks that none are pending; see
+    /// <see cref="Configuration.StartupMigrations"/>.
+    /// </summary>
+    public StartupMigrations StartupMigrations { get; set; } = StartupMigrations.Apply;
+
+    /// <summary>
     /// Resolves the options the runtime pool is built from: the compiled-in defaults on this type,
     /// with the <see cref="SectionName"/> section bound over them and <paramref name="configure"/>
     /// applied last, for values the host only knows at startup. A <see langword="null"/>

@@ -5,7 +5,12 @@
   import PublicCard from "#lib/components/wrapped/public/PublicCard.svelte";
   import PublicStory from "#lib/components/wrapped/public/PublicStory.svelte";
   import { storyOfCard } from "#lib/components/wrapped/public/public-link.js";
-  import { cardPassage, publicTitle, storyDescription, viewerLabel } from "#lib/components/wrapped/public/public-text.svelte.js";
+  import {
+    cardPassage,
+    publicTitle,
+    storyDescription,
+    viewerLabel,
+  } from "#lib/components/wrapped/public/public-text.svelte.js";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
@@ -13,7 +18,9 @@
   const link = $derived(data.link);
   const title = $derived(publicTitle(link.year));
   const description = $derived(
-    link.kind === WrappedLinkKind.Card ? cardPassage(cardText(link.card.slide, storyOfCard(link.card))) : storyDescription(),
+    link.kind === WrappedLinkKind.Card
+      ? cardPassage(cardText(link.card.slide, storyOfCard(link.card)))
+      : storyDescription()
   );
 </script>
 
@@ -38,5 +45,10 @@
 {#if link.kind === WrappedLinkKind.Story}
   <PublicStory story={link.story} referralLink={link.referralLink} title={viewerLabel()} />
 {:else}
-  <PublicCard src="/{data.token}/card.png" alt={description} label={viewerLabel()} referralLink={link.referralLink} />
+  <PublicCard
+    src="/{data.token}/card.png"
+    alt={description}
+    label={viewerLabel()}
+    referralLink={link.referralLink}
+  />
 {/if}

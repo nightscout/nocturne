@@ -14,11 +14,11 @@ import {
 const DARK_HTML_CLASS = '<html lang="en" class="dark">';
 
 /**
- * App.html ships dark. Only a stored light scheme changes that: the server
- * cannot know the system preference, so `system` keeps the dark default and
- * mode-watcher's inline script corrects it. The named colour theme and the distinct range
- * palette come from the layers the browser resolves them through, including the owner's
- * presentation the root layout's load leaves on `locals` for a share or guest viewer.
+ * App.html ships dark. Only a stored light scheme changes that: the server cannot know the system
+ * preference, so `system` keeps the dark default and mode-watcher's inline script corrects it. The
+ * named colour theme and the distinct range palette come from the layers the browser resolves them
+ * through, including the owner's presentation the root layout's load leaves on `locals` for a share
+ * or guest viewer.
  */
 export function renderRootClasses(
   html: string,
@@ -26,15 +26,13 @@ export function renderRootClasses(
   locals: App.Locals
 ): string {
   const classes: string[] = [];
-  if (parseColorSchemeCookie(cookies.get(PREFS_COOKIE_NAME)) !== "light")
-    classes.push("dark");
+  if (parseColorSchemeCookie(cookies.get(PREFS_COOKIE_NAME)) !== "light") classes.push("dark");
   const layers = displayPreferenceLayers(
     displayPreferenceSources(locals, cookies, locals.tenantPresentation ?? null)
   );
   const className = THEME_ROOT_CLASS[colorTheme.resolve(layers)];
   if (className) classes.push(className);
-  if (glucoseRangePalette.resolve(layers) === "clarity")
-    classes.push(RANGE_PALETTE_CLASS);
+  if (glucoseRangePalette.resolve(layers) === "clarity") classes.push(RANGE_PALETTE_CLASS);
   const attribute = classes.length ? ` class="${classes.join(" ")}"` : "";
   return html.replace(DARK_HTML_CLASS, `<html lang="en"${attribute}>`);
 }

@@ -41,13 +41,20 @@ internal interface ITreatmentDecomposer
     /// </summary>
     Task SettleIdentitiesAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct = default);
 
+    /// <summary>
+    /// Gives each of <paramref name="carbs"/>, split off a meal (<see cref="PreBolusSplit"/>), the id its
+    /// carbs are stored under when that is another of <see cref="PreBolusSplit.CarbsIdLookupForms"/>.
+    /// </summary>
+    Task SettleSplitCarbsIdsAsync(IReadOnlyList<Treatment> carbs, CancellationToken ct = default);
+
     /// <inheritdoc cref="ITreatmentService.GetPumpSuspensionInputsAsync"/>
     Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
         DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.ReplayPumpSuspensionsAsync"/>
     Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
-        IReadOnlyCollection<Guid> deviceEventIds, CancellationToken ct = default);
+        IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
+        CancellationToken ct = default);
 
     /// <summary>
     /// Deletes all v4 records that were decomposed from a legacy Treatment with the given ID, and
@@ -59,6 +66,14 @@ internal interface ITreatmentDecomposer
     /// <param name="ct">Cancels the operation</param>
     /// <returns>Total number of v4 records deleted across all tables</returns>
     Task<int> DeleteByLegacyIdAsync(string legacyId, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// Deletes the Notes a treatment wrote beside each of <paramref name="spans"/>, which are served as
+    /// part of the span and would otherwise be served as a Note treatment once it is deleted. Only
+    /// Notes: another record under a span's legacy id belongs to a treatment that is not deleted.
+    /// </summary>
+    /// <returns>Total number of Notes deleted.</returns>
+    Task<int> DeleteNotesServedWithSpansAsync(IReadOnlyCollection<StateSpan> spans, CancellationToken ct = default);
 
     /// <summary>
     /// Deletes the treatments stored under <paramref name="legacyIds"/> as their client's edit to

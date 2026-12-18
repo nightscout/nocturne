@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
@@ -79,23 +80,39 @@ public class TreatmentEditKeyTests : IDisposable
             .ReturnsAsync([]);
 
         var projection = new V4ToLegacyProjectionService(
-            _boluses, _carbIntakes, bgCheckRepo, _notes, deviceEventRepo, _tempBasals, bolusCalcRepo,
-            ProfileActivationTestDeps.Repository(_context),
+            TestLegacyRepositories.Of(
+                boluses: _boluses,
+                carbIntakes: _carbIntakes,
+                bgChecks: bgCheckRepo,
+                notes: _notes,
+                deviceEvents: deviceEventRepo,
+                tempBasals: _tempBasals,
+                bolusCalculations: bolusCalcRepo,
+                profileActivations: ProfileActivationTestDeps.Repository(_context)),
             foods.Object,
             _context.AsFactory(),
             NullLogger<V4ToLegacyProjectionService>.Instance);
 
         var store = new TreatmentReadService(
-            projection, _decomposer.Object,
-            _tempBasals, _boluses, _carbIntakes, bgCheckRepo, _notes, deviceEventRepo, bolusCalcRepo,
-            ProfileActivationTestDeps.Repository(_context),
+            projection,
+            _decomposer.Object,
+            TestLegacyRepositories.Of(
+                tempBasals: _tempBasals,
+                boluses: _boluses,
+                carbIntakes: _carbIntakes,
+                bgChecks: bgCheckRepo,
+                notes: _notes,
+                deviceEvents: deviceEventRepo,
+                bolusCalculations: bolusCalcRepo,
+                profileActivations: ProfileActivationTestDeps.Repository(_context)),
             Mock.Of<IStateSpanService>(),
             new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);
 
         _service = new TreatmentService(
             store, _decomposer.Object, Mock.Of<ITreatmentCache>(), Mock.Of<IDataEventSink<Treatment>>(),
-            NullLogger<TreatmentService>.Instance, _rejected.Object);
+            NullLogger<TreatmentService>.Instance,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance), _rejected.Object);
     }
 
     public void Dispose()

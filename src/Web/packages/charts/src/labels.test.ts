@@ -12,6 +12,7 @@ function labels(): ChartLabels {
     ...words,
     insulinAmount: (units) => `${units} E`,
     carbAmount: (grams) => `${grams} g KH`,
+    fluidAmount: (milliliters) => `${milliliters} ml`,
     basalRate: (rate) => `${rate} E/h`,
     basalInjection: (units, name) => `${units} E ${name ?? ""}`,
     rangeLimits: (low, high) => `${low}–${high}`,
@@ -33,6 +34,7 @@ describe("chart labels as data", () => {
     expect(copy.bolus).toBe(original.bolus);
     expect(copy.insulinAmount("4.5")).toBe("4.5 E");
     expect(copy.carbAmount("45")).toBe("45 g KH");
+    expect(copy.fluidAmount("250")).toBe("250 ml");
     expect(copy.rangeLimits("70", "180")).toBe("70–180");
     expect(copy.alarms(1)).toBe("1 Alarm");
     expect(copy.alarms(3)).toBe("3 Alarme");

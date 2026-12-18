@@ -46,6 +46,8 @@ public class RemoteSessionRefusalTests
         "a body that asks RequireInteractiveSessionAttribute.Refuses decides what a remote person's session may do there",
         new Dictionary<string, string>
         {
+            [Api + "Controllers/Authentication/PendingIdentityLinkController.cs: PendingIdentityLinkController.Get"] =
+                "reads the provider's name only: it is no account of this server, so there is nothing it may be asked",
             [Api + "Controllers/V4/Analytics/GoalsController.cs: GoalsController.CredentialActsAsOwner"] =
                 "only proposes a goal: it never holds full access, which is what lets a refused credential act as the owner",
             [Api + "Controllers/V4/Connectors/ConfigurationController.cs: ConfigurationController.IsGuarded"] =
@@ -168,6 +170,7 @@ public class RemoteSessionRefusalTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void OnlyTheListedMembersAskTheGateInTheirBody()
     {
         BodyChecks.Unlisted(RepoSources.Src).Should().BeEmpty(

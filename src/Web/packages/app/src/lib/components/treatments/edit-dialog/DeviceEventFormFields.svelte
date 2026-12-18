@@ -30,9 +30,7 @@
     if (!searchValue.trim()) return DEVICE_EVENT_TYPES;
     const q = searchValue.toLowerCase();
     return DEVICE_EVENT_TYPES.filter(
-      (t) =>
-        t.toLowerCase().includes(q) ||
-        getDeviceEventTypeLabel(t).toLowerCase().includes(q)
+      (t) => t.toLowerCase().includes(q) || getDeviceEventTypeLabel(t).toLowerCase().includes(q)
     );
   });
 
@@ -69,24 +67,14 @@
     </Popover.Trigger>
     <Popover.Content class="w-[--bits-popover-anchor-width] p-0" align="start">
       <Command.Root shouldFilter={false}>
-        <Command.Input
-          placeholder="Search event types..."
-          bind:value={searchValue}
-        />
+        <Command.Input placeholder="Search event types..." bind:value={searchValue} />
         <Command.List class="max-h-52">
           <Command.Empty>No event types found.</Command.Empty>
           <Command.Group>
             {#each filtered as type (type)}
-              <Command.Item
-                value={type}
-                onSelect={() => select(type)}
-                class="cursor-pointer"
-              >
+              <Command.Item value={type} onSelect={() => select(type)} class="cursor-pointer">
                 <Check
-                  class={cn(
-                    "mr-2 h-4 w-4",
-                    form.eventType === type ? "opacity-100" : "opacity-0"
-                  )}
+                  class={cn("mr-2 h-4 w-4", form.eventType === type ? "opacity-100" : "opacity-0")}
                 />
                 {getDeviceEventTypeLabel(type)}
               </Command.Item>
@@ -100,10 +88,5 @@
 
 <div class="space-y-2">
   <Label for="deviceNotes">Notes</Label>
-  <Textarea
-    id="deviceNotes"
-    bind:value={form.notes}
-    placeholder="Additional notes..."
-    rows={3}
-  />
+  <Textarea id="deviceNotes" bind:value={form.notes} placeholder="Additional notes..." rows={3} />
 </div>

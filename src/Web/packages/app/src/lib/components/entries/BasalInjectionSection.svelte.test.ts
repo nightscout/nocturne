@@ -10,6 +10,7 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
 }));
 
 import BasalInjectionSection from "./BasalInjectionSection.svelte";
+import { words } from "#lib/test-utils/words.js";
 
 describe("BasalInjectionSection", () => {
   beforeEach(() => {
@@ -26,7 +27,13 @@ describe("BasalInjectionSection", () => {
 
   it("offers only current basal or premix insulins", async () => {
     insulinsCurrent = [
-      { id: "a", name: "Tresiba", role: "Basal", isCurrent: true, insulinCategory: "UltraLongActing" },
+      {
+        id: "a",
+        name: "Tresiba",
+        role: "Basal",
+        isCurrent: true,
+        insulinCategory: "UltraLongActing",
+      },
       { id: "b", name: "Humalog Mix", role: "Both", isCurrent: true, insulinCategory: "Premix" },
       { id: "c", name: "Fiasp", role: "Bolus", isCurrent: true, insulinCategory: "RapidActing" },
       { id: "d", name: "Lantus", role: "Basal", isCurrent: false, insulinCategory: "LongActing" },
@@ -45,12 +52,14 @@ describe("BasalInjectionSection", () => {
     insulinsCurrent = [{ id: "b", name: "Humalog Mix", role: "Both", isCurrent: true }];
     render(BasalInjectionSection, { injection: { insulinContext: { patientInsulinId: "b" } } });
 
-    await expect.element(page.getByText(/Log the basal\s+portion only/)).toBeVisible();
+    await expect.element(page.getByText(words("Log the basal portion only"))).toBeVisible();
   });
 
   it("asks to confirm a dose above 100 U", async () => {
     render(BasalInjectionSection, { injection: { units: 150 } });
 
-    await expect.element(page.getByText("Confirm the dose. This dose is higher than typical.")).toBeVisible();
+    await expect
+      .element(page.getByText("Confirm the dose. This dose is higher than typical."))
+      .toBeVisible();
   });
 });

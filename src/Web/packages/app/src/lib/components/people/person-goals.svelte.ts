@@ -17,7 +17,10 @@ export type GoalsCount =
   | { kind: "not-judged"; notJudged: number }
   | { kind: "counted"; met: number; judged: number; notJudged: number };
 
-/** The met count of a person's goals, as the API counted it. A goal with no judgement is in neither number. */
+/**
+ * The met count of a person's goals, as the API counted it. A goal with no judgement is in neither
+ * number.
+ */
 export function goalsCount(goals: TenantOverviewGoals | undefined | null): GoalsCount {
   if (!goals) return { kind: "absent" };
   if (goals.state === TenantOverviewGoalsState.Pending) return { kind: "loading" };
@@ -41,20 +44,25 @@ export function goalsCountLabel(count: Extract<GoalsCount, { kind: "counted" }>)
   return count.notJudged > 0 ? `${met} ${notJudgedLabel(count.notJudged)}.` : met;
 }
 
-/** Said with a count that sits beside the figures of a review period: the count does not follow that period. */
+/**
+ * Said with a count that sits beside the figures of a review period: the count does not follow that
+ * period.
+ */
 export function ownDaysNote(): string {
   return "Each goal uses its own number of days, not the period of this list.";
 }
 
 /** Whether the API is still reading the figures of the person's goals, so a page reads again soon. */
-export function goalsPending(person: Pick<TenantOverviewItem, "goals"> | undefined | null): boolean {
+export function goalsPending(
+  person: Pick<TenantOverviewItem, "goals"> | undefined | null
+): boolean {
   return person?.goals?.state === TenantOverviewGoalsState.Pending;
 }
 
 /**
- * The rows a list shows. Where goals are wanted and the rows were read without
- * them, each person carries the pending goals the API gives for a goal it is
- * still reading, so its goals cell loads in place of stating it has nothing.
+ * The rows a list shows. Where goals are wanted and the rows were read without them, each person
+ * carries the pending goals the API gives for a goal it is still reading, so its goals cell loads
+ * in place of stating it has nothing.
  */
 export function rowsForGoals(
   rows: TenantOverviewItem[],
@@ -68,7 +76,13 @@ export function rowsForGoals(
   }));
 }
 
-/** Whether the 24-hour limit keeps the reader from every one of the goals, so the reason is stated once. */
+/**
+ * Whether the 24-hour limit keeps the reader from every one of the goals, so the reason is stated
+ * once.
+ */
 export function allHistoryLimited(goals: GoalView[]): boolean {
-  return goals.length > 0 && goals.every((goal) => goal.uncheckable === GoalUncheckableReason.HistoryLimited);
+  return (
+    goals.length > 0 &&
+    goals.every((goal) => goal.uncheckable === GoalUncheckableReason.HistoryLimited)
+  );
 }

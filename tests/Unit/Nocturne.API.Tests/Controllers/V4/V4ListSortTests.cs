@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Controllers.V4;
 using Nocturne.API.Controllers.V4.Analytics;
@@ -55,6 +56,17 @@ public class V4ListSortTests
         details.Detail.Should().Be("Invalid sort value 'sideways'. Must be 'timestamp_asc' or 'timestamp_desc'.");
     }
 
+    [Fact]
+    public void ALongInvalidSort_IsQuotedWithinTheBound_WithNoLineBreak()
+    {
+        var controller = new SleepController(Mock.Of<ISleepService>());
+
+        var result = controller.RejectInvalidSort(new string('s', 500) + "\nforged", out _);
+
+        var detail = result.Should().BeOfType<ObjectResult>().Which.Value.Should().BeAssignableTo<ProblemDetails>().Subject.Detail;
+        detail.Should().Be($"Invalid sort value '{new string('s', 61)}...'. Must be 'timestamp_asc' or 'timestamp_desc'.");
+    }
+
     [Theory]
     [InlineData("timestamp_desc", true)]
     [InlineData("timestamp_asc", false)]
@@ -69,9 +81,9 @@ public class V4ListSortTests
 
     private static async Task<IActionResult> Invoke(string list)
     {
-        var spans = new StateSpansController(Mock.Of<IStateSpanService>(), Mock.Of<ISignalRBroadcastService>());
+        var spans = new StateSpansController(Mock.Of<IStateSpanService>());
         var sleep = new SleepController(Mock.Of<ISleepService>());
-        var carbIntakes = new CarbIntakeController(Mock.Of<ICarbIntakeRepository>(), Mock.Of<ITreatmentFoodService>());
+        var carbIntakes = new CarbIntakeController(Mock.Of<ICarbIntakeRepository>(), Mock.Of<ITreatmentFoodService>(), null!);
         var tempBasal = new TempBasalController(Mock.Of<ITempBasalRepository>(), Mock.Of<IPatientDeviceStamper>());
         var profile = new ProfileController(
             Mock.Of<ITherapySettingsRepository>(),
@@ -83,7 +95,8 @@ public class V4ListSortTests
             Mock.Of<IProfileDeletionService>(),
             TempBasalTestDeps.NoReresolution(),
             Mock.Of<Nocturne.API.Services.V4.ILoopClosedLoopStamper>(),
-            Mock.Of<IRawMmolProfileDetector>());
+            Mock.Of<IRawMmolProfileDetector>(),
+            Mock.Of<IProfileMoveStamper>());
         foreach (var controller in new ControllerBase[] { spans, sleep, carbIntakes, tempBasal, profile })
             controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
 

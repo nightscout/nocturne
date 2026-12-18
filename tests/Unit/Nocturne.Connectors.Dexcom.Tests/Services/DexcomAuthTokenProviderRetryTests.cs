@@ -140,14 +140,14 @@ public class DexcomAuthTokenProviderRetryTests
 
         using var provider = new DexcomAuthTokenProvider(
             httpClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<DexcomConnectorConfiguration>(
                 new Dictionary<string, string> { ["US"] = DexcomConstants.Servers.Us },
                 config => ((DexcomConnectorConfiguration)config).Server,
                 null),
             tenantAccessor,
             NullLogger<DexcomAuthTokenProvider>.Instance,
-            retryDelay.Object);
+            retryDelay.Object, timeProvider: TimeProvider.System);
 
         var config = new DexcomConnectorConfiguration
         {

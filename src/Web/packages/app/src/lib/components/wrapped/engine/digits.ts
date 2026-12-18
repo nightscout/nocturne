@@ -8,9 +8,9 @@ export interface DigitsOptions {
 }
 
 /**
- * Text drawn in dots: the cover's year and the chapter hours. The text is set in the brand face
- * on a scratch canvas filling the box, and every dot that lands on a lit cell of a grid over it
- * takes that place; the rest go back to the sky.
+ * Text drawn in dots: the cover's year and the chapter hours. The text is set in the brand face on
+ * a scratch canvas filling the box, and every dot that lands on a lit cell of a grid over it takes
+ * that place; the rest go back to the sky.
  */
 export const digits =
   (text: string, opts: DigitsOptions = {}): Build =>
@@ -24,9 +24,12 @@ export const digits =
     if (!ctx) return out;
 
     let size = h * 0.95;
+    // @wc-ignore
+    // A CSS font shorthand, not copy.
     ctx.font = `${weight} ${size}px Montserrat, sans-serif`;
     const width = ctx.measureText(text).width;
     if (width > w) size *= w / width;
+    // @wc-ignore
     ctx.font = `${weight} ${size}px Montserrat, sans-serif`;
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#fff";
@@ -37,7 +40,8 @@ export const digits =
     const points: [number, number][] = [];
     for (let y = 0; y < canvas.height; y += step) {
       for (let x = 0; x < canvas.width; x += step) {
-        if (data[(Math.floor(y) * canvas.width + Math.floor(x)) * 4 + 3]! > 140) points.push([x, y]);
+        if (data[(Math.floor(y) * canvas.width + Math.floor(x)) * 4 + 3]! > 140)
+          points.push([x, y]);
       }
     }
 

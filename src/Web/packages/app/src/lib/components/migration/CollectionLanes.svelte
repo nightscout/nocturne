@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatNumber } from "#lib/utils/formatting.js";
+  import { formatNumber, typedPercent } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { SkippedRecordsNote } from "#lib/components/shared/index.js";
   import type { CollectionProgress } from "#lib/api/index.js";
@@ -64,10 +64,7 @@
 <ul class="flex flex-col divide-y">
   {#each lanes as lane (lane.key)}
     {@const touched = lane.isDone || lane.isActive || lane.migrated > 0}
-    <li
-      class="flex flex-col gap-2 py-3"
-      data-testid="collection-lane-{lane.key}"
-    >
+    <li class="flex flex-col gap-2 py-3" data-testid="collection-lane-{lane.key}">
       <div class="grid grid-cols-[auto_1fr_auto] gap-3 items-center">
         <lane.icon
           class="size-4 {touched ? 'text-primary' : 'text-muted-foreground'}"
@@ -104,10 +101,13 @@
             <Check class="h-4 w-4 text-primary" aria-label="Complete" />
           {:else if lane.isUncounted}
             {#if lane.isActive}
-              <Loader2 class="h-4 w-4 animate-spin text-muted-foreground" aria-label="In progress" />
+              <Loader2
+                class="h-4 w-4 animate-spin text-muted-foreground"
+                aria-label="In progress"
+              />
             {/if}
           {:else}
-            <span class="font-mono text-xs text-muted-foreground">{lane.pct}%</span>
+            <span class="font-mono text-xs text-muted-foreground">{typedPercent(lane.pct)}</span>
           {/if}
         </div>
       </div>

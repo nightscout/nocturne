@@ -147,6 +147,8 @@ pub struct SensorContext {
     pub target_high: Option<Decimal>,
     pub last_carb_at: Option<DateTime<Utc>>,
     pub last_bolus_at: Option<DateTime<Utc>>,
+    /// The latest fluid intake a person logged.
+    pub last_fluid_at: Option<DateTime<Utc>>,
     pub tenant_time_zone_id: Option<String>,
     /// Every active pump-mode span, in the order the host sent them.
     pub active_pump_modes: Vec<PumpModeSnapshot>,
@@ -341,6 +343,8 @@ struct WireContext {
     last_carb_at: Option<DateTime<Utc>>,
     #[serde(default)]
     last_bolus_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    last_fluid_at: Option<DateTime<Utc>>,
     #[serde(default)]
     tenant_time_zone_id: Option<String>,
     #[serde(default)]
@@ -678,6 +682,7 @@ impl SensorContext {
             target_high: opt_dec(w.target_high.as_ref(), "target_high")?,
             last_carb_at: opt_ts(w.last_carb_at, "last_carb_at")?,
             last_bolus_at: opt_ts(w.last_bolus_at, "last_bolus_at")?,
+            last_fluid_at: opt_ts(w.last_fluid_at, "last_fluid_at")?,
             tenant_time_zone_id: w.tenant_time_zone_id,
             active_pump_modes,
             active_state_spans,

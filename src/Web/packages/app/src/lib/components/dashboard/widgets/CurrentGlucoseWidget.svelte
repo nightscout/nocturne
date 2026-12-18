@@ -13,10 +13,11 @@
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
   import {
     formatGlucoseDelta,
-    formatGlucoseValue,
     getUnitLabel,
     relativeAge,
     time,
+    bgText,
+    typedPercent,
   } from "#lib/utils/formatting.js";
   import { getCurrentBatteryStatus } from "#lib/api/generated/batteries.generated.remote.js";
   import { coachmark } from "@nocturne/coach";
@@ -52,7 +53,13 @@
   const DirectionIcon = $derived(directionInfo.icon);
   // Over the flat range fill, so the tile reads the same until it arrives.
   const tileWash = stillArtwork(() => import("../GlucoseTileWash.svelte"));
-  trackUnwashedFill(() => ({ loading: isLoading, stale: isStale, disconnected: isDisconnected, variant: tileVariant, washed: tileWash.component !== null }));
+  trackUnwashedFill(() => ({
+    loading: isLoading,
+    stale: isStale,
+    disconnected: isDisconnected,
+    variant: tileVariant,
+    washed: tileWash.component !== null,
+  }));
 
   const batteryStatusPromise = getCurrentBatteryStatus({ recentMinutes: 30 });
 
@@ -115,7 +122,8 @@
      dropped when empty (a stale reading with no battery report), so no blank gap sits under the
      tile. -->
 {#snippet details(battery: Awaited<typeof batteryStatusPromise> | undefined)}
-  {@const uploader = battery?.min && Object.keys(battery.devices ?? {}).length > 0 ? battery : undefined}
+  {@const uploader =
+    battery?.min && Object.keys(battery.devices ?? {}).length > 0 ? battery : undefined}
   {#if isLoading || !isStale || uploader}
     <div class="flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
       {#if glucose.value !== null && !isStale}
@@ -141,7 +149,7 @@
             <BatteryIcon class="size-3" aria-hidden="true" />
           {/if}
           <span class="sr-only">Uploader battery</span>
-          {uploader.min?.battery != null ? `${uploader.min.battery}%` : uploader.display}
+          {uploader.min?.battery != null ? typedPercent(uploader.min.battery) : uploader.display}
         </span>
       {/if}
     </div>
@@ -154,21 +162,17 @@
          see routes/(authenticated)/+page.svelte. -->
     <div
       data-testid="current-glucose-tile"
-      {@attach coachmark([
-        coachFor("quick-tour.current-bg"),
-        coachFor("share-tour.reading"),
-      ])}
+      {@attach coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])}
     >
       {#if glucose.value === null && !isLoading}
         <span class="sr-only">No glucose reading</span>
       {/if}
       <GlucoseValueIndicator
-        displayValue={glucose.value === null ? "—" : formatGlucoseValue(glucose.value, units)}
+        displayValue={glucose.value === null ? "\u2014" : bgText(glucose.value, units)}
         variant={tileVariant}
         {isLoading}
         {isStale}
         {isDisconnected}
-        rangeLabel={readingText.rangeLabel}
         {announcement}
         size="xl"
         class="w-full"

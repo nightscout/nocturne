@@ -58,7 +58,7 @@ public class AlertHistoryEndpointTests
             _deliveryServiceMock.Object,
             Mock.Of<IAlertSnoozeService>(),
             _tenantAccessor,
-            _loggerMock.Object);
+            _loggerMock.Object, time: TimeProvider.System);
 
         controller.ControllerContext = new ControllerContext
         {

@@ -2,7 +2,7 @@
  * Chart color utilities for resolving backend ChartColor enum values to CSS variables
  * ChartColor enum values are kebab-case strings that match CSS custom property names
  */
-import type { ChartColor } from './enums.js';
+import { LineColorMode, type ChartColor } from './enums.js';
 import type { ChartThresholds } from './thresholds.js';
 
 /** Which colours the glucose ranges are drawn in: the theme's own, or the distinct set. */
@@ -39,14 +39,6 @@ export function getGlucoseColor(
 	if (sgvMgdl <= thresholds.veryHigh) return 'var(--glucose-high)';
 	return 'var(--glucose-very-high)';
 }
-
-/**
- * Glucose colour mode union. `single` is a caller concern (a fixed colour);
- * `threshold` is the discrete bucket palette; `continuous` blends colours between anchors:
- * the oklch spectrum below for the theme palette, the range palette's colours for the
- * distinct palette (see {@link distinctRangeStops}).
- */
-export type GlucoseColorMode = 'single' | 'threshold' | 'continuous';
 
 /**
  * Anchor stops for the continuous glucose spectrum.
@@ -229,10 +221,10 @@ export function getGlucoseRangeBlend(
  */
 export function getGlucoseColorByMode(
 	mgdl: number,
-	mode: Exclude<GlucoseColorMode, 'single'>,
+	mode: Exclude<LineColorMode, typeof LineColorMode.Single>,
 	thresholds: GlucoseThresholds
 ): string {
-	return mode === 'continuous'
+	return mode === LineColorMode.Continuous
 		? getGlucoseColorContinuous(mgdl)
 		: getGlucoseColor(mgdl, thresholds);
 }

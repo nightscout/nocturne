@@ -6,6 +6,7 @@ import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const mocks = vi.hoisted(() => ({
   setupRequired: true,
+  providers: [] as { id: string; name: string; isNocturneRelay?: boolean }[],
   ownerOptions: vi.fn(),
   ownerComplete: vi.fn(),
   setAuthCookies: vi.fn(),
@@ -28,7 +29,8 @@ vi.mock("#lib/api/generated/passkeys.generated.remote.js", () => ({
 
 vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", () => ({
   getAuthState: () => remoteQuery(() => ({ isAuthenticated: false })),
-  getOidcProviders: () => remoteQuery(() => ({ enabled: false, providers: [] })),
+  getOidcProviders: () =>
+    remoteQuery(() => ({ enabled: mocks.providers.length > 0, providers: mocks.providers })),
   setAuthCookies: (arg: unknown) => remoteCommand(mocks.setAuthCookies)(arg),
 }));
 
@@ -60,7 +62,13 @@ const SIGN_IN_INSTEAD =
 describe("setup account step after a failure", () => {
   beforeEach(() => {
     mocks.setupRequired = true;
-    for (const fn of [mocks.ownerOptions, mocks.ownerComplete, mocks.setAuthCookies, mocks.startRegistration]) {
+    mocks.providers = [];
+    for (const fn of [
+      mocks.ownerOptions,
+      mocks.ownerComplete,
+      mocks.setAuthCookies,
+      mocks.startRegistration,
+    ]) {
       fn.mockReset();
     }
     mocks.setAuthCookies.mockResolvedValue({ success: true });
@@ -80,7 +88,9 @@ describe("setup account step after a failure", () => {
       .element(page.getByRole("link", { name: "Go to sign in" }))
       .toHaveAttribute("href", expect.stringContaining("auth/login?returnUrl=%2Fsetup"));
     await expect.element(page.getByText(/Try again/)).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Create account with passkey" })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Create account with passkey" }))
+      .not.toBeInTheDocument();
   });
 
   it("sends the owner to sign in when a retry is refused because the owner exists", async () => {
@@ -102,7 +112,9 @@ describe("setup account step after a failure", () => {
 
     await expect.element(page.getByText("Request rejected")).toBeVisible();
     await expect.element(page.getByText(SIGN_IN_INSTEAD)).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Create account with passkey" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Create account with passkey" }))
+      .toBeVisible();
   });
 
   it("still shows the recovery codes when the session cookies could not be set, since they are shown nowhere else", async () => {
@@ -135,6 +147,43 @@ describe("setup account step after a failure", () => {
 
     await expect.element(page.getByText(/Try again/)).toBeVisible();
     await expect.element(page.getByText(SIGN_IN_INSTEAD)).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Create account with passkey" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Create account with passkey" }))
+      .toBeVisible();
+  });
+});
+
+describe("setup account step providers", () => {
+  beforeEach(() => {
+    mocks.setupRequired = true;
+  });
+
+  it("does not offer Nocturne Relay, which cannot make the first owner", async () => {
+    mocks.providers = [
+      { id: "7c1d2e3f-0000-4000-8000-000000000001", name: "Acme ID" },
+      { id: "7c1d2e3f-0000-4000-8000-000000000002", name: "Nocturne Relay", isNocturneRelay: true },
+    ];
+    render(AccountCreation, { props: { onComplete: vi.fn() } });
+
+    await expect
+      .element(page.getByRole("button", { name: "Continue with Acme ID" }))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Continue with Nocturne Relay" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("shows no provider buttons when Nocturne Relay is the only provider", async () => {
+    mocks.providers = [
+      { id: "7c1d2e3f-0000-4000-8000-000000000002", name: "Nocturne Relay", isNocturneRelay: true },
+    ];
+    render(AccountCreation, { props: { onComplete: vi.fn() } });
+
+    await expect
+      .element(page.getByRole("button", { name: "Create account with passkey" }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: /Continue with/ }))
+      .not.toBeInTheDocument();
   });
 });

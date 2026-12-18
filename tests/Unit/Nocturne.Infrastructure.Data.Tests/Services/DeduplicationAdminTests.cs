@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -100,6 +101,36 @@ public class DeduplicationAdminTests : IDisposable
 
         await current.Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("*history-limited*");
         await byId.Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("*history-limited*");
+    }
+
+    [Fact]
+    public async Task CancelRunAsync_RefusesAHistoryClampedCallerTheSameForALiveFinishedAndUnknownRun()
+    {
+        var admin = Admin();
+        var finished = await admin.StartRunAsync();
+        (await admin.CancelRunAsync(finished)).Should().BeTrue();
+        var live = await admin.StartRunAsync();
+        var clamped = new CategoryReadContext();
+        clamped.ClampMemberHistory();
+        var clampedAdmin = Admin(readContext: clamped);
+
+        var messages = new List<string>();
+        foreach (var id in new[] { live, finished, Guid.CreateVersion7() })
+        {
+            var act = () => clampedAdmin.CancelRunAsync(id);
+            messages.Add((await act.Should().ThrowAsync<UnauthorizedAccessException>()).Which.Message);
+        }
+
+        messages.Distinct().Should().ContainSingle("the refusal does not depend on the id");
+        (await Admin().GetRunStatusAsync(live))!.State.Should().Be(DeduplicationJobState.Pending);
+    }
+
+    [Fact]
+    public async Task CancelRunAsync_ThrowsWithoutTheCallersReadContext()
+    {
+        var act = () => Admin(readContext: null).CancelRunAsync(Guid.CreateVersion7());
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*read context*");
     }
 
     [Fact]
@@ -360,6 +391,51 @@ public class DeduplicationAdminTests : IDisposable
         status.Result!.TotalRecordsProcessed.Should().Be(4);
         status.Result.BolusesProcessed.Should().Be(2);
         status.Result.CarbIntakesProcessed.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task AFailedRunIsServedWithoutAnyErrorText()
+    {
+        await SeedAsync();
+        var linker = new Mock<IDuplicateLinker>();
+        linker.Setup(l => l.DeduplicateBatchAsync(It.IsAny<RecordType>(), It.IsAny<IReadOnlyList<DeduplicationInput>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("password authentication failed for user nocturne_app"));
+        var admin = new DeduplicationAdmin(_db.CreateContext().AsFactory(), linker.Object,
+            DeduplicationModules.Reconciler(_db.CreateContext().AsFactory()), NullLogger<DeduplicationAdmin>.Instance,
+            Tenant, new CategoryReadContext());
+
+        var status = await admin.RunToEndAsync();
+
+        status.State.Should().Be(DeduplicationJobState.Failed);
+        status.Result!.Success.Should().BeFalse();
+        JsonSerializer.Serialize(await admin.GetRunStatusAsync(status.JobId)).Should().NotContain("password");
+        JsonSerializer.Serialize(await admin.GetCurrentRunStatusAsync()).Should().NotContain("password");
+    }
+
+    [Fact]
+    public async Task AFailedRunStoredByAnEarlierBuildWithItsErrorTextIsServedWithoutIt()
+    {
+        await SeedAsync();
+        var linker = new Mock<IDuplicateLinker>();
+        linker.Setup(l => l.DeduplicateBatchAsync(It.IsAny<RecordType>(), It.IsAny<IReadOnlyList<DeduplicationInput>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("failed"));
+        var admin = new DeduplicationAdmin(_db.CreateContext().AsFactory(), linker.Object,
+            DeduplicationModules.Reconciler(_db.CreateContext().AsFactory()), NullLogger<DeduplicationAdmin>.Instance,
+            Tenant, new CategoryReadContext());
+        var failed = await admin.RunToEndAsync();
+        await using (var db = _db.CreateContext())
+        {
+            await db.DedupReconcileState.ExecuteUpdateAsync(
+                s => s.SetProperty(e => e.Run, e => e.Run!.Replace("\"success\":false", "\"success\":false,\"errorMessage\":\"password authentication failed\"")));
+            (await db.DedupReconcileState.SingleAsync()).Run.Should().Contain("password authentication failed");
+        }
+
+        var byId = await admin.GetRunStatusAsync(failed.JobId);
+        var current = await admin.GetCurrentRunStatusAsync();
+
+        byId!.State.Should().Be(DeduplicationJobState.Failed);
+        JsonSerializer.Serialize(byId).Should().NotContain("password").And.NotContain("errorMessage");
+        JsonSerializer.Serialize(current).Should().NotContain("password").And.NotContain("errorMessage");
     }
 
     [Fact]

@@ -7,6 +7,7 @@ using Nocturne.API.Services.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Uploads;
@@ -40,6 +41,7 @@ internal class TreatmentService : ITreatmentService
     private readonly ITreatmentCache _cache;
     private readonly IDataEventSink<Treatment> _events;
     private readonly ILogger<TreatmentService> _logger;
+    private readonly IDocumentProcessingService _processing;
     private readonly IRejectedUploadRecorder? _rejected;
     private readonly ITreatmentUpstreamDeletion? _upstreamDeletion;
     private readonly IServiceProvider? _services;
@@ -52,6 +54,7 @@ internal class TreatmentService : ITreatmentService
     /// <param name="cache">The treatment cache for read-through caching.</param>
     /// <param name="events">The event sink for broadcasting create/update/delete events.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="processing">Settles the time a patch of <c>created_at</c> gives.</param>
     /// <param name="rejected">Keeps the treatments a create refused; none in tests that do not look.</param>
     /// <param name="upstreamDeletion">None where no write-back connector is installed.</param>
     /// <param name="services">The request's services; none in tests that send no history-clamped writer.</param>
@@ -61,6 +64,7 @@ internal class TreatmentService : ITreatmentService
         ITreatmentCache cache,
         IDataEventSink<Treatment> events,
         ILogger<TreatmentService> logger,
+        IDocumentProcessingService processing,
         IRejectedUploadRecorder? rejected = null,
         ITreatmentUpstreamDeletion? upstreamDeletion = null,
         IServiceProvider? services = null)
@@ -73,6 +77,7 @@ internal class TreatmentService : ITreatmentService
         _cache = cache;
         _events = events;
         _logger = logger;
+        _processing = processing;
     }
 
     /// <inheritdoc />
@@ -232,6 +237,8 @@ internal class TreatmentService : ITreatmentService
     public async Task<DecompositionResult> ImportTreatmentsAsync(
         IReadOnlyList<Treatment> treatments, CancellationToken cancellationToken = default)
     {
+        _processing.PurifyDocuments(treatments);
+
         return await _decomposer.DecomposeBatchAsync(treatments, WriteOrigin.Backfill, cancellationToken);
     }
 
@@ -274,9 +281,15 @@ internal class TreatmentService : ITreatmentService
         string source, IReadOnlyList<Treatment> treatments, WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
+        _processing.PurifyDocuments(treatments);
         var written = await _decomposer.RepublishSpansAsync(source, treatments, origin, cancellationToken);
         if (origin == WriteOrigin.Live)
-            await AnnounceCreatedAsync([.. written.Select(t => new StoredTreatment.Unnamed(t) { Updated = true })]);
+        {
+            var pulled = DataSources.IsNightscoutConnector(source);
+            await AnnounceCreatedAsync([.. written.Select(t =>
+                new StoredTreatment.Unnamed(t) { Updated = true, Pulled = pulled, Source = source })]);
+        }
+
         return written.Count;
     }
 
@@ -284,6 +297,7 @@ internal class TreatmentService : ITreatmentService
         IEnumerable<Treatment> treatments, bool splitPreBolus, WriteOrigin origin, CancellationToken cancellationToken)
     {
         var treatmentList = treatments.ToList();
+        _processing.PurifyDocuments(treatmentList);
 
         if (splitPreBolus)
             treatmentList = await SplitPreBolusAsync(treatmentList, cancellationToken);
@@ -337,13 +351,11 @@ internal class TreatmentService : ITreatmentService
             if (readBack is not null && readBack[i] is null)
                 _logger.LogWarning("Created treatment {Id} did not read back", created.Id);
 
-            var announced = readBack?[i] ?? created;
-            // The write-back sink tells a connector's own treatments by the data source. A state span
-            // keeps none, and an upstream edit keeps its record's, so it is announced as the pull's.
-            if (stored[i].UpstreamEdit)
-                announced.DataSource = DataSources.NightscoutConnector;
-            else
-                announced.DataSource ??= created.DataSource;
+            var read = readBack?[i];
+            var announced = read ?? created;
+            announced.PulledFromNightscout = stored[i].Pulled;
+            // A state span reads back with no data source, and a treatment not read back has the upload's.
+            announced.DataSource = read?.DataSource ?? stored[i].Source;
             served.Add(announced);
             if (stored[i].Updated)
                 updated.Add(announced);
@@ -385,6 +397,8 @@ internal class TreatmentService : ITreatmentService
         var split = meals.Where(halves => halves.Count == 2).Select(halves => halves[0].Id!).ToList();
         if (split.Count == 0)
             return [.. meals.SelectMany(halves => halves)];
+
+        await _decomposer.SettleSplitCarbsIdsAsync([.. meals.Where(halves => halves.Count == 2).Select(halves => halves[1])], ct);
 
         var deleted = await _decomposer.GetDeletedByUserAsync(split, ct);
         return [.. meals.SelectMany(halves =>
@@ -475,7 +489,7 @@ internal class TreatmentService : ITreatmentService
         Treatment? merged = null;
         var existing = await RefusingAsync(() => merged, () => _store.EditAsync(id, async (stored, ct) =>
         {
-            ApplyJsonPatch(stored, patchData);
+            ApplyJsonPatch(stored, patchData, _processing);
             merged = stored;
             (await _decomposer.DecomposeBatchAsync([stored], WriteOrigin.Live, ct)).ThrowIfRejected(0);
             return new TreatmentEdit(stored);
@@ -507,11 +521,23 @@ internal class TreatmentService : ITreatmentService
             ? _events.OnDeletedAsync(written, ct)
             : _events.OnUpdatedAsync(written, ct);
 
-    internal static void ApplyJsonPatch(Treatment treatment, JsonElement patchData)
+    /// <summary>
+    /// Merges <paramref name="patchData"/> into <paramref name="treatment"/>, moving it as
+    /// <see cref="LegacyRetime"/> does on every path, and sanitizes the fields it names.
+    /// </summary>
+    /// <exception cref="UnreadablePatchException">
+    /// The patch cannot be merged, or it names a <c>created_at</c> that leaves no time: a dose is never
+    /// dated now by a patch that meant to move it.
+    /// </exception>
+    internal static void ApplyJsonPatch(
+        Treatment treatment, JsonElement patchData, IDocumentProcessingService processing)
     {
         var originalId = treatment.Id;
 
-        JsonMergePatch.ApplyClientPatch(treatment, patchData);
+        var fields = JsonMergePatch.NamesOf(patchData);
+        if (!LegacyRetime.Change(treatment, fields, () => JsonMergePatch.ApplyClientPatch(treatment, patchData), processing))
+            throw new UnreadablePatchException("The patch leaves created_at with no time.");
+        processing.SanitizeNamed(treatment, fields);
 
         // A PATCH updates the record identified by the URL; it never changes identity. Restore the
         // upsert key even if the client echoed an _id in the body (AAPS sends the derived ObjectId,
@@ -547,8 +573,9 @@ internal class TreatmentService : ITreatmentService
 
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
-        IReadOnlyCollection<Guid> deviceEventIds, CancellationToken cancellationToken = default) =>
-        _decomposer.ReplayPumpSuspensionsAsync(deviceEventIds, cancellationToken);
+        IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
+        CancellationToken cancellationToken = default) =>
+        _decomposer.ReplayPumpSuspensionsAsync(deviceEventIds, origin, cancellationToken);
 
     /// <inheritdoc />
     /// <returns>The number of treatments deleted.</returns>

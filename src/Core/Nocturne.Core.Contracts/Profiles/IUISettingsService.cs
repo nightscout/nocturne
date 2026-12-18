@@ -98,4 +98,23 @@ public interface IUISettingsService
         string profileId,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// The tracker step still owed to a write that turned sensor change detection on, or null when
+    /// none is owed. A write of the data quality section that turns detection on leaves a new one, in
+    /// the transaction that saves it. The rule that settles it is on
+    /// <see cref="Devices.ISensorSessionInferenceService.ApplyDetectionSettingAsync"/>.
+    /// </summary>
+    Task<Guid?> GetPendingSensorDetectionStepAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Settles the owed step <paramref name="step"/>, in one statement that leaves a newer one owed.
+    /// </summary>
+    Task ClearPendingSensorDetectionStepAsync(Guid step, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Leaves a new step owed when sensor change detection reads on, read and written under the lock
+    /// that serialises the tenant's settings writes.
+    /// </summary>
+    Task PendSensorDetectionStepIfOnAsync(CancellationToken cancellationToken = default);
 }

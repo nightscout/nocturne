@@ -10,10 +10,7 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Clock from "@lucide/svelte/icons/clock";
   import MessageSquare from "@lucide/svelte/icons/message-square";
-  import type {
-    MembershipRequestDto,
-    TenantRoleDto,
-  } from "@nocturne/api-client";
+  import type { MembershipRequestDto, TenantRoleDto } from "@nocturne/api-client";
   import { relativeAge } from "#lib/utils/formatting.js";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
   import { accessEndInstant, isAccessEndChoiceValid } from "#lib/components/members/access-end.js";
@@ -43,7 +40,9 @@
   }
 
   function givesOwner(requestId: string): boolean {
-    return getSelectedRoles(requestId).some((id) => roles.find((r) => r.id === id)?.slug === "owner");
+    return getSelectedRoles(requestId).some(
+      (id) => roles.find((r) => r.id === id)?.slug === "owner"
+    );
   }
 
   const now = new Now(60_000);
@@ -74,7 +73,7 @@
       await onApprove(
         requestId,
         getSelectedRoles(requestId),
-        givesOwner(requestId) || day === "" ? undefined : accessEndInstant(day),
+        givesOwner(requestId) || day === "" ? undefined : accessEndInstant(day)
       );
     } finally {
       approvingIds = new Set([...approvingIds].filter((id) => id !== requestId));

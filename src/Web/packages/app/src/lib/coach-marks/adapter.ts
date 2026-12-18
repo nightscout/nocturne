@@ -52,14 +52,13 @@ function isAuthError(err: unknown): boolean {
 }
 
 /**
- * Creates a {@link CoachMarkAdapter} backed by the generated remote functions,
- * with localStorage fallback when unauthenticated. The stored marks are read once the page is
- * idle.
+ * Creates a {@link CoachMarkAdapter} backed by the generated remote functions, with localStorage
+ * fallback when unauthenticated. The stored marks are read once the page is idle.
  *
- * @param localOnly Skip the remote functions entirely and keep every mark in localStorage. Set
- * this where the coach-mark endpoints cannot answer — they are tenant-scoped, so a host that
- * resolves no tenant would only 404 — rather than relying on the 401 fallback, which that 404
- * would never trip.
+ * @param localOnly Skip the remote functions entirely and keep every mark in localStorage. Set this
+ *   where the coach-mark endpoints cannot answer — they are tenant-scoped, so a host that resolves
+ *   no tenant would only 404 — rather than relying on the 401 fallback, which that 404 would never
+ *   trip.
  */
 export function createCoachMarkAdapter(localOnly = false): CoachMarkAdapter {
   let usingLocal = localOnly;
@@ -86,7 +85,7 @@ export function createCoachMarkAdapter(localOnly = false): CoachMarkAdapter {
             status: MARK_STATUSES.find((status) => status === s.status) ?? "unseen",
             seenAt: s.seenAt ? String(s.seenAt) : null,
             completedAt: s.completedAt ? String(s.completedAt) : null,
-          }),
+          })
         );
 
         // If there were local-only marks, push them to the server
@@ -117,13 +116,10 @@ export function createCoachMarkAdapter(localOnly = false): CoachMarkAdapter {
           id: existing?.id ?? "",
           markKey: key,
           status,
-          seenAt:
-            status === "seen" && !existing?.seenAt
-              ? now
-              : (existing?.seenAt ?? null),
+          seenAt: status === "seen" && !existing?.seenAt ? now : (existing?.seenAt ?? null),
           completedAt:
             status === "completed" || status === "dismissed"
-              ? existing?.completedAt ?? now
+              ? (existing?.completedAt ?? now)
               : (existing?.completedAt ?? null),
         });
         writeLocal(states);

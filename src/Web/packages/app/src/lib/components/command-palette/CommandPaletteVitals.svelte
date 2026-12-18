@@ -1,10 +1,7 @@
 <script lang="ts">
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import {
-    formatGlucoseValue,
-    formatGlucoseDelta,
-  } from "#lib/utils/formatting.js";
+  import { formatGlucoseDelta, bgText } from "#lib/utils/formatting.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { deltaColorClass } from "@nocturne/ui/glucose";
   import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
@@ -21,7 +18,7 @@
   const currentTime = $derived(realtimeStore.now);
   const timeSince = $derived(realtimeStore.timeSinceReading);
 
-  const displayBG = $derived(value === null ? "" : formatGlucoseValue(value, units));
+  const displayBG = $derived(value === null ? "" : bgText(value, units));
   const displayDelta = $derived(formatGlucoseDelta(bgDelta, units));
   const directionInfo = $derived(getDirectionInfo(glucose.direction));
 
@@ -30,17 +27,12 @@
   const isDimmed = $derived(isStale || isDisconnected);
   const hasData = $derived(value !== null);
 
-  const statusClass = $derived(
-    getGlucoseStatusClass(glucose.status)
-  );
+  const statusClass = $derived(getGlucoseStatusClass(glucose.status));
 
   const statusText = $derived(isDisconnected ? "Connection error" : timeSince);
 </script>
 
-<div
-  class="flex items-center gap-3 border-b px-3 py-2 text-sm"
-  class:opacity-50={isDimmed}
->
+<div class="flex items-center gap-3 border-b px-3 py-2 text-sm" class:opacity-50={isDimmed}>
   {#if hasData}
     <span class="font-mono font-semibold {statusClass}">
       {displayBG}

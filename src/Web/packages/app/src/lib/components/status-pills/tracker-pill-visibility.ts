@@ -4,18 +4,9 @@ import type {
   TrackerDefinitionDto,
   TrackerInstanceDto,
 } from "#lib/api/index.js";
-import { DashboardVisibility, NotificationUrgency } from "#lib/api/index.js";
-import { reachedUrgency, urgencyRank } from "#lib/components/trackers/schedule.js";
-
-/** The step a pill waits for before it appears; null for always, undefined for never. */
-const SHOWN_FROM: Record<DashboardVisibility, NotificationUrgency | null | undefined> = {
-  [DashboardVisibility.Off]: undefined,
-  [DashboardVisibility.Always]: null,
-  [DashboardVisibility.Info]: NotificationUrgency.Info,
-  [DashboardVisibility.Warn]: NotificationUrgency.Warn,
-  [DashboardVisibility.Hazard]: NotificationUrgency.Hazard,
-  [DashboardVisibility.Urgent]: NotificationUrgency.Urgent,
-};
+import { NotificationUrgency } from "#lib/api/index.js";
+import { hasShown, reachedUrgency } from "#lib/components/trackers/schedule.js";
+import { urgencyRank } from "#lib/utils/notification-urgency.js";
 
 export function trackerDefinition(
   instance: TrackerInstanceDto,
@@ -38,14 +29,9 @@ export function visibleTrackerInstances(
   definitions: readonly TrackerDefinitionDto[],
   now: number
 ): TrackerInstanceDto[] {
-  return instances.filter((instance) => {
-    const def = trackerDefinition(instance, definitions);
-    if (!def) return false;
-    const shownFrom = SHOWN_FROM[def.dashboardVisibility ?? DashboardVisibility.Always];
-    if (shownFrom === undefined) return false;
-    if (shownFrom === null) return true;
-    return urgencyRank(reachedUrgency(instance, now)) >= urgencyRank(shownFrom);
-  });
+  return instances.filter(
+    (instance) => trackerDefinition(instance, definitions) && hasShown(instance.shownFrom, now)
+  );
 }
 
 /** Whether a tracker or legacy age among these has reached a warning or a more urgent step at `now`. */

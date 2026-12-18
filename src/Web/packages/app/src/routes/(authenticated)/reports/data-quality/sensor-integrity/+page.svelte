@@ -13,7 +13,10 @@
   import { getDataQualityReport } from "#lib/api/reports.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
-  import { buildDayBuckets, type DayBucket } from "#lib/components/reports/sensor-integrity/buckets.js";
+  import {
+    buildDayBuckets,
+    type DayBucket,
+  } from "#lib/components/reports/sensor-integrity/buckets.js";
   import NoiseClusterStrips from "#lib/components/reports/sensor-integrity/NoiseClusterStrips.svelte";
   import NoiseDayChart from "#lib/components/reports/sensor-integrity/NoiseDayChart.svelte";
   import DataQualityHeadline from "#lib/components/reports/sensor-integrity/DataQualityHeadline.svelte";
@@ -64,14 +67,16 @@
     <!-- Header -->
     <div class="space-y-3">
       <a
-        href={resolve('reports/data-quality')}
+        href={resolve("reports/data-quality")}
         class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground print:hidden"
       >
         <ArrowLeft class="h-4 w-4" />
         Data quality
       </a>
       <div class="flex items-center gap-3">
-        <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 print:hidden">
+        <div
+          class="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 print:hidden"
+        >
           <Activity class="h-5 w-5 text-primary" />
         </div>
         <div>
@@ -82,7 +87,7 @@
       </div>
     </div>
 
-    <DataQualityHeadline summary={summary} />
+    <DataQualityHeadline {summary} />
 
     <!-- Daily overview: taller than a page at 28 days, so it may break between rows -->
     <Card class="print:break-inside-auto!">
@@ -115,11 +120,7 @@
         </div>
       </CardHeader>
       <CardContent>
-        <NoiseClusterStrips
-          buckets={buckets}
-          selectedDateMs={selectedDateMs}
-          onSelectDay={selectDay}
-        />
+        <NoiseClusterStrips {buckets} {selectedDateMs} onSelectDay={selectDay} />
       </CardContent>
     </Card>
 
@@ -129,10 +130,7 @@
         <CardHeader class="pb-3">
           <CardTitle class="text-base">{selectedBucket.label}</CardTitle>
           <CardDescription>
-            {plural(selectedBucket.clusterCount, [
-              "# flagged window",
-              "# flagged windows",
-            ])}
+            {plural(selectedBucket.clusterCount, ["# flagged window", "# flagged windows"])}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -160,19 +158,24 @@
     <Card>
       <CardHeader class="pb-3">
         <CardTitle class="text-base">Flagged windows</CardTitle>
-        <CardDescription class="print:hidden">Select a row to expand its day above.</CardDescription>
+        <CardDescription class="print:hidden">Select a row to expand its day above.</CardDescription
+        >
       </CardHeader>
       <CardContent>
-        <div class="overflow-x-auto print:overflow-visible"><ClusterTable clusters={clusters} onSelect={selectCluster} /></div>
+        <div class="overflow-x-auto print:overflow-visible">
+          <ClusterTable {clusters} onSelect={selectCluster} />
+        </div>
       </CardContent>
     </Card>
 
     <!-- Caveat -->
-    <div class="flex items-start gap-2 rounded-lg border bg-muted/30 p-4 text-sm text-muted-foreground">
+    <div
+      class="flex items-start gap-2 rounded-lg border bg-muted/30 p-4 text-sm text-muted-foreground"
+    >
       <Info class="mt-0.5 h-4 w-4 shrink-0" />
       <p>
-        This is a retrospective analysis of recorded readings. A flagged window shows a pattern
-        that is statistically unlikely to be physiologic. The flag alone does not identify the cause.
+        This is a retrospective analysis of recorded readings. A flagged window shows a pattern that
+        is statistically unlikely to be physiologic. The flag alone does not identify the cause.
         Boundaries are determined after the fact from surrounding readings.
       </p>
     </div>

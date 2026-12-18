@@ -33,7 +33,7 @@ public class TempBasalReadVisibilityTests : IDisposable
         _repo = new TempBasalRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<TempBasalRepository>.Instance);
     }
 

@@ -72,13 +72,17 @@
 
   /** Every curve either range carried, so one only the comparison has still shows. */
   const kinds = $derived(
-    CURVE_ORDER.filter((kind) => curveOf(primary, kind) != null || curveOf(comparison, kind) != null)
+    CURVE_ORDER.filter(
+      (kind) => curveOf(primary, kind) != null || curveOf(comparison, kind) != null
+    )
   );
 
   /** One symmetric axis for every curve, so their spreads compare at a glance. */
   const yDomain = $derived.by<[number, number]>(() => {
     const ends = [...curves, ...(comparison?.curves ?? [])].flatMap((c) =>
-      (c.horizons ?? []).flatMap((h) => [h.error?.p10, h.error?.p90].map((v) => (v == null ? null : Math.abs(toDisplay(v)))))
+      (c.horizons ?? []).flatMap((h) =>
+        [h.error?.p10, h.error?.p90].map((v) => (v == null ? null : Math.abs(toDisplay(v))))
+      )
     );
     const end = axisEnd(ends, units === "mmol" ? 1 : 20);
     return [-end, end];
@@ -90,18 +94,32 @@
   const has = (kind: PredictionCurve) => kinds.includes(kind);
   const horizonsOf = (c: PredictionCurveAccuracy) => c.horizons ?? [];
   const settingsSignal = $derived(
-    horizonList((curves[0]?.horizons ?? []).filter((h) => h.settingsSignal).map((h) => h.minutes ?? 0))
+    horizonList(
+      (curves[0]?.horizons ?? []).filter((h) => h.settingsSignal).map((h) => h.minutes ?? 0)
+    )
   );
   const anySparse = $derived(curves.some((c) => horizonsOf(c).some((h) => h.error?.sparse)));
-  const anyInterrupted = $derived(curves.some((c) => horizonsOf(c).some((h) => (h.interrupted ?? 0) > 0)));
+  const anyInterrupted = $derived(
+    curves.some((c) => horizonsOf(c).some((h) => (h.interrupted ?? 0) > 0))
+  );
 
   const hiddenCurves = $derived(primary?.hiddenCurves ?? []);
 
   const key = $derived.by<ChartKeyItem[]>(() => [
-    { texture: "percentile-outer", label: "10–90%", color: "color-mix(in oklab, var(--muted-foreground) 28%, transparent)" },
-    { texture: "percentile-inner", label: "25–75%", color: "color-mix(in oklab, var(--muted-foreground) 55%, transparent)" },
+    {
+      texture: "percentile-outer",
+      label: "10–90%",
+      color: "color-mix(in oklab, var(--muted-foreground) 28%, transparent)",
+    },
+    {
+      texture: "percentile-inner",
+      label: "25–75%",
+      color: "color-mix(in oklab, var(--muted-foreground) 55%, transparent)",
+    },
     { texture: "percentile-median", label: "Bias", color: "var(--foreground)", shape: "line" },
-    ...(settingsSignal ? [{ texture: "in-range" as const, label: "Settings signal", color: "var(--muted)" }] : []),
+    ...(settingsSignal
+      ? [{ texture: "in-range" as const, label: "Settings signal", color: "var(--muted)" }]
+      : []),
   ]);
 
   const figures = $derived.by<Figure[]>(() => {
@@ -116,7 +134,10 @@
             : "One per device per five minutes",
       });
     if ((primary?.algorithms?.length ?? 0) > 0)
-      list.push({ label: "From", value: formatList((primary?.algorithms ?? []).map((a) => aidAlgorithmLabels[a])) });
+      list.push({
+        label: "From",
+        value: formatList((primary?.algorithms ?? []).map((a) => aidAlgorithmLabels[a])),
+      });
     return list;
   });
 </script>
@@ -132,7 +153,9 @@
     <IgnoredFiltersNotice ignored={response.ignoredFilters} />
 
     {#if curvesHidden}
-      <div class="flex flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-10 text-center">
+      <div
+        class="flex flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-10 text-center"
+      >
         <Lock class="size-10 text-muted-foreground/50" />
         <h2 class="font-medium">Prediction accuracy is hidden</h2>
         <p class="max-w-prose text-sm text-muted-foreground">
@@ -153,9 +176,9 @@
         <p class="flex items-start gap-1.5 px-1 text-sm text-muted-foreground">
           <EyeOff class="mt-0.5 size-4 shrink-0" />
           {plural(hiddenCurves.length, ["This curve is hidden", "These curves are hidden"])}:
-          {formatList(hiddenCurves.map(curveLabel))}. The report reads each curve only in the contexts
-          where the algorithm uses it. These contexts come from treatments, and your access does not
-          include treatments.
+          {formatList(hiddenCurves.map(curveLabel))}. The report reads each curve only in the
+          contexts where the algorithm uses it. These contexts come from treatments, and your access
+          does not include treatments.
         </p>
       {/if}
 
@@ -181,15 +204,15 @@
           <Alert.Description>
             <ul class="list-disc space-y-1 pl-4">
               <li>
-                Bias is the prediction minus the reading that followed it. A positive bias means that
-                the prediction was too high. MAE (mean absolute error) is the average size of the
-                error, in either direction.
+                Bias is the prediction minus the reading that followed it. A positive bias means
+                that the prediction was too high. MAE (mean absolute error) is the average size of
+                the error, in either direction.
               </li>
               {#if settingsSignal}
                 <li>
-                  Only the bias at {settingsSignal} gives information about your settings. The
-                  readings at longer horizons include all the actions of the loop after the
-                  prediction. The prediction assumed that these actions would not occur.
+                  Only the bias at {settingsSignal} gives information about your settings. The readings
+                  at longer horizons include all the actions of the loop after the prediction. The prediction
+                  assumed that these actions would not occur.
                 </li>
               {/if}
               <li>
@@ -199,9 +222,9 @@
               </li>
               {#if has(PredictionCurve.Uam)}
                 <li>
-                  oref gives its unannounced meal (UAM) curve only when glucose increases faster than
-                  insulin alone predicts, or when carbs are absorbing. So the report measures UAM
-                  accuracy only at these times.
+                  oref gives its unannounced meal (UAM) curve only when glucose increases faster
+                  than insulin alone predicts, or when carbs are absorbing. So the report measures
+                  UAM accuracy only at these times.
                 </li>
               {/if}
               {#if has(PredictionCurve.ZeroTemp)}
@@ -224,8 +247,8 @@
           <div class="space-y-1 px-1">
             <h2 id="prediction-error-title" class="font-medium">Error by horizon</h2>
             <p class="text-xs text-muted-foreground">
-              The spread of prediction minus reading, in {unit}, at each horizon. The bold line is the
-              bias. The MAE and the number of predictions are above each horizon.
+              The spread of prediction minus reading, in {unit}, at each horizon. The bold line is
+              the bias. The MAE and the number of predictions are above each horizon.
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-1 px-1">
@@ -233,7 +256,15 @@
             {#if comparing}
               <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <svg viewBox="0 0 44 12" class="inline-block h-3 w-11 shrink-0" aria-hidden="true">
-                  <line x1="0" y1="6" x2="44" y2="6" class="stroke-foreground" stroke-width="1.5" stroke-dasharray="3 2" />
+                  <line
+                    x1="0"
+                    y1="6"
+                    x2="44"
+                    y2="6"
+                    class="stroke-foreground"
+                    stroke-width="1.5"
+                    stroke-dasharray="3 2"
+                  />
                 </svg>
                 Compared range
               </span>
@@ -267,7 +298,11 @@
         </section>
 
         {#if detail}
-          <section class="space-y-4 rounded-lg border bg-card p-3 @md:p-4" aria-labelledby="prediction-detail-title" data-testid="loop-analysis-prediction-detail">
+          <section
+            class="space-y-4 rounded-lg border bg-card p-3 @md:p-4"
+            aria-labelledby="prediction-detail-title"
+            data-testid="loop-analysis-prediction-detail"
+          >
             <div class="flex flex-wrap items-center justify-between gap-2 px-1">
               <h2 id="prediction-detail-title" class="font-medium">By hour and context</h2>
               {#if curves.length > 1}
@@ -283,14 +318,21 @@
                   }}
                 >
                   {#each curves as curve (curve.curve)}
-                    <ToggleGroup.Item value={curve.curve ?? ""}>{curveLabel(curve.curve)}</ToggleGroup.Item>
+                    <ToggleGroup.Item value={curve.curve ?? ""}
+                      >{curveLabel(curve.curve)}</ToggleGroup.Item
+                    >
                   {/each}
                 </ToggleGroup.Root>
               {/if}
             </div>
 
-            <div class="space-y-2" {@attach loopAnalysisMark("loop-analysis-prediction-accuracy.hours")}>
-              <h3 class="px-1 text-sm font-medium">{curveLabel(detail.curve)} bias by hour of day</h3>
+            <div
+              class="space-y-2"
+              {@attach loopAnalysisMark("loop-analysis-prediction-accuracy.hours")}
+            >
+              <h3 class="px-1 text-sm font-medium">
+                {curveLabel(detail.curve)} bias by hour of day
+              </h3>
               <p class="px-1 text-xs text-muted-foreground">
                 By the local hour of the prediction, in {unit}.
                 {#if comparing}The compared range is in the charts above.{/if}
@@ -298,12 +340,17 @@
               <PredictionBiasHeatmap curve={detail} formatError={signed} {unit} />
             </div>
 
-            <div class="space-y-2" {@attach contextsHidden ? undefined : loopAnalysisMark("loop-analysis-prediction-accuracy.contexts")}>
+            <div
+              class="space-y-2"
+              {@attach contextsHidden
+                ? undefined
+                : loopAnalysisMark("loop-analysis-prediction-accuracy.contexts")}
+            >
               <h3 class="px-1 text-sm font-medium">{curveLabel(detail.curve)} by context</h3>
               {#if contextsHidden}
                 <p class="px-1 text-sm text-muted-foreground">
-                  Hidden. The contexts and the interrupted counts come from carbs, boluses, overrides
-                  and exercise. Your access does not include treatments.
+                  Hidden. The contexts and the interrupted counts come from carbs, boluses,
+                  overrides and exercise. Your access does not include treatments.
                 </p>
               {:else}
                 <p class="px-1 text-xs text-muted-foreground">
@@ -311,9 +358,9 @@
                     response.contextLookbackMs
                   )} before it.
                   {#if (detail.contexts ?? []).includes(PredictionContext.Adjusted)}
-                    Override, temporary target or exercise includes low "eating soon" temporary targets.
-                    So some predictions made just before a meal are in that context, not in After a
-                    meal.
+                    Override, temporary target or exercise includes low "eating soon" temporary
+                    targets. So some predictions made just before a meal are in that context, not in
+                    After a meal.
                   {/if}
                   {#if anyInterrupted}
                     The bias, MAE and n do not include interrupted predictions.
@@ -334,9 +381,8 @@
 
         <p class="px-1 text-xs text-muted-foreground">
           {plural(kinds.length, ["# curve", "# curves"])} from the predictions that your loop uploaded.
-          The report pairs each prediction with the reading within 2.5 minutes of its horizon.
-          Unmatched horizons had no reading. Excluded horizons were in a sensor error or a
-          compression low.
+          The report pairs each prediction with the reading within 2.5 minutes of its horizon. Unmatched
+          horizons had no reading. Excluded horizons were in a sensor error or a compression low.
         </p>
       {/if}
     {/if}

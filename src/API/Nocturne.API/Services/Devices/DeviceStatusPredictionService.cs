@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Clinical.Treatments;
@@ -29,6 +30,11 @@ public class DeviceStatusPredictionService : IPredictionService
         _logger = logger;
     }
 
+    /// <inheritdoc />
+    /// <remarks>The forecast is the AID system's own, so no setting here refuses it.</remarks>
+    public Task<MissingTherapySetting?> MissingSettingAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<MissingTherapySetting?>(null);
+
     public async Task<GlucosePredictionResponse> GetPredictionsAsync(
         string? profileId = null,
         DateTimeOffset? asOf = null,
@@ -54,7 +60,7 @@ public class DeviceStatusPredictionService : IPredictionService
         var latest = snapshots.FirstOrDefault();
         if (latest == null)
         {
-            throw new InvalidOperationException("No device status data available for predictions");
+            throw new NoForecastToGiveException("No device status data available for predictions");
         }
 
         if (latest.AidAlgorithm == AidAlgorithm.Loop)
@@ -74,7 +80,7 @@ public class DeviceStatusPredictionService : IPredictionService
 
         if (defaultCurve == null)
         {
-            throw new InvalidOperationException(
+            throw new NoForecastToGiveException(
                 "No prediction data found in the most recent APS snapshot. " +
                 "Ensure your AID system (AAPS, Trio, Loop) is uploading device status with prediction data.");
         }
@@ -117,7 +123,7 @@ public class DeviceStatusPredictionService : IPredictionService
         var values = DeserializeCurve(snapshot.PredictedDefaultJson);
         if (values == null || values.Count == 0)
         {
-            throw new InvalidOperationException(
+            throw new NoForecastToGiveException(
                 "No prediction data found in the most recent APS snapshot. " +
                 "Ensure your AID system (AAPS, Trio, Loop) is uploading device status with prediction data.");
         }

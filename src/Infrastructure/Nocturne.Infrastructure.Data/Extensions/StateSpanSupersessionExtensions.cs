@@ -81,7 +81,7 @@ internal static class StateSpanSupersessionExtensions
         var removed = removedIds.ToHashSet();
         var rowIds = removed.ToArray();
         var ids = rowIds.Select(id => (Guid?)id).ToArray();
-        var (written, reopened) = await ctx.WriteWithHistoryClampLiftedAsync(
+        return await ctx.WriteWithHistoryClampLiftedAsync(
             async token =>
             {
                 await ctx.PlanForEachArrayAsync(ids.Length, token);
@@ -97,7 +97,7 @@ internal static class StateSpanSupersessionExtensions
                         (s, d) => new { Span = s, Superseder = d })
                     .ToListAsync(token);
                 if (superseded.Count == 0)
-                    return (Written: new Dictionary<Guid, WrittenEnd>(), Reopened: new List<StateSpanEntity>());
+                    return (IReadOnlyDictionary<Guid, WrittenEnd>)new Dictionary<Guid, WrittenEnd>();
 
                 var touchedAt = ctx.NowAtStoredPrecision();
                 var kept = superseded
@@ -108,6 +108,8 @@ internal static class StateSpanSupersessionExtensions
                     .Where(r => r.Span.DeletedAt != null && StateSpanSuccession.EndsAtSuperseder(r.Span, r.Superseder.StartTimestamp))
                     .Select(r => r.Span)
                     .ToList();
+                var cleared = new Dictionary<Guid, DateTime>();
+                var nextGroup = 0;
                 await ClearAsync(kept, s => s.SetProperty(e => e.SupersededById, (Guid?)null));
                 await ClearAsync(deletedReopened, s => s
                     .SetProperty(e => e.EndTimestamp, (DateTime?)null)
@@ -128,12 +130,14 @@ internal static class StateSpanSupersessionExtensions
 
                 List<StateSpanEntity> released = [.. reopening.Select(r => r.Span)];
                 var written = await EndAtSuccessorsAsync(
-                    ctx, released, s => !removed.Contains(s.Id), writeUnchanged: true, touchedAt, endsBy, token);
+                    ctx, released, s => !removed.Contains(s.Id), writeUnchanged: true, touchedAt, endsBy,
+                    firstGroup: nextGroup, token);
                 foreach (var span in kept)
-                    written[span.Id] = new WrittenEnd(span.EndTimestamp, null, touchedAt);
+                    written[span.Id] = new WrittenEnd(span.EndTimestamp, null, cleared[span.Id]);
                 foreach (var span in deletedReopened)
-                    written[span.Id] = new WrittenEnd(null, null, touchedAt);
-                return (Written: written, Reopened: released);
+                    written[span.Id] = new WrittenEnd(null, null, cleared[span.Id]);
+                await HoldReleasedCopiesAsync(ctx, released, removed, written, token);
+                return written;
 
                 async Task ClearAsync(
                     List<StateSpanEntity> spans,
@@ -142,19 +146,23 @@ internal static class StateSpanSupersessionExtensions
                     if (spans.Count == 0)
                         return;
 
-                    Guid[] targets = [.. spans.Select(s => s.Id)];
-                    await ctx.StateSpans.IncludingDeleted().Where(s => targets.Contains(s.Id)).ExecuteUpdateAsync(
-                        s =>
-                        {
-                            set(s);
-                            s.SetProperty(e => e.UpdatedAt, touchedAt).SetProperty(e => e.SysUpdatedAt, touchedAt);
-                        },
-                        token);
+                    foreach (var (targets, stamp) in NocturneDbContext.StampGroups(
+                        spans.Select(s => s.Id).Order(), touchedAt, nextGroup))
+                    {
+                        nextGroup++;
+                        await ctx.StateSpans.IncludingDeleted().Where(s => targets.Contains(s.Id)).ExecuteUpdateAsync(
+                            s =>
+                            {
+                                set(s);
+                                s.SetProperty(e => e.UpdatedAt, stamp).SetProperty(e => e.SysUpdatedAt, stamp);
+                            },
+                            token);
+                        foreach (var id in targets)
+                            cleared[id] = stamp;
+                    }
                 }
             },
             ct);
-        await HoldReleasedCopiesAsync(ctx, reopened, removed, written, ct);
-        return written;
     }
 
     /// <summary>
@@ -167,7 +175,8 @@ internal static class StateSpanSupersessionExtensions
     /// </summary>
     /// <remarks>
     /// A shown copy is not held by a hidden copy whose own end arrived after the span that superseded both, so
-    /// the release reopens it.
+    /// the release reopens it. Runs inside the release's lift, as the copies it writes may be ones the caller's
+    /// clamp hides.
     /// </remarks>
     private static async Task HoldReleasedCopiesAsync(
         NocturneDbContext ctx, IReadOnlyList<StateSpanEntity> released, IReadOnlySet<Guid> removed,
@@ -188,12 +197,10 @@ internal static class StateSpanSupersessionExtensions
 
         Guid[] ids = [.. held.Select(s => s.Id)];
         DateTime?[] ends = [.. held.Select(s => s.EndTimestamp)];
-        await ctx.WriteWithHistoryClampLiftedAsync(
-            token => ctx.StateSpans.Where(s => ids.Contains(s.Id)).ExecuteUpdateAsync(
-                s => s
-                    .SetProperty(e => e.EndTimestamp, e => ends[Array.IndexOf(ids, e.Id)])
-                    .SetProperty(e => e.SupersededById, (Guid?)null),
-                token),
+        await ctx.StateSpans.Where(s => ids.Contains(s.Id)).ExecuteUpdateAsync(
+            s => s
+                .SetProperty(e => e.EndTimestamp, e => ends[Array.IndexOf(ids, e.Id)])
+                .SetProperty(e => e.SupersededById, (Guid?)null),
             ct);
         foreach (var span in held)
             written[span.Id] = written[span.Id] with { End = span.EndTimestamp, SupersededById = null };
@@ -246,7 +253,8 @@ internal static class StateSpanSupersessionExtensions
                     .Where(s => StateSpanSuccession.IsMovable(s, superseders))
                     .ToList();
                 return await EndAtSuccessorsAsync(
-                    ctx, movable, _ => true, writeUnchanged: false, ctx.NowAtStoredPrecision(), endsBy: null, token);
+                    ctx, movable, _ => true, writeUnchanged: false, ctx.NowAtStoredPrecision(), endsBy: null,
+                    firstGroup: 0, token);
             },
             ct);
     }
@@ -502,7 +510,7 @@ internal static class StateSpanSupersessionExtensions
 
     /// <summary>The live members of duplicate groups, by id, and the group each is in.</summary>
     private sealed class CopyGroups(
-        IReadOnlyList<(Guid CanonicalId, Guid RecordId, bool IsPrimary)> links, Dictionary<Guid, StateSpanEntity> members)
+        IReadOnlyList<GroupLink> links, Dictionary<Guid, StateSpanEntity> members)
     {
         private readonly ILookup<Guid, StateSpanEntity> _groups = links
             .Where(l => members.ContainsKey(l.RecordId))
@@ -629,7 +637,8 @@ internal static class StateSpanSupersessionExtensions
     /// <returns>What each span written was written with, by id.</returns>
     private static async Task<Dictionary<Guid, WrittenEnd>> EndAtSuccessorsAsync(
         NocturneDbContext ctx, IReadOnlyList<StateSpanEntity> spans, Func<StateSpanEntity, bool> eligible,
-        bool writeUnchanged, DateTime touchedAt, IReadOnlyDictionary<Guid, DateTime?>? endsBy, CancellationToken ct)
+        bool writeUnchanged, DateTime touchedAt, IReadOnlyDictionary<Guid, DateTime?>? endsBy, int firstGroup,
+        CancellationToken ct)
     {
         var successors = await SuccessorsAsync(ctx, spans, eligible, ct);
         var moves = spans
@@ -641,18 +650,25 @@ internal static class StateSpanSupersessionExtensions
         if (moves.Count == 0)
             return [];
 
-        Guid[] ids = [.. moves.Select(m => m.Id)];
-        DateTime?[] ends = [.. moves.Select(m => m.Target.Item1)];
-        Guid?[] pointers = [.. moves.Select(m => m.Target.Item2)];
-        await ctx.PlanForEachArrayAsync(ids.Length, ct);
-        await ctx.StateSpans.Where(s => ids.Contains(s.Id)).ExecuteUpdateAsync(
-            s => s
-                .SetProperty(e => e.EndTimestamp, e => ends[Array.IndexOf(ids, e.Id)])
-                .SetProperty(e => e.SupersededById, e => pointers[Array.IndexOf(ids, e.Id)])
-                .SetProperty(e => e.UpdatedAt, touchedAt)
-                .SetProperty(e => e.SysUpdatedAt, touchedAt),
-            ct);
-        return moves.ToDictionary(m => m.Id, m => new WrittenEnd(m.Target.Item1, m.Target.Item2, touchedAt));
+        await ctx.PlanForEachArrayAsync(moves.Count, ct);
+        Dictionary<Guid, WrittenEnd> written = [];
+        foreach (var (group, stamp) in NocturneDbContext.StampGroups(moves.OrderBy(m => m.Id), touchedAt, firstGroup))
+        {
+            Guid[] ids = [.. group.Select(m => m.Id)];
+            DateTime?[] ends = [.. group.Select(m => m.Target.Item1)];
+            Guid?[] pointers = [.. group.Select(m => m.Target.Item2)];
+            await ctx.StateSpans.Where(s => ids.Contains(s.Id)).ExecuteUpdateAsync(
+                s => s
+                    .SetProperty(e => e.EndTimestamp, e => ends[Array.IndexOf(ids, e.Id)])
+                    .SetProperty(e => e.SupersededById, e => pointers[Array.IndexOf(ids, e.Id)])
+                    .SetProperty(e => e.UpdatedAt, stamp)
+                    .SetProperty(e => e.SysUpdatedAt, stamp),
+                ct);
+            foreach (var m in group)
+                written[m.Id] = new WrittenEnd(m.Target.Item1, m.Target.Item2, stamp);
+        }
+
+        return written;
     }
 
     /// <summary>

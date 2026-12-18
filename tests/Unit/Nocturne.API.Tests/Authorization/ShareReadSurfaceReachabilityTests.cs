@@ -109,6 +109,8 @@ public class ShareReadSurfaceReachabilityTests
         "TrackersController.GetActiveInstances",
         "TrackersController.GetInstanceHistory",
         "TrackersController.GetUpcomingInstances",
+        // The registry of data source names, which the chart dialogs of a share show.
+        "DataSourceLabelsController.GetDataSourceLabels",
     ];
 
     [Fact]

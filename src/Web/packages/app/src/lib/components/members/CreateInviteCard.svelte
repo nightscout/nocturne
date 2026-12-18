@@ -16,7 +16,12 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import * as RadioGroup from "#lib/components/ui/radio-group/index.js";
-  import { Select, SelectContent, SelectItem, SelectTrigger } from "#lib/components/ui/select/index.js";
+  import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+  } from "#lib/components/ui/select/index.js";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import ChevronUp from "@lucide/svelte/icons/chevron-up";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
@@ -27,6 +32,8 @@
   import { createInvite } from "#lib/api/generated/memberInvites.generated.remote.js";
   import type { TenantRoleDto } from "@nocturne/api-client";
   import { describeSubmitError, FormError } from "#lib/forms/index.js";
+  import type { ProblemCodeMessages } from "#lib/forms/submit-error.js";
+  import { giveAccessProblemMessages } from "#lib/teams/problem-messages.svelte.js";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
   import { accessEndInstant, isAccessEndChoiceValid } from "#lib/components/members/access-end.js";
   import { Now } from "#lib/hooks/now.svelte.js";
@@ -63,7 +70,7 @@
   // an invite cannot mean.
   const grantableRoles = $derived(roles.filter((r) => r.canGrant && r.accessLevel != null));
   const grantableChoices = $derived(
-    (roleChoices ?? []).filter((c) => grantableRoles.some((r) => r.id === c.roleId)),
+    (roleChoices ?? []).filter((c) => grantableRoles.some((r) => r.id === c.roleId))
   );
 
   // The API refuses anything past 90 days: the token is a bearer credential for tenant
@@ -81,9 +88,15 @@
     { value: 90, label: "90 days" },
   ];
 
+  const inviteProblemMessages: ProblemCodeMessages = {
+    ...giveAccessProblemMessages(),
+    member_invite_maker_not_in_force:
+      "Your own access to this site ended, so you cannot create an invite. Ask an owner of the site for access.",
+  };
+
   let expiresInDays = $state(7);
   const expiryLabel = $derived(
-    EXPIRY_OPTIONS.find((o) => o.value === expiresInDays)?.label ?? `${expiresInDays} days`,
+    EXPIRY_OPTIONS.find((o) => o.value === expiresInDays)?.label ?? `${expiresInDays} days`
   );
   let inviteLabel = $state("");
   let chosenRoleIds = $state<string[]>([]);
@@ -91,7 +104,7 @@
   const inviteRoleIds = $derived(
     chosenRoleIds.length === 0 && grantableChoices.length === 1
       ? [grantableChoices[0].roleId]
-      : chosenRoleIds,
+      : chosenRoleIds
   );
   let inviteDirectPermissions = $state<string[]>([]);
   let showInvitePermissions = $state(false);
@@ -99,12 +112,12 @@
   let limitTo24Hours = $state(false);
   let accessEndDay = $state("");
   const givesOwner = $derived(
-    inviteRoleIds.some((id) => roles.find((r) => r.id === id)?.slug === "owner"),
+    inviteRoleIds.some((id) => roles.find((r) => r.id === id)?.slug === "owner")
   );
   const now = new Now(60_000);
   const accessEndOffered = $derived(
     givesOwner ||
-      isAccessEndChoiceValid(accessEndDay, { now: now.current, ceiling: callerAccessEndsAt }),
+      isAccessEndChoiceValid(accessEndDay, { now: now.current, ceiling: callerAccessEndsAt })
   );
   let createdInviteUrl = $state<string | null>(null);
   let createdByName = $state<string | undefined>(undefined);
@@ -125,10 +138,7 @@
     try {
       const result = await createInvite({
         roleIds: inviteRoleIds.length > 0 ? inviteRoleIds : undefined,
-        directPermissions:
-          inviteDirectPermissions.length > 0
-            ? inviteDirectPermissions
-            : undefined,
+        directPermissions: inviteDirectPermissions.length > 0 ? inviteDirectPermissions : undefined,
         label: inviteLabel || undefined,
         expiresInDays,
         maxUses: allowMultipleUses ? undefined : 1,
@@ -145,7 +155,11 @@
       }
     } catch (e) {
       confirmIdentity.askAfterRefusal(e);
-      errorMessage = describeSubmitError(e, "Failed to create invite. Try again.");
+      errorMessage = describeSubmitError(
+        e,
+        "Failed to create invite. Try again.",
+        inviteProblemMessages
+      );
     } finally {
       isCreatingInvite = false;
     }
@@ -180,8 +194,7 @@
   <Card.Header>
     <Card.Title class="text-lg">Create invite link</Card.Title>
     <Card.Description>
-      Generate a shareable link. Anyone with this link can accept the invite
-      after signing in.
+      Generate a shareable link. Anyone with this link can accept the invite after signing in.
     </Card.Description>
   </Card.Header>
   <Card.Content class="@container">
@@ -197,12 +210,7 @@
         <SuccessBanner>Invite link created. Share it with the new member.</SuccessBanner>
 
         <div class="flex gap-2">
-          <Input
-            type="text"
-            value={createdInviteUrl}
-            readonly
-            class="font-mono"
-          />
+          <Input type="text" value={createdInviteUrl} readonly class="font-mono" />
           <CopyButton
             text={createdInviteUrl}
             label="Copy invite link"
@@ -210,14 +218,9 @@
           />
         </div>
 
-        <CopyInvitationMessageButton
-          url={createdInviteUrl}
-          inviterName={createdByName}
-        />
+        <CopyInvitationMessageButton url={createdInviteUrl} inviterName={createdByName} />
 
-        <Button variant="outline" class="w-full" onclick={handleDone}>
-          Done
-        </Button>
+        <Button variant="outline" class="w-full" onclick={handleDone}>Done</Button>
       </div>
     {:else}
       <div class="space-y-4">
@@ -249,27 +252,27 @@
             </RadioGroup.Root>
           </div>
         {:else}
-        <!-- Role multi-select -->
-        <div class="space-y-2">
-          <Label>Roles</Label>
-          <div class="grid gap-2 @sm:grid-cols-2">
-            {#each grantableRoles as role (role.id)}
-              <div class="flex items-center gap-2">
-                <Checkbox
-                  id="invite-role-{role.id}"
-                  checked={inviteRoleIds.includes(role.id ?? '')}
-                  onCheckedChange={() => toggleInviteRole(role.id ?? '')}
-                />
-                <label
-                  for="invite-role-{role.id}"
-                  class="text-sm text-foreground cursor-pointer select-none"
-                >
-                  {role.name}
-                </label>
-              </div>
-            {/each}
+          <!-- Role multi-select -->
+          <div class="space-y-2">
+            <Label>Roles</Label>
+            <div class="grid gap-2 @sm:grid-cols-2">
+              {#each grantableRoles as role (role.id)}
+                <div class="flex items-center gap-2">
+                  <Checkbox
+                    id="invite-role-{role.id}"
+                    checked={inviteRoleIds.includes(role.id ?? "")}
+                    onCheckedChange={() => toggleInviteRole(role.id ?? "")}
+                  />
+                  <label
+                    for="invite-role-{role.id}"
+                    class="text-sm text-foreground cursor-pointer select-none"
+                  >
+                    {role.name}
+                  </label>
+                </div>
+              {/each}
+            </div>
           </div>
-        </div>
         {/if}
 
         <div class="space-y-2">
@@ -302,90 +305,78 @@
         />
 
         {#if !grantableChoices.length}
-        <!-- Direct permissions (collapsible) -->
-        <Collapsible.Root
-          open={showInvitePermissions}
-          onOpenChange={(open: boolean) => (showInvitePermissions = open)}
-        >
-          <Collapsible.Trigger>
-            {#snippet child({ props }: { props: Record<string, unknown> })}
-              <Button {...props} variant="subtle" size="inline" class="w-full justify-start">
-                {#if showInvitePermissions}
-                  <ChevronUp class="h-4 w-4" />
-                {:else}
-                  <ChevronDown class="h-4 w-4" />
-                {/if}
-                Direct permissions (optional)
-              </Button>
-            {/snippet}
-          </Collapsible.Trigger>
-          <Collapsible.Content>
-            <div class="mt-3">
-              <PermissionCategorySelector bind:selected={inviteDirectPermissions} />
-            </div>
-          </Collapsible.Content>
-        </Collapsible.Root>
+          <!-- Direct permissions (collapsible) -->
+          <Collapsible.Root
+            open={showInvitePermissions}
+            onOpenChange={(open: boolean) => (showInvitePermissions = open)}
+          >
+            <Collapsible.Trigger>
+              {#snippet child({ props }: { props: Record<string, unknown> })}
+                <Button {...props} variant="subtle" size="inline" class="w-full justify-start">
+                  {#if showInvitePermissions}
+                    <ChevronUp class="h-4 w-4" />
+                  {:else}
+                    <ChevronDown class="h-4 w-4" />
+                  {/if}
+                  Direct permissions (optional)
+                </Button>
+              {/snippet}
+            </Collapsible.Trigger>
+            <Collapsible.Content>
+              <div class="mt-3">
+                <PermissionCategorySelector bind:selected={inviteDirectPermissions} />
+              </div>
+            </Collapsible.Content>
+          </Collapsible.Root>
         {/if}
 
         {#if offerHistoryLimit}
-        <div
-          class="flex items-start gap-2 rounded-md border p-3 bg-muted/30"
-        >
-          <Checkbox
-            id="limit-to-24-hours"
-            checked={limitTo24Hours}
-            onCheckedChange={(checked: boolean) => {
-              limitTo24Hours = checked === true;
-            }}
-          />
-          <div class="flex-1">
-            <label
-              for="limit-to-24-hours"
-              class="text-sm font-medium cursor-pointer select-none"
-            >
-              Only last 24 hours
-            </label>
-            <p class="text-xs text-muted-foreground mt-0.5">
-              Restrict access to only the most recent 24 hours of data.
-            </p>
+          <div class="flex items-start gap-2 rounded-md border p-3 bg-muted/30">
+            <Checkbox
+              id="limit-to-24-hours"
+              checked={limitTo24Hours}
+              onCheckedChange={(checked: boolean) => {
+                limitTo24Hours = checked === true;
+              }}
+            />
+            <div class="flex-1">
+              <label for="limit-to-24-hours" class="text-sm font-medium cursor-pointer select-none">
+                Only last 24 hours
+              </label>
+              <p class="text-xs text-muted-foreground mt-0.5">
+                Restrict access to only the most recent 24 hours of data.
+              </p>
+            </div>
           </div>
-        </div>
         {/if}
 
         {#if !singleUseOnly}
-        <div
-          class="flex items-start gap-2 rounded-md border p-3 bg-muted/30"
-        >
-          <Checkbox
-            id="allow-multiple-uses"
-            checked={allowMultipleUses}
-            onCheckedChange={(checked: boolean) => {
-              allowMultipleUses = checked === true;
-            }}
-          />
-          <div class="flex-1">
-            <label
-              for="allow-multiple-uses"
-              class="text-sm font-medium cursor-pointer select-none"
-            >
-              Allow multiple uses
-            </label>
-            <p class="text-xs text-muted-foreground mt-0.5">
-              By default, invite links can only be used once.
-            </p>
+          <div class="flex items-start gap-2 rounded-md border p-3 bg-muted/30">
+            <Checkbox
+              id="allow-multiple-uses"
+              checked={allowMultipleUses}
+              onCheckedChange={(checked: boolean) => {
+                allowMultipleUses = checked === true;
+              }}
+            />
+            <div class="flex-1">
+              <label
+                for="allow-multiple-uses"
+                class="text-sm font-medium cursor-pointer select-none"
+              >
+                Allow multiple uses
+              </label>
+              <p class="text-xs text-muted-foreground mt-0.5">
+                By default, invite links can only be used once.
+              </p>
+            </div>
           </div>
-        </div>
         {/if}
 
         <FormError issues={errorMessage} focusOnShow />
 
         <div class="flex gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            class="flex-1"
-            onclick={handleCancel}
-          >
+          <Button type="button" variant="outline" class="flex-1" onclick={handleCancel}>
             Cancel
           </Button>
           <Button
@@ -393,8 +384,7 @@
             class="flex-1"
             disabled={isCreatingInvite ||
               !accessEndOffered ||
-              (inviteRoleIds.length === 0 &&
-                inviteDirectPermissions.length === 0)}
+              (inviteRoleIds.length === 0 && inviteDirectPermissions.length === 0)}
             onclick={handleCreateInvite}
           >
             {#if isCreatingInvite}

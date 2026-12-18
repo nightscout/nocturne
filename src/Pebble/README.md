@@ -1,0 +1,140 @@
+# Nocturne for Pebble
+
+A watchface that shows the current glucose, its trend and age, a three-hour graph, IOB and COB, and
+alerts. It runs on every Pebble platform. Pebble Time 2 (`emery`, 200x228, colour, touch) is the
+main target:
+
+| Platform | Watches                   | Screen       |
+| -------- | ------------------------- | ------------ |
+| emery    | Pebble Time 2             | 200x228, colour |
+| gabbro   | Pebble Round 2            | 260x260 round, colour |
+| flint    | Pebble 2 Duo              | 144x168, black and white |
+| basalt   | Pebble Time, Time Steel   | 144x168, colour |
+| chalk    | Pebble Time Round         | 180x180 round, colour |
+| diorite  | Pebble 2                  | 144x168, black and white |
+| aplite   | Pebble, Pebble Steel      | 144x168, black and white |
+
+The watch has no network, so the phone feeds it with AppMessages. Two feeders send the same
+message:
+
+- **Prelude** (Android) sends glucose and alerts over PebbleKit Android 2, as `Source = 2`. Prelude
+  keeps the armed alarm; the watch's buzz is extra. Without Prelude the watch gets no alerts: the
+  summary carries none for glucose.
+- **PebbleKit JS** (`src/pkjs`, in the Pebble phone app on Android and iOS) reads a Nocturne server's
+  `GET /api/v4/summary`, as `Source = 1`. The person signs in with the OAuth device flow: the watch
+  shows a code, and they enter it on the server's `/oauth/device` page. The client registers as the
+  known client `dev.nocturne.pebble` (`KnownOAuthClients`) with `glucose.read treatments.read`.
+  `package.json` declares only `nocturne.run` for Internet access. The Pebble app asks the person
+  the first time the face reaches any other server, and the request fails until they answer, so
+  the feeder keeps retrying and shows "Cannot connect to Nocturne" meanwhile.
+
+When both run, the watch keeps the newer reading.
+
+The server and Prelude classify each reading against the person's thresholds and send the bounds.
+The watch does not classify or convert. It formats nothing but the reading's age, which it measures
+against its own clock with the stale window the feeder sends.
+
+## Layout
+
+```
+package.json      Pebble manifest: UUID, platforms, message keys, permissions, companion app
+wscript           SDK build: cargo per platform, linked with the SDK's app header and libpebble
+watch/            Rust workspace (no_std)
+  core/           face logic: message keys, state and persistence, layout, graph, arrows, text
+  app/            the SDK binding: FFI, callbacks, drawing; a static library per platform
+src/pkjs/         PebbleKit JS: Nocturne client, settings page (Clay), feeder
+test/             node tests for src/pkjs
+Dockerfile        SDK and emulator image (the SDK does not run on Windows)
+```
+
+## Build and test
+
+```bash
+# Rust: logic tests on the host, lints for the watch target
+cd src/Pebble/watch
+cargo test -p nocturne-pebble-core
+cargo clippy -p nocturne-pebble-core --all-targets
+cargo clippy -p nocturne-pebble --target thumbv7m-none-eabi --release --features color,round
+cargo clippy -p nocturne-pebble --target thumbv7m-none-eabi --release --features aplite
+
+# PebbleKit JS
+cd src/Pebble && npm test
+
+# The .pbw, for every platform
+cd src/Pebble
+docker build -t nocturne-pebble-sdk .
+docker run --rm -v "$PWD:/app" nocturne-pebble-sdk pebble build   # build/app.pbw
+
+# Install on a watch through the phone app's developer connection
+pebble install --phone <phone-ip> build/app.pbw
+```
+
+The wscript runs `cargo build --release --target thumbv7m-none-eabi` once per platform, with the
+`color`, `round` and `aplite` features from the platform's `PBL_COLOR`, `PBL_ROUND` and
+`PBL_PLATFORM_APLITE` defines, and links the static library like the SDK's own C objects.
+
+### Constraints
+
+- **Position independence.** The firmware loads an app anywhere and relocates only absolute words
+  (`R_ARM_ABS32`) and the GOT. `watch/.cargo/config.toml` builds with `-C relocation-model=pie`, so
+  no code holds an absolute address in a `MOVW`/`MOVT` pair. After a build,
+  `arm-none-eabi-readelf -r build/<platform>/pebble-app.elf | grep -E 'MOVW_ABS|MOVT_ABS'` must
+  print nothing.
+- **Stack.** The older firmware (basalt, chalk, diorite) gives an app 2 KB of stack, and the
+  firmware's text layout runs on it. `main` keeps a small frame, and each part of the face draws in
+  its own frame. An overflow there shows as a frozen emulator, not as an app crash.
+- **No formatting machinery.** `core::fmt` costs kilobytes and stack; text is built in fixed
+  buffers (`core::text::Text`).
+- **No panics in practice.** The panic handler traps (`udf`), and the crate denies `unwrap`,
+  `expect`, `panic` and slice indexing.
+
+## Wire contract
+
+Every value is a uint unless shown otherwise. Keys are numbered in `package.json`
+`pebble.messageKeys`; `core::message::Key` and `src/pkjs/wire.js` mirror them, and tests on both
+sides check the numbers.
+
+| Key | Name        | Direction    | Value |
+| --- | ----------- | ------------ | ----- |
+| 10000 | JsReady   | phone > watch | PebbleKit JS has started |
+| 10001 | Refresh   | watch > phone | Send the current data now. The watch sends it on start, when the phone link comes back, and on `JsReady` |
+| 10002 | Source    | phone > watch | `0` none, `1` Nocturne (PebbleKit JS), `2` Prelude |
+| 10003 | ReadingTime | phone > watch | Unix seconds of the reading. A message without it carries no reading. An older reading than the one held is ignored, and one more than 5 minutes ahead of the watch clock is refused |
+| 10004 | ValueText | phone > watch | cstring, the value in the reader's units ("6.4", "117") |
+| 10005 | DeltaText | phone > watch | cstring, signed change ("+0.2", "-4"), or empty |
+| 10006 | Trend     | phone > watch | `0` none, `1` TripleUp, `2` DoubleUp, `3` SingleUp, `4` FortyFiveUp, `5` Flat, `6` FortyFiveDown, `7` SingleDown, `8` DoubleDown, `9` TripleDown |
+| 10007 | Status    | phone > watch | `0` unknown, `1` UrgentLow, `2` Low, `3` InRange, `4` High, `5` UrgentHigh |
+| 10008 | StaleAfter | phone > watch | Seconds after which the reading is stale (default 1500) |
+| 10009 | Graph     | phone > watch | bytes, up to 36: one per five-minute slot, oldest first, the last at GraphEnd. mg/dL halved (1..255 is 2..510 mg/dL); 0 is no reading. The watch moves the slots left as GraphEnd ages |
+| 10010 | GraphEnd  | phone > watch | Unix seconds of the last slot |
+| 10011 | RangeLow  | phone > watch | mg/dL, the low bound; 0 draws no target band |
+| 10012 | RangeHigh | phone > watch | mg/dL, the high bound |
+| 10013 | LoopText  | phone > watch | cstring, IOB and COB ("IOB 1.35U  COB 18g"), or empty. Hidden while the reading is stale |
+| 10014 | AlertLevel | phone > watch | `0` none (clears), `1` info, `2` warning (double pulse, not in Quiet Time), `3` urgent (long pattern). The footer shows the alert for 10 minutes |
+| 10015 | AlertText | phone > watch | cstring, the alert's title |
+| 10016 | AuthCode  | phone > watch | cstring, the device sign-in code; empty ends the sign-in screen. PebbleKit JS repeats the empty code with every reading. The code does not cover a fresh reading from another feeder |
+| 10017 | AuthUrl   | phone > watch | cstring, where to enter it, without the scheme; up to 95 bytes |
+| 10018 | Notice    | phone > watch | cstring, why there is no reading or it is not updating; empty clears it |
+| 10019 | ServerUrl | settings only | The Nocturne server (Clay) |
+| 10020 | Units     | settings only | `Server`, `Mmol` or `MgDl` |
+| 10021 | SignOut   | settings only | Sign out when the settings are saved |
+| 10022 | Forget    | phone > watch | A Source: drop the held reading and graph if that feeder sent them. PebbleKit JS sends it on a new server or a sign-out |
+
+The watch persists the last reading and graph, so the face shows them, aged, after a restart.
+
+## Prelude
+
+Prelude's `:wear:pebble` module (its ADR 0015) sends the keys above to this app's UUID
+(`c5fbc65a-3b95-4314-9b5c-65f8aac00b65`) with `Source = 2`, on each new reading and in answer to
+`Refresh` and to the face opening. `Status` is the band Prelude's other surfaces draw (the reading's
+server category, else Prelude's fixed bands), `RangeLow` and `RangeHigh` are its chart's target
+band, and its stale window gives `StaleAfter`. `LoopText` carries IOB and COB from a fresh forecast.
+Warning and urgent alerts map to `AlertLevel`. Prelude sends no info alerts and never clears one, so
+an alert leaves the footer when it lapses, ten minutes after it arrived. Change the contract on both
+sides at once.
+
+## Why not the Rust SDK
+
+The generated Nocturne Rust SDK is an HTTP client (reqwest, tokio). The watch has no network and no
+allocator, and the phone side of a Pebble app is JavaScript (PebbleKit JS) or Kotlin (Prelude). The
+watch code is Rust, and it speaks the AppMessage contract above, not HTTP.

@@ -19,9 +19,7 @@ export const updateLanguagePreference = command(
 
     // Only update if user is authenticated
     if (!locals.isAuthenticated || !locals.user) {
-      console.log(
-        "User not authenticated, skipping backend language preference update"
-      );
+      console.log("User not authenticated, skipping backend language preference update");
       return null;
     }
 
@@ -38,8 +36,8 @@ export const updateLanguagePreference = command(
 );
 
 /**
- * Update the current user's display preferences (units, time format, theme, chart
- * style, widgets). Merged server-side over the stored blob, so a partial payload is fine.
+ * Update the current user's display preferences (units, time format, theme, chart style, widgets).
+ * Merged server-side over the stored blob, so a partial payload is fine.
  */
 export const updateDisplayPreferences = command(
   UserDisplayPreferencesSchema,

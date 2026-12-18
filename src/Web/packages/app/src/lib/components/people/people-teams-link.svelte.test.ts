@@ -18,7 +18,10 @@ vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
   },
 }));
 
-vi.mock("$app/navigation", () => ({ goto: (...args: unknown[]) => mocks.goto(...args) }));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  goto: (...args: unknown[]) => mocks.goto(...args),
+}));
 
 import PeopleTeamsLink from "./PeopleTeamsLink.svelte";
 

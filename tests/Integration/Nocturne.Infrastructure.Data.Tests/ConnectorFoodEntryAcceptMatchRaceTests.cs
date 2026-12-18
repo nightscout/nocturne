@@ -120,7 +120,7 @@ public class ConnectorFoodEntryAcceptMatchRaceTests
     }
 
     private static ConnectorFoodEntryRepository RepositoryOver(NocturneDbContext context) =>
-        new(new TestNocturneDbContextFactory(context), NullLogger<ConnectorFoodEntryRepository>.Instance);
+        new(new TestNocturneDbContextFactory(context), NullLogger<ConnectorFoodEntryRepository>.Instance, time: TimeProvider.System);
 
     private static async Task<AcceptMatchOutcome[]> RaceAsync(
         ServiceProvider provider, Guid tenant, Guid entry, Guid carbIntakeA, Guid carbIntakeB)

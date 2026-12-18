@@ -138,7 +138,7 @@ public class TokenConnectorServiceSignInTests
             new ConnectorServerResolver<TestConnectorConfig>(null, null, null),
             NullLogger<SignInProbeService>.Instance,
             new RecordingRetryDelayStrategy(),
-            new HttpSignInProvider(new HttpClient(handler)))
+            new HttpSignInProvider(new HttpClient(handler)), timeProvider: TimeProvider.System)
     {
         public bool SyncRan { get; private set; }
         public string? TokenSeen { get; private set; }
@@ -164,7 +164,7 @@ public class TokenConnectorServiceSignInTests
     private sealed class HttpSignInProvider(HttpClient httpClient)
         : AuthTokenProviderBase<TestConnectorConfig>(
             httpClient,
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<TestConnectorConfig>(null, null, null),
             ResolvedTenant.Accessor(),
             NullLogger<HttpSignInProvider>.Instance,

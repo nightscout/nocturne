@@ -75,14 +75,20 @@
   const byId = $derived(new Map(entries.map((e) => [e.id, e])));
   const ids = $derived(entries.map((e) => e.id));
 
-  const availability = $derived(open ? getCustomReportSignalAvailability({ hours: source.rangeHours }) : null);
+  const availability = $derived(
+    open ? getCustomReportSignalAvailability({ hours: source.rangeHours }) : null
+  );
   const presence = $derived(
     new Map((availability?.current?.signals ?? []).map((s) => [s.signal, s.state]))
   );
 
   const noAccess = $derived(entries.filter((e) => e.noAccess).map((e) => e.id));
-  const noData = $derived(entries.filter((e) => !e.noAccess && presence.get(e.id) === "none").map((e) => e.id));
-  const listed = $derived(new Set(entries.filter((e) => !e.noAccess && presence.get(e.id) !== "none").map((e) => e.id)));
+  const noData = $derived(
+    entries.filter((e) => !e.noAccess && presence.get(e.id) === "none").map((e) => e.id)
+  );
+  const listed = $derived(
+    new Set(entries.filter((e) => !e.noAccess && presence.get(e.id) !== "none").map((e) => e.id))
+  );
 
   const onChart = $derived(source.onChart);
   const starred = $derived(picks.starred.filter((id) => listed.has(id)));
@@ -134,10 +140,13 @@
     return reasons.filter((r, i) => reasons.indexOf(r) === i && reasons.lastIndexOf(r) !== i);
   });
 
-  const scopeText = $derived(source.everyView ? "Search every signal in every view." : "Search the signals this chart can show.");
+  const scopeText = $derived(
+    source.everyView
+      ? "Search every signal in every view."
+      : "Search the signals this chart can show."
+  );
 
   const needs = $derived(open ? source.rangeNeeds : []);
-
 
   function needId(hours: number): string {
     return `catalogue-range-${hours}`;
@@ -147,7 +156,10 @@
     const ids = [`${key}-unit`, `${key}-about`];
     if (e.drawable && !e.placed) {
       if (e.needsShorter) ids.push(needId(vocab.cellOf(source.lens, e.id)?.maxRangeHours ?? 0));
-      else if (e.reason) ids.push(shared.includes(e.reason) ? `catalogue-shared-${shared.indexOf(e.reason)}` : `${key}-why`);
+      else if (e.reason)
+        ids.push(
+          shared.includes(e.reason) ? `catalogue-shared-${shared.indexOf(e.reason)}` : `${key}-why`
+        );
     }
     return ids.join(" ");
   }
@@ -162,7 +174,9 @@
     refused = source.toggle(e.id);
     if (refused) return;
     if (placing) picks.used(e.id);
-    said = placing ? `${signalLabel(e.id)} is on the chart.` : `${signalLabel(e.id)} is off the chart.`;
+    said = placing
+      ? `${signalLabel(e.id)} is on the chart.`
+      : `${signalLabel(e.id)} is off the chart.`;
   }
 
   function switchTo(id: SignalId, lens: string) {
@@ -184,7 +198,9 @@
     if (report.addChartWith(id, lens)) return;
     await tick();
     document
-      .querySelector<HTMLElement>("[data-block-kind='chart'][data-open='true'] [data-testid='add-signal']")
+      .querySelector<HTMLElement>(
+        "[data-block-kind='chart'][data-open='true'] [data-testid='add-signal']"
+      )
       ?.focus();
   }
 
@@ -208,7 +224,8 @@
     {@const key = `${list}-${id}`}
     {@const unit = unitOf(id)}
     {@const lenses = vocab.lensesOf(id)}
-    {@const blocked = e.noAccess || (e.drawable && !e.placed && (e.needsShorter || e.reason !== null))}
+    {@const blocked =
+      e.noAccess || (e.drawable && !e.placed && (e.needsShorter || e.reason !== null))}
     {@const isStarred = picks.isStarred(id)}
     <li class="border-b border-border last:border-b-0" data-catalogue-row={id}>
       <div class="flex items-start gap-1">
@@ -225,7 +242,9 @@
           onclick={() => toggle(e, key)}
           data-signal={id}
         >
-          <span class="pt-1.5"><Swatch swatch={{ kind: "solid", color: vocab.signalColor(id) }} /></span>
+          <span class="pt-1.5"
+            ><Swatch swatch={{ kind: "solid", color: vocab.signalColor(id) }} /></span
+          >
           <span class="min-w-0 flex-1 space-y-0.5">
             <span class="flex flex-wrap items-baseline gap-x-2">
               <span id="{key}-name" class="text-sm font-medium">{signalLabel(id)}</span>
@@ -234,7 +253,12 @@
             <span id="{key}-about" class="block text-xs text-muted-foreground">
               <span class="block">{signalDescription(id)}</span>
               <span class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
-                <span>Views: {formatList(lenses.map((l) => lensLabel(l)), "unit")}</span>
+                <span
+                  >Views: {formatList(
+                    lenses.map((l) => lensLabel(l)),
+                    "unit"
+                  )}</span
+                >
                 {#if e.upTo !== null}<span>Up to {wholeDaysText(e.upTo)}</span>{/if}
                 {#if presence.get(id) === "none"}<span>No data in this range</span>{/if}
                 {#if e.accessReason}<span>{e.accessReason}</span>{/if}
@@ -245,7 +269,10 @@
             <Check class="mt-1 size-4 shrink-0" aria-hidden="true" />
           {:else if !e.drawable && !e.noAccess}
             <ChevronRight
-              class={["mt-1 size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", expanded === key && "rotate-90"]}
+              class={[
+                "mt-1 size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
+                expanded === key && "rotate-90",
+              ]}
               aria-hidden="true"
             />
           {/if}
@@ -259,7 +286,10 @@
           onclick={() => picks.toggleStar(id)}
           data-star={id}
         >
-          <Star class={isStarred ? "fill-current text-foreground" : "text-muted-foreground"} aria-hidden="true" />
+          <Star
+            class={isStarred ? "fill-current text-foreground" : "text-muted-foreground"}
+            aria-hidden="true"
+          />
         </Button>
       </div>
       {#if e.drawable && !e.placed && !e.needsShorter && e.reason && !shared.includes(e.reason)}
@@ -267,22 +297,35 @@
       {/if}
       {#if !e.drawable && !e.noAccess && expanded === key}
         <div id="{key}-views" class="space-y-2 px-2 pb-3 pl-9">
-          <p class="text-xs text-muted-foreground">{lensLabel(source.lens)} cannot show this signal.</p>
+          <p class="text-xs text-muted-foreground">
+            {lensLabel(source.lens)} cannot show this signal.
+          </p>
           <div class="flex flex-wrap gap-2">
             {#each e.otherLenses as lens (lens)}
-              <Button variant="outline" size="touch-sm" onclick={() => switchTo(id, lens)} data-switch={lens}>
+              <Button
+                variant="outline"
+                size="touch-sm"
+                onclick={() => switchTo(id, lens)}
+                data-switch={lens}
+              >
                 Switch to {lensPhrase(lens)}
               </Button>
             {/each}
             {#if e.otherLenses.length > 0}
-              <Button variant="outline" size="touch-sm" onclick={() => newChart(id, e.otherLenses[0])} data-testid="add-as-chart">
+              <Button
+                variant="outline"
+                size="touch-sm"
+                onclick={() => newChart(id, e.otherLenses[0])}
+                data-testid="add-as-chart"
+              >
                 Add as a new chart
               </Button>
             {/if}
           </div>
           {#if e.otherLenses.length > 0 && source.placeInRange(id, e.otherLenses[0]) !== null}
             <p class="text-xs text-muted-foreground">
-              The view shows at most {wholeDaysText(source.placeInRange(id, e.otherLenses[0]) ?? 0)} with this signal.
+              The view shows at most {wholeDaysText(source.placeInRange(id, e.otherLenses[0]) ?? 0)} with
+              this signal.
             </p>
           {/if}
           {#if e.reason}<p class="text-xs text-muted-foreground">{e.reason}</p>{/if}
@@ -295,7 +338,9 @@
 {#snippet list(heading: string, signals: SignalId[], name: string)}
   {#if signals.length > 0}
     <section aria-labelledby="catalogue-{name}" class="space-y-1">
-      <h3 id="catalogue-{name}" class="px-2 text-xs font-medium text-muted-foreground">{heading}</h3>
+      <h3 id="catalogue-{name}" class="px-2 text-xs font-medium text-muted-foreground">
+        {heading}
+      </h3>
       <ul>
         {#each signals as id (id)}{@render row(id, name)}{/each}
       </ul>
@@ -306,24 +351,30 @@
 {#snippet closedGroup(heading: string, signals: SignalId[], name: string)}
   {#if signals.length > 0}
     <div class="border-t border-border pt-2">
-    <Collapsible.Root>
-      <Collapsible.Trigger>
-        {#snippet child({ props }: { props: Record<string, unknown> })}
-          <Button {...props} variant="subtle" size="touch-sm" class="group w-full justify-start" data-testid="catalogue-{name}">
-            <ChevronRight
-              class="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
-              aria-hidden="true"
-            />
-            {heading} ({signals.length})
-          </Button>
-        {/snippet}
-      </Collapsible.Trigger>
-      <Collapsible.Content>
-        <ul>
-          {#each signals as id (id)}{@render row(id, name)}{/each}
-        </ul>
-      </Collapsible.Content>
-    </Collapsible.Root>
+      <Collapsible.Root>
+        <Collapsible.Trigger>
+          {#snippet child({ props }: { props: Record<string, unknown> })}
+            <Button
+              {...props}
+              variant="subtle"
+              size="touch-sm"
+              class="group w-full justify-start"
+              data-testid="catalogue-{name}"
+            >
+              <ChevronRight
+                class="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
+                aria-hidden="true"
+              />
+              {heading} ({signals.length})
+            </Button>
+          {/snippet}
+        </Collapsible.Trigger>
+        <Collapsible.Content>
+          <ul>
+            {#each signals as id (id)}{@render row(id, name)}{/each}
+          </ul>
+        </Collapsible.Content>
+      </Collapsible.Root>
     </div>
   {/if}
 {/snippet}
@@ -354,71 +405,100 @@
       />
     </InputGroup.Root>
     <p id="catalogue-found" class="sr-only" aria-live="polite">
-      {results === null
-        ? ""
-        : plural(found.length, ["# signal found.", "# signals found."])}
+      {results === null ? "" : plural(found.length, ["# signal found.", "# signals found."])}
     </p>
     {#if needs.length > 0}
-    <div class="divide-y divide-border rounded-md border border-border bg-muted/50 text-sm">
-    {#each needs as need (need.hours)}
-      <div
-        id={needId(need.hours)}
-        class="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
-        data-testid="range-need"
-      >
-        <span>
-          {plural(need.signals.length, ["# signal needs", "# signals need"])}
-          {wholeDaysText(need.hours)} or less.
-        </span>
-        {#if need.preset}
-          <Button variant="outline" size="touch-sm" onclick={() => useRange(need.preset?.hours ?? 0)} data-testid="use-range">
-            Use {rangeLabel(need.preset.id)}
-          </Button>
-        {/if}
+      <div class="divide-y divide-border rounded-md border border-border bg-muted/50 text-sm">
+        {#each needs as need (need.hours)}
+          <div
+            id={needId(need.hours)}
+            class="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+            data-testid="range-need"
+          >
+            <span>
+              {plural(need.signals.length, ["# signal needs", "# signals need"])}
+              {wholeDaysText(need.hours)} or less.
+            </span>
+            {#if need.preset}
+              <Button
+                variant="outline"
+                size="touch-sm"
+                onclick={() => useRange(need.preset?.hours ?? 0)}
+                data-testid="use-range"
+              >
+                Use {rangeLabel(need.preset.id)}
+              </Button>
+            {/if}
+          </div>
+        {/each}
       </div>
-    {/each}
-    </div>
     {/if}
     {#each shared as reason, i (reason)}
       <p id="catalogue-shared-{i}" class="text-xs text-muted-foreground">{reason}</p>
     {/each}
   </div>
-  <div class={["min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain @container", pad ? "px-2 pb-4" : "-mx-2 px-2"]} data-testid="signal-catalogue">
+  <div
+    class={[
+      "min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain @container",
+      pad ? "px-2 pb-4" : "-mx-2 px-2",
+    ]}
+    data-testid="signal-catalogue"
+  >
     {#if results !== null}
       {#if found.length === 0}
-        <p class="px-2 py-4 text-sm text-muted-foreground">No signal has that name. Try a different word.</p>
+        <p class="px-2 py-4 text-sm text-muted-foreground">
+          No signal has that name. Try a different word.
+        </p>
       {:else}
         {@render list("Results", found, "results")}
       {/if}
-      {@render closedGroup("No data in this range", results.filter((id) => noData.includes(id)), "no-data")}
-      {@render closedGroup("Not in your access", results.filter((id) => noAccess.includes(id)), "no-access")}
+      {@render closedGroup(
+        "No data in this range",
+        results.filter((id) => noData.includes(id)),
+        "no-data"
+      )}
+      {@render closedGroup(
+        "Not in your access",
+        results.filter((id) => noAccess.includes(id)),
+        "no-access"
+      )}
     {:else}
       {@render list("On this chart", onChart, "on-chart")}
       {@render list("Starred", starred, "starred")}
       {@render list("Recently used", recent, "recent")}
       {#each sections as section (section.id)}
         <div class="border-t border-border pt-2">
-        <Collapsible.Root>
-          <Collapsible.Trigger>
-            {#snippet child({ props }: { props: Record<string, unknown> })}
-              <Button {...props} variant="ghost" size="touch-sm" class="group w-full justify-start" data-section={section.id}>
-                <ChevronRight
-                  class="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
-                  aria-hidden="true"
-                />
-                {sectionLabel(section.id)}
-                <span class="ml-auto text-xs tabular-nums text-muted-foreground">
-                  {section.groups.reduce((n, g) => n + g.signals.length, 0)}
-                </span>
-              </Button>
-            {/snippet}
-          </Collapsible.Trigger>
-          <Collapsible.Content class="space-y-3 pt-1">
-            {#each section.groups as group (group.id)}
-              {@render list(signalGroupLabel(group.id), group.signals, `${section.id}-${group.id}`)}
-            {/each}
-          </Collapsible.Content>
-        </Collapsible.Root>
+          <Collapsible.Root>
+            <Collapsible.Trigger>
+              {#snippet child({ props }: { props: Record<string, unknown> })}
+                <Button
+                  {...props}
+                  variant="ghost"
+                  size="touch-sm"
+                  class="group w-full justify-start"
+                  data-section={section.id}
+                >
+                  <ChevronRight
+                    class="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
+                    aria-hidden="true"
+                  />
+                  {sectionLabel(section.id)}
+                  <span class="ml-auto text-xs tabular-nums text-muted-foreground">
+                    {section.groups.reduce((n, g) => n + g.signals.length, 0)}
+                  </span>
+                </Button>
+              {/snippet}
+            </Collapsible.Trigger>
+            <Collapsible.Content class="space-y-3 pt-1">
+              {#each section.groups as group (group.id)}
+                {@render list(
+                  signalGroupLabel(group.id),
+                  group.signals,
+                  `${section.id}-${group.id}`
+                )}
+              {/each}
+            </Collapsible.Content>
+          </Collapsible.Root>
         </div>
       {/each}
       {@render closedGroup("No data in this range", noData, "no-data")}
@@ -427,7 +507,12 @@
   </div>
   <p class="sr-only" aria-live="polite">{said}</p>
   {#if refused}
-    <p class={["border-t border-border pt-2 text-xs text-muted-foreground", pad && "px-4 pb-2"]} role="status">{refused}</p>
+    <p
+      class={["border-t border-border pt-2 text-xs text-muted-foreground", pad && "px-4 pb-2"]}
+      role="status"
+    >
+      {refused}
+    </p>
   {/if}
 {/snippet}
 

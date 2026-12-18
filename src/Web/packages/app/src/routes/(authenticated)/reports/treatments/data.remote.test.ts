@@ -48,15 +48,17 @@ const { getTreatmentsData } = await import("./data.remote");
 
 describe("Treatment Log data", () => {
   it("returns every entry kind and the resolved range the stats endpoint is asked for", async () => {
-    const data = await (getTreatmentsData as unknown as (input?: unknown) => Promise<{
-      boluses: Bolus[];
-      carbIntakes: CarbIntake[];
-      bgChecks: unknown[];
-      notes: unknown[];
-      deviceEvents: unknown[];
-      basalInjections: unknown[];
-      dateRange: { from: string; to: string; dayCount: number };
-    }>)();
+    const data = await (
+      getTreatmentsData as unknown as (input?: unknown) => Promise<{
+        boluses: Bolus[];
+        carbIntakes: CarbIntake[];
+        bgChecks: unknown[];
+        notes: unknown[];
+        deviceEvents: unknown[];
+        basalInjections: unknown[];
+        dateRange: { from: string; to: string; dayCount: number };
+      }>
+    )();
 
     expect(data.boluses.map((b) => b.id)).toEqual(["b-pump", "b-pen"]);
     expect(data.carbIntakes.map((c) => c.id)).toEqual(["c-pump", "c-app"]);

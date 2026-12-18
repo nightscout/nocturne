@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -34,7 +35,7 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
         _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", _failingSave);
         _context = _db.CreateContext();
         _repository = new ConnectorFoodEntryRepository(
-            _context.AsFactory(), NullLogger<ConnectorFoodEntryRepository>.Instance, _changes);
+            _context.AsFactory(), NullLogger<ConnectorFoodEntryRepository>.Instance, TimeProvider.System, _changes);
     }
 
     private IEnumerable<Type> WrittenTypes => _changes.Changes.Select(change => change.RecordType);
@@ -63,6 +64,39 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
         _context.Entry(food).Property("DeletedByUser").CurrentValue = byUser;
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
+    }
+
+    [Fact]
+    public async Task AFoodUnitIsGramsWhenBlankAndKeptWhenAnImportLeavesItBlank()
+    {
+        await _repository.UpsertAsync([Import(entryId: "entry-1")]);
+        (await _context.Foods.AsNoTracking().SingleAsync()).Unit.Should().Be("g");
+
+        await _repository.UpsertAsync([ImportWithUnit("entry-2", "ml")]);
+        await _repository.UpsertAsync([ImportWithUnit("entry-3", "  ")]);
+
+        (await _context.Foods.AsNoTracking().SingleAsync()).Unit.Should().Be("ml");
+    }
+
+    [Fact]
+    public async Task AFoodUnitCutToTheColumnNeverEndsOnHalfASurrogatePair()
+    {
+        var kept = new string('a', ColumnLengths.Food.Unit - 1);
+        var cut = kept + "\U0001F600";
+        await _repository.UpsertAsync([ImportWithUnit("entry-1", cut)]);
+        (await _context.Foods.AsNoTracking().SingleAsync()).Unit.Should().Be(kept);
+
+        await _repository.UpsertAsync([ImportWithUnit("entry-2", "g")]);
+        await _repository.UpsertAsync([ImportWithUnit("entry-3", cut)]);
+
+        (await _context.Foods.AsNoTracking().SingleAsync()).Unit.Should().Be(kept);
+    }
+
+    private static ConnectorFoodEntryImport ImportWithUnit(string entryId, string unit)
+    {
+        var import = Import(entryId: entryId);
+        import.Food!.Unit = unit;
+        return import;
     }
 
     [Fact]

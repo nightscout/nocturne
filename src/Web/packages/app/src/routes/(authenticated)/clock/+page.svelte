@@ -33,7 +33,7 @@
   // Each face's screen status changes without any action on this page.
   refreshOnVisible(() => void clockFacesQuery.refresh(), 60_000);
   const canManage = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "sharing.manage"),
+    satisfiesScope(page.data.effectivePermissions ?? [], "sharing.manage")
   );
 
   let creating = $state(false);
@@ -91,7 +91,9 @@
   <title>Clock faces - Nocturne</title>
 </svelte:head>
 
-<div class="@container min-h-dvh overflow-y-auto bg-background p-4 text-foreground @md:p-6 @3xl:p-8">
+<div
+  class="@container min-h-dvh overflow-y-auto bg-background p-4 text-foreground @md:p-6 @3xl:p-8"
+>
   <div class="mx-auto max-w-4xl">
     <div class="mb-8 flex flex-wrap items-center justify-between gap-4">
       <div>
@@ -129,7 +131,7 @@
         </Card.Root>
       {/snippet}
 
-      {@const clockFaces = await clockFacesQuery ?? []}
+      {@const clockFaces = (await clockFacesQuery) ?? []}
 
       {#if clockFaces.length === 0 && canManage}
         <EmptyState
@@ -151,12 +153,7 @@
           {/snippet}
         </EmptyState>
       {:else if clockFaces.length === 0}
-        <EmptyState
-          art="clock"
-          variant="dashed"
-          title="No clock faces yet"
-          headingLevel={3}
-        />
+        <EmptyState art="clock" variant="dashed" title="No clock faces yet" headingLevel={3} />
       {:else}
         <!-- Clock Face Grid -->
         <div class="grid gap-4 @lg:grid-cols-2 @3xl:grid-cols-3">
@@ -192,9 +189,9 @@
                         e.stopPropagation();
                         openDeleteDialog(face.id ?? "", face.name ?? "Untitled");
                       }}
-                  >
-                    <Trash2 />
-                  </Button>
+                    >
+                      <Trash2 />
+                    </Button>
                   {/if}
                 </div>
 
@@ -204,14 +201,12 @@
                       variant="outline"
                       size="sm"
                       class="flex-1"
-                      onclick={() => goto(resolve(`clock/config/${face.id}`))}
-                    >Edit</Button>
+                      onclick={() => goto(resolve(`clock/config/${face.id}`))}>Edit</Button
+                    >
                   {/if}
-                  <Button
-                    size="sm"
-                    class="flex-1"
-                    onclick={() => goto(resolve(`clock/${face.id}`))}
-                  >Open</Button>
+                  <Button size="sm" class="flex-1" onclick={() => goto(resolve(`clock/${face.id}`))}
+                    >Open</Button
+                  >
                 </div>
                 {#if canManage}
                   <Button

@@ -1,3 +1,4 @@
+import { contextQuery, pendingQuery } from "#lib/test-stubs/remote-resource.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
 import type { Component } from "svelte";
@@ -9,7 +10,7 @@ const calls = vi.hoisted(() => ({ fetched: [] as string[] }));
 vi.mock("#lib/api/generated/loopAnalysis.generated.remote.js", () => {
   const remote = (name: string) => () => {
     calls.fetched.push(name);
-    return { loading: true, error: null, current: undefined, refresh: () => {} };
+    return pendingQuery();
   };
   return {
     getEnvelope: remote("envelope"),
@@ -54,7 +55,7 @@ vi.mock("#lib/hooks/resource-context.svelte.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("#lib/hooks/resource-context.svelte.js")>()),
   contextResource: <T>(create: () => { current: T | undefined }) => {
     const query = create();
-    return { current: query.current, stale: false, error: null };
+    return contextQuery(() => query.current, { error: () => null });
   },
 }));
 
@@ -62,7 +63,7 @@ import Harness from "./LoopAnalysisHarness.test.svelte";
 
 // The exercise picker reads its list only when opened; these tests never open it.
 vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
-  getExerciseAdjustments: () => ({ current: undefined, error: undefined, loading: true }),
+  getExerciseAdjustments: () => pendingQuery(),
   saveExerciseAdjustments: async () => ({}),
 }));
 
@@ -80,16 +81,21 @@ describe("Loop Analysis pages on the server", () => {
     calls.fetched.length = 0;
   });
 
-  it.each(Object.keys(PAGES))("%s fetches the envelope and its own data while rendering, and no other", async (name) => {
-    pageState.url = new URL(`http://localhost/reports/loop-analysis/${name}?days=14`) as typeof pageState.url;
-    Object.assign(pageState.data, { effectivePermissions: ALL_SCOPES, user: { id: "member" } });
-    const { default: report } = await PAGES[name]();
+  it.each(Object.keys(PAGES))(
+    "%s fetches the envelope and its own data while rendering, and no other",
+    async (name) => {
+      pageState.url = new URL(
+        `http://localhost/reports/loop-analysis/${name}?days=14`
+      ) as typeof pageState.url;
+      Object.assign(pageState.data, { effectivePermissions: ALL_SCOPES, user: { id: "member" } });
+      const { default: report } = await PAGES[name]();
 
-    // Reading the body runs the render.
-    const { body } = render(Harness, { props: { report } });
+      // Reading the body runs the render.
+      const { body } = render(Harness, { props: { report } });
 
-    expect(body).toContain(`aria-current="page"`);
-    expect(body).toContain(`data-testid="report-pages"`);
-    expect(calls.fetched).toEqual(["envelope", name]);
-  });
+      expect(body).toContain(`aria-current="page"`);
+      expect(body).toContain(`data-testid="report-pages"`);
+      expect(calls.fetched).toEqual(["envelope", name]);
+    }
+  );
 });

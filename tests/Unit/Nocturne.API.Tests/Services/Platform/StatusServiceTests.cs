@@ -288,7 +288,7 @@ public class StatusServiceTests : IDisposable
             _mockDemoModeService.Object,
             tenantFactory.Object,
             new CollectionLastModifiedReader(tenantFactory.Object),
-            new TenantRepository(tenantFactory.Object), new SubjectRepository(tenantFactory.Object, AccountLinkRoutes.Off), new RoleRepository(tenantFactory.Object), new OidcProviderRepository(tenantFactory.Object),
+            new TenantRepository(tenantFactory.Object), new SubjectRepository(tenantFactory.Object, AccountLinkRoutes.Off, time: TimeProvider.System), new RoleRepository(tenantFactory.Object), new OidcProviderRepository(tenantFactory.Object),
             _httpContextAccessor,
             tenantAccessor,
             TestPublicAccessCache.Create(),
@@ -1321,7 +1321,7 @@ public class StatusServiceTests : IDisposable
         var flights = new CacheFlights();
         StatusService Service() => new(
             _configuration, cache, flights, _mockDemoModeService.Object, Mock.Of<INocturneDbContextFactory>(), Mock.Of<ICollectionLastModifiedReader>(),
-            new TenantRepository(Mock.Of<INocturneDbContextFactory>()), new SubjectRepository(Mock.Of<INocturneDbContextFactory>(), AccountLinkRoutes.Off),
+            new TenantRepository(Mock.Of<INocturneDbContextFactory>()), new SubjectRepository(Mock.Of<INocturneDbContextFactory>(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new RoleRepository(Mock.Of<INocturneDbContextFactory>()), new OidcProviderRepository(Mock.Of<INocturneDbContextFactory>()),
             _httpContextAccessor, _tenantAccessor, TestPublicAccessCache.Create(),
             new TenantGlucoseUnits(
@@ -1793,7 +1793,7 @@ public class StatusServiceTests : IDisposable
             _mockDemoModeService.Object,
             mockTenantDbContextFactory.Object,
             new CollectionLastModifiedReader(mockTenantDbContextFactory.Object),
-            new TenantRepository(mockTenantDbContextFactory.Object), new SubjectRepository(mockTenantDbContextFactory.Object, AccountLinkRoutes.Off), new RoleRepository(mockTenantDbContextFactory.Object), new OidcProviderRepository(mockTenantDbContextFactory.Object),
+            new TenantRepository(mockTenantDbContextFactory.Object), new SubjectRepository(mockTenantDbContextFactory.Object, AccountLinkRoutes.Off, time: TimeProvider.System), new RoleRepository(mockTenantDbContextFactory.Object), new OidcProviderRepository(mockTenantDbContextFactory.Object),
             httpContextAccessor ?? _httpContextAccessor,
             tenantAccessor,
             publicAccess ?? TestPublicAccessCache.Create(),

@@ -1,11 +1,11 @@
 import type { BasicGlucoseStats } from "@nocturne/api-client";
-import { bg, bgEdges, bgLabel } from "#lib/utils/formatting.js";
+import { bgEdges, bgLabel, bgText, onePlacePercent } from "#lib/utils/formatting.js";
 
 const NO_FIGURE = "–";
 
 /**
- * The API sends 0 for every figure of a day with no readings, so a count of 0
- * means none of them exist.
+ * The API sends 0 for every figure of a day with no readings, so a count of 0 means none of them
+ * exist.
  */
 function hasReadings(stats: BasicGlucoseStats | undefined): boolean {
   return (stats?.count ?? 0) > 0;
@@ -16,9 +16,7 @@ export function glucoseFigure(
   figure: "mean" | "median" | "standardDeviation"
 ): string {
   const mgdl = stats?.[figure];
-  return hasReadings(stats) && mgdl != null
-    ? `${bg(mgdl)} ${bgLabel()}`
-    : NO_FIGURE;
+  return hasReadings(stats) && mgdl != null ? `${bgText(mgdl)} ${bgLabel()}` : NO_FIGURE;
 }
 
 export function glucoseSpan(stats: BasicGlucoseStats | undefined): string {
@@ -27,6 +25,6 @@ export function glucoseSpan(stats: BasicGlucoseStats | undefined): string {
     : NO_FIGURE;
 }
 
-export function percentFigure(value: number | null | undefined): string {
-  return value == null ? NO_FIGURE : `${value.toFixed(1)}%`;
+export function percentText(value: number | null | undefined): string {
+  return value == null ? NO_FIGURE : onePlacePercent(value);
 }

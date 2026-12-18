@@ -1,20 +1,15 @@
 using System.Net;
 using System.Text;
-using System.Reflection;
 using FluentAssertions;
 using FluentValidation;
 using FluentValidation.AspNetCore;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.ApplicationParts;
-using Microsoft.AspNetCore.Mvc.Controllers;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.Monitoring;
@@ -23,7 +18,6 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Validators.Alerts;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models.Alerts;
-using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
@@ -68,9 +62,10 @@ public class AlertRulesControllerRenotifyRequestTests
         var ctx = Context(database);
         var factory = new TestNocturneDbContextFactory(ctx);
         var controller = new AlertRulesController(
+            TestRelayGate.Off,
             factory,
             new TenantMembershipRepository(factory, AccountLinkRoutes.Off),
-            new SubjectRepository(factory, AccountLinkRoutes.Off),
+            new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(factory),
             new AlertRuleRepository(factory, TimeProvider.System),
             SettableTenantAccessor.Resolved(Tenant),
@@ -84,46 +79,13 @@ public class AlertRulesControllerRenotifyRequestTests
                 Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
 
-        return new HostBuilder()
-            .ConfigureWebHost(web =>
+        return ControllerPipelineHost.For(
+            controller,
+            services =>
             {
-                web.UseTestServer();
-                web.ConfigureServices(services =>
-                {
-                    services.AddTransient(_ => controller);
-                    services.Configure<RouteOptions>(o => o.SuppressCheckForUnhandledSecurityMetadata = true);
-                    services.AddControllers(options => options.AddNocturneBindingConventions())
-                        .ConfigureApplicationPartManager(manager =>
-                        {
-                            manager.ApplicationParts.Clear();
-                            manager.ApplicationParts.Add(new AssemblyPart(typeof(AlertRulesController).Assembly));
-                            manager.FeatureProviders.Add(new OnlyAlertRulesController());
-                        })
-                        .AddControllersAsServices();
-                    services.AddFluentValidationAutoValidation();
-                    services.AddValidatorsFromAssemblyContaining<CreateAlertRuleRequestValidator>();
-                });
-                web.Configure(app =>
-                {
-                    app.Use((context, next) =>
-                    {
-                        context.Items["GrantedScopes"] = (IReadOnlySet<string>)new HashSet<string>([Scope.FullAccess]);
-                        context.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, SubjectId = Guid.NewGuid() };
-                        return next(context);
-                    });
-                    app.UseRouting();
-                    app.UseEndpoints(endpoints => endpoints.MapControllers());
-                });
-            })
-            .Start();
-    }
-
-    private sealed class OnlyAlertRulesController : IApplicationFeatureProvider<ControllerFeature>
-    {
-        public void PopulateFeature(IEnumerable<ApplicationPart> parts, ControllerFeature feature)
-        {
-            feature.Controllers.Clear();
-            feature.Controllers.Add(typeof(AlertRulesController).GetTypeInfo());
-        }
+                services.AddFluentValidationAutoValidation();
+                services.AddValidatorsFromAssemblyContaining<CreateAlertRuleRequestValidator>();
+            },
+            options => options.AddNocturneBindingConventions());
     }
 }

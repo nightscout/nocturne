@@ -26,7 +26,10 @@ describe("SuccessBanner", () => {
   });
 
   it("paints the added thing beside the message, over the wash", async () => {
-    render(SuccessBanner, { icon: fingerprintArtwork, children: text("Passkey added successfully.") });
+    render(SuccessBanner, {
+      icon: fingerprintArtwork,
+      children: text("Passkey added successfully."),
+    });
 
     const banner = page.getByRole("status");
     await expect.element(banner).toHaveTextContent("Passkey added successfully.");

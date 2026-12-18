@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Models.Requests.V4;
@@ -191,9 +192,10 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
                     It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
                 .Returns([]);
             return new AlertRulesController(
+                TestRelayGate.Off,
                 Contexts,
                 new TenantMembershipRepository(Contexts, AccountLinkRoutes.Off),
-                new SubjectRepository(Contexts, AccountLinkRoutes.Off),
+                new SubjectRepository(Contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
                 new AlertRepository(Contexts),
                 new AlertRuleRepository(Contexts, TimeProvider.System),
                 SettableTenantAccessor.Resolved(Id),
@@ -223,14 +225,15 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
             new TenantRepository(Contexts),
             Mock.Of<ITenantGlucoseUnits>(u => u.ResolveAsync(It.IsAny<CancellationToken>()) == Task.FromResult("mg/dl")),
             new TenantMembershipRepository(Contexts, AccountLinkRoutes.Off),
-            new SubjectRepository(Contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(Contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRuleRepository(Contexts, TimeProvider.System),
             Classifier(),
             Mock.Of<ISecretEncryptionService>(),
             Mock.Of<IAlertDeliveryService>(),
             Rearm,
             Retirement(),
-            Time);
+            Time,
+            TestRelayGate.Off);
 
         public void Dispose() => _services.Dispose();
     }
@@ -438,7 +441,7 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
         await writer.PublishAsync(
             Mock.Of<ITrackerRepository>(),
             new CreatedConsumableTracker(
-                (await new TrackerRepository(tenant.Contexts).GetDefinitionByIdAsync(definition))!,
+                (await new TrackerRepository(tenant.Contexts, timeProvider: TimeProvider.System).GetDefinitionByIdAsync(definition))!,
                 new ConsumableTrackerSpec("Sensor", TrackerCategory.Consumable, "sensor", 240, []),
                 Run: null,
                 StartEvent: null),

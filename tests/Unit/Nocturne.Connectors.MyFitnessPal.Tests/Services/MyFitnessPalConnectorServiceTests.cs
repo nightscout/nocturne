@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
@@ -15,6 +16,7 @@ using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Outbound;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.Connectors.MyFitnessPal.Tests.Services;
 
@@ -36,6 +38,20 @@ public class MyFitnessPalConnectorServiceTests
         result.Success.Should().BeFalse("a food batch that never reached the tenant is not a successful sync");
         result.Errors.Should().Contain("Food publish failed");
         result.ItemsSynced[SyncDataType.Food].Should().Be(1);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheGraphQlRequestIsRefused_LogsAtMost500CharactersOfTheBodyWithoutHalfAPair()
+    {
+        var logger = new ListLogger<MyFitnessPalConnectorService>();
+        var handler = new MyFitnessPalFakeHandler { GraphQlRefusalBody = new string('b', 499) + "\U0001F600" + new string('x', 100) };
+        var fixture = new ServiceFixture(handler, publishSucceeds: true, logger: logger);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
+
+        logger.Properties.Select(p => p.GetValueOrDefault("ResponseBody")).OfType<string>()
+            .Should().ContainSingle().Which.Should().Be(new string('b', 499));
     }
 
     /// <summary>
@@ -172,7 +188,8 @@ public class MyFitnessPalConnectorServiceTests
         internal ServiceFixture(
             MyFitnessPalFakeHandler handler,
             bool publishSucceeds,
-            Action<CancellationToken>? onSaveSecrets = null)
+            Action<CancellationToken>? onSaveSecrets = null,
+            ILogger<MyFitnessPalConnectorService>? logger = null)
         {
             Published = [];
             Config = new MyFitnessPalConnectorConfiguration
@@ -188,11 +205,11 @@ public class MyFitnessPalConnectorServiceTests
 
             var tokenProvider = new MyFitnessPalAuthTokenProvider(
                 new HttpClient(handler),
-                new ConnectorTokenCache(),
+                new ConnectorTokenCache(TimeProvider.System),
                 serverResolver,
                 tenantAccessor,
                 NullLogger<MyFitnessPalAuthTokenProvider>.Instance,
-                Mock.Of<IRetryDelayStrategy>());
+                Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
 
             var configService = ConfigService = new Mock<IConnectorConfigurationService>();
             configService
@@ -225,10 +242,11 @@ public class MyFitnessPalConnectorServiceTests
             Service = new MyFitnessPalConnectorService(
                 new HttpClient(handler),
                 serverResolver,
-                NullLogger<MyFitnessPalConnectorService>.Instance,
+                logger ?? NullLogger<MyFitnessPalConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
                 tokenProvider,
                 configService.Object,
+                TimeProvider.System,
                 publisher.Object);
         }
     }
@@ -250,6 +268,9 @@ public class MyFitnessPalConnectorServiceTests
         /// <summary>The message a diary request is refused with, or none.</summary>
         internal string? DiaryRefusal { get; init; }
 
+        /// <summary>The body the GraphQL endpoint refuses a request with, or none.</summary>
+        internal string? GraphQlRefusalBody { get; init; }
+
         internal int DiaryRequests { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(
@@ -267,6 +288,9 @@ public class MyFitnessPalConnectorServiceTests
             if (path == MyFitnessPalConstants.Endpoints.Token)
                 return Task.FromResult(Json(
                     """{"access_token":"token","refresh_token":"refresh","expires_in":3600,"user_id":"u1"}"""));
+
+            if (path == MyFitnessPalConstants.Endpoints.GraphQl && GraphQlRefusalBody is { } refusalBody)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent(refusalBody) });
 
             if (path == MyFitnessPalConstants.Endpoints.GraphQl)
                 return Task.FromResult(Json(DiaryPage()));

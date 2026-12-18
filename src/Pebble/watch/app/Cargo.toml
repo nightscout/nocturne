@@ -1,0 +1,24 @@
+[package]
+name = "nocturne-pebble"
+version = "0.1.0"
+description = "The Nocturne Pebble watchface: binds nocturne-pebble-core to the Pebble SDK"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib"]
+test = false
+
+# Set by the wscript from each platform's PBL_COLOR, PBL_ROUND and PBL_PLATFORM_APLITE defines.
+[features]
+color = []
+round = []
+# The original Pebble's firmware has no Timeline Quick View and no Quiet Time API.
+aplite = []
+
+[dependencies]
+nocturne-pebble-core = { path = "../core" }
+
+[lints]
+workspace = true

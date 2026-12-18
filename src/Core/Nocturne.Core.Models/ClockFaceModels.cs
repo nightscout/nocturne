@@ -2,6 +2,7 @@ using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
 
@@ -81,6 +82,15 @@ public class ClockFaceConfig
     }
 
     /// <summary>
+    /// <see cref="Validate"/>, then the check only a save makes: a visibility threshold that names no
+    /// level. A face already stored with one still reads, as Always, so a read of a stored layout
+    /// calls <see cref="Validate"/> alone.
+    /// </summary>
+    public string? ValidateForSave() =>
+        Validate()
+        ?? Rows.SelectMany(r => r.Elements).Select(e => e.CheckVisibilityThreshold()).FirstOrDefault(error => error is not null);
+
+    /// <summary>
     /// The layout every new face starts from: glucose and trend arrow, then delta, then reading
     /// age. It takes the creator's units and time format, which the face then keeps whoever
     /// views it; a preference the creator never set, or one outside the allowed set, leaves the
@@ -134,6 +144,14 @@ public class ClockElement
     /// <summary>The hours a summary or chart element may read.</summary>
     public static readonly IReadOnlyList<int> OfferedHours = [1, 3, 6, 12, 24];
 
+    /// <summary>The minutes ahead a chart element may draw predictions.</summary>
+    public static readonly IReadOnlyList<int> OfferedPredictionMinutes = [15, 30, 60, 120, 180, 240];
+
+    internal static string? CheckPredictionMinutes(string field, int minutes) =>
+        OfferedPredictionMinutes.Contains(minutes)
+            ? null
+            : $"{field}: must be one of {string.Join(", ", OfferedPredictionMinutes)}";
+
     /// <summary>The minutes ahead a forecast element may read.</summary>
     public static readonly IReadOnlyList<int> OfferedMinutesAhead = [15, 30, 45, 60];
 
@@ -144,8 +162,8 @@ public class ClockElement
     public const int DefaultMinutesAhead = 30;
 
     /// <summary>
-    /// A "field: message" description of an hours or minutes-ahead value the element's type reads
-    /// but the editor does not offer, or null.
+    /// A "field: message" description of an hours, minutes-ahead or chart setting the element's type
+    /// reads but the editor does not offer, or null.
     /// </summary>
     public string? Validate() => Type switch
     {
@@ -154,7 +172,16 @@ public class ClockElement
         "forecast" when MinutesAhead is { } minutes && !OfferedMinutesAhead.Contains(minutes) =>
             $"minutesAhead: must be one of {string.Join(", ", OfferedMinutesAhead)}",
         _ => null,
-    };
+    } ?? (Type == "chart" ? ChartConfig?.Validate() : null);
+
+    /// <summary>
+    /// A "field: message" description of a visibility threshold that names no <see cref="DashboardVisibility"/>,
+    /// or null. A stored face may hold one, which reads as Always; only a save refuses it.
+    /// </summary>
+    internal string? CheckVisibilityThreshold() =>
+        DashboardVisibilities.TryRead(VisibilityThreshold, out _)
+            ? null
+            : $"visibilityThreshold: must be one of {string.Join(", ", Enum.GetNames<DashboardVisibility>())}";
 
     /// <summary>
     /// Element type: sg, delta, arrow, age, time, sparkline, forecast, iob, cob, basal, tracker, trackers, summary, text, chart
@@ -217,7 +244,8 @@ public class ClockElement
     public List<string>? Categories { get; set; }
 
     /// <summary>
-    /// Visibility threshold: always, info, warn, hazard, urgent (for tracker/trackers element)
+    /// Visibility threshold, a <see cref="DashboardVisibility"/> name in any letter case (for tracker/trackers
+    /// element); empty reads as Always, and a stored name that is none of them reads as Always too.
     /// </summary>
     [JsonPropertyName("visibilityThreshold")]
     public string? VisibilityThreshold { get; set; }
@@ -321,6 +349,39 @@ public class ClockChartConfig
     /// </summary>
     [JsonPropertyName("asBackground")]
     public bool AsBackground { get; set; }
+
+    /// <summary>Minutes ahead the chart draws predictions, one of <see cref="ClockElement.OfferedPredictionMinutes"/>.</summary>
+    [JsonPropertyName("predictionMinutes")]
+    public int PredictionMinutes { get; set; } = 30;
+
+    /// <summary>How the chart draws predictions, one of the <see cref="UserDisplayPreferences"/> prediction modes.</summary>
+    [JsonPropertyName("predictionDisplayMode")]
+    public string PredictionDisplayMode { get; set; } = EnumWireNames<PredictionDisplayMode>.Of(Configuration.PredictionDisplayMode.Cone);
+
+    /// <summary>How the glucose line is coloured, one of the <see cref="UserDisplayPreferences"/> color modes.</summary>
+    [JsonPropertyName("lineColorMode")]
+    public string LineColorMode { get; set; } = EnumWireNames<ChartColorMode>.Of(ChartColorMode.Continuous);
+
+    /// <summary>The glucose line colour as a hex string, drawn when <see cref="LineColorMode"/> is "single".</summary>
+    [JsonPropertyName("lineColor")]
+    public string LineColor { get; set; } = "#22c55e";
+
+    /// <summary>
+    /// A "field: message" description of the first chart setting outside the offered values, or null.
+    /// A face saved before these settings existed deserialises to the defaults, so only an explicit
+    /// value can fail.
+    /// </summary>
+    public string? Validate() =>
+        ClockElement.CheckPredictionMinutes("predictionMinutes", PredictionMinutes)
+        ?? (PredictionDisplayMode is null
+            ? "predictionDisplayMode: must not be null"
+            : UserDisplayPreferences.Check("predictionDisplayMode", PredictionDisplayMode, UserDisplayPreferences.AllowedPredictionModes))
+        ?? (LineColorMode is null
+            ? "lineColorMode: must not be null"
+            : UserDisplayPreferences.Check("lineColorMode", LineColorMode, UserDisplayPreferences.AllowedColorModes))
+        ?? (LineColor is not null && YearOverviewColorPreferences.IsHexColor(LineColor)
+            ? null
+            : "lineColor: must be a hex color such as #22c55e");
 }
 
 /// <summary>
@@ -365,15 +426,15 @@ public class ClockSettings
     public bool ScreensaverMode { get; set; }
 
     /// <summary>
-    /// Glucose units the face shows: "mg/dl" or "mmol". Carried by the face rather than read from
+    /// Glucose units the face shows, one of <see cref="GlucoseUnitsPreference"/>. Carried by the face rather than read from
     /// the viewer, because a clock link is opened by people who are not its owner.
     /// </summary>
     [JsonPropertyName("glucoseUnits")]
-    public string GlucoseUnits { get; set; } = "mg/dl";
+    public string GlucoseUnits { get; set; } = GlucoseUnitDefaults.MgDl;
 
-    /// <summary>Time format the face shows: "12" or "24". Every time element uses it.</summary>
+    /// <summary>Time format the face shows, one of <see cref="TimeFormatPreference"/>. Every time element uses it.</summary>
     [JsonPropertyName("timeFormat")]
-    public string TimeFormat { get; set; } = "12";
+    public string TimeFormat { get; set; } = EnumWireNames<TimeFormatPreference>.Of(TimeFormatPreference.TwelveHour);
 
     /// <summary>
     /// Whether the face shows an alarm that is firing. Off by default: the clock link is a
@@ -488,6 +549,14 @@ public class ClockGlucoseDto
 
     /// <summary>Origin data source identifier (used to surface demo data), or null.</summary>
     public string? DataSource { get; set; }
+
+    /// <summary>
+    /// The server's classification of the newest reading: against the tenant's thresholds when the face itself
+    /// reads <c>alerts.read</c> (it shows alerts or trackers) and its owner may still give it, otherwise against
+    /// the defaults. A read on a public share host always gets the defaults. Null on the older reading, and when
+    /// the reading could not be classified.
+    /// </summary>
+    public GlucoseStatus? Status { get; set; }
 }
 
 /// <summary>
@@ -536,7 +605,8 @@ public class ClockFaceData
 
     /// <summary>
     /// The running trackers the face's tracker elements can show: every one for a face with an
-    /// all-trackers element, else those of the definitions its single-tracker elements name.
+    /// all-trackers element, else those of the definitions its single-tracker elements name, and only
+    /// those that some element's threshold shows at some time (<see cref="ClockTrackerDto.ShownFrom"/>).
     /// </summary>
     public List<ClockTrackerDto> Trackers { get; set; } = [];
 }
@@ -589,7 +659,16 @@ public class ClockTrackerDto
 
     public TrackerCategory Category { get; set; }
 
-    public NotificationUrgency Urgency { get; set; }
+    /// <summary>The level the tracker has reached; null before its first step fires.</summary>
+    public NotificationUrgency? Urgency { get; set; }
+
+    /// <summary>
+    /// When the tracker starts showing, for each <see cref="ClockElement.VisibilityThreshold"/> a tracker
+    /// element selecting it has, keyed by that element's value as written ("" when it has none). A
+    /// threshold the tracker never reaches has no entry. Computed by the server's tracker schedule, so a
+    /// client only compares the time with its clock.
+    /// </summary>
+    public Dictionary<string, DateTime> ShownFrom { get; set; } = [];
 
     /// <summary>Hours until the tracker's expected end, negative once past it; null for one with no end.</summary>
     public double? HoursLeft { get; set; }

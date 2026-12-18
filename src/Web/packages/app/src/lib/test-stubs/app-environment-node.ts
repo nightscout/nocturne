@@ -1,6 +1,6 @@
 /**
- * Stub for $app/env in node test environment.
- * `browser` is false so store side-effects (DOM access) are skipped.
+ * Stub for $app/env in node test environment. `browser` is false so store side-effects (DOM access)
+ * are skipped.
  */
 export const browser = false;
 export const building = false;

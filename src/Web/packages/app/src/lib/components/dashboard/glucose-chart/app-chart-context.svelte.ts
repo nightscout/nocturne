@@ -9,8 +9,7 @@ type Supplied = Pick<GlucoseChartContext, "view" | "layout"> &
 /**
  * A chart context for a host that draws tracks in its own layerchart chart rather than in the
  * shell: what it supplies, with the app's words, time format and units and range palette
- * preferences for the rest.
- * Pass `supplied` as getters; it is read live.
+ * preferences for the rest. Pass `supplied` as getters; it is read live.
  */
 export function appChartContext(supplied: Supplied): GlucoseChartContext {
   const labels = $derived(glucoseChartLabels());

@@ -31,19 +31,13 @@ describe("ConnectionRow", () => {
     const name = page.getByText("Dexcom Share", { exact: true }).element();
     const rowElement = row.element();
 
-    const statusItem = [...rowElement.children].find((child) =>
-      child.contains(status)
-    );
-    const textColumn = [...rowElement.children].find((child) =>
-      child.contains(name)
-    );
+    const statusItem = [...rowElement.children].find((child) => child.contains(status));
+    const textColumn = [...rowElement.children].find((child) => child.contains(name));
 
     expect(statusItem).toBeDefined();
     expect(textColumn).toBeDefined();
     expect(statusItem).not.toBe(textColumn);
     expect(textColumn!.contains(status)).toBe(false);
-    expect(
-      statusItem!.nextElementSibling?.classList.contains("lucide-chevron-right")
-    ).toBe(true);
+    expect(statusItem!.nextElementSibling?.classList.contains("lucide-chevron-right")).toBe(true);
   });
 });

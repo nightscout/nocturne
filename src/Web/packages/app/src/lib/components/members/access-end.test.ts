@@ -77,25 +77,49 @@ describe("access end bounds", () => {
 
   it("has no latest day when the caller's access does not end", () => {
     expect(latestAccessEndDay(undefined, NEW_YORK)).toBeUndefined();
-    expect(isAccessEndDayOffered("2031-01-01", { now: Date.now(), ceiling: undefined, timeZone: NEW_YORK })).toBe(true);
+    expect(
+      isAccessEndDayOffered("2031-01-01", {
+        now: Date.now(),
+        ceiling: undefined,
+        timeZone: NEW_YORK,
+      })
+    ).toBe(true);
   });
 
   it("makes the caller's own last day the latest day", () => {
     const ceiling = accessEndInstant("2026-08-01", NEW_YORK);
     expect(latestAccessEndDay(ceiling, NEW_YORK)).toBe("2026-08-01");
-    expect(isAccessEndDayOffered("2026-08-01", { now: Date.now(), ceiling: ceiling, timeZone: NEW_YORK })).toBe(true);
-    expect(isAccessEndDayOffered("2026-08-02", { now: Date.now(), ceiling: ceiling, timeZone: NEW_YORK })).toBe(false);
+    expect(
+      isAccessEndDayOffered("2026-08-01", { now: Date.now(), ceiling: ceiling, timeZone: NEW_YORK })
+    ).toBe(true);
+    expect(
+      isAccessEndDayOffered("2026-08-02", { now: Date.now(), ceiling: ceiling, timeZone: NEW_YORK })
+    ).toBe(false);
   });
 
   it("never offers a day whose end passes a caller's end set mid-day", () => {
     const ceiling = "2026-08-01T15:00:00.000Z";
     expect(latestAccessEndDay(ceiling, NEW_YORK)).toBe("2026-07-31");
-    expect(Date.parse(accessEndInstant("2026-07-31", NEW_YORK))).toBeLessThanOrEqual(Date.parse(ceiling));
+    expect(Date.parse(accessEndInstant("2026-07-31", NEW_YORK))).toBeLessThanOrEqual(
+      Date.parse(ceiling)
+    );
   });
 
   it("refuses a day before today", () => {
-    expect(isAccessEndDayOffered("2026-07-13", { now: Date.now(), ceiling: undefined, timeZone: NEW_YORK })).toBe(false);
-    expect(isAccessEndDayOffered("2026-07-14", { now: Date.now(), ceiling: undefined, timeZone: NEW_YORK })).toBe(true);
+    expect(
+      isAccessEndDayOffered("2026-07-13", {
+        now: Date.now(),
+        ceiling: undefined,
+        timeZone: NEW_YORK,
+      })
+    ).toBe(false);
+    expect(
+      isAccessEndDayOffered("2026-07-14", {
+        now: Date.now(),
+        ceiling: undefined,
+        timeZone: NEW_YORK,
+      })
+    ).toBe(true);
   });
 
   it("offers no day on the last day of a caller whose end is mid-day, and says an empty value is valid", () => {
@@ -107,12 +131,20 @@ describe("access end bounds", () => {
   });
 
   it("offers today on the caller's last day when the caller's end is at midnight", () => {
-    const bounds = { now: Date.now(), ceiling: accessEndInstant("2026-07-14", NEW_YORK), timeZone: NEW_YORK };
+    const bounds = {
+      now: Date.now(),
+      ceiling: accessEndInstant("2026-07-14", NEW_YORK),
+      timeZone: NEW_YORK,
+    };
     expect(hasOfferedAccessEndDay(bounds)).toBe(true);
   });
 
   it("does not allow an empty value for an end the caller must keep", () => {
-    const bounds = { now: Date.now(), ceiling: accessEndInstant("2026-08-01", NEW_YORK), timeZone: NEW_YORK };
+    const bounds = {
+      now: Date.now(),
+      ceiling: accessEndInstant("2026-08-01", NEW_YORK),
+      timeZone: NEW_YORK,
+    };
     expect(isAccessEndChoiceValid("", bounds, true)).toBe(false);
     expect(isAccessEndChoiceValid("", bounds, false)).toBe(true);
     expect(isAccessEndChoiceValid("", { now: Date.now(), timeZone: NEW_YORK }, true)).toBe(true);

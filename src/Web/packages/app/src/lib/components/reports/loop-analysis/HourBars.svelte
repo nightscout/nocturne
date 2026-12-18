@@ -26,7 +26,12 @@
     const x = xScale(span.start) + GAP / 2;
     const top = yScale(Math.max(0, bar.value));
     const bottom = yScale(0);
-    return { x, width: Math.max(1, xScale(span.end) - GAP / 2 - x), y: top, height: Math.max(bar.value === 0 ? 0 : 1, bottom - top) };
+    return {
+      x,
+      width: Math.max(1, xScale(span.end) - GAP / 2 - x),
+      y: top,
+      height: Math.max(bar.value === 0 ? 0 : 1, bottom - top),
+    };
   }
 </script>
 

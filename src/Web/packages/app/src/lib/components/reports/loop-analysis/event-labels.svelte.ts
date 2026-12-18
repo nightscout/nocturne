@@ -1,5 +1,5 @@
 import { EventAnchorKind, type EventCohortDefinition } from "#lib/api/index.js";
-import { bg, bgDelta, bgLabel, formatList, time, weekdayLabel } from "#lib/utils/formatting.js";
+import { bgDelta, bgLabel, formatList, time, weekdayLabel, bgText } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
 import type { EventMetricKey, MetricKind } from "./event-response-view";
 import { atMinute } from "./daily-profile-view";
@@ -31,9 +31,13 @@ export function anchorLabel(kind: EventAnchorKind | undefined): string {
 /**
  * A cohort as the response applied it, told from every other by its number and its filters as well
  * as its colour: "Cohort 1: Meals 05:00–10:00, 30–80 g, Pasta, Mon and Tue".
+ *
  * @param foodName The name of a food by its id, where the catalogue is at hand.
  */
-export function cohortLabel(cohort: EventCohortDefinition, foodName?: (id: string) => string | undefined): string {
+export function cohortLabel(
+  cohort: EventCohortDefinition,
+  foodName?: (id: string) => string | undefined
+): string {
   let head = anchorLabel(cohort.anchor);
   if (cohort.fromMinute != null || cohort.toMinute != null) {
     const range = `${time(atMinute(cohort.fromMinute ?? 0))}–${time(atMinute(cohort.toMinute ?? 0))}`;
@@ -42,7 +46,8 @@ export function cohortLabel(cohort: EventCohortDefinition, foodName?: (id: strin
     head = `${head} ${range}`;
   }
   const filters = [head];
-  if (cohort.minGrams != null && cohort.maxGrams != null) filters.push(`${cohort.minGrams}–${cohort.maxGrams} g`);
+  if (cohort.minGrams != null && cohort.maxGrams != null)
+    filters.push(`${cohort.minGrams}–${cohort.maxGrams} g`);
   else if (cohort.minGrams != null)
     // @wc-include
     filters.push(`at least ${cohort.minGrams} g`);
@@ -51,9 +56,13 @@ export function cohortLabel(cohort: EventCohortDefinition, foodName?: (id: strin
     filters.push(`at most ${cohort.maxGrams} g`);
   const foods = cohort.foodIds ?? [];
   if (foods.length > 0)
-    filters.push((foods.length === 1 ? foodName?.(foods[0]) : undefined) ?? plural(foods.length, ["# food", "# foods"]));
+    filters.push(
+      (foods.length === 1 ? foodName?.(foods[0]) : undefined) ??
+        plural(foods.length, ["# food", "# foods"])
+    );
   if (cohort.foodCategory) filters.push(cohort.foodCategory);
-  if ((cohort.daysOfWeek?.length ?? 0) > 0) filters.push(formatList((cohort.daysOfWeek ?? []).map((day) => weekdayLabel(day))));
+  if ((cohort.daysOfWeek?.length ?? 0) > 0)
+    filters.push(formatList((cohort.daysOfWeek ?? []).map((day) => weekdayLabel(day))));
   const described = formatList(filters, "unit");
   // @wc-include
   return `Cohort ${cohort.cohort}: ${described}`;
@@ -103,6 +112,7 @@ export interface MetricDefinition {
 
 /**
  * Every figure of an event, in the order the table and the list show them.
+ *
  * @param backToStartMgdl The response's band around the start glucose that counts as back to start.
  */
 export function metricDefinitions(backToStartMgdl?: number): MetricDefinition[] {
@@ -115,7 +125,9 @@ export function metricDefinitions(backToStartMgdl?: number): MetricDefinition[] 
     {
       key: "minutesBackToStart",
       label:
-        backToStartMgdl == null ? "Back to start" : `Back within ${bg(backToStartMgdl)} ${bgLabel()} of start`,
+        backToStartMgdl == null
+          ? "Back to start"
+          : `Back within ${bgText(backToStartMgdl)} ${bgLabel()} of start`,
       kind: "minutes",
     },
     { key: "drop", label: "Drop to window end", kind: "glucoseDrop" },
@@ -144,7 +156,7 @@ export function formatMetric(kind: MetricKind, value: number | null | undefined)
   if (value == null) return "–";
   switch (kind) {
     case "glucose":
-      return `${bg(value)} ${bgLabel()}`;
+      return `${bgText(value)} ${bgLabel()}`;
     case "glucoseChange":
       return `${bgDelta(value)} ${bgLabel()}`;
     case "glucoseDrop":

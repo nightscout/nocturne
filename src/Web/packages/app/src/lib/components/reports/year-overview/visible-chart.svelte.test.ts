@@ -52,9 +52,7 @@ describe("chart visibility", () => {
     await expect.element(page.getByTestId("chart")).toBeInTheDocument();
     const chart = page.getByTestId("chart").element();
     await page.getByRole("button", { name: "Update data" }).click();
-    await expect
-      .element(page.getByTestId("chart"))
-      .toHaveTextContent("Updated data");
+    await expect.element(page.getByTestId("chart")).toHaveTextContent("Updated data");
     expect(page.getByTestId("chart").element()).toBe(chart);
   });
 
@@ -63,9 +61,7 @@ describe("chart visibility", () => {
     await expect.element(page.getByTestId("chart")).not.toBeInTheDocument();
     await page.getByRole("button", { name: "Update data" }).click();
     intersect(true);
-    await expect
-      .element(page.getByTestId("chart"))
-      .toHaveTextContent("Updated data");
+    await expect.element(page.getByTestId("chart")).toHaveTextContent("Updated data");
     expect(disconnect).toHaveBeenCalled();
     const chart = page.getByTestId("chart").element();
     intersect(false);
@@ -89,9 +85,7 @@ describe("chart visibility", () => {
     await expect.element(page.getByTestId("chart")).not.toBeInTheDocument();
     page.getByRole("region", { name: "Year chart" }).element().focus();
     await expect.element(page.getByTestId("chart")).toBeInTheDocument();
-    await expect
-      .element(page.getByRole("region", { name: "Year chart" }))
-      .toHaveFocus();
+    await expect.element(page.getByRole("region", { name: "Year chart" })).toHaveFocus();
   });
 
   it("disconnects when disposed before becoming visible", async () => {

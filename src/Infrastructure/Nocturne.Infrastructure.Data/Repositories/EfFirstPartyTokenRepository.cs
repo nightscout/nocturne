@@ -124,15 +124,14 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
         if (doomed.Count == 0)
             return;
 
-        // Loaded and removed through the change tracker rather than with ExecuteDelete: this runs
-        // inside the same SaveChanges as the insert, so the trim and the new row commit together,
-        // and it does not depend on a provider that implements bulk delete. The set it loads is
-        // bounded by the cap.
-        var entities = await db.RefreshTokens
+        // A set-based delete rather than tracked removals: visitors arriving together read the same
+        // surplus, and a tracked delete that finds its row already gone fails the whole save with
+        // DbUpdateConcurrencyException. Here the later caller deletes nothing and carries on. Outside
+        // a transaction the trim commits ahead of the insert, which loses nothing: every row it
+        // deletes is one the cap displaces anyway.
+        await db.RefreshTokens
             .Where(t => doomed.Contains(t.Id))
-            .ToListAsync(ct);
-
-        db.RefreshTokens.RemoveRange(entities);
+            .ExecuteDeleteAsync(ct);
     }
 
     /// <inheritdoc />
@@ -374,14 +373,13 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
 
     /// <inheritdoc />
     public async Task<bool> HasLiveSessionAsync(
-        Guid subjectId, string? sessionId, DateTime now, CancellationToken ct = default)
+        Guid subjectId, string sessionId, DateTime now, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateForSubjectAsync(subjectId, ct);
-        var live = db.RefreshTokens.Where(t =>
-            t.SubjectId == subjectId && t.RevokedAt == null && t.ExpiresAt > now);
-        if (sessionId != null)
-            live = live.Where(RefreshTokenEntity.InSession(sessionId));
-        return await live.AnyAsync(ct);
+        return await db.RefreshTokens
+            .Where(t => t.SubjectId == subjectId && t.RevokedAt == null && t.ExpiresAt > now)
+            .Where(RefreshTokenEntity.InSession(sessionId))
+            .AnyAsync(ct);
     }
 
     /// <inheritdoc />

@@ -23,7 +23,9 @@ describe("Loop Analysis tours", () => {
   it("explains the shared header in one step, ahead of every page tour", () => {
     expect(sequences[SHARED].steps).toHaveLength(1);
     for (const page of LOOP_ANALYSIS_PAGES)
-      expect(sequences[SHARED].priority).toBeGreaterThan(sequences[loopAnalysisTour(page)].priority);
+      expect(sequences[SHARED].priority).toBeGreaterThan(
+        sequences[loopAnalysisTour(page)].priority
+      );
   });
 
   it("gives way to the setup tours and waits for no other tour", () => {
@@ -47,7 +49,9 @@ describe("Loop Analysis tours", () => {
   });
 
   it("has no copy that no step shows", () => {
-    const unused = Object.keys(copy).filter((key) => key.startsWith("loop-analysis-") && !loopAnalysisSteps.includes(key));
+    const unused = Object.keys(copy).filter(
+      (key) => key.startsWith("loop-analysis-") && !loopAnalysisSteps.includes(key)
+    );
 
     expect(unused).toEqual([]);
   });
@@ -59,7 +63,9 @@ describe("Loop Analysis tours", () => {
   });
 
   it("tells the reader that settings evidence is observations, not settings to change", () => {
-    const tour = sequences[loopAnalysisTour("settings-evidence")].steps.map((key) => copy[key].description);
+    const tour = sequences[loopAnalysisTour("settings-evidence")].steps.map(
+      (key) => copy[key].description
+    );
 
     expect(tour.join(" ")).toContain("They are not settings to change.");
   });

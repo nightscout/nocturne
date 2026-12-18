@@ -4,6 +4,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
@@ -41,7 +42,8 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 [RequireScope(Scope.TreatmentsRead)]
 [Produces("application/json")]
 [ClearsTenantCache(TenantCacheFamily.Statistics)]
-public class CarbIntakeController(ICarbIntakeRepository repo, ITreatmentFoodService treatmentFoodService)
+public class CarbIntakeController(
+    ICarbIntakeRepository repo, ITreatmentFoodService treatmentFoodService, FoodLogCarbHolds foodLogHolds)
     : V4CrudControllerBase<CarbIntake, CreateCarbIntakeRequest, UpdateCarbIntakeRequest, ICarbIntakeRepository>(repo)
 {
     /// <inheritdoc/>
@@ -71,6 +73,25 @@ public class CarbIntakeController(ICarbIntakeRepository repo, ITreatmentFoodServ
     [RemoteCommand(Invalidates = ["GetAll"])]
     public override Task<ActionResult> Delete(Guid id, CancellationToken ct = default)
         => base.Delete(id, ct);
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// An edit of the carbs, fat, protein or time of a food log's intake that loops read takes it out of what
+    /// they read at once (<see cref="FoodLogCarbHolds"/>): the answer is the held copy, under its new id.
+    /// </remarks>
+    protected override async Task<ObjectResult?> OnBeforeUpdateAsync(
+        CarbIntake model, UpdateCarbIntakeRequest request, CarbIntake existing, CancellationToken ct)
+    {
+        if (!FoodLogCarbHolds.IsServed(existing) || !FoodLogCarbHolds.EditsTheEntry(existing, model))
+            return null;
+
+        if (await foodLogHolds.HoldAsync(existing, model, WriteOrigin.Live, ct) is not { } held)
+            return Problem(statusCode: StatusCodes.Status404NotFound, title: "Carb entry not found");
+
+        TenantCacheWriteFootprint.Of(HttpContext)?.AddRange([existing.Timestamp, held.Timestamp]);
+        await EnrichCommittedAsync([held], ct);
+        return Ok(held);
+    }
 
     /// <inheritdoc/>
     protected override Task OnBeforeReturnAsync(IReadOnlyCollection<CarbIntake> records, CancellationToken ct)

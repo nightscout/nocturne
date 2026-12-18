@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -212,6 +213,7 @@ public class RollingFiguresDatasetTests
             Dataset = statistics,
             Parameters = new GlucoseStatisticsParameters(),
             Field = statistics.FieldsFor(ReportPanelKind.StatTiles).Single(f => f.Name == field),
+            Glucose = FlagFactGlucose.None,
             Days = 14,
             Comparison = FlagComparison.AtLeast,
             Value = 50,
@@ -608,8 +610,8 @@ public class RollingFiguresDatasetTests
         { "\"windowDays\": 1.5", "windowDays", "Send a whole number." },
         { "\"every\": \"year\"", "every", "Send one of: day, week, month." },
         { "\"every\": 7", "every", "Send one of: day, week, month." },
-        { "\"source\": \"glucose_series\"", "source", "Send one of: glucose_statistics, aid_use, system_events, steps, sleep, meter_glucose, alert_instances, compression_lows, heart_rate, meal_habits." },
-        { "\"source\": 99", "source", "Send one of: glucose_statistics, aid_use, system_events, steps, sleep, meter_glucose, alert_instances, compression_lows, heart_rate, meal_habits." },
+        { "\"source\": \"glucose_series\"", "source", "Send one of: glucose_statistics, aid_use, system_events, steps, sleep, meter_glucose, alert_instances, compression_lows, heart_rate, meal_habits, fluid_intake." },
+        { "\"source\": 99", "source", "Send one of: glucose_statistics, aid_use, system_events, steps, sleep, meter_glucose, alert_instances, compression_lows, heart_rate, meal_habits, fluid_intake." },
         { "\"steps\": 5", "steps", "Not a known key. Keys here: name, source, windowDays, every." },
     };
 
@@ -639,7 +641,7 @@ public class RollingFiguresDatasetTests
         entry.PanelKinds.Select(k => k.Name).Should().Equal("table");
         var properties = entry.Parameters.GetProperty("properties");
         properties.GetProperty("source").GetProperty("enum").EnumerateArray().Select(e => e.GetString()).Should().Equal(
-            "glucose_statistics", "aid_use", "system_events", "steps", "sleep", "meter_glucose", "alert_instances", "compression_lows", "heart_rate", "meal_habits");
+            "glucose_statistics", "aid_use", "system_events", "steps", "sleep", "meter_glucose", "alert_instances", "compression_lows", "heart_rate", "meal_habits", "fluid_intake");
         properties.GetProperty("windowDays").GetProperty("minimum").GetDouble().Should().Be(1);
         properties.GetProperty("windowDays").GetProperty("maximum").GetDouble().Should().Be(90);
         properties.GetProperty("windowDays").GetProperty("default").GetInt32().Should().Be(14);
@@ -650,6 +652,7 @@ public class RollingFiguresDatasetTests
         [
             GlucoseStatisticsParameters.Name, AidUseParameters.Name, SystemEventsParameters.Name, StepsParameters.Name, SleepParameters.Name,
             MeterGlucoseParameters.Name, AlertInstancesParameters.Name, CompressionLowsParameters.Name, HeartRateParameters.Name, MealHabitsParameters.Name,
+            FluidIntakeParameters.Name,
         ];
         var facts = sources.SelectMany(source => catalogue.FlagFacts.Where(f => f.Dataset == source && f.Kind == "period").Select(f => f.Field.Name));
         entry.Fields.Select(f => f.Name).Should().Equal([RollingFiguresDataset.TimeField, .. facts, GlucoseStatisticsDataset.BasalEstimatedField.Name]);
@@ -659,6 +662,7 @@ public class RollingFiguresDatasetTests
         entry.Fields.Single(f => f.Name == "timeInOwnRange").Scope.Should().Be(Scope.TherapyRead);
         entry.Fields.Single(f => f.Name == "alertsPerDay").Scope.Should().Be(Scope.AlertsRead);
         entry.Fields.Single(f => f.Name == "meanHeartRate").Scope.Should().Be(Scope.HeartRateRead);
+        entry.Fields.Single(f => f.Name == "fluidPerDay").Scope.Should().Be(Scope.FoodRead);
         entry.Fields.Single(f => f.Name == "checksPerDay").Scope.Should().BeNull("meter readings need glucose.read, as glucose statistics do");
         catalogue.FlagFacts.Should().NotContain(f => f.Dataset == RollingFiguresParameters.Name, "a series is not one figure a rule judges");
     }

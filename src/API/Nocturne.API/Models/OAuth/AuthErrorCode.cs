@@ -49,4 +49,33 @@ public enum AuthErrorCode
 
     [EnumMember(Value = "oidc_disabled"), JsonStringEnumMemberName("oidc_disabled")]
     OidcDisabled,
+
+    /// <summary>The person stopped a sign-in through Nocturne Relay on its consent page.</summary>
+    [EnumMember(Value = "relay_consent_declined"), JsonStringEnumMemberName("relay_consent_declined")]
+    RelayConsentDeclined,
+
+    /// <summary>
+    /// The relay plan is in its grace period, which admits only people who signed in through the relay
+    /// before, and the person has not.
+    /// </summary>
+    [EnumMember(Value = "relay_not_linked"), JsonStringEnumMemberName("relay_not_linked")]
+    RelayNotLinked,
+
+    [EnumMember(Value = "relay_plan_ended"), JsonStringEnumMemberName("relay_plan_ended")]
+    RelayPlanEnded,
+
+    /// <summary>Nocturne Relay, or the account provider behind it, cannot sign anyone in now.</summary>
+    [EnumMember(Value = "relay_unavailable"), JsonStringEnumMemberName("relay_unavailable")]
+    RelayUnavailable,
+
+    /// <summary>The account provider behind Nocturne Relay refused the person.</summary>
+    [EnumMember(Value = "relay_denied"), JsonStringEnumMemberName("relay_denied")]
+    RelayDenied,
+
+    /// <summary>An owner tried to link Nocturne Relay sign-in without a passkey (protocol 1.5 section 7).</summary>
+    [EnumMember(Value = "relay_passkey_required"), JsonStringEnumMemberName("relay_passkey_required")]
+    RelayPasskeyRequired,
+
+    [EnumMember(Value = "relay_error"), JsonStringEnumMemberName("relay_error")]
+    RelayError,
 }

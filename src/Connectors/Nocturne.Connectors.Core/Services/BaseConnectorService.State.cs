@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -21,6 +22,24 @@ public abstract partial class BaseConnectorService<TConfig>
 
     /// <summary>The reset request of a run that has not signed in yet; null outside a reset run and once applied.</summary>
     private SyncRequest? _pendingReset;
+
+    /// <summary>Whether the run is a re-correction (<see cref="SyncRequest.IsRecorrection"/>).</summary>
+    private bool _recorrecting;
+
+    /// <summary>
+    ///     Whether the run re-corrects imported data after a time zone history change, so a type whose
+    ///     publish skips a stored row (<see cref="PublishRoute{T}.Redate"/>) moves it to the time the
+    ///     source now reads.
+    /// </summary>
+    protected bool Recorrecting => _recorrecting;
+
+    private readonly HashSet<Type> _redatedRecordTypes = [];
+
+    /// <summary>
+    ///     Records that a connector moved the stored rows of <typeparamref name="T"/> itself, from every
+    ///     record it fetched, so a re-correction does not move them again when it publishes the type.
+    /// </summary>
+    protected void MarkRedated<T>() => _redatedRecordTypes.Add(typeof(T));
 
     private IConnectorStateStore? State => _publisher is { IsAvailable: true } p ? p.State : null;
 
@@ -101,6 +120,36 @@ public abstract partial class BaseConnectorService<TConfig>
         {
             return default;
         }
+    }
+
+    /// <summary>
+    ///     The device that owns the bare record keys: the one the vendor state names, else
+    ///     <paramref name="device"/>, recorded as the owner when <paramref name="remember"/> before
+    ///     anything is published. Every other device of the tenant writes keys its identity qualifies.
+    /// </summary>
+    /// <remarks>
+    ///     Not best effort: a store that cannot say who owns the bare keys throws, since the guess would
+    ///     key a device's records over another's. A caller either lets that fail the run (Tandem) or
+    ///     publishes nothing keyed by the owner and records the failure for that type (Glooko's profiles).
+    /// </remarks>
+    protected async Task<string> BareKeyOwnerAsync(string device, bool remember, CancellationToken cancellationToken)
+    {
+        var stored = await VendorStateAsync<JsonNode>(BareKeyOwner.StateKey, cancellationToken);
+        var owner = stored switch
+        {
+            null => null,
+            JsonValue value when value.TryGetValue<string>(out var id) => id,
+            _ => throw new InvalidOperationException(
+                "The stored owner of the bare keys is not a string, so the run cannot tell which device owns them."),
+        };
+        if (string.IsNullOrEmpty(owner))
+        {
+            owner = device;
+            if (remember)
+                await SetVendorStateAsync(BareKeyOwner.StateKey, owner, cancellationToken);
+        }
+
+        return owner;
     }
 
     /// <summary>Stores <paramref name="value"/> under <paramref name="key"/> in the vendor state, or removes the key when it is the default.</summary>

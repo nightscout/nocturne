@@ -1,10 +1,10 @@
 import type { CustomReportRunResponse } from "@nocturne/api-client";
 
 /**
- * Runs the builder's spec for its preview: a change waits `delay` ms for the next, and at most one run
- * is in flight. A spec that changes while a run is in flight runs once that run ends, and only the
- * latest; a spec the last run already ran is not sent again. `ran` is the JSON of the spec `run`
- * answers, so a page shows a result only beside the spec it belongs to.
+ * Runs the builder's spec for its preview: a change waits `delay` ms for the next, and at most one
+ * run is in flight. A spec that changes while a run is in flight runs once that run ends, and only
+ * the latest; a spec the last run already ran is not sent again. `ran` is the JSON of the spec
+ * `run` answers, so a page shows a result only beside the spec it belongs to.
  */
 export class PreviewRunner {
   run = $state<CustomReportRunResponse | null>(null);
@@ -23,7 +23,10 @@ export class PreviewRunner {
     this.#delay = delay;
   }
 
-  /** The errors the engine gave for `spec` when the result on screen is that spec's; none while a newer one is on its way. */
+  /**
+   * The errors the engine gave for `spec` when the result on screen is that spec's; none while a
+   * newer one is on its way.
+   */
   refusalOf(spec: unknown): string[] {
     if (this.running || this.ran !== JSON.stringify(spec)) return [];
     return (this.run?.errors ?? []).map((e) => e.message ?? "").filter((m) => m !== "");

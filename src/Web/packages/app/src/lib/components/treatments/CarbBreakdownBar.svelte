@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { washInterior } from '#lib/watercolour-wash.js';
+  import { washInterior } from "#lib/watercolour-wash.js";
   import type { TreatmentFood } from "#lib/api/index.js";
   import { cn } from "#lib/utils/index.js";
   import { BarChart } from "layerchart";
@@ -32,15 +32,11 @@
 
   const unattributedColor = "oklch(0.556 0.046 257.417)"; // muted gray
 
-  const attributedCarbs = $derived(
-    foods.reduce((sum, f) => sum + (f.carbs ?? 0), 0)
-  );
+  const attributedCarbs = $derived(foods.reduce((sum, f) => sum + (f.carbs ?? 0), 0));
 
   const unattributedCarbs = $derived(Math.max(0, totalCarbs - attributedCarbs));
 
-  const chartKey = $derived(
-    foods.map((f) => f.id ?? "").join("-") + `-${unattributedCarbs > 0}`
-  );
+  const chartKey = $derived(foods.map((f) => f.id ?? "").join("-") + `-${unattributedCarbs > 0}`);
 
   const seriesConfig = $derived.by(() => {
     if (totalCarbs <= 0) return [];
@@ -106,7 +102,10 @@
     if (!el) return;
     const measure = () => {
       const host = el.getBoundingClientRect();
-      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+      let left = Infinity,
+        top = Infinity,
+        right = -Infinity,
+        bottom = -Infinity;
       for (const rect of el.querySelectorAll("rect")) {
         if (!colorPalette.includes(rect.getAttribute("fill") ?? "")) continue;
         const box = rect.getBoundingClientRect();
@@ -116,12 +115,23 @@
         right = Math.max(right, box.right);
         bottom = Math.max(bottom, box.bottom);
       }
-      const next = right > left
-        ? { left: left - host.left, top: top - host.top, width: right - left, height: bottom - top }
-        : undefined;
+      const next =
+        right > left
+          ? {
+              left: left - host.left,
+              top: top - host.top,
+              width: right - left,
+              height: bottom - top,
+            }
+          : undefined;
       const previous = untrack(() => paintBox);
-      if (next?.left !== previous?.left || next?.top !== previous?.top ||
-          next?.width !== previous?.width || next?.height !== previous?.height) paintBox = next;
+      if (
+        next?.left !== previous?.left ||
+        next?.top !== previous?.top ||
+        next?.width !== previous?.width ||
+        next?.height !== previous?.height
+      )
+        paintBox = next;
     };
     let frame: number | undefined;
     const scheduleMeasure = () => {
@@ -154,32 +164,32 @@
     <div class="relative isolate h-full w-(--chart-w)" style:--chart-w="{chartWidthPercent}%">
       {#key chartKey}
         <div bind:this={chartEl} class="h-full">
-        <BarChart
-          data={chartData}
-          orientation="horizontal"
-          y="category"
-          series={seriesConfig}
-          seriesLayout="stack"
-          axis={false}
-          grid={false}
-          highlight
-          rule={false}
-          padding={{ left: 0, right: 0, top: 0, bottom: 0 }}
-          props={{
-            bars: {
-              strokeWidth: 0,
-              radius: 0,
-            },
-
-            tooltip: {
-              context: { mode: "bounds" },
-              header: { format: "none" },
-              item: {
-                format: "decimal",
+          <BarChart
+            data={chartData}
+            orientation="horizontal"
+            y="category"
+            series={seriesConfig}
+            seriesLayout="stack"
+            axis={false}
+            grid={false}
+            highlight
+            rule={false}
+            padding={{ left: 0, right: 0, top: 0, bottom: 0 }}
+            props={{
+              bars: {
+                strokeWidth: 0,
+                radius: 0,
               },
-            },
-          }}
-        />
+
+              tooltip: {
+                context: { mode: "bounds" },
+                header: { format: "none" },
+                item: {
+                  format: "decimal",
+                },
+              },
+            }}
+          />
         </div>
       {/key}
       {#if paintBox}

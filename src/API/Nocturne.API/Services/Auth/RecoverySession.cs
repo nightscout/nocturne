@@ -31,6 +31,7 @@ public sealed class RecoverySession(
     ILoginCodeService loginCodes,
     ITenantMemberService tenantMembers,
     IOptions<OidcOptions> oidcOptions,
+    IPendingIdentityLinkRepository identityOffers,
     ILogger<RecoverySession> logger)
 {
     /// <summary>The cookie the session's code is held in.</summary>
@@ -126,6 +127,7 @@ public sealed class RecoverySession(
             return RecoveryEnrolment<T>.NoSession;
 
         await EndAsync(http, spent.SubjectId, ct);
+        await DropIdentityOffersAsync(spent.SubjectId);
         return new RecoveryEnrolment<T>(RecoveryEnrolmentState.Enrolled, spent.SubjectId, outcome);
     }
 
@@ -147,6 +149,23 @@ public sealed class RecoverySession(
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             logger.LogWarning(ex, "Could not void outstanding recovery codes for {SubjectId}", subjectId);
+        }
+    }
+
+    /// <summary>
+    /// Ends the provider identities offered to a recovered account: one made before the recovery may
+    /// be the work of whoever it was recovered from. The enrolment exists whatever happens here, so a
+    /// store failure is logged rather than thrown; an offer left standing still needs its owner's answer.
+    /// </summary>
+    private async Task DropIdentityOffersAsync(Guid subjectId)
+    {
+        try
+        {
+            await identityOffers.DeleteForSubjectAsync(subjectId, CancellationToken.None);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogWarning(ex, "Could not end the identities offered to {SubjectId}", subjectId);
         }
     }
 

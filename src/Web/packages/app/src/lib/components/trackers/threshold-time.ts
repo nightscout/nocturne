@@ -3,7 +3,10 @@ import { TrackerMode } from "#lib/api/index.js";
 export type ThresholdUnit = "hours" | "days";
 
 /** The threshold units by name, for a component that also shows a translated word for the unit. */
-export const ThresholdUnits = { Hours: "hours", Days: "days" } as const satisfies Record<string, ThresholdUnit>;
+export const ThresholdUnits = { Hours: "hours", Days: "days" } as const satisfies Record<
+  string,
+  ThresholdUnit
+>;
 
 /** `before` counts back from the end of the lifespan, or from an Event tracker's date. */
 export type ThresholdSide = "before" | "after";
@@ -18,7 +21,11 @@ export interface ThresholdTime {
 /** Whole days read as days. A threshold with no time yet counts back from an Event tracker's date. */
 export function splitHours(hours: number | undefined, mode: TrackerMode): ThresholdTime {
   if (hours === undefined) {
-    return { amount: undefined, unit: "days", side: mode === TrackerMode.Event ? "before" : "after" };
+    return {
+      amount: undefined,
+      unit: "days",
+      side: mode === TrackerMode.Event ? "before" : "after",
+    };
   }
   const size = Math.abs(hours);
   const days = size !== 0 && size % 24 === 0;
@@ -44,7 +51,7 @@ export function joinHours({ amount, unit, side }: ThresholdTime): number | undef
 export function thresholdIssue(
   hours: number | undefined,
   mode: TrackerMode,
-  lifespanHours: number | undefined,
+  lifespanHours: number | undefined
 ): "no-lifespan" | "before-start" | null {
   if (hours === undefined || hours >= 0 || mode !== TrackerMode.Duration) return null;
   if (lifespanHours === undefined) return "no-lifespan";

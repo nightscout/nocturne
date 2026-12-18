@@ -4,7 +4,7 @@ import { withoutQueryParam, withQueryParam } from "./query-param";
 describe("withQueryParam", () => {
   it("replaces every value the path already carried for the name, and keeps the rest", () => {
     expect(withQueryParam("/r?flow=a&range=7d&flow=b#top", "flow", "c")).toBe(
-      "/r?range=7d&flow=c#top",
+      "/r?range=7d&flow=c#top"
     );
   });
 
@@ -24,7 +24,7 @@ describe("withoutQueryParam", () => {
 
   it("removes every value of the name and keeps the rest", () => {
     expect(
-      withoutQueryParam(new URL("https://sam.example/r?flow=a&range=7d&flow=b#top"), "flow")?.href,
+      withoutQueryParam(new URL("https://sam.example/r?flow=a&range=7d&flow=b#top"), "flow")?.href
     ).toBe("https://sam.example/r?range=7d#top");
   });
 });

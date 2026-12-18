@@ -1,6 +1,6 @@
 /**
- * Keeps a remote query that was constructed inside a `$derived` usable for as long as the
- * component lives.
+ * Keeps a remote query that was constructed inside a `$derived` usable for as long as the component
+ * lives.
  *
  * SvelteKit registers a query instance in its client-side query map from an `$effect.pre` created
  * wherever the query was constructed, and that registration is released by the effect's teardown.

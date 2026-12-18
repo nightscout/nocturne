@@ -297,7 +297,7 @@
                     <text x="20" y="193" fill={INK_SOFT} font-size="10" font-family={UI_FONT}>day 3 runs 9% lower than day 1</text>
 
                 {:else if current.preview === "idp"}
-                    <text x="16" y="34" fill={INK} font-size="14" font-weight="700" font-family={SANS}>Insulin Dosing Profile</text>
+                    <text x="16" y="34" fill={INK} font-size="14" font-weight="700" font-family={SANS}>Insulin dosing profile</text>
                     <text x="16" y="50" fill={INK_SOFT} font-size="10" font-family={UI_FONT}>standardised summary for your care team</text>
                     {#each [
                         ["Total daily dose", "38.2 u"],

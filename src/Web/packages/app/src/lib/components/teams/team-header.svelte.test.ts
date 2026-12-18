@@ -20,7 +20,10 @@ vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
   removeStaff: (arg: unknown) => remoteCommand(mocks.removeStaff)(arg),
 }));
 
-vi.mock("$app/navigation", () => ({ goto: (...args: unknown[]) => mocks.goto(...args) }));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  goto: (...args: unknown[]) => mocks.goto(...args),
+}));
 
 import TeamHeader from "./TeamHeader.svelte";
 
@@ -86,7 +89,7 @@ describe("TeamHeader", () => {
     await userEvent.tab();
 
     await vi.waitFor(() =>
-      expect(mocks.renameTeam).toHaveBeenCalledWith({ teamId, request: { name: "Camp clinic" } }),
+      expect(mocks.renameTeam).toHaveBeenCalledWith({ teamId, request: { name: "Camp clinic" } })
     );
   });
 
@@ -104,7 +107,9 @@ describe("TeamHeader", () => {
     render(TeamHeader, props(staffTeam));
 
     await expect.element(page.getByRole("heading", { name: "Clinic", level: 1 })).toBeVisible();
-    await expect.element(page.getByTestId("team-facts")).toHaveTextContent("You are staff of this team.");
+    await expect
+      .element(page.getByTestId("team-facts"))
+      .toHaveTextContent("You are staff of this team.");
     expect(page.getByTestId("team-invite").elements()).toHaveLength(0);
   });
 
@@ -148,7 +153,9 @@ describe("TeamHeader", () => {
     await menuItem(/Leave team/).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Leave team" }).click();
 
-    await vi.waitFor(() => expect(mocks.removeManager).toHaveBeenCalledWith({ teamId, subjectId: me }));
+    await vi.waitFor(() =>
+      expect(mocks.removeManager).toHaveBeenCalledWith({ teamId, subjectId: me })
+    );
     expect(onLeaving).toHaveBeenCalledWith(true);
     await vi.waitFor(() => expect(mocks.goto).toHaveBeenCalledWith("/settings/teams"));
   });
@@ -161,7 +168,9 @@ describe("TeamHeader", () => {
     await menuItem(/Leave team/).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Leave team" }).click();
 
-    await vi.waitFor(() => expect(mocks.removeStaff).toHaveBeenCalledWith({ teamId, subjectId: me }));
+    await vi.waitFor(() =>
+      expect(mocks.removeStaff).toHaveBeenCalledWith({ teamId, subjectId: me })
+    );
   });
 
   it("offers delete only when the API allows it", async () => {

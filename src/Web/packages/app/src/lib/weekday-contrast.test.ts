@@ -23,8 +23,8 @@ const token = (declarations: string, name: string) =>
 const baseWeekdays = block(read("styles/nocturne-theme.css"), ":root");
 
 /**
- * Every light theme: the default, and each theme file whose light rule is
- * `:root.<name>-theme` alone. A theme that is always dark has no such rule.
+ * Every light theme: the default, and each theme file whose light rule is `:root.<name>-theme`
+ * alone. A theme that is always dark has no such rule.
  */
 const lightThemes = [
   { name: "default", declarations: block(read("theme.css"), ":root") },
@@ -80,18 +80,26 @@ function contrast(a: string, b: string): number {
 
 describe("weekday colours on each light theme's background", () => {
   it("reads a token by its own name, not one that ends with it", () => {
-    expect(token("\n  --sidebar-background: #000000;\n  --background: #ffffff;", "background")).toBe("#ffffff");
+    expect(
+      token("\n  --sidebar-background: #000000;\n  --background: #ffffff;", "background")
+    ).toBe("#ffffff");
   });
 
   it("reads every light theme", () => {
-    expect(lightThemes.map((theme) => theme.name).sort()).toEqual(["aaps", "classic", "default", "trio"]);
+    expect(lightThemes.map((theme) => theme.name).sort()).toEqual([
+      "aaps",
+      "classic",
+      "default",
+      "trio",
+    ]);
   });
 
   describe.each(lightThemes)("$name", ({ declarations }) => {
     const background = token(declarations, "background");
 
     it.each(WEEKDAYS)("%s reaches 3:1", (day) => {
-      const weekday = token(declarations, `weekday-${day}`) ?? token(baseWeekdays, `weekday-${day}`);
+      const weekday =
+        token(declarations, `weekday-${day}`) ?? token(baseWeekdays, `weekday-${day}`);
       expect(background).toBeDefined();
       expect(weekday).toBeDefined();
       expect(contrast(weekday!, background!)).toBeGreaterThanOrEqual(MINIMUM_CONTRAST);

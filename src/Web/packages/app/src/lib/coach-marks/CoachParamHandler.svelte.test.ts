@@ -8,9 +8,9 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("$app/state", () => ({ page: state.page }));
-vi.mock("$app/navigation", () => ({
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
   replaceState: state.replaceState,
-  beforeNavigate: () => {},
 }));
 vi.mock("@nocturne/coach", () => ({
   getCoachMarkContext: () => ({ clearQuiet: () => {}, startSequence: state.startSequence }),
@@ -29,7 +29,9 @@ describe("CoachParamHandler", () => {
 
     render(CoachParamHandler);
 
-    expect(String(state.replaceState.mock.calls[0][0])).toBe("http://sam.localhost/reports?range=7d");
+    expect(String(state.replaceState.mock.calls[0][0])).toBe(
+      "http://sam.localhost/reports?range=7d"
+    );
     await vi.waitFor(() => expect(state.startSequence).toHaveBeenCalledWith("agp-tour"));
   });
 

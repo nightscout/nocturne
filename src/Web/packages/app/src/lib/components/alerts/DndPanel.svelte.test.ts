@@ -87,8 +87,6 @@ describe("DndPanel", () => {
     await dndToggle().click();
     await page.getByRole("menuitem", { name: "30 minutes" }).click();
 
-    await expect
-      .element(page.getByText("A scheduled quiet period is running."))
-      .toBeVisible();
+    await expect.element(page.getByText("A scheduled quiet period is running.")).toBeVisible();
   });
 });

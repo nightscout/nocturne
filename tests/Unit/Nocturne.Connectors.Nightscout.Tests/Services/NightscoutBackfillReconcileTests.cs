@@ -823,8 +823,8 @@ public class NightscoutBackfillReconcileTests
                 registration.Object,
                 _lookups,
                 SettableTenantAccessor.Resolved(),
-                publisher.Object,
-                new FakeTimeProvider(Now));
+                new FakeTimeProvider(Now),
+                publisher.Object);
         }
 
         private InMemoryConnectorStateStore NewState()

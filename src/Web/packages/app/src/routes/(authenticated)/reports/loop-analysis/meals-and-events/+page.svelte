@@ -20,13 +20,17 @@
 
   const analysis = getLoopAnalysis();
   const events = $derived(readEventResponse(page.url.searchParams));
-  const resource = contextResource(() => getEventResponse(eventResponseQuery(analysis.query, events)), { errorTitle: "Cannot load the meals and events" });
+  const resource = contextResource(
+    () => getEventResponse(eventResponseQuery(analysis.query, events)),
+    { errorTitle: "Cannot load the meals and events" }
+  );
 
   let cleanedFilters = $state<string[]>([]);
 
   // The food picker's catalogue, read only once the API says this viewer can filter by food.
   const canFilterByFood = $derived(
-    resource.current != null && !(resource.current.unavailableFilters ?? []).some((f) => f.filter === "foodIds")
+    resource.current != null &&
+      !(resource.current.unavailableFilters ?? []).some((f) => f.filter === "foodIds")
   );
   const foods = $derived(canFilterByFood ? getFoods({}) : null);
 
@@ -47,7 +51,8 @@
     const response = resource.current;
     if (!response) return;
     const unavailable = response.unavailableFilters?.map((f) => f.filter ?? "") ?? [];
-    const available = withoutUnavailableEvents(events, response.unavailableAnchors ?? [], unavailable) ?? events;
+    const available =
+      withoutUnavailableEvents(events, response.unavailableAnchors ?? [], unavailable) ?? events;
     const limited = response.limits ? withinLimits(available, response.limits) : null;
     if (limited) cleanedFilters = limited.dropped;
     const next = limited?.state ?? available;

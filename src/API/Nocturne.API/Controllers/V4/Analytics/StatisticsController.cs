@@ -46,7 +46,6 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 [Tags("Analytics")]
 [Route("api/v4/[controller]")]
 [Produces("application/json")]
-[BadRequestOnInvalidInput]
 [RequestSizeLimit(StatisticsController.ComputeBodyLimitBytes)]
 public class StatisticsController : ControllerBase
 {
@@ -157,9 +156,9 @@ public class StatisticsController : ControllerBase
     }
 
     /// <summary>
-    /// Calculate time in range metrics
+    /// Calculate time in range metrics, judged by the person's target group
     /// </summary>
-    /// <param name="request">Request containing entries and optional thresholds</param>
+    /// <param name="request">Request containing entries</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Time in range metrics including percentages, durations, and episodes</returns>
     [HttpPost("time-in-range")]
@@ -173,7 +172,7 @@ public class StatisticsController : ControllerBase
     {
         var result = _statisticsService.CalculateTimeInRange(
             await CountedAsync(request.Entries, cancellationToken),
-            request.Thresholds
+            _statisticsService.HourlyBandThresholds(await _patientRecords.GetTargetPopulationAsync(cancellationToken))
         );
         return Ok(result);
     }
@@ -499,9 +498,9 @@ public class StatisticsController : ControllerBase
     }
 
     /// <summary>
-    /// Assess glucose data against clinical targets for a specific population
+    /// Assess glucose data against the clinical targets of the person's target group
     /// </summary>
-    /// <param name="request">Request containing analytics and population type</param>
+    /// <param name="request">Request containing the analytics to assess</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Clinical target assessment with actionable insights</returns>
     [HttpPost("clinical-assessment")]
@@ -514,7 +513,7 @@ public class StatisticsController : ControllerBase
     {
         var result = _statisticsService.AssessAgainstTargets(
             request.Analytics,
-            request.Population ?? await _patientRecords.GetTargetPopulationAsync(cancellationToken)
+            await _patientRecords.GetTargetPopulationAsync(cancellationToken)
         );
         return Ok(result);
     }
@@ -1106,11 +1105,6 @@ public class TimeInRangeRequest
     /// Collection of sensor glucose readings
     /// </summary>
     public IEnumerable<SensorGlucose> Entries { get; set; } = Enumerable.Empty<SensorGlucose>();
-
-    /// <summary>
-    /// Optional glycemic thresholds
-    /// </summary>
-    public GlycemicThresholds? Thresholds { get; set; }
 }
 
 /// <summary>
@@ -1218,12 +1212,6 @@ public class ClinicalAssessmentRequest
     /// Glucose analytics to assess
     /// </summary>
     public GlucoseAnalytics Analytics { get; set; } = new();
-
-    /// <summary>
-    /// Diabetes population type for clinical target assessment; the person's target group when null
-    /// </summary>
-    [EnumDataType(typeof(DiabetesPopulation))]
-    public DiabetesPopulation? Population { get; set; }
 }
 
 /// <summary>
@@ -1231,6 +1219,11 @@ public class ClinicalAssessmentRequest
 /// </summary>
 public class DataSufficiencyRequest
 {
+    public const int MinDays = 1;
+    public const int MaxDays = 365;
+    public const int MinExpectedReadingsPerDay = 1;
+    public const int MaxExpectedReadingsPerDay = 24 * 60;
+
     /// <summary>
     /// Collection of sensor glucose readings
     /// </summary>
@@ -1239,11 +1232,13 @@ public class DataSufficiencyRequest
     /// <summary>
     /// Number of days to assess (default: 14)
     /// </summary>
+    [Range(MinDays, MaxDays)]
     public int Days { get; set; } = 14;
 
     /// <summary>
     /// Expected readings per day based on sensor type (default: 288 for 5-minute intervals)
     /// </summary>
+    [Range(MinExpectedReadingsPerDay, MaxExpectedReadingsPerDay)]
     public int ExpectedReadingsPerDay { get; set; } = 288;
 }
 
@@ -1252,6 +1247,11 @@ public class DataSufficiencyRequest
 /// </summary>
 public class SiteChangeImpactRequest
 {
+    public const int MinHours = 1;
+    public const int MaxHours = 7 * 24;
+    public const int MinBucketSizeMinutes = 5;
+    public const int MaxBucketSizeMinutes = 240;
+
     /// <summary>
     /// Collection of sensor glucose readings
     /// </summary>
@@ -1265,15 +1265,18 @@ public class SiteChangeImpactRequest
     /// <summary>
     /// Hours before site change to analyze (default: 12)
     /// </summary>
+    [Range(MinHours, MaxHours)]
     public int HoursBeforeChange { get; set; } = 12;
 
     /// <summary>
     /// Hours after site change to analyze (default: 24)
     /// </summary>
+    [Range(MinHours, MaxHours)]
     public int HoursAfterChange { get; set; } = 24;
 
     /// <summary>
     /// Time bucket size for averaging in minutes (default: 30)
     /// </summary>
+    [Range(MinBucketSizeMinutes, MaxBucketSizeMinutes)]
     public int BucketSizeMinutes { get; set; } = 30;
 }

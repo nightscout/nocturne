@@ -76,10 +76,7 @@ describe("quiet dismiss behavior", () => {
       "first.b": "dismissed",
       "second.a": "dismissed",
     });
-    const registrations = [
-      makeRegistration("first.a"),
-      makeRegistration("second.a"),
-    ];
+    const registrations = [makeRegistration("first.a"), makeRegistration("second.a")];
 
     const result = selectActiveMark(states, registrations, sequences);
     expect(result).toBeNull();

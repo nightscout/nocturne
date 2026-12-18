@@ -27,12 +27,12 @@
   import { getUiSettings } from "#lib/api/ui-settings.remote.js";
   import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import {
-    formatGlucoseValue,
     formatGlucoseDelta,
     bgLabel,
     formatLocale,
     relativeAge,
     prefersHour12,
+    bgText,
   } from "#lib/utils/formatting.js";
   import Clock from "@lucide/svelte/icons/clock";
   import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
@@ -48,9 +48,9 @@
     /** Show the status pills besides the tracker pills. */
     showPills?: boolean;
     /**
-     * "nightscout" lays the row out as cgm-remote-monitor's header (static/css/main.css
-     * .primary): the clock, status pills and Hours row on the left, the reading, its trend,
-     * and the major and minor pills on the right, at every width.
+     * "nightscout" lays the row out as cgm-remote-monitor's header (static/css/main.css .primary):
+     * the clock, status pills and Hours row on the left, the reading, its trend, and the major and
+     * minor pills on the right, at every width.
      */
     layout?: "default" | "nightscout";
   }
@@ -77,13 +77,11 @@
   const value = $derived(glucose.value);
   const rawBgDelta = $derived(glucose.bgDelta);
   const lastUpdated = $derived(realtimeStore.lastUpdated);
-  const tileVariant = $derived(
-    getGlucoseTileVariant(glucose.status)
-  );
+  const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
 
   // Format values based on user's unit preference
   const units = $derived(glucoseUnits.current);
-  const displayCurrentBG = $derived(value === null ? "—" : formatGlucoseValue(value, units));
+  const displayCurrentBG = $derived(value === null ? "\u2014" : bgText(value, units));
   const displayBgDelta = $derived(value === null ? "" : formatGlucoseDelta(rawBgDelta, units));
   const displayDemoMode = $derived(realtimeStore.demoMode);
 
@@ -91,9 +89,7 @@
   const currentTime = $derived(new Date(realtimeStore.now));
 
   // Stale and connection status
-  const isStale = $derived(
-    currentTime.getTime() - lastUpdated > STALE_THRESHOLD_MS
-  );
+  const isStale = $derived(currentTime.getTime() - lastUpdated > STALE_THRESHOLD_MS);
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
 
   const isLoading = $derived(value === null && !realtimeStore.currentReadingLoaded);
@@ -125,9 +121,7 @@
     isDisconnected ? "Connection error" : formatTimeSinceLastReading()
   );
 
-  const statusTooltip = $derived.by(
-    () => `Last reading: ${formatTimeSinceLastReading()}`
-  );
+  const statusTooltip = $derived.by(() => `Last reading: ${formatTimeSinceLastReading()}`);
 
   const formattedLocalTime = $derived(
     currentTime.toLocaleTimeString(formatLocale(), {
@@ -143,7 +137,9 @@
   /** The focus ranges of Nightscout's "Hours" row. */
   const FOCUS_HOURS = [2, 3, 4, 6, 12, 24, 48] as const;
   const arrow = $derived(directionGlyph(glucose.direction));
-  const readingTone = $derived(isStale || isDisconnected ? "" : getGlucoseStatusClass(glucose.status));
+  const readingTone = $derived(
+    isStale || isDisconnected ? "" : getGlucoseStatusClass(glucose.status)
+  );
   const minutesAgo = $derived(
     lastUpdated > 0 ? Math.max(0, Math.floor((currentTime.getTime() - lastUpdated) / 60000)) : null
   );
@@ -153,7 +149,7 @@
 
   // Tracker Completion Dialog State
   const trackerCompletionDialog = lazyComponent(
-    () => import("#lib/components/trackers/TrackerCompletionDialog.svelte"),
+    () => import("#lib/components/trackers/TrackerCompletionDialog.svelte")
   );
   let completingInstanceId = $state<string | null>(null);
   let completingInstanceName = $state("");
@@ -193,25 +189,16 @@
   <div class="ns-header @container" data-testid="nightscout-status">
     <div class="ns-primary">
       <div class="ns-bg-status">
-        <div
-          class="ns-bg-button {readingTone}"
-          class:ns-stale={isStale}
-          title={statusTooltip}
-        >
+        <div class="ns-bg-button {readingTone}" class:ns-stale={isStale} title={statusTooltip}>
           <span class="ns-current-bg tabular-nums">{isLoading ? "---" : displayCurrentBG}</span>
           <span class="ns-direction" aria-hidden="true">{arrow}</span>
         </div>
-        <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">{announcement}</span>
-        {#if readingText.rangeLabel}
-          <div class="text-xl font-semibold">{readingText.rangeLabel}</div>
-        {/if}
+        <span role="status" aria-live="polite" aria-atomic="true" class="sr-only"
+          >{announcement}</span
+        >
         <div class="ns-major-pills">
           <span data-pill-flip class="contents">
-            <StatusPill
-              value={displayBgDelta}
-              label={bgLabel(units)}
-              showPopover={false}
-            />
+            <StatusPill value={displayBgDelta} label={bgLabel(units)} showPopover={false} />
           </span>
           {#if railItems.includes(RailItemId.Iob)}
             <IOBPill
@@ -298,72 +285,71 @@
     </div>
   </div>
 {:else}
-<!-- Desktop only: on mobile, MobileHeader carries the reading. -->
-<div class="@container">
-  <h1 class="sr-only">Nocturne</h1>
-  <div class="hidden @md:flex flex-wrap items-center gap-x-6 gap-y-3">
-    {#if !readingInWidget}
-      <div class="flex shrink-0 items-center gap-3">
-        {#if value === null && !isLoading}
-          <span class="sr-only">No glucose reading</span>
-        {/if}
-        <GlucoseValueIndicator
-          displayValue={displayCurrentBG}
-          variant={tileVariant}
-          {isLoading}
-          {isStale}
-          {isDisconnected}
-          {statusText}
-          {statusTooltip}
-          rangeLabel={readingText.rangeLabel}
-          {announcement}
-          size="lg"
-          background={tileWash.component ? rangeWash : undefined}
-        />
-        <div class="text-sm text-muted-foreground tabular-nums">
-          {displayBgDelta}
+  <!-- Desktop only: on mobile, MobileHeader carries the reading. -->
+  <div class="@container">
+    <h1 class="sr-only">Nocturne</h1>
+    <div class="hidden @md:flex flex-wrap items-center gap-x-6 gap-y-3">
+      {#if !readingInWidget}
+        <div class="flex shrink-0 items-center gap-3">
+          {#if value === null && !isLoading}
+            <span class="sr-only">No glucose reading</span>
+          {/if}
+          <GlucoseValueIndicator
+            displayValue={displayCurrentBG}
+            variant={tileVariant}
+            {isLoading}
+            {isStale}
+            {isDisconnected}
+            {statusText}
+            {statusTooltip}
+            {announcement}
+            size="lg"
+            background={tileWash.component ? rangeWash : undefined}
+          />
+          <div class="text-sm text-muted-foreground tabular-nums">
+            {displayBgDelta}
+          </div>
         </div>
-      </div>
-    {/if}
+      {/if}
 
-    <StatusRail
-      items={railItems}
-      rail="desktop"
-      initialRows={pillRows?.desktop}
-      onTrackerComplete={handleTrackerComplete}
-      class="flex-1 @max-xl:order-last @max-xl:basis-full"
-      testid="status-pills"
-    >
-      {#snippet leading()}
-        {#if displayDemoMode}
-          <Badge variant="demo">
-            <span class="size-2 rounded-full bg-demo animate-pulse" aria-hidden="true"></span>
-            Demo mode
-          </Badge>
-        {/if}
-      {/snippet}
-    </StatusRail>
+      <StatusRail
+        items={railItems}
+        rail="desktop"
+        initialRows={pillRows?.desktop}
+        onTrackerComplete={handleTrackerComplete}
+        class="flex-1 @max-xl:order-last @max-xl:basis-full"
+        testid="status-pills"
+      >
+        {#snippet leading()}
+          {#if displayDemoMode}
+            <Badge variant="demo">
+              <span class="size-2 rounded-full bg-demo animate-pulse" aria-hidden="true"></span>
+              Demo mode
+            </Badge>
+          {/if}
+        {/snippet}
+      </StatusRail>
 
-    <div class="ml-auto flex shrink-0 items-center gap-4">
-      <LogEventButton />
-      <div class="flex items-center gap-1.5 text-sm text-muted-foreground tabular-nums">
-        <Clock class="size-4" aria-hidden="true" />
-        {formattedLocalTime}
+      <div class="ml-auto flex shrink-0 items-center gap-4">
+        <LogEventButton />
+        <div class="flex items-center gap-1.5 text-sm text-muted-foreground tabular-nums">
+          <Clock class="size-4" aria-hidden="true" />
+          {formattedLocalTime}
+        </div>
       </div>
     </div>
   </div>
-</div>
 
-<StatusRail
-  items={railItems}
-  rail="mobile"
-  initialRows={pillRows?.mobile}
-  onTrackerComplete={handleTrackerComplete}
-  hideWhenEmpty
-  collapsible
-  class="mt-2 @md:hidden"
-  testid="status-pills-mobile"
-/>
+  <StatusRail
+    items={railItems}
+    rail="mobile"
+    initialRows={pillRows?.mobile}
+    onTrackerComplete={handleTrackerComplete}
+    hideWhenEmpty
+    collapsible
+    class="mt-2 @md:hidden"
+    testid="status-pills-mobile"
+  />
 {/if}
 
 {#if trackerCompletionDialog.component}

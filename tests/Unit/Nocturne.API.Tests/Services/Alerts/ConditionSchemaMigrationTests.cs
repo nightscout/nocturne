@@ -235,7 +235,7 @@ public class ConditionSchemaMigrationTests
             _logger, CancellationToken.None);
 
         summary.TenantsChecked.Should().Be(2);
-        summary.TenantsFailed.Should().Be(2);
+        summary.FailedTenants.Should().Equal(retried, refused);
         summary.Rules.Should().Be(0);
     }
 }

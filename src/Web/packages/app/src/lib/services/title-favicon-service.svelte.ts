@@ -1,17 +1,17 @@
 /**
  * Title and Favicon Service
  *
- * Manages dynamic browser title and favicon updates based on current glucose values.
- * Integrates with the existing alarm system for flashing behavior.
+ * Manages dynamic browser title and favicon updates based on current glucose values. Integrates
+ * with the existing alarm system for flashing behavior.
  */
 
 import { browser } from "$app/env";
-import type { TitleFaviconSettings } from "#lib/stores/serverSettings.js";
+import type { TitleFaviconSettings } from "#lib/components/settings/title-favicon-settings.js";
 import { bg as formatBg, bgDelta as formatBgDelta } from "#lib/utils/formatting.js";
 import { directionGlyph, type GlucoseTileVariant } from "@nocturne/ui/glucose";
 import { renderGlucoseIcon } from "@nocturne/ui/glucose-icon";
 import type { AlarmVisualSettings, GlucoseStatus } from "@nocturne/api-client";
-import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
+import { getGlucoseTileVariant, getGlucoseVariantProperty } from "#lib/utils/glucose-status.js";
 import { getEngineHost } from "water-ui";
 
 /** Resolve CSS variable to its computed value */
@@ -20,15 +20,9 @@ function resolveCssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-/** Color palette for different glucose statuses - resolves from CSS variables */
-const STATUS_COLORS: Record<GlucoseTileVariant, () => string> = {
-  "very-high": () => resolveCssVar("--glucose-very-high"),
-  "high": () => resolveCssVar("--glucose-high"),
-  "in-range": () => resolveCssVar("--glucose-in-range"),
-  "low": () => resolveCssVar("--glucose-low"),
-  "very-low": () => resolveCssVar("--glucose-very-low"),
-  "neutral": () => resolveCssVar("--muted-foreground"),
-};
+/** The resolved colour of a status variant; neutral takes the muted colour. */
+const statusColor = (variant: GlucoseTileVariant) =>
+  resolveCssVar(getGlucoseVariantProperty(variant) ?? "--muted-foreground");
 
 /** Disconnected/stale state color - resolves from CSS variable */
 const DISCONNECTED_COLOR = () => resolveCssVar("--muted-foreground");
@@ -36,16 +30,14 @@ const DISCONNECTED_COLOR = () => resolveCssVar("--muted-foreground");
 /** Status labels for alarm display */
 const STATUS_LABELS: Record<GlucoseTileVariant, string> = {
   "very-high": "⚠️ HIGH",
-  "high": "HIGH",
+  high: "HIGH",
   "in-range": "",
-  "low": "LOW",
+  low: "LOW",
   "very-low": "⚠️ VERY LOW",
-  "neutral": "",
+  neutral: "",
 };
 
-/**
- * Service for managing dynamic browser title and favicon
- */
+/** Service for managing dynamic browser title and favicon */
 export class TitleFaviconService {
   // State
   private initialized = false;
@@ -65,14 +57,13 @@ export class TitleFaviconService {
   private currentStatus: GlucoseTileVariant = "neutral";
   private currentTitle = "";
 
-  private lastFavicon: { bg: number | null; variant: GlucoseTileVariant; muted: boolean } | null = null;
+  private lastFavicon: { bg: number | null; variant: GlucoseTileVariant; muted: boolean } | null =
+    null;
   private classObserver: MutationObserver | null = null;
   /** The favicon to draw once the engine boot in progress is over; see {@link paintFavicon}. */
   private pendingFavicon: (() => string) | null = null;
 
-  /**
-   * Initialize the service - call once on app startup
-   */
+  /** Initialize the service - call once on app startup */
   initialize(): void {
     if (!browser || this.initialized) return;
 
@@ -98,13 +89,17 @@ export class TitleFaviconService {
     }
 
     this.classObserver = new MutationObserver(() => this.redrawFavicon());
-    this.classObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    this.classObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
 
     this.initialized = true;
   }
 
   /**
    * Update the browser title and favicon based on current glucose data
+   *
    * @param bg - Current blood glucose value
    * @param direction - Trend direction
    * @param delta - Change since last reading
@@ -136,7 +131,15 @@ export class TitleFaviconService {
 
     // Update title
     if (settings.showBgValue || settings.showDirection || settings.showDelta) {
-      this.currentTitle = this.buildTitle(bg, direction, delta, settings, isDisconnected, isStale, timeSinceReading);
+      this.currentTitle = this.buildTitle(
+        bg,
+        direction,
+        delta,
+        settings,
+        isDisconnected,
+        isStale,
+        timeSinceReading
+      );
       // Only update if not currently flashing (flash handles its own updates)
       if (!this.flashInterval) {
         document.title = this.currentTitle;
@@ -156,20 +159,15 @@ export class TitleFaviconService {
     }
   }
 
-  /**
-   * Repaints the favicon from the last reading, resolving the CSS variables again.
-   */
+  /** Repaints the favicon from the last reading, resolving the CSS variables again. */
   private redrawFavicon(): void {
     if (!this.lastFavicon || this.flashInterval || !this.linkElement) return;
     const { bg, variant, muted } = this.lastFavicon;
-    const color = muted ? DISCONNECTED_COLOR() : STATUS_COLORS[variant]();
+    const color = muted ? DISCONNECTED_COLOR() : statusColor(variant);
     this.paintFavicon(() => this.generateFaviconDataUrl(bg, color));
   }
 
-  /**
-   * Start flashing animation for alarms
-   * Uses AlarmVisualSettings for color and interval
-   */
+  /** Start flashing animation for alarms Uses AlarmVisualSettings for color and interval */
   startFlashing(visualSettings: AlarmVisualSettings): void {
     if (!browser || this.flashInterval) return;
 
@@ -186,9 +184,9 @@ export class TitleFaviconService {
   }
 
   /**
-   * Flashes while the server's status for the newest reading is urgent. An undefined status
-   * (the newest reading's status has not loaded yet) leaves the flash as it is, so an urgent
-   * alarm does not blink off for every new reading.
+   * Flashes while the server's status for the newest reading is urgent. An undefined status (the
+   * newest reading's status has not loaded yet) leaves the flash as it is, so an urgent alarm does
+   * not blink off for every new reading.
    */
   syncAlarmFlash(status: GlucoseStatus | undefined, visualSettings: AlarmVisualSettings): void {
     if (status === undefined) return;
@@ -200,9 +198,7 @@ export class TitleFaviconService {
     }
   }
 
-  /**
-   * Stop flashing animation
-   */
+  /** Stop flashing animation */
   stopFlashing(): void {
     if (!browser) return;
     if (this.flashInterval) {
@@ -219,9 +215,7 @@ export class TitleFaviconService {
     // Favicon will be updated on next update() call
   }
 
-  /**
-   * Apply the current flash state to title and favicon
-   */
+  /** Apply the current flash state to title and favicon */
   private applyFlashState(): void {
     if (!browser) return;
 
@@ -235,7 +229,7 @@ export class TitleFaviconService {
       // Update favicon with alarm color
       if (this.canvas && this.ctx && this.linkElement && this.currentAlarmVisual) {
         const bg = this.currentBg;
-        const color = this.currentAlarmVisual.flashColor || STATUS_COLORS[this.currentStatus]();
+        const color = this.currentAlarmVisual.flashColor || statusColor(this.currentStatus);
         this.paintFavicon(() => this.generateFaviconDataUrl(bg, color));
       }
     } else {
@@ -257,9 +251,7 @@ export class TitleFaviconService {
     }
   }
 
-  /**
-   * Build the browser title string
-   */
+  /** Build the browser title string */
   private buildTitle(
     bg: number,
     direction: string,
@@ -310,9 +302,9 @@ export class TitleFaviconService {
 
   /**
    * Sets the favicon to what `draw` returns, waiting out an engine boot first: drawing reads the
-   * canvas back from the GPU, and a readback issued during device and pipeline creation stalls
-   * with it, measured at 400 ms against 50 ms. A newer request made while waiting replaces the
-   * older one, so only the latest is drawn.
+   * canvas back from the GPU, and a readback issued during device and pipeline creation stalls with
+   * it, measured at 400 ms against 50 ms. A newer request made while waiting replaces the older
+   * one, so only the latest is drawn.
    */
   private paintFavicon(draw: () => string): void {
     const engine = getEngineHost();
@@ -330,9 +322,7 @@ export class TitleFaviconService {
     });
   }
 
-  /**
-   * Generate a favicon data URL using canvas
-   */
+  /** Generate a favicon data URL using canvas */
   private generateFaviconDataUrl(bg: number | null, backgroundColor: string): string {
     if (!this.canvas || !this.ctx) return "";
 
@@ -346,9 +336,7 @@ export class TitleFaviconService {
     });
   }
 
-  /**
-   * Reset to original favicon and title
-   */
+  /** Reset to original favicon and title */
   reset(): void {
     if (!browser) return;
 
@@ -365,9 +353,7 @@ export class TitleFaviconService {
     }
   }
 
-  /**
-   * Cleanup resources
-   */
+  /** Cleanup resources */
   destroy(): void {
     if (!browser) return;
     this.stopFlashing();
@@ -380,9 +366,7 @@ export class TitleFaviconService {
     this.initialized = false;
   }
 
-  /**
-   * Check if flashing is active
-   */
+  /** Check if flashing is active */
   get isFlashing(): boolean {
     return this.flashInterval !== null;
   }
@@ -391,17 +375,14 @@ export class TitleFaviconService {
 /**
  * Singleton instance for global access.
  *
- * On the server this is one object shared by every concurrent request. That is
- * only safe because it holds nothing but DOM handles and the last values it
- * painted, and every method that writes them returns early when `browser` is
- * false. Keep that guard on anything new here: a server-side write would leak
- * one tenant's glucose value into another's title.
+ * On the server this is one object shared by every concurrent request. That is only safe because it
+ * holds nothing but DOM handles and the last values it painted, and every method that writes them
+ * returns early when `browser` is false. Keep that guard on anything new here: a server-side write
+ * would leak one tenant's glucose value into another's title.
  */
 let instance: TitleFaviconService | null = null;
 
-/**
- * Get the singleton TitleFaviconService instance
- */
+/** Get the singleton TitleFaviconService instance */
 export function getTitleFaviconService(): TitleFaviconService {
   if (!instance) {
     instance = new TitleFaviconService();

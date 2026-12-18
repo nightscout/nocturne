@@ -7,16 +7,19 @@
   import Scale from "@lucide/svelte/icons/scale";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
-  import {
-    CarbIntakeFoodInputMode,
-    type TreatmentFood,
-    type Food,
-  } from "#lib/api/index.js";
+  import { CarbIntakeFoodInputMode, type TreatmentFood, type Food } from "#lib/api/index.js";
   import { updateCarbIntakeFood } from "#lib/api/generated/nutritions.generated.remote.js";
-  import { getFood as getFoodById, getFoods as getAllFoods } from "#lib/api/generated/foods.generated.remote.js";
+  import {
+    getFood as getFoodById,
+    getFoods as getAllFoods,
+  } from "#lib/api/generated/foods.generated.remote.js";
   import { toast } from "svelte-sonner";
   import { toastSaved, useToastSubmission } from "#lib/forms/index.js";
-  import { AddFoodDialog, foodCategoryMap, type FoodCategoryMap } from "#lib/components/food/index.js";
+  import {
+    AddFoodDialog,
+    foodCategoryMap,
+    type FoodCategoryMap,
+  } from "#lib/components/food/index.js";
 
   interface Props {
     /** Whether the dialog is open */
@@ -98,9 +101,7 @@
   const submitPortions = $derived(
     !isOtherEntry && lastEditedField === "portions" ? editPortions : undefined
   );
-  const submitCarbs = $derived(
-    isOtherEntry || lastEditedField === "carbs" ? editCarbs : undefined
-  );
+  const submitCarbs = $derived(isOtherEntry || lastEditedField === "carbs" ? editCarbs : undefined);
 
   // Handle portions input change - recalculate carbs
   function handlePortionsChange(value: number) {
@@ -207,14 +208,11 @@
     </Dialog.Header>
 
     <form class="@container space-y-4" onsubmit={handleSubmit}>
-
       {#if entry}
         <!-- Show carbs context -->
         {#if totalCarbs > 0}
           <div class="space-y-1">
-            <div
-              class="flex items-center justify-between rounded-md bg-muted/50 px-3 py-2 text-sm"
-            >
+            <div class="flex items-center justify-between rounded-md bg-muted/50 px-3 py-2 text-sm">
               <span>Carb intake total</span>
               <span class="font-semibold tabular-nums">{totalCarbs}g</span>
             </div>
@@ -229,9 +227,7 @@
           </div>
         {/if}
 
-        <div
-          class="flex items-center justify-between rounded-md border p-3 text-sm"
-        >
+        <div class="flex items-center justify-between rounded-md border p-3 text-sm">
           <div>
             <div class="font-medium">{entry.foodName ?? "Other"}</div>
             {#if entry.foodId && carbsPerPortion > 0}
@@ -285,13 +281,7 @@
 
         <!-- Scale to fit button -->
         {#if !isOtherEntry && remainingCarbs > 0 && carbsPerPortion > 0}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            class="w-full"
-            onclick={scaleToFit}
-          >
+          <Button type="button" variant="outline" size="sm" class="w-full" onclick={scaleToFit}>
             <Scale class="mr-2 h-4 w-4" />
             {editCarbs > remainingCarbs ? "Scale down" : "Scale"} to fill remaining {remainingCarbs}g
           </Button>
@@ -300,12 +290,7 @@
         <div class="grid gap-4 @lg:grid-cols-2">
           <div class="space-y-2">
             <Label for="edit-offset">Time offset (min)</Label>
-            <Input
-              id="edit-offset"
-              type="number"
-              step="1"
-              bind:value={editOffset}
-            />
+            <Input id="edit-offset" type="number" step="1" bind:value={editOffset} />
           </div>
           <div class="space-y-2">
             <Label for="edit-note">Note</Label>
@@ -315,9 +300,7 @@
       {/if}
 
       <Dialog.Footer class="gap-2">
-        <Button type="button" variant="outline" onclick={resetAndClose}>
-          Cancel
-        </Button>
+        <Button type="button" variant="outline" onclick={resetAndClose}>Cancel</Button>
         <Button type="submit" disabled={submission.busy}>
           {#if submission.busy}
             <Loader2 class="mr-2 h-4 w-4 animate-spin" />

@@ -8,6 +8,7 @@ import { load as shellUniversalLoad } from "../../+layout";
 import { load as shellServerLoad } from "../../+layout.server";
 import { load as wallServerLoad } from "./+layout.server";
 import { load as wallUniversalLoad } from "./+layout";
+import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
 
 type ServerEvent = Parameters<typeof wallServerLoad>[0];
 
@@ -16,6 +17,12 @@ const WALL = "https://acme.nocturne.run/people/wall";
 function eventFor(signedIn: boolean, address: string) {
   return {
     locals: {
+      signInAddress: () =>
+        signInAddressForRequest({
+          url: new URL(address),
+          request: new Request(address),
+          isRemoteRequest: false,
+        }),
       isGuestSession: false,
       isShareHost: false,
       isAuthenticated: signedIn,

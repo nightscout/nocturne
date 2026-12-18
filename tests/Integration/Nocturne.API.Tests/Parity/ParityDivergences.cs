@@ -66,6 +66,9 @@ public static class ParityDivergences
     private const string NoInsulinActionTime =
         "(F) Nightscout 15.0.9 reads insulin on board at a 3 hour DIA when no profile sets one; with no insulin action time, Nocturne leaves iob out and the bolus wizard reports the missing IOB as a second error beside the missing profile, as Nightscout does with its iob plugin off, where Nightscout lists only the missing profile. The bwp display fields are omitted on that error too (E: see BwpWizardError).";
 
+    private const string UndatedDeviceIob =
+        "(E) NIGHTSCOUT-COMPAT safety departure: Nightscout 15.0.9 dates a device IOB with no time of its own at the time of the request (moment(undefined) in fromDeviceStatus of lib/plugins/iob.js), so an undated IOB of an old status sorts as the newest and looks current; Nocturne dates it by its status, as Nightscout already dates an undated COB, so the dated IOB of a newer status holds.";
+
     /// <summary>A divergence: the test and request it applies to, and what Nocturne answers.</summary>
     /// <param name="Test">The test, as <c>{version}.{class}.{method}</c>.</param>
     /// <param name="Request">
@@ -157,6 +160,7 @@ public static class ParityDivergences
         Fields("V2.PropertiesParityTests.GetAllProperties_Pretty_ReturnsSameShape", "GET /api/v2/properties", BwpWizardError, BwpDisplayPaths),
         Fields("V2.PropertiesParityTests.GetSpecificProperty_EmptyPath_ReturnsSameShape", "GET /api/v2/properties/", BwpWizardError, BwpDisplayPaths),
         Fields("V2.PropertiesParityTests.GetAllProperties_WithData_ReturnsSameShape", "GET /api/v2/properties", NoInsulinActionTime, "Body.iob", "Body.bwp"),
+        Fields("V2.PropertiesParityTests.GetSpecificProperty_Iob_WithAnUndatedDeviceIobOfAnOlderStatus_TakesTheDatedOne", "GET /api/v2/properties/iob", UndatedDeviceIob, "Body.iob"),
         new("V2.SummaryParityTests.GetSummary_InvalidHours_Negative_ReturnsSameShape", "GET /api/v2/summary", 400, JsonValueKind.Object, SummaryHoursValidated),
         new("V2.SummaryParityTests.GetSummary_InvalidHours_String_ReturnsSameShape", "GET /api/v2/summary", 400, JsonValueKind.Object, SummaryHoursValidated),
         new("V2.SummaryParityTests.GetSummary_InvalidHours_Zero_ReturnsSameShape", "GET /api/v2/summary", 400, JsonValueKind.Object, SummaryHoursValidated),

@@ -4,8 +4,8 @@ import type { EntryCategoryId } from "#lib/constants/entry-categories.js";
 
 /**
  * The scope each kind of entry is written under: the `WriteScope` of its V4 controller. BG checks
- * follow glucose and device events follow devices, not the treatments category their legacy
- * event types came from.
+ * follow glucose and device events follow devices, not the treatments category their legacy event
+ * types came from.
  */
 const ENTRY_WRITE_SCOPES: Record<EntryCategoryId, string> = {
   bolus: "treatments.readwrite",
@@ -23,8 +23,8 @@ export function canWriteEntryKind(kind: EntryCategoryId): boolean {
 
 /**
  * Whether the viewer may record entries, so the actions that start or edit one are offered. A new
- * entry opens as a bolus with carbs, so this is the treatments scope; a share link and a
- * read-only member hold none.
+ * entry opens as a bolus with carbs, so this is the treatments scope; a share link and a read-only
+ * member hold none.
  */
 export function canLogEvents(): boolean {
   return canWriteEntryKind("bolus");

@@ -212,10 +212,10 @@
   }
 }
 
-/* Sleep-stage colours. Components emit the SleepStageType value (lowercased) as
-   `data-lane` and read var(--lane-color). Awake sub-states share the awake
-   colour; anything undifferentiated (asleep / in-bed / unknown / the aggregate
-   "unspecified" bucket) falls back to muted via the bare [data-lane] default.
+/* Sleep-stage colours. Components emit the display lane of laneForStage as
+   `data-lane` and read var(--lane-color). Anything undifferentiated (asleep /
+   in-bed / unknown / the aggregate "unspecified" lane) falls back to muted via
+   the bare [data-lane] default.
    Values map to the active theme's --chart-* vars. */
 [data-lane] {
   --lane-color: var(--muted-foreground);
@@ -229,10 +229,7 @@
 [data-lane="light"] {
   --lane-color: var(--chart-1);
 }
-[data-lane="awake"],
-[data-lane="awakeinbed"],
-[data-lane="outofbed"],
-[data-lane="restless"] {
+[data-lane="awake"] {
   --lane-color: var(--chart-5);
 }
 

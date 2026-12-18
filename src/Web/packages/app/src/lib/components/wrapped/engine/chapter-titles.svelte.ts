@@ -23,6 +23,7 @@ export function chapterTitles(): Record<ChapterId, string> {
  * sends no crew slide: the Crew chapter holds only their setup and is named for it.
  */
 export function chapterTitle(id: ChapterId, slides: readonly { kind?: string | null }[]): string {
-  if (id === CREW_CHAPTER && !slides.some((slide) => slide.kind === WrappedSlideKind.Crew)) return "Your setup";
+  if (id === CREW_CHAPTER && !slides.some((slide) => slide.kind === WrappedSlideKind.Crew))
+    return "Your setup";
   return chapterTitles()[id];
 }

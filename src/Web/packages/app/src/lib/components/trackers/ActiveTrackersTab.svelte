@@ -15,8 +15,13 @@
   import Droplet from "@lucide/svelte/icons/droplet";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { cn } from "#lib/utils/index.js";
+  import { severityStyle } from "#lib/utils/severity-style.js";
   import { TrackerCategory } from "#lib/api/index.js";
-  import type { NotificationUrgency, TrackerDefinitionDto, TrackerInstanceDto } from "#lib/api/index.js";
+  import type {
+    NotificationUrgency,
+    TrackerDefinitionDto,
+    TrackerInstanceDto,
+  } from "#lib/api/index.js";
 
   interface Props {
     definitions: TrackerDefinitionDto[];
@@ -27,7 +32,6 @@
     openDeleteInstanceDialog: (id: string) => void;
     getInstanceLevel: (instance: TrackerInstanceDto) => NotificationUrgency | null;
     getTimeRemaining: (instance: TrackerInstanceDto) => number | undefined;
-    getLevelStyle: (level: NotificationUrgency | null) => string;
     formatAge: (hours: number) => string;
     formatDate: (dateStr: Date | undefined | string) => string;
   }
@@ -41,7 +45,6 @@
     openDeleteInstanceDialog,
     getInstanceLevel,
     getTimeRemaining,
-    getLevelStyle,
     formatAge,
     formatDate,
   }: Props = $props();
@@ -52,9 +55,7 @@
     <CardHeader class="flex flex-col gap-3 @lg:flex-row @lg:items-center @lg:justify-between">
       <div>
         <CardTitle>Active trackers</CardTitle>
-        <CardDescription>
-          Currently running tracker instances
-        </CardDescription>
+        <CardDescription>Currently running tracker instances</CardDescription>
       </div>
       {#if definitions.length > 0}
         <DropdownMenu.Root>
@@ -91,7 +92,7 @@
             <div
               class={cn(
                 "flex flex-col gap-3 p-4 rounded-lg border @md:flex-row @md:items-center @md:justify-between",
-                getLevelStyle(level)
+                severityStyle(level).card
               )}
             >
               <div class="flex min-w-0 items-center gap-3">

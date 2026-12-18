@@ -32,7 +32,8 @@
   }: { signInRequired?: boolean } = $props();
 
   const canManage = $derived(
-    page.data.refusedAsDemoSubject !== true && satisfiesScope(page.data.effectivePermissions ?? [], "sharing.manage"),
+    page.data.refusedAsDemoSubject !== true &&
+      satisfiesScope(page.data.effectivePermissions ?? [], "sharing.manage")
   );
   const linksQuery = $derived(canManage && !signInRequired ? getLinks() : null);
   retainQuery(() => linksQuery);
@@ -81,7 +82,9 @@
         <Sparkles class="h-5 w-5" aria-hidden="true" />
         Year in review links
       </h2>
-      <p class="mt-0.5 text-sm text-muted-foreground">Anyone with one of these links can see what it shows.</p>
+      <p class="mt-0.5 text-sm text-muted-foreground">
+        Anyone with one of these links can see what it shows.
+      </p>
     </div>
 
     {#if failed}
@@ -101,7 +104,9 @@
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="truncate text-sm font-medium">{title(link)}</span>
-                  <Badge variant="outline">{link.kind === WrappedLinkKind.Story ? "Full story" : "Image"}</Badge>
+                  <Badge variant="outline"
+                    >{link.kind === WrappedLinkKind.Story ? "Full story" : "Image"}</Badge
+                  >
                   {#if link.expired}
                     <Badge variant="secondary">Ended</Badge>
                   {:else if link.revokedAt}
@@ -130,7 +135,11 @@
                 </div>
               </div>
               {#if link.url && !link.revokedAt}
-                <Button variant="outline" size="sm" onclick={() => link.url && copied.copy(link.url, link.id)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onclick={() => link.url && copied.copy(link.url, link.id)}
+                >
                   {#if copied.isCopied(link.id)}
                     <Check class="h-3.5 w-3.5 text-success" aria-hidden="true" />
                   {:else}
@@ -148,14 +157,19 @@
                   onConfirm={() => remove(link)}
                 >
                   {#snippet trigger(props)}
-                    <Button {...props} variant="ghost-destructive" size="sm" disabled={deleting === link.id}>
+                    <Button
+                      {...props}
+                      variant="ghost-destructive"
+                      size="sm"
+                      disabled={deleting === link.id}
+                    >
                       <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
                       Delete link
                     </Button>
                   {/snippet}
                   {#snippet description()}
-                    Delete this link? The link stops working within 10 minutes. Sites where people posted the
-                    link can keep showing their copy of the image.
+                    Delete this link? The link stops working within 10 minutes. Sites where people
+                    posted the link can keep showing their copy of the image.
                   {/snippet}
                 </ConfirmDialog>
               {/if}

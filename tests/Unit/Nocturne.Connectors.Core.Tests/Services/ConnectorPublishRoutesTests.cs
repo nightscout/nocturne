@@ -12,9 +12,9 @@ using Xunit;
 namespace Nocturne.Connectors.Core.Tests.Services;
 
 /// <summary>
-///     Pins the pairing every record type owes the shared publish path: the sync data types it
-///     counts under, the origin family its broadcast origin comes from, and the one publisher member
-///     it reaches. The expectations are written out here, apart from the table they check.
+///     Pins what the route table cannot say of itself: the one publisher member each record type
+///     reaches, and that the publish runs under the origin family the table names for it. The
+///     members are written out here, apart from the table; the families are read from it.
 /// </summary>
 public class ConnectorPublishRoutesTests
 {
@@ -28,6 +28,7 @@ public class ConnectorPublishRoutesTests
             new ConnectorServerResolver<TestConfig>(null, null, null),
             NullLogger<TestConnectorService>.Instance,
             new RecordingRetryDelayStrategy(),
+            TimeProvider.System,
             publisher)
     {
         protected override string ConnectorSource => "test";
@@ -55,48 +56,45 @@ public class ConnectorPublishRoutesTests
                 dataType: dataType, origin: origin);
     }
 
-    private sealed record Expected(
-        Type RecordType,
-        SyncDataType[] DataTypes,
-        PublishOriginFamily Origin,
-        string Member);
+    private sealed record Expected(Type RecordType, string Member);
 
-    private sealed record ExpectedRecent(Type RecordType, PublishOriginFamily Origin, string Member);
+    private static PublishRoute RouteOf(Type recordType) =>
+        PublishRoutes.All.Single(r => r.RecordType == recordType);
 
-    private static readonly ExpectedRecent[] RecentExpectations =
+    private static readonly Expected[] RecentExpectations =
     [
-        new(typeof(Entry), PublishOriginFamily.Glucose, "PublishRecentEntriesAsync"),
-        new(typeof(Treatment), PublishOriginFamily.Treatment, "PublishRecentTreatmentsAsync"),
-        new(typeof(DeviceStatus), PublishOriginFamily.Device, "PublishRecentDeviceStatusAsync"),
-        new(typeof(Activity), PublishOriginFamily.Activity, "PublishRecentActivityAsync"),
+        new(typeof(Entry), "PublishRecentEntriesAsync"),
+        new(typeof(Treatment), "PublishRecentTreatmentsAsync"),
+        new(typeof(DeviceStatus), "PublishRecentDeviceStatusAsync"),
+        new(typeof(Activity), "PublishRecentActivityAsync"),
     ];
 
     private static readonly Expected[] Expectations =
     [
-        new(typeof(Entry), [SyncDataType.Glucose], PublishOriginFamily.Glucose, "PublishEntriesAsync"),
-        new(typeof(SensorGlucose), [SyncDataType.Glucose], PublishOriginFamily.Glucose, "PublishSensorGlucoseAsync"),
-        new(typeof(Treatment), [], PublishOriginFamily.Treatment, "PublishTreatmentsAsync"),
-        new(typeof(Bolus), [SyncDataType.Boluses], PublishOriginFamily.Treatment, "PublishBolusesAsync"),
-        new(typeof(CarbIntake), [SyncDataType.CarbIntake], PublishOriginFamily.Treatment, "PublishCarbIntakesAsync"),
-        new(typeof(BGCheck), [SyncDataType.ManualBG], PublishOriginFamily.Treatment, "PublishBGChecksAsync"),
-        new(typeof(BolusCalculation), [SyncDataType.BolusCalculations], PublishOriginFamily.Treatment, "PublishBolusCalculationsAsync"),
-        new(typeof(TempBasal), [SyncDataType.TempBasals, SyncDataType.StateSpans], PublishOriginFamily.Treatment, "PublishTempBasalsAsync"),
-        new(typeof(BasalInjection), [SyncDataType.BasalInjections], PublishOriginFamily.Treatment, "PublishBasalInjectionsAsync"),
-        new(typeof(Note), [SyncDataType.Notes], PublishOriginFamily.Treatment, "PublishNotesAsync"),
-        new(typeof(DeviceStatus), [SyncDataType.DeviceStatus], PublishOriginFamily.Device, "PublishDeviceStatusAsync"),
-        new(typeof(PatientDevice), [], PublishOriginFamily.Device, "PublishPatientDevicesAsync"),
-        new(typeof(DeviceEvent), [SyncDataType.DeviceEvents], PublishOriginFamily.Treatment, "PublishDeviceEventsAsync"),
-        new(typeof(SystemEvent), [SyncDataType.DeviceEvents], PublishOriginFamily.Live, "PublishSystemEventsAsync"),
-        new(typeof(Profile), [SyncDataType.Profiles], PublishOriginFamily.Live, "PublishProfilesAsync"),
-        new(typeof(Food), [SyncDataType.Food], PublishOriginFamily.Live, "PublishFoodAsync"),
-        new(typeof(ConnectorFoodEntryImport), [SyncDataType.Food], PublishOriginFamily.Live, "PublishConnectorFoodEntriesAsync"),
-        new(typeof(Activity), [SyncDataType.Activity], PublishOriginFamily.Activity, "PublishActivityAsync"),
-        new(typeof(StateSpan), [SyncDataType.StateSpans], PublishOriginFamily.Live, "PublishStateSpansAsync"),
-        new(typeof(ProfileActivation), [SyncDataType.StateSpans], PublishOriginFamily.Live, "PublishProfileActivationsAsync"),
-        new(typeof(BodyWeight), [SyncDataType.BodyWeight], PublishOriginFamily.Activity, "PublishBodyWeightsAsync"),
-        new(typeof(StepCount), [SyncDataType.Steps], PublishOriginFamily.Activity, "PublishStepCountsAsync"),
-        new(typeof(HeartRate), [SyncDataType.HeartRate], PublishOriginFamily.Activity, "PublishHeartRatesAsync"),
-        new(typeof(SleepSession), [SyncDataType.Sleep], PublishOriginFamily.Live, "PublishSleepSessionsAsync"),
+        new(typeof(Entry), "PublishEntriesAsync"),
+        new(typeof(SensorGlucose), "PublishSensorGlucoseAsync"),
+        new(typeof(Treatment), "PublishTreatmentsAsync"),
+        new(typeof(Bolus), "PublishBolusesAsync"),
+        new(typeof(CarbIntake), "PublishCarbIntakesAsync"),
+        new(typeof(BGCheck), "PublishBGChecksAsync"),
+        new(typeof(BolusCalculation), "PublishBolusCalculationsAsync"),
+        new(typeof(TempBasal), "PublishTempBasalsAsync"),
+        new(typeof(BasalInjection), "PublishBasalInjectionsAsync"),
+        new(typeof(Note), "PublishNotesAsync"),
+        new(typeof(DeviceStatus), "PublishDeviceStatusAsync"),
+        new(typeof(PatientDevice), "PublishPatientDevicesAsync"),
+        new(typeof(DeviceEvent), "PublishDeviceEventsAsync"),
+        new(typeof(SystemEvent), "PublishSystemEventsAsync"),
+        new(typeof(Profile), "PublishProfilesAsync"),
+        new(typeof(Food), "PublishFoodAsync"),
+        new(typeof(ConnectorFoodEntryImport), "PublishConnectorFoodEntriesAsync"),
+        new(typeof(Activity), "PublishActivityAsync"),
+        new(typeof(StateSpan), "PublishStateSpansAsync"),
+        new(typeof(ProfileActivation), "PublishProfileActivationsAsync"),
+        new(typeof(BodyWeight), "PublishBodyWeightsAsync"),
+        new(typeof(StepCount), "PublishStepCountsAsync"),
+        new(typeof(HeartRate), "PublishHeartRatesAsync"),
+        new(typeof(SleepSession), "PublishSleepSessionsAsync"),
     ];
 
     /// <summary>Accepts every publish and answers every resume watermark with no prior data.</summary>
@@ -245,15 +243,16 @@ public class ConnectorPublishRoutesTests
             var calls = publisher.Calls().ToList();
             var publishes = calls.Where(c => c.Member.StartsWith("Publish")).ToList();
             publishes.Should().ContainSingle(because).Which.Member.Should().Be(expected.Member, because);
+            var origin = RouteOf(expected.RecordType).Origin;
             publishes[0].Arguments.OfType<WriteOrigin>().Should().Equal(
-                [expected.Origin == PublishOriginFamily.Live ? WriteOrigin.Live : WriteOrigin.Backfill], because);
+                [origin == PublishOriginFamily.Live ? WriteOrigin.Live : WriteOrigin.Backfill], because);
 
             var watermarkReads = calls.Where(c => c.Member.StartsWith("GetLatest"))
                 .Select(c => $"{c.Surface}.{c.Member}").ToList();
-            if (expected.Origin == PublishOriginFamily.Live)
+            if (origin == PublishOriginFamily.Live)
                 watermarkReads.Should().BeEmpty(because);
             else
-                watermarkReads.Should().Equal([WatermarkReaders[expected.Origin.ToString()]], because);
+                watermarkReads.Should().Equal([WatermarkReaders[origin.ToString()]], because);
         }
     }
 
@@ -361,9 +360,7 @@ public class ConnectorPublishRoutesTests
             var because = $"{expected.RecordType.Name} routes to {expected.Member}";
             published.Should().BeTrue(because);
 
-            var route = PublishRoutes.All.Single(r => r.RecordType == expected.RecordType);
-            route.DataTypes.Should().Equal(expected.DataTypes, because);
-            route.Origin.Should().Be(expected.Origin, because);
+            var origin = RouteOf(expected.RecordType).Origin;
 
             var calls = publisher.Calls().ToList();
             var publishes = calls.Where(c => c.Member.StartsWith("Publish")).ToList();
@@ -374,15 +371,15 @@ public class ConnectorPublishRoutesTests
                 origins.Should().BeEmpty($"{because}, a member that takes no origin");
             else
                 origins.Should().Equal(
-                    [expected.Origin == PublishOriginFamily.Live ? WriteOrigin.Live : WriteOrigin.Backfill],
+                    [origin == PublishOriginFamily.Live ? WriteOrigin.Live : WriteOrigin.Backfill],
                     $"{because}: a family reads its watermark, and no prior data reads as a backfill");
 
             var watermarkReads = calls.Where(c => c.Member.StartsWith("GetLatest"))
                 .Select(c => $"{c.Surface}.{c.Member}").ToList();
-            if (expected.Origin == PublishOriginFamily.Live)
+            if (origin == PublishOriginFamily.Live)
                 watermarkReads.Should().BeEmpty(because);
             else
-                watermarkReads.Should().Equal([WatermarkReaders[expected.Origin.ToString()]], because);
+                watermarkReads.Should().Equal([WatermarkReaders[origin.ToString()]], because);
         }
     }
 

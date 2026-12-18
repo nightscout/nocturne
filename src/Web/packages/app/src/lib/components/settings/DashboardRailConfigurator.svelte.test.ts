@@ -63,7 +63,10 @@ describe("DashboardRailConfigurator", () => {
 
     await down.click();
 
-    expect(writes.at(-1)).toEqual({ order: [Basal, Cob, Iob, Loop, Reservoir, LinkBattery, Trackers], hidden: [] });
+    expect(writes.at(-1)).toEqual({
+      order: [Basal, Cob, Iob, Loop, Reservoir, LinkBattery, Trackers],
+      hidden: [],
+    });
     await expect.poll(() => rowOrder()[1]).toBe(Cob);
     await expect.element(down).toHaveFocus();
   });
@@ -75,9 +78,7 @@ describe("DashboardRailConfigurator", () => {
     await up.click();
 
     await expect.element(up).toBeDisabled();
-    await expect
-      .element(page.getByRole("button", { name: "Move Basal rate down" }))
-      .toHaveFocus();
+    await expect.element(page.getByRole("button", { name: "Move Basal rate down" })).toHaveFocus();
   });
 
   it("reorders by drag and drop", async () => {

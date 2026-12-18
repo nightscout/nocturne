@@ -25,6 +25,7 @@
   import CalendarDays from "@lucide/svelte/icons/calendar-days";
   import Moon from "@lucide/svelte/icons/moon";
   import Timer from "@lucide/svelte/icons/timer";
+  import GlassWater from "@lucide/svelte/icons/glass-water";
   import {
     LEAF_FACTS,
     FACT_GROUP_ORDER,
@@ -32,11 +33,7 @@
     type LeafKind,
     type LucideIconName,
   } from "./factCatalog";
-  import {
-    factDescription,
-    factGroupLabel,
-    factLabel,
-  } from "./factText.svelte";
+  import { factDescription, factGroupLabel, factLabel } from "./factText.svelte";
 
   interface Props {
     onAddLeaf: (kind: LeafKind) => void;
@@ -68,18 +65,14 @@
     "calendar-days": CalendarDays,
     moon: Moon,
     timer: Timer,
+    "glass-water": GlassWater,
   };
 </script>
 
 <DropdownMenu.Root>
   <DropdownMenu.Trigger>
     {#snippet child({ props }: { props: Record<string, unknown> })}
-      <Button
-        {...props}
-        variant="dashed"
-        size="sm"
-        data-testid="alert-add-condition"
-      >
+      <Button {...props} variant="dashed" size="sm" data-testid="alert-add-condition">
         <Plus class="h-4 w-4 mr-2" /> Add condition
       </Button>
     {/snippet}
@@ -88,7 +81,9 @@
     {#each FACT_GROUP_ORDER as group (group)}
       {@const facts = LEAF_FACTS.filter((f) => f.group === group)}
       {#if facts.length > 0}
-        <div class="px-2 pt-2 pb-1 text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <div
+          class="px-2 pt-2 pb-1 text-2xs font-semibold uppercase tracking-wider text-muted-foreground"
+        >
           {factGroupLabel(group)}
         </div>
         {#each facts as f (f.kind)}
@@ -103,7 +98,9 @@
             </span>
             <span class="flex flex-col">
               <span class="text-sm font-medium">{factLabel(f.kind)}</span>
-              <span class="text-xs text-muted-foreground leading-tight">{factDescription(f.kind)}</span>
+              <span class="text-xs text-muted-foreground leading-tight"
+                >{factDescription(f.kind)}</span
+              >
             </span>
           </DropdownMenu.Item>
         {/each}
@@ -111,25 +108,35 @@
     {/each}
 
     <DropdownMenu.Separator />
-    <div class="px-2 pt-2 pb-1 text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+    <div
+      class="px-2 pt-2 pb-1 text-2xs font-semibold uppercase tracking-wider text-muted-foreground"
+    >
       Group
     </div>
     <DropdownMenu.Item class="items-start" onSelect={() => onAddGroup("and")}>
-      <span class="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded bg-muted text-muted-foreground">
+      <span
+        class="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded bg-muted text-muted-foreground"
+      >
         <Brackets class="h-3.5 w-3.5" />
       </span>
       <span class="flex flex-col">
         <span class="text-sm font-medium">Group: all of</span>
-        <span class="text-xs text-muted-foreground leading-tight">Every condition in the group must be true</span>
+        <span class="text-xs text-muted-foreground leading-tight"
+          >Every condition in the group must be true</span
+        >
       </span>
     </DropdownMenu.Item>
     <DropdownMenu.Item class="items-start" onSelect={() => onAddGroup("or")}>
-      <span class="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded bg-muted text-muted-foreground">
+      <span
+        class="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded bg-muted text-muted-foreground"
+      >
         <Brackets class="h-3.5 w-3.5" />
       </span>
       <span class="flex flex-col">
         <span class="text-sm font-medium">Group: any of</span>
-        <span class="text-xs text-muted-foreground leading-tight">One condition in the group is enough</span>
+        <span class="text-xs text-muted-foreground leading-tight"
+          >One condition in the group is enough</span
+        >
       </span>
     </DropdownMenu.Item>
   </DropdownMenu.Content>

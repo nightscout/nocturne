@@ -4,11 +4,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRawSnippet } from "svelte";
 import { Clock } from "lucide";
 import { resetCapabilitiesCache, type IconArtworkSource } from "water-ui";
-import { releaseWatercolour, resetWatercolour } from "#lib/test-stubs/watercolour-deferral.svelte.js";
+import {
+  releaseWatercolour,
+  resetWatercolour,
+} from "#lib/test-stubs/watercolour-deferral.svelte.js";
 import { illustrations } from "#lib/stores/illustrations.svelte.js";
 import EmptyState from "./EmptyState.svelte";
 
-vi.mock("#lib/watercolour-deferral.svelte.js", () => import("#lib/test-stubs/watercolour-deferral.svelte.js"));
+vi.mock(
+  "#lib/watercolour-deferral.svelte.js",
+  () => import("#lib/test-stubs/watercolour-deferral.svelte.js")
+);
 
 // No `lucide-hourglass-test` set is baked, so without a GPU this can only reach the plain-SVG rung.
 const unbakedIcon = { icon: Clock, name: "hourglass-test" } satisfies IconArtworkSource;
@@ -18,7 +24,7 @@ function withoutGpu(reducedMotion: boolean): void {
   const realMatchMedia = window.matchMedia.bind(window);
   vi.spyOn(window, "matchMedia").mockImplementation((query: string) =>
     query.includes("prefers-reduced-motion")
-      ? ({ ...realMatchMedia(query), matches: reducedMotion, media: query })
+      ? { ...realMatchMedia(query), matches: reducedMotion, media: query }
       : realMatchMedia(query)
   );
   resetCapabilitiesCache();
@@ -75,7 +81,9 @@ describe("EmptyState", () => {
     });
 
     await expect.element(page.getByText("No API tokens yet")).toBeVisible();
-    await expect.element(page.getByText("Create one to let an uploader app send readings.")).toBeVisible();
+    await expect
+      .element(page.getByText("Create one to let an uploader app send readings."))
+      .toBeVisible();
     await expect.element(page.getByRole("button", { name: "Create a token" })).toBeVisible();
   });
 
@@ -84,7 +92,9 @@ describe("EmptyState", () => {
     const { container } = render(EmptyState, { art: "key", title: "No API tokens yet" });
 
     await expect.element(page.getByText("No API tokens yet")).toBeVisible();
-    const slot = container.querySelector<HTMLElement>("[aria-hidden='true']")!.getBoundingClientRect();
+    const slot = container
+      .querySelector<HTMLElement>("[aria-hidden='true']")!
+      .getBoundingClientRect();
 
     const painted = (await artCanvas(container)).parentElement!.getBoundingClientRect();
     expect([painted.width, painted.height]).toEqual([slot.width, slot.height]);
@@ -101,16 +111,19 @@ describe("EmptyState", () => {
   it.each([
     { name: "a catalogue artwork", art: "key" as const },
     { name: "an icon source", art: unbakedIcon },
-  ])("shows $name as its plain glyph, at the painting's size, with illustrations off", async ({ art }) => {
-    illustrations.current = "off";
-    const { container } = render(EmptyState, { art, title: "No API tokens yet" });
+  ])(
+    "shows $name as its plain glyph, at the painting's size, with illustrations off",
+    async ({ art }) => {
+      illustrations.current = "off";
+      const { container } = render(EmptyState, { art, title: "No API tokens yet" });
 
-    const glyph = page.getByTestId("empty-state-glyph");
-    await expect.element(glyph).toBeVisible();
-    const box = glyph.element().getBoundingClientRect();
-    expect([box.width, box.height]).toEqual([160, 160]);
-    expect(container.querySelector("canvas")).toBeNull();
-  });
+      const glyph = page.getByTestId("empty-state-glyph");
+      await expect.element(glyph).toBeVisible();
+      const box = glyph.element().getBoundingClientRect();
+      expect([box.width, box.height]).toEqual([160, 160]);
+      expect(container.querySelector("canvas")).toBeNull();
+    }
+  );
 
   it("renders no action row without an action", async () => {
     render(EmptyState, { art: "key", title: "No API tokens yet" });
@@ -126,7 +139,11 @@ describe("EmptyState", () => {
   });
 
   it("draws a smaller painting at the compact size", async () => {
-    const { container } = render(EmptyState, { art: "clock", title: "No history yet", size: "compact" });
+    const { container } = render(EmptyState, {
+      art: "clock",
+      title: "No history yet",
+      size: "compact",
+    });
     const compact = (await artCanvas(container)).parentElement!.getBoundingClientRect().width;
 
     const { container: full } = render(EmptyState, { art: "clock", title: "No history yet" });
@@ -151,7 +168,9 @@ describe("EmptyState", () => {
 
   it("renders the title as a paragraph unless given a heading level", async () => {
     render(EmptyState, { art: "report-pages", title: "No sleep data", headingLevel: 2 });
-    await expect.element(page.getByRole("heading", { level: 2, name: "No sleep data" })).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { level: 2, name: "No sleep data" }))
+      .toBeVisible();
 
     render(EmptyState, { art: "report-pages", title: "No recent meals", size: "compact" });
     await expect.element(page.getByText("No recent meals")).toBeVisible();

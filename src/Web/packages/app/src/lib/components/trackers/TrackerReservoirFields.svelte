@@ -26,8 +26,8 @@
       placeholder="e.g., 20"
     />
     <p class="text-xs text-muted-foreground">
-      Alerts when the estimated reservoir level falls below this many
-      units. Leave empty for no level alert.
+      Alerts when the estimated reservoir level falls below this many units. Leave empty for no
+      level alert.
     </p>
   </div>
   <div class="space-y-2">

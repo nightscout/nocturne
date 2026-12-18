@@ -19,12 +19,23 @@ const apiClient = {
   chartData: { getBasalDeliverySpans: vi.fn(async () => []) },
   stateSpans: {
     getPumpModes: vi.fn(async () => ({
-      data: [{ id: "pm", category: StateSpanCategory.PumpMode, state: "Automatic", startMills: from - hour }],
+      data: [
+        {
+          id: "pm",
+          category: StateSpanCategory.PumpMode,
+          state: "Automatic",
+          startMills: from - hour,
+        },
+      ],
     })),
     getOverrides: vi.fn(async () => ({ data: [] })),
     getActivities: vi.fn(async () => ({ data: [] })),
   },
-  sleep: { getSessions: vi.fn(async () => ({ data: [{ id: "s", startMills: from + hour, endMills: to + hour }] })) },
+  sleep: {
+    getSessions: vi.fn(async () => ({
+      data: [{ id: "s", startMills: from + hour, endMills: to + hour }],
+    })),
+  },
   deviceEvent: {
     getAll: vi.fn(async () => ({
       data: [
@@ -42,8 +53,12 @@ vi.mock("$app/server", () => ({
 
 const remote = await import("./data.remote");
 type Window = { from: number; to: number };
-const overview = remote.getTimelineOverview as unknown as (i: Window) => ReturnType<typeof remote.getTimelineOverview>;
-const stage = remote.getTimelineStage as unknown as (i: Window) => ReturnType<typeof remote.getTimelineStage>;
+const overview = remote.getTimelineOverview as unknown as (
+  i: Window
+) => ReturnType<typeof remote.getTimelineOverview>;
+const stage = remote.getTimelineStage as unknown as (
+  i: Window
+) => ReturnType<typeof remote.getTimelineStage>;
 
 describe("therapy timeline reads", () => {
   it("leaves out a refused category and keeps the others", async () => {
@@ -60,7 +75,9 @@ describe("therapy timeline reads", () => {
     expect(data.pumpModes).toEqual([
       expect.objectContaining({ id: "pm", label: "Automatic", startMills: from, endMills: to }),
     ]);
-    expect(data.sleep).toEqual([expect.objectContaining({ startMills: from + hour, endMills: to })]);
+    expect(data.sleep).toEqual([
+      expect.objectContaining({ startMills: from + hour, endMills: to }),
+    ]);
   });
 
   it("draws only the device changes that start a new sensor, site, reservoir, pod or battery", async () => {

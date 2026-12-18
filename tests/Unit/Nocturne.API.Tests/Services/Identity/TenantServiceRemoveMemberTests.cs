@@ -1,21 +1,13 @@
-using Nocturne.API.Services.Auth;
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
-using Moq;
 using Nocturne.API.Services.Chat;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Tests.Infrastructure;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
-using Nocturne.API.Configuration;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Infrastructure.Data.Repositories;
-using Microsoft.Extensions.Options;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -45,19 +37,7 @@ public sealed class TenantServiceRemoveMemberTests : IDisposable
 
     private NocturneDbContext Context() => _db.CreateContext(_tenantId);
 
-    private TenantService Service() => new(
-        _db.ContextFactory.AsNocturneFactory(_tenantId),
-        new TenantRepository(_db.ContextFactory.AsNocturneFactory(_tenantId)),
-        new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(_tenantId), AccountLinkRoutes.Off),
-        new SubjectRepository(_db.ContextFactory.AsNocturneFactory(_tenantId), AccountLinkRoutes.Off),
-        new MemoryCache(new MemoryCacheOptions()),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(
-            new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-        TimeProvider.System,
-        Mock.Of<ILogger<TenantService>>(), AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+    private TenantService Service() => TestTenantService.Build(_db.ContextFactory.AsNocturneFactory(_tenantId));
 
     /// <summary>Adds a membership, optionally carrying the owner role or being a system subject.</summary>
     private async Task<Guid> SeedMemberAsync(
@@ -288,7 +268,6 @@ public sealed class TenantServiceRemoveMemberTests : IDisposable
         NocturneUserId = subjectId,
         Label = label,
         DisplayName = label,
-        IsActive = true,
     };
 
     public void Dispose() => _db.Dispose();

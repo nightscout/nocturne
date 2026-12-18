@@ -33,6 +33,7 @@ public class AlertCustomSoundsController : ControllerBase
 {
     private readonly INocturneDbContextFactory _contextFactory;
     private readonly ILogger<AlertCustomSoundsController> _logger;
+    private readonly TimeProvider _time;
 
     /// <summary>
     /// Initializes a new instance of <see cref="AlertCustomSoundsController"/>.
@@ -41,10 +42,12 @@ public class AlertCustomSoundsController : ControllerBase
     /// <param name="logger">Logger instance.</param>
     public AlertCustomSoundsController(
         INocturneDbContextFactory contextFactory,
-        ILogger<AlertCustomSoundsController> logger)
+        ILogger<AlertCustomSoundsController> logger,
+        TimeProvider time)
     {
         _contextFactory = contextFactory;
         _logger = logger;
+        _time = time;
     }
 
     /// <summary>
@@ -79,7 +82,7 @@ public class AlertCustomSoundsController : ControllerBase
             MimeType = mimeType,
             Data = data,
             FileSize = data.Length,
-            CreatedAt = DateTime.UtcNow,
+            CreatedAt = _time.GetUtcNow().UtcDateTime,
         };
 
         db.AlertCustomSounds.Add(entity);

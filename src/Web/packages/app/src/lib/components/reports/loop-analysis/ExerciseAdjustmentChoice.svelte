@@ -10,10 +10,7 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import type {
-    ExerciseAdjustmentList,
-    ExerciseAdjustmentRow,
-  } from "#lib/api/index.js";
+  import type { ExerciseAdjustmentList, ExerciseAdjustmentRow } from "#lib/api/index.js";
   import {
     getExerciseAdjustments,
     saveExerciseAdjustments,
@@ -42,10 +39,7 @@
   const clamped = $derived(page.data.limitTo24Hours === true);
   const canSave = $derived(
     !clamped &&
-      canChangeTenantSettings(
-        page.data.effectivePermissions,
-        page.data.refusedAsDemoSubject
-      )
+      canChangeTenantSettings(page.data.effectivePermissions, page.data.refusedAsDemoSubject)
   );
 
   const keyOf = (row: ExerciseAdjustmentRow) => row.identity?.key ?? "";
@@ -72,12 +66,7 @@
     try {
       const named = rows.filter((row) => row.identity && row.namedLikeExercise);
       const marked = rows
-        .filter(
-          (row) =>
-            row.identity &&
-            !row.namedLikeExercise &&
-            selected.includes(keyOf(row))
-        )
+        .filter((row) => row.identity && !row.namedLikeExercise && selected.includes(keyOf(row)))
         .map((row) => row.identity!);
       const notExercise = named
         .filter((row) => !selected.includes(keyOf(row)))
@@ -87,10 +76,7 @@
       await goto(page.url.toString(), { refreshAll: true, reset: false });
       onsaved();
     } catch (err) {
-      saveError = remoteErrorMessage(
-        err,
-        "The change is not saved. Try again."
-      );
+      saveError = remoteErrorMessage(err, "The change is not saved. Try again.");
     } finally {
       saving = false;
     }
@@ -98,10 +84,7 @@
 </script>
 
 {#if !canSave}
-  <p
-    class="text-sm text-muted-foreground"
-    data-testid="exercise-adjustment-read-only"
-  >
+  <p class="text-sm text-muted-foreground" data-testid="exercise-adjustment-read-only">
     {#if demo}
       You cannot change this in the demo.
     {:else if clamped}
@@ -114,34 +97,26 @@
 
 {#if list.current && !list.current.saved}
   <p class="text-sm text-muted-foreground">
-    No selection is saved. Exercise records from apps and devices count. Until
-    you save a selection, the only override that counts is one with an exercise
-    word in its name. No temporary target counts.
+    No selection is saved. Exercise records from apps and devices count. Until you save a selection,
+    the only override that counts is one with an exercise word in its name. No temporary target
+    counts.
     {#if canSave && list.current.raisedTargetMgdl != null}
-      At the start, the list selects temporary targets of {bgText(
-        list.current.raisedTargetMgdl
-      )}
-      {bgLabel()} or higher that are not for a low. It also selects overrides with
-      less than 100% insulin.
+      At the start, the list selects temporary targets of {bgText(list.current.raisedTargetMgdl)}
+      {bgLabel()} or higher that are not for a low. It also selects overrides with less than 100% insulin.
     {/if}
   </p>
 {/if}
 
 {#if list.error}
   <p class="text-sm text-destructive">
-    {remoteErrorMessage(
-      list.error,
-      "Cannot load the temporary targets and overrides."
-    )}
+    {remoteErrorMessage(list.error, "Cannot load the temporary targets and overrides.")}
   </p>
 {:else if !list.current}
   <p class="text-sm text-muted-foreground" aria-busy="true">
     Loading the temporary targets and overrides.
   </p>
 {:else if rows.length === 0}
-  <p class="text-sm text-muted-foreground">
-    No temporary targets or overrides are recorded.
-  </p>
+  <p class="text-sm text-muted-foreground">No temporary targets or overrides are recorded.</p>
 {:else}
   <ul
     class="-mx-1 min-h-0 flex-1 space-y-1 overflow-y-auto px-1"
@@ -153,9 +128,7 @@
       <li class="flex items-start gap-2 rounded-md px-1 py-1.5">
         <Checkbox
           {id}
-          checked={canSave
-            ? selected.includes(keyOf(row))
-            : row.countsAsExercise === true}
+          checked={canSave ? selected.includes(keyOf(row)) : row.countsAsExercise === true}
           disabled={!canSave || saving}
           onCheckedChange={(checked) => toggle(row, checked === true)}
         />

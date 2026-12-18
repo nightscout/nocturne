@@ -1,7 +1,7 @@
 /**
- * Deep equality comparison for plain objects, arrays, dates, and primitives.
- * Designed for comparing Zod-schema-shaped form values — not a general-purpose utility.
- * Treats undefined values and missing keys as equivalent.
+ * Deep equality comparison for plain objects, arrays, dates, and primitives. Designed for comparing
+ * Zod-schema-shaped form values — not a general-purpose utility. Treats undefined values and
+ * missing keys as equivalent.
  */
 import { isRecord } from "#lib/utils/type-guards.js";
 

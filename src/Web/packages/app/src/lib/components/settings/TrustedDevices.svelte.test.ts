@@ -14,16 +14,14 @@ let devices: StubDevice[] = [];
 let revokeImpl: (id: string) => Promise<unknown>;
 const revokeAll = vi.fn(() => Promise.resolve({}));
 
-vi.mock("#lib/api/generated/trustedDevices.generated.remote.js", () => ({
-  list: () => ({
-    get current() {
-      return devices;
-    },
-    refresh: () => Promise.resolve(),
-  }),
-  revoke: (id: string) => revokeImpl(id),
-  revokeAll: () => revokeAll(),
-}));
+vi.mock("#lib/api/generated/trustedDevices.generated.remote.js", async () => {
+  const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    list: () => remoteQuery(() => devices, { refresh: () => Promise.resolve() }),
+    revoke: remoteCommand((id) => revokeImpl(id as string)),
+    revokeAll: remoteCommand(() => revokeAll()),
+  };
+});
 
 import TrustedDevices from "./TrustedDevices.svelte";
 
@@ -79,7 +77,9 @@ describe("TrustedDevices", () => {
     await page.getByRole("button", { name: "Remove", exact: true }).click();
     await page.getByRole("button", { name: "Remove", exact: true }).last().click();
 
-    await expect.element(page.getByText("Device removed.")).toBeVisible();
+    const banner = page.getByRole("status");
+    await expect.element(banner).toHaveTextContent("Device removed.");
+    expect(banner.element().querySelector("canvas")).toBeNull();
     expect(revoked).toEqual(["device-1"]);
   });
 
@@ -92,17 +92,13 @@ describe("TrustedDevices", () => {
     await page.getByRole("button", { name: "Remove", exact: true }).click();
     await page.getByRole("button", { name: "Remove", exact: true }).last().click();
 
-    await expect
-      .element(page.getByText("Could not remove the device. Try again."))
-      .toBeVisible();
+    await expect.element(page.getByText("Could not remove the device. Try again.")).toBeVisible();
     await expect.element(page.getByText("Device removed.")).not.toBeInTheDocument();
   });
 
   it("offers to remove all only when there is more than one device", async () => {
     render(TrustedDevices);
-    await expect
-      .element(page.getByRole("button", { name: "Remove all" }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Remove all" })).not.toBeInTheDocument();
   });
 
   it("removes every device after confirmation", async () => {
@@ -112,7 +108,9 @@ describe("TrustedDevices", () => {
     await page.getByRole("button", { name: "Remove all" }).click();
     await page.getByRole("button", { name: "Remove all" }).last().click();
 
-    await expect.element(page.getByText("All trusted devices removed.")).toBeVisible();
+    const banner = page.getByRole("status");
+    await expect.element(banner).toHaveTextContent("All trusted devices removed.");
+    expect(banner.element().querySelector("canvas")).toBeNull();
     expect(revokeAll).toHaveBeenCalledOnce();
   });
 });

@@ -18,7 +18,12 @@
   import Bot from "@lucide/svelte/icons/bot";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { toast } from "svelte-sonner";
-  import type { PlatformSettingsSummary } from "#lib/api/index.js";
+  import type {
+    PlatformSettingsSummary,
+    RelayDisconnectResponse,
+    RelayStatus,
+  } from "#lib/api/index.js";
+  import RelayCard from "./RelayCard.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { platformCategoryName } from "#lib/utils/platform-categories.js";
 
@@ -32,14 +37,19 @@
     platforms,
     onSave,
     onDelete,
+    relay,
   }: {
     platforms: PlatformSettingsSummary[];
-    onSave: (
-      category: string,
-      enabled: boolean,
-      fields: Record<string, string>
-    ) => Promise<void>;
+    onSave: (category: string, enabled: boolean, fields: Record<string, string>) => Promise<void>;
     onDelete: (category: string) => Promise<void>;
+    /** Omitted where the relay is not shown. */
+    relay?: {
+      status: RelayStatus | null;
+      onConnect: () => Promise<void>;
+      onCancel: () => Promise<void>;
+      onDisconnect: () => Promise<RelayDisconnectResponse>;
+      onSetSignIn: (on: boolean) => Promise<void>;
+    };
   } = $props();
 
   type PlatformState = {
@@ -102,9 +112,7 @@
   }
 
   let states = $state<Record<string, PlatformState>>(
-    Object.fromEntries(
-      platforms.map((p) => [p.category ?? "", buildInitialState(p)])
-    )
+    Object.fromEntries(platforms.map((p) => [p.category ?? "", buildInitialState(p)]))
   );
 
   function hasAnyConfiguredFields(platform: PlatformSettingsSummary): boolean {
@@ -157,6 +165,15 @@
 
 <Tabs.Content value="integrations">
   <div class="space-y-4">
+    {#if relay}
+      <RelayCard
+        status={relay.status}
+        onConnect={relay.onConnect}
+        onCancel={relay.onCancel}
+        onDisconnect={relay.onDisconnect}
+        onSetSignIn={relay.onSetSignIn}
+      />
+    {/if}
     {#each platforms as platform (platform.category)}
       {@const category = platform.category ?? ""}
       {@const state = states[category]}
@@ -192,15 +209,20 @@
                 <Alert.Title>Register the webhook</Alert.Title>
                 <Alert.Description>
                   <p>
-                    The bot gets Telegram messages only through a webhook. Nocturne does not support long polling. The bot gets no messages until you register the webhook.
+                    The bot gets Telegram messages only through a webhook. Nocturne does not support
+                    long polling. The bot gets no messages until you register the webhook.
                   </p>
                   {#if !(platform.configuredFields ?? []).includes("webhookSecretToken")}
                     <p>
-                      Telegram webhook calls are refused until a webhook secret token is set. Choose a random value of
-                      letters, digits, <code>_</code> or <code>-</code> (for example from <code>openssl rand -hex 32</code>). Save it here with the bot enabled. Then register the webhook with the same value:
+                      Telegram webhook calls are refused until a webhook secret token is set. Choose
+                      a random value of letters, digits, <code>_</code> or <code>-</code> (for
+                      example from <code>openssl rand -hex 32</code>). Save it here with the bot
+                      enabled. Then register the webhook with the same value:
                     </p>
                   {:else}
-                    <p>Register the webhook with the same webhook secret token that is saved here:</p>
+                    <p>
+                      Register the webhook with the same webhook secret token that is saved here:
+                    </p>
                   {/if}
                   <code class="block whitespace-pre-wrap break-all">{TELEGRAM_SET_WEBHOOK}</code>
                 </Alert.Description>
@@ -212,13 +234,21 @@
                 <Alert.Title>Alerts outside the 24-hour window</Alert.Title>
                 <Alert.Description>
                   <p>
-                    WhatsApp lets the bot send a message only for 24 hours after a person last sent it a message. After that time, WhatsApp delivers only an approved template.
+                    WhatsApp lets the bot send a message only for 24 hours after a person last sent
+                    it a message. After that time, WhatsApp delivers only an approved template.
                   </p>
                   <p>
-                    To send alerts after that time, create a utility template in WhatsApp Manager and get approval for it. Its body has three variables: <code>{"{{1}}"}</code> is the person, <code>{"{{2}}"}</code> is the alert name and <code>{"{{3}}"}</code> is the glucose reading. Add one quick reply button, for example Acknowledge. Then enter the template name and language here. If you do not enter a language, the bot uses <code>en</code>.
+                    To send alerts after that time, create a utility template in WhatsApp Manager
+                    and get approval for it. Its body has three variables: <code>{"{{1}}"}</code> is
+                    the person, <code>{"{{2}}"}</code> is the alert name and <code>{"{{3}}"}</code>
+                    is the glucose reading. Add one quick reply button, for example Acknowledge. Then
+                    enter the template name and language here. If you do not enter a language, the bot
+                    uses <code>en</code>.
                   </p>
                   <p>
-                    Meta charges for each template message. If you do not set a template, these alerts fail. A notice that a rule cannot run or is on hold is not sent as a template.
+                    Meta charges for each template message. If you do not set a template, these
+                    alerts fail. A notice that a rule cannot run or is on hold is not sent as a
+                    template.
                   </p>
                 </Alert.Description>
               </Alert.Root>
@@ -235,7 +265,10 @@
                 </div>
                 <Input
                   id="field-{category}-{name}"
-                  type={(category === "google-health" && name !== "clientSecret") || PLAIN_FIELDS.has(name) ? "text" : "password"}
+                  type={(category === "google-health" && name !== "clientSecret") ||
+                  PLAIN_FIELDS.has(name)
+                    ? "text"
+                    : "password"}
                   autocomplete="off"
                   placeholder={fieldConfigured ? "Leave blank to keep current value" : "Not set"}
                   bind:value={state.fieldValues[name]}

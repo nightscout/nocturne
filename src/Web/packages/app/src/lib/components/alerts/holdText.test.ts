@@ -21,7 +21,7 @@ describe("holdText", () => {
           { fact: "aps_determination", reason: "stale" },
           { fact: "predictions", reason: "absent" },
         ],
-      }),
+      })
     ).toEqual(["Loop result: too old", "Glucose forecast: missing"]);
   });
 
@@ -38,8 +38,14 @@ describe("holdText", () => {
           { fact: "glucose_series", reason: "absent" },
           { fact: "glucose_series", reason: "inexact" },
         ],
-      }),
+      })
     ).toEqual(["Recent glucose readings: missing", "Recent glucose readings: not exact"]);
+  });
+
+  it("names a fluid rule held by a drink dated ahead of the clock", () => {
+    expect(holdFactLines({ facts: [{ fact: "fluid", reason: "ahead_of_clock" }] })).toEqual([
+      "Fluid data: has a time in the future",
+    ]);
   });
 
   it("shows a fact or reason this build does not know as the API sent it", () => {

@@ -71,7 +71,7 @@ public sealed class LegacySocketWriteService(
         foreach (var document in documents)
         {
             ApplyDefaults(collection.Name, document);
-            if (!await PermitsAsync(collection, null, document, permissions, cancellationToken))
+            if (!Permits(collection.Name, () => collection.Permits(document, permissions.WriteScopes)))
                 return Result(NotPermitted);
         }
 
@@ -141,9 +141,9 @@ public sealed class LegacySocketWriteService(
     /// <summary>
     /// Changes the fields <paramref name="paths"/> name on the stored document <paramref name="id"/> names,
     /// or deletes it as the user when the change marks it <c>isValid: false</c>, which is how AAPS
-    /// deletes. <paramref name="change"/> is checked against the document as v1 serves it; the stored
-    /// record then changes in the named fields alone. Answers success when nothing is stored under the
-    /// id, as upstream's update by a filter that matches nothing does.
+    /// deletes. <paramref name="change"/> is checked against the document as v1 serves it; the record
+    /// read for the checks then changes in the named fields alone. Answers success when nothing is stored
+    /// under the id, as upstream's update by a filter that matches nothing does.
     /// </summary>
     private async Task<JsonNode> UpdateAsync(
         ILegacySocketCollection collection,
@@ -153,25 +153,26 @@ public sealed class LegacySocketWriteService(
         LegacySocketPermissions permissions,
         CancellationToken cancellationToken)
     {
-        if (await collection.FindAsync(id, cancellationToken) is not { } stored)
+        if (await collection.FindAsync(id, cancellationToken) is not { } found)
             return Result("success");
 
+        var stored = found.Body;
         stored.Remove(ComputedTime);
         if (!change(stored))
             return Result(UnableToUpdate);
 
         var removes = stored["isValid"]?.GetValueKind() == JsonValueKind.False;
-        if (!await PermitsAsync(collection, id, removes ? null : stored, permissions, cancellationToken))
+        if (!Permits(collection.Name, () => found.Permits(removes ? null : stored, permissions.WriteScopes)))
             return Result(NotPermitted);
 
         try
         {
             if (removes)
-                await collection.RemoveAsync(id, cancellationToken);
+                await found.RemoveAsync(cancellationToken);
             else
             {
                 var (set, unset) = LegacySocketUpdate.NamedBy(stored, paths);
-                if (!await collection.ChangeAsync(id, set, unset, cancellationToken))
+                if (!await found.ChangeAsync(set, unset, cancellationToken))
                     return Result(UnableToUpdate);
             }
         }
@@ -195,7 +196,7 @@ public sealed class LegacySocketWriteService(
         LegacySocketPermissions permissions,
         CancellationToken cancellationToken)
     {
-        if (!await PermitsAsync(collection, id, null, permissions, cancellationToken))
+        if (!Permits(collection.Name, () => collection.Permits(null, permissions.WriteScopes)))
             return Result(NotPermitted);
 
         await collection.RemoveAsync(id, cancellationToken);
@@ -203,28 +204,23 @@ public sealed class LegacySocketWriteService(
     }
 
     /// <summary>
-    /// <see cref="ILegacySocketCollection.PermitsAsync"/>. A document it cannot read is let through, since
-    /// the write reads it the same way and stores nothing.
+    /// The collection's <paramref name="check"/> (<see cref="ILegacySocketCollection.Permits"/>). A document
+    /// it cannot read is let through, since the write reads it the same way and stores nothing.
     /// </summary>
-    private async Task<bool> PermitsAsync(
-        ILegacySocketCollection collection,
-        string? id,
-        JsonObject? document,
-        LegacySocketPermissions permissions,
-        CancellationToken cancellationToken)
+    private bool Permits(string collection, Func<bool> check)
     {
         try
         {
-            if (await collection.PermitsAsync(id, document, permissions.WriteScopes, cancellationToken))
+            if (check())
                 return true;
         }
         catch (JsonException ex)
         {
-            logger.LogDebug(ex, "Classic socket write to {Collection} could not be read", collection.Name);
+            logger.LogDebug(ex, "Classic socket write to {Collection} could not be read", collection);
             return true;
         }
 
-        logger.LogDebug("Classic socket write to {Collection} refused beyond its write scope", collection.Name);
+        logger.LogDebug("Classic socket write to {Collection} refused beyond its write scope", collection);
         return false;
     }
 

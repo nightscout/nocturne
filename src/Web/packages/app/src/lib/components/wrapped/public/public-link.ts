@@ -36,13 +36,22 @@ export type PlayableLink =
 
 /** The link as this player shows it, or null when its version or payload is not one it knows. */
 export function playableLink(link: WrappedPublicLink | null | undefined): PlayableLink | null {
-  if (!link || link.formatVersion === undefined || !PLAYABLE_FORMAT_VERSIONS.includes(link.formatVersion)) {
+  if (
+    !link ||
+    link.formatVersion === undefined ||
+    !PLAYABLE_FORMAT_VERSIONS.includes(link.formatVersion)
+  ) {
     return null;
   }
   const referralLink = httpsOrNull(link.referralLink);
   if (link.kind === WrappedLinkKind.Story && link.story?.slides?.length) {
     const story = { ...link.story, slides: link.story.slides.map(withoutNames) };
-    return { kind: WrappedLinkKind.Story, year: link.year ?? link.story.year ?? 0, story, referralLink };
+    return {
+      kind: WrappedLinkKind.Story,
+      year: link.year ?? link.story.year ?? 0,
+      story,
+      referralLink,
+    };
   }
   const card = link.card;
   if (link.kind === WrappedLinkKind.Card && card?.slide) {
@@ -63,32 +72,43 @@ function httpsOrNull(value: string | null | undefined): string | null {
 }
 
 /**
- * A slide with no person's name in it. The crew keeps its counts and loses the people and the
- * alert hero, so the page data a stranger loads names nobody even if the API sent a name.
+ * A slide with no person's name in it. The crew keeps its counts and loses the people and the alert
+ * hero, so the page data a stranger loads names nobody even if the API sent a name.
  */
 function withoutNames(slide: WrappedSlide): WrappedSlide {
   if (!slide.crew) return slide;
   const { people, total, alerts } = slide.crew;
-  return { ...slide, crew: { total: Math.max(total ?? 0, people?.length ?? 0), alerts, people: [] } };
+  return {
+    ...slide,
+    crew: { total: Math.max(total ?? 0, people?.length ?? 0), alerts, people: [] },
+  };
 }
 
 export function isCallToAction(slide: PublicSlide): slide is CallToActionSlide {
   return slide.kind === CALL_TO_ACTION_KIND;
 }
 
-/** Whether an entry holds one of the story's own slides. Narrows in place: a slide keys on the entry's identity. */
+/**
+ * Whether an entry holds one of the story's own slides. Narrows in place: a slide keys on the
+ * entry's identity.
+ */
 export function isStoryEntry(entry: SlideEntry<PublicSlide>): entry is SlideEntry<WrappedSlide> {
   return !isCallToAction(entry.slide);
 }
 
 /**
- * The story's slides, with the call to action after the last one when there is a referral link.
- * It never times out: the viewer leaves it, the story does not.
+ * The story's slides, with the call to action after the last one when there is a referral link. It
+ * never times out: the viewer leaves it, the story does not.
  */
 export function publicSlides(story: WrappedStory, referralLink: string | null): PublicSlide[] {
   const slides: PublicSlide[] = [...(story.slides ?? [])];
   if (referralLink) {
-    slides.push({ kind: CALL_TO_ACTION_KIND, chapter: "Coda", seconds: Number.POSITIVE_INFINITY, href: referralLink });
+    slides.push({
+      kind: CALL_TO_ACTION_KIND,
+      chapter: "Coda",
+      seconds: Number.POSITIVE_INFINITY,
+      href: referralLink,
+    });
   }
   return slides;
 }

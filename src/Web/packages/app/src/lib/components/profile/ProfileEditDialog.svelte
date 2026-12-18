@@ -80,9 +80,7 @@
   });
 
   // Track which tab is active for time-value editing
-  let activeTab = $state<
-    "general" | "basal" | "carbratio" | "sens" | "targets"
-  >("general");
+  let activeTab = $state<"general" | "basal" | "carbratio" | "sens" | "targets">("general");
 
   // Reset form when dialog opens or profile changes
   $effect(() => {
@@ -111,9 +109,7 @@
   }
 
   // Time value editing helpers
-  function addTimeValue(
-    field: "basal" | "carbratio" | "sens" | "target_low" | "target_high"
-  ) {
+  function addTimeValue(field: "basal" | "carbratio" | "sens" | "target_low" | "target_high") {
     if (!editedProfile?.store || !editedStoreName) return;
 
     const store = editedProfile.store[editedStoreName];
@@ -195,10 +191,7 @@
     </Dialog.Header>
 
     {#if editedProfile && storeData}
-      <Tabs.Root
-        bind:value={activeTab}
-        class="flex-1 overflow-hidden flex flex-col"
-      >
+      <Tabs.Root bind:value={activeTab} class="flex-1 overflow-hidden flex flex-col">
         <Tabs.List variant="wrap">
           <Tabs.Trigger value="general">General</Tabs.Trigger>
           <Tabs.Trigger value="basal">Basal</Tabs.Trigger>
@@ -225,10 +218,7 @@
               <!-- Icon -->
               <div class="space-y-2">
                 <Label>Icon</Label>
-                <ProfileIconPicker
-                  selectedIcon={editedProfile.icon ?? "user"}
-                  disabled={false}
-                />
+                <ProfileIconPicker selectedIcon={editedProfile.icon ?? "user"} disabled={false} />
               </div>
 
               <!-- Units -->
@@ -247,7 +237,7 @@
                   </Select.Trigger>
                   <Select.Content>
                     {#each BG_UNITS as unit (unit.value)}
-                      <Select.Item value={unit.value}>{unit.label}</Select.Item>
+                      <Select.Item value={unit.value}>{unit.symbol}</Select.Item>
                     {/each}
                   </Select.Content>
                 </Select.Root>
@@ -275,9 +265,7 @@
                   onchange={(e: Event & { currentTarget: HTMLInputElement }) =>
                     updateStoreField(
                       "dia",
-                      e.currentTarget.value === ""
-                        ? undefined
-                        : Number(e.currentTarget.value)
+                      e.currentTarget.value === "" ? undefined : Number(e.currentTarget.value)
                     )}
                 />
               </div>
@@ -295,9 +283,7 @@
                   onchange={(e: Event & { currentTarget: HTMLInputElement }) =>
                     updateStoreField(
                       "carbs_hr",
-                      e.currentTarget.value === ""
-                        ? undefined
-                        : Number(e.currentTarget.value)
+                      e.currentTarget.value === "" ? undefined : Number(e.currentTarget.value)
                     )}
                 />
               </div>
@@ -308,8 +294,7 @@
           <Tabs.Content value="basal" class="mt-0">
             {@render TimeValueEditor({
               title: "Basal rates",
-              description:
-                "Background insulin delivery rates throughout the day",
+              description: "Background insulin delivery rates throughout the day",
               unit: "U/hr",
               icon: Activity,
               field: "basal",
@@ -321,8 +306,7 @@
           <Tabs.Content value="carbratio" class="mt-0">
             {@render TimeValueEditor({
               title: "Carb ratios (I:C)",
-              description:
-                "Grams of carbs covered by one unit of insulin",
+              description: "Grams of carbs covered by one unit of insulin",
               unit: "g/U",
               icon: Droplet,
               field: "carbratio",
@@ -334,8 +318,7 @@
           <Tabs.Content value="sens" class="mt-0">
             {@render TimeValueEditor({
               title: "Insulin sensitivity factor (ISF)",
-              description:
-                "How much your blood glucose drops per unit of insulin",
+              description: "How much your blood glucose drops per unit of insulin",
               unit: editedProfile.units === "mmol" ? "mmol/L/U" : "mg/dL/U",
               icon: TrendingUp,
               field: "sens",
@@ -364,11 +347,7 @@
               <div class="space-y-3">
                 <div class="flex items-center justify-between">
                   <Label size="lg">Target low</Label>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onclick={() => addTimeValue("target_low")}
-                  >
+                  <Button variant="outline" size="sm" onclick={() => addTimeValue("target_low")}>
                     <Plus class="h-4 w-4 mr-1" />
                     Add
                   </Button>
@@ -389,15 +368,11 @@
                             type="time"
                             value={tv.time ?? "00:00"}
                             class="w-24"
-                            onchange={(e: Event & {
-                              currentTarget: HTMLInputElement;
-                            }) =>
-                              updateTimeValue(
-                                "target_low",
-                                i,
-                                "time",
-                                e.currentTarget.value
-                              )}
+                            onchange={(
+                              e: Event & {
+                                currentTarget: HTMLInputElement;
+                              }
+                            ) => updateTimeValue("target_low", i, "time", e.currentTarget.value)}
                           />
                         </Table.Cell>
                         <Table.Cell>
@@ -406,9 +381,11 @@
                             step="1"
                             value={tv.value ?? 0}
                             class="w-20"
-                            onchange={(e: Event & {
-                              currentTarget: HTMLInputElement;
-                            }) =>
+                            onchange={(
+                              e: Event & {
+                                currentTarget: HTMLInputElement;
+                              }
+                            ) =>
                               updateTimeValue(
                                 "target_low",
                                 i,
@@ -436,11 +413,7 @@
               <div class="space-y-3">
                 <div class="flex items-center justify-between">
                   <Label size="lg">Target high</Label>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onclick={() => addTimeValue("target_high")}
-                  >
+                  <Button variant="outline" size="sm" onclick={() => addTimeValue("target_high")}>
                     <Plus class="h-4 w-4 mr-1" />
                     Add
                   </Button>
@@ -461,15 +434,11 @@
                             type="time"
                             value={tv.time ?? "00:00"}
                             class="w-24"
-                            onchange={(e: Event & {
-                              currentTarget: HTMLInputElement;
-                            }) =>
-                              updateTimeValue(
-                                "target_high",
-                                i,
-                                "time",
-                                e.currentTarget.value
-                              )}
+                            onchange={(
+                              e: Event & {
+                                currentTarget: HTMLInputElement;
+                              }
+                            ) => updateTimeValue("target_high", i, "time", e.currentTarget.value)}
                           />
                         </Table.Cell>
                         <Table.Cell>
@@ -478,9 +447,11 @@
                             step="1"
                             value={tv.value ?? 0}
                             class="w-20"
-                            onchange={(e: Event & {
-                              currentTarget: HTMLInputElement;
-                            }) =>
+                            onchange={(
+                              e: Event & {
+                                currentTarget: HTMLInputElement;
+                              }
+                            ) =>
                               updateTimeValue(
                                 "target_high",
                                 i,
@@ -509,14 +480,10 @@
       </Tabs.Root>
 
       <Dialog.Footer class="pt-4 border-t mt-4">
-        <div
-          class="flex items-center gap-2 text-sm text-muted-foreground mr-auto"
-        >
+        <div class="flex items-center gap-2 text-sm text-muted-foreground mr-auto">
           <Badge variant="secondary">Unsaved changes</Badge>
         </div>
-        <Button variant="outline" onclick={handleClose} disabled={isLoading}>
-          Cancel
-        </Button>
+        <Button variant="outline" onclick={handleClose} disabled={isLoading}>Cancel</Button>
         <Button onclick={handleSave} disabled={isLoading}>
           {#if isLoading}
             Saving...
@@ -526,9 +493,7 @@
         </Button>
       </Dialog.Footer>
     {:else}
-      <div class="py-8 text-center text-muted-foreground">
-        No profile selected for editing.
-      </div>
+      <div class="py-8 text-center text-muted-foreground">No profile selected for editing.</div>
     {/if}
   </Dialog.Content>
 </Dialog.Root>
@@ -544,8 +509,7 @@
     This profile is managed by an external source (for example, Glooko). <br />
     Any changes made here will
     <strong>NOT</strong>
-    be reflected on your device (pump/CGM). They will only affect how data is
-    viewed in Nocturne.
+    be reflected on your device (pump/CGM). They will only affect how data is viewed in Nocturne.
   {/snippet}
 </ConfirmDialog>
 
@@ -568,9 +532,7 @@
   <div class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
-        <div
-          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10"
-        >
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
           <Icon class="h-5 w-5 text-primary" />
         </div>
         <div>
@@ -611,12 +573,7 @@
                 value={tv.value ?? 0}
                 class="ml-auto w-24 text-right"
                 onchange={(e: Event & { currentTarget: HTMLInputElement }) =>
-                  updateTimeValue(
-                    field,
-                    i,
-                    "value",
-                    Number(e.currentTarget.value)
-                  )}
+                  updateTimeValue(field, i, "value", Number(e.currentTarget.value))}
               />
             </Table.Cell>
             <Table.Cell>
@@ -631,11 +588,7 @@
           </Table.Row>
         {:else}
           <Table.Row>
-            <Table.Cell
-              variant="muted"
-              colspan={3}
-              class="text-center py-4"
-            >
+            <Table.Cell variant="muted" colspan={3} class="text-center py-4">
               No time blocks configured. Select "Add time block" to get started.
             </Table.Cell>
           </Table.Row>

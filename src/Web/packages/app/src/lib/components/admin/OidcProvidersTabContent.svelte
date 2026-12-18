@@ -21,8 +21,12 @@
   import { fingerprintArtwork } from "#lib/watercolour-icons.js";
   import type { OidcProviderResponse } from "#lib/api/index.js";
   import ProviderIcon from "#lib/components/auth/ProviderIcon.svelte";
+  import MessageBanner from "#lib/forms/MessageBanner.svelte";
+
+  import type { Message } from "#lib/hooks/message-state.svelte.js";
 
   interface Props {
+    message: Message | null;
     providers: OidcProviderResponse[];
     configManaged: boolean;
     loading: boolean;
@@ -34,6 +38,7 @@
   }
 
   let {
+    message,
     providers,
     configManaged,
     loading,
@@ -51,16 +56,15 @@
       <CardHeader class="flex flex-row items-center justify-between">
         <div>
           <CardTitle>Identity providers</CardTitle>
-          <CardDescription>
-            Configure OpenID Connect providers for single sign-on.
-          </CardDescription>
+          <CardDescription>Configure OpenID Connect providers for single sign-on.</CardDescription>
         </div>
         <Button onclick={onAdd}>
           <Plus class="h-4 w-4" />
           Add provider
         </Button>
       </CardHeader>
-      <CardContent>
+      <CardContent class="space-y-3">
+        <MessageBanner {message} />
         {#if loading}
           <div class="flex items-center justify-center py-8">
             <Loader2 class="h-6 w-6 animate-spin text-muted-foreground" />
@@ -71,10 +75,7 @@
             <Alert.Description>{error}</Alert.Description>
           </Alert.Root>
         {:else if providers.length === 0}
-          <EmptyState
-            art={fingerprintArtwork}
-            title="No identity providers configured"
-          />
+          <EmptyState art={fingerprintArtwork} title="No identity providers configured" />
         {:else}
           <div class="space-y-2">
             {#each providers as provider (provider.id)}
@@ -108,12 +109,7 @@
                       <ToggleLeft class="h-4 w-4" />
                     {/if}
                   </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onclick={() => onEdit(provider)}
-                    title="Edit"
-                  >
+                  <Button variant="ghost" size="sm" onclick={() => onEdit(provider)} title="Edit">
                     <Pencil class="h-4 w-4" />
                   </Button>
                   <Button

@@ -45,18 +45,8 @@
     <div class="space-y-2">
       {#each entries as entry, i (entry)}
         <div class="flex items-center gap-2">
-          <Input
-            type="time"
-            bind:value={entry.time}
-            class="w-32 min-w-0 shrink"
-          />
-          <Input
-            type="number"
-            bind:value={entry.value}
-            {step}
-            {min}
-            class="w-28 min-w-0 shrink"
-          />
+          <Input type="time" bind:value={entry.time} class="w-32 min-w-0 shrink" />
+          <Input type="number" bind:value={entry.value} {step} {min} class="w-28 min-w-0 shrink" />
           <span class="text-sm text-muted-foreground whitespace-nowrap">{unit}</span>
           {#if entries.length > 1}
             <Button variant="ghost" size="icon" onclick={() => removeEntry(i)}>

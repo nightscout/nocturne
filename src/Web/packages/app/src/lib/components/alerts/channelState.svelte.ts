@@ -2,7 +2,8 @@ import { AlertChannelState, ChannelType } from "@nocturne/api-client";
 import type { AlertChannelNotSent, CreateAlertRuleChannelRequest } from "@nocturne/api-client";
 import { formatMediumDate } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
-import { isStringEnumMember, type ChannelState } from "./types";
+import { isStringEnumMember } from "#lib/utils/type-guards.js";
+import type { ChannelState } from "./types";
 import { channelLabel } from "./channelText.svelte";
 import type { ChannelKind } from "./channelMeta";
 
@@ -40,6 +41,12 @@ export function channelStateLine(channel: ChannelState): ChannelStateLine | null
         : `This channel stopped on ${date}.`,
     };
   }
+  if (channel.state === AlertChannelState.RelayUnavailable) {
+    return {
+      tone: "warn",
+      text: "This channel uses Nocturne Relay, which does not send alerts now. Alerts go to the fallback channels.",
+    };
+  }
   if (channel.state === AlertChannelState.Active && date) {
     return {
       tone: "quiet",
@@ -56,10 +63,7 @@ export function channelStateLine(channel: ChannelState): ChannelStateLine | null
 
 export function channelsNotSendingMessage(count: number): string | null {
   if (count === 0) return null;
-  return plural(count, [
-    "# channel is not sending.",
-    "# channels are not sending.",
-  ]);
+  return plural(count, ["# channel is not sending.", "# channels are not sending."]);
 }
 
 function isChannelKind(value: unknown): value is ChannelKind {
@@ -78,8 +82,8 @@ function testFireChannelName(
 }
 
 /**
- * What a test fire says of a channel it did not send, in the words of the state when it knows
- * them. `requested` is the channel list the fire went through, by position.
+ * What a test fire says of a channel it did not send, in the words of the state when it knows them.
+ * `requested` is the channel list the fire went through, by position.
  */
 export function channelNotSentMessage(
   notSent: AlertChannelNotSent,
@@ -93,10 +97,16 @@ export function channelNotSentMessage(
   if (notSent.state === AlertChannelState.Stopped) {
     return `${name} did not get the test alert. This channel has stopped.`;
   }
+  if (notSent.state === AlertChannelState.RelayUnavailable) {
+    return `${name} did not get the test alert. Nocturne Relay does not send alerts now.`;
+  }
   return `${name} did not get the test alert.`;
 }
 
-function metadataText(metadata: Record<string, unknown> | undefined, key: string): string | undefined {
+function metadataText(
+  metadata: Record<string, unknown> | undefined,
+  key: string
+): string | undefined {
   const value = metadata?.[key];
   return typeof value === "string" && value !== "" ? value : undefined;
 }
@@ -105,7 +115,9 @@ function metadataText(metadata: Record<string, unknown> | undefined, key: string
  * The sentence for an owner's notice that a channel does not send, from the fields its metadata
  * carries. A field the metadata lacks shortens the sentence.
  */
-export function channelNoticeSubtitle(metadata: Record<string, unknown> | undefined): string | null {
+export function channelNoticeSubtitle(
+  metadata: Record<string, unknown> | undefined
+): string | null {
   const state = metadataText(metadata, "state");
   const type = metadataText(metadata, "channelType");
   const rule = metadataText(metadata, "alertRuleName");

@@ -2,12 +2,7 @@
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import { findNearbyEntries } from "./engine/nearby-entries";
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
-  import {
-    Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-  } from "#lib/components/ui/card/index.js";
+  import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
@@ -30,7 +25,9 @@
   } from "#lib/stores/appearance-store.svelte.js";
   import {
     GlucoseChartView,
+    PredictionDisplayMode as ForecastMode,
     createLegendState,
+    drawnForecast,
     plotPadding,
     type TransformedChartData,
   } from "@nocturne/charts";
@@ -39,7 +36,8 @@
   import ZoomIndicator from "./ZoomIndicator.svelte";
   import { createChartDataEngine } from "./engine/chart-data-engine.svelte";
   import { createPointInspection, syncInspectionDialogs } from "./engine/point-inspection.svelte";
-  import type { PredictionData } from "#lib/api/predictions.remote.js";
+  import { getPredictionStatus, type PredictionData } from "#lib/api/predictions.remote.js";
+  import ForecastOffNote from "#lib/components/shared/ForecastOffNote.svelte";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { openDayInReview } from "./day-in-review";
   import { glucoseChartLabels } from "./chart-labels.svelte";
@@ -62,16 +60,16 @@
     heightClass?: string;
     demoMode?: boolean;
     /**
-     * While true the main plot is left undrawn in its reserved space, and it is drawn a frame
-     * after this turns false. The dashboard holds it until the realtime store's current reading
-     * has landed: the plot is the costliest thing on the page to draw, so drawn in the same
-     * task it delays the current reading's paint behind it.
+     * While true the main plot is left undrawn in its reserved space, and it is drawn a frame after
+     * this turns false. The dashboard holds it until the realtime store's current reading has
+     * landed: the plot is the costliest thing on the page to draw, so drawn in the same task it
+     * delays the current reading's paint behind it.
      */
     deferDrawing?: boolean;
     glucoseUnits?: GlucoseUnits;
     /**
-     * The server's rendering of the plot (`#lib/server/plot-snapshot.js`), shown until the live plot
-     * is drawn.
+     * The server's rendering of the plot (`#lib/server/plot-snapshot.js`), shown until the live
+     * plot is drawn.
      */
     plotSnapshot?: string | null;
     /** Keep the plot's size where the server reads it, to render the next document's snapshot. */
@@ -144,28 +142,44 @@
   });
 
   const chartPadding = $derived(
-    nightscout
-      ? { left: 0, right: 0, top: 0, bottom: 30 }
-      : plotPadding(compact, print.active)
+    nightscout ? { left: 0, right: 0, top: 0, bottom: 30 } : plotPadding(compact, print.active)
   );
 
-
   $effect(() => {
-    if (!recordsPlotSize || print.active || plotWidth === 0 || plotHeight === 0 || cardWidth === 0) return;
+    if (!recordsPlotSize || print.active || plotWidth === 0 || plotHeight === 0 || cardWidth === 0)
+      return;
     writePlotSize({ width: plotWidth, height: plotHeight, compact });
   });
 
   // ===== ENGINE =====
   const engine = createChartDataEngine({
-    get dateRange() { return dateRange; },
-    get focusHours() { return defaultFocusHours; },
-    get initialChartData() { return initialChartData; },
-    get initialWindowStart() { return initialWindowStart; },
-    get streamedHistoricalData() { return streamedHistoricalData; },
-    get externalPredictionData() { return externalPredictionData; },
-    get enablePredictions() { return showPredictions; },
-    get initialPredictionsAvailable() { return initialPredictionsAvailable; },
-    get demoMode() { return demoMode; },
+    get dateRange() {
+      return dateRange;
+    },
+    get focusHours() {
+      return defaultFocusHours;
+    },
+    get initialChartData() {
+      return initialChartData;
+    },
+    get initialWindowStart() {
+      return initialWindowStart;
+    },
+    get streamedHistoricalData() {
+      return streamedHistoricalData;
+    },
+    get externalPredictionData() {
+      return externalPredictionData;
+    },
+    get enablePredictions() {
+      return showPredictions;
+    },
+    get initialPredictionsAvailable() {
+      return initialPredictionsAvailable;
+    },
+    get demoMode() {
+      return demoMode;
+    },
   });
 
   // ===== POINT INSPECTION =====
@@ -180,7 +194,7 @@
       basalData: () => engine.basalData,
     },
     () => glucoseUnits,
-    canLogEvents,
+    canLogEvents
   );
 
   // ===== LEGEND STATE =====
@@ -213,12 +227,22 @@
   // A printed report is a record of what happened; a forecast made at print
   // time is not part of it.
   const effectiveShowPredictions = $derived(
-    showPredictions && engine.effectiveShowPredictions && !print.active,
+    showPredictions && engine.effectiveShowPredictions && !print.active
   );
 
   // The controls' line is held until the prediction status says nothing will fill it.
   const reservePredictionControls = $derived(
-    showPredictions && engine.predictionAvailability !== "unavailable",
+    showPredictions && engine.predictionAvailability !== "unavailable"
+  );
+
+  // The engine reads the same status on mount, so this shares its request. A forecast the caller
+  // draws (the APS one) is not the server forecast the status speaks for.
+  const forecastOff = $derived(
+    effectiveShowPredictions &&
+      externalPredictionData === undefined &&
+      engine.predictionAvailability === "available"
+      ? (getPredictionStatus({}).current?.missingSetting ?? null)
+      : null
   );
 
   let predictionModeValue = $state(predictionDisplayMode.current);
@@ -250,31 +274,27 @@
   }
 
   // ===== MINI OVERVIEW DATA =====
-  const miniPredictionData = $derived.by(() => {
-    if (!effectiveShowPredictions || !engine.predictionData?.curves?.main) {
-      return null;
-    }
-    return engine.predictionData.curves.main.map((p) => ({
-      time: new Date(p.timestamp),
-      value: p.value,
-    }));
-  });
-
+  const miniForecast = $derived(
+    effectiveShowPredictions && predictionEnabled.current && engine.predictionData
+      ? drawnForecast(engine.predictionData.curves, ForecastMode.Main)
+      : []
+  );
+  const miniAxisMax = $derived(engine.glucoseAxisMaxOver(engine.fullXDomain, miniForecast));
   const miniSelectedDomain = $derived<[Date, Date]>(
     brushDomain ?? [
       engine.displayDateRangeWithPredictions.from,
       engine.displayDateRangeWithPredictions.to,
-    ],
+    ]
   );
 
   const glucoseInspectionDialog = lazyComponent(
-    () => import("./dialogs/GlucoseInspectionDialog.svelte"),
+    () => import("./dialogs/GlucoseInspectionDialog.svelte")
   );
   const deliveryInspectionDialog = lazyComponent(
-    () => import("./dialogs/DeliveryInspectionDialog.svelte"),
+    () => import("./dialogs/DeliveryInspectionDialog.svelte")
   );
   const treatmentInspectionDialog = lazyComponent(
-    () => import("./dialogs/TreatmentInspectionDialog.svelte"),
+    () => import("./dialogs/TreatmentInspectionDialog.svelte")
   );
   syncInspectionDialogs(() => inspection, {
     glucose: glucoseInspectionDialog,
@@ -290,38 +310,38 @@
         <CardTitle class="flex items-center gap-2">
           Blood glucose
           {#if displayDemoMode}
-            <Badge variant="demo">
-              Demo
-            </Badge>
-        {/if}
-      </CardTitle>
+            <Badge variant="demo">Demo</Badge>
+          {/if}
+        </CardTitle>
 
-      <!-- Until the prediction status says there is nothing to show, this slot holds the
+        <!-- Until the prediction status says there is nothing to show, this slot holds the
            controls' space whether or not they render, so the plot does not move when the status
            arrives: min-h-8 is the segmented xs toggle's height (h-7 items in a p-0.5 track), and
            below @lg the controls do not fit beside the title, so the slot takes its own line. -->
-      <div
-        data-testid="prediction-controls"
-        class="flex items-center gap-2 print:hidden {reservePredictionControls
-          ? 'min-h-8 basis-full @lg:basis-auto'
-          : ''}"
-      >
-        <PredictionSettings
-          showPredictions={effectiveShowPredictions}
-          predictionMode={predictionModeValue}
-          onPredictionModeChange={handlePredictionModeChange}
-        />
+        <div
+          data-testid="prediction-controls"
+          class="flex items-center gap-2 print:hidden {reservePredictionControls
+            ? 'min-h-8 basis-full @lg:basis-auto'
+            : ''}"
+        >
+          {#if forecastOff}
+            <ForecastOffNote setting={forecastOff} class="text-xs text-muted-foreground" />
+          {:else}
+            <PredictionSettings
+              showPredictions={effectiveShowPredictions}
+              predictionMode={predictionModeValue}
+              onPredictionModeChange={handlePredictionModeChange}
+            />
+          {/if}
+        </div>
       </div>
-    </div>
-  </CardHeader>
+    </CardHeader>
   {/if}
 
   <!-- The bare plot reaches into the page's gutter only while <main> is phone-width, where
        pages pad p-3: a narrow chart on a wide page, e.g. a clock builder preview, stays in
        its box. -->
-  <CardContent
-    class={nightscout ? "p-0" : "p-0 @max-md/main:-mx-2 @2xl/chart-card:p-2"}
-  >
+  <CardContent class={nightscout ? "p-0" : "p-0 @max-md/main:-mx-2 @2xl/chart-card:p-2"}>
     <ZoomIndicator {isZoomed} brushXDomain={brushDomain} onResetZoom={resetZoom} />
 
     <GlucoseChartView
@@ -366,17 +386,16 @@
         {/if}
       {/snippet}
       {#snippet belowPlot()}
-        {#if engine.glucoseData.length > 0 && engine.thresholds.glucoseYMax !== null}
+        {#if engine.glucoseData.length > 0}
           <MiniOverviewChart
             variant={nightscout ? "nightscout" : "default"}
             data={engine.glucoseData}
             fullXDomain={[engine.fullXDomain.from, engine.fullXDomain.to]}
             selectedXDomain={miniSelectedDomain}
-            yDomain={[0, engine.thresholds.glucoseYMax]}
+            yDomain={[0, miniAxisMax]}
             expanded={true}
             onSelectionChange={(domain) => handleMiniChartBrush(domain)}
-            predictionData={miniPredictionData}
-            showPredictions={effectiveShowPredictions && predictionEnabled.current}
+            forecast={miniForecast}
             {isZoomed}
             thresholds={engine.thresholds}
             lineColorMode={chartLineColorMode.current}

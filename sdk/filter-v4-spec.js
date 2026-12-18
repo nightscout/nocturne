@@ -145,6 +145,38 @@ function openObjectSchemas(node) {
 openObjectSchemas(filteredSchemas);
 openObjectSchemas(filteredPaths);
 
+// NSwag lists an integer enum's member names in `x-enumNames`, but openapi-generator reads them
+// from `x-enum-varnames` and otherwise names each member after its value (`_0` in Swift and
+// Kotlin, `NUMBER_0` in Python), which says nothing of what the value means. A string enum's
+// members are already named from their values, so string enums are left as they are.
+//
+// The generator writes `x-enum-varnames` verbatim. A PascalCase name is how the C# and Kotlin
+// generators would name the member anyway, and sdk/name-integer-enum-members.js restyles it for
+// the other targets as they would. Neither holds for other shapes (iOS, Type_1), so such a name
+// stops the build rather than reach an SDK in a style unlike its other members.
+const PASCAL_CASE = /^[A-Z][A-Za-z0-9]*$/;
+
+function nameIntegerEnums(node, path) {
+  if (node === null || typeof node !== 'object') return;
+  const names = node['x-enumNames'];
+  if (node.type === 'integer' && Array.isArray(node.enum) && Array.isArray(names)) {
+    if (names.length !== node.enum.length) {
+      throw new Error(`${path} has ${node.enum.length} values but ${names.length} x-enumNames.`);
+    }
+    const unusable = names.filter((name) => !PASCAL_CASE.test(name));
+    if (unusable.length > 0) {
+      throw new Error(`${path} has members ${unusable.join(', ')}, which are not PascalCase: rename them in the API.`);
+    }
+    node['x-enum-varnames'] = names;
+  }
+  for (const [key, value] of Object.entries(node)) {
+    nameIntegerEnums(value, `${path}/${key}`);
+  }
+}
+
+nameIntegerEnums(filteredSchemas, '#/components/schemas');
+nameIntegerEnums(filteredPaths, '#/paths');
+
 const output = {
   openapi: spec.openapi,
   info: {

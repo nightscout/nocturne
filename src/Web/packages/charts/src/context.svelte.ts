@@ -4,6 +4,8 @@ import type { TrackLayout } from "./view/track-layout.js";
 import type { ChartFormat, GlucoseUnits } from "./format.js";
 import type { ChartLabels } from "./labels.js";
 import type { GlucoseRangePalette } from "./colors.js";
+import type { PredictionOptions } from "./options.js";
+import type { ForecastLinePoint } from "./predictions.js";
 
 export interface LegendState {
 	readonly iob: boolean;
@@ -20,6 +22,8 @@ export interface LegendState {
 	readonly activitySpans: boolean;
 	readonly pumpModes: boolean;
 	readonly expandedPumpModes: boolean;
+	/** Fluid intake dots; shown when absent. */
+	readonly fluid?: boolean;
 	toggle(key: string): void;
 }
 
@@ -54,6 +58,14 @@ export interface GlucoseChartContext {
 	readonly glucoseUnits: GlucoseUnits;
 	/** The range palette the continuous glucose colours follow; the theme's own when absent. */
 	readonly rangePalette?: GlucoseRangePalette;
+	/** What the host asks of the forecast: it is drawn when `show` and `enabled`. */
+	readonly predictions?: PredictionOptions;
+	/**
+	 * The lines of the forecast the chart draws, which the glucose axis holds; null when it draws
+	 * none. The shell decides it once: the options ask for one and the view holds prediction data,
+	 * from whichever source.
+	 */
+	readonly forecast?: ForecastLinePoint[][] | null;
 	readonly labels: ChartLabels;
 	readonly format: ChartFormat;
 }
@@ -90,18 +102,4 @@ export function partialView<K extends keyof ChartDataView>(
 ): ChartDataView {
 	// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- see the doc comment: a track-only host has no full view to give
 	return fields as ChartDataView;
-}
-
-/**
- * A context for a host that draws only the dashboard's bolus and carb markers (a report's time
- * series): they read nothing but the labels, so the view and the track layout are absent. The
- * context is typed for the whole chart, so this is asserted, as {@link partialView} is.
- */
-export function markerOnlyContext(
-	labels: ChartLabels,
-	format: ChartFormat,
-	glucoseUnits: GlucoseUnits
-): GlucoseChartContext {
-	// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- see the doc comment: a marker-only host has no view or layout to give
-	return { labels, format, glucoseUnits, printing: false } as GlucoseChartContext;
 }

@@ -87,11 +87,11 @@ public sealed class RawMmolProfileNotifier(
             // Title, subtitle and action label are i18n keys resolved by notification-labels.ts.
             await provider.GetRequiredService<IInAppNotificationService>().CreateNotificationAsync(
                 userId: owner,
-                type: InAppNotificationType.ProfileRawMmolValues.ToWireString(),
+                type: InAppNotificationType.ProfileRawMmolValues,
                 title: NotificationLabel.RawMmolProfileValues.ToWireString(),
                 subtitle: NotificationLabel.RawMmolProfileValuesSubtitle.ToWireString(),
                 sourceId: sourceId,
-                actions: [new NotificationActionDto { ActionId = "review", Label = NotificationLabel.Review.ToWireString(), Icon = "eye", Variant = "default" }],
+                actions: [new NotificationActionDto { ActionId = NotificationActionId.Review.ToWireString(), Label = NotificationLabel.Review.ToWireString(), Icon = "eye", Variant = "default" }],
                 cancellationToken: cancellationToken);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))

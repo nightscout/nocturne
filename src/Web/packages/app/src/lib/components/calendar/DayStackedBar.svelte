@@ -1,8 +1,8 @@
 <script lang="ts">
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   /**
-   * Stacked bar chart for calendar day cells showing Time in Range distribution.
-   * Uses layerchart BarChart with vertical stacking.
+   * Stacked bar chart for calendar day cells showing Time in Range distribution. Uses layerchart
+   * BarChart with vertical stacking.
    */
   import { BarChart } from "layerchart";
 

@@ -11,7 +11,12 @@
   import LimitedData from "./LimitedData.svelte";
   import ReviewNotice from "./ReviewNotice.svelte";
   import ReviewProfile from "./ReviewProfile.svelte";
-  import { DEFAULT_REVIEW_DAYS, reviewCell, type ReviewDays, type ReviewState } from "./review-lens.js";
+  import {
+    DEFAULT_REVIEW_DAYS,
+    reviewCell,
+    type ReviewDays,
+    type ReviewState,
+  } from "./review-lens.js";
 
   interface Props {
     person: TenantOverviewItem;
@@ -25,7 +30,9 @@
 
   const days = $derived(review ? lensDays : DEFAULT_REVIEW_DAYS);
   const query = $derived(
-    !review && person.tenantId ? getPersonReview({ tenantId: person.tenantId, days: DEFAULT_REVIEW_DAYS }) : null
+    !review && person.tenantId
+      ? getPersonReview({ tenantId: person.tenantId, days: DEFAULT_REVIEW_DAYS })
+      : null
   );
   const own = $derived<ReviewState>(
     !query || query.error
@@ -74,7 +81,9 @@
     {/if}
   {:else if cell.kind === "read-failed"}
     <div class="space-y-2">
-      <p class="text-sm text-muted-foreground" data-testid="person-profile-failed">The statistics did not load.</p>
+      <p class="text-sm text-muted-foreground" data-testid="person-profile-failed">
+        The statistics did not load.
+      </p>
       {#if query}
         <Button variant="outline" size="sm" onclick={() => query.refresh()}>Try again</Button>
       {/if}

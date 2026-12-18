@@ -8,6 +8,12 @@ namespace Nocturne.API.Tests.Controllers;
 /// to another, so it is allowed only where every caller gets the same bytes. <see cref="ResponseCachePolicyTests"/>
 /// covers <c>[ResponseCache]</c>; this covers the header written by hand.
 /// </summary>
+/// <remarks>
+/// A text match on purpose: the offence is the directive in a string, which binds to no symbol, and a value reaches
+/// the header through a constant, a helper's parameter or a format, so the scan takes any literal that begins with it
+/// in the file rather than following the writes it could bind. It does not see a bare <c>"public"</c> written
+/// through the header indexer, nor a typed <c>CacheControlHeaderValue</c> with <c>Public</c> set; no source writes either.
+/// </remarks>
 [Trait("Category", "Unit")]
 public partial class PublicCacheControlTests
 {
@@ -23,6 +29,7 @@ public partial class PublicCacheControlTests
     private static partial Regex PublicCacheControl();
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void OnlyTheAllowlistSetsAPublicCacheControl()
     {
         var setters = RepoSources.Under("src")

@@ -11,6 +11,7 @@ using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Cache.Abstractions;
 using Nocturne.Infrastructure.Data;
@@ -55,6 +56,7 @@ public class DataOverviewServiceDuplicateFlagSqlTests : IDisposable
                 new ShareClockDouble(therapySettings.Object),
                 NullLogger<TenantClockResolver>.Instance),
             new Mock<IStatisticsService>().WithRealTimeInRange().Object,
+            Mock.Of<IPatientRecordRepository>(),
             InsulinDeliveryReaders.OverFactory(new TestNocturneDbContextFactory(_context)),
             TestTenantCache.Create(),
             TimeProvider.System, NullLogger<DataOverviewService>.Instance);

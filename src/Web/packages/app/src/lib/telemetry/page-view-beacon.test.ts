@@ -98,7 +98,14 @@ describe("PUBLIC_PAGE_COUNTS_ENABLED", () => {
     const { variables } = await import("../../env");
     const parse = variables.PUBLIC_PAGE_COUNTS_ENABLED.schema["~standard"].validate;
 
-    for (const [value, on] of [[undefined, false], ["", false], ["false", false], ["1", false], ["TRUE", false], ["true", true]] as const) {
+    for (const [value, on] of [
+      [undefined, false],
+      ["", false],
+      ["false", false],
+      ["1", false],
+      ["TRUE", false],
+      ["true", true],
+    ] as const) {
       expect(await parse(value)).toEqual({ value: on });
     }
   });

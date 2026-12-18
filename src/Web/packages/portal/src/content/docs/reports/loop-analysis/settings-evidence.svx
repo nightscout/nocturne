@@ -17,7 +17,7 @@ Settings evidence compares your profile with your data, for three settings:
   (midnight to 6 am), morning (6 am to 11 am), midday (11 am to 5 pm) and evening
   (5 pm to midnight).
 
-The [Loop Analysis overview](/docs/reports/loop-analysis) tells you about the
+The [Loop analysis overview](/docs/reports/loop-analysis) tells you about the
 filters, net loop correction and how to read the charts. They are the same on
 all the pages.
 

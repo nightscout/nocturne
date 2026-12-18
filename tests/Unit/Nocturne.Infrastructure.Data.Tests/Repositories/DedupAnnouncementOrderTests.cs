@@ -43,7 +43,7 @@ public sealed class DedupAnnouncementOrderTests : IDisposable
         var context = _db.CreateContext();
         context.TenantId = TenantId;
         return new BolusRepository(
-            new TestNocturneDbContextFactory(context), _linker.Object, Mock.Of<IAuditContext>(),
+            new TestNocturneDbContextFactory(context), _linker.Object, new TestAuditActor(),
             NullLogger<BolusRepository>.Instance, _changes.Object);
     }
 

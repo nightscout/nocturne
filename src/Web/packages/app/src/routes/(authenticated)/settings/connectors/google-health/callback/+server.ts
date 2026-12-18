@@ -7,8 +7,8 @@ import {
 import type { RequestHandler } from "./$types";
 
 /**
- * The problem `detail` the API answered with, when it is a code the page has a sentence for.
- * The body is read as in {@link parseErrorBody}.
+ * The problem `detail` the API answered with, when it is a code the page has a sentence for. The
+ * body is read as in {@link parseErrorBody}.
  */
 function failureCode(err: unknown): GoogleHealthErrorCode | "failed" {
   const thrown = err && typeof err === "object" && "detail" in err ? err.detail : undefined;

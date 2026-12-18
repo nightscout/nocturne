@@ -35,10 +35,38 @@ public class PredictionServiceTests
         SeedCurrentEntry();
         var service = Build(orefVersion: null, status: null);
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => service.GetPredictionsAsync());
+        var ex = await Assert.ThrowsAsync<NoForecastToGiveException>(() => service.GetPredictionsAsync());
 
         Assert.Equal("The oref library is not available", ex.Message);
         _entries.Verify(e => e.GetCurrentEntryAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task NoReadings_AreNoForecastToGive()
+    {
+        SeedCurrentEntry();
+        _entries
+            .Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<Entry>());
+        var service = Build(orefVersion: "test", status: null);
+
+        var ex = await Assert.ThrowsAsync<NoForecastToGiveException>(() => service.GetPredictionsAsync());
+
+        Assert.Equal("No glucose readings available for predictions", ex.Message);
+    }
+
+    [Fact]
+    public async Task OnlyReadingsOfZero_AreNoForecastToGive()
+    {
+        SeedCurrentEntry();
+        _entries
+            .Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { new Entry { Sgv = 0, Mgdl = 0, Mills = 1_000_000 } });
+        var service = Build(orefVersion: "test", status: null);
+
+        var ex = await Assert.ThrowsAsync<NoForecastToGiveException>(() => service.GetPredictionsAsync());
+
+        Assert.Equal("No valid glucose readings available", ex.Message);
     }
 
     [Fact]
@@ -50,7 +78,7 @@ public class PredictionServiceTests
             .ReturnsAsync(new[] { new Entry { Sgv = 150, Mgdl = 150, Mills = 1_000_000 } });
         var service = Build(orefVersion: "test", status: null);
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => service.GetPredictionsAsync());
+        var ex = await Assert.ThrowsAsync<NoForecastToGiveException>(() => service.GetPredictionsAsync());
 
         Assert.Equal("The glucose status could not be calculated", ex.Message);
         _entries.Verify(e => e.GetCurrentEntryAsync(It.IsAny<CancellationToken>()), Times.Never);
@@ -127,6 +155,7 @@ public class PredictionServiceTests
         var ex = await Assert.ThrowsAsync<NoForecastException>(() => service.GetPredictionsAsync());
 
         Assert.Equal(MissingTherapySetting.InsulinActionTime, ex.Missing);
+        Assert.Equal("No forecast: insulin_action_time is not set.", ex.Message);
         Assert.Null(service.Profile);
     }
 
@@ -171,7 +200,52 @@ public class PredictionServiceTests
         var ex = await Assert.ThrowsAsync<NoForecastException>(() => service.GetPredictionsAsync());
 
         Assert.Equal(MissingTherapySetting.Sensitivity, ex.Missing);
+        Assert.Equal("No forecast: sensitivity is not set.", ex.Message);
         Assert.Null(service.Profile);
+    }
+
+    [Fact]
+    public async Task MissingSetting_IsTheInsulinActionTime_FirstAndWithNoReadingRead()
+    {
+        var service = Build(
+            "test", new OrefModels.GlucoseStatus { Glucose = 150 }, therapySettings: new Mock<ITherapySettingsResolver>().Object,
+            sensitivity: Mock.Of<ISensitivityResolver>());
+
+        (await service.MissingSettingAsync()).Should().Be(MissingTherapySetting.InsulinActionTime);
+        _entries.Verify(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task MissingSetting_IsNone_WhenTheForecastIsRefusedForTooFewReadings()
+    {
+        SeedCurrentEntry();
+        _entries
+            .Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { new Entry { Sgv = 150, Mgdl = 150, Mills = 1_000_000 } });
+        var service = Build(orefVersion: "test", status: null, therapySettings: SettingsWithDia().Object);
+
+        await Assert.ThrowsAsync<NoForecastToGiveException>(() => service.GetPredictionsAsync());
+        (await service.MissingSettingAsync()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task MissingSetting_IsTheSensitivity_WhenOnlyThatIsNotSet()
+    {
+        var service = Build(
+            "test", new OrefModels.GlucoseStatus { Glucose = 150 }, therapySettings: SettingsWithDia().Object,
+            sensitivity: Mock.Of<ISensitivityResolver>());
+
+        (await service.MissingSettingAsync()).Should().Be(MissingTherapySetting.Sensitivity);
+    }
+
+    [Fact]
+    public async Task MissingSetting_IsNone_WhenBothAreSet_WithNoCarbRatio()
+    {
+        var service = Build(
+            "test", new OrefModels.GlucoseStatus { Glucose = 150 }, therapySettings: SettingsWithDia().Object,
+            carbRatio: Mock.Of<ICarbRatioResolver>());
+
+        (await service.MissingSettingAsync()).Should().BeNull();
     }
 
     [Fact]
@@ -251,7 +325,7 @@ public class PredictionServiceTests
             "test", new OrefModels.GlucoseStatus { Glucose = 150 }, Treatments(carbsOnBoard: true),
             therapySettings: SettingsWithDia().Object, runThrough: true, orefGivesIob: false);
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => service.GetPredictionsAsync());
+        var ex = await Assert.ThrowsAsync<NoForecastToGiveException>(() => service.GetPredictionsAsync());
 
         Assert.Equal("oref could not calculate IOB, so there is no forecast", ex.Message);
         service.PredictionProfile.Should().BeNull();
@@ -305,6 +379,7 @@ public class PredictionServiceTests
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => service.GetPredictionsAsync());
 
         Assert.IsNotType<NoForecastException>(ex);
+        Assert.IsNotType<NoForecastToGiveException>(ex);
         Assert.Equal("The profile could not be read, so there is no forecast.", ex.Message);
         Assert.Same(failure, ex.InnerException);
         VerifyWarned(logger, failure);

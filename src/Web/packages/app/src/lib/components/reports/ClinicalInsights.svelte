@@ -35,12 +35,7 @@
 </script>
 
 <script lang="ts">
-  import {
-    Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-  } from "#lib/components/ui/card/index.js";
+  import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import { Badge, type BadgeVariant } from "#lib/components/ui/badge/index.js";
   import Lightbulb from "@lucide/svelte/icons/lightbulb";
   import TrendingUp from "@lucide/svelte/icons/trending-up";

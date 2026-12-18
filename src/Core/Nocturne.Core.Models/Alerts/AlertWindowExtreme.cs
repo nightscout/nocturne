@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models.Alerts;
@@ -10,8 +11,8 @@ namespace Nocturne.Core.Models.Alerts;
 public enum AlertWindowExtreme
 {
     /// <summary>The lowest reading in the window.</summary>
-    [JsonStringEnumMemberName("min")] Min,
+    [EnumMember(Value = "min"), JsonStringEnumMemberName("min")] Min,
 
     /// <summary>The highest reading in the window.</summary>
-    [JsonStringEnumMemberName("max")] Max,
+    [EnumMember(Value = "max"), JsonStringEnumMemberName("max")] Max,
 }

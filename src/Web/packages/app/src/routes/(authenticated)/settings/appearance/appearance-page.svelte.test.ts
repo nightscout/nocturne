@@ -5,14 +5,17 @@ import type { FeatureSettings } from "@nocturne/api-client";
 import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { page as appState } from "$app/state";
 import { missingScopeError } from "#lib/forms/submit-messages.svelte.js";
+import { collapsed } from "#lib/test-utils/words.js";
 
-const { patchFeatureSettings, refresh, setPreference, sourceDefaults, toastError } = vi.hoisted(() => ({
-  patchFeatureSettings: vi.fn(),
-  sourceDefaults: { unread: false },
-  refresh: vi.fn(),
-  setPreference: vi.fn(),
-  toastError: vi.fn(),
-}));
+const { patchFeatureSettings, refresh, setPreference, sourceDefaults, toastError } = vi.hoisted(
+  () => ({
+    patchFeatureSettings: vi.fn(),
+    sourceDefaults: { unread: false },
+    refresh: vi.fn(),
+    setPreference: vi.fn(),
+    toastError: vi.fn(),
+  })
+);
 
 vi.mock("svelte-sonner", () => ({
   toast: { error: toastError, success: vi.fn() },
@@ -24,12 +27,7 @@ const stored: FeatureSettings = {
 };
 
 vi.mock("#lib/api/ui-settings.remote.js", () => ({
-  getUiSettings: () => ({
-    current: { features: stored },
-    loading: false,
-    error: undefined,
-    refresh,
-  }),
+  getUiSettings: () => remoteQuery(() => ({ features: stored }), { refresh: () => refresh() }),
 }));
 
 vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
@@ -74,8 +72,7 @@ describe("settings/appearance page", () => {
     page
       .getByText("Display preference", { exact: true })
       .element()
-      .parentElement
-      ?.querySelector<HTMLButtonElement>("[data-slot=select-trigger]");
+      .parentElement?.querySelector<HTMLButtonElement>("[data-slot=select-trigger]");
 
   const notice = "Only members who can manage this site's settings can change glucose processing.";
 
@@ -84,7 +81,7 @@ describe("settings/appearance page", () => {
 
     expect(displayPreference()?.disabled).toBe(false);
     await expect.element(page.getByRole("button", { name: "Configure" })).toBeEnabled();
-    expect(document.body.textContent).not.toContain(notice);
+    expect(collapsed(document.body.textContent)).not.toContain(notice);
   });
 
   it("keeps Configure closed until the stored source rules are read", async () => {
@@ -101,7 +98,7 @@ describe("settings/appearance page", () => {
 
     expect(displayPreference()?.disabled).toBe(true);
     await expect.element(page.getByRole("button", { name: "Configure" })).toBeDisabled();
-    expect(document.body.textContent).toContain(notice);
+    expect(collapsed(document.body.textContent)).toContain(notice);
   });
 
   it("disables glucose processing for the demo visitor, who holds tenant.settings", async () => {
@@ -110,7 +107,7 @@ describe("settings/appearance page", () => {
 
     expect(displayPreference()?.disabled).toBe(true);
     await expect.element(page.getByRole("button", { name: "Configure" })).toBeDisabled();
-    expect(document.body.textContent).toContain(notice);
+    expect(collapsed(document.body.textContent)).toContain(notice);
   });
 
   it("tells the user a refused save was refused, without naming the scope, and the list returns to the stored value", async () => {

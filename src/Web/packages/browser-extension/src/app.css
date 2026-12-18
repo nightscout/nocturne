@@ -1,0 +1,7 @@
+@import "@nocturne/ui/theme.css";
+@import "@nocturne/charts/themes/nocturne.css";
+@source "../node_modules/@nocturne/ui/src";
+/* The app's own components and helpers the pages render. */
+@source "../../app/src/lib/components/layout/NotificationItem.svelte";
+@source "../../app/src/lib/components/notifications";
+@source "../../app/src/lib/components/alerts/severity.ts";

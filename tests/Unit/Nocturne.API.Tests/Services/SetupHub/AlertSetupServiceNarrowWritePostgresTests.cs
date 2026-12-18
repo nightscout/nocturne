@@ -7,6 +7,7 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Auth;
@@ -98,14 +99,15 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
             new TenantRepository(contexts),
             Mock.Of<ITenantGlucoseUnits>(u => u.ResolveAsync(It.IsAny<CancellationToken>()) == Task.FromResult("mg/dl")),
             new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
+            new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRuleRepository(contexts, TimeProvider.System),
             classifier.Object,
             Mock.Of<ISecretEncryptionService>(),
             Mock.Of<IAlertDeliveryService>(),
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
-            TimeProvider.System);
+            TimeProvider.System,
+            TestRelayGate.Off);
         await service.SaveAsync(Caller, null, Request(70), CancellationToken.None);
         return new Setup(service, tenant, interleaving);
     }

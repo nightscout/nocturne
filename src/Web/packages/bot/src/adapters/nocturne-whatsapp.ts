@@ -1,6 +1,6 @@
 import { WhatsAppAdapter } from "@chat-adapter/whatsapp";
 import type { WebhookOptions } from "chat";
-import { errorMessage } from "../lib/error-message.js";
+import { errorMessage, fitFailureError } from "../lib/error-message.js";
 import { getScopedApiFactory } from "../lib/request-context.js";
 import { parseAlertPayload } from "../alerts/parse-dispatch.js";
 import { alertTemplateMessage, readTemplatePayload, type AlertTemplate } from "../whatsapp/alert-template.js";
@@ -254,7 +254,7 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
           }
         }
         await getScopedApiFactory()(alert.tenantSlug).alerts.markFailed(alert.deliveryId, {
-          error: failureReason(status.errors),
+          error: fitFailureError(failureReason(status.errors)),
           platformMessageId: status.id,
         });
         await window.forgetSent(status.id);
@@ -304,7 +304,7 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
           .catch((e: unknown) => this.logger.warn("Failed to release a WhatsApp template claim", { cardId, error: e }));
       }
       await alerts.markFailed(card.deliveryId, {
-        error: errorMessage(error),
+        error: fitFailureError(errorMessage(error)),
         platformMessageId: cardId,
       });
       return;
@@ -317,7 +317,7 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
         return null;
       });
     const recorded = early
-      ? alerts.markFailed(card.deliveryId, { error: early.reason, platformMessageId: sentId })
+      ? alerts.markFailed(card.deliveryId, { error: fitFailureError(early.reason), platformMessageId: sentId })
       : alerts.markDelivered(card.deliveryId, { platformMessageId: sentId });
     await recorded.catch((error: unknown) =>
       this.logger.error("Failed to record a WhatsApp alert template's outcome", { deliveryId: card.deliveryId, error }),

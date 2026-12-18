@@ -1,7 +1,8 @@
 <script lang="ts">
   import { Area, Circle, Spline, getChartContext } from "layerchart";
   import { curveMonotoneX } from "d3";
-  import type { PredictionData, PredictionDisplayMode } from "../predictions.js";
+  import { drawnForecast, forecastCone, type PredictionCurves, type PredictionData } from "../predictions.js";
+  import { PredictionDisplayMode } from "../enums.js";
   import type { ChartLabels } from "../labels.js";
 
   interface Props {
@@ -42,6 +43,8 @@
   /** Nightscout leaves forecast points under 13 mg/dL undrawn. */
   const MIN_DOT_MGDL = 13;
 
+  const NO_CURVES: PredictionCurves = { main: [], iobOnly: [], zeroTemp: [], uam: [], cob: [] };
+
   type CurveTone = "main" | "iob" | "zt" | "uam" | "cob";
   type CurveWeight = "strong" | "faint";
 
@@ -72,78 +75,22 @@
 
   const predictionEndTime = $derived(chartXDomain.to.getTime());
 
-  const predictionCurveData = $derived(
-    predictionData?.curves.main
-      .filter((p) => p.timestamp <= predictionEndTime)
-      .map((p) => ({
-        time: new Date(p.timestamp),
-        sgv: p.value,
-      })) ?? []
+  const [
+    predictionCurveData,
+    iobPredictionData,
+    zeroTempPredictionData,
+    uamPredictionData,
+    cobPredictionData,
+  ] = $derived(
+    drawnForecast(predictionData?.curves ?? NO_CURVES, PredictionDisplayMode.Lines, predictionEndTime)
   );
 
-  const iobPredictionData = $derived(
-    predictionData?.curves.iobOnly
-      .filter((p) => p.timestamp <= predictionEndTime)
-      .map((p) => ({
-        time: new Date(p.timestamp),
-        sgv: p.value,
-      })) ?? []
+  const predictionConeData = $derived(
+    forecastCone(predictionData?.curves ?? NO_CURVES, predictionEndTime).map((point) => ({
+      ...point,
+      mid: (point.min + point.max) / 2,
+    }))
   );
-
-  const uamPredictionData = $derived(
-    predictionData?.curves.uam
-      .filter((p) => p.timestamp <= predictionEndTime)
-      .map((p) => ({
-        time: new Date(p.timestamp),
-        sgv: p.value,
-      })) ?? []
-  );
-
-  const cobPredictionData = $derived(
-    predictionData?.curves.cob
-      .filter((p) => p.timestamp <= predictionEndTime)
-      .map((p) => ({
-        time: new Date(p.timestamp),
-        sgv: p.value,
-      })) ?? []
-  );
-
-  const zeroTempPredictionData = $derived(
-    predictionData?.curves.zeroTemp
-      .filter((p) => p.timestamp <= predictionEndTime)
-      .map((p) => ({
-        time: new Date(p.timestamp),
-        sgv: p.value,
-      })) ?? []
-  );
-
-  // Prediction cone data (filtered to prediction window)
-  const predictionConeData = $derived.by(() => {
-    if (!predictionData) return [];
-
-    const curves = [
-      predictionData.curves.main,
-      predictionData.curves.iobOnly,
-      predictionData.curves.zeroTemp,
-      predictionData.curves.uam,
-      predictionData.curves.cob,
-    ].filter((c) => c && c.length > 0);
-
-    if (curves.length === 0) return [];
-
-    const primaryCurve = curves[0];
-    return primaryCurve
-      .filter((point) => point.timestamp <= predictionEndTime)
-      .map((point, i) => {
-        const valuesAtTime = curves.map((c) => c[i]?.value ?? point.value);
-        return {
-          time: new Date(point.timestamp),
-          min: Math.min(...valuesAtTime),
-          max: Math.max(...valuesAtTime),
-          mid: (Math.min(...valuesAtTime) + Math.max(...valuesAtTime)) / 2,
-        };
-      });
-  });
 </script>
 
 <!-- Outside the boundary: a snippet declared inside it would be read as one of its props. -->
@@ -211,7 +158,7 @@
   {/snippet}
 
   {#if showPredictions && predictionEnabled && predictionData}
-    {#if predictionDisplayMode === "cone" && predictionConeData.length > 0}
+    {#if predictionDisplayMode === PredictionDisplayMode.Cone && predictionConeData.length > 0}
       <Area
         data={predictionConeData}
         x={(d) => d.time}
@@ -230,7 +177,7 @@
         class="stroke-pred-main stroke-1 fill-none"
         stroke-dasharray="4,2"
       />
-    {:else if predictionDisplayMode === "lines"}
+    {:else if predictionDisplayMode === PredictionDisplayMode.Lines}
       {#if predictionCurveData.length > 0}
         {@render mark(predictionCurveData, "main", "strong")}
       {/if}
@@ -246,19 +193,19 @@
       {#if cobPredictionData.length > 0}
         {@render mark(cobPredictionData, "cob", "faint")}
       {/if}
-    {:else if predictionDisplayMode === "main" && predictionCurveData.length > 0}
+    {:else if predictionDisplayMode === PredictionDisplayMode.Main && predictionCurveData.length > 0}
       {@render mark(predictionCurveData, "main", "strong")}
-    {:else if predictionDisplayMode === "iob" && iobPredictionData.length > 0}
+    {:else if predictionDisplayMode === PredictionDisplayMode.Iob && iobPredictionData.length > 0}
       {@render mark(iobPredictionData, "iob", "strong")}
-    {:else if predictionDisplayMode === "zt" && zeroTempPredictionData.length > 0}
+    {:else if predictionDisplayMode === PredictionDisplayMode.Zt && zeroTempPredictionData.length > 0}
       {@render mark(zeroTempPredictionData, "zt", "strong")}
-    {:else if predictionDisplayMode === "uam" && uamPredictionData.length > 0}
+    {:else if predictionDisplayMode === PredictionDisplayMode.Uam && uamPredictionData.length > 0}
       {@render mark(uamPredictionData, "uam", "strong")}
-    {:else if predictionDisplayMode === "cob" && cobPredictionData.length > 0}
+    {:else if predictionDisplayMode === PredictionDisplayMode.Cob && cobPredictionData.length > 0}
       {@render mark(cobPredictionData, "cob", "strong")}
     {/if}
   {/if}
-  {#if showPredictions && predictionError}
+  {#if predictionEnabled && predictionError}
     <text
       x={50}
       y={glucoseTrackTop + 20}

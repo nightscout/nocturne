@@ -2,10 +2,10 @@
  * The sign-in method that last worked, so the login form can lead with it.
  *
  * The API writes the hint alongside the session cookies (see
- * `SessionCookieExtensions.SetLastSignInCookie`), which is the only place that knows the Domain
- * the session is scoped to — a hint written on one tenant's subdomain has to be readable on the
- * apex and on sibling tenants. This side only reads it. The value is `passkey`, or `oidc:` and
- * the provider's id; it names no person and no account.
+ * `SessionCookieExtensions.SetLastSignInCookie`), which is the only place that knows the Domain the
+ * session is scoped to — a hint written on one tenant's subdomain has to be readable on the apex
+ * and on sibling tenants. This side only reads it. The value is `passkey`, or `oidc:` and the
+ * provider's id; it names no person and no account.
  */
 
 /** Methods the hint can name. A value outside this set is treated as no hint at all. */
@@ -25,12 +25,10 @@ interface Identified {
 }
 
 /**
- * Read the hint cookie's value. Returns null for an absent, empty or unrecognised value, so a
- * hint from a future version degrades to the default ordering rather than hiding a button.
+ * Read the hint cookie's value. Returns null for an absent, empty or unrecognised value, so a hint
+ * from a future version degrades to the default ordering rather than hiding a button.
  */
-export function parseLastSignIn(
-  value: string | null | undefined
-): LastSignIn | null {
+export function parseLastSignIn(value: string | null | undefined): LastSignIn | null {
   if (!value) return null;
 
   const separator = value.indexOf(":");
@@ -42,8 +40,8 @@ export function parseLastSignIn(
 }
 
 /**
- * Whether the hint names this control. An `oidc` hint names one provider, so it matches only
- * that button; every other method has a single button and matches on the method alone.
+ * Whether the hint names this control. An `oidc` hint names one provider, so it matches only that
+ * button; every other method has a single button and matches on the method alone.
  */
 export function isLastUsed(
   hint: LastSignIn | null | undefined,
@@ -57,16 +55,14 @@ export function isLastUsed(
 }
 
 /**
- * The providers with the last-used one first. Their configured order is otherwise untouched, so
- * the list a visitor with no hint sees is the one the operator ordered.
+ * The providers with the last-used one first. Their configured order is otherwise untouched, so the
+ * list a visitor with no hint sees is the one the operator ordered.
  */
 export function withLastUsedFirst<T extends Identified>(
   providers: readonly T[],
   hint: LastSignIn | null | undefined
 ): T[] {
-  const index = providers.findIndex((provider) =>
-    isLastUsed(hint, "oidc", provider.id)
-  );
+  const index = providers.findIndex((provider) => isLastUsed(hint, "oidc", provider.id));
   if (index <= 0) return [...providers];
 
   const ordered = [...providers];

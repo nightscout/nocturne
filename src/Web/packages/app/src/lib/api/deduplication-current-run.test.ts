@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  DeduplicationClient,
-  DeduplicationJobState,
-} from "@nocturne/api-client";
+import { DeduplicationClient, DeduplicationJobState } from "@nocturne/api-client";
 
 const answering = (body: string, status = 200) =>
   new DeduplicationClient("http://api.test", {
@@ -29,9 +26,7 @@ describe("the current deduplication run through the generated client", () => {
       state: DeduplicationJobState.Running,
     };
 
-    const answer = await answering(
-      JSON.stringify({ run })
-    ).getCurrentJobStatus();
+    const answer = await answering(JSON.stringify({ run })).getCurrentJobStatus();
 
     expect(answer.run?.jobId).toBe(run.jobId);
     expect(answer.run?.state).toBe(DeduplicationJobState.Running);

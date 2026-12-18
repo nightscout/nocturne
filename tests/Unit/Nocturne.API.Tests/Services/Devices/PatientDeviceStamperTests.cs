@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Timezones;
@@ -206,6 +207,56 @@ public class PatientDeviceStamperTests
         record.PatientDeviceId.Should().Be(device.Id);
     }
 
+    private static PatientDevice CatalogDevice(string catalogId)
+    {
+        var entry = DeviceCatalog.GetById(catalogId)!;
+        return new()
+        {
+            Id = Guid.NewGuid(),
+            DeviceCategory = entry.Category,
+            Manufacturer = entry.Manufacturer,
+            Model = entry.Name,
+            CatalogId = catalogId,
+            IsCurrent = true,
+        };
+    }
+
+    [Fact]
+    public async Task EversenseRecord_LinksToTheCatalogueEversenseSensor_NotAnotherCgm()
+    {
+        var eversense = CatalogDevice("eversense-365");
+        SetupDevices(CatalogDevice("dexcom-g7"), eversense);
+        var record = Reading(dataSource: DataSources.EversenseConnector);
+
+        await _stamper.StampAsync([record], [DeviceCategory.CGM], DataSources.EversenseConnector);
+
+        record.PatientDeviceId.Should().Be(eversense.Id);
+    }
+
+    [Fact]
+    public async Task TwiistPumpRecord_LinksToTheLoneCatalogueTwiist()
+    {
+        var twiist = CatalogDevice("twiist");
+        SetupDevices(twiist);
+        var record = new Bolus { Insulin = 1, Timestamp = Now, DataSource = DataSources.TwiistConnector };
+
+        await _stamper.StampAsync([record], [DeviceCategory.InsulinPump], DataSources.TwiistConnector);
+
+        record.PatientDeviceId.Should().Be(twiist.Id);
+    }
+
+    [Fact]
+    public async Task TwiistGlucoseRecord_StillLinksToThePersonsDexcom()
+    {
+        var dexcom = CatalogDevice("dexcom-g7");
+        SetupDevices(dexcom);
+        var record = Reading(dataSource: DataSources.TwiistConnector);
+
+        await _stamper.StampAsync([record], [DeviceCategory.CGM], DataSources.TwiistConnector);
+
+        record.PatientDeviceId.Should().Be(dexcom.Id);
+    }
+
     [Fact]
     public async Task BatchSource_UsedWhenRecordHasNoDataSource()
     {
@@ -260,6 +311,24 @@ public class PatientDeviceStamperTests
 
         carelinkRecord.PatientDeviceId.Should().Be(medtronic.Id);
         minimedRecord.PatientDeviceId.Should().Be(medtronic.Id);
+    }
+
+    [Fact]
+    public async Task EveryConnectorsDeclaredManufacturer_DecidesWhichDeviceItsRecordsMatch()
+    {
+        foreach (var connector in ConnectorMetadataService.GetAll()
+                     .Where(c => ConnectorMetadataService.GetRegistrationByConnectorId(c.ConnectorId)!.Manufacturer is not null))
+        {
+            var declared = ConnectorMetadataService.GetRegistrationByConnectorId(connector.ConnectorId)!.Manufacturer!;
+            var own = Cgm(declared);
+            var other = Cgm(declared == "dexcom" ? "abbott" : "dexcom");
+            SetupDevices(own, other);
+            var record = Reading(dataSource: connector.DataSourceId);
+
+            await _stamper.StampAsync([record], [DeviceCategory.CGM], batchSource: null);
+
+            record.PatientDeviceId.Should().Be(own.Id, connector.ConnectorName);
+        }
     }
 
     [Fact]

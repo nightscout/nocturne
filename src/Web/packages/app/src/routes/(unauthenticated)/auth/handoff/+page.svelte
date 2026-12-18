@@ -48,9 +48,7 @@
   <div class="container mx-auto px-4 py-16 flex justify-center">
     <Card.Root class="w-full max-w-md">
       <Card.Header class="items-center text-center">
-        <div
-          class="mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10"
-        >
+        <div class="mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
           <Loader2 class="h-6 w-6 text-primary animate-spin" />
         </div>
         <Card.Title>Signing you in</Card.Title>

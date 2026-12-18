@@ -16,11 +16,7 @@ function isSentenceCase(text: string): boolean {
   return text
     .split(/[\s-]+/)
     .slice(1)
-    .every(
-      (word) =>
-        ACRONYMS.has(word.replace(/[^A-Za-z]/g, "")) ||
-        !/^[A-Z][a-z]/.test(word)
-    );
+    .every((word) => ACRONYMS.has(word.replace(/[^A-Za-z]/g, "")) || !/^[A-Z][a-z]/.test(word));
 }
 
 const texts = CHANNEL_META.flatMap((m) =>
@@ -78,9 +74,7 @@ describe("channelText", () => {
 
     it("gives the pattern message for a destination that does not match", () => {
       const meta = findChannelMeta("discord_channel");
-      expect(destinationError(meta, "not-a-snowflake")).toBe(
-        "A channel ID is 17-20 digits."
-      );
+      expect(destinationError(meta, "not-a-snowflake")).toBe("A channel ID is 17-20 digits.");
     });
 
     it("accepts a destination that matches", () => {

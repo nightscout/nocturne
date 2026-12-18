@@ -74,40 +74,32 @@ public class SummaryService : ISummaryService
         CancellationToken cancellationToken = default
     )
     {
-        try
-        {
-            var currentTime = _time.GetUtcNow().ToUnixTimeMilliseconds();
-            var ddata = await _ddataService.GetDDataAsync(
-                currentTime,
-                DDataCollections.All,
-                cancellationToken
-            );
-            var sgvs = ProcessSgvs(ddata.Sgvs, hours);
-            var profileName = await _activeProfileResolver.GetProfileNameAsync(
-                currentTime,
-                cancellationToken
-            );
-            var profile = await ResolveActiveProfileAsync(profileName, cancellationToken);
-            var treatments = ProcessTreatments(ddata.Treatments, profile, hours);
-            var state = await ConstructStateAsync(
-                ddata,
-                await ReadIobCobAsync(cancellationToken),
-                cancellationToken
-            );
+        var currentTime = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        var ddata = await _ddataService.GetDDataAsync(
+            currentTime,
+            DDataCollections.All,
+            cancellationToken
+        );
+        var sgvs = ProcessSgvs(ddata.Sgvs, hours);
+        var profileName = await _activeProfileResolver.GetProfileNameAsync(
+            currentTime,
+            cancellationToken
+        );
+        var profile = await ResolveActiveProfileAsync(profileName, cancellationToken);
+        var treatments = ProcessTreatments(ddata.Treatments, profile, hours);
+        var state = await ConstructStateAsync(
+            ddata,
+            await ReadIobCobAsync(cancellationToken),
+            cancellationToken
+        );
 
-            return new SummaryResponse
-            {
-                Sgvs = sgvs,
-                Treatments = treatments,
-                Profile = ToStoredEntry(profile),
-                State = state,
-            };
-        }
-        catch (Exception ex)
+        return new SummaryResponse
         {
-            _logger.LogError(ex, "Error getting summary data for {Hours} hours", hours);
-            throw;
-        }
+            Sgvs = sgvs,
+            Treatments = treatments,
+            Profile = ToStoredEntry(profile),
+            State = state,
+        };
     }
 
     /// <inheritdoc />
@@ -329,74 +321,66 @@ public class SummaryService : ISummaryService
         CancellationToken cancellationToken
     )
     {
-        try
+        var properties = await _propertiesService.GetAllPropertiesAsync(
+            ddata,
+            reading,
+            cancellationToken
+        );
+
+        var state = new SummaryState();
+
+        // Nightscout's summary uses Math.round, not the display's toFixed: 0.015 is 0.02 here and "0.01" there.
+        if (reading is { HasIob: true, Iob.Iob: { } iob })
+            state.Iob = Math.Floor(iob * 100 + 0.5) / 100;
+        if (reading?.Cob is { } cob && (reading.HasCob || (properties.ContainsKey("profile") && HasTreatments(reading.Inputs))))
+            state.Cob = (int)Math.Floor(cob.Cob + 0.5);
+
+        // Extract BWP (Bolus Wizard Preview)
+        if (
+            properties.TryGetValue("bwp", out var bwpObj)
+            && bwpObj is Dictionary<string, object> bwpDict
+        )
         {
-            var properties = await _propertiesService.GetAllPropertiesAsync(
-                ddata,
-                reading,
-                cancellationToken
-            );
-
-            var state = new SummaryState();
-
-            // Nightscout's summary uses Math.round, not the display's toFixed: 0.015 is 0.02 here and "0.01" there.
-            if (reading is { HasIob: true, Iob.Iob: { } iob })
-                state.Iob = Math.Floor(iob * 100 + 0.5) / 100;
-            if (reading?.Cob is { } cob && (reading.HasCob || (properties.ContainsKey("profile") && HasTreatments(reading.Inputs))))
-                state.Cob = (int)Math.Floor(cob.Cob + 0.5);
-
-            // Extract BWP (Bolus Wizard Preview)
             if (
-                properties.TryGetValue("bwp", out var bwpObj)
-                && bwpObj is Dictionary<string, object> bwpDict
+                bwpDict.TryGetValue("bolusEstimate", out var bwpValue)
+                && double.TryParse(bwpValue?.ToString(), out var bwp)
             )
             {
-                if (
-                    bwpDict.TryGetValue("bolusEstimate", out var bwpValue)
-                    && double.TryParse(bwpValue?.ToString(), out var bwp)
-                )
-                {
-                    state.Bwp = Math.Floor(bwp * 100 + 0.5) / 100;
-                }
+                state.Bwp = Math.Floor(bwp * 100 + 0.5) / 100;
             }
+        }
 
-            // Extract device ages
-            ExtractDeviceAge(properties, "cage", "age", value => state.Cage = value);
-            ExtractDeviceAge(properties, "sage", "age", value => state.Sage = value);
-            ExtractDeviceAge(properties, "iage", "age", value => state.Iage = value);
-            ExtractDeviceAge(properties, "bage", "age", value => state.Bage = value);
-            ExtractDeviceAge(properties, "calib", "age", value => state.CalibAge = value);
+        // Extract device ages
+        ExtractDeviceAge(properties, "cage", "age", value => state.Cage = value);
+        ExtractDeviceAge(properties, "sage", "age", value => state.Sage = value);
+        ExtractDeviceAge(properties, "iage", "age", value => state.Iage = value);
+        ExtractDeviceAge(properties, "bage", "age", value => state.Bage = value);
+        ExtractDeviceAge(properties, "calib", "age", value => state.CalibAge = value);
 
-            // Calculate sensor expiration time (typical sensor life is 10-14 days, using 10 days = 240 hours)
-            if (state.Sage.HasValue)
-            {
-                const int sensorLifeHours = 240; // 10 days in hours
-                var expiresIn = sensorLifeHours - state.Sage.Value;
-                state.SensorExpiresIn = expiresIn > 0 ? expiresIn : 0;
-            }
+        // Calculate sensor expiration time (typical sensor life is 10-14 days, using 10 days = 240 hours)
+        if (state.Sage.HasValue)
+        {
+            const int sensorLifeHours = 240; // 10 days in hours
+            var expiresIn = sensorLifeHours - state.Sage.Value;
+            state.SensorExpiresIn = Math.Max(0, expiresIn);
+        }
 
-            // Extract battery level
+        // Extract battery level
+        if (
+            properties.TryGetValue("upbat", out var upbatObj)
+            && upbatObj is Dictionary<string, object> upbatDict
+        )
+        {
             if (
-                properties.TryGetValue("upbat", out var upbatObj)
-                && upbatObj is Dictionary<string, object> upbatDict
+                upbatDict.TryGetValue("level", out var batteryValue)
+                && int.TryParse(batteryValue?.ToString(), out var battery)
             )
             {
-                if (
-                    upbatDict.TryGetValue("level", out var batteryValue)
-                    && int.TryParse(batteryValue?.ToString(), out var battery)
-                )
-                {
-                    state.Battery = battery;
-                }
+                state.Battery = battery;
             }
+        }
 
-            return state;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error constructing summary state");
-            throw;
-        }
+        return state;
     }
 
     /// <inheritdoc />
@@ -534,7 +518,9 @@ public class SummaryService : ISummaryService
         if (row is null)
             return null;
 
-        var document = await _profileProjection.GetProfileByIdAsync(row.Id.ToString(), cancellationToken);
+        // As stored: only a store is read, so the remote-control registration a read lays over the newest
+        // document, and the ranking of every document that finds it, are not needed.
+        var document = await _profileProjection.GetStoredProfileByIdAsync(row.Id.ToString(), cancellationToken);
         return document?.Store.GetValueOrDefault(row.ProfileName);
     }
 

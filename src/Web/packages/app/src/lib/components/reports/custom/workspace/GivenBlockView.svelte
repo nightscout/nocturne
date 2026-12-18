@@ -49,13 +49,22 @@
   const periods = $derived(kind === "comparison" ? report.givenComparison(block) : null);
 </script>
 
-<div class="grid gap-x-6 gap-y-5 @4xl:grid-cols-[minmax(0,1fr)_20rem]" data-testid="given-workspace">
+<div
+  class="grid gap-x-6 gap-y-5 @4xl:grid-cols-[minmax(0,1fr)_20rem]"
+  data-testid="given-workspace"
+>
   <div class="min-w-0 space-y-3">
     {#if kind === "chart"}
       <p class="text-sm text-foreground" data-testid="chart-caption">{report.caption(block)}</p>
     {/if}
     <div data-testid="chart-preview">
-      <BlockPreview spec={report.previewSpec(block)} {runner} {kind} incomplete={report.incomplete(block)} announce />
+      <BlockPreview
+        spec={report.previewSpec(block)}
+        {runner}
+        {kind}
+        incomplete={report.incomplete(block)}
+        announce
+      />
     </div>
   </div>
 
@@ -65,11 +74,17 @@
   >
     {#if kind === "chart"}
       <div role="group" aria-labelledby="{id}-heading" class="space-y-2" data-testid="signal-rail">
-        <h3 id="{id}-heading" class="px-2 text-xs font-medium text-muted-foreground">On this chart</h3>
+        <h3 id="{id}-heading" class="px-2 text-xs font-medium text-muted-foreground">
+          On this chart
+        </h3>
         <ul class="space-y-0.5">
           {#each layers as layer (layer.id)}
-            <li class="flex min-h-11 items-center gap-2 rounded-md pl-2 hover:bg-accent/50 @4xl:min-h-9">
-              <span class="min-w-0 flex-1 py-1 text-sm leading-snug text-pretty wrap-break-word">{layer.name}</span>
+            <li
+              class="flex min-h-11 items-center gap-2 rounded-md pl-2 hover:bg-accent/50 @4xl:min-h-9"
+            >
+              <span class="min-w-0 flex-1 py-1 text-sm leading-snug text-pretty wrap-break-word"
+                >{layer.name}</span
+              >
               <span class="shrink-0 text-xs text-muted-foreground">{markLabel(layer.mark)}</span>
               <Button
                 variant="ghost"
@@ -87,7 +102,13 @@
         </ul>
         <SignalCatalogue {report} {source} {picks} bind:open={catalogueOpen}>
           {#snippet trigger(props)}
-            <Button {...props} variant="dashed" size="touch-sm" class="w-full justify-start" data-testid="add-signal">
+            <Button
+              {...props}
+              variant="dashed"
+              size="touch-sm"
+              class="w-full justify-start"
+              data-testid="add-signal"
+            >
               <Plus aria-hidden="true" />
               Add a signal
             </Button>
@@ -132,7 +153,9 @@
       </div>
     {:else}
       <fieldset class="space-y-2">
-        <legend class="text-xs text-muted-foreground">{kind === "figures" ? "Figures to show" : "Columns to show"}</legend>
+        <legend class="text-xs text-muted-foreground"
+          >{kind === "figures" ? "Figures to show" : "Columns to show"}</legend
+        >
         <ul class="space-y-1.5">
           {#each report.givenColumns(block) as column (column.field)}
             <li class="flex items-start gap-2">
@@ -146,7 +169,9 @@
               <div>
                 <Label for="{id}-col-{column.field}" variant="option">{column.label}</Label>
                 {#if column.reason}
-                  <p id="{id}-col-why-{column.field}" class="text-xs text-muted-foreground">{column.reason}</p>
+                  <p id="{id}-col-why-{column.field}" class="text-xs text-muted-foreground">
+                    {column.reason}
+                  </p>
                 {/if}
               </div>
             </li>
@@ -159,7 +184,13 @@
       <Collapsible.Root bind:open={titleOpen}>
         <Collapsible.Trigger>
           {#snippet child({ props }: { props: Record<string, unknown> })}
-            <Button {...props} variant="subtle" size="xs" class="group max-w-full justify-start text-left whitespace-normal" data-testid="chart-title-range">
+            <Button
+              {...props}
+              variant="subtle"
+              size="xs"
+              class="group max-w-full justify-start text-left whitespace-normal"
+              data-testid="chart-title-range"
+            >
               <ChevronRight
                 class="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
                 aria-hidden="true"

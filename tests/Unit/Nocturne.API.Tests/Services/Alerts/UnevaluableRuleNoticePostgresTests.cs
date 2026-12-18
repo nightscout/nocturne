@@ -2,8 +2,11 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.API.Tests.Services.Relay;
+using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
+using Nocturne.API.Services.Glucose;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
@@ -92,6 +95,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         public Mock<IExcursionResolutionHandler> Resolution { get; } = new();
         public Mock<IAlertRuleConditionValidator> Validator { get; } = new();
         public Mock<ISensorContextEnricher> Enricher { get; } = new();
+        public Mock<IPredictionService> Predictions { get; } = new();
         public IReadOnlySet<DndScope> Dnd { get; set; } = new HashSet<DndScope>();
 
         /// <summary>
@@ -211,7 +215,8 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
             return rules.Object;
         }
 
-        public UnevaluableRuleNotice Process(ConditionVersionLog? log = null, AlertRepository? repository = null) =>
+        public UnevaluableRuleNotice Process(
+            ConditionVersionLog? log = null, AlertRepository? repository = null, bool forecastRegistered = true) =>
             new(
                 repository ?? Counting(),
                 ChannelRepository(),
@@ -222,7 +227,27 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
                 log ?? new ConditionVersionLog(),
                 Validator.Object,
                 new FakeTimeProvider(new DateTimeOffset(Now)),
-                Log);
+                Log,
+                forecastRegistered ? Predictions.Object : null);
+
+        /// <summary>The setting the forecast lacks from now on; null when none is missing.</summary>
+        public void ForecastLacks(MissingTherapySetting? missing) =>
+            Predictions.Setup(p => p.MissingSettingAsync(It.IsAny<CancellationToken>())).ReturnsAsync(missing);
+
+        public AlertRuleSnapshot Forecasting(
+            string body = ForecastBody, AlertConditionType type = AlertConditionType.Predicted,
+            AlertRuleSeverity severity = AlertRuleSeverity.Critical) =>
+            new(RuleId, Tenant, "Urgent Low", type, body, severity, "{}", 0, false, null) { AllowThroughDnd = true };
+
+        public void VerifySentForecastOff(
+            Times times, MissingTherapySetting missing, AlertRuleSeverity severity = AlertRuleSeverity.Critical) =>
+            Delivery.Verify(d => d.DispatchAsync(
+                    It.IsAny<Guid>(),
+                    It.Is<IReadOnlyList<AlertRuleChannelSnapshot>>(c => c.Single().AlertRuleId == RuleId),
+                    It.Is<AlertPayload>(p => p.Kind == AlertPayloadKind.ForecastOff && p.MissingSetting == missing
+                                             && p.Severity == severity && p.GlucoseValue == null),
+                    It.IsAny<CancellationToken>()),
+                times);
 
         /// <summary>The members the channels are judged by; unset, the tenant's own.</summary>
         public ITenantMembershipRepository? Members { get; set; }
@@ -237,6 +262,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
                 Now,
                 Members ?? new TenantMembershipRepository(new SuppliedContextFactory(Context), AccountLinkRoutes.Off),
                 new SuppliedContextFactory(Context),
+                TestRelayGate.Off,
                 ct);
             await notice.CheckAsync(enabled, channels, ct);
         }
@@ -1119,5 +1145,275 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
 
         (await run.StandingAsync()).Should().BeEmpty();
         notice.Should().NotBeEmpty();
+    }
+
+    private const string ForecastBody = """{"schema_version": 2, "operator": "<", "value": 70, "within_minutes": 30}""";
+
+    private const string ForecastAndHigh =
+        """{"schema_version": 2, "operator": "and", "conditions": [{"type": "predicted", "predicted": {"operator": "<", "value": 70, "within_minutes": 30}}, {"type": "threshold", "threshold": {"operator": "<", "value": 120}}]}""";
+
+    private const string ForecastOrLow =
+        """{"schema_version": 2, "operator": "or", "conditions": [{"type": "predicted", "predicted": {"operator": "<", "value": 70, "within_minutes": 30}}, {"type": "threshold", "threshold": {"operator": "<", "value": 54}}]}""";
+
+    private const string NotForecastOrHigh =
+        """{"schema_version": 2, "child": {"type": "composite", "composite": {"operator": "or", "conditions": [{"type": "predicted", "predicted": {"operator": "<", "value": 70, "within_minutes": 30}}, {"type": "threshold", "threshold": {"operator": "<", "value": 120}}]}}}""";
+
+    private const string NotForecastAndHigh =
+        """{"schema_version": 2, "child": {"type": "composite", "composite": {"operator": "and", "conditions": [{"type": "predicted", "predicted": {"operator": "<", "value": 70, "within_minutes": 30}}, {"type": "threshold", "threshold": {"operator": "<", "value": 120}}]}}}""";
+
+    private const string EmptyComposite = """{"schema_version": 2, "operator": "and", "conditions": []}""";
+
+    private const string ForecastSnooze =
+        """{"snooze": {"smartSnooze": true, "conditions": [{"schema_version": 2, "type": "predicted", "predicted": {"operator": ">", "value": 90, "within_minutes": 30}}]}}""";
+
+    private const string ForecastAutoResolve =
+        """{"schema_version": 2, "type": "predicted", "predicted": {"operator": ">", "value": 90, "within_minutes": 30}}""";
+
+    [NativeFact]
+    public async Task A_rule_of_forecast_conditions_alone_is_told_once_at_its_severity_which_setting_the_forecast_lacks()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+        var process = run.Process();
+
+        await run.CheckAsync(process, Enabled(run.Forecasting()), CancellationToken.None);
+        await run.CheckAsync(process, Enabled(run.Forecasting()), CancellationToken.None);
+        await run.CheckAsync(run.Process(), Enabled(run.Forecasting()), CancellationToken.None);
+
+        run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.Sensitivity);
+        run.Delivery.Verify(d => d.DispatchAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+            It.Is<AlertPayload>(p => p.Kind != AlertPayloadKind.ForecastOff), It.IsAny<CancellationToken>()), Times.Never);
+        (await run.ExcursionsAsync()).Should().ContainSingle()
+            .Which.UnevaluableConditionVersion.Should().Be("forecast:sensitivity");
+    }
+
+    [NativeFact]
+    public async Task A_rule_whose_and_needs_the_forecast_cannot_fire_so_is_told_at_its_severity()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+
+        await run.CheckAsync(
+            run.Process(), Enabled(run.Forecasting(ForecastAndHigh, AlertConditionType.Composite)), CancellationToken.None);
+
+        run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.Sensitivity, AlertRuleSeverity.Critical);
+    }
+
+    [NativeFact]
+    public async Task A_rule_that_is_not_an_or_with_the_forecast_cannot_fire_so_is_told_at_its_severity()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+
+        await run.CheckAsync(
+            run.Process(), Enabled(run.Forecasting(NotForecastOrHigh, AlertConditionType.Not)), CancellationToken.None);
+
+        run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.Sensitivity, AlertRuleSeverity.Critical);
+    }
+
+    [NativeFact]
+    public async Task A_rule_that_is_not_an_and_with_the_forecast_can_still_fire_so_is_told_at_info()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+
+        await run.CheckAsync(
+            run.Process(), Enabled(run.Forecasting(NotForecastAndHigh, AlertConditionType.Not)), CancellationToken.None);
+
+        run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.Sensitivity, AlertRuleSeverity.Info);
+    }
+
+    [NativeFact]
+    public async Task A_forecast_rule_beside_a_rule_without_the_forecast_is_still_told()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+
+        await run.CheckAsync(
+            run.Process(), Enabled(run.Rule(Valid, id: run.OtherRuleId), run.Forecasting()), CancellationToken.None);
+
+        run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.Sensitivity);
+    }
+
+    [NativeFact]
+    public async Task A_notice_standing_when_the_forecast_service_goes_is_resolved()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+        await run.CheckAsync(run.Process(), Enabled(run.Forecasting()), CancellationToken.None);
+        var notice = (await run.StandingAsync()).Single();
+
+        await run.CheckAsync(run.Process(forecastRegistered: false), Enabled(run.Forecasting()), CancellationToken.None);
+
+        run.VerifyResolved(notice, ExcursionCloseReason.Manual);
+        (await run.StandingAsync()).Should().BeEmpty();
+    }
+
+    [NativeFact]
+    public async Task A_rule_that_reads_the_forecast_in_some_conditions_is_told_at_info_and_never_through_do_not_disturb()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.InsulinActionTime);
+
+        await run.CheckAsync(run.Process(), Enabled(run.Forecasting(ForecastOrLow, AlertConditionType.Composite)), CancellationToken.None);
+
+        run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.InsulinActionTime, AlertRuleSeverity.Info);
+    }
+
+    [NativeFact]
+    public async Task A_rule_that_reads_the_forecast_only_to_close_its_alert_is_told_at_info()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+        var rule = run.Rule(Valid, AlertRuleSeverity.Critical) with { AutoResolveEnabled = true, AutoResolveParams = ForecastAutoResolve };
+
+        await run.CheckAsync(run.Process(), Enabled(rule), CancellationToken.None);
+
+        run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.Sensitivity, AlertRuleSeverity.Info);
+    }
+
+    [NativeFact]
+    public async Task A_rule_that_reads_the_forecast_only_in_its_smart_snooze_is_told_at_info()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+        var rule = run.Rule(Valid, AlertRuleSeverity.Critical) with { ClientConfiguration = ForecastSnooze };
+
+        await run.CheckAsync(run.Process(), Enabled(rule), CancellationToken.None);
+
+        run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.Sensitivity, AlertRuleSeverity.Info);
+    }
+
+    [NativeFact]
+    public async Task Do_not_disturb_silences_the_forecast_notice_of_a_rule_that_still_fires_on_its_other_conditions()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+        run.Dnd = new HashSet<DndScope> { DndScope.All };
+
+        await run.CheckAsync(run.Process(), Enabled(run.Forecasting(ForecastOrLow, AlertConditionType.Composite)), CancellationToken.None);
+
+        run.Delivery.VerifyNoOtherCalls();
+        (await run.InstancesAsync()).Should().ContainSingle().Which.SuppressionReason.Should().Be("dnd:all");
+    }
+
+    [NativeFact]
+    public async Task A_different_missing_setting_resolves_the_notice_and_sends_one_naming_the_new_setting()
+    {
+        var run = await SeedAsync();
+        var process = run.Process();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+        await run.CheckAsync(process, Enabled(run.Forecasting()), CancellationToken.None);
+        var first = (await run.StandingAsync()).Single();
+
+        run.ForecastLacks(MissingTherapySetting.InsulinActionTime);
+        await run.CheckAsync(process, Enabled(run.Forecasting()), CancellationToken.None);
+
+        run.VerifyResolved(first, ExcursionCloseReason.Manual);
+        run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.Sensitivity);
+        run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.InsulinActionTime);
+        (await run.StandingAsync()).Should().ContainSingle().Which.Should().NotBe(first);
+    }
+
+    [NativeFact]
+    public async Task Setting_what_the_forecast_lacks_resolves_the_notice()
+    {
+        var run = await SeedAsync();
+        var process = run.Process();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+        await run.CheckAsync(process, Enabled(run.Forecasting()), CancellationToken.None);
+        var notice = (await run.StandingAsync()).Single();
+
+        run.ForecastLacks(null);
+        await run.CheckAsync(process, Enabled(run.Forecasting()), CancellationToken.None);
+
+        run.VerifyResolved(notice, ExcursionCloseReason.Manual);
+        (await run.StandingAsync()).Should().BeEmpty();
+    }
+
+    [NativeFact]
+    public async Task An_edit_that_drops_the_forecast_condition_resolves_the_notice()
+    {
+        var run = await SeedAsync();
+        var process = run.Process();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+        await run.CheckAsync(process, Enabled(run.Forecasting()), CancellationToken.None);
+        var notice = (await run.StandingAsync()).Single();
+
+        await run.CheckAsync(process, Enabled(run.Rule(Valid)), CancellationToken.None);
+
+        run.VerifyResolved(notice, ExcursionCloseReason.Manual);
+        (await run.StandingAsync()).Should().BeEmpty();
+        run.VerifySentForecastOff(Times.Once(), MissingTherapySetting.Sensitivity);
+    }
+
+    [NativeFact]
+    public async Task Disabling_the_rule_resolves_the_notice()
+    {
+        var run = await SeedAsync();
+        var process = run.Process();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+        await run.CheckAsync(process, Enabled(run.Forecasting()), CancellationToken.None);
+        var notice = (await run.StandingAsync()).Single();
+
+        await run.CheckAsync(process, Enabled(), CancellationToken.None);
+
+        run.VerifyResolved(notice, ExcursionCloseReason.RuleDisabled);
+        (await run.StandingAsync()).Should().BeEmpty();
+    }
+
+    [NativeFact]
+    public async Task Nothing_is_sent_while_no_setting_the_forecast_needs_is_missing()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(null);
+
+        await run.CheckAsync(run.Process(), Enabled(run.Forecasting()), CancellationToken.None);
+
+        run.Delivery.VerifyNoOtherCalls();
+        (await run.StandingAsync()).Should().BeEmpty();
+    }
+
+    [NativeFact]
+    public async Task A_rule_that_does_not_read_the_forecast_is_not_told_and_the_settings_are_not_read()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+
+        await run.CheckAsync(run.Process(), Enabled(run.Rule(Valid)), CancellationToken.None);
+
+        run.Delivery.VerifyNoOtherCalls();
+        run.Predictions.Verify(p => p.MissingSettingAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [NativeFact]
+    public async Task A_rule_whose_body_has_no_conditions_does_not_read_the_forecast()
+    {
+        var run = await SeedAsync();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+
+        await run.CheckAsync(
+            run.Process(), Enabled(run.Rule(EmptyComposite) with { ConditionType = AlertConditionType.Composite }),
+            CancellationToken.None);
+
+        run.Predictions.Verify(p => p.MissingSettingAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [NativeFact]
+    public async Task A_failure_reading_the_settings_leaves_the_notice_standing_until_the_next_run()
+    {
+        var run = await SeedAsync();
+        var process = run.Process();
+        run.ForecastLacks(MissingTherapySetting.Sensitivity);
+        await run.CheckAsync(process, Enabled(run.Forecasting()), CancellationToken.None);
+        var notice = (await run.StandingAsync()).Single();
+
+        run.Predictions.Setup(p => p.MissingSettingAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Npgsql.NpgsqlException("connection refused"));
+        await run.CheckAsync(process, Enabled(run.Forecasting()), CancellationToken.None);
+
+        (await run.StandingAsync()).Should().Equal(notice);
+        run.Resolution.Verify(h => h.HandleClosedAsync(It.IsAny<ExcursionTransition>(), run.Tenant, It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 }

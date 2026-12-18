@@ -41,9 +41,7 @@ describe("settings/admin/connector-cursors", () => {
 
   async function startReset() {
     tenantsImpl = () =>
-      Promise.resolve([
-        { id: "tenant", displayName: "Example", slug: "example" },
-      ]);
+      Promise.resolve([{ id: "tenant", displayName: "Example", slug: "example" }]);
     connectorsResult = {
       connectors: [{ connectorName: "GoogleHealth", isHealthy: true }],
     };
@@ -51,9 +49,7 @@ describe("settings/admin/connector-cursors", () => {
 
     await page.getByText("Select a tenant", { exact: true }).click();
     await page.getByRole("option", { name: "Example (example)" }).click();
-    await page
-      .getByRole("button", { name: "Reset cursors", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Reset cursors", exact: true }).click();
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "Reset cursors", exact: true })
@@ -68,16 +64,12 @@ describe("settings/admin/connector-cursors", () => {
     await startReset();
 
     await expect.element(page.getByText(copy)).toBeVisible();
-    await expect
-      .element(page.getByText(code, { exact: true }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText(code, { exact: true })).not.toBeInTheDocument();
   });
 
   it("renders localized copy for the connector reset failure code", async () => {
     tenantsImpl = () =>
-      Promise.resolve([
-        { id: "tenant", displayName: "Example", slug: "example" },
-      ]);
+      Promise.resolve([{ id: "tenant", displayName: "Example", slug: "example" }]);
     connectorsResult = {
       connectors: [{ connectorName: "GoogleHealth", isHealthy: true }],
     };
@@ -85,9 +77,7 @@ describe("settings/admin/connector-cursors", () => {
 
     await page.getByText("Select a tenant", { exact: true }).click();
     await page.getByRole("option", { name: "Example (example)" }).click();
-    await page
-      .getByRole("button", { name: "Reset cursors", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Reset cursors", exact: true }).click();
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "Reset cursors", exact: true })
@@ -106,15 +96,12 @@ describe("settings/admin/connector-cursors", () => {
   });
 
   it("shows the server's reason when the tenant list cannot load", async () => {
-    tenantsImpl = () =>
-      rejection(503, "Tenant directory is locked while a restore runs.");
+    tenantsImpl = () => rejection(503, "Tenant directory is locked while a restore runs.");
 
     render(ConnectorCursorsPage, {});
 
     await expect
-      .element(
-        page.getByText("Tenant directory is locked while a restore runs.")
-      )
+      .element(page.getByText("Tenant directory is locked while a restore runs."))
       .toBeVisible();
   });
 
@@ -123,8 +110,6 @@ describe("settings/admin/connector-cursors", () => {
 
     render(ConnectorCursorsPage, {});
 
-    await expect
-      .element(page.getByText("Failed to load tenants."))
-      .toBeVisible();
+    await expect.element(page.getByText("Failed to load tenants.")).toBeVisible();
   });
 });

@@ -12,5 +12,7 @@ export function loopAnalysisMark(key: LoopAnalysisTourKey) {
 
 /** The mark that explains the report header's pages and Filters, on a Loop Analysis page only. */
 export function loopAnalysisHeaderMark() {
-  return loopAnalysisPageAt(page.url.pathname) ? loopAnalysisMark("loop-analysis-pages.switcher") : undefined;
+  return loopAnalysisPageAt(page.url.pathname)
+    ? loopAnalysisMark("loop-analysis-pages.switcher")
+    : undefined;
 }

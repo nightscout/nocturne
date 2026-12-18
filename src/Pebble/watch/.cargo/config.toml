@@ -1,0 +1,5 @@
+# The firmware loads an app at any address and patches only absolute words in .text and .data and
+# the entries of .got (the SDK's inject_metadata.py). Position-independent code keeps the compiler
+# from emitting MOVW/MOVT absolute pairs, which the loader cannot patch.
+[target.thumbv7m-none-eabi]
+rustflags = ["-C", "relocation-model=pie"]

@@ -11,8 +11,8 @@ export function entryReadingIdentity(entry: Entry): string {
 
 /**
  * Whether a held entry is the one `doc` names: by `_id` when the event carries one, else by its
- * reading. Two uploaders can report one reading under their own ids, so the reading never stands
- * in for an id: an id that no entry holds names no entry.
+ * reading. Two uploaders can report one reading under their own ids, so the reading never stands in
+ * for an id: an id that no entry holds names no entry.
  */
 export function namedEntry(doc: Entry): (entry: Entry) => boolean {
   const id = doc._id;
@@ -23,8 +23,8 @@ export function namedEntry(doc: Entry): (entry: Entry) => boolean {
 }
 
 /**
- * The pending entries that match neither a known entry nor an earlier pending
- * one, by `_id` or by reading.
+ * The pending entries that match neither a known entry nor an earlier pending one, by `_id` or by
+ * reading.
  */
 export function unseenEntries(known: readonly Entry[], pending: readonly Entry[]): Entry[] {
   const ids = new Set(

@@ -9,6 +9,7 @@
   import { goto, replaceState } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import {
     createCustomReport,
@@ -23,9 +24,17 @@
   import StarterList from "#lib/components/reports/custom/workspace/StarterList.svelte";
   import DraftNotice from "#lib/components/reports/custom/workspace/DraftNotice.svelte";
   import DraftConflict from "#lib/components/reports/custom/workspace/DraftConflict.svelte";
-  import { openRequest, specOver, withoutRequest } from "#lib/components/reports/custom/workspace/open-as-custom.js";
+  import {
+    openRequest,
+    specOver,
+    withoutRequest,
+  } from "#lib/components/reports/custom/workspace/open-as-custom.js";
   import { summarise } from "#lib/components/reports/custom/workspace/report-summary.js";
-  import { NEW_REPORT, ReportDraft, draftOwner } from "#lib/components/reports/custom/workspace/report-draft.svelte.js";
+  import {
+    NEW_REPORT,
+    ReportDraft,
+    draftOwner,
+  } from "#lib/components/reports/custom/workspace/report-draft.svelte.js";
   import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { tick, untrack } from "svelte";
@@ -46,7 +55,10 @@
   let looked = false;
   /** The ready-made report a report page asked to open, read once from the link. */
   const asked = openRequest(page.url.searchParams);
-  /** The report a report page asked to open, held while the member decides what to do with their unsaved report. */
+  /**
+   * The report a report page asked to open, held while the member decides what to do with their
+   * unsaved report.
+   */
   let opening = $state<{ name: string; report: Report } | null>(null);
   /** The ready-made report a link named that this page cannot open, or null. */
   let unopened = $state<string | null>(null);
@@ -59,14 +71,22 @@
     if (!ready) return;
     looked = true;
     untrack(() => {
-      const restored = draft.open(null, null, (d) => Report.fromState(known, d.version, d.state, minuteLabel, spanLabel));
+      const restored = draft.open(null, null, (d) =>
+        Report.fromState(known, d.version, d.state, minuteLabel, spanLabel)
+      );
       if (restored) report = restored;
       if (asked) open(known, ready);
     });
   });
 
-  /** Opens the report the link names over its range, asking first when it would replace an unsaved report. */
-  function open(known: NonNullable<typeof catalogue.current>, ready: NonNullable<typeof templates.current>) {
+  /**
+   * Opens the report the link names over its range, asking first when it would replace an unsaved
+   * report.
+   */
+  function open(
+    known: NonNullable<typeof catalogue.current>,
+    ready: NonNullable<typeof templates.current>
+  ) {
     if (!asked) return;
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL minus the hand-off, already resolved
     replaceState(withoutRequest(page.url), page.state);
@@ -86,12 +106,16 @@
     if (report) draft.keep(report);
   });
 
-  /** Opens the workspace on `made` at the top of the page: a start chosen low in the list leaves the page scrolled. */
+  /**
+   * Opens the workspace on `made` at the top of the page: a start chosen low in the list leaves the
+   * page scrolled.
+   */
   async function begin(made: Report | null) {
     if (made) draft.begin(made);
     report = made;
     await tick();
-    for (const scroller of [document.querySelector("main"), document.scrollingElement]) scroller?.scrollTo({ top: 0 });
+    for (const scroller of [document.querySelector("main"), document.scrollingElement])
+      scroller?.scrollTo({ top: 0 });
   }
 
   function discard() {
@@ -112,7 +136,7 @@
     <p class="text-sm text-muted-foreground" role="status" data-testid="clamped-note">
       Your access is limited to the last 24 hours. It cannot create reports.
     </p>
-  {:else if page.data.isHandedOffSession === true}
+  {:else if isHandedOffSession()}
     <SignInGate reason="Sign in again to make a report." />
   {:else if catalogue.current}
     {@const current = catalogue.current}
@@ -141,7 +165,8 @@
       <StarterList
         onstart={(starter) => begin(new Report(current, starter, minuteLabel, spanLabel))}
         templates={templates.current ?? []}
-        ontemplate={(template) => begin(Report.fromSpec(current, template.spec, minuteLabel, spanLabel))}
+        ontemplate={(template) =>
+          begin(Report.fromSpec(current, template.spec, minuteLabel, spanLabel))}
       />
     {:else}
       {@const made = report}

@@ -14,7 +14,10 @@
     value: string;
     onChange: (staffRule: string) => void;
     disabled?: boolean;
-    /** The team's staff see only the people in their groups, so a rule covers the staff in a group with this site. */
+    /**
+     * The team's staff see only the people in their groups, so a rule covers the staff in a group
+     * with this site.
+     */
     narrows: boolean;
   }
 

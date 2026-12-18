@@ -11,6 +11,10 @@
       "svelte": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./prewarm": {
+      "types": "./src/prewarm.ts",
+      "default": "./src/prewarm.ts"
+    },
     "./assets/*": "./assets/*"
   },
   "scripts": {
@@ -22,10 +26,11 @@
   },
   "peerDependencies": {
     "lucide": ">=0.400.0",
-    "svelte": ">=5.0.0",
+    "svelte": ">=5.20.0",
     "tailwindcss": ">=4.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.55.0",
     "@sveltejs/vite-plugin-svelte": "^5.1.1",
     "@types/node": "^24.0.0",
     "sharp": "^0.34.5",

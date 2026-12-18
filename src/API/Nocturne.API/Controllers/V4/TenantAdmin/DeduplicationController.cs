@@ -114,28 +114,30 @@ public class DeduplicationController : ControllerBase
     [HttpPost("cancel/{jobId:guid}")]
     [RemoteCommand(Invalidates = ["GetJobStatus", "GetCurrentJobStatus"])]
     [ProducesResponseType(typeof(CancelJobResponse), 200)]
+    [ProducesResponseType(403)]
     [ProducesResponseType(404)]
     [ProducesResponseType(500)]
-    public async Task<ActionResult<CancelJobResponse>> CancelJob(
+    public Task<ActionResult<CancelJobResponse>> CancelJob(
         Guid jobId,
-        CancellationToken cancellationToken = default)
-    {
-        _logger.LogInformation("Cancelling deduplication job {JobId}", jobId);
-
-        var cancelled = await _deduplication.CancelRunAsync(jobId, cancellationToken);
-
-        if (!cancelled)
+        CancellationToken cancellationToken = default) =>
+        RefusingHistoryLimitedAsync<CancelJobResponse>(async () =>
         {
-            return Problem(detail: "Job not found or already completed", statusCode: 404, title: "Not Found");
-        }
+            _logger.LogInformation("Cancelling deduplication job {JobId}", jobId);
 
-        return Ok(new CancelJobResponse
-        {
-            JobId = jobId,
-            Cancelled = true,
-            Message = "Job cancellation requested"
+            var cancelled = await _deduplication.CancelRunAsync(jobId, cancellationToken);
+
+            if (!cancelled)
+            {
+                return Problem(detail: "Job not found or already completed", statusCode: 404, title: "Not Found");
+            }
+
+            return Ok(new CancelJobResponse
+            {
+                JobId = jobId,
+                Cancelled = true,
+                Message = "Job cancellation requested"
+            });
         });
-    }
 
     /// <inheritdoc cref="IDeduplicationAdmin.GetLinkedRecordsAsync"/>
     [HttpGet("records/{recordType}/{recordId}/sources")]

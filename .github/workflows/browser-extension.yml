@@ -1,0 +1,141 @@
+name: Browser extension release
+
+# Builds the Chrome and Firefox packages of src/Web/packages/browser-extension, checks that its
+# source package rebuilds the Firefox add-on byte for byte (as addons.mozilla.org's review does),
+# and sends the packages to the stores. store/PUBLISHING.md in the package has the procedure.
+#
+# Trigger: push a tag `browser-extension-v<version>`, where <version> is the package.json version,
+# or run it manually. A manual run uploads to the stores only when `publish` is set.
+#
+# The first version in each store is submitted by hand, since the store listing is made then.
+# Later versions use these repository secrets; a store without its secrets is skipped:
+#   Chrome Web Store:    CWS_PUBLISHER_ID, CWS_EXTENSION_ID, CWS_CLIENT_ID, CWS_CLIENT_SECRET,
+#                        CWS_REFRESH_TOKEN
+#   addons.mozilla.org:  AMO_JWT_ISSUER, AMO_JWT_SECRET
+
+on:
+  push:
+    tags:
+      - "browser-extension-v*"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Upload the packages to the Chrome Web Store and addons.mozilla.org
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    defaults:
+      run:
+        working-directory: src/Web/packages/browser-extension
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-dotnet
+        with:
+          nuget-cache-key: nuget-browser-extension
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: src/Web
+      # The generated API client is not tracked; the API build writes it.
+      - name: Generate the API client
+        working-directory: .
+        run: dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true
+      - id: version
+        name: Version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if [ "$REF_TYPE" = "tag" ] && [ "$REF_NAME" != "browser-extension-v$version" ]; then
+            echo "::error::The tag $REF_NAME does not name the package version $version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Check
+        run: |
+          pnpm run check
+          pnpm run test
+          pnpm run lint:ci
+      - name: Build
+        run: |
+          pnpm run build
+          pnpm run lint:firefox
+      - name: Package
+        run: pnpm run package
+      - name: Rebuild from the source package
+        run: pnpm run verify-source
+      - uses: actions/upload-artifact@v6
+        with:
+          name: browser-extension-${{ steps.version.outputs.version }}
+          path: src/Web/packages/browser-extension/artifacts/*.zip
+          if-no-files-found: error
+
+  chrome-web-store:
+    needs: package
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+      EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+      CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+      CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+      REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+      VERSION: ${{ needs.package.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: browser-extension-${{ needs.package.outputs.version }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      # With no command the CLI uploads, then submits the upload for review; the store publishes
+      # it when the review passes.
+      - name: Upload and submit for review
+        run: |
+          if [ -z "$PUBLISHER_ID" ] || [ -z "$EXTENSION_ID" ] || [ -z "$CLIENT_ID" ] || [ -z "$CLIENT_SECRET" ] || [ -z "$REFRESH_TOKEN" ]; then
+            echo "::warning::The Chrome Web Store secrets are not set. Upload nocturne-chrome-$VERSION.zip by hand."
+            exit 0
+          fi
+          npx --yes chrome-webstore-upload-cli@4.0.2 --source "nocturne-chrome-$VERSION.zip"
+
+  addons-mozilla-org:
+    needs: package
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+      WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+      VERSION: ${{ needs.package.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: browser-extension-${{ needs.package.outputs.version }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      # A listed submission goes to AMO's review queue with its source code; AMO signs it and
+      # publishes it when the review passes, so there is nothing to wait for here.
+      - name: Submit for review
+        run: |
+          if [ -z "$WEB_EXT_API_KEY" ] || [ -z "$WEB_EXT_API_SECRET" ]; then
+            echo "::warning::The addons.mozilla.org secrets are not set. Upload nocturne-firefox-$VERSION.zip and nocturne-source-$VERSION.zip by hand."
+            exit 0
+          fi
+          mkdir firefox
+          unzip -q "nocturne-firefox-$VERSION.zip" -d firefox
+          npx --yes web-ext@10.9.0 sign \
+            --channel listed \
+            --source-dir firefox \
+            --upload-source-code "nocturne-source-$VERSION.zip" \
+            --approval-timeout 0

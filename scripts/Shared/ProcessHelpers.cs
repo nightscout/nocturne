@@ -52,7 +52,11 @@ public static class ProcessHelpers
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     /// <summary>Runs a command, streaming output directly. Throws on non-zero exit.</summary>
-    public static void Run(string command, string[] arguments, string? workingDir = null)
+    public static void Run(
+        string command,
+        string[] arguments,
+        string? workingDir = null,
+        Dictionary<string, string>? env = null)
     {
         var psi = new ProcessStartInfo(ResolveCommand(command))
         {
@@ -60,6 +64,8 @@ public static class ProcessHelpers
             WorkingDirectory = workingDir ?? Directory.GetCurrentDirectory(),
         };
         foreach (var arg in arguments) psi.ArgumentList.Add(arg);
+        if (env is not null)
+            foreach (var (key, value) in env) psi.Environment[key] = value;
 
         using var process = Process.Start(psi)
             ?? throw new InvalidOperationException($"Failed to start: {command}");

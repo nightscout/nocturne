@@ -2,6 +2,7 @@ using Nocturne.API.Tests.TestDoubles;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
@@ -47,8 +48,8 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         _factory = new TestNocturneDbContextFactory(_context);
 
         _stateSpans
-            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((StateSpan span, CancellationToken _) =>
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StateSpan span, WriteOrigin _, CancellationToken _) =>
             {
                 StoreSpan(span);
                 return span;
@@ -359,6 +360,67 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     }
 
     [Fact]
+    public async Task A_meal_resent_as_insulin_alone_drops_the_carbs_a_connector_keyed_apart()
+    {
+        var correlation = Guid.CreateVersion7();
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime;
+        _context.Boluses.Add(new BolusEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "meal-keyed",
+            Timestamp = at,
+            Insulin = 3,
+            CorrelationId = correlation,
+        });
+        _context.CarbIntakes.Add(new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "meal-keyed-carbs",
+            Timestamp = at,
+            Carbs = 40,
+            CorrelationId = correlation,
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        await DecomposeAsync(new Treatment { Id = "meal-keyed", EventType = "Meal Bolus", Mills = At, Insulin = 3 });
+
+        _context.CarbIntakes.IgnoreQueryFilters().AsNoTracking().Where(c => c.LegacyId == "meal-keyed-carbs")
+            .Should().ContainSingle().Which.DeletedAt.Should().NotBeNull();
+        _context.Boluses.AsNoTracking().Count(b => b.LegacyId == "meal-keyed").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_pulled_copy_of_the_carbs_write_back_split_off_a_meal_names_the_meal()
+    {
+        _context.CarbIntakes.Add(new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "meal-split",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
+            Carbs = 40,
+            CorrelationId = Guid.CreateVersion7(),
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        var pulled = new Treatment
+        {
+            Id = MongoObjectId.Coerce(PreBolusSplit.WriteBackCarbsId("meal-split")),
+            EventType = "Carb Correction",
+            Mills = At,
+            Carbs = 40,
+            DataSource = DataSources.NightscoutConnector,
+        };
+
+        await Decomposer().ResolveStoredIdentitiesAsync([pulled]);
+
+        pulled.Id.Should().Be("meal-split");
+    }
+
+    [Fact]
     public async Task A_meal_under_a_temp_basals_id_leaves_the_temp_basal()
     {
         _context.TempBasals.Add(new TempBasalEntity
@@ -373,5 +435,38 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
             new Treatment { Id = "syn-temp-basal", EventType = "Meal Bolus", Mills = At, Insulin = 0.0014756944 });
 
         (await _context.TempBasals.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_bolus_after_a_note_under_a_temp_basals_id_leaves_the_temp_basal()
+    {
+        _context.TempBasals.Add(new TempBasalEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "syn-temp-basal",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
+            Rate = 1.25,
+            Origin = "Algorithm",
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        await Decomposer().DecomposeBatchAsync(
+            [
+                new Treatment { Id = "syn-temp-basal", EventType = "Note", Mills = At, Notes = "n" },
+                new Treatment { Id = "syn-temp-basal", EventType = "Correction Bolus", Mills = At, Insulin = 1 },
+            ], WriteOrigin.Live);
+
+        (await _context.Boluses.CountAsync()).Should().Be(1);
+        (await _context.TempBasals.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Carbs_with_no_event_type_and_no_id_are_stored()
+    {
+        await DecomposeAsync(new Treatment { Mills = At, Carbs = 20 });
+
+        (await _context.CarbIntakes.SingleAsync()).Carbs.Should().Be(20);
     }
 }

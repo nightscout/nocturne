@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page as browser } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -9,9 +10,8 @@ let resetImpl: () => Promise<SyncResult>;
 let supportedDataTypes: string[] | undefined;
 
 vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
-  getConnectorCapabilities: () => ({
-    current: { supportedDataTypes, supportsHistoricalSync: true },
-  }),
+  getConnectorCapabilities: () =>
+    remoteQuery(() => ({ supportedDataTypes, supportsHistoricalSync: true })),
   resetConnectorCursor: (payload: unknown) => {
     sentPayload = payload;
     return resetImpl();
@@ -45,9 +45,7 @@ describe("RepullHistoryCard", () => {
     page.data = { effectivePermissions: ["glucose.read"] };
     renderCard();
 
-    await expect
-      .element(browser.getByTestId("repull-history"))
-      .not.toBeInTheDocument();
+    await expect.element(browser.getByTestId("repull-history")).not.toBeInTheDocument();
   });
 
   it("offers the control to an admin", async () => {
@@ -68,9 +66,7 @@ describe("RepullHistoryCard", () => {
     // so the date is the gate rather than a default.
     renderCard();
 
-    await expect
-      .element(browser.getByTestId("repull-history-start"))
-      .toBeDisabled();
+    await expect.element(browser.getByTestId("repull-history-start")).toBeDisabled();
   });
 
   it("sends the chosen date and only the kinds of data still ticked", async () => {
@@ -79,10 +75,7 @@ describe("RepullHistoryCard", () => {
     await browser.getByLabelText("Download from").fill("2026-07-01");
     await browser.getByTestId("repull-type-Boluses").click();
     await browser.getByTestId("repull-history-start").click();
-    await browser
-      .getByRole("button", { name: "Download history" })
-      .last()
-      .click();
+    await browser.getByRole("button", { name: "Download history" }).last().click();
 
     await vi.waitFor(() => expect(sentPayload).toBeDefined());
     expect(sentPayload).toEqual({
@@ -99,10 +92,7 @@ describe("RepullHistoryCard", () => {
 
     await browser.getByLabelText("Download from").fill("2026-07-01");
     await browser.getByTestId("repull-history-start").click();
-    await browser
-      .getByRole("button", { name: "Download history" })
-      .last()
-      .click();
+    await browser.getByRole("button", { name: "Download history" }).last().click();
 
     await expect.element(browser.getByText("Glucose: 412")).toBeVisible();
   });
@@ -111,9 +101,7 @@ describe("RepullHistoryCard", () => {
     supportedDataTypes = undefined;
     renderCard();
 
-    await expect
-      .element(browser.getByTestId("repull-type-DeviceStatus"))
-      .toBeVisible();
+    await expect.element(browser.getByTestId("repull-type-DeviceStatus")).toBeVisible();
   });
 
   it("says the work may outlive the request when it fails", async () => {
@@ -126,10 +114,7 @@ describe("RepullHistoryCard", () => {
 
     await browser.getByLabelText("Download from").fill("2026-07-01");
     await browser.getByTestId("repull-history-start").click();
-    await browser
-      .getByRole("button", { name: "Download history" })
-      .last()
-      .click();
+    await browser.getByRole("button", { name: "Download history" }).last().click();
 
     const alert = browser.getByTestId("repull-error");
     await expect.element(alert).toBeVisible();

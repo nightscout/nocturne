@@ -12,9 +12,9 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// <c>tenant_data_retention_config</c> is tenant-scoped, and its read follows the scope's tenant
 /// through the filter and row level security.
 /// </remarks>
-public class AuditConfigRepository(INocturneDbContextFactory contexts, TimeProvider? time = null) : IAuditConfigStore
+public class AuditConfigRepository(INocturneDbContextFactory contexts, TimeProvider time) : IAuditConfigStore
 {
-    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly TimeProvider _time = time;
 
     public async Task<int?> GetSoftDeleteRetentionDaysAsync(CancellationToken ct = default)
     {

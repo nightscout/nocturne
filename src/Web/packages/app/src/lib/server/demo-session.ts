@@ -18,13 +18,14 @@ export interface MintedSession {
 const AUTHENTICATED_ROUTES = "/(authenticated)";
 
 /**
- * Signs an anonymous visitor to a demo tenant's app in as its demo member within this request,
- * so the page renders signed in instead of redirecting through the demo session endpoint and
- * back. Null when the request is not eligible or the mint fails; the authenticated layout then
- * falls back to that redirect, once, behind the auto-login marker.
+ * Signs an anonymous visitor to a demo tenant's app in as its demo member within this request, so
+ * the page renders signed in instead of redirecting through the demo session endpoint and back.
+ * Null when the request is not eligible or the mint fails; the authenticated layout then falls back
+ * to that redirect, once, behind the auto-login marker.
  *
  * The call carries no instance key: a demo session is what any visitor may ask for. It does carry
- * the visitor's signed address, or the endpoint's rate limit would be one bucket for every visitor.
+ * the visitor's signed address, or the endpoint's rate limit would be one bucket for every
+ * visitor.
  */
 export async function mintDemoSession(
   event: Pick<

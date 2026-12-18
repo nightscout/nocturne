@@ -7,7 +7,11 @@
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import UserMinus from "@lucide/svelte/icons/user-minus";
   import { FormError } from "#lib/forms/index.js";
-  import { describeRemoteError, errorStatus, type ProblemCodeMessages } from "#lib/forms/submit-error.js";
+  import {
+    describeRemoteError,
+    errorStatus,
+    type ProblemCodeMessages,
+  } from "#lib/forms/submit-error.js";
   import { missingItemError } from "#lib/forms/submit-messages.svelte.js";
   import { accessEndDate } from "#lib/components/members/access-end.js";
   import TeamStaffList from "#lib/components/members/TeamStaffList.svelte";
@@ -36,7 +40,10 @@
     canStop: boolean;
     /** The caller is an owner of this site, the only one who decides about a team and its staff. */
     canDecide: boolean;
-    /** The site's roles, each saying whether the caller may give it to a team; undefined until they load. */
+    /**
+     * The site's roles, each saying whether the caller may give it to a team; undefined until they
+     * load.
+     */
     roles: TenantRoleDto[] | undefined;
     /** The site's roles did not load. */
     rolesFailed: boolean;
@@ -82,7 +89,7 @@
     done: string,
     failed: string,
     missing: string,
-    codes: ProblemCodeMessages,
+    codes: ProblemCodeMessages
   ): Promise<boolean> {
     busy = key;
     error = null;
@@ -95,7 +102,7 @@
         err,
         failed,
         { missing: () => missing, forbiddenReason: true, serverError: false },
-        codes,
+        codes
       );
       if (errorStatus(err) === 404) onStale();
       return false;
@@ -114,7 +121,7 @@
       "Staff member approved.",
       "Could not approve the staff member. Try again.",
       staffGone,
-      teamStaffDecisionProblemMessages(),
+      teamStaffDecisionProblemMessages()
     );
   }
 
@@ -125,7 +132,7 @@
       "Staff member declined.",
       "Could not decline the staff member. Try again.",
       staffGone,
-      teamStaffDecisionProblemMessages(),
+      teamStaffDecisionProblemMessages()
     );
   }
 
@@ -136,7 +143,7 @@
       "This person no longer sees this site through any team.",
       "Could not stop the access of this person. Try again.",
       "This person is no longer on the staff of a team that has access to this site.",
-      teamStaffBlockProblemMessages(),
+      teamStaffBlockProblemMessages()
     );
   }
 
@@ -147,7 +154,7 @@
       "You let this person back in. Each team gives them what it gave before.",
       "Could not let this person back in. Try again.",
       missingItemError(),
-      teamStaffBlockProblemMessages(),
+      teamStaffBlockProblemMessages()
     );
   }
 
@@ -162,7 +169,7 @@
           : "The team now decides who on its staff can see this site.",
       "Could not change the setting. Try again.",
       teamGone,
-      teamStaffDecisionProblemMessages(),
+      teamStaffDecisionProblemMessages()
     );
   }
 
@@ -173,7 +180,7 @@
       "Access of the team changed.",
       "Could not change the access of the team. Try again.",
       teamGone,
-      teamAccessEditProblemMessages(),
+      teamAccessEditProblemMessages()
     );
     if (saved) editing = false;
   }
@@ -206,7 +213,9 @@
             {/if}
           </p>
           <p class="text-sm text-muted-foreground">
-            Approved by {team.approvedByName ?? "a deleted member"} · {formatMediumDateTime(team.givenAt)}
+            Approved by {team.approvedByName ?? "a deleted member"} · {formatMediumDateTime(
+              team.givenAt
+            )}
           </p>
         </div>
         <div class="flex shrink-0 flex-wrap gap-2">
@@ -249,8 +258,8 @@
                 </Button>
               {/snippet}
               {#snippet description()}
-                Stop the access of {team.teamName}? The staff of the team lose access at once. A manager of
-                the team must ask again.
+                Stop the access of {team.teamName}? The staff of the team lose access at once. A
+                manager of the team must ask again.
               {/snippet}
             </ConfirmDialog>
           {/if}
@@ -259,7 +268,9 @@
 
       {#if canDecide && !roles && rolesFailed}
         <div class="space-y-2">
-          <FormError issues="The roles of this site did not load, so you cannot change the access of this team." />
+          <FormError
+            issues="The roles of this site did not load, so you cannot change the access of this team."
+          />
           <Button variant="outline" size="sm" onclick={onRetryRoles}>Try again</Button>
         </div>
       {/if}

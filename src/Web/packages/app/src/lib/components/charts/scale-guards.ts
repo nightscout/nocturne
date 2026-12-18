@@ -6,7 +6,9 @@ import type { ScaleBand, ScaleTime } from "d3-scale";
 // different scale is a programming error, so they throw.
 
 function isBandScale(scale: unknown): scale is ScaleBand<string> {
-  return typeof scale === "function" && "bandwidth" in scale && typeof scale.bandwidth === "function";
+  return (
+    typeof scale === "function" && "bandwidth" in scale && typeof scale.bandwidth === "function"
+  );
 }
 
 function isTimeScale(scale: unknown): scale is ScaleTime<number, number> {

@@ -1,23 +1,22 @@
-using System.Security.Cryptography;
+using System.Diagnostics;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.EntityFrameworkCore;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
-using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Entities;
-using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Controllers.V4.Monitoring;
 
 /// <summary>
-/// Invite links for alerts. Create, validate, redeem and revoke invites. An invite lasts 7 days and
-/// can be redeemed once. Redeeming an invite records who used it.
+/// Invite links for alerts. Create, validate, redeem and revoke invites. Only a member in force on the
+/// tenant can make one. An invite lasts 7 days, or until its maker's access ends if that is sooner, and
+/// can be redeemed once while its maker is a member in force. Validation answers what a redeem at the
+/// same moment would. Redeeming an invite records who used it.
 /// </summary>
 /// <remarks>
 /// An invite attaches a follower to an alert rule channel, so creating, redeeming and revoking one
@@ -26,30 +25,30 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 /// session, which holds <c>alerts.read</c>. Validation stays <c>[AllowAnonymous]</c> — the
 /// redemption flow reads it before the invitee has signed in.
 /// </remarks>
-/// <seealso cref="NocturneDbContext"/>
+/// <seealso cref="IAlertInviteRepository"/>
 [ApiController]
 [Tags("Monitoring")]
 [Route("api/v4/alert-invites")]
 public class AlertInvitesController : ControllerBase
 {
-    private readonly INocturneDbContextFactory _contextFactory;
+    private readonly IAlertInviteRepository _invites;
     private readonly IAlertRuleRepository _alertRules;
-    private readonly ILogger<AlertInvitesController> _logger;
+    private readonly TimeProvider _time;
 
     /// <summary>
     /// Initializes a new instance of <see cref="AlertInvitesController"/>.
     /// </summary>
-    /// <param name="contextFactory">Tenant-scoped factory for creating <see cref="NocturneDbContext"/> instances.</param>
+    /// <param name="invites">Reads and writes the invites.</param>
     /// <param name="alertRules">Reads the rule channels an invite attaches to.</param>
-    /// <param name="logger">Logger instance.</param>
+    /// <param name="time">Clock that dates an invite and judges its expiry.</param>
     public AlertInvitesController(
-        INocturneDbContextFactory contextFactory,
+        IAlertInviteRepository invites,
         IAlertRuleRepository alertRules,
-        ILogger<AlertInvitesController> logger)
+        TimeProvider time)
     {
-        _contextFactory = contextFactory;
+        _invites = invites;
         _alertRules = alertRules;
-        _logger = logger;
+        _time = time;
     }
 
     /// <summary>
@@ -61,6 +60,7 @@ public class AlertInvitesController : ControllerBase
     [RemoteCommand]
     [ProducesResponseType(typeof(AlertInviteResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<AlertInviteResponse>> CreateInvite(
         [FromBody] CreateAlertInviteRequest request, CancellationToken ct)
     {
@@ -74,40 +74,20 @@ public class AlertInvitesController : ControllerBase
         if (subjectId is null)
             return Unauthorized();
 
-        await using var db = await _contextFactory.CreateAsync(ct);
+        var invite = await _invites.CreateAsync(
+            new NewAlertInvite(
+                subjectId.Value,
+                request.AlertRuleChannelId,
+                request.PermissionScope ?? "view_acknowledge",
+                _time.GetUtcNow().UtcDateTime),
+            ct);
+        if (invite is null)
+            return this.ProblemWithCode(
+                AlertInviteProblemCodes.MakerNotInForce,
+                "Only a member with current access to this site can make an invite.",
+                StatusCodes.Status403Forbidden);
 
-        var tokenBytes = RandomNumberGenerator.GetBytes(32);
-        var token = Convert.ToBase64String(tokenBytes)
-            .Replace("+", "-")
-            .Replace("/", "_")
-            .TrimEnd('=');
-
-        var invite = new AlertInviteEntity
-        {
-            Id = Guid.CreateVersion7(),
-            TenantId = db.TenantId,
-            CreatedBy = subjectId.Value,
-            Token = token,
-            AlertRuleChannelId = request.AlertRuleChannelId,
-            PermissionScope = request.PermissionScope ?? "view_acknowledge",
-            IsUsed = false,
-            ExpiresAt = DateTime.UtcNow.AddDays(7),
-            CreatedAt = DateTime.UtcNow,
-        };
-
-        db.AlertInvites.Add(invite);
-        await db.SaveChangesAsync(ct);
-
-        return CreatedAtAction(nameof(ValidateInvite), new { token = invite.Token }, new AlertInviteResponse
-        {
-            Id = invite.Id,
-            Token = invite.Token,
-            AlertRuleChannelId = invite.AlertRuleChannelId,
-            PermissionScope = invite.PermissionScope,
-            IsUsed = invite.IsUsed,
-            ExpiresAt = invite.ExpiresAt,
-            CreatedAt = invite.CreatedAt,
-        });
+        return CreatedAtAction(nameof(ValidateInvite), new { token = invite.Token }, ToResponse(invite));
     }
 
     /// <summary>
@@ -122,31 +102,8 @@ public class AlertInvitesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status410Gone)]
     public async Task<ActionResult<AlertInviteResponse>> ValidateInvite([CredentialRouteValue] string token, CancellationToken ct)
     {
-        await using var db = await _contextFactory.CreateAsync(ct);
-
-        var invite = await db.AlertInvites
-            .AsNoTracking()
-            .FirstOrDefaultAsync(i => i.Token == token, ct);
-
-        if (invite is null)
-            return NotFound();
-
-        if (invite.IsUsed)
-            return Problem(detail: "Invite has already been redeemed", statusCode: 410, title: "Gone");
-
-        if (invite.ExpiresAt < DateTime.UtcNow)
-            return Problem(detail: "Invite has expired", statusCode: 410, title: "Gone");
-
-        return Ok(new AlertInviteResponse
-        {
-            Id = invite.Id,
-            Token = invite.Token,
-            AlertRuleChannelId = invite.AlertRuleChannelId,
-            PermissionScope = invite.PermissionScope,
-            IsUsed = invite.IsUsed,
-            ExpiresAt = invite.ExpiresAt,
-            CreatedAt = invite.CreatedAt,
-        });
+        var validity = await _invites.ValidateAsync(token, _time.GetUtcNow().UtcDateTime, ct);
+        return validity.Refusal is { } refusal ? Refused(refusal) : Ok(ToResponse(validity.Invite!));
     }
 
     /// <summary>
@@ -161,29 +118,8 @@ public class AlertInvitesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status410Gone)]
     public async Task<ActionResult> RedeemInvite([CredentialRouteValue] string token, CancellationToken ct)
     {
-        await using var db = await _contextFactory.CreateAsync(ct);
-
-        var invite = await db.AlertInvites
-            .FirstOrDefaultAsync(i => i.Token == token, ct);
-
-        if (invite is null)
-            return NotFound();
-
-        if (invite.IsUsed)
-            return Problem(detail: "Invite has already been redeemed", statusCode: 410, title: "Gone");
-
-        if (invite.ExpiresAt < DateTime.UtcNow)
-            return Problem(detail: "Invite has expired", statusCode: 410, title: "Gone");
-
-        var subjectId = HttpContext.GetSubjectId();
-        if (subjectId is null)
-            return Unauthorized();
-
-        invite.IsUsed = true;
-        invite.UsedBy = subjectId.Value;
-        await db.SaveChangesAsync(ct);
-
-        return NoContent();
+        var did = await _invites.RedeemAsync(token, HttpContext.GetSubjectId(), _time.GetUtcNow().UtcDateTime, ct);
+        return did == AlertInviteRedemption.Redeemed ? NoContent() : Refused(did);
     }
 
     /// <summary>
@@ -198,22 +134,41 @@ public class AlertInvitesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> RevokeInvite(Guid id, CancellationToken ct)
     {
-        await using var db = await _contextFactory.CreateAsync(ct);
-
-        var invite = await db.AlertInvites
-            .FirstOrDefaultAsync(i => i.Id == id, ct);
-
-        if (invite is null)
-            return NotFound();
-
-        if (invite.IsUsed)
-            return Problem(detail: "Cannot revoke an already-redeemed invite", statusCode: 409, title: "Conflict");
-
-        db.AlertInvites.Remove(invite);
-        await db.SaveChangesAsync(ct);
-
-        return NoContent();
+        return await _invites.RevokeAsync(id, ct) switch
+        {
+            AlertInviteRevocation.Revoked => NoContent(),
+            AlertInviteRevocation.AlreadyRedeemed => Problem(detail: "Cannot revoke an already-redeemed invite", statusCode: 409, title: "Conflict"),
+            AlertInviteRevocation.NotFound => NotFound(),
+            var other => throw new UnreachableException($"Unknown invite revocation {other}"),
+        };
     }
+
+    private ActionResult Refused(AlertInviteRedemption refusal) => refusal switch
+    {
+        AlertInviteRedemption.AlreadyRedeemed => Problem(detail: "Invite has already been redeemed", statusCode: 410, title: "Gone"),
+        AlertInviteRedemption.Expired => Problem(detail: "Invite has expired", statusCode: 410, title: "Gone"),
+        AlertInviteRedemption.NoSubject => Unauthorized(),
+        AlertInviteRedemption.NotFound => NotFound(),
+        var other => throw new UnreachableException($"Unknown invite refusal {other}"),
+    };
+
+    private static AlertInviteResponse ToResponse(AlertInviteRecord invite) => new()
+    {
+        Id = invite.Id,
+        Token = invite.Token,
+        AlertRuleChannelId = invite.AlertRuleChannelId,
+        PermissionScope = invite.PermissionScope,
+        IsUsed = invite.IsUsed,
+        ExpiresAt = invite.ExpiresAt,
+        CreatedAt = invite.CreatedAt,
+    };
+}
+
+/// <summary>The problem codes the alert invite routes answer with, which the web app words itself.</summary>
+public static class AlertInviteProblemCodes
+{
+    /// <summary>The caller holds no membership in force on the tenant, so no invite it made could be redeemed.</summary>
+    public const string MakerNotInForce = "alert_invite_maker_not_in_force";
 }
 
 #region DTOs

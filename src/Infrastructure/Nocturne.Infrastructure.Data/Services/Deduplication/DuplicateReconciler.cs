@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -186,6 +187,17 @@ public sealed class DuplicateReconciler(
                     && (s.Id == p.SupersededById || s.EndTimestamp == null))))
             .Select(p => p.CanonicalId)
             .Distinct();
+    }
+
+    /// <summary>How long one slice of <see cref="RepickRelayPrimariesAsync"/> lasts before it hands back to the scheduler.</summary>
+    internal TimeSpan RepickSliceLength { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <inheritdoc />
+    /// <remarks><see cref="RelayPrimaryRepick"/> says how.</remarks>
+    public async Task<RelayPrimaryRepickSlice> RepickRelayPrimariesAsync(JobCursor? from, CancellationToken cancellationToken = default)
+    {
+        await using var db = await contexts.CreateAsync(cancellationToken);
+        return await RelayPrimaryRepick.RunAsync(db, from, RepickSliceLength, cancellationToken);
     }
 
     /// <inheritdoc />

@@ -57,6 +57,7 @@ public class UserPreferencesControllerTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void SupportedLanguages_areTheCodesOfSupportedLocalesJson()
     {
         var path = Path.Combine(RepoTree.Root, "src", "Web", "packages", "locales", "supportedLocales.json");
@@ -104,6 +105,22 @@ public class UserPreferencesControllerTests
             .Which.Value.Should().BeOfType<ProblemDetails>().Subject;
         problem.Status.Should().Be(400);
         problem.Detail.Should().Contain("'xx' is not supported").And.Contain("cs");
+    }
+
+    [Fact]
+    public async Task UpdatePreferences_quotesALongLanguageWithinTheBound()
+    {
+        var (controller, _) = NewController();
+
+        var result = await controller.UpdatePreferences(new UpdateUserPreferencesRequest
+        {
+            PreferredLanguage = new string('x', 500),
+        });
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>()
+            .Which.Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Status.Should().Be(400);
+        problem.Detail.Should().StartWith($"Language '{new string('x', 61)}...' is not supported. Supported languages: ").And.Contain(", ");
     }
 
     [Fact]
@@ -207,6 +224,45 @@ public class UserPreferencesControllerTests
         problem.Detail.Should().StartWith("regionFormat: 'en-XX' is not allowed.");
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(45)]
+    [InlineData(300)]
+    [InlineData(-1)]
+    public async Task UpdatePreferences_rejectsPredictionMinutesTheDashboardDoesNotOffer(int minutes)
+    {
+        var (controller, _) = NewController();
+
+        var result = await controller.UpdatePreferences(new UpdateUserPreferencesRequest
+        {
+            Preferences = new UserDisplayPreferences { Prediction = new PredictionPreferences { Minutes = minutes } },
+        });
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>()
+            .Which.Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Status.Should().Be(400);
+        problem.Detail.Should().Be("prediction.minutes: must be one of 15, 30, 60, 120, 180, 240");
+    }
+
+    [Theory]
+    [InlineData(15)]
+    [InlineData(30)]
+    [InlineData(60)]
+    [InlineData(120)]
+    [InlineData(180)]
+    [InlineData(240)]
+    public async Task UpdatePreferences_persistsEachOfferedPredictionMinutes(int minutes)
+    {
+        var (controller, _) = NewController();
+
+        await controller.UpdatePreferences(new UpdateUserPreferencesRequest
+        {
+            Preferences = new UserDisplayPreferences { Prediction = new PredictionPreferences { Minutes = minutes } },
+        });
+
+        OkValue(await controller.GetPreferences()).Preferences.Prediction!.Minutes.Should().Be(minutes);
+    }
+
     [Fact]
     public async Task GetPreferences_unauthenticated_returns401()
     {
@@ -234,7 +290,7 @@ public class UserPreferencesControllerTests
         }
 
         var dbContext = new NocturneDbContext(options);
-        var controller = new UserPreferencesController(new SubjectRepository(dbContext.AsFactory(), AccountLinkRoutes.Off), NullLogger<UserPreferencesController>.Instance)
+        var controller = new UserPreferencesController(new SubjectRepository(dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System), NullLogger<UserPreferencesController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = HttpContextWith(authenticated) },
         };

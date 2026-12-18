@@ -2,7 +2,10 @@
 import { PeopleColumn, type TenantReviewThresholds } from "@nocturne/api-client";
 import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
 
-/** A column as the Columns menu names it. A glucose band is named by its edge where `thresholds`, the review's own, give it. */
+/**
+ * A column as the Columns menu names it. A glucose band is named by its edge where `thresholds`,
+ * the review's own, give it.
+ */
 export function columnName(column: PeopleColumn, thresholds?: TenantReviewThresholds): string {
   switch (column) {
     case PeopleColumn.Glucose:

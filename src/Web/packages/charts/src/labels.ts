@@ -33,6 +33,8 @@ export interface ChartLabels {
 	lastPumpSync: string;
 	notReportedByPump: string;
 	fingerstickBg: string;
+	/** A fluid intake record's name. */
+	fluid: string;
 	/** A reading the sensor marked invalid, which no statistic counts. */
 	sensorError: string;
 	/** A period statistics leave out, which the chart shades. */
@@ -56,6 +58,8 @@ export interface ChartLabels {
 	insulinAmount: (units: string) => string;
 	/** A carb amount, e.g. "30g". */
 	carbAmount: (grams: string) => string;
+	/** A fluid volume, e.g. "250 mL". */
+	fluidAmount: (milliliters: string) => string;
 	/** A basal rate, e.g. "0.80U/h". */
 	basalRate: (rate: string) => string;
 	/** A long-acting injection: its amount and, when known, the insulin's name. */
@@ -85,6 +89,7 @@ export interface SerializedChartLabels {
 type ChartLabelFunction =
 	| "insulinAmount"
 	| "carbAmount"
+	| "fluidAmount"
 	| "basalRate"
 	| "basalInjection"
 	| "rangeLimits"
@@ -98,13 +103,14 @@ type CountedLabel = "alarms" | "scheduledTrackers";
 const MANY = 7;
 
 export function serializeChartLabels(labels: ChartLabels): SerializedChartLabels {
-	const { insulinAmount, carbAmount, basalRate, basalInjection, rangeLimits, target, alarms, scheduledTrackers, mealPeriod, ...words } =
+	const { insulinAmount, carbAmount, fluidAmount, basalRate, basalInjection, rangeLimits, target, alarms, scheduledTrackers, mealPeriod, ...words } =
 		labels;
 	return {
 		words,
 		templates: {
 			insulinAmount: insulinAmount(FIRST),
 			carbAmount: carbAmount(FIRST),
+			fluidAmount: fluidAmount(FIRST),
 			basalRate: basalRate(FIRST),
 			basalInjection: basalInjection(FIRST, SECOND),
 			rangeLimits: rangeLimits(FIRST, SECOND),
@@ -132,6 +138,7 @@ export function deserializeChartLabels(data: SerializedChartLabels): ChartLabels
 		...data.words,
 		insulinAmount: (units) => fill(data.templates.insulinAmount, units),
 		carbAmount: (grams) => fill(data.templates.carbAmount, grams),
+		fluidAmount: (milliliters) => fill(data.templates.fluidAmount, milliliters),
 		basalRate: (rate) => fill(data.templates.basalRate, rate),
 		basalInjection: (units, name) => fill(data.templates.basalInjection, units, name ?? ""),
 		rangeLimits: (low, high) => fill(data.templates.rangeLimits, low, high),

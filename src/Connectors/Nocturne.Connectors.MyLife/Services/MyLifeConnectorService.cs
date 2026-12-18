@@ -26,10 +26,10 @@ public class MyLifeConnectorService(
     IMyLifeSessionCache sessionCache,
     ITenantAccessor tenantAccessor,
     MyLifeSyncService syncService,
-    IConnectorPublisher? publisher = null,
-    TimeProvider? timeProvider = null
+    TimeProvider timeProvider,
+    IConnectorPublisher? publisher = null
 ) : TokenConnectorService<MyLifeConnectorConfiguration, MyLifeAuthTokenProvider>(
-    httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, publisher, timeProvider)
+    httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, timeProvider, publisher)
 {
 
     public override string ServiceName => "MyLife";

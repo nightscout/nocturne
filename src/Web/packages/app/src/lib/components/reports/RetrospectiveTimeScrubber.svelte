@@ -57,7 +57,13 @@
   // Convert slider value back to time
   function sliderToTime(minutes: number): Date {
     const day = fromDate(date, zone);
-    return new CalendarDateTime(day.year, day.month, day.day, Math.floor(minutes / 60), minutes % 60).toDate(zone);
+    return new CalendarDateTime(
+      day.year,
+      day.month,
+      day.day,
+      Math.floor(minutes / 60),
+      minutes % 60
+    ).toDate(zone);
   }
 
   // Handle slider change
@@ -165,9 +171,7 @@
       <div class="text-2xl font-bold tabular-nums">
         {time(new Date(2000, 0, 1, 0, sliderValue))}
       </div>
-      <div class="text-xs text-muted-foreground">
-        Scrub time to see data at that moment
-      </div>
+      <div class="text-xs text-muted-foreground">Scrub time to see data at that moment</div>
     </div>
     <div class="shrink-0 whitespace-nowrap text-xs text-muted-foreground @sm:text-sm">
       {formatSliderLabel(totalMinutes - 1)}
@@ -189,12 +193,7 @@
 
   <!-- Playback Controls -->
   <div class="flex items-center justify-center gap-2">
-    <Button
-      variant="outline"
-      size="icon"
-      onclick={goToStart}
-      title="Go to start (Home)"
-    >
+    <Button variant="outline" size="icon" onclick={goToStart} title="Go to start (Home)">
       <SkipBack class="h-4 w-4" />
     </Button>
     <Button
@@ -239,13 +238,7 @@
   <div class="flex justify-between text-xs text-muted-foreground px-2">
     {#each [0, 6, 12, 18, 24] as hour (hour)}
       <span>
-        {hour === 0
-          ? "12a"
-          : hour === 12
-            ? "12p"
-            : hour > 12
-              ? `${hour - 12}p`
-              : `${hour}a`}
+        {hour === 0 ? "12a" : hour === 12 ? "12p" : hour > 12 ? `${hour - 12}p` : `${hour}a`}
       </span>
     {/each}
   </div>

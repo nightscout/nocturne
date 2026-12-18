@@ -57,7 +57,7 @@ public abstract class ConnectorCredentialVerifier<TConfig>(
 
                 await _reader.ApplySecretsAsync(config, storedSecrets, ct);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or JsonException)
+            catch (JsonException)
             {
                 return ConnectorCredentialVerificationResult.Failed("The stored configuration could not be read.");
             }

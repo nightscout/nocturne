@@ -1,9 +1,8 @@
 <script lang="ts" module>
   /**
-   * Wiring handed to the `control` snippet. Spread it onto the shadcn `Input`,
-   * `Select.Trigger`, `Switch`, `Textarea` — anything that forwards attributes
-   * to its underlying element — so the label, validation message and required
-   * state stay attached to the real control.
+   * Wiring handed to the `control` snippet. Spread it onto the shadcn `Input`, `Select.Trigger`,
+   * `Switch`, `Textarea` — anything that forwards attributes to its underlying element — so the
+   * label, validation message and required state stay attached to the real control.
    */
   export interface FormFieldControl {
     id: string;

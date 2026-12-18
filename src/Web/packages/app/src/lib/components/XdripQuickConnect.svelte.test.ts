@@ -9,25 +9,27 @@ const mocks = vi.hoisted(() => ({
   sources: [] as unknown[],
 }));
 
-vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
-  getActiveDataSources: () => ({
-    get current() {
-      return mocks.sources;
-    },
-    refresh: () => mocks.refresh(),
-  }),
-}));
+vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getActiveDataSources: () =>
+      remoteQuery(() => mocks.sources, { refresh: () => mocks.refresh() }),
+  };
+});
 
-vi.mock("#routes/(authenticated)/oauth/oauth.remote.js", () => ({
-  getDeviceInfo: (args: unknown) => createQueryResource(() => mocks.lookup(args)),
-}));
+vi.mock("#routes/(authenticated)/oauth/oauth.remote.js", async () => {
+  const { createQueryResource } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    getDeviceInfo: (args: unknown) => createQueryResource(() => mocks.lookup(args)),
+  };
+});
 
-vi.mock("#lib/api/generated/oAuths.generated.remote.js", () => ({
-  deviceApprove: (...args: unknown[]) => mocks.deviceApprove(...args),
-}));
+vi.mock("#lib/api/generated/oAuths.generated.remote.js", async () => {
+  const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
+  return { deviceApprove: remoteCommand((...args) => mocks.deviceApprove(...args)) };
+});
 
 import XdripQuickConnect from "./XdripQuickConnect.svelte";
-import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
 
 describe("XdripQuickConnect", () => {
@@ -126,7 +128,9 @@ describe("XdripQuickConnect", () => {
       const realNow = Date.now();
       vi.spyOn(Date, "now").mockReturnValue(realNow + 61_000);
       await vi.advanceTimersByTimeAsync(10_000);
-      await expect.element(page.getByText("No data from xDrip+ yet.", { exact: false })).toBeVisible();
+      await expect
+        .element(page.getByText("No data from xDrip+ yet.", { exact: false }))
+        .toBeVisible();
       const afterTimeout = checks();
 
       await vi.advanceTimersByTimeAsync(60_000);

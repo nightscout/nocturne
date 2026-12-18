@@ -3,10 +3,7 @@
   import type { WrappedDay } from "@nocturne/api-client";
   import IsoCalendar from "./IsoCalendar.svelte";
 
-  let {
-    days,
-    onphase,
-  }: { days: readonly WrappedDay[]; onphase?: (phase: number) => void } =
+  let { days, onphase }: { days: readonly WrappedDay[]; onphase?: (phase: number) => void } =
     $props();
 </script>
 

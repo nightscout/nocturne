@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V3;
+using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
@@ -42,7 +43,8 @@ public class V3FoodProfileIdentifierTests
             _profiles.Object,
             Mock.Of<IProfileWriteService>(),
             Mock.Of<IDocumentProcessingService>(),
-            NullLogger<ProfileController>.Instance)
+            NullLogger<ProfileController>.Instance,
+            Mock.Of<ICollectionLastModifiedReader>())
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

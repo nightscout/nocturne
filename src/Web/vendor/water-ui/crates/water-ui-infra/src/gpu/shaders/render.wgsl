@@ -40,8 +40,8 @@ struct RenderParams {
     surface_k1: f32,
     surface_k2: f32,
     surface_coverage_gain: f32,
-    _p2: f32,
-    _p3: f32,
+    paper_tooth: f32,
+    paper_relief: f32,
     crop: vec4<f32>,
 };
 
@@ -60,7 +60,7 @@ const MAX_BETA: f32 = 40.0;
 // Mirror optics::ALPHA_SOFTNESS and the LUMINOUS_* tuning constants.
 const ALPHA_SOFTNESS: f32 = 0.6;
 const LUMINOUS_ALPHA_TOE: f32 = 0.06;
-const LUMINOUS_ALPHA_HALF: f32 = 0.4;
+const LUMINOUS_ALPHA_HALF: f32 = 0.28;
 const LUMINOUS_ALPHA_MAX: f32 = 0.9;
 const LUMINOUS_ALPHA_GRAIN: f32 = 0.7;
 const LUMINOUS_COLOUR_FLOOR: f32 = 0.4;
@@ -76,8 +76,11 @@ const LUMINOUS_MASK_THICKNESS: f32 = 0.02;
 const MASK_MAJORITY: u32 = 5u;
 const MASK_THIN: u32 = 2u;
 const MAX_PIGMENTS: u32 = 8u;
+// Mirror optics::RELIEF_LIMIT.
+const RELIEF_LIMIT: f32 = 0.35;
 
 fn o_p() -> u32 { return 3u * R.n; }
+fn o_h() -> u32 { return 6u * R.n; }
 fn o_g(k: u32) -> u32 { return (8u + k) * R.n; }
 fn o_d(k: u32) -> u32 { return (8u + R.pigment_count + k) * R.n; }
 fn o_composite_mode() -> u32 { return (8u + 2u * R.pigment_count) * R.n + 1u; }
@@ -157,6 +160,17 @@ fn cubic_weights(t: f32) -> vec4<f32> {
     );
 }
 
+// Derivatives of `cubic_weights`; mirrors optics::cubic_weight_slopes.
+fn cubic_weight_slopes(t: f32) -> vec4<f32> {
+    let u = 1.0 - t;
+    return vec4<f32>(
+        -u * u / 2.0,
+        (3.0 * t * t - 4.0 * t) / 2.0,
+        (-3.0 * t * t + 2.0 * t + 1.0) / 2.0,
+        t * t / 2.0,
+    );
+}
+
 fn painted_amount(k: u32, x: i32, y: i32) -> f32 {
     let cx = u32(min(max(x, 0), i32(R.sim_width) - 1i));
     let cy = u32(min(max(y, 0), i32(R.sim_height) - 1i));
@@ -231,8 +245,11 @@ fn shade(x: u32, y: u32) -> vec4<f32> {
     let ty = fy - f32(y0);
     let wx = cubic_weights(tx);
     let wy = cubic_weights(ty);
+    let dwx = cubic_weight_slopes(tx);
+    let dwy = cubic_weight_slopes(ty);
 
     var depth_s = 0.0;
+    var slope_s = 0.0;
     var dep: array<f32, MAX_PIGMENTS>;
     var sus: array<f32, MAX_PIGMENTS>;
     var pres: array<f32, MAX_PIGMENTS>;
@@ -247,6 +264,7 @@ fn shade(x: u32, y: u32) -> vec4<f32> {
             let wgt = wx[ox] * wyi;
             let i = u32(cy) * w + u32(cx);
             depth_s += state[o_p() + i] * wgt;
+            slope_s += state[o_h() + i] * (dwx[ox] * wyi + wx[ox] * dwy[oy]);
             for (var k = 0u; k < R.pigment_count; k++) {
                 dep[k] += state[o_d(k) + i] * wgt;
                 sus[k] += state[o_g(k) + i] * wgt;
@@ -267,6 +285,11 @@ fn shade(x: u32, y: u32) -> vec4<f32> {
         mask = max(mask, mask_k);
     }
     let h_out = paper_out[y * R.out_width + x];
+    // optics::paper_relief: the sheet's slope toward a top-left light, as
+    // thickness, fading out below two output pixels per cell. The cell count
+    // is the whole painting's, so a crop reads the same relief.
+    let px_per_cell = min(f32(R.out_width) / R.crop.z / f32(w), f32(R.out_height) / R.crop.w / f32(h));
+    let relief = clamp(-slope_s * R.paper_relief * clamp(px_per_cell - 1.0, 0.0, 1.0), -RELIEF_LIMIT, RELIEF_LIMIT);
     let wet_look = clamp(depth_s / R.sheen_depth, 0.0, 1.0);
     let ground = 1.0 - R.wet_darken * wet_look;
     let sheen = R.wet_sheen_add * wet_look;
@@ -292,7 +315,7 @@ fn shade(x: u32, y: u32) -> vec4<f32> {
     for (var k = 0u; k < R.pigment_count; k++) {
         let base = max(dep[k] + sus[k] * R.wet_pigment_visibility, 0.0);
         let gran = optics[k * 3u + 2u].x;
-        let grain = 1.0 + gran * R.granulation_gain * (0.5 - h_out) * 2.0;
+        let grain = 1.0 + (R.paper_tooth + gran * R.granulation_gain) * (0.5 - h_out) * 2.0 + relief;
         let plain = base * share;
         let t = max(plain * max(grain, 0.0), 0.0);
         plain_thickness += plain;

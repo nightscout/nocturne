@@ -11,10 +11,9 @@ import {
 } from "@sveltejs/kit";
 
 /**
- * Only `*.svelte.test.ts` runs under vitest.browser.config.ts, which is where
- * the `@sveltejs/kit` alias to this directory's stub applies — under any other
- * config the imports above resolve to the real framework and prove nothing
- * about the stub.
+ * Only `*.svelte.test.ts` runs under vitest.browser.config.ts, which is where the `@sveltejs/kit`
+ * alias to this directory's stub applies — under any other config the imports above resolve to the
+ * real framework and prove nothing about the stub.
  */
 function thrownBy(fn: () => never): unknown {
   try {
@@ -74,10 +73,7 @@ describe("@sveltejs/kit stub", () => {
     const thrown = thrownBy(() => invalid("too short", { message: "taken" }));
 
     expect(isValidationError(thrown)).toBe(true);
-    expect(thrown).toHaveProperty("issues", [
-      { message: "too short" },
-      { message: "taken" },
-    ]);
+    expect(thrown).toHaveProperty("issues", [{ message: "too short" }, { message: "taken" }]);
   });
 
   it("returns a failure the framework's guard recognises", () => {

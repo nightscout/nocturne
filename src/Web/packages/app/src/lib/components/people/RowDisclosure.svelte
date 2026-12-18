@@ -48,7 +48,10 @@
             >
               {@render trigger()}
               {#if open}
-                <span class="pointer-events-none absolute inset-0 rounded-md bg-foreground/10" data-testid="row-disclosure-open"></span>
+                <span
+                  class="pointer-events-none absolute inset-0 rounded-md bg-foreground/10"
+                  data-testid="row-disclosure-open"
+                ></span>
               {/if}
             </Button>
           {/snippet}

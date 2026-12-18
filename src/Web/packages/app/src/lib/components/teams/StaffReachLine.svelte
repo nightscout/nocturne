@@ -45,7 +45,11 @@
       await setStaffReach({ teamId, request: { staffReach: target } });
       open = false;
     } catch (err) {
-      error = describeSubmitError(err, "Could not change the setting. Try again.", teamProblemMessages());
+      error = describeSubmitError(
+        err,
+        "Could not change the setting. Try again.",
+        teamProblemMessages()
+      );
     } finally {
       saving = false;
     }
@@ -73,12 +77,20 @@
     >
       <Dialog.Header>
         <Dialog.Title id={`${uid}-title`}>Which people the staff see</Dialog.Title>
-        <Dialog.Description>Each site still decides which staff of the team can see it.</Dialog.Description>
+        <Dialog.Description
+          >Each site still decides which staff of the team can see it.</Dialog.Description
+        >
       </Dialog.Header>
-      <RadioGroup.Root bind:value={target} aria-labelledby={`${uid}-title`} class="gap-2" disabled={saving}>
+      <RadioGroup.Root
+        bind:value={target}
+        aria-labelledby={`${uid}-title`}
+        class="gap-2"
+        disabled={saving}
+      >
         <RadioGroup.Card value={REACH_EVERY_PERSON}>
           <span class="text-sm font-medium">Staff see every person the team follows</span>
-          <span class="text-xs text-muted-foreground">Groups do not change what the staff see.</span>
+          <span class="text-xs text-muted-foreground">Groups do not change what the staff see.</span
+          >
         </RadioGroup.Card>
         <RadioGroup.Card value={REACH_THEIR_GROUPS}>
           <span class="text-sm font-medium">Staff see only the people in their groups</span>
@@ -100,7 +112,9 @@
                 No staff member loses access through the team now.
               {/if}
             </p>
-            <p class="text-muted-foreground">A new staff member sees no one through the team until you add them to a group.</p>
+            <p class="text-muted-foreground">
+              A new staff member sees no one through the team until you add them to a group.
+            </p>
           {:else}
             <p>Staff see every person that the team follows again, as each site allows.</p>
           {/if}
@@ -110,7 +124,9 @@
         <p class="text-sm text-destructive" role="alert">{error}</p>
       {/if}
       <Dialog.Footer>
-        <Button type="button" variant="ghost" disabled={saving} onclick={() => (open = false)}>Cancel</Button>
+        <Button type="button" variant="ghost" disabled={saving} onclick={() => (open = false)}
+          >Cancel</Button
+        >
         <Button type="submit" disabled={saving || target === staffReach}>
           {#if saving}
             <Loader2 class="animate-spin" aria-hidden="true" />

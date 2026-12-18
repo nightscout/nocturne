@@ -2,12 +2,7 @@
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { Button } from "#lib/components/ui/button/index.js";
-  import {
-    Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-  } from "#lib/components/ui/card/index.js";
+  import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import ReportsSkeleton from "./ReportsSkeleton.svelte";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import type { Snippet } from "svelte";
@@ -133,12 +128,7 @@
         <CardContent>
           <p>{errorMessage}</p>
           {#if onRetry}
-            <Button
-              variant="outline"
-              class="mt-4"
-              aria-label={retryLabel}
-              onclick={onRetry}
-            >
+            <Button variant="outline" class="mt-4" aria-label={retryLabel} onclick={onRetry}>
               Try again
             </Button>
           {/if}

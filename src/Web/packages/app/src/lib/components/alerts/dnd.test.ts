@@ -7,9 +7,7 @@ import {
   isDndScheduleConfigured,
 } from "./dnd";
 
-const settings = (
-  overrides: TenantAlertSettingsResponse
-): TenantAlertSettingsResponse => ({
+const settings = (overrides: TenantAlertSettingsResponse): TenantAlertSettingsResponse => ({
   dndManualActive: false,
   dndScheduleEnabled: false,
   dndScheduleActiveNow: false,
@@ -22,11 +20,9 @@ describe("isDndInEffect", () => {
   });
 
   it("is true while the schedule is in effect", () => {
-    expect(
-      isDndInEffect(
-        settings({ dndScheduleEnabled: true, dndScheduleActiveNow: true })
-      )
-    ).toBe(true);
+    expect(isDndInEffect(settings({ dndScheduleEnabled: true, dndScheduleActiveNow: true }))).toBe(
+      true
+    );
   });
 
   it("is false when a schedule is configured but not in effect", () => {
@@ -50,9 +46,7 @@ describe("isDndInEffect", () => {
 describe("isDndManualActive", () => {
   it("ignores the schedule", () => {
     expect(
-      isDndManualActive(
-        settings({ dndScheduleEnabled: true, dndScheduleActiveNow: true })
-      )
+      isDndManualActive(settings({ dndScheduleEnabled: true, dndScheduleActiveNow: true }))
     ).toBe(false);
     expect(isDndManualActive(settings({ dndManualActive: true }))).toBe(true);
   });
@@ -60,9 +54,7 @@ describe("isDndManualActive", () => {
 
 describe("isDndScheduleActiveNow", () => {
   it("reads the backend's verdict", () => {
-    expect(
-      isDndScheduleActiveNow(settings({ dndScheduleActiveNow: true }))
-    ).toBe(true);
+    expect(isDndScheduleActiveNow(settings({ dndScheduleActiveNow: true }))).toBe(true);
     expect(isDndScheduleActiveNow(settings({}))).toBe(false);
     expect(isDndScheduleActiveNow(null)).toBe(false);
   });
@@ -70,9 +62,7 @@ describe("isDndScheduleActiveNow", () => {
 
 describe("isDndScheduleConfigured", () => {
   it("reflects the configured flag, not whether it is in effect", () => {
-    expect(
-      isDndScheduleConfigured(settings({ dndScheduleEnabled: true }))
-    ).toBe(true);
+    expect(isDndScheduleConfigured(settings({ dndScheduleEnabled: true }))).toBe(true);
     expect(isDndScheduleConfigured(settings({}))).toBe(false);
     expect(isDndScheduleConfigured(null)).toBe(false);
   });

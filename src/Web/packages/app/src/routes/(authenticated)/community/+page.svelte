@@ -47,9 +47,7 @@
     },
   ]);
 
-  const targetLocales = supportedLocales.filter(
-    (l): l is SupportedLocale => l !== "en",
-  );
+  const targetLocales = supportedLocales.filter((l): l is SupportedLocale => l !== "en");
 </script>
 
 <svelte:head>
@@ -116,15 +114,17 @@
         Translations
       </Card.Title>
       <Card.Description>
-        Translate Nocturne into your language. Drafts are saved to your account.
-        When you submit, your work goes to the Nocturne project as a pull request
-        with your name on it.
+        Translate Nocturne into your language. Drafts are saved to your account. When you submit,
+        your work goes to the Nocturne project as a pull request with your name on it.
       </Card.Description>
     </Card.Header>
     <Card.Content>
       <div class="grid gap-3 @md:grid-cols-2 @3xl:grid-cols-3">
         {#each targetLocales as locale (locale)}
-          <a href={resolve("/(authenticated)/community/translations/[locale]", { locale })} class="group">
+          <a
+            href={resolve("/(authenticated)/community/translations/[locale]", { locale })}
+            class="group"
+          >
             <Card.Root interactive>
               <Card.Content class="flex items-center justify-between p-4">
                 <div>

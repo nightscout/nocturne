@@ -30,6 +30,7 @@ public class RawMmolProfileNotifierTests : IDisposable
 
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid OtherTenantId = Guid.CreateVersion7();
+    private static readonly NotificationTemplateRegistry Templates = new NotificationTemplateRegistry().AddBuiltInTemplates();
 
     private readonly NocturneDbContext _db = TestDbContextFactory.CreateInMemoryContext();
     private readonly Mock<IRawMmolProfileDetector> _detector = new();
@@ -56,8 +57,14 @@ public class RawMmolProfileNotifierTests : IDisposable
             .AddScoped<IInAppNotificationService>(sp => new InAppNotificationService(
                 sp.GetRequiredService<IInAppNotificationRepository>(),
                 Mock.Of<ISignalRBroadcastService>(),
-                new NotificationTemplateRegistry().AddBuiltInTemplates(),
-                [],
+                Templates,
+                new NotificationBell(
+                    new NotificationBellMuteRepository(contexts),
+                    Templates,
+                    sp.GetRequiredService<IInAppNotificationRepository>(),
+                    Mock.Of<ISignalRBroadcastService>(),
+                    NullLogger<NotificationBell>.Instance),
+                new NotificationActionHandlerTable([]),
                 NullLogger<InAppNotificationService>.Instance))
             .BuildServiceProvider();
 

@@ -19,8 +19,7 @@ function barAnimations(container: Element) {
 
 function growsTheWidth(animation: Animation) {
   const effect = animation.effect;
-  if (!(effect instanceof KeyframeEffect))
-    throw new Error("not a keyframe animation");
+  if (!(effect instanceof KeyframeEffect)) throw new Error("not a keyframe animation");
   return effect.getKeyframes().some((frame) => frame.width !== undefined);
 }
 
@@ -66,9 +65,7 @@ describe("NavigationProgress", () => {
     expect(container.querySelector(".bar")).not.toBeNull();
 
     navigation.to = null;
-    await vi.waitFor(() =>
-      expect(container.querySelector(".completing")).not.toBeNull()
-    );
+    await vi.waitFor(() => expect(container.querySelector(".completing")).not.toBeNull());
 
     const bar = container.querySelector<HTMLElement>(".bar")!;
     expect(parseFloat(getComputedStyle(bar).transitionDuration)).toBe(0);
@@ -77,8 +74,7 @@ describe("NavigationProgress", () => {
         .getAnimations()
         .filter(
           (animation) =>
-            animation instanceof CSSTransition &&
-            animation.transitionProperty === "width"
+            animation instanceof CSSTransition && animation.transitionProperty === "width"
         )
     ).toHaveLength(0);
   });

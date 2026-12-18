@@ -81,7 +81,10 @@ describe("the builder's preview runner", () => {
 
   it("clears a failure when the member returns to the spec whose result is on screen", async () => {
     let fail = false;
-    const runner = new PreviewRunner((spec) => (fail ? Promise.reject(new Error("down")) : Promise.resolve({ spec, errors: [] })), 10);
+    const runner = new PreviewRunner(
+      (spec) => (fail ? Promise.reject(new Error("down")) : Promise.resolve({ spec, errors: [] })),
+      10
+    );
 
     runner.now({ n: 1 });
     await vi.advanceTimersByTimeAsync(0);

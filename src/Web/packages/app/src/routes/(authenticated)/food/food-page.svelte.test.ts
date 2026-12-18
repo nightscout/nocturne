@@ -1,10 +1,10 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import type { Food } from "#lib/api/index.js";
 
 const mocks = vi.hoisted(() => ({
-  query: <T>(value: T) => Object.assign(Promise.resolve(value), { refresh: async () => {} }),
   foods: Array.from({ length: 130 }, (_, i) => ({
     _id: `f${i}`,
     name: `Food ${String(i).padStart(3, "0")}`,
@@ -23,8 +23,8 @@ vi.mock("svelte-sonner", () => ({
   toast: { error: mocks.toastError, success: vi.fn() },
 }));
 vi.mock("#lib/api/generated/foods.generated.remote.js", () => ({
-  getFoods: vi.fn(() => mocks.query(mocks.foods)),
-  getFavorites: vi.fn(() => mocks.query([])),
+  getFoods: vi.fn(() => remoteQuery(() => mocks.foods)),
+  getFavorites: vi.fn(() => remoteQuery(() => [])),
   createFood: vi.fn(),
   updateFood: mocks.updateFood,
   addFavorite: mocks.addFavorite,
@@ -89,7 +89,9 @@ describe("the inline food editor", () => {
     expect(mocks.updateFood).toHaveBeenCalledTimes(1);
 
     finish({ ...mocks.foods[0] });
-    await expect.element(page.getByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Save changes" }))
+      .not.toBeInTheDocument();
     expect(mocks.updateFood).toHaveBeenCalledTimes(1);
   });
 
@@ -120,13 +122,19 @@ describe("the inline food editor", () => {
     expect(mocks.deleteFood).toHaveBeenCalledTimes(1);
 
     finish();
-    await expect.element(page.getByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Save changes" }))
+      .not.toBeInTheDocument();
     expect(mocks.deleteFood).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("the favourite star", () => {
-  const star = () => page.getByTestId("food-row").first().getByRole("button", { name: /to favorites$|from favorites$/ });
+  const star = () =>
+    page
+      .getByTestId("food-row")
+      .first()
+      .getByRole("button", { name: /to favorites$|from favorites$/ });
 
   beforeEach(() => {
     mocks.addFavorite.mockReset();

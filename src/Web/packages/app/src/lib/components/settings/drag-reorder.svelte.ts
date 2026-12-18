@@ -1,6 +1,6 @@
 /**
- * Drag-to-reorder state for a settings list of rows. Each row binds the handlers of its index;
- * a drop hands the reordered copy of the list to `onreorder`.
+ * Drag-to-reorder state for a settings list of rows. Each row binds the handlers of its index; a
+ * drop hands the reordered copy of the list to `onreorder`.
  */
 export class DragReorder<T> {
   draggedIndex: number | null = $state(null);

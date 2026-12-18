@@ -7,7 +7,10 @@ import {
 
 function hasUnwrap(value: unknown): value is { unwrap(): unknown } {
   return (
-    typeof value === "object" && value !== null && "unwrap" in value && typeof value.unwrap === "function"
+    typeof value === "object" &&
+    value !== null &&
+    "unwrap" in value &&
+    typeof value.unwrap === "function"
   );
 }
 
@@ -35,4 +38,6 @@ export const inviteLabelMaxLength = maxLengthOf(CreateTeamInviteRequestSchema.sh
 
 export const accessLinkLabelMaxLength = maxLengthOf(CreateTeamAccessLinkRequestSchema.shape.label);
 
-export const staffInviteLabelMaxLength = maxLengthOf(CreateTeamStaffInviteRequestSchema.shape.label);
+export const staffInviteLabelMaxLength = maxLengthOf(
+  CreateTeamStaffInviteRequestSchema.shape.label
+);

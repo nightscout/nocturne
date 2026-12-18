@@ -1,0 +1,88 @@
+{
+  "name": "nocturne-pebble",
+  "author": "Nocturne",
+  "version": "0.1.0",
+  "description": "Glucose on the wrist for Pebble, from Prelude or a Nocturne server",
+  "license": "AGPL-3.0-or-later",
+  "keywords": [
+    "pebble-app"
+  ],
+  "private": true,
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@rebble/clay": "^1.1.0"
+  },
+  "pebble": {
+    "displayName": "Nocturne",
+    "uuid": "c5fbc65a-3b95-4314-9b5c-65f8aac00b65",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "aplite",
+      "basalt",
+      "chalk",
+      "diorite",
+      "emery",
+      "flint",
+      "gabbro"
+    ],
+    "watchapp": {
+      "watchface": true
+    },
+    "capabilities": [
+      "configurable"
+    ],
+    "messageKeys": {
+      "JsReady": 10000,
+      "Refresh": 10001,
+      "Source": 10002,
+      "ReadingTime": 10003,
+      "ValueText": 10004,
+      "DeltaText": 10005,
+      "Trend": 10006,
+      "Status": 10007,
+      "StaleAfter": 10008,
+      "Graph": 10009,
+      "GraphEnd": 10010,
+      "RangeLow": 10011,
+      "RangeHigh": 10012,
+      "LoopText": 10013,
+      "AlertLevel": 10014,
+      "AlertText": 10015,
+      "AuthCode": 10016,
+      "AuthUrl": 10017,
+      "Notice": 10018,
+      "ServerUrl": 10019,
+      "Units": 10020,
+      "SignOut": 10021,
+      "Forget": 10022
+    },
+    "usesPermissions": [
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "nocturne.run"
+          ]
+        },
+        "reason": "Reads your glucose from your Nocturne server when Prelude does not send it.",
+        "required": false
+      }
+    ],
+    "companionApp": {
+      "android": {
+        "url": "https://github.com/nightscout/prelude",
+        "apps": [
+          {
+            "package": "dev.nocturne.prelude"
+          }
+        ]
+      }
+    },
+    "resources": {
+      "media": []
+    }
+  }
+}

@@ -25,10 +25,7 @@
   <Button
     data-testid="brush-two-to-three"
     onclick={() =>
-      onSelectionChange([
-        new Date(from.getTime() + 2 * hour),
-        new Date(from.getTime() + 3 * hour),
-      ])}
+      onSelectionChange([new Date(from.getTime() + 2 * hour), new Date(from.getTime() + 3 * hour)])}
   >
     Stub: brush 2 to 3
   </Button>

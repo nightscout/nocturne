@@ -1,10 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import type {
-  DailySummaryResponse,
-  GriTimelineResponse,
-} from "@nocturne/api-client";
+import type { DailySummaryResponse, GriTimelineResponse } from "@nocturne/api-client";
 
 const requests = vi.hoisted(() => ({
   metadata: vi.fn(),
@@ -22,26 +19,15 @@ vi.mock("#lib/api/generated/dataOverviews.generated.remote.js", () => ({
       return { dailySummary, griTimeline };
     }),
 }));
-vi.mock(
-  "#lib/components/reports/year-overview/YearHeatmap.svelte",
-  async () => ({
-    default: (
-      await import("#lib/components/reports/year-overview/YearHeatmap.test-stub.svelte")
-    ).default,
-  })
-);
-vi.mock(
-  "#lib/components/reports/year-overview/HeatmapLegend.svelte",
-  async () => ({
-    default: (
-      await import("#lib/components/reports/year-overview/Empty.test-stub.svelte")
-    ).default,
-  })
-);
+vi.mock("#lib/components/reports/year-overview/YearHeatmap.svelte", async () => ({
+  default: (await import("#lib/components/reports/year-overview/YearHeatmap.test-stub.svelte"))
+    .default,
+}));
+vi.mock("#lib/components/reports/year-overview/HeatmapLegend.svelte", async () => ({
+  default: (await import("#lib/components/reports/year-overview/Empty.test-stub.svelte")).default,
+}));
 vi.mock("#lib/components/reports/GlycemicRiskIndexChart.svelte", async () => ({
-  default: (
-    await import("#lib/components/reports/year-overview/Empty.test-stub.svelte")
-  ).default,
+  default: (await import("#lib/components/reports/year-overview/Empty.test-stub.svelte")).default,
 }));
 
 import Harness from "./YearOverview.test-harness.svelte";
@@ -90,10 +76,7 @@ describe("year overview page loading", () => {
   });
 
   it("waits for metadata when Print is clicked before discovery finishes", async () => {
-    let discover!: (response: {
-      years: number[];
-      availableDataSources: string[];
-    }) => void;
+    let discover!: (response: { years: number[]; availableDataSources: string[] }) => void;
     requests.metadata.mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -107,9 +90,7 @@ describe("year overview page loading", () => {
     await page.getByRole("button", { name: "Prepare print" }).click();
     expect(requests.metadata).toHaveBeenCalledOnce();
     discover({ years: [2025], availableDataSources: [] });
-    await expect
-      .element(page.getByTestId("print-ready"))
-      .toHaveTextContent("true");
+    await expect.element(page.getByTestId("print-ready")).toHaveTextContent("true");
     expect(requests.daily).toHaveBeenCalledOnce();
   });
 
@@ -131,9 +112,7 @@ describe("year overview page loading", () => {
     await vi.waitFor(() => expect(settle).toBeDefined());
     await expect.element(sources).toBeDisabled();
     settle();
-    await expect
-      .element(page.getByTestId("print-ready"))
-      .toHaveTextContent("true");
+    await expect.element(page.getByTestId("print-ready")).toHaveTextContent("true");
     await expect.element(sources).not.toBeDisabled();
   });
   it("finishes the newest year before loading another visible year", async () => {
@@ -169,12 +148,8 @@ describe("year overview page loading", () => {
     enter(2024, 2023);
     expect(requests.daily).toHaveBeenCalledOnce();
     finishGri({ periods: [] });
-    await expect
-      .element(page.getByTestId("year-2025"))
-      .toHaveTextContent('"totalCarbs":45');
-    await vi.waitFor(() =>
-      expect(document.querySelector("[data-year='2024']")).not.toBeNull()
-    );
+    await expect.element(page.getByTestId("year-2025")).toHaveTextContent('"totalCarbs":45');
+    await vi.waitFor(() => expect(document.querySelector("[data-year='2024']")).not.toBeNull());
     await new Promise((resolve) => setTimeout(resolve, 0));
     enter(2023, 2024);
     await vi.waitFor(() => expect(requests.daily).toHaveBeenCalledTimes(2));
@@ -189,19 +164,11 @@ describe("year overview page loading", () => {
     }));
     requests.gri.mockResolvedValue({ periods: [] });
     render(Harness);
-    await expect
-      .element(page.getByTestId("year-2025"))
-      .toHaveTextContent("2025-01-01");
+    await expect.element(page.getByTestId("year-2025")).toHaveTextContent("2025-01-01");
     expect(requests.daily).toHaveBeenCalledOnce();
     await page.getByRole("button", { name: "Prepare print" }).click();
-    await expect
-      .element(page.getByTestId("print-ready"))
-      .toHaveTextContent("true");
-    expect(requests.daily.mock.calls.map((call) => call[0].year)).toEqual([
-      2025, 2024, 2023,
-    ]);
-    await expect
-      .element(page.getByTestId("year-2023"))
-      .toHaveTextContent('"totalCarbs":45');
+    await expect.element(page.getByTestId("print-ready")).toHaveTextContent("true");
+    expect(requests.daily.mock.calls.map((call) => call[0].year)).toEqual([2025, 2024, 2023]);
+    await expect.element(page.getByTestId("year-2023")).toHaveTextContent('"totalCarbs":45');
   });
 });

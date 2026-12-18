@@ -36,11 +36,9 @@ public class BodyWeight : ProcessableDocumentBase
 
     /// <summary>Device identifier that recorded this measurement.</summary>
     [JsonPropertyName("device")]
-    [Sanitizable]
     public string? Device { get; set; }
 
     [JsonPropertyName("enteredBy")]
-    [Sanitizable]
     public string? EnteredBy { get; set; }
 
     /// <summary>

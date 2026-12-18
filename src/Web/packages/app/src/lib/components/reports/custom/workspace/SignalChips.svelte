@@ -27,10 +27,7 @@
   import Swatch from "./Swatch.svelte";
   import type { SignalId } from "./catalogue-vocabulary.js";
   import { minutesText } from "#lib/utils/count-phrases.svelte.js";
-  import {
-    comboLabel,
-    type Workspace,
-  } from "./workspace.svelte.js";
+  import { comboLabel, type Workspace } from "./workspace.svelte.js";
 
   interface Props {
     ws: Workspace;
@@ -82,19 +79,21 @@
     return slots.findIndex(([, r]) => r === reason) === at ? reason : null;
   }
 
-  function firstReason(
-    items: { label: string; reason: string | null }[]
-  ): string | null {
+  function firstReason(items: { label: string; reason: string | null }[]): string | null {
     const found = items.find((i) => i.reason);
     return found ? `${found.label}: ${found.reason}` : null;
   }
 
   /**
-   * Removes a chip's signal or line; the focus goes to the chip before it, else to "Add a signal" in the
-   * rail, else to the lens switch.
+   * Removes a chip's signal or line; the focus goes to the chip before it, else to "Add a signal"
+   * in the rail, else to the lens switch.
    */
   function removeChip(selector: string, remove: () => unknown) {
-    const chips = [...document.querySelectorAll("[data-testid='signal-chips'] [data-signal-chip], [data-testid='signal-chips'] [data-combo-chip]")];
+    const chips = [
+      ...document.querySelectorAll(
+        "[data-testid='signal-chips'] [data-signal-chip], [data-testid='signal-chips'] [data-combo-chip]"
+      ),
+    ];
     const fallback = () =>
       document.querySelector("[data-testid='signal-rail'] [data-testid='add-signal']") ??
       document.querySelector("#lens-switch [data-state='on']");
@@ -123,9 +122,7 @@
   {/each}
   {#if ws.combos.length > 0}
     <div class="flex items-start gap-2">
-      <span class="w-20 shrink-0 pt-1.5 text-xs text-muted-foreground">
-        Combined
-      </span>
+      <span class="w-20 shrink-0 pt-1.5 text-xs text-muted-foreground"> Combined </span>
       <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
         {#each ws.combos as combo (combo.key)}
           {@const chosen = combo.mark ?? "line"}
@@ -133,18 +130,12 @@
           {@const marks = ws.vocab.comboMarks(combo.op).map((mark) => ({
             mark,
             label: MARK_LABELS[mark] ?? mark,
-            reason:
-              mark === chosen ? null : ws.comboMarkReason(combo.key, mark),
+            reason: mark === chosen ? null : ws.comboMarkReason(combo.key, mark),
           }))}
           <Popover.Root>
             <Popover.Trigger>
               {#snippet child({ props }: { props: Record<string, unknown> })}
-                <Button
-                  {...props}
-                  variant="outline"
-                  size="xs"
-                  data-combo-chip={combo.key}
-                >
+                <Button {...props} variant="outline" size="xs" data-combo-chip={combo.key}>
                   {comboLabel(combo)}
                   <span class="flex items-center gap-1 text-muted-foreground">
                     {#if Glyph}<Glyph aria-hidden="true" />{/if}
@@ -154,14 +145,12 @@
               {/snippet}
             </Popover.Trigger>
             <Popover.Content
-      align="start"
-      class="max-h-(--bits-popover-content-available-height) w-80 space-y-4 overflow-y-auto"
-    >
+              align="start"
+              class="max-h-(--bits-popover-content-available-height) w-80 space-y-4 overflow-y-auto"
+            >
               <p class="text-sm font-medium">{comboLabel(combo)}</p>
               <div class="space-y-1.5">
-                <p class="text-xs text-muted-foreground" id="combo-draw-{combo.key}">
-                  Draw as
-                </p>
+                <p class="text-xs text-muted-foreground" id="combo-draw-{combo.key}">Draw as</p>
                 <ToggleGroup.Root
                   type="single"
                   variant="choice"
@@ -170,16 +159,12 @@
                   class="flex-wrap"
                   aria-labelledby="combo-draw-{combo.key}"
                   bind:value={
-                    () => chosen,
-                    (mark: string) => mark && ws.setComboMark(combo.key, mark)
+                    () => chosen, (mark: string) => mark && ws.setComboMark(combo.key, mark)
                   }
                 >
                   {#each marks as m (m.mark)}
                     {@const Icon = glyph(m.mark)}
-                    <ToggleGroup.Item
-                      value={m.mark}
-                      disabled={m.reason !== null}
-                    >
+                    <ToggleGroup.Item value={m.mark} disabled={m.reason !== null}>
                       {#if Icon}<Icon aria-hidden="true" />{/if}
                       {m.label}
                     </ToggleGroup.Item>
@@ -196,7 +181,8 @@
                       ws,
                       "Nocturne removed the line from the chart.",
                       () => ws.removeCombo(combo.key),
-                      () => "Could not put the line back. The chart changed after you removed it. Add the line again."
+                      () =>
+                        "Could not put the line back. The chart changed after you removed it. Add the line again."
                     )
                   )}
               >
@@ -221,10 +207,7 @@
   {@const smoothChoices = options.smooth.map((minutes) => ({
     minutes,
     label: minutesText(minutes),
-    reason:
-      relate.smooth === minutes
-        ? null
-        : ws.relateReason(id, { smooth: minutes }),
+    reason: relate.smooth === minutes ? null : ws.relateReason(id, { smooth: minutes }),
   }))}
   {@const sdChoices = options.smooth.map((minutes) => ({
     minutes,
@@ -236,14 +219,10 @@
     : options.trend
       ? ws.relateReason(id, { trend: true })
       : null}
-  {@const ciReason = relate.confidence
-    ? null
-    : ws.relateReason(id, { confidence: true })}
+  {@const ciReason = relate.confidence ? null : ws.relateReason(id, { confidence: true })}
   {@const partners = ws.partnersOf(id)}
   {@const ownLaneOn = ws.ownLane(id)}
-  {@const ownLaneReason = ws.canOwnLane(id)
-    ? ws.ownLaneReason(id, !ownLaneOn)
-    : null}
+  {@const ownLaneReason = ws.canOwnLane(id) ? ws.ownLaneReason(id, !ownLaneOn) : null}
   {@const hasMore =
     options.smooth.length > 0 ||
     (options.trend && relate.trend) ||
@@ -253,9 +232,7 @@
     <Popover.Trigger>
       {#snippet child({ props }: { props: Record<string, unknown> })}
         <Button {...props} variant="outline" size="xs" data-signal-chip={id}>
-          <Swatch
-            swatch={signalSwatch(report, ws.vocab, id, ws.layersOf(id), perGroup)}
-          />
+          <Swatch swatch={signalSwatch(report, ws.vocab, id, ws.layersOf(id), perGroup)} />
           {signalLabel(id)}
           {#if drawn}
             <span class="flex items-center gap-1 text-muted-foreground">
@@ -279,9 +256,7 @@
         ["own", ownLaneReason],
         ...partners.map((other): [string, string | null] => [
           `combine-${other}`,
-          firstOf(
-            ws.opsFor(id, other).map((op) => ws.combineReason(id, other, op))
-          ),
+          firstOf(ws.opsFor(id, other).map((op) => ws.combineReason(id, other, op))),
         ]),
       ] satisfies [string, string | null][]}
       {@const once = (slot: string) => onceIn(slots, slot)}
@@ -296,17 +271,11 @@
             spacing={1}
             class="flex-wrap"
             aria-labelledby="draw-{id}"
-            bind:value={
-              () => chosen ?? "",
-              (mark: string) => mark && ws.setMark(id, mark)
-            }
+            bind:value={() => chosen ?? "", (mark: string) => mark && ws.setMark(id, mark)}
           >
             {#each marks as m (m.mark)}
               {@const Icon = glyph(m.mark)}
-              <ToggleGroup.Item
-                value={m.mark}
-                disabled={m.reason !== null}
-              >
+              <ToggleGroup.Item value={m.mark} disabled={m.reason !== null}>
                 {#if Icon}<Icon aria-hidden="true" />{/if}
                 {m.label}
               </ToggleGroup.Item>
@@ -327,16 +296,12 @@
             aria-labelledby="smooth-{id}"
             bind:value={
               () => String(relate.smooth ?? "off"),
-              (v: string) =>
-                v && ws.setRelate(id, { smooth: v === "off" ? null : Number(v) })
+              (v: string) => v && ws.setRelate(id, { smooth: v === "off" ? null : Number(v) })
             }
           >
             <ToggleGroup.Item value="off">Off</ToggleGroup.Item>
             {#each smoothChoices as c (c.minutes)}
-              <ToggleGroup.Item
-                value={String(c.minutes)}
-                disabled={c.reason !== null}
-              >
+              <ToggleGroup.Item value={String(c.minutes)} disabled={c.reason !== null}>
                 {c.label}
               </ToggleGroup.Item>
             {/each}
@@ -363,8 +328,7 @@
           <Switch
             id="start-{id}"
             checked={relate.fromStart}
-            onCheckedChange={(on: boolean) =>
-              ws.setRelate(id, { fromStart: on })}
+            onCheckedChange={(on: boolean) => ws.setRelate(id, { fromStart: on })}
           />
           <Label for="start-{id}" variant="option">From the start value</Label>
         </div>
@@ -373,13 +337,7 @@
         <Collapsible.Root>
           <Collapsible.Trigger>
             {#snippet child({ props }: { props: Record<string, unknown> })}
-              <Button
-                {...props}
-                variant="subtle"
-                size="xs"
-                class="group"
-                data-testid="chip-more"
-              >
+              <Button {...props} variant="subtle" size="xs" class="group" data-testid="chip-more">
                 <ChevronRight
                   class="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
                   aria-hidden="true"
@@ -403,18 +361,12 @@
                   aria-labelledby="sd-{id}"
                   bind:value={
                     () => String(relate.sd ?? "off"),
-                    (v: string) =>
-                      v && ws.setRelate(id, { sd: v === "off" ? null : Number(v) })
+                    (v: string) => v && ws.setRelate(id, { sd: v === "off" ? null : Number(v) })
                   }
                 >
-                  <ToggleGroup.Item value="off">
-                    Off
-                  </ToggleGroup.Item>
+                  <ToggleGroup.Item value="off">Off</ToggleGroup.Item>
                   {#each sdChoices as c (c.minutes)}
-                    <ToggleGroup.Item
-                      value={String(c.minutes)}
-                      disabled={c.reason !== null}
-                    >
+                    <ToggleGroup.Item value={String(c.minutes)} disabled={c.reason !== null}>
                       {c.label}
                     </ToggleGroup.Item>
                   {/each}
@@ -429,12 +381,9 @@
                     id="ci-{id}"
                     checked={relate.confidence}
                     disabled={ciReason !== null}
-                    onCheckedChange={(on: boolean) =>
-                      ws.setRelate(id, { confidence: on })}
+                    onCheckedChange={(on: boolean) => ws.setRelate(id, { confidence: on })}
                   />
-                  <Label for="ci-{id}" variant="option">
-                    95% confidence interval of the trend
-                  </Label>
+                  <Label for="ci-{id}" variant="option">95% confidence interval of the trend</Label>
                 </div>
                 {@render reasonLine(`why-ci-${id}`, once("ci"))}
               </div>
@@ -480,10 +429,7 @@
                           </Button>
                         {/each}
                       </div>
-                      {@render reasonLine(
-                        `why-combine-${id}-${other}`,
-                        once(`combine-${other}`)
-                      )}
+                      {@render reasonLine(`why-combine-${id}-${other}`, once(`combine-${other}`))}
                     </li>
                   {/each}
                 </ul>
@@ -497,7 +443,12 @@
         size="sm"
         onclick={() =>
           removeChip(`[data-signal-chip="${id}"]`, () =>
-            removeWithUndo(ws, `Nocturne removed ${signalPhrase(id)} from the chart.`, () => ws.toggleSignal(id), () => ws.placeSignal(id))
+            removeWithUndo(
+              ws,
+              `Nocturne removed ${signalPhrase(id)} from the chart.`,
+              () => ws.toggleSignal(id),
+              () => ws.placeSignal(id)
+            )
           )}
       >
         Remove from chart

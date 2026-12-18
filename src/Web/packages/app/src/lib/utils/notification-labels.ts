@@ -28,12 +28,18 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
     "This rule has waited 24 hours for usable data, so it cannot send alerts until usable data comes back. Open the rule to see the cause.",
   [NotificationLabel.AlertHeldClosedSubtitle]:
     "This alert had no usable data for 24 hours, so Nocturne closes the alert. The rule cannot send alerts until usable data comes back.",
+  [NotificationLabel.AlertForecastOffSubtitle]:
+    "This rule uses the glucose forecast, but there is no forecast because a therapy setting is not set. Open the rule to see which setting.",
   [NotificationLabel.AlertChannelStopped]: "An alert channel stopped",
   [NotificationLabel.AlertChannelStoppedSubtitle]: "An alert channel stopped.",
   [NotificationLabel.AlertChannelNoRecipient]: "An alert channel has no recipient",
   [NotificationLabel.AlertChannelNoRecipientSubtitle]: "An alert channel has no recipient.",
   [NotificationLabel.OpenPlatformSettings]: "Open platform settings",
   [NotificationLabel.ReleaseInstalled]: "Nocturne is updated",
+  [NotificationLabel.RelayEnding]: "Nocturne Relay stops",
+  [NotificationLabel.RelayDown]: "Nocturne Relay does not send alerts",
+  [NotificationLabel.RelayRestored]: "Nocturne Relay sends alerts again",
+  [NotificationLabel.RelayDiscordNotLinked]: "Your Discord alerts do not arrive",
   [NotificationLabel.TeamRenamed]: "A team has a new name",
   [NotificationLabel.TeamStaffJoined]: "A team has new staff",
   [NotificationLabel.TeamStaffWaiting]: "Team staff are waiting for your approval",
@@ -60,17 +66,23 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
   [NotificationLabel.RawMmolProfileValuesSubtitle]:
     "Some target or ISF values look like mmol/L values stored as mg/dL. These values change insulin and alert calculations. Go to your profile settings to check and correct them.",
   [NotificationLabel.Dismiss]: "Dismiss",
+  [NotificationLabel.Acknowledge]: "Acknowledge",
+  [NotificationLabel.MuteForMe]: "Mute for me",
+  [NotificationLabel.Accept]: "Accept",
+  [NotificationLabel.ManageKeys]: "Manage keys",
+  [NotificationLabel.MembershipApproved]: "Your membership request has been approved",
+  [NotificationLabel.MembershipDenied]: "Your membership request has been denied",
   [NotificationLabel.DeclaredZoneChangedSubtitle]:
     "Your connected account now reports a different timezone, so a matching entry was added to your timezone timeline. You can review or edit it in settings.",
 };
 
 const LABEL_TEXT: Readonly<Record<string, string>> = LABEL_MAP;
 
-/** Resolve a notification title/subtitle/action label, mapping known i18n keys
- *  to human text and passing through anything already human-readable. */
-export function resolveNotificationLabel(
-  value: string | undefined | null,
-): string {
+/**
+ * Resolve a notification title/subtitle/action label, mapping known i18n keys to human text and
+ * passing through anything already human-readable.
+ */
+export function resolveNotificationLabel(value: string | undefined | null): string {
   if (!value) return "";
   return Object.hasOwn(LABEL_TEXT, value) ? (LABEL_TEXT[value] ?? value) : value;
 }

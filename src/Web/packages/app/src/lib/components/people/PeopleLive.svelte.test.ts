@@ -4,14 +4,20 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { flushSync } from "svelte";
 import { page as pageState } from "$app/state";
 import { makePerson } from "./people-fixtures.js";
-import { overviewFeed as feed, overviewSockets as clients } from "./people-socket-fixture.svelte.js";
+import {
+  overviewFeed as feed,
+  overviewSockets as clients,
+} from "./people-socket-fixture.svelte.js";
 import { OVERVIEW_PING_DEBOUNCE_MS, OVERVIEW_PING_MAX_WAIT_MS } from "./live-overview.svelte.js";
 import { handlers } from "./people-overview-mock.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const refreshes = vi.hoisted(() => ({ count: 0 }));
 
-vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
+vi.mock(
+  "#lib/websocket/websocket-client.svelte.js",
+  () => import("./people-socket-fixture.svelte.js")
+);
 
 vi.mock(
   "#lib/api/generated/myTenants.generated.remote.js",
@@ -90,7 +96,11 @@ describe("PeoplePage live updates", () => {
     render(PeoplePage);
     flushSync();
 
-    for (let elapsed = 0; elapsed < OVERVIEW_PING_MAX_WAIT_MS; elapsed += OVERVIEW_PING_DEBOUNCE_MS / 2) {
+    for (
+      let elapsed = 0;
+      elapsed < OVERVIEW_PING_MAX_WAIT_MS;
+      elapsed += OVERVIEW_PING_DEBOUNCE_MS / 2
+    ) {
       ping();
       await vi.advanceTimersByTimeAsync(OVERVIEW_PING_DEBOUNCE_MS / 2);
     }
@@ -111,20 +121,14 @@ describe("PeoplePage live updates", () => {
   it("says readings refresh every minute until the socket is connected, then that they update as they arrive", async () => {
     render(PeoplePage);
 
-    await expect
-      .element(page.getByText("1 person. Readings refresh every minute."))
-      .toBeVisible();
+    await expect.element(page.getByText("1 person. Readings refresh every minute.")).toBeVisible();
 
     feed.connected = true;
 
-    await expect
-      .element(page.getByText("1 person. Readings update as they arrive."))
-      .toBeVisible();
+    await expect.element(page.getByText("1 person. Readings update as they arrive.")).toBeVisible();
 
     feed.connected = false;
 
-    await expect
-      .element(page.getByText("1 person. Readings refresh every minute."))
-      .toBeVisible();
+    await expect.element(page.getByText("1 person. Readings refresh every minute.")).toBeVisible();
   });
 });

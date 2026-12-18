@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using OpenApi.Remote.Attributes;
-using Nocturne.API.Extensions;
 using Nocturne.API.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
@@ -119,7 +118,7 @@ public class WellKnownController : ControllerBase
     [ProducesResponseType(typeof(OpenIdConfiguration), StatusCodes.Status200OK)]
     public ActionResult<OpenIdConfiguration> GetOpenIdConfiguration()
     {
-        var baseUrl = GetBaseUrl();
+        var baseUrl = _baseDomain.PublicSiteOrigin(HttpContext);
 
         return Ok(
             new OpenIdConfiguration
@@ -182,7 +181,7 @@ public class WellKnownController : ControllerBase
     [ProducesResponseType(typeof(OAuthAuthorizationServerMetadata), StatusCodes.Status200OK)]
     public ActionResult<OAuthAuthorizationServerMetadata> GetOAuthMetadata()
     {
-        var baseUrl = GetBaseUrl();
+        var baseUrl = _baseDomain.PublicSiteOrigin(HttpContext);
 
         return Ok(
             new OAuthAuthorizationServerMetadata
@@ -209,27 +208,6 @@ public class WellKnownController : ControllerBase
                 ServiceDocumentation = "https://github.com/nightscout/nocturne",
             }
         );
-    }
-
-    /// <summary>
-    /// The origin that serves the advertised endpoints for the site this request resolved to.
-    /// </summary>
-    /// <remarks>
-    /// A site answers <c>/api/oauth/*</c> on its own host. The apex answers them only as the sole
-    /// site of a single-site install, which may serve no subdomain, so a request there keeps the
-    /// apex. The request host only chooses between the two: the origin is the configured base
-    /// domain and the resolved site's slug. A public share host advertises its site's origin
-    /// too, since it honours no credential and no authorization can complete on it.
-    /// </remarks>
-    private string GetBaseUrl()
-    {
-        var onSubdomain =
-            SubdomainParser.Extract(Request.Host.Host, _baseDomain.BaseDomain) is not null;
-        var origin = onSubdomain && HttpContext.GetTenantContext() is { } site
-            ? _baseDomain.TenantOrigin(site.Slug)
-            : _baseDomain.PublicOrigin;
-
-        return origin ?? $"{Request.PublicScheme()}://{Request.Host}";
     }
 }
 

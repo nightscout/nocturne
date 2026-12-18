@@ -9,7 +9,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     {
         /// <summary>
         /// Rewrites the URL of every API-mode migration source, and the description of each of its
-        /// runs, to the form <c>NightscoutAddress.Shown</c> gives: host and port, then <c>/…</c> when a
+        /// runs, to the form <c>ConnectorAddress.Shown</c> gives: host and port, then <c>/…</c> when a
         /// path follows. It is read off the stored masked form (host, port and path with each long
         /// segment cut), which has no scheme, query or user info. A <c>\</c> also starts the path:
         /// <c>MaskNightscoutSourceUrls</c> ended a legacy URL's host only at a <c>/</c>, so a raw URL

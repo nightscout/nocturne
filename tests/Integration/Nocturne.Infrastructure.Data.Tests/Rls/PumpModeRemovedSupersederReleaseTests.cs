@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -8,8 +9,10 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -158,12 +161,15 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
         if (secondEnd is { } end)
             await UpdateAsync(Suspension("second", 25, end, source));
 
-        await using (var scope = _provider.CreateAsyncScope())
+        if (purge)
         {
-            if (purge)
-                await DemoPurge(scope).PurgeAsync(CancellationToken.None);
-            else
-                (await Repository(scope).DeleteBySourceAsync(source)).Should().Be(2);
+            await using var scope = _provider.CreateAsyncScope();
+            await DemoPurge(scope).PurgeAsync(CancellationToken.None);
+        }
+        else
+        {
+            await using var db = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant);
+            (await SoftDeleteSourceAsync(db, source)).Should().Be(2);
         }
 
         var released = await ReadAsync(Pump);
@@ -190,12 +196,7 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
 
         var recorder = new StatementRecorder();
         await using (var ctx = TestContexts.Context(_fx.AppConnectionString, _tenant, [recorder]))
-        {
-            var repository = new StateSpanRepository(
-                ctx.AsFactory(), new Mock<IDuplicateLinker>().Object, new Mock<IAuditContext>().Object,
-                NullLogger<StateSpanRepository>.Instance);
-            (await repository.DeleteBySourceAsync(source)).Should().Be(run);
-        }
+            (await SoftDeleteSourceAsync(ctx, source)).Should().Be(run);
 
         recorder.Statements.Count(s => s.Contains("WITH RECURSIVE", StringComparison.Ordinal)).Should().Be(1);
         recorder.Statements.Should().HaveCountLessThan(run, "no read is made once per removed link");
@@ -203,6 +204,9 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
         released.EndTimestamp.Should().Be(Noon.AddMinutes(lastEnd));
         released.SupersededById.Should().BeNull();
     }
+
+    private static Task<int> SoftDeleteSourceAsync(NocturneDbContext db, string source) =>
+        db.AuditedSoftDeleteAsync(db.StateSpans.Where(s => s.Source == source), auditContext: null, $"data_source={source}");
 
     private sealed class StatementRecorder : DbCommandInterceptor
     {
@@ -227,7 +231,7 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
         (await ReadAsync(Pump)).EndTimestamp.Should().Be(Noon.AddMinutes(20));
 
         await using (var scope = _provider.CreateAsyncScope())
-            await Repository(scope).ReplaceBySourceAsync(seeder, [Suspension("seeded", 20, 30, seeder)]);
+            await Repository(scope).ReplaceBySourceAsync(seeder, [Suspension("seeded", 20, 30, seeder)], WriteOrigin.Live);
 
         var cut = await ReadAsync(Pump);
         cut.EndTimestamp.Should().Be(Noon.AddMinutes(20));
@@ -262,7 +266,7 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
         before.SupersededById.Should().Be((await ReadAsync(Treatment)).Id);
 
         await using (var scope = _provider.CreateAsyncScope())
-            (await Repository(scope).ResetPumpModeSpansAsync(Noon)).Should().Be(1);
+            (await Repository(scope).ResetPumpModeSpansAsync(Noon, WriteOrigin.Live)).Should().Be(1);
         var reopened = Suspension(Treatment, 20, null);
         reopened.Id = null;
         await UpsertAsync(reopened);
@@ -297,19 +301,19 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
     private async Task UpsertAsync(StateSpan span)
     {
         await using var scope = _provider.CreateAsyncScope();
-        await Repository(scope).BulkUpsertAsync([span]);
+        await Repository(scope).BulkUpsertAsync([span], WriteOrigin.Live);
     }
 
     private async Task UpdateAsync(StateSpan span)
     {
         await using var scope = _provider.CreateAsyncScope();
-        (await Repository(scope).UpdateStateSpansAsync([span])).Should().NotContainNulls();
+        (await Repository(scope).UpdateStateSpansAsync([span], WriteOrigin.Live)).Should().NotContainNulls();
     }
 
     private async Task DeleteAsync(string originalId)
     {
         await using var scope = _provider.CreateAsyncScope();
-        (await Repository(scope).DeleteStateSpanAsync(originalId)).Should().NotBeEmpty();
+        (await Repository(scope).DeleteStateSpanAsync(originalId, WriteOrigin.Live)).Should().NotBeEmpty();
     }
 
     private DemoDataPurgeRepository DemoPurge(AsyncServiceScope scope)
@@ -327,7 +331,7 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
         return new StateSpanRepository(
             scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(),
             new Mock<IDuplicateLinker>().Object,
-            new Mock<IAuditContext>().Object,
+            new TestAuditActor(),
             NullLogger<StateSpanRepository>.Instance);
     }
 

@@ -1,8 +1,7 @@
 <script lang="ts">
   /**
-   * Each profile version of the range as one row, newest first, with the
-   * 24-hour shape of its schedules drawn once. A row opens the change that
-   * started it.
+   * Each profile version of the range as one row, newest first, with the 24-hour shape of its
+   * schedules drawn once. A row opens the change that started it.
    */
   import type { ProfileHistoryEntry, ProfileVersion } from "#lib/api/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -22,8 +21,12 @@
 
   const newestFirst = $derived([...versions].reverse());
 
-  function domainOf(pick: (v: ProfileVersion) => ProfileHistoryEntry[] | undefined): [number, number] {
-    const values = versions.flatMap((v) => (pick(v) ?? []).flatMap((e) => [e.value ?? 0, e.high ?? e.value ?? 0]));
+  function domainOf(
+    pick: (v: ProfileVersion) => ProfileHistoryEntry[] | undefined
+  ): [number, number] {
+    const values = versions.flatMap((v) =>
+      (pick(v) ?? []).flatMap((e) => [e.value ?? 0, e.high ?? e.value ?? 0])
+    );
     if (values.length === 0) return [0, 1];
     const max = Math.max(...values);
     const min = Math.min(...values);
@@ -31,7 +34,12 @@
   }
 
   const columns = $derived([
-    { label: "Basal", pick: (v: ProfileVersion) => v.basal, domain: domainOf((v) => v.basal), range: false },
+    {
+      label: "Basal",
+      pick: (v: ProfileVersion) => v.basal,
+      domain: domainOf((v) => v.basal),
+      range: false,
+    },
     {
       label: "Sensitivity",
       pick: (v: ProfileVersion) => v.sensitivity,
@@ -44,7 +52,12 @@
       domain: domainOf((v) => v.carbRatio),
       range: false,
     },
-    { label: "Target", pick: (v: ProfileVersion) => v.targets, domain: domainOf((v) => v.targets), range: true },
+    {
+      label: "Target",
+      pick: (v: ProfileVersion) => v.targets,
+      domain: domainOf((v) => v.targets),
+      range: true,
+    },
   ]);
 </script>
 
@@ -66,7 +79,9 @@
         {@const start = version.startMills ?? 0}
         {@const isChange = changeTimes.has(start)}
         <tr
-          class="border-t border-border align-middle {selectedChange === start ? 'bg-accent/50' : ''}"
+          class="border-t border-border align-middle {selectedChange === start
+            ? 'bg-accent/50'
+            : ''}"
         >
           <th scope="row" class="py-2 pr-3 text-left font-normal">
             {#if isChange}
@@ -89,7 +104,11 @@
           {#each columns as column (column.label)}
             <td class="px-2 py-2">
               <div class="h-10">
-                <DayShape entries={column.pick(version) ?? []} yDomain={column.domain} range={column.range} />
+                <DayShape
+                  entries={column.pick(version) ?? []}
+                  yDomain={column.domain}
+                  range={column.range}
+                />
               </div>
             </td>
           {/each}

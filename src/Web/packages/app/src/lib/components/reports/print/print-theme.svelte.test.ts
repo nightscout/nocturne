@@ -34,7 +34,9 @@ describe("print variant", () => {
     const { first, second, remove } = mountGrid();
     try {
       expect(second.getBoundingClientRect().top).toBe(first.getBoundingClientRect().top);
-      expect(second.getBoundingClientRect().left).toBeGreaterThan(first.getBoundingClientRect().left);
+      expect(second.getBoundingClientRect().left).toBeGreaterThan(
+        first.getBoundingClientRect().left
+      );
     } finally {
       remove();
     }

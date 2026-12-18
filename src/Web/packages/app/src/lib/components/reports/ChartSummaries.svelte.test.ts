@@ -24,9 +24,7 @@ describe("report chart summaries", () => {
     render(BasalRatePercentileChart, { props: { data } });
 
     await expect.element(summary()).toHaveClass("sr-only");
-    await expect
-      .element(summary())
-      .toHaveTextContent(/basal rate for each hour of the day/);
+    await expect.element(summary()).toHaveTextContent(/basal rate for each hour of the day/);
   });
 
   it("describes the hourly glucose distribution with the ranges it draws", async () => {
@@ -47,7 +45,9 @@ describe("report chart summaries", () => {
     await expect.element(summary()).toHaveClass("sr-only");
     await expect
       .element(summary())
-      .toHaveTextContent(/share of readings in each glucose range.* Ranges, in mg\/dL: <54, 54-70, 70-140, 140-180, 180-250, >250\.$/);
+      .toHaveTextContent(
+        /share of readings in each glucose range.* Ranges, in mg\/dL: <54, 54-70, 70-140, 140-180, 180-250, >250\.$/
+      );
   });
 
   it("names no ranges for an hourly distribution the API sent no edges for", async () => {
@@ -64,9 +64,7 @@ describe("report chart summaries", () => {
       props: { entries: [{ time: "00:00", timeAsSeconds: 0, value: 0.8 }] },
     });
 
-    await expect
-      .element(summary())
-      .toHaveTextContent(/scheduled basal rate across the day/);
+    await expect.element(summary()).toHaveTextContent(/scheduled basal rate across the day/);
   });
 
   it("gives the time-in-range bar its served percentages as text", async () => {
@@ -113,19 +111,32 @@ describe("report chart summaries", () => {
   it("names each band's share of an hour's readings by its edges", async () => {
     render(HourBandStrip, {
       props: {
-        bands: { veryLow: 0, low: 10, tightTarget: 50, aboveTightTarget: 20, high: 20, veryHigh: 0 },
+        bands: {
+          veryLow: 0,
+          low: 10,
+          tightTarget: 50,
+          aboveTightTarget: 20,
+          high: 20,
+          veryHigh: 0,
+        },
         thresholds,
       },
     });
 
     await expect
       .element(summary())
-      .toHaveTextContent("Share of readings by range, in mg/dL: 54-70 10%, 70-140 50%, 140-180 20%, 180-250 20%.");
+      .toHaveTextContent(
+        "Share of readings by range, in mg/dL: 54-70 10%, 70-140 50%, 140-180 20%, 180-250 20%."
+      );
   });
 
   it.each([
     ["no bands", undefined, thresholds],
-    ["only empty bands", { veryLow: 0, low: 0, tightTarget: 0, aboveTightTarget: 0, high: 0, veryHigh: 0 }, thresholds],
+    [
+      "only empty bands",
+      { veryLow: 0, low: 0, tightTarget: 0, aboveTightTarget: 0, high: 0, veryHigh: 0 },
+      thresholds,
+    ],
     ["no thresholds to name its bands", { low: 10, tightTarget: 90 }, undefined],
   ])("says nothing of an hour with %s", async (_, bands, edges) => {
     const { container } = render(HourBandStrip, { props: { bands, thresholds: edges } });

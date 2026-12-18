@@ -86,9 +86,7 @@ describe("mergeRealtimeGlucose", () => {
 
     const points = mergeRealtimeGlucose(chartData, live, 0, 60 * minute);
 
-    expect(
-      points.map((p) => [p.time.getTime() / minute, p.startsRun === true])
-    ).toEqual([
+    expect(points.map((p) => [p.time.getTime() / minute, p.startsRun === true])).toEqual([
       [0, false],
       [15, false],
       [31, true],

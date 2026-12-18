@@ -1,8 +1,8 @@
 import { plural } from "./plural.js";
 
 /**
- * A count of minutes, in the largest of days and hours that holds it exactly:
- * "1 minute", "90 minutes", "1 hour", "2 days".
+ * A count of minutes, in the largest of days and hours that holds it exactly: "1 minute", "90
+ * minutes", "1 hour", "2 days".
  */
 export function minutesText(minutes: number): string {
   if (minutes >= 1440 && minutes % 1440 === 0) return daysText(minutes / 1440);

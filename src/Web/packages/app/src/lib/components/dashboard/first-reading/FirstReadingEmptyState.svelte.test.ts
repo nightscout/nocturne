@@ -1,12 +1,11 @@
+import { ConnectorSyncReason } from "#lib/api/index.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
 import type { ConnectorStatusDto } from "@nocturne/api-client";
 import FirstReadingEmptyState from "./FirstReadingEmptyState.svelte";
 
-function connector(
-  overrides: Partial<ConnectorStatusDto> = {}
-): ConnectorStatusDto {
+function connector(overrides: Partial<ConnectorStatusDto> = {}): ConnectorStatusDto {
   return {
     id: "dexcom",
     name: "Dexcom Share",
@@ -39,9 +38,7 @@ describe("FirstReadingEmptyState", () => {
       .element(page.getByText("Waiting for the first sync from Dexcom Share"))
       .toBeVisible();
     // The no-connector paths must not appear when a connector is waiting.
-    await expect
-      .element(page.getByTestId("path-migration"))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByTestId("path-migration")).not.toBeInTheDocument();
   });
 
   it("says a sync has not run yet when there is no sync attempt", async () => {
@@ -54,12 +51,8 @@ describe("FirstReadingEmptyState", () => {
       ],
     });
 
-    await expect
-      .element(page.getByTestId("connector-not-synced"))
-      .toBeVisible();
-    await expect
-      .element(page.getByTestId("connector-synced-empty"))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByTestId("connector-not-synced")).toBeVisible();
+    await expect.element(page.getByTestId("connector-synced-empty")).not.toBeInTheDocument();
   });
 
   it("distinguishes a completed sync that fetched zero records", async () => {
@@ -73,12 +66,8 @@ describe("FirstReadingEmptyState", () => {
       ],
     });
 
-    await expect
-      .element(page.getByTestId("connector-synced-empty"))
-      .toBeVisible();
-    await expect
-      .element(page.getByTestId("connector-not-synced"))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByTestId("connector-synced-empty")).toBeVisible();
+    await expect.element(page.getByTestId("connector-not-synced")).not.toBeInTheDocument();
   });
 
   it("surfaces the last attempt's outcome when the connector reports one", async () => {
@@ -86,13 +75,29 @@ describe("FirstReadingEmptyState", () => {
       connectors: [
         connector({
           lastSyncAttempt: new Date().toISOString(),
-          stateMessage: "Authentication failed",
+          stateReason: ConnectorSyncReason.SignInFailed,
         }),
       ],
     });
 
     await expect
       .element(page.getByTestId("connector-outcome"))
-      .toHaveTextContent("Authentication failed");
+      .toHaveTextContent("Sign-in to the connector failed. Check the connector settings.");
+  });
+
+  it("shows the generic failed line for a failed row that has no stored reason", async () => {
+    render(FirstReadingEmptyState, {
+      connectors: [
+        connector({
+          lastSyncAttempt: new Date().toISOString(),
+          isHealthy: false,
+        }),
+      ],
+    });
+
+    await expect
+      .element(page.getByTestId("connector-outcome"))
+      .toHaveTextContent("The last sync failed. Try again, or check the connector settings.");
+    await expect.element(page.getByTestId("connector-synced-empty")).not.toBeInTheDocument();
   });
 });

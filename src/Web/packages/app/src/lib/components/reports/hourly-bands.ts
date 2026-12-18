@@ -1,9 +1,5 @@
-import { bg } from "#lib/utils/formatting.js";
-import {
-  CHART_TEXTURES,
-  patternClass,
-  type GlucoseRange,
-} from "@nocturne/charts/core";
+import { bgText } from "#lib/utils/formatting.js";
+import { CHART_TEXTURES, patternClass, type GlucoseRange } from "@nocturne/charts/core";
 import type { ExtendedTimeInRangePercentages, GlycemicThresholds } from "#lib/api/index.js";
 
 export type HourlyBandKey = keyof ExtendedTimeInRangePercentages;
@@ -24,7 +20,7 @@ const band = (key: HourlyBandKey, label: string, texture: GlucoseRange): HourlyB
   props: { class: patternClass(texture) },
 });
 
-const edge = (mgdl: number | undefined) => (mgdl == null ? null : String(bg(mgdl)));
+const edge = (mgdl: number | undefined) => (mgdl == null ? null : bgText(mgdl));
 
 const span = (low: number | undefined, high: number | undefined) => {
   const from = edge(low);
@@ -38,11 +34,10 @@ const beyond = (sign: "<" | ">", mgdl: number | undefined) => {
 };
 
 /**
- * The per-hour bands the API partitions `AveragedStats.timeInRange` on, lowest
- * first so a stack reads upward. The edges mirror the API's scale: the tight
- * band starts at `low`, and the high band at `targetTop`. Built per call, as
- * the labels follow the viewer's glucose unit. A label whose edge the API did
- * not send is empty rather than a made-up number.
+ * The per-hour bands the API partitions `AveragedStats.timeInRange` on, lowest first so a stack
+ * reads upward. The edges mirror the API's scale: the tight band starts at `low`, and the high band
+ * at `targetTop`. Built per call, as the labels follow the viewer's glucose unit. A label whose
+ * edge the API did not send is empty rather than a made-up number.
  */
 export function hourlyBandSeries(thresholds?: GlycemicThresholds): HourlyBandSeries[] {
   const t = thresholds;

@@ -227,13 +227,13 @@ public class TotalIobAgreementTests
     /// timeline resolver gives DIA, ISF and CR only, so every reader takes the schedule from the segment
     /// service, and the forecast from the point resolver, which reads the same versions.
     /// </summary>
-    private BasalRateResolver StoredScheduleWithoutTherapySettings()
+    private BasalRateResolver StoredScheduleWithoutTherapySettings(CircadianAdjustment? adjustment = null)
     {
         var activeProfile = ActiveProfileResolverMock.WithDefault();
         activeProfile
             .Setup(a => a.GetProfileSpansForRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long from, long to, CancellationToken _) =>
-                (IReadOnlyList<ProfileSpan>)[new ProfileSpan("Default", from, to, null)]);
+                (IReadOnlyList<ProfileSpan>)[new ProfileSpan("Default", from, to, adjustment)]);
         var schedules = new Mock<IBasalScheduleRepository>();
         schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync(
         [
@@ -249,7 +249,7 @@ public class TotalIobAgreementTests
 
         _segments = new BasalSegmentService(
             activeProfile.Object, schedules.Object, Mock.Of<ITherapySettingsRepository>(),
-            Mock.Of<IPatientRecordRepository>(), cache);
+            Mock.Of<IPatientRecordRepository>(), new ProfileVersionCache(cache));
         _timeline = new TherapyTimelineResolver(
             _therapy.Object, activeProfile.Object, Mock.Of<ITherapySettingsRepository>(),
             Mock.Of<ISensitivityScheduleRepository>(), Mock.Of<ICarbRatioScheduleRepository>(),
@@ -278,6 +278,19 @@ public class TotalIobAgreementTests
         retrospective.Basal.Should().Be(BasalPart);
         retrospectiveTimeline.Iob.Should().Be(Total);
         retrospectiveTimeline.BasalIob.Should().Be(BasalPart);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    public async Task AStoredPercentageAtOrBelowZero_ReadsTheUnadjustedSchedule(int percentage)
+    {
+        StoredScheduleWithoutTherapySettings(CircadianAdjustment.Of(new ProfileActivation { Percentage = percentage }));
+        var (v1, _) = await V1Async();
+        var (retrospective, _) = await RetrospectiveAsync();
+
+        v1.BasalIob.Should().Be(BasalPart);
+        retrospective.Basal.Should().Be(BasalPart);
     }
 
     [Fact]
@@ -433,10 +446,8 @@ public class TotalIobAgreementTests
             Mock.Of<IUploaderSnapshotRepository>(),
             Mock.Of<IStateSpanService>(),
             Mock.Of<IAlertRepository>(),
-            Mock.Of<ITenantAlertSettingsRepository>(),
-            Mock.Of<IDndWindowRepository>(),
-            Mock.Of<ITargetRangeScheduleRepository>(),
-            Mock.Of<IActiveProfileResolver>(),
+            Mock.Of<Nocturne.API.Services.Alerts.IDoNotDisturbNow>(),
+            Mock.Of<ITargetRangeResolver>(),
             Mock.Of<IProfileActivationResolver>(),
             Mock.Of<ITherapySettingsResolver>(),
             Mock.Of<ISleepService>(),
@@ -445,6 +456,8 @@ public class TotalIobAgreementTests
             Mock.Of<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository>(),
             Mock.Of<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>(),
             Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(),
+            Mock.Of<Nocturne.Core.Contracts.Health.IFluidIntakeService>(),
+
             Options.Create(new AlertEvaluationOptions()));
         var enricher = new SensorContextEnricher(
             deps, new ServiceCollection().BuildServiceProvider(), new FakeTimeProvider(Reading),

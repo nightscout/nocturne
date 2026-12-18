@@ -1,0 +1,101 @@
+#
+# The Pebble SDK's build, with the watchface compiled from Rust (watch/) instead of C: cargo builds
+# one static library per platform, and the SDK links it with its generated app header and
+# libpebble.
+#
+
+from waflib.TaskGen import after_method, feature
+
+top = '.'
+out = 'build'
+
+RUST_TARGET = 'thumbv7m-none-eabi'
+RUST_CRATE = 'nocturne-pebble'
+RUST_LIB = 'libnocturne_pebble.a'
+
+# The linker script keeps no unwind tables; panics abort, so nothing reads them.
+RUST_LINKFLAGS = ['-Wl,--defsym=__exidx_start=0', '-Wl,--defsym=__exidx_end=0']
+
+
+def options(ctx):
+    ctx.load('pebble_sdk')
+
+
+def configure(ctx):
+    ctx.load('pebble_sdk')
+    ctx.find_program('cargo', var='CARGO')
+
+
+def _rust_features(env):
+    defines = set(env.DEFINES)
+    features = []
+    if 'PBL_COLOR' in defines:
+        features.append('color')
+    if 'PBL_ROUND' in defines:
+        features.append('round')
+    if 'PBL_PLATFORM_APLITE' in defines:
+        features.append('aplite')
+    return features
+
+
+def _cargo_build(task):
+    target_dir = task.generator.rust_target_dir
+    cmd = task.env.CARGO + [
+        'build', '--release', '--locked',
+        '--package', RUST_CRATE,
+        '--target', RUST_TARGET,
+        '--target-dir', target_dir,
+    ]
+    features = task.generator.rust_features
+    if features:
+        cmd += ['--features', ','.join(features)]
+    # Cargo reads .cargo/config.toml and rust-toolchain.toml from its working directory.
+    return task.exec_command(cmd, cwd=task.generator.path.find_dir('watch').abspath())
+
+
+def _rust_staticlib(ctx, platform):
+    target_dir = ctx.path.get_bld().make_node('rust').make_node(platform)
+    lib = target_dir.make_node(RUST_TARGET).make_node('release').make_node(RUST_LIB)
+    ctx(
+        rule=_cargo_build,
+        target=lib,
+        always=True,
+        rust_target_dir=target_dir.abspath(),
+        rust_features=_rust_features(ctx.env),
+        name='cargo-{}'.format(platform),
+    )
+    return lib
+
+
+@feature('rust_staticlib')
+@after_method('apply_link')
+def link_rust_staticlib(task_gen):
+    # As a link input the archive sits after the SDK's objects and before -lpebble, and the link
+    # waits for cargo.
+    task_gen.link_task.inputs.append(task_gen.rust_lib)
+
+
+def build(ctx):
+    ctx.load('pebble_sdk')
+
+    binaries = []
+    cached_env = ctx.env
+    for platform in ctx.env.TARGET_PLATFORMS:
+        ctx.env = ctx.all_envs[platform]
+        ctx.set_group(ctx.env.PLATFORM_NAME)
+        app_elf = '{}/pebble-app.elf'.format(ctx.env.BUILD_DIR)
+        task_gen = ctx.pbl_build(
+            source=[],
+            target=app_elf,
+            bin_type='app',
+            linkflags=RUST_LINKFLAGS,
+        )
+        task_gen.features = task_gen.features + ' rust_staticlib'
+        task_gen.rust_lib = _rust_staticlib(ctx, platform)
+        binaries.append({'platform': platform, 'app_elf': app_elf})
+    ctx.env = cached_env
+
+    ctx.set_group('bundle')
+    ctx.pbl_bundle(binaries=binaries,
+                   js=ctx.path.ant_glob(['src/pkjs/**/*.js', 'src/pkjs/**/*.json']),
+                   js_entry_file='src/pkjs/index.js')

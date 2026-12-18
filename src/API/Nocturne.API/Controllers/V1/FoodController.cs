@@ -7,6 +7,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
 using Nocturne.API.Authorization;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
@@ -32,6 +33,7 @@ public class FoodController : ControllerBase
 {
     private readonly IFoodRepository _foodRepository;
     private readonly IFoodService _foodService;
+    private readonly IDocumentProcessingService _documentProcessingService;
     private readonly ILogger<FoodController> _logger;
 
     /// <summary>
@@ -39,15 +41,18 @@ public class FoodController : ControllerBase
     /// </summary>
     /// <param name="foodRepository">Repository for reading food records.</param>
     /// <param name="foodService">Service every food write goes through.</param>
+    /// <param name="documentProcessingService">The rule a replaced food's strings are sanitized by.</param>
     /// <param name="logger">Logger instance.</param>
     public FoodController(
         IFoodRepository foodRepository,
         IFoodService foodService,
+        IDocumentProcessingService documentProcessingService,
         ILogger<FoodController> logger
     )
     {
         _foodRepository = foodRepository;
         _foodService = foodService;
+        _documentProcessingService = documentProcessingService;
         _logger = logger;
     }
 
@@ -329,6 +334,7 @@ public class FoodController : ControllerBase
         }
 
         food.ApplyUnitAndGiDefaults();
+        _documentProcessingService.PurifyDocument(food);
 
         var updatedFood = await _foodService.UpdateFoodAsync(id, food, FoodWriteMode.Legacy, cancellationToken);
         if (updatedFood == null)

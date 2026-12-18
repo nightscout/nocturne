@@ -1,9 +1,10 @@
 /**
- * The hand-off from a report page to the report builder: a link to the new report page naming one of the API's
- * ready-made reports (`ReportTemplates`) and the page's range, as the reports pages state it (`days`, or `from` and
- * `to`), and for a comparison the two periods it compares (`preset`, or `aFrom`, `aTo`, `bFrom`, `bTo` with their
- * names `aLabel` and `bLabel`, as the comparison page and the template run name them). The new report page opens that
- * report over that range and those periods.
+ * The hand-off from a report page to the report builder: a link to the new report page naming one
+ * of the API's ready-made reports (`ReportTemplates`) and the page's range, as the reports pages
+ * state it (`days`, or `from` and `to`), and for a comparison the two periods it compares
+ * (`preset`, or `aFrom`, `aTo`, `bFrom`, `bTo` with their names `aLabel` and `bLabel`, as the
+ * comparison page and the template run name them). The new report page opens that report over that
+ * range and those periods.
  */
 
 /** The query parameter naming the ready-made report. */
@@ -18,7 +19,10 @@ export interface ComparedPeriod {
   label?: string | null;
 }
 
-/** The two periods a comparison compares: a preset's (`last14-prior14` and so on), or period A's and period B's. */
+/**
+ * The two periods a comparison compares: a preset's (`last14-prior14` and so on), or period A's and
+ * period B's.
+ */
 export type ComparedPeriods = { preset: string } | { a: ComparedPeriod; b: ComparedPeriod };
 
 /** The name the period comparison dataset goes by. */
@@ -49,10 +53,14 @@ export interface PageRange {
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * The query of the new report page that opens `template` over `range` (its dates when it has both, else its days), and
- * for a comparison over `periods`.
+ * The query of the new report page that opens `template` over `range` (its dates when it has both,
+ * else its days), and for a comparison over `periods`.
  */
-export function openAsCustomQuery(template: string, range: PageRange, periods?: ComparedPeriods): string {
+export function openAsCustomQuery(
+  template: string,
+  range: PageRange,
+  periods?: ComparedPeriods
+): string {
   const query = new URLSearchParams({ [TEMPLATE_PARAM]: template });
   if (range.from && range.to) {
     query.set("from", range.from);
@@ -62,7 +70,10 @@ export function openAsCustomQuery(template: string, range: PageRange, periods?: 
   }
   if (periods && "preset" in periods) query.set("preset", periods.preset);
   else if (periods) {
-    for (const [side, period] of [["a", periods.a], ["b", periods.b]] as const) {
+    for (const [side, period] of [
+      ["a", periods.a],
+      ["b", periods.b],
+    ] as const) {
       query.set(`${side}From`, period.from);
       query.set(`${side}To`, period.to);
       if (period.label?.trim()) query.set(`${side}Label`, period.label.trim());
@@ -76,7 +87,8 @@ function comparedPeriods(params: Pick<URLSearchParams, "get">): ComparedPeriods 
   const period = (side: "a" | "b"): ComparedPeriod | null => {
     const from = params.get(`${side}From`);
     const to = params.get(`${side}To`);
-    if (from === null || to === null || !DATE.test(from) || !DATE.test(to) || from > to) return null;
+    if (from === null || to === null || !DATE.test(from) || !DATE.test(to) || from > to)
+      return null;
     const label = params.get(`${side}Label`)?.trim();
     return label ? { from, to, label } : { from, to };
   };
@@ -87,7 +99,10 @@ function comparedPeriods(params: Pick<URLSearchParams, "get">): ComparedPeriods 
   return preset && preset !== "custom" ? { preset } : null;
 }
 
-/** The hand-off a query asks for, or null when it names no ready-made report. A range it cannot read is left out. */
+/**
+ * The hand-off a query asks for, or null when it names no ready-made report. A range it cannot read
+ * is left out.
+ */
 export function openRequest(params: Pick<URLSearchParams, "get">): OpenRequest | null {
   const template = params.get(TEMPLATE_PARAM);
   if (!template) return null;
@@ -113,9 +128,9 @@ export function withoutRequest(url: { pathname: string; search: string; hash: st
 }
 
 /**
- * A ready-made report's spec over the request's range, its comparisons over the request's periods, as the API's
- * template run puts them. A spec carried to another range or periods takes the report's name as its title, as its own
- * title can name its own ("last 14 days").
+ * A ready-made report's spec over the request's range, its comparisons over the request's periods,
+ * as the API's template run puts them. A spec carried to another range or periods takes the
+ * report's name as its title, as its own title can name its own ("last 14 days").
  */
 export function specOver(template: { name: string; spec: unknown }, request: OpenRequest): unknown {
   const range =
@@ -126,8 +141,15 @@ export function specOver(template: { name: string; spec: unknown }, request: Ope
         : null;
   const spec: unknown = JSON.parse(JSON.stringify(template.spec));
   if ((range === null && request.periods === null) || !isObject(spec)) return spec;
-  const panels = Array.isArray(spec.panels) ? spec.panels.map((panel: unknown) => compare(panel, request.periods)) : spec.panels;
-  return { ...spec, title: template.name, ...(range ? { range } : {}), ...(panels === undefined ? {} : { panels }) };
+  const panels = Array.isArray(spec.panels)
+    ? spec.panels.map((panel: unknown) => compare(panel, request.periods))
+    : spec.panels;
+  return {
+    ...spec,
+    title: template.name,
+    ...(range ? { range } : {}),
+    ...(panels === undefined ? {} : { panels }),
+  };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -136,7 +158,13 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 /** A panel that compares periods, comparing `periods` in place of its own; any other panel as it is. */
 function compare(panel: unknown, periods: ComparedPeriods | null): unknown {
-  if (periods === null || !isObject(panel) || !isObject(panel.dataset) || panel.dataset.name !== PERIOD_COMPARISON) return panel;
+  if (
+    periods === null ||
+    !isObject(panel) ||
+    !isObject(panel.dataset) ||
+    panel.dataset.name !== PERIOD_COMPARISON
+  )
+    return panel;
   const dataset = { ...panel.dataset };
   delete dataset.preset;
   delete dataset.a;
@@ -144,7 +172,10 @@ function compare(panel: unknown, periods: ComparedPeriods | null): unknown {
   return { ...panel, dataset: { ...dataset, ...periods } };
 }
 
-/** The start of the local day `after` days after `date`, with this browser's offset, so its first ten characters are that day. */
+/**
+ * The start of the local day `after` days after `date`, with this browser's offset, so its first
+ * ten characters are that day.
+ */
 function localMidnight(date: string, after: number): string {
   const [y, m, d] = date.split("-").map(Number);
   const at = new Date(y, m - 1, d + after);

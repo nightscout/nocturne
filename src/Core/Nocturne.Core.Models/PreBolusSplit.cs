@@ -139,25 +139,33 @@ public static class PreBolusSplit
     /// Hex after a prefix with non-hex letters, so it cannot be read as an ObjectId, a UUID or a
     /// content-derived id.
     /// </summary>
-    public static string CarbsId(string bolusId) => Derived(CarbsIdPrefix, bolusId);
+    public static string CarbsId(string bolusId) => Derived(CarbsIdPrefix, LegacyIdCase.Stored(bolusId)!);
+
+    /// <summary>The ids the carbs split off the meal <paramref name="bolusId"/> may be stored under (<see cref="LegacyIdCase.DerivedLookupForms"/>).</summary>
+    public static IReadOnlyList<string> CarbsIdLookupForms(string bolusId) =>
+        LegacyIdCase.DerivedLookupForms(bolusId, id => Derived(CarbsIdPrefix, id));
 
     /// <summary>
     /// As <see cref="CarbsId"/>, for the carbs write-back splits off a meal stored as one record
     /// (<see cref="ForWriteBack"/>). Apart from the id of a v1 POST's carbs record, so what write-back
     /// removes when the meal stops splitting is only ever its own document.
     /// </summary>
-    public static string WriteBackCarbsId(string legacyId) => Derived(WriteBackCarbsIdPrefix, legacyId);
+    public static string WriteBackCarbsId(string legacyId) => Derived(WriteBackCarbsIdPrefix, LegacyIdCase.Stored(legacyId)!);
+
+    /// <summary>
+    /// The ids the carbs write-back splits off the meal <paramref name="legacyId"/> may have gone upstream
+    /// under (<see cref="LegacyIdCase.DerivedLookupForms"/>).
+    /// </summary>
+    public static IReadOnlyList<string> WriteBackCarbsIdLookupForms(string legacyId) =>
+        LegacyIdCase.DerivedLookupForms(legacyId, id => Derived(WriteBackCarbsIdPrefix, id));
 
     /// <summary>
     /// Whether <paramref name="name"/> is an id the carbs <see cref="ForWriteBack"/> splits off the
-    /// meal <paramref name="legacyId"/> names go upstream or come back under: <see cref="WriteBackCarbsId"/>
-    /// of it, or that id's <see cref="MongoObjectId.Coerce"/>.
+    /// meal <paramref name="legacyId"/> names go upstream or come back under: one of
+    /// <see cref="WriteBackCarbsIdLookupForms"/> of it, or that id's <see cref="MongoObjectId.Coerce"/>.
     /// </summary>
-    public static bool NamesWriteBackCarbs(string name, string legacyId)
-    {
-        var carbsId = WriteBackCarbsId(legacyId);
-        return name == carbsId || name == MongoObjectId.Coerce(carbsId);
-    }
+    public static bool NamesWriteBackCarbs(string name, string legacyId) =>
+        WriteBackCarbsIdLookupForms(legacyId).Any(carbsId => name == carbsId || name == MongoObjectId.Coerce(carbsId));
 
     /// <summary>
     /// The key a carb intake keeps <see cref="Treatment.PreBolusMealId"/> under in its additional

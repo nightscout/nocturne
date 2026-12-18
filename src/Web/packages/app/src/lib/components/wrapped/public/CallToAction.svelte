@@ -7,7 +7,9 @@
 </script>
 
 <div class={cn("flex flex-col items-center gap-4 text-center", className)}>
-  <h2 class="m-0 font-brand text-wrapped-lead font-wrapped-lead text-balance">Make your own year in review</h2>
+  <h2 class="m-0 font-brand text-wrapped-lead font-wrapped-lead text-balance">
+    Make your own year in review
+  </h2>
   <p class="m-0 max-w-[24em] text-wrapped-body text-pretty text-muted-foreground">
     Nocturne keeps your glucose data and makes a review of each year.
   </p>

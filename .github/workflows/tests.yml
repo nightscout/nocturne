@@ -5,6 +5,13 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      overlap_previous_api_image:
+        description: >-
+          The image migration-overlap runs as the previous version (default: the :develop image).
+          Name an older main-<sha> build so that this commit has migrations to apply beside it.
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -32,6 +39,7 @@ jobs:
       pull-requests: read
     outputs:
       dotnet: ${{ steps.filter.outputs.dotnet == 'true' || github.event_name != 'pull_request' }}
+      guards: ${{ steps.filter.outputs.guards == 'true' || github.event_name != 'pull_request' }}
       web: ${{ steps.filter.outputs.web == 'true' || github.event_name != 'pull_request' }}
       e2e: ${{ steps.filter.outputs.e2e == 'true' || github.event_name != 'pull_request' }}
       migrations: ${{ steps.filter.outputs.migrations == 'true' || github.event_name != 'pull_request' }}
@@ -41,6 +49,8 @@ jobs:
       composeBundle: ${{ steps.filter.outputs.composeBundle == 'true' || github.event_name != 'pull_request' }}
       sdk: ${{ steps.filter.outputs.sdk == 'true' || github.event_name != 'pull_request' }}
       slots: ${{ steps.filter.outputs.slots == 'true' || github.event_name != 'pull_request' }}
+      homeAssistant: ${{ steps.filter.outputs.homeAssistant == 'true' || github.event_name != 'pull_request' }}
+      imageDigests: ${{ steps.filter.outputs.imageDigests == 'true' || github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v5
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -53,7 +63,7 @@ jobs:
               - '.github/scripts/**'
               - 'Directory.Packages.props'
               - 'global.json'
-            dotnet:
+            dotnet: &dotnet
               - *shared
               - 'src/**/*.cs'
               - 'src/**/*.csproj'
@@ -67,10 +77,18 @@ jobs:
               - &alert-crates 'crates/nocturne-alerts-*/**'
               - &crates-workspace 'crates/Cargo.*'
               - 'crates/clippy.toml'
+            # Some guards read files under src/Web and deploy. A change there runs them without the full suites.
+            guards:
+              - *dotnet
+              - 'src/Web/**'
+              - 'deploy/**'
             web:
               - *shared
               - 'src/Web/**'
               - 'src/API/**'
+              - 'src/Core/Nocturne.Core.Models/Authorization/KnownOAuthClients.cs'
+              # The agent skills, which the portal's tests check against the specification.
+              - 'skills/**'
               - '.vale.ini'
               - '.vale/**'
             e2e:
@@ -113,6 +131,43 @@ jobs:
               - '.github/workflows/tests.yml'
               - 'scripts/lib/**'
               - 'scripts/test-gate.sh'
+            # What the Home Assistant app's Dockerfile builds on: its own files, the API and web
+            # images, and the files Dockerfile.web copies to the web image that the app image
+            # copies from it again (the manifests, the server and the report image worker).
+            homeAssistant:
+              - '.github/workflows/tests.yml'
+              - '.github/scripts/build-home-assistant-image.sh'
+              - 'deploy/home-assistant/**'
+              - 'src/Aspire/Nocturne.Aspire.Host/home-assistant/**'
+              - 'Dockerfile.web'
+              - 'src/Web/package.json'
+              - 'src/Web/pnpm-workspace.yaml'
+              - 'src/Web/pnpm-lock.yaml'
+              - 'src/Web/.npmrc'
+              - 'src/Web/patches/**'
+              - 'src/Web/packages/*/package.json'
+              - 'src/Web/packages/bridge/**'
+              - 'src/Web/packages/app/server.js'
+              - 'src/Web/packages/app/server-origin-warning.js'
+              - 'src/Web/packages/app/entrypoint.sh'
+              - 'src/Web/packages/app/vite.report-image-worker.config.ts'
+              - 'src/Web/packages/app/src/lib/server/report-image/**'
+              - 'src/API/Nocturne.API/Nocturne.API.csproj'
+            # The gateway and the demo service, and every project they reference.
+            imageDigests:
+              - *shared
+              - 'src/*.props'
+              - 'src/Core/*.props'
+              - 'src/Gateway/**'
+              - 'src/Services/Nocturne.Services.Demo/**'
+              - 'src/Services/Nocturne.Services.Demo.Generation/**'
+              - 'src/Core/Nocturne.Core.Clinical/**'
+              - 'src/Core/Nocturne.Core.Constants/**'
+              - 'src/Core/Nocturne.Core.Contracts/**'
+              - 'src/Core/Nocturne.Core.Models/**'
+              - 'src/Connectors/Nocturne.Connectors.Core/**'
+              - 'src/Infrastructure/Nocturne.Infrastructure.Outbound/**'
+              - 'src/Aspire/Nocturne.Aspire.ServiceDefaults/**'
             composeBundle:
               - *shared
               - 'src/Aspire/**'
@@ -125,17 +180,18 @@ jobs:
 
   # Compiles every test project once and runs the API client codegen (NSwag, then the
   # Zod schemas and remote functions through pnpm) as the API build's post-build step. The test jobs
-  # run the assemblies with --no-build; the web jobs read the generated client. A web-only change
-  # builds just the API, for the client.
+  # run the assemblies with --no-build; the web jobs read the generated client. A change that
+  # reaches no .NET test builds just the API, for the client.
   build:
     needs: changes
     if: >-
       needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.crates == 'true'
+      || needs.changes.outputs.guards == 'true'
       || needs.changes.outputs.web == 'true' || needs.changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      BUILD_TESTS: ${{ needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.crates == 'true' }}
+      BUILD_TESTS: ${{ needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.crates == 'true' || needs.changes.outputs.guards == 'true' }}
       # A pull request may not add or keep a package with a moderate-or-worse advisory (see
       # Directory.Packages.props); a push to main only warns, like the release builds.
       NuGetAuditAsErrors: ${{ github.event_name == 'pull_request' }}
@@ -319,6 +375,32 @@ jobs:
           path: TestResults/unit/**/*.trx
           if-no-files-found: ignore
           retention-days: 30
+
+  # Every guard: the tests tagged Category=Guard (rules over the repository's files and compiled
+  # types, see GuardTraitTests), on the build job's assemblies, so a broken rule reports minutes
+  # before the unit job ends. The unit job runs them again with the rest of its suite, and the app's
+  # source-scanning node tests run in web-app-unit. Locally: scripts/test-gate.sh guards.
+  guards:
+    needs: [changes, build]
+    if: needs.changes.outputs.guards == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-dotnet
+      - uses: ./.github/actions/dotnet-build-output
+      - name: Guards
+        run: |
+          set -euo pipefail
+          projects=()
+          while read -r dir; do
+            projects+=("$dir"/*.csproj)
+          done < <(grep -rlF --include='*.cs' 'Trait("Category", "Guard")' tests/Unit | cut -d/ -f1-3 | sort -u)
+          sln="$RUNNER_TEMP/guards/guards.slnx"
+          dotnet new sln -n guards -o "$RUNNER_TEMP/guards" --format slnx
+          dotnet sln "$sln" add --include-references false "${projects[@]}"
+          dotnet test "$sln" --no-build --filter "Category=Guard" \
+            -- RunConfiguration.TreatNoTestsAsError=true
 
   # Rust alert engine: tests, lints and formats the crates workspace, including the golden corpus
   # (tests/Parity/AlertEngineCorpus), the engine's normative spec. The corpus is frozen: a missing
@@ -540,6 +622,15 @@ jobs:
         run: |
           pnpm --filter @nocturne/portal exec svelte-kit sync
           pnpm --filter @nocturne/portal exec vitest run --coverage
+      # One source builds the Chrome and the Firefox package; web-ext lint runs the checks of
+      # addons.mozilla.org's review on the Firefox one. The package's lint:ci runs in Lint packages.
+      - name: Browser extension
+        if: ${{ !cancelled() && steps.client.outcome == 'success' }}
+        run: |
+          pnpm --filter @nocturne/browser-extension run check
+          pnpm --filter @nocturne/browser-extension run test
+          pnpm --filter @nocturne/browser-extension run build
+          pnpm --filter @nocturne/browser-extension run lint:firefox
       - name: Documentation screenshots
         if: ${{ !cancelled() && steps.client.outcome == 'success' }}
         run: |
@@ -876,13 +967,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # The production API and web images, built once here (never pulled) for e2e and
-  # migration-upgrade, which load them from artifacts. It starts beside `build` rather than after
+  # The production API and web images, built once here (never pulled) for the jobs that need them,
+  # which load them from artifacts. It starts beside `build` rather than after
   # it, to keep the e2e path short, so it generates its own client for the web image: NSwag reads
   # the portable build output, which the RID-specific image publish does not produce.
   images:
     needs: changes
-    if: needs.changes.outputs.e2e == 'true' || needs.changes.outputs.migrations == 'true'
+    if: >-
+      needs.changes.outputs.e2e == 'true' || needs.changes.outputs.migrations == 'true'
+      || needs.changes.outputs.homeAssistant == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -921,6 +1014,48 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
+
+  # The Home Assistant app image, built over the images job's API and web images so a pull request
+  # that breaks one of its `COPY --from` paths or its import check fails here; main builds the image
+  # that is published in docker-publish.yml. Nothing is pushed or started, and the default docker
+  # driver builds it because a docker-container builder cannot see the images loaded here.
+  home-assistant-image:
+    needs: [changes, images]
+    if: github.event_name == 'pull_request' && needs.changes.outputs.homeAssistant == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: e2e-image-*
+          path: ${{ runner.temp }}/images
+          merge-multiple: true
+      - name: Load the images under the names the Dockerfile reads
+        run: |
+          set -euo pipefail
+          for image in "$RUNNER_TEMP"/images/*.tar.zst; do zstd -dc "$image" | docker load; done
+          docker tag nocturne-api:e2e nocturne-pr/nocturne-api:pr
+          docker tag nocturne-web:e2e nocturne-pr/nocturne-web:pr
+      - name: Build the app image
+        run: >-
+          bash .github/scripts/build-home-assistant-image.sh amd64 linux/amd64 nocturne-pr pr pr
+          --tag nocturne-home-assistant-amd64:pr
+
+  # The digest rule (docker-publish.yml): the gateway and the demo service build to the same digest
+  # at any commit. It builds its own images, so it does not wait for `images`.
+  image-digests:
+    needs: changes
+    if: needs.changes.outputs.imageDigests == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-dotnet
+        with:
+          nuget-cache-key: nuget-image-digests
+      - name: Build both images at two commits and compare their digests
+        run: bash .github/scripts/check-image-digests.sh
 
   # The e2e suite (e2e/): the images job's images started with docker compose, then the vitest API
   # specs and the Playwright web specs.
@@ -1004,6 +1139,48 @@ jobs:
         if: failure()
         with:
           name: migration-upgrade-logs
+          path: |
+            e2e/docker-compose-logs.txt
+            e2e/crash-dumps/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The previous build of main (:develop) writes a database and keeps serving while this commit's
+  # `migrate` runs beside it (e2e/scripts/migration-overlap.ts). It fails only when the pending
+  # migrations are all declared overlap-safe and the previous image broke beside them.
+  migration-overlap:
+    needs: [changes, images]
+    if: needs.changes.outputs.migrations == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      # The script needs Node and docker, none of the e2e package's dependencies (`pnpm e2e:upgrade`
+      # runs the same script).
+      - uses: ./.github/actions/setup-pnpm
+      - uses: actions/download-artifact@v5
+        with:
+          name: e2e-image-api
+          path: ${{ runner.temp }}/images
+      - name: Load the API image
+        run: zstd -dc "$RUNNER_TEMP/images/api.tar.zst" | docker load
+      - name: Migrate beside the previous build of main
+        working-directory: e2e
+        env:
+          E2E_SKIP_BUILD: "1"
+          # Empty except on a manual run that names one; the script then uses :develop.
+          E2E_OVERLAP_PREVIOUS_API_IMAGE: ${{ inputs.overlap_previous_api_image }}
+        run: node scripts/migration-overlap.ts
+      # As in the e2e job.
+      - name: Collect crash diagnostics
+        if: failure()
+        run: |
+          sudo dmesg --ctime | grep -iE 'segfault|general protection|traps:|oom|killed process' || true
+          if [ -d e2e/crash-dumps ]; then sudo chmod -R a+rX e2e/crash-dumps; fi
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: migration-overlap-logs
           path: |
             e2e/docker-compose-logs.txt
             e2e/crash-dumps/
@@ -1216,6 +1393,18 @@ jobs:
           git diff --stat -- deploy docs/diagrams
           echo "::error::The compose bundle is out of date. Run 'dotnet run scripts/publish-release.cs' and commit deploy/ and docs/diagrams/."
           exit 1
+      - name: Shellcheck the installers and the Home Assistant app's scripts
+        run: |
+          set -euo pipefail
+          shellcheck -x \
+            deploy/install/install.sh \
+            deploy/proxmox/proxmox-install.sh \
+            deploy/home-assistant/nocturne/rootfs/etc/s6-overlay/scripts/* \
+            deploy/home-assistant/nocturne/rootfs/etc/s6-overlay/s6-rc.d/*/run
+      - name: Lint the Home Assistant app
+        uses: frenck/action-addon-linter@v2
+        with:
+          path: deploy/home-assistant/nocturne
       - name: Postgres keeps its data volume
         run: |
           set -euo pipefail
@@ -1249,6 +1438,8 @@ jobs:
           path: src/Web/packages
       - name: Filter spec to SDK endpoints (V4 + OAuth)
         run: node sdk/filter-v4-spec.js src/Web/packages/api-client/src/openapi.json sdk/openapi-v4.json
+      - name: Name integer enum members in Java style
+        run: node sdk/name-integer-enum-members.js sdk/openapi-v4.json java
       - name: Generate Java SDK
         uses: docker://openapitools/openapi-generator-cli:v7.21.0
         with:
@@ -1282,7 +1473,9 @@ jobs:
   # Generates the Rust SDK from the filtered spec of the API build and type-checks it, as the
   # publish-rust job of sdk-publish.yml builds it. The stock Rust templates fail to compile some
   # valid shapes (sdk/rust/templates/README.md), so a new endpoint can break only this SDK. The
-  # spec is generated, not tracked, so any .NET change may alter it.
+  # spec is generated, not tracked, so any .NET change may alter it. The job also names the
+  # integer enum members for the targets only a release generates, so a new member name that one
+  # of them cannot take fails here rather than on the release tag.
   sdk-rust:
     needs: [changes, build]
     if: needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.sdk == 'true'
@@ -1299,6 +1492,14 @@ jobs:
           path: src/Web/packages
       - name: Filter spec to SDK endpoints (V4 + OAuth)
         run: node sdk/filter-v4-spec.js src/Web/packages/api-client/src/openapi.json sdk/openapi-v4.json
+      - name: Check every SDK target can name the integer enum members
+        run: |
+          for target in swift java python typescript; do
+            cp sdk/openapi-v4.json "$RUNNER_TEMP/$target.json"
+            node sdk/name-integer-enum-members.js "$RUNNER_TEMP/$target.json" "$target"
+          done
+      - name: Name integer enum members in Rust style
+        run: node sdk/name-integer-enum-members.js sdk/openapi-v4.json rust
       - name: Generate Rust SDK
         uses: docker://openapitools/openapi-generator-cli:v7.21.0
         with:
@@ -1343,6 +1544,7 @@ jobs:
     needs:
       - changes
       - build
+      - guards
       - unit
       - alerts-ffi-parity
       - alerts-swift
@@ -1355,8 +1557,11 @@ jobs:
       - integration-db
       - integration-api
       - images
+      - home-assistant-image
+      - image-digests
       - e2e
       - migration-upgrade
+      - migration-overlap
       - compose-bundle-drift
       - sdk-tolerant-models
       - sdk-rust

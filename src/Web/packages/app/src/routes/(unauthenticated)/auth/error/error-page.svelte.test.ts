@@ -24,7 +24,9 @@ vi.mock("#lib/api/generated/passkeys.generated.remote.js", () => ({
 import ErrorPage from "./+page.svelte";
 
 function visit(code: string, flow?: "recovery") {
-  state.url = new URL(`https://acme.nocturne.example/auth/error?${new URLSearchParams({ error: code, ...(flow ? { flow } : {}) })}`);
+  state.url = new URL(
+    `https://acme.nocturne.example/auth/error?${new URLSearchParams({ error: code, ...(flow ? { flow } : {}) })}`
+  );
   return render(ErrorPage);
 }
 
@@ -48,16 +50,17 @@ describe("Authentication error page", () => {
       .toHaveAttribute("href", "/auth/recovery/passkey");
   });
 
-  it.each([
-    "invalid_state",
-    "expired_state",
-    "access_denied",
-  ])("does not offer it for %s from an ordinary sign-in", async (code) => {
-    visit(code);
+  it.each(["invalid_state", "expired_state", "access_denied"])(
+    "does not offer it for %s from an ordinary sign-in",
+    async (code) => {
+      visit(code);
 
-    await expect.element(page.getByRole("link", { name: "Try again" })).toBeInTheDocument();
-    await expect.element(page.getByRole("link", { name: "Back to add a way to sign in" })).not.toBeInTheDocument();
-  });
+      await expect.element(page.getByRole("link", { name: "Try again" })).toBeInTheDocument();
+      await expect
+        .element(page.getByRole("link", { name: "Back to add a way to sign in" }))
+        .not.toBeInTheDocument();
+    }
+  );
 
   it("explains an ended recovery session and points to an administrator when email recovery is not offered", async () => {
     visit("recovery_session_required");
@@ -75,5 +78,15 @@ describe("Authentication error page", () => {
     await expect
       .element(page.getByRole("link", { name: "Request a new link" }))
       .toHaveAttribute("href", "/auth/recovery/email");
+  });
+
+  it("says that new relay links wait for the plan to be paid, not to link the relay", async () => {
+    visit("relay_not_linked");
+
+    await expect.element(page.getByText("New sign-ins paused")).toBeVisible();
+    await expect.element(page.getByText(/grace period/)).toBeVisible();
+    await expect
+      .element(page.getByText(/You cannot link it until the plan is paid again/))
+      .toBeVisible();
   });
 });

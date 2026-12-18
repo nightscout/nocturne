@@ -13,7 +13,11 @@ afterAll(() => restore());
 
 describe("the word for an access scope, under the production translation transform", () => {
   it("translates the word and never the scope that names it", async () => {
-    expect(await renderInLanguage("de", { read: () => scopeWord("therapy.read") })).toBe("Therapieeinstellungen");
-    expect(await renderInLanguage("de", { read: () => scopeWord("unknown.read") })).toBe("unknown.read");
+    expect(await renderInLanguage("de", { read: () => scopeWord("therapy.read") })).toBe(
+      "Therapieeinstellungen"
+    );
+    expect(await renderInLanguage("de", { read: () => scopeWord("unknown.read") })).toBe(
+      "unknown.read"
+    );
   });
 });

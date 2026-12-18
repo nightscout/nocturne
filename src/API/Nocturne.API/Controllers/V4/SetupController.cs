@@ -148,8 +148,9 @@ public partial class SetupController : ControllerBase
         if (tenant == null)
             return Ok(new SlugValidationResult(false, "No tenant exists"));
 
-        if (await _members.UsernameExistsAsync(tenant.Id, normalized, ct))
-            return Ok(new SlugValidationResult(false, "This username is already taken"));
+        var candidateId = await FindSetupOwnerSubjectIdAsync(tenant, ct);
+        if (await _members.MemberHoldsUsernameAsync(tenant.Id, normalized, ct, candidateId))
+            return Ok(new SlugValidationResult(false, UsernameRules.TakenMessage));
 
         if (await AskUsernameWebhookAsync(normalized, ct) is { IsValid: false } refusal)
             return Ok(refusal);
@@ -203,7 +204,8 @@ public partial class SetupController : ControllerBase
 
     /// <summary>
     /// Complete passkey registration for the first owner account.
-    /// Verifies attestation, ends setup, signs the owner in, and generates recovery codes.
+    /// Verifies attestation, ends setup, signs the owner in, and generates the owner's first recovery codes
+    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>).
     /// </summary>
     /// <remarks>
     /// Setup closes when the passkey is stored (<see cref="IInstanceSetupState.TenantHasCredentialedMemberAsync"/>),
@@ -211,7 +213,7 @@ public partial class SetupController : ControllerBase
     /// of two completions under way at once only one stores a passkey; the other is answered as a
     /// completion that arrives after setup closed. A failure after the store leaves an owner who
     /// signs in with the passkey on the login page, and that sign-in gives them their codes
-    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>).
+    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesForSignInAsync"/>).
     /// </remarks>
     [HttpPost("owner/complete")]
     [EnableRateLimiting("setup")]
@@ -242,15 +244,11 @@ public partial class SetupController : ControllerBase
                 request.AttestationResponseJson, request.ChallengeToken, PasskeyRegistrationFlow.SetupOwner, tenant!.Id,
                 expectedSubjectId: ownerSubjectId.Value);
         }
-        catch (InvalidOperationException ex)
+        catch (PasskeyRefusedException ex)
         {
             return RegistrationFailed(ex);
         }
         catch (JsonException ex)
-        {
-            return RegistrationFailed(ex);
-        }
-        catch (PasskeyRegistrationRefusedException ex)
         {
             return RegistrationFailed(ex);
         }
@@ -267,7 +265,7 @@ public partial class SetupController : ControllerBase
         switch (outcome)
         {
             case SignInOutcome.SignedIn signedIn:
-                var recoveryCodes = await _recoveryCodeService.GenerateCodesAsync(credResult.SubjectId);
+                var recoveryCodes = await _recoveryCodeService.GenerateFirstCodesAsync(credResult.SubjectId) ?? [];
                 _logger.LogInformation(
                     "Setup complete: first owner {SubjectId} registered with passkey for tenant {TenantId}",
                     credResult.SubjectId, tenant!.Id);
@@ -499,7 +497,7 @@ public partial class SetupController : ControllerBase
     /// global admin role. Idempotent: safe to call on retries after a failed WebAuthn/OIDC ceremony.
     /// </summary>
     /// <returns>
-    /// The subject, or a refusal with nothing written: <see cref="UsernameTaken"/> when another member
+    /// The subject, or a refusal with nothing written: <see cref="V4Problems.UsernameTaken"/> when another member
     /// of the tenant holds <paramref name="username"/> (setup reopens while former members still hold
     /// their usernames), or <see cref="OwnerRoleMissing"/> when the tenant has no owner role.
     /// </returns>
@@ -514,10 +512,8 @@ public partial class SetupController : ControllerBase
 
         var existingSubject = await _subjects.FindSetupOwnerCandidateAsync(tenant.Id, ct);
 
-        if (await _members.UsernameExistsAsync(tenant.Id, username, ct)
-            && (existingSubject is null
-                || (await _members.FindMemberAsync(tenant.Id, existingSubject.Id, ct))?.Username != username))
-            return (default, UsernameTaken());
+        if (await _members.MemberHoldsUsernameAsync(tenant.Id, username, ct, existingSubject?.Id))
+            return (default, this.UsernameTaken());
 
         Guid subjectId;
         if (existingSubject != null)
@@ -630,9 +626,6 @@ public partial class SetupController : ControllerBase
 
     private ObjectResult StartSetupAgain() =>
         this.BadRequestProblem("Start setup again to create the owner account");
-
-    private ObjectResult UsernameTaken() =>
-        this.BadRequestProblem("This username is already taken");
 
     private ObjectResult OwnerRoleMissing() =>
         Problem(

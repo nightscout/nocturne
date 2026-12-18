@@ -20,6 +20,10 @@ namespace Nocturne.Connectors.NocturneRemote;
 ///     and a context whose curve is its formulation's catalogue default takes the curve of that
 ///     insulin when it holds one the person set. A temp basal keeps the empty id.
 ///     <para>
+///     A temp basal also loses the duration its uploader sent, so it is served whole as every
+///     connector's is (<see cref="TempBasalUploadedFields.DisownDuration"/>).
+///     </para>
+///     <para>
 ///     <see cref="IV4Record.CorrelationId"/> is kept. It names no row: the records split from one
 ///     treatment share it, and each arrives with the same value.
 ///     </para>
@@ -53,6 +57,7 @@ public static class ImportHelper
                 case TempBasal tempBasal:
                     tempBasal.DeviceId = null;
                     tempBasal.ApsSnapshotId = null;
+                    TempBasalUploadedFields.DisownDuration(tempBasal);
                     break;
                 case DeviceEvent deviceEvent:
                     deviceEvent.DeviceId = null;

@@ -1,18 +1,15 @@
 /**
- * Transforms an ApsSnapshot (from V4 device status) into PredictionData
- * compatible with the glucose chart's prediction rendering.
+ * Transforms an ApsSnapshot (from V4 device status) into PredictionData compatible with the glucose
+ * chart's prediction rendering.
  */
 import type { ApsSnapshot } from "#lib/api/index.js";
-import type {
-  PredictionData,
-  PredictionPoint,
-} from "#lib/api/predictions.remote.js";
+import type { PredictionData, PredictionPoint } from "#lib/api/predictions.remote.js";
 
 const INTERVAL_MS = 5 * 60 * 1000; // 5-minute intervals (standard APS)
 
 /**
- * Parse a JSON string containing an array of predicted glucose values and
- * convert to timestamped PredictionPoints.
+ * Parse a JSON string containing an array of predicted glucose values and convert to timestamped
+ * PredictionPoints.
  */
 function parsePredictionCurve(
   json: string | undefined | null,
@@ -32,12 +29,10 @@ function parsePredictionCurve(
 }
 
 /**
- * Convert an ApsSnapshot to PredictionData for the glucose chart. Returns null
- * if the snapshot has no usable prediction data.
+ * Convert an ApsSnapshot to PredictionData for the glucose chart. Returns null if the snapshot has
+ * no usable prediction data.
  */
-export function apsSnapshotToPrediction(
-  snapshot: ApsSnapshot
-): PredictionData | null {
+export function apsSnapshotToPrediction(snapshot: ApsSnapshot): PredictionData | null {
   const startMills = snapshot.predictedStartMills ?? snapshot.mills;
   if (!startMills) return null;
 

@@ -36,8 +36,10 @@ export const DOCS_SECTION_IDS = [
   'configuration',
   'observability',
   'windows-widget',
+  'browser-extension',
   'connecting-apps',
   'sdks',
+  'ai-skills',
   'api-reference',
 ] as const;
 
@@ -50,8 +52,12 @@ export const INSTALL_PLATFORM_IDS = [
   'docker-compose',
   'portainer',
   'oracle-cloud',
+  'proxmox',
+  'home-assistant',
   'byo-postgres',
   'reverse-proxy',
+  'lost-env-file',
+  'move-server',
 ] as const;
 
 /**

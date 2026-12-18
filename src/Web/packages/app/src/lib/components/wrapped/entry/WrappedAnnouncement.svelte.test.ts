@@ -27,15 +27,9 @@ vi.mock("#lib/api/generated/wrappeds.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/coachMarks.generated.remote.js", () => ({
-  getAll: () => (remote.marksFail ? remoteQueryError(new Error("offline")) : remoteQuery(() => remote.marks)),
+  getAll: () =>
+    remote.marksFail ? remoteQueryError(new Error("offline")) : remoteQuery(() => remote.marks),
   updateStatus: (arg: unknown) => remote.updateStatus(arg),
-}));
-
-/** The page's coach marks: absent unless a test puts one on the page. */
-const coach = vi.hoisted(() => ({ context: undefined as { tipShown: boolean } | undefined }));
-vi.mock("@nocturne/coach", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@nocturne/coach")>()),
-  getCoachMarkContext: () => coach.context,
 }));
 
 vi.mock("$app/navigation", async (importOriginal) => ({
@@ -48,13 +42,18 @@ import WrappedAnnouncement from "./WrappedAnnouncement.svelte";
 const announcement = () => page.getByRole("dialog", { name: "Your year in review is ready" });
 
 beforeEach(() => {
-  remote.availability = { available: true, year: 2026, final: false, opensOn: "2026-12-01", closesOn: "2027-01-31" };
+  remote.availability = {
+    available: true,
+    year: 2026,
+    final: false,
+    opensOn: "2026-12-01",
+    closesOn: "2027-01-31",
+  };
   remote.marks = [];
   remote.marksFail = false;
   remote.asked = 0;
   remote.updateStatus.mockReset().mockResolvedValue(undefined);
   remote.goto.mockReset().mockResolvedValue(undefined);
-  coach.context = undefined;
 });
 
 describe("WrappedAnnouncement", () => {
@@ -66,7 +65,10 @@ describe("WrappedAnnouncement", () => {
     await announcement().getByRole("button", { name: "Not now" }).click();
 
     await expect.element(announcement()).not.toBeInTheDocument();
-    expect(remote.updateStatus).toHaveBeenCalledExactlyOnceWith({ key: "wrapped.announce.2026", request: { status: "dismissed" } });
+    expect(remote.updateStatus).toHaveBeenCalledExactlyOnceWith({
+      key: "wrapped.announce.2026",
+      request: { status: "dismissed" },
+    });
 
     // The next page load reads the mark back and says nothing.
     view.unmount();
@@ -76,31 +78,16 @@ describe("WrappedAnnouncement", () => {
     await expect.element(announcement()).not.toBeInTheDocument();
   });
 
-  it("waits while a coach mark tip is on screen, then stays open when the next tip shows", async () => {
-    const tour = $state({ tipShown: true });
-    coach.context = tour;
-    render(WrappedAnnouncement, { allowed: true });
-
-    await expect.poll(() => remote.asked).toBe(1);
-    await new Promise((done) => setTimeout(done, 2000));
-    await expect.element(announcement()).not.toBeInTheDocument();
-
-    tour.tipShown = false;
-    await expect.element(announcement(), { timeout: 4000 }).toBeVisible();
-
-    tour.tipShown = true;
-    await new Promise((done) => setTimeout(done, 100));
-    await expect.element(announcement()).toBeVisible();
-    expect(remote.updateStatus).not.toHaveBeenCalled();
-  });
-
   it("opens the review and keeps the announcement as seen", async () => {
     render(WrappedAnnouncement, { allowed: true });
 
     await announcement().getByRole("button", { name: "Open" }).click();
 
     await expect.element(announcement()).not.toBeInTheDocument();
-    expect(remote.updateStatus).toHaveBeenCalledExactlyOnceWith({ key: "wrapped.announce.2026", request: { status: "completed" } });
+    expect(remote.updateStatus).toHaveBeenCalledExactlyOnceWith({
+      key: "wrapped.announce.2026",
+      request: { status: "completed" },
+    });
     expect(remote.goto).toHaveBeenCalledWith("/wrapped");
   });
 
@@ -111,7 +98,10 @@ describe("WrappedAnnouncement", () => {
     await userEvent.keyboard("{Escape}");
 
     await expect.element(announcement()).not.toBeInTheDocument();
-    expect(remote.updateStatus).toHaveBeenCalledExactlyOnceWith({ key: "wrapped.announce.2026", request: { status: "dismissed" } });
+    expect(remote.updateStatus).toHaveBeenCalledExactlyOnceWith({
+      key: "wrapped.announce.2026",
+      request: { status: "dismissed" },
+    });
   });
 
   it("says nothing when the person opened the review from it before", async () => {
@@ -127,6 +117,14 @@ describe("WrappedAnnouncement", () => {
     render(WrappedAnnouncement, { allowed: true });
 
     await expect.poll(() => remote.asked).toBe(1);
+    await expect.element(announcement()).not.toBeInTheDocument();
+  });
+
+  it("says nothing while an import is still filling the history", async () => {
+    render(WrappedAnnouncement, { allowed: true, importing: true });
+
+    await expect.poll(() => remote.asked).toBe(1);
+    await new Promise((done) => setTimeout(done, 50));
     await expect.element(announcement()).not.toBeInTheDocument();
   });
 

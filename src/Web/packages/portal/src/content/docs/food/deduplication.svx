@@ -9,8 +9,8 @@ title: When the same carbs arrive twice
 
 # When the same carbs arrive twice
 
-Log 45 g of carbs in your loop, and have both the loop and a second app upload
-to Nocturne, and two records arrive describing one plate of food. Nocturne
+Log 45 g of carbs in your loop, and if both the loop and a second app upload
+to Nocturne, two records arrive describing one plate of food. Nocturne
 notices, groups them, and shows you one meal. This page explains when that
 happens, when it deliberately does not, and what to do about the leftovers.
 
@@ -26,9 +26,17 @@ and reads quietly skip the others. Everything you uploaded is still in the
 database, still attributed to the app that sent it, and still there if you
 export.
 
-Within a group, the record shown is the earliest surviving one, with its
-identifier breaking ties. That is usually the copy from whichever app got there
-first.
+Within a group, the record shown is the one the device or app itself sent. A
+copy from a relay (Glooko, Gluroo, Nightscout, Tidepool, another Nocturne
+server, or an import from a CSV file, a Tidepool export or a Nightscout
+database) is shown only when no other source sent the event. Between two
+records of the same kind, the earliest surviving one is shown, with its
+identifier breaking ties.
+
+Apps that read through the Nightscout API get one record for each group, under
+the identifier they got first. When the device's record arrives after a relay's
+copy, the record keeps that identifier, so the app does not count the event
+twice. A field that the shown record does not have comes from the other copies.
 
 ## When two records are treated as the same event
 
@@ -82,8 +90,8 @@ Three times, so that a duplicate is caught whichever way it arrives:
   recently created links and merges groups that ingest could not have seen,
   most often because two connectors synced out of order, and the second copy
   arrived hours after the first.
-- **On demand, as a full pass.** Under **Site settings > Data Quality**, the
-  **Run Deduplication** action walks your entire history. It reports how many
+- **On demand, as a full pass.** Under **Site settings > Data quality**, the
+  **Run deduplication** action walks your entire history. It reports how many
   records it processed, how many groups it created and how many duplicates it
   found, and it can be canceled while it runs.
 
@@ -109,7 +117,7 @@ Worth knowing so the leftovers make sense:
 - **Amounts that disagree by more than a gram, more than 30 seconds apart.**
   Your pump says 45 g and your food app says 47 g, ten minutes apart: not merged.
   The drift rule requires exact equality, and 45 is not 47.
-- **Two records with no identifiable source.** A source that names no app cannot
+- **Two records with no identifiable source.** A record that names no app cannot
   establish that two records came from different places, so the drift rule
   refuses it.
 - **Anything ambiguous.** Where two candidate groups are in range, no merge

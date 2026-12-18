@@ -15,9 +15,9 @@ public class ReportSpecValidatorTests
         new DailyProfileDataset(), new GlucoseDistributionByHourDataset(), new TreatmentsDataset(), new BasalDeliveryDataset(),
         new DeviceStatusDataset(), new GlucoseDistributionDataset(), new DailySummaryDataset(), new PeriodComparisonDataset(),
         new StateSpansDataset(), new EventOutcomesDataset(), new EventOutcomeSpreadDataset(), new EventOccurrenceDataset(),
-        new HeartRateDataset(), new StepsDataset(), new SleepDataset(),
+        new HeartRateDataset(), new StepsDataset(), new FluidIntakeDataset(), new FluidDaysDataset(), new SleepDataset(),
         new DeviceEventsDataset(), new SystemEventsDataset(), new TrackersDataset(), new SleepStagesDataset(), new SleepNightsDataset(),
-        new SleepBiometricsDataset(), new LabHbA1cDataset(), new BodyWeightDataset(), new AlertExcursionsDataset(),
+        new SleepBiometricsDataset(), new LabHbA1cDataset(), new EHbA1cDataset(), new BodyWeightDataset(), new AlertExcursionsDataset(),
         new AlertInstancesDataset(), new DndWindowsDataset(), new SensorDetailDataset(), new MeterGlucoseDataset(),
         new CompressionLowsDataset(), new GlucoseEpisodesDataset(), new CurrentStatusDataset(), new GoalsDataset(),
         new RollingFiguresDataset(), new AidUseDataset(), new MealHabitsDataset(),
@@ -162,6 +162,29 @@ public class ReportSpecValidatorTests
         Validate("""{ "version": 1, "panels": [ { "kind": "table", "dataset": { "name": "glucose_statistics" } } ] }""")
             .Spec!.Panels[0].Range.Should().Be(new ReportRange { Hours = 14 * 24 });
         Validate(Layers(Layer("""{ "name": "daily_profile" }""", "band"))).Spec!.Panels[0].Range.Should().Be(new ReportRange { Hours = 14 * 24 });
+    }
+
+    [Fact]
+    public void A_band_takes_the_datasets_middle_line_only_with_the_datasets_edges()
+    {
+        const string ByHour = """{ "name": "glucose_distribution_by_hour" }""";
+        ReportLayerBindings BindingsOf(string? bindings) =>
+            Validate(Layers(Layer(ByHour, "band", bindings))).Spec!.Panels[0].Tracks![0].Layers[0].Bindings!;
+
+        BindingsOf(null).Y.Should().Equal("glucoseP50");
+        BindingsOf("""{ "edges": ["glucoseP10", "glucoseP25", "glucoseP75", "glucoseP90"] }""").Y.Should().Equal("glucoseP50");
+        BindingsOf("""{ "edges": ["targetLow", "targetHigh"] }""").Y.Should().BeNullOrEmpty(
+            "a target range drawn over the profile would otherwise draw the median a second time");
+        BindingsOf("""{ "y": ["glucoseP50"], "edges": ["glucoseP25", "glucoseP75"] }""").Y.Should().Equal("glucoseP50");
+    }
+
+    [Fact]
+    public void A_band_of_its_own_edges_keeps_no_middle_line_when_its_normalised_spec_is_validated_again()
+    {
+        var once = Validate(Layers(Layer("""{ "name": "glucose_distribution_by_hour" }""", "band", """{ "edges": ["targetLow", "targetHigh"] }""")));
+        var again = Validator.Validate(JsonSerializer.SerializeToElement(once.Spec, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        again.Spec!.Panels[0].Tracks![0].Layers[0].Bindings!.Y.Should().BeNullOrEmpty();
     }
 
     [Fact]
@@ -581,6 +604,48 @@ public class ReportSpecValidatorTests
 
         error.Path.Should().Be("panels[0].tracks[0].layers[0].derived.a.field");
         error.Message.Should().Contain("'direction' cannot be a source").And.Contain("glucose, glucoseMgdl");
+    }
+
+    [Fact]
+    public void A_missing_source_field_is_asked_for_and_a_long_one_is_quoted_cut_to_the_bound()
+    {
+        var missing = SingleError(Layers($$"""{ "derived": { "op": "rolling_mean", "a": { "dataset": {{Glucose}} } } }"""));
+        missing.Path.Should().Be("panels[0].tracks[0].layers[0].derived.a.field");
+        missing.Message.Should().StartWith("Missing. Send a number field of ");
+
+        var tooLong = SingleError(Layers($$"""{ "derived": { "op": "rolling_mean", "a": {{Source(new string('f', 500))}} } }"""));
+        tooLong.Message.Should().StartWith($"'{new string('f', 61)}...' cannot be a source. Send a number field of ");
+    }
+
+    [Fact]
+    public void A_derived_sources_missing_or_long_field_is_refused_with_the_series_fields()
+    {
+        var difference = $$"""{ "op": "difference", "a": {{Source("glucose")}}, "b": {{Source("glucoseMgdl")}} }""";
+
+        var missing = SingleError(Layers($$"""{ "derived": { "op": "trend", "a": { "derived": {{difference}} } } }"""));
+        missing.Path.Should().Be("panels[0].tracks[0].layers[0].derived.a.field");
+        missing.Message.Should().StartWith("Missing. Send one of: ");
+
+        var tooLong = SingleError(Layers($$"""{ "derived": { "op": "trend", "a": { "derived": {{difference}}, "field": "{{new string('f', 500)}}" } } }"""));
+        tooLong.Message.Should().StartWith($"'{new string('f', 61)}...' is not a field of this series. Send one of: ");
+    }
+
+    [Fact]
+    public void A_long_derived_op_is_quoted_cut_to_the_bound()
+    {
+        var error = SingleError(Layers($$"""{ "derived": { "op": "{{new string('o', 500)}}", "a": {{Source("glucose")}} } }"""));
+
+        error.Path.Should().Be("panels[0].tracks[0].layers[0].derived.op");
+        error.Message.Should().StartWith($"'{new string('o', 61)}...' is not a derived series. Send one of: ");
+    }
+
+    [Fact]
+    public void A_long_unknown_key_is_named_cut_to_the_bound_with_the_keys_that_are_known()
+    {
+        var error = SingleError($$"""{ "version": 1, "{{new string('k', 500)}}": 1, "panels": [ {{Table}} ] }""");
+
+        error.Path.Should().Be($"spec.{new string('k', 61)}...");
+        error.Message.Should().StartWith("Not a known key. Keys here: version, ");
     }
 
     [Fact]

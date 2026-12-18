@@ -3,7 +3,10 @@
   import { TabsTrigger } from "@nocturne/ui/ui/tabs";
   import { PaintedUnderline } from "water-ui";
 
-  let { ref = $bindable(null), ...restProps }: Omit<ComponentProps<typeof TabsTrigger>, "indicator"> = $props();
+  let {
+    ref = $bindable(null),
+    ...restProps
+  }: Omit<ComponentProps<typeof TabsTrigger>, "indicator"> = $props();
 </script>
 
 <TabsTrigger bind:ref {...restProps}>

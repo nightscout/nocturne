@@ -28,21 +28,21 @@ export type DemoStatus = Pick<StatusResponse, "isDemo" | "demoKind">;
 
 /**
  * Whether the tenant serves demo sessions: a demo tenant that is not one of the clinic's people,
- * whose host answers a session request with a 404. A status that names no kind is a host, as it
- * was before the API said.
+ * whose host answers a session request with a 404. A status that names no kind is a host, as it was
+ * before the API said.
  */
 export function servesDemoSessions(status: DemoStatus | null | undefined): boolean {
   return status?.isDemo === true && status.demoKind !== DEMO_PERSON_KIND;
 }
 
 /**
- * The auto-login endpoint for a request, or null when sign-in should render the
- * normal passkey UI. The share host serves the anonymous read-only view and never
- * honors credentials, so there is no session to be had there.
+ * The auto-login endpoint for a request, or null when sign-in should render the normal passkey UI.
+ * The share host serves the anonymous read-only view and never honors credentials, so there is no
+ * session to be had there.
  */
 export function autoLoginEndpoint(
   status: DemoStatus | null | undefined,
-  isShareHost: boolean | undefined,
+  isShareHost: boolean | undefined
 ): string | null {
   if (NOCTURNE_DEV_AUTO_LOGIN === "true") return DEV_LOGIN_ENDPOINT;
   if (isShareHost) return null;
@@ -50,29 +50,27 @@ export function autoLoginEndpoint(
 }
 
 /**
- * Where to send a visitor for their one auto-login attempt, or null once it has
- * been spent.
+ * Where to send a visitor for their one auto-login attempt, or null once it has been spent.
  *
- * The session is host-scoped (cookie domain = the exact host that set it) and only
- * authenticates on a host that resolves a tenant: a tenant subdomain, or the apex of an
- * instance with a sole tenant. Opened on an apex that resolves none, the issued session
- * never authenticates, so the auth guard bounces straight back — and a blind
- * re-redirect would loop forever, flooding the API with 401s from the dashboard load
- * on every pass. If the marker is already present the attempt has been had, and the
- * caller falls through to the passkey UI instead of retrying.
+ * The session is host-scoped (cookie domain = the exact host that set it) and only authenticates on
+ * a host that resolves a tenant: a tenant subdomain, or the apex of an instance with a sole tenant.
+ * Opened on an apex that resolves none, the issued session never authenticates, so the auth guard
+ * bounces straight back — and a blind re-redirect would loop forever, flooding the API with 401s
+ * from the dashboard load on every pass. If the marker is already present the attempt has been had,
+ * and the caller falls through to the passkey UI instead of retrying.
  */
 export function autoLoginRedirect(
   endpoint: string,
   returnUrl: string,
-  origin: string,
+  origin: string
 ): string | null {
   if (new URL(returnUrl, origin).searchParams.has(AUTO_LOGIN_MARKER)) return null;
   return `${endpoint}?redirect=${encodeURIComponent(withMarker(returnUrl, origin, true))}`;
 }
 
 /**
- * `returnUrl` with the marker set or removed. Rebuilding from the parsed URL
- * resolves dot segments, so the result is checked again rather than trusted.
+ * `returnUrl` with the marker set or removed. Rebuilding from the parsed URL resolves dot segments,
+ * so the result is checked again rather than trusted.
  */
 export function withMarker(returnUrl: string, origin: string, marked: boolean): string {
   const target = new URL(returnUrl, origin);

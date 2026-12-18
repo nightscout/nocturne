@@ -17,7 +17,7 @@ mod svg;
 
 pub use water_ui_core::application::Choreography;
 use water_ui_core::application::{
-    apply_settle_fraction, choreograph, settle_after_last_stroke, settle_share_for_ticks,
+    apply_settle_fraction, choreograph, settle_after_last_stroke, settle_share_for_ticks, trim_tail,
 };
 use water_ui_core::domain::scene::{MAX_CONCENTRATION, MAX_WATER};
 use water_ui_core::domain::seed::SeedStream;
@@ -326,10 +326,42 @@ pub fn crescent_moon(seed: Seed, palette: Palette) -> Scene {
 
 pub const DEFAULT_INTENSITY: f32 = 0.7;
 
+/// The seed of a piece that sets none. The baked stills and strips are painted on it, so a live
+/// piece without its own seed paints the same picture they show.
+pub const DEFAULT_SEED: Seed = Seed(1610);
+
 /// Ticks of a reveal spent settling, for a caller that wants a fixed tail
 /// rather than the catalogue's own (which settles from the last stroke on,
 /// so the whole tail is the sheet setting into the page).
 pub const SETTLE_TICK_FRACTION: f32 = 0.45;
+
+/// Longest tail, in ticks, a catalogue reveal keeps after its last stroke
+/// (see `trim_tail`); the settle is sized for what is left, so the sheet still
+/// dries over the whole of the tail's wall clock.
+///
+/// The tail is where the ticks used to go: it was 55 % of every timeline, and
+/// it grew with the detail level while what it shows did not. Measured over
+/// the catalogue on the CPU reference, cutting it to 96 moves the finished
+/// frame by a quarter of what changing the seed does at worst
+/// (`selection-edge`, whose wash keeps creeping for as long as it is wet and
+/// ends about a tenth narrower) and by a twentieth at the median, and the
+/// sheet then dries at the end of the tail instead of part-way through it:
+/// the three wide scenes that used to hold a dry frame for a third of their
+/// run no longer do. `Small` already ran tails of 85-156 ticks, so this is
+/// the tail the smallest tier always had, given to the larger ones.
+pub const MAX_TAIL_TICKS: u32 = 96;
+
+/// Most ticks an artwork is authored over, whatever its detail level.
+///
+/// The brushwork has to be simulated in the frames its wall clock gives it:
+/// a default 3 s reveal paints in its first fifth, 36 frames at 60 Hz, and a
+/// frame affords `DEFAULT_TICK_BUDGET` (6) ticks, so 216 in all. Choreography
+/// leaves the last stroke about half-way through the authored ticks (0.52 at
+/// most across the catalogue, `footprints`), which puts the limit at 415
+/// authored ticks; past it the reveal slips and draws slow on every machine.
+/// `ExtraLarge` scales most artworks past this and is held here instead, a
+/// few ticks under the limit.
+pub const MAX_AUTHORED_TICKS: u32 = 410;
 
 /// Per-build knobs every artwork reads its amounts through.
 #[derive(Debug, Clone, Copy)]
@@ -398,8 +430,10 @@ impl Style {
         }
     }
 
+    /// The tick count of an artwork authored at `large` ticks for `Large`
+    /// detail, scaled for this detail and held under [`MAX_AUTHORED_TICKS`].
     pub fn ticks(&self, large: u32) -> u32 {
-        ((large as f32 * self.detail.tick_scale()).round() as u32).max(16)
+        ((large as f32 * self.detail.tick_scale()).round() as u32).clamp(16, MAX_AUTHORED_TICKS)
     }
 
     /// Secondary strokes are drawn at Medium and above.
@@ -516,17 +550,22 @@ impl Painting {
         self.at(f, Operation::Dry { rate: 1.0 })
     }
 
-    /// A glaze boundary that dries over a window rather than in one tick:
-    /// the wash below is taken down by `Operation::Settle`, which removes a
-    /// share of the film each tick, so its pigment deposits gradually and
-    /// keeps working through the tail. Returns to the base rate at the end of
-    /// the window, by which point the sheet is dry enough to take a crisp
-    /// wet-on-dry mark.
+    /// A glaze boundary: the wash below is taken down so the next mark lands
+    /// wet-on-dry and keeps a crisp edge.
     ///
-    /// The sheet is dry *at* `f`, having been taken down over the `over`
-    /// before it, so a mark laid at `f` still lands wet-on-dry. `over` is a
-    /// share of the whole timeline; a tenth is enough for the deepest film
-    /// the simulation allows.
+    /// Authored, it dries over a window rather than in one tick:
+    /// `Operation::Settle` removes a share of the film each tick over the
+    /// `over` before `f` (a share of the whole timeline), so the pigment
+    /// deposits gradually. Choreography then re-times every stroke and lands
+    /// each non-stroke op where the pen has reached, which puts the start and
+    /// the end of that window on the same tick. Left at that, nothing has
+    /// dried and the next wash is laid into a standing film, where it bleeds
+    /// across the stencil it was meant to respect (the smudge above
+    /// `cgm-sensor`'s disc, `apartment`'s windows running into the wall). So
+    /// the window ends in a `DryAll`: whatever the settle has not taken down
+    /// by `f` is fixed there, and the sheet is dry *at* `f` however the
+    /// boundary is re-timed. The tail keeps working on what is painted after
+    /// the last boundary.
     pub fn glaze(&mut self, f: f32, over: f32) -> &mut Self {
         let window = ((over.clamp(0.01, 1.0) * self.total as f32).round() as u32).max(2);
         let span = window as f32 / self.total as f32;
@@ -537,6 +576,7 @@ impl Painting {
             },
         );
         self.at(f, Operation::Settle { share: 0.0 });
+        self.at(f, Operation::DryAll);
         self.at(f, Operation::Dry { rate: 1.0 })
     }
 
@@ -613,11 +653,135 @@ impl Shape {
 
 /// Rows a stencilled body is hatched with at each detail level. Enough that
 /// the row pitch is well under the narrowest part of any icon silhouette, and
-/// fewer at `Small` where there are fewer ticks to spend.
+/// fewer at `Small` where there are fewer ticks to spend. An inside-out wash
+/// takes its edge brush from the same pitch.
 fn hatch_rows(style: &Style, band: f32) -> usize {
     let target = if style.fine() { 0.085 } else { 0.13 };
     ((band / target).round() as usize).clamp(5, 11)
 }
+
+/// A shape is washed from the inside out when it has an interior to start
+/// in: it fills at least this share of its bounds ...
+const WASH_MIN_FILL: f32 = 0.42;
+/// ... and its bounds are no longer than this many times their width. A
+/// sliver (a spanner's shaft, a horizon band) is swept along its length
+/// instead, which is how a narrow shape is painted by hand too; loops fitted
+/// to its bounds would spend most of their length off the shape.
+const WASH_MAX_ASPECT: f32 = 2.4;
+/// The brush an inside-out wash reaches the silhouette with, as a share of
+/// the one a hatch of the same rows would use. Loops are spaced by the
+/// brush, so a smaller one walks a longer path over the same shape and its
+/// first touch covers less of it, which is what keeps a body arriving over
+/// its share of the paint phase rather than all at once. Stamping costs
+/// about the same either way: it goes with the area swept, not the path.
+const WASH_BRUSH: f32 = 0.7;
+
+/// The body stroke for `outline` at the catalogue's own row pitch; see
+/// [`wash_stroke`].
+fn body_stroke(
+    frame: &Frame,
+    style: &Style,
+    outline: &[(f32, f32)],
+    pigment: usize,
+    concentration: f32,
+    water: f32,
+    softness: f32,
+) -> Operation {
+    let (y0, y1) = outline
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(y0, y1), (_, y)| {
+            (y0.min(*y), y1.max(*y))
+        });
+    // Two rows finer than a hatch would be: the wash sets a wider brush down
+    // in the middle, and with the hatch's own pitch a small body is half
+    // covered by that first touch.
+    let rows = hatch_rows(style, y1 - y0) + 2;
+    wash_stroke(
+        frame,
+        style,
+        outline,
+        rows,
+        pigment,
+        concentration,
+        water,
+        softness,
+    )
+}
+
+/// The stroke that fills `outline` with a wash: an inside-out
+/// [`Frame::wash`], or for a sliver the overlapping sweeps of
+/// [`Frame::hatch`], begun from the top or the bottom as the seed has it.
+/// `rows` sets the brush: a hatch of that many rows over the outline's height
+/// takes the radius that merges them, and a wash reaches the silhouette with
+/// [`WASH_BRUSH`] of it. The stencil owns the silhouette either way; both
+/// deliver `concentration` everywhere inside it.
+#[allow(clippy::too_many_arguments)]
+fn wash_stroke(
+    frame: &Frame,
+    style: &Style,
+    outline: &[(f32, f32)],
+    rows: usize,
+    pigment: usize,
+    concentration: f32,
+    water: f32,
+    softness: f32,
+) -> Operation {
+    let (x0, x1, y0, y1) = outline.iter().fold(
+        (f32::MAX, f32::MIN, f32::MAX, f32::MIN),
+        |(x0, x1, y0, y1), (x, y)| (x0.min(*x), x1.max(*x), y0.min(*y), y1.max(*y)),
+    );
+    let (w, h) = ((x1 - x0).max(1e-3), (y1 - y0).max(1e-3));
+    let rows = rows.max(2);
+    let pitch = h / (rows.max(2) - 1) as f32;
+    // Inset the first and last row by a quarter pitch so the hatch's own soft
+    // edge lands inside the stencil rather than being clipped in half.
+    let (top, bottom) = (y0 + pitch * 0.25, y1 - pitch * 0.25);
+    let edge = frame.hatch_radius(top, bottom, rows);
+    // One stream per body, so two shapes in an artwork are filled with
+    // different gestures.
+    let key = ((x0 * 97.0 + y0 * 193.0 + w * 389.0 + h * 769.0) * 64.0) as u32 & 0xfff;
+    let mut stream = style.stream(0x1000 | key);
+    let n = outline.len();
+    let area: f32 = (0..n)
+        .map(|i| {
+            let (a, b) = (outline[i], outline[(i + 1) % n]);
+            a.0 * b.1 - b.0 * a.1
+        })
+        .sum::<f32>()
+        .abs()
+        * 0.5;
+    let slender = area < WASH_MIN_FILL * w * h || w.max(h) > WASH_MAX_ASPECT * w.min(h);
+    if slender {
+        let (from, to) = if stream.next_u64() & 1 == 0 {
+            (top, bottom)
+        } else {
+            (bottom, top)
+        };
+        return brush(
+            frame.hatch(x0 - 0.12, x1 + 0.12, from, to, rows),
+            edge,
+            pigment,
+            concentration,
+            water,
+            softness,
+        );
+    }
+    let wash = frame.wash(outline, edge * WASH_BRUSH, &mut stream);
+    tapered(
+        wash.path,
+        wash.radius,
+        pigment,
+        concentration,
+        water,
+        softness,
+    )
+}
+
+/// How far past the shape's longer half the pre-wet of a [`stencil_body`]
+/// reaches. It is one touch of a brush wider than the shape, not a stroke:
+/// drawn along a path, every step of its reveal stamps that whole brush
+/// again to lay a sliver, which cost more than the body it was wetting for.
+const PRE_WET_REACH: f32 = 1.15;
 
 /// Lays an icon body inside its own stencil, the way a flat wash is laid.
 ///
@@ -625,9 +789,10 @@ fn hatch_rows(style: &Style, band: f32) -> usize {
 /// there would be nothing to watch arrive, and a narrower brush would leave
 /// the stencil unfilled and the object unrecognisable. So the footprint is
 /// pre-wet in a single pass — water alone leaves no mark — and the pigment is
-/// hatched across it in overlapping sweeps, which is both how a wash is
-/// actually laid and a path long enough for the pen to pace along. The turns
-/// sit outside the mask and are clipped away.
+/// worked across it by [`body_stroke`]: a loaded brush set down inside the
+/// shape and taken outward to its edge, getting smaller as it goes, which is
+/// both how a wash is laid by hand and a path long enough for the pen to
+/// pace along. What the stroke lays outside the mask is clipped away.
 ///
 /// Leaves the mask set: the caller adds marks that should be clipped to the
 /// silhouette, then `dry` and `clear_mask` before anything that should not.
@@ -643,28 +808,24 @@ fn stencil_body(
     at: f32,
 ) {
     let (x0, x1, y0, y1) = shape.bounds();
-    let rows = hatch_rows(style, y1 - y0);
-    let pitch = (y1 - y0) / (rows.max(2) - 1) as f32;
-    // Inset the first and last row by half a pitch so the hatch's own soft
-    // edge lands inside the stencil rather than being clipped in half.
-    let (top, bottom) = (y0 + pitch * 0.25, y1 - pitch * 0.25);
     let (cx, cy) = ((x0 + x1) * 0.5, (y0 + y1) * 0.5);
     let reach = ((x1 - x0).max(y1 - y0)) * 0.55;
     p.mask(at, shape.polygon(frame), feather);
     p.at(
         at,
         water(
-            frame.line(cx, cy - reach * 0.2, cx, cy + reach * 0.2),
-            reach,
+            vec![frame.pt(cx, cy)],
+            reach * PRE_WET_REACH,
             style.water(0.75),
             0.15,
         ),
     );
     p.at(
         at,
-        brush(
-            frame.hatch(x0 - 0.12, x1 + 0.12, top, bottom, rows),
-            frame.hatch_radius(top, bottom, rows),
+        body_stroke(
+            frame,
+            style,
+            &shape.0,
             pigment,
             style.conc(conc),
             style.water(0.42),
@@ -730,6 +891,33 @@ pub(crate) fn tapered(
         softness,
         span: StrokeSpan::FULL,
     })
+}
+
+/// `op` with its stroke path passed through `f`, for a body laid in a
+/// rotated or shifted frame.
+fn map_path(op: Operation, f: impl Fn(Vec<Point>) -> Vec<Point>) -> Operation {
+    match op {
+        Operation::Brush(mut stroke) => {
+            stroke.path = f(stroke.path);
+            Operation::Brush(stroke)
+        }
+        other => other,
+    }
+}
+
+/// The corners of a rectangle as an outline for [`wash_stroke`].
+fn rect_outline(x0: f32, y0: f32, x1: f32, y1: f32) -> [(f32, f32); 4] {
+    [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+}
+
+/// A circle as an outline for [`wash_stroke`].
+fn circle_outline(cx: f32, cy: f32, r: f32) -> Vec<(f32, f32)> {
+    (0..24)
+        .map(|i| {
+            let a = i as f32 / 24.0 * std::f32::consts::TAU;
+            (cx + r * a.cos(), cy + r * a.sin())
+        })
+        .collect()
 }
 
 /// A damp brush drawn through wet paint: removes pigment and water under it.
@@ -828,22 +1016,27 @@ pub(crate) fn choreograph_stages(timeline: &mut Timeline, params: &Choreography,
 
 /// Rewrites a built scene's timeline so its strokes are drawn (see
 /// [`choreograph`]), settling over the given fraction of the ticks. A
-/// `settle_fraction` of zero settles from the last stroke instead, which is
-/// what [`choreograph_scene`] does; the fraction is for callers measuring or
-/// tuning the reveal against a fixed tail.
+/// `settle_fraction` of zero instead cuts the tail to [`MAX_TAIL_TICKS`] and
+/// settles from the last stroke, which is what [`choreograph_scene`] does;
+/// the fraction is for callers measuring or tuning the reveal against a fixed
+/// tail, and leaves the timeline its authored length.
 pub fn choreograph_scene_with(scene: &mut Scene, params: &Choreography, settle_fraction: f32) {
     scene.timeline = choreograph(&scene.timeline, params);
     if settle_fraction > 0.0 {
         apply_settle_fraction(&mut scene.timeline, settle_fraction);
     } else {
+        trim_tail(&mut scene.timeline, MAX_TAIL_TICKS);
         settle_after_last_stroke(&mut scene.timeline);
     }
 }
 
 /// Rewrites a built scene's timeline so its strokes are drawn (see
-/// [`choreograph`]) and settles from the last stroke on
-/// (`settle_after_last_stroke`). Every scene-producing entry point runs this
-/// on the finished scene just before it is returned.
+/// [`choreograph`]), keeps at most [`MAX_TAIL_TICKS`] after the last of them
+/// (`trim_tail`) and settles over those (`settle_after_last_stroke`). Every
+/// scene-producing entry point runs this on the finished scene just before it
+/// is returned. A staged artwork does not come through here: its stages are
+/// equal windows a host seeks between, so `choreograph_stages` leaves each
+/// its length.
 pub(crate) fn choreograph_scene(scene: &mut Scene, params: &Choreography) {
     choreograph_scene_with(scene, params, 0.0);
 }

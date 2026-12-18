@@ -81,7 +81,9 @@
 <Card.Root size="flush">
   <Card.Header class="border-b py-5">
     <Card.Title>Basics</Card.Title>
-    <Card.Description>What you told us at the start. You can change these any time.</Card.Description>
+    <Card.Description
+      >What you told us at the start. You can change these any time.</Card.Description
+    >
   </Card.Header>
 
   <dl class="divide-y">
@@ -145,9 +147,9 @@
         {error}
       />
       <p class="px-4 text-center text-sm text-muted-foreground">
-        Changing units changes how readings are shown to you and to anyone who has not picked
-        their own. Therapy settings, like targets and insulin sensitivity, are entered in the
-        unit chosen here. Settings already saved keep the unit they were entered in.
+        Changing units changes how readings are shown to you and to anyone who has not picked their
+        own. Therapy settings, like targets and insulin sensitivity, are entered in the unit chosen
+        here. Settings already saved keep the unit they were entered in.
       </p>
     {/if}
 

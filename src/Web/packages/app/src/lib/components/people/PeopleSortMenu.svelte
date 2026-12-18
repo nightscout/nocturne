@@ -16,7 +16,10 @@
     onSort: (sort: PeopleSort | null) => void;
     /** The columns the table shows after the person. */
     columns: readonly PeopleColumn[];
-    /** Whether the API's own order, with no sort, lists the flagged first; a data or flagged filter orders by name. */
+    /**
+     * Whether the API's own order, with no sort, lists the flagged first; a data or flagged filter
+     * orders by name.
+     */
     flaggedFirst: boolean;
     /** The review's band edges, which name the band sorts. */
     thresholds?: TenantReviewThresholds;
@@ -33,7 +36,11 @@
 
 <div class="flex grow items-center gap-2 @2xl:grow-0">
   <Label for="{id}-sort" class="shrink-0">Sort</Label>
-  <Select.Root type="single" value={encodeSort(sort)} onValueChange={(value) => onSort(decodeSort(value) ?? null)}>
+  <Select.Root
+    type="single"
+    value={encodeSort(sort)}
+    onValueChange={(value) => onSort(decodeSort(value) ?? null)}
+  >
     <Select.Trigger id="{id}-sort" size="sm" class="w-full @2xl:w-64" data-testid="people-sort">
       {label(sort)}
     </Select.Trigger>

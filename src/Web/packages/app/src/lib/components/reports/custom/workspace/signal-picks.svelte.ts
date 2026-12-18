@@ -10,7 +10,16 @@ import type { SignalId } from "./catalogue-vocabulary.js";
 const NAME = "report-signal-picks";
 
 /** The starred signals before the viewer changes them. */
-export const DEFAULT_STARRED: readonly SignalId[] = ["glucose", "target", "iob", "boluses", "carbs", "cob", "basal", "timeInRange"];
+export const DEFAULT_STARRED: readonly SignalId[] = [
+  "glucose",
+  "target",
+  "iob",
+  "boluses",
+  "carbs",
+  "cob",
+  "basal",
+  "timeInRange",
+];
 
 /** The most recently used signals kept. */
 export const MAX_RECENT = 6;
@@ -65,7 +74,9 @@ export class SignalPicks {
   }
 
   toggleStar(id: SignalId) {
-    this.starred = this.isStarred(id) ? this.starred.filter((s) => s !== id) : [...this.starred, id];
+    this.starred = this.isStarred(id)
+      ? this.starred.filter((s) => s !== id)
+      : [...this.starred, id];
     this.#save();
   }
 
@@ -77,7 +88,11 @@ export class SignalPicks {
 
   #save() {
     try {
-      if (this.#key) this.#storage?.setItem(this.#key, JSON.stringify({ starred: this.starred, recent: this.recent }));
+      if (this.#key)
+        this.#storage?.setItem(
+          this.#key,
+          JSON.stringify({ starred: this.starred, recent: this.recent })
+        );
     } catch {
       // A full or blocked storage keeps the picks for this page only.
     }

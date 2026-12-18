@@ -38,8 +38,9 @@
     <Dialog.Header>
       <Dialog.Title>Correct the values of {item?.profileName}</Dialog.Title>
       <Dialog.Description>
-        The values below are the stored values. They look like mmol/L values stored as mg/dL,
-        about 18 times too small. Enter the correct mg/dL values. Nocturne does not change the values for you.
+        The values below are the stored values. They look like mmol/L values stored as mg/dL, about
+        18 times too small. Enter the correct mg/dL values. Nocturne does not change the values for
+        you.
       </Dialog.Description>
     </Dialog.Header>
 

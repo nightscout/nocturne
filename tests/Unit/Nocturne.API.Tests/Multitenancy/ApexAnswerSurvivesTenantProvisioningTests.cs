@@ -1,20 +1,12 @@
-using Nocturne.API.Tests.Services.Identity;
-using Nocturne.API.Services.Auth;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Tests.Shared.Infrastructure;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Moq;
-using Nocturne.API.Configuration;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Repositories;
-using Xunit;
 
 namespace Nocturne.API.Tests.Multitenancy;
 
@@ -31,19 +23,9 @@ namespace Nocturne.API.Tests.Multitenancy;
 /// </remarks>
 public sealed class ApexAnswerSurvivesTenantProvisioningTests : TenantResolutionMiddlewareTestBase
 {
-    private TenantService Provisioner() => new(
+    private TenantService Provisioner() => TestTenantService.Build(
         Root.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory(),
-        new TenantRepository(Root.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory()),
-        new TenantMembershipRepository(Root.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory(), AccountLinkRoutes.Off),
-        new SubjectRepository(Root.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory(), AccountLinkRoutes.Off),
-        Root.GetRequiredService<IMemoryCache>(),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(
-            new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-        TimeProvider.System,
-        NullLogger<TenantService>.Instance, AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+        cache: Root.GetRequiredService<IMemoryCache>());
 
     [Fact]
     public async Task Provisioning_a_second_tenant_stops_the_apex_serving_the_first()

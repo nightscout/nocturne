@@ -36,6 +36,32 @@ public class WidgetSummaryServiceStatusTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
 
+    private TrackerInstance[] _running = [];
+
+    [Fact]
+    public async Task Trackers_areThoseTheScheduleShowsAtTheirVisibilityNow()
+    {
+        TrackerInstance Run(string name, DashboardVisibility visibility, int stepAfterHours) => new()
+        {
+            Id = Guid.NewGuid(),
+            StartedAt = DateTime.UtcNow.AddHours(-10),
+            Definition = TrackerDefinition.Restore(
+                Guid.NewGuid(), name, lifespanHours: 240, dashboardVisibility: visibility,
+                notificationThresholds: [new TrackerNotificationThreshold(Guid.NewGuid(), NotificationUrgency.Warn, stepAfterHours, null, 0)]),
+        };
+        _running =
+        [
+            Run("reached", DashboardVisibility.Warn, 5),
+            Run("not-yet", DashboardVisibility.Warn, 20),
+            Run("off", DashboardVisibility.Off, 5),
+            Run("always", DashboardVisibility.Always, 20),
+        ];
+
+        var summary = await NewService().GetSummaryAsync();
+
+        summary.Trackers.Select(t => t.Name).Should().BeEquivalentTo("reached", "always");
+    }
+
     [Fact]
     public async Task Current_isClassifiedAgainstTheTenantsThresholdRules()
     {
@@ -72,6 +98,36 @@ public class WidgetSummaryServiceStatusTests
         var summary = await NewService(Reading(40, minutesAgo: 30)).GetSummaryAsync();
 
         summary.Current!.Status.Should().Be(GlucoseStatus.Stale);
+    }
+
+    [Fact]
+    public async Task Thresholds_areTheBoundsTheCurrentReadingWasClassifiedAgainst()
+    {
+        SeedThresholdRule(">", 140, AlertRuleSeverity.Warning);
+
+        var summary = await NewService(Reading(120, minutesAgo: 2)).GetSummaryAsync();
+
+        summary.Thresholds.Should().NotBeNull();
+        summary.Thresholds!.High.Should().Be(140, "the tenant's rule bounds the range, as it does the status");
+        summary.Thresholds.Low.Should().BeLessThan(summary.Thresholds.High);
+        summary.Thresholds.UrgentLow.Should().BeLessThanOrEqualTo(summary.Thresholds.Low);
+        summary.Thresholds.UrgentHigh.Should().BeGreaterThanOrEqualTo(summary.Thresholds.High);
+    }
+
+    [Fact]
+    public async Task Thresholds_withNoReading_areNotServed()
+    {
+        var summary = await NewService().GetSummaryAsync();
+
+        summary.Thresholds.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task StaleAfterMills_isTheWindowTheStatusIsClassifiedWith()
+    {
+        var summary = await NewService().GetSummaryAsync();
+
+        summary.StaleAfterMills.Should().Be((long)TimeSpan.FromMinutes(25).TotalMilliseconds);
     }
 
     [Fact]
@@ -157,7 +213,7 @@ public class WidgetSummaryServiceStatusTests
 
         var trackers = new Mock<ITrackerRepository>();
         trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+            .ReturnsAsync(_running);
 
         var contextFactory = new Mock<IDbContextFactory<NocturneDbContext>>();
         contextFactory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>()))

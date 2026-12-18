@@ -30,8 +30,8 @@ public class ConnectorBestEffortStateTests
             new ConnectorServerResolver<TestConfig>(null, null, null),
             logger,
             new RecordingRetryDelayStrategy(),
-            publisher,
-            new FakeTimeProvider(Now))
+            new FakeTimeProvider(Now),
+            publisher)
     {
         public bool CarriedOn { get; private set; }
 

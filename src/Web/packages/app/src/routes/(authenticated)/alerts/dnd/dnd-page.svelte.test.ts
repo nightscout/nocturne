@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -14,7 +15,7 @@ let settings: TenantAlertSettingsResponse = {
 let updateImpl: () => Promise<TenantAlertSettingsResponse>;
 
 vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", () => ({
-  get: () => ({ current: settings }),
+  get: () => remoteQuery(() => settings),
   update: () => updateImpl(),
 }));
 
@@ -45,9 +46,7 @@ describe("alerts/dnd page", () => {
     render(DndPage, {});
 
     await expect.element(saveButton()).toBeVisible();
-    await expect
-      .element(page.getByText("Do not disturb is currently"))
-      .toBeVisible();
+    await expect.element(page.getByText("Do not disturb is currently")).toBeVisible();
     await expect.element(accessDenied()).not.toBeInTheDocument();
   });
 
@@ -92,9 +91,7 @@ describe("alerts/dnd page", () => {
     render(DndPage, {});
     await saveButton().click();
 
-    await expect
-      .element(page.getByText("The schedule must end after it starts."))
-      .toBeVisible();
+    await expect.element(page.getByText("The schedule must end after it starts.")).toBeVisible();
   });
 
   it("keeps a server fault behind the page's own wording", async () => {
@@ -108,11 +105,7 @@ describe("alerts/dnd page", () => {
     render(DndPage, {});
     await saveButton().click();
 
-    await expect
-      .element(page.getByText("Failed to save DND settings"))
-      .toBeVisible();
-    await expect
-      .element(page.getByText("npgsql: connection reset"))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("Failed to save DND settings")).toBeVisible();
+    await expect.element(page.getByText("npgsql: connection reset")).not.toBeInTheDocument();
   });
 });

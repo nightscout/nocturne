@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Xunit;
 
@@ -89,6 +90,8 @@ public class ConnectorHealthEnabledStateTests
             configuration,
             dataSources.Object,
             connectorConfig.Object,
+            [],
+            Mock.Of<ITenantAccessor>(),
             NullLogger<ConnectorHealthService>.Instance,
             TimeProvider.System);
     }

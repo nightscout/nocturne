@@ -61,8 +61,8 @@
     <Alert.Title>Some profile values look like mmol/L</Alert.Title>
     <Alert.Description>
       <p>
-        These values look like mmol/L values stored as mg/dL. Nocturne uses them as mg/dL, so
-        they change insulin and alert calculations. Check each schedule and correct its values.
+        These values look like mmol/L values stored as mg/dL. Nocturne uses them as mg/dL, so they
+        change insulin and alert calculations. Check each schedule and correct its values.
       </p>
       <ul class="mt-3 space-y-2">
         {#each schedules as item (item.id)}

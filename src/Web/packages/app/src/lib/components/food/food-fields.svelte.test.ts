@@ -25,14 +25,7 @@ const food: Food = {
   type: "food",
 };
 
-const textFields = [
-  /^Name/,
-  /^Carbs/,
-  /^Portion/,
-  /^Fat/,
-  /^Protein/,
-  /^Energy/,
-];
+const textFields = [/^Name/, /^Carbs/, /^Portion/, /^Fat/, /^Protein/, /^Energy/];
 const selectFields = [/^Category$/];
 const groupFields = [/^Unit$/, /^Glycemic index$/];
 
@@ -44,9 +37,7 @@ async function expectAllFields() {
     await expect.element(page.getByLabelText(label)).toBeVisible();
   }
   for (const label of groupFields) {
-    await expect
-      .element(page.getByRole("group", { name: label }))
-      .toBeVisible();
+    await expect.element(page.getByRole("group", { name: label })).toBeVisible();
   }
 }
 
@@ -59,23 +50,18 @@ function overflowingElements(form: Element) {
 
 function crushedToggles(form: Element) {
   const minimumGroupWidth = { Unit: 200, "Glycemic index": 180 };
-  return [...form.querySelectorAll("[data-toggle-group-root]")].flatMap(
-    (group) => {
-      const box = group.getBoundingClientRect();
-      const label = document.getElementById(
-        group.getAttribute("aria-labelledby") ?? ""
-      )?.textContent;
-      const minimum =
-        minimumGroupWidth[label?.trim() as keyof typeof minimumGroupWidth];
-      const spilling = [
-        ...group.querySelectorAll('[data-slot="toggle-group-item"]'),
-      ].filter((item) => {
+  return [...form.querySelectorAll("[data-toggle-group-root]")].flatMap((group) => {
+    const box = group.getBoundingClientRect();
+    const label = document.getElementById(group.getAttribute("aria-labelledby") ?? "")?.textContent;
+    const minimum = minimumGroupWidth[label?.trim() as keyof typeof minimumGroupWidth];
+    const spilling = [...group.querySelectorAll('[data-slot="toggle-group-item"]')].filter(
+      (item) => {
         const rect = item.getBoundingClientRect();
         return rect.left < box.left - 0.5 || rect.right > box.right + 0.5;
-      });
-      return box.width < minimum || spilling.length > 0 ? [group] : [];
-    }
-  );
+      }
+    );
+    return box.width < minimum || spilling.length > 0 ? [group] : [];
+  });
 }
 
 describe("food form fields", () => {
@@ -239,7 +225,10 @@ describe("add food dialog", () => {
     await page.getByRole("button", { name: "Update" }).click();
 
     expect(remote.updateFood).toHaveBeenCalledOnce();
-    const { foodId, request } = remote.updateFood.mock.calls[0][0] as { foodId: string; request: Food };
+    const { foodId, request } = remote.updateFood.mock.calls[0][0] as {
+      foodId: string;
+      request: Food;
+    };
     expect(foodId).toBe("f1");
     expect(request).toMatchObject({ _id: "f1", name: "Oats", carbs: 30 });
     expect(request.energy).toBeCloseTo(1046, 6);

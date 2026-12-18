@@ -1,4 +1,6 @@
 using FluentAssertions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Nocturne.API.Tests.Infrastructure;
 using Xunit;
@@ -20,9 +22,16 @@ namespace Nocturne.API.Tests.TestSuite;
 /// <c>tests/Performance</c>, the tree the whole-solution filter exists to skip.
 /// <para>
 /// A source scan rather than a reflection one: each test project builds its own assembly and no test
-/// process loads the others, so reflection can only ever see the project it runs in.
+/// process loads the others, so reflection can only ever see the project it runs in. The scan binds
+/// the <c>tests</c> sources, so a trait counts when its attribute binds to <c>Xunit.TraitAttribute</c>
+/// and its arguments fold to the category, however they are spelt (an alias, a constant), and a fixture
+/// binding counts when the type, or a type it derives from, carries <c>Xunit.CollectionAttribute</c> or
+/// implements <c>IClassFixture&lt;&gt;</c> or <c>ICollectionFixture&lt;&gt;</c>. A measurement is still read by
+/// name: the compilation does not reference BenchmarkDotNet, and a missed spelling there leaves the
+/// trait unearned, so it fails rather than passes.
 /// </para>
 /// </remarks>
+[Trait("Category", "Guard")]
 public class TestCategoryTraitTests
 {
     private const string IntegrationTrait = "Integration";
@@ -33,14 +42,18 @@ public class TestCategoryTraitTests
     private static readonly IReadOnlyList<TestType> Types =
         [.. Files.SelectMany(file => file.Types)];
 
-    private static readonly ILookup<string, TestType> DeclarationsByName =
-        Types.ToLookup(type => type.Name, StringComparer.Ordinal);
+    [Fact]
+    public void TheScanBindsEveryTraitAndFixture()
+    {
+        Files.SelectMany(file => file.Unbound).Should().BeEmpty(
+            "a trait or a base type the scan cannot bind may hide a trait or the fixture that earns it");
+    }
 
     [Fact]
     public void NoTestCarriesTheIntegrationTraitWithoutAFixture()
     {
         var offenders = Types
-            .Where(type => type.Traits.Contains(IntegrationTrait) && !IsFixtureBound(type))
+            .Where(type => type.Traits.Contains(IntegrationTrait) && !type.FixtureBound)
             .Select(type => $"{type.Name} ({type.Path})")
             .ToList();
 
@@ -137,54 +150,102 @@ public class TestCategoryTraitTests
     [Fact]
     public void FixtureBindingIsResolvedThroughBaseClasses()
     {
-        var inherited = Types.Where(type => !type.DeclaresFixtureBinding && IsFixtureBound(type));
+        var inherited = Types.Where(type => !type.DeclaresFixtureBinding && type.FixtureBound);
 
         inherited.Should().NotBeEmpty(
             "tests bind fixtures through shared base classes, so a resolver that only reads the " +
             "class's own declaration would call those tests unearned");
     }
 
-    private static bool IsFixtureBound(TestType type) => IsFixtureBound(type, []);
+    [Theory]
+    [InlineData("[Trait(\"Category\", Kinds.Integration)]\nclass T { }")]
+    [InlineData("using Tag = Xunit.TraitAttribute;\n[Tag(\"Category\", \"Integration\")]\nclass T { }")]
+    [InlineData("[global::Xunit.Trait(Kinds.Category, \"Integration\")]\nclass T { }")]
+    public void TheScanSeesATraitTheNameMatchMissed(string source) =>
+        ScanSnippet(source).Types.Single(type => type.Name == "T").Traits.Should().Equal(IntegrationTrait);
 
-    private static bool IsFixtureBound(TestType type, HashSet<string> visited) =>
-        type.DeclaresFixtureBinding
-        || type.BaseNames.Any(name =>
-            visited.Add(name) && DeclarationsByName[name].Any(@base => IsFixtureBound(@base, visited)));
+    [Theory]
+    [InlineData("using Bound = Xunit.CollectionAttribute;\n[Bound(\"db\")]\nclass T { }")]
+    [InlineData("using F = Xunit.IClassFixture<Fixture>;\nclass T : F { }")]
+    [InlineData("class T : Base { }\n[Xunit.Collection(\"db\")]\nclass Base { }")]
+    [InlineData("class T : Mid { }\nclass Mid : Base { }\nclass Base : Xunit.IClassFixture<Fixture> { }")]
+    public void TheScanSeesAFixtureBindingTheNameMatchMissed(string source) =>
+        ScanSnippet(source).Types.Single(type => type.Name == "T").FixtureBound.Should().BeTrue();
+
+    [Fact]
+    public void ABaseOfTheSameNameElsewhereDoesNotBindAFixture()
+    {
+        var scan = ScanSnippet("namespace A { class T : Base { } class Base { } }\nnamespace B { [Xunit.Collection(\"db\")] class Base { } }");
+
+        scan.Unbound.Should().BeEmpty();
+        scan.Types.Single(type => type.Name == "T").FixtureBound.Should().BeFalse("the name match took the base from whichever type was spelt Base");
+    }
+
+    [Fact]
+    public void ATraitTheScanCannotBindIsReported() =>
+        ScanSnippet("[Trait(\"Category\", Missing.Integration)]\nclass T { }").Unbound.Should().ContainSingle();
+
+    private const string Support = """
+        global using Xunit;
+
+        class Fixture { }
+
+        static class Kinds
+        {
+            public const string Category = "Category";
+            public const string Integration = "Integration";
+        }
+        """;
+
+    private static ScannedFile ScanSnippet(string source)
+    {
+        var compilation = RepoCompilation.OfSnippet(source, Support);
+        return ScanOf(compilation, RepoCompilation.SnippetTree(compilation), "tests/Unit/Snippet.cs", source);
+    }
 
     private static List<ScannedFile> Scan()
     {
-        var files = new List<ScannedFile>();
-
-        foreach (var source in RepoSources.Tests)
-        {
-            var relative = source.Path;
-
-            var types = source.Tree.GetRoot()
-                .DescendantNodes()
-                .OfType<TypeDeclarationSyntax>()
-                .Select(type => new TestType(
-                    type.Identifier.ValueText,
-                    relative,
-                    BaseNames(type),
-                    DeclaresFixtureBinding(type),
-                    CategoryTraits(type.AttributeLists),
-                    Methods(type)))
-                .ToList();
-
-            files.Add(new ScannedFile(
-                relative.Split('/')[1],
-                relative,
-                types,
-                source.Text.Contains("Trait(\"Category\"", StringComparison.Ordinal)));
-        }
-
-        return files;
+        var compilation = RepoCompilation.Under("tests");
+        return [.. RepoSources.Tests.AsParallel().AsOrdered().Select(source => ScanOf(compilation, source.Tree, source.Path, source.Text))];
     }
 
-    private static List<TestMethod> Methods(TypeDeclarationSyntax type) =>
+    private static ScannedFile ScanOf(CSharpCompilation compilation, SyntaxTree tree, string path, string text)
+    {
+        var model = compilation.GetSemanticModel(tree);
+        var unbound = new List<string>();
+
+        var types = tree.GetRoot()
+            .DescendantNodes()
+            .OfType<TypeDeclarationSyntax>()
+            .Select(type =>
+            {
+                var symbol = model.GetDeclaredSymbol(type);
+                var traits = CategoryTraits(model, type.AttributeLists, unbound);
+                if (traits.Count > 0 && symbol is not null)
+                    unbound.AddRange(BaseTypes(symbol).Where(@base => @base.TypeKind == TypeKind.Error).Select(@base => $"{path}: {type.Identifier.ValueText} derives from {@base}"));
+
+                return new TestType(
+                    type.Identifier.ValueText,
+                    path,
+                    symbol is not null && DeclaresFixtureBinding(symbol),
+                    symbol is not null && BaseTypes(symbol).Prepend(symbol).Any(DeclaresFixtureBinding),
+                    traits,
+                    Methods(model, type, unbound));
+            })
+            .ToList();
+
+        return new ScannedFile(
+            path.Split('/')[1],
+            path,
+            types,
+            text.Contains("Trait(\"Category\"", StringComparison.Ordinal),
+            unbound);
+    }
+
+    private static List<TestMethod> Methods(SemanticModel model, TypeDeclarationSyntax type, List<string> unbound) =>
         [.. type.Members.OfType<MethodDeclarationSyntax>().Select(method => new TestMethod(
             method.Identifier.ValueText,
-            CategoryTraits(method.AttributeLists),
+            CategoryTraits(model, method.AttributeLists, unbound),
             MeasuresResourceUse(method)))];
 
     /// <summary>
@@ -212,57 +273,52 @@ public class TestCategoryTraitTests
             argument.Expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
                 .Any(identifier => identifier.Identifier.ValueText == "TimeSpan"));
 
-    private static bool DeclaresFixtureBinding(TypeDeclarationSyntax type) =>
-        Attributes(type.AttributeLists).Any(attribute => AttributeName(attribute) == "Collection")
-        || BaseNames(type).Any(name => name is "IClassFixture" or "ICollectionFixture");
-
-    private static HashSet<string> CategoryTraits(IEnumerable<AttributeListSyntax> lists) =>
-        [.. Attributes(lists).Select(CategoryTrait).OfType<string>()];
-
-    private static string? CategoryTrait(AttributeSyntax attribute)
+    private static IEnumerable<INamedTypeSymbol> BaseTypes(INamedTypeSymbol type)
     {
-        if (AttributeName(attribute) != "Trait")
+        for (var current = type.BaseType; current is not null; current = current.BaseType)
+            yield return current;
+    }
+
+    private static bool DeclaresFixtureBinding(INamedTypeSymbol type) =>
+        type.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == "Xunit.CollectionAttribute")
+        || type.Interfaces.Any(@interface => @interface.OriginalDefinition.ToDisplayString()
+            is "Xunit.IClassFixture<TFixture>" or "Xunit.ICollectionFixture<TFixture>");
+
+    private static HashSet<string> CategoryTraits(SemanticModel model, IEnumerable<AttributeListSyntax> lists, List<string> unbound) =>
+        [.. lists.SelectMany(list => list.Attributes).Select(attribute => CategoryTrait(model, attribute, unbound)).OfType<string>()];
+
+    private static string? CategoryTrait(SemanticModel model, AttributeSyntax attribute, List<string> unbound)
+    {
+        if (model.Bound(attribute) is not IMethodSymbol constructor)
         {
+            if (attribute.Name.ToString().Contains("Trait", StringComparison.Ordinal))
+                unbound.Add(Line(attribute));
             return null;
         }
 
+        if (constructor.ContainingType.ToDisplayString() != "Xunit.TraitAttribute")
+            return null;
+
         var arguments = attribute.ArgumentList?.Arguments
-            .Select(argument => (argument.Expression as LiteralExpressionSyntax)?.Token.ValueText)
+            .Select(argument => model.GetConstantValue(argument.Expression) is { HasValue: true, Value: string value } ? value : null)
             .ToList();
+        if (arguments is null || arguments.Contains(null))
+        {
+            unbound.Add(Line(attribute));
+            return null;
+        }
 
-        return arguments?.Count == 2 && arguments[0] == "Category" ? arguments[1] : null;
+        return arguments is ["Category", var category] ? category : null;
     }
 
-    private static IEnumerable<AttributeSyntax> Attributes(IEnumerable<AttributeListSyntax> lists) =>
-        lists.SelectMany(list => list.Attributes);
-
-    private static string AttributeName(AttributeSyntax attribute)
-    {
-        var name = SimpleName(attribute.Name);
-        return name.EndsWith("Attribute", StringComparison.Ordinal)
-            ? name[..^"Attribute".Length]
-            : name;
-    }
-
-    private static List<string> BaseNames(TypeDeclarationSyntax type) =>
-        type.BaseList is null ? [] : [.. type.BaseList.Types.Select(@base => SimpleName(@base.Type))];
-
-    private static string SimpleName(NameSyntax name) => name switch
-    {
-        GenericNameSyntax generic => generic.Identifier.ValueText,
-        QualifiedNameSyntax qualified => SimpleName(qualified.Right),
-        SimpleNameSyntax simple => simple.Identifier.ValueText,
-        _ => name.ToString(),
-    };
-
-    private static string SimpleName(TypeSyntax type) =>
-        type is NameSyntax name ? SimpleName(name) : type.ToString();
+    private static string Line(AttributeSyntax attribute) =>
+        $"{attribute.SyntaxTree.FilePath}:{attribute.GetLocation().GetLineSpan().StartLinePosition.Line + 1}: {attribute}";
 
     private sealed record TestType(
         string Name,
         string Path,
-        IReadOnlyList<string> BaseNames,
         bool DeclaresFixtureBinding,
+        bool FixtureBound,
         HashSet<string> Traits,
         IReadOnlyList<TestMethod> Methods);
 
@@ -275,5 +331,6 @@ public class TestCategoryTraitTests
         string Tree,
         string Path,
         IReadOnlyList<TestType> Types,
-        bool MentionsCategoryTrait);
+        bool MentionsCategoryTrait,
+        IReadOnlyList<string> Unbound);
 }

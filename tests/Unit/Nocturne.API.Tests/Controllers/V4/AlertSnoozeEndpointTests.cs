@@ -76,7 +76,7 @@ public class AlertSnoozeEndpointTests
             Mock.Of<IAlertDeliveryService>(),
             snoozeService,
             tenantAccessor,
-            Mock.Of<ILogger<AlertsController>>())
+            Mock.Of<ILogger<AlertsController>>(), time: TimeProvider.System)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

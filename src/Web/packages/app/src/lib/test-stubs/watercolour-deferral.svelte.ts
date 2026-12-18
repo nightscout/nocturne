@@ -1,8 +1,9 @@
 /**
- * Stand-in for `#lib/watercolour-deferral.svelte.js` whose first-interaction window passes only when
- * the test calls `releaseWatercolour`, so a test can assert what a page shows before its deferred
- * watercolour and after. Artwork that draws a still is due at once. Install with
- * `vi.mock("#lib/watercolour-deferral.svelte.js", () => import("#lib/test-stubs/watercolour-deferral.svelte.js"))`.
+ * Stand-in for `#lib/watercolour-deferral.svelte.js` whose first-interaction window passes only
+ * when the test calls `releaseWatercolour`, so a test can assert what a page shows before its
+ * deferred watercolour and after. Artwork that draws a still is due at once. Install with
+ * `vi.mock("#lib/watercolour-deferral.svelte.js", () =>
+ * import("#lib/test-stubs/watercolour-deferral.svelte.js"))`.
  */
 import { watercolourDue } from "#lib/stores/illustrations.svelte.js";
 import { lazyComponent, type AnyComponent } from "#lib/utils/lazy-component.svelte.js";
@@ -24,7 +25,7 @@ export function deferredWatercolour({ needsEngine = true }: { needsEngine?: bool
 function lazyArtwork<C extends AnyComponent>(
   loader: () => Promise<{ default: C }>,
   wanted: () => boolean,
-  needsEngine: boolean,
+  needsEngine: boolean
 ): { readonly component: C | null } {
   const lazy = lazyComponent(loader);
   const window = deferredWatercolour({ needsEngine });
@@ -40,14 +41,14 @@ function lazyArtwork<C extends AnyComponent>(
 
 export function deferredArtwork<C extends AnyComponent>(
   loader: () => Promise<{ default: C }>,
-  wanted: () => boolean = () => true,
+  wanted: () => boolean = () => true
 ): { readonly component: C | null } {
   return lazyArtwork(loader, wanted, true);
 }
 
 export function stillArtwork<C extends AnyComponent>(
   loader: () => Promise<{ default: C }>,
-  wanted: () => boolean = () => true,
+  wanted: () => boolean = () => true
 ): { readonly component: C | null } {
   return lazyArtwork(loader, wanted, false);
 }

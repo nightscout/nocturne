@@ -3,6 +3,7 @@
   import HeartHandshake from "@lucide/svelte/icons/heart-handshake";
   import HandHelping from "@lucide/svelte/icons/hand-helping";
   import * as RadioGroup from "#lib/components/ui/radio-group/index.js";
+  import ChoiceCard from "#lib/components/wizard/ChoiceCard.svelte";
   import { Input } from "#lib/components/ui/input/index.js";
   import { FormError, FormField } from "#lib/forms/index.js";
   import { PatientRelationship } from "#lib/api/index.js";
@@ -15,12 +16,7 @@
     error?: string;
   }
 
-  let {
-    relationship = $bindable(),
-    patientName = $bindable(),
-    offered,
-    error,
-  }: Props = $props();
+  let { relationship = $bindable(), patientName = $bindable(), offered, error }: Props = $props();
 
   const ALL_OPTIONS = [
     {
@@ -61,13 +57,14 @@
       Who is Nocturne <em class="not-italic font-light text-primary">for</em>?
     </h1>
     <p class="max-w-140 text-base leading-relaxed text-muted-foreground">
-      We will use your answer to word the rest of setup, so it talks about the
-      right person.
+      We will use your answer to word the rest of setup, so it talks about the right person.
     </p>
   </div>
 
   <RadioGroup.Root
-    class="w-full max-w-200 grid-cols-1 gap-5 {OPTIONS.length === 2 ? '@xl:grid-cols-2' : '@xl:grid-cols-3'}"
+    class="w-full max-w-200 grid-cols-1 gap-5 {OPTIONS.length === 2
+      ? '@xl:grid-cols-2'
+      : '@xl:grid-cols-3'}"
     aria-labelledby="who-for-heading"
     value={relationship}
     onValueChange={(value) => {
@@ -76,27 +73,19 @@
     }}
   >
     {#each OPTIONS as option (option.value)}
-      <RadioGroup.Card value={option.value}>
-        {#snippet children({ checked })}
-          <span class="flex w-full flex-col gap-4 p-2">
-            <span
-              class="absolute right-4 top-4 block h-5 w-5 rounded-full border-2 transition-colors {checked
-                ? 'border-primary bg-primary inset-ring-4 inset-ring-card'
-                : 'border-border'}"
-            ></span>
+      <ChoiceCard value={option.value}>
+        <span class="flex w-full flex-col gap-4 p-2">
+          <option.icon class="size-6 text-primary" aria-hidden="true" />
 
-            <option.icon class="size-6 text-primary" aria-hidden="true" />
-
-            <span class="font-brand text-xl font-normal leading-snug text-foreground">
-              {option.title}
-            </span>
-
-            <span class="text-sm leading-relaxed text-muted-foreground">
-              {option.description}
-            </span>
+          <span class="font-brand text-xl font-normal leading-snug text-foreground">
+            {option.title}
           </span>
-        {/snippet}
-      </RadioGroup.Card>
+
+          <span class="text-sm leading-relaxed text-muted-foreground">
+            {option.description}
+          </span>
+        </span>
+      </ChoiceCard>
     {/each}
   </RadioGroup.Root>
 

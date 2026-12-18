@@ -49,6 +49,14 @@ public class UISettingsEntity : ITenantScoped, ISystemTimestamped, IAuditable
     [Column("alarm_configuration", TypeName = "jsonb")]
     public string? AlarmConfiguration { get; set; }
 
+    /// <summary>
+    /// The tracker step a write that turned sensor change detection on still owes, or null when none
+    /// is owed (<see cref="Nocturne.Core.Contracts.Profiles.IUISettingsService.GetPendingSensorDetectionStepAsync"/>).
+    /// </summary>
+    [AuditIgnored]
+    [Column("sensor_detection_step_pending")]
+    public Guid? SensorDetectionStepPending { get; set; }
+
     [AuditIgnored]
     [Column("sys_created_at")]
     public DateTime SysCreatedAt { get; set; }

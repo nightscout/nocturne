@@ -31,8 +31,8 @@ public class ConnectorStateResetTests
             new ConnectorServerResolver<TestConfig>(null, null, null),
             NullLogger<ProbeConnector>.Instance,
             new RecordingRetryDelayStrategy(),
-            publisher,
-            new FakeTimeProvider(Now))
+            new FakeTimeProvider(Now),
+            publisher)
     {
         public bool SignsIn { get; init; } = true;
         public bool SaysItSignedIn { get; init; } = true;
@@ -500,8 +500,8 @@ public class ConnectorStateResetTests
             NullLogger<TokenProbe>.Instance,
             new RecordingRetryDelayStrategy(),
             provider,
-            publisher,
-            new FakeTimeProvider(Now))
+            new FakeTimeProvider(Now),
+            publisher)
     {
         public bool AccountFound { get; init; } = true;
         public bool SyncRan { get; private set; }
@@ -540,7 +540,7 @@ public class ConnectorStateResetTests
     private sealed class ScriptedTokenProvider(string? token)
         : AuthTokenProviderBase<TestConfig>(
             new HttpClient(),
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<TestConfig>(null, null, null),
             ResolvedTenant.Accessor(),
             NullLogger<ScriptedTokenProvider>.Instance,
@@ -570,8 +570,8 @@ public class ConnectorStateResetTests
             new ConnectorServerResolver<TestConfig>(null, null, null),
             NullLogger<CatchUpProbe>.Instance,
             new RecordingRetryDelayStrategy(),
-            publisher,
-            new FakeTimeProvider(Now))
+            new FakeTimeProvider(Now),
+            publisher)
     {
         public bool ReadsTheResumePoint { get; init; } = true;
         public int PageSize { get; init; } = 100;

@@ -8,14 +8,7 @@
     peaks: number[];
   }
 
-  let {
-    canvasWidth,
-    canvasHeight,
-    color,
-    gradientColors,
-    barWidth,
-    peaks,
-  }: Props = $props();
+  let { canvasWidth, canvasHeight, color, gradientColors, barWidth, peaks }: Props = $props();
 
   let canvasEl: HTMLCanvasElement;
   let pixelRatio = $state(1);
@@ -47,7 +40,10 @@
     const logicalXDPI = "logicalXDPI" in screen ? screen.logicalXDPI : undefined;
     pixelRatio =
       window.devicePixelRatio ||
-      (typeof deviceXDPI === "number" && typeof logicalXDPI === "number" && deviceXDPI && logicalXDPI
+      (typeof deviceXDPI === "number" &&
+      typeof logicalXDPI === "number" &&
+      deviceXDPI &&
+      logicalXDPI
         ? deviceXDPI / logicalXDPI
         : 1);
     updateSize(canvasWidth, canvasHeight, peaks);
@@ -66,11 +62,7 @@
 
   const minf = (values: number[]) => Math.min(...values);
 
-  const drawBars = (
-    ctx: CanvasRenderingContext2D,
-    width: number,
-    peaks: number[]
-  ) => {
+  const drawBars = (ctx: CanvasRenderingContext2D, width: number, peaks: number[]) => {
     const params = {
       fillParent: true,
       height: canvasHeight,
@@ -113,11 +105,7 @@
     }
   };
 
-  const drawWaves = (
-    ctx: CanvasRenderingContext2D,
-    width: number,
-    peaks: number[]
-  ) => {
+  const drawWaves = (ctx: CanvasRenderingContext2D, width: number, peaks: number[]) => {
     const params = {
       fillParent: true,
       height: canvasHeight,
@@ -171,11 +159,7 @@
     ctx.fillRect(0, halfH - offset, width, offset);
   };
 
-  const clearWave = (
-    ctx: CanvasRenderingContext2D,
-    width: number,
-    height: number
-  ) => {
+  const clearWave = (ctx: CanvasRenderingContext2D, width: number, height: number) => {
     ctx.clearRect(0, 0, width, height);
   };
 

@@ -38,10 +38,10 @@
 </script>
 
 {#snippet count(n: number | undefined)}
-  {#if counts === "days"}{plural(n ?? 0, ["# day", "# days"])}{:else if counts === "events"}{plural(n ?? 0, [
-      "# event",
-      "# events",
-    ])}{:else if counts === "cycles"}{plural(n ?? 0, [
+  {#if counts === "days"}{plural(n ?? 0, ["# day", "# days"])}{:else if counts === "events"}{plural(
+      n ?? 0,
+      ["# event", "# events"]
+    )}{:else if counts === "cycles"}{plural(n ?? 0, [
       "# loop cycle",
       "# loop cycles",
     ])}{:else}{plural(n ?? 0, ["# reading", "# readings"])}{/if}
@@ -69,26 +69,33 @@
           <tr class="font-medium">
             <th class="pr-3 text-left font-medium">{headline.label}</th>
             <td class="text-right">{show(headline.value)}</td>
-            {#if showComparison}<td class="pl-3 text-right text-muted-foreground">{show(headline.comparison)}</td>{/if}
+            {#if showComparison}<td class="pl-3 text-right text-muted-foreground"
+                >{show(headline.comparison)}</td
+              >{/if}
           </tr>
         {/if}
         {#each rows as row (row.key)}
           <tr>
             <th class="pr-3 text-left font-normal text-muted-foreground">{row.label}</th>
             <td class="text-right">{show(value?.[row.key])}</td>
-            {#if showComparison}<td class="pl-3 text-right text-muted-foreground">{show(comparison?.[row.key])}</td>{/if}
+            {#if showComparison}<td class="pl-3 text-right text-muted-foreground"
+                >{show(comparison?.[row.key])}</td
+              >{/if}
           </tr>
         {/each}
         <tr>
           <th class="pr-3 text-left font-normal text-muted-foreground">n</th>
           <td class="text-right">{@render count(value?.n)}</td>
-          {#if showComparison}<td class="pl-3 text-right text-muted-foreground">{@render count(comparison?.n)}</td>{/if}
+          {#if showComparison}<td class="pl-3 text-right text-muted-foreground"
+              >{@render count(comparison?.n)}</td
+            >{/if}
         </tr>
       </tbody>
     </table>
     {#if value?.sparse}
       <p class="text-muted-foreground">
-        {#if counts === "events"}Too few events to show a pattern{:else}Too few days to show a pattern{/if}
+        {#if counts === "events"}Too few events to show a pattern{:else}Too few days to show a
+          pattern{/if}
       </p>
     {/if}
   {/if}
