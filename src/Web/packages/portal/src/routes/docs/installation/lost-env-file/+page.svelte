@@ -119,7 +119,7 @@
     </ul>
     <p class="text-muted-foreground mb-2">
         You cannot recover <code class={CODE}>DATA_PROTECTION_KEY</code>. Nocturne does not start
-        with a new value until you delete the keys that the old value encrypted, and this guide does
+        with a new value until you delete the keys that the old value encrypted. This guide does
         that. This loses:
     </p>
     <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
