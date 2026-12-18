@@ -74,9 +74,9 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
 
         // Only the spans statistics leave out: DataExclusionTime drops an empty or inverted one.
         var dataExclusionSpans = context.StateSpans.TryGetValue(StateSpanCategory.DataExclusion, out var dataExclusionRaw)
-            ? MapStateSpans(
+            ? Keyed(MapStateSpans(
                 dataExclusionRaw.Where(s => s.EndMills is null || s.EndMills > s.StartMills),
-                StateSpanCategory.DataExclusion)
+                StateSpanCategory.DataExclusion))
             : [];
 
         var basalDeliverySpans = ChartDataService.MapBasalDeliverySpans(context.DisplayTempBasals.ToList());
@@ -166,6 +166,21 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
             })
             .ToList();
     }
+
+    /// <summary>
+    /// Gives each span without an id, as a share is served them, a key the chart can merge two loads by. It is made of
+    /// the kind and the end: a clamped share's start moves with its window, so a key that held it would draw one period
+    /// twice. Spans alike in both lie inside the longest of them, which is the one kept.
+    /// </summary>
+    private static List<ChartStateSpanDto> Keyed(List<ChartStateSpanDto> spans) =>
+        [.. spans
+            .GroupBy(s => s.Id.Length > 0 ? s.Id : $"{s.State}@{s.EndMills}")
+            .Select(g =>
+            {
+                var span = g.MinBy(s => s.StartMills)!;
+                span.Id = g.Key;
+                return span;
+            })];
 
     /// <summary>
     /// Reads each target's bounds into mg/dL as the profile timeline does
