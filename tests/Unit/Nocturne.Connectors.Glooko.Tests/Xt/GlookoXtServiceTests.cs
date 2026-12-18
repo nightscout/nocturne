@@ -146,12 +146,12 @@ public class GlookoXtServiceTests
             tenant.Setup(t => t.TenantId).Returns(Guid.NewGuid());
 
             var tokenProvider = new GlookoAuthTokenProvider(
-                new HttpClient(), new ConnectorTokenCache(), resolver, tenant.Object,
-                NullLogger<GlookoAuthTokenProvider>.Instance, Mock.Of<IRetryDelayStrategy>());
+                new HttpClient(), new ConnectorTokenCache(TimeProvider.System), resolver, tenant.Object,
+                NullLogger<GlookoAuthTokenProvider>.Instance, Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System);
 
             Service = new GlookoConnectorService(
                 new HttpClient(), resolver, NullLogger<GlookoConnectorService>.Instance,
-                Mock.Of<IRetryDelayStrategy>(), tokenProvider,
+                Mock.Of<IRetryDelayStrategy>(), tokenProvider, TimeProvider.System,
                 Publisher.Object, xtDataClient: DataClient);
         }
     }

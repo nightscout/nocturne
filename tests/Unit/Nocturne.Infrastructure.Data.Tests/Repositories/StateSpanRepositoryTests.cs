@@ -146,9 +146,9 @@ public class StateSpanRepositoryTests : IDisposable
     public async Task UpsertStateSpanAsync_ContiguousSameStateDeviceSpans_FoldIntoOne()
     {
         var t0 = new DateTime(2026, 9, 7, 0, 0, 0, DateTimeKind.Utc);
-        await _repository.UpsertStateSpanAsync(DeviceSpan("a", "Limited", t0, t0.AddSeconds(225)));
-        await _repository.UpsertStateSpanAsync(DeviceSpan("b", "Limited", t0.AddMinutes(3), t0.AddMinutes(3).AddSeconds(1)));
-        var folded = await _repository.UpsertStateSpanAsync(DeviceSpan("c", "Limited", t0.AddMinutes(3), t0.AddMinutes(9)));
+        await _repository.UpsertStateSpanAsync(DeviceSpan("a", "Limited", t0, t0.AddSeconds(225)), WriteOrigin.Live);
+        await _repository.UpsertStateSpanAsync(DeviceSpan("b", "Limited", t0.AddMinutes(3), t0.AddMinutes(3).AddSeconds(1)), WriteOrigin.Live);
+        var folded = await _repository.UpsertStateSpanAsync(DeviceSpan("c", "Limited", t0.AddMinutes(3), t0.AddMinutes(9)), WriteOrigin.Live);
 
         var stored = (await _repository.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).ToList();
         stored.Should().ContainSingle("three readings of one continuous state are one span");
@@ -195,8 +195,8 @@ public class StateSpanRepositoryTests : IDisposable
     public async Task UpsertStateSpanAsync_GapBeyondTolerance_KeepsSeparateSpans()
     {
         var t0 = new DateTime(2026, 9, 7, 0, 0, 0, DateTimeKind.Utc);
-        await _repository.UpsertStateSpanAsync(DeviceSpan("a", "Automatic", t0, t0.AddHours(1)));
-        await _repository.UpsertStateSpanAsync(DeviceSpan("b", "Automatic", t0.AddHours(1).AddMinutes(2), t0.AddHours(2)));
+        await _repository.UpsertStateSpanAsync(DeviceSpan("a", "Automatic", t0, t0.AddHours(1)), WriteOrigin.Live);
+        await _repository.UpsertStateSpanAsync(DeviceSpan("b", "Automatic", t0.AddHours(1).AddMinutes(2), t0.AddHours(2)), WriteOrigin.Live);
 
         (await _repository.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Should().HaveCount(2);
     }
@@ -205,8 +205,8 @@ public class StateSpanRepositoryTests : IDisposable
     public async Task UpsertStateSpanAsync_DifferentState_DoesNotFold()
     {
         var t0 = new DateTime(2026, 9, 7, 0, 0, 0, DateTimeKind.Utc);
-        await _repository.UpsertStateSpanAsync(DeviceSpan("a", "Automatic", t0, t0.AddHours(1)));
-        await _repository.UpsertStateSpanAsync(DeviceSpan("b", "Limited", t0.AddHours(1), t0.AddHours(1).AddMinutes(2)));
+        await _repository.UpsertStateSpanAsync(DeviceSpan("a", "Automatic", t0, t0.AddHours(1)), WriteOrigin.Live);
+        await _repository.UpsertStateSpanAsync(DeviceSpan("b", "Limited", t0.AddHours(1), t0.AddHours(1).AddMinutes(2)), WriteOrigin.Live);
 
         (await _repository.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Should().HaveCount(2);
     }
@@ -215,9 +215,9 @@ public class StateSpanRepositoryTests : IDisposable
     public async Task UpsertStateSpanAsync_FoldedReadingSeenAgain_ChangesNothing()
     {
         var t0 = new DateTime(2026, 9, 7, 0, 0, 0, DateTimeKind.Utc);
-        await _repository.UpsertStateSpanAsync(DeviceSpan("a", "Automatic", t0, t0.AddHours(1)));
-        await _repository.UpsertStateSpanAsync(DeviceSpan("b", "Automatic", t0.AddHours(1), t0.AddHours(2)));
-        await _repository.UpsertStateSpanAsync(DeviceSpan("b", "Automatic", t0.AddHours(1), t0.AddHours(2)));
+        await _repository.UpsertStateSpanAsync(DeviceSpan("a", "Automatic", t0, t0.AddHours(1)), WriteOrigin.Live);
+        await _repository.UpsertStateSpanAsync(DeviceSpan("b", "Automatic", t0.AddHours(1), t0.AddHours(2)), WriteOrigin.Live);
+        await _repository.UpsertStateSpanAsync(DeviceSpan("b", "Automatic", t0.AddHours(1), t0.AddHours(2)), WriteOrigin.Live);
 
         var stored = (await _repository.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).ToList();
         stored.Should().ContainSingle();
@@ -228,8 +228,8 @@ public class StateSpanRepositoryTests : IDisposable
     public async Task UpsertStateSpanAsync_ReadingBeforeAStoredSpan_WidensItBackwards()
     {
         var t0 = new DateTime(2026, 9, 7, 0, 0, 0, DateTimeKind.Utc);
-        await _repository.UpsertStateSpanAsync(DeviceSpan("later", "Automatic", t0.AddHours(1), t0.AddHours(2)));
-        await _repository.UpsertStateSpanAsync(DeviceSpan("earlier", "Automatic", t0, t0.AddHours(1)));
+        await _repository.UpsertStateSpanAsync(DeviceSpan("later", "Automatic", t0.AddHours(1), t0.AddHours(2)), WriteOrigin.Live);
+        await _repository.UpsertStateSpanAsync(DeviceSpan("earlier", "Automatic", t0, t0.AddHours(1)), WriteOrigin.Live);
 
         var stored = (await _repository.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).ToList();
         stored.Should().ContainSingle();
@@ -241,8 +241,8 @@ public class StateSpanRepositoryTests : IDisposable
     public async Task UpsertStateSpanAsync_PatientEnteredCategory_NeverFolds()
     {
         var t0 = new DateTime(2026, 9, 7, 0, 0, 0, DateTimeKind.Utc);
-        await _repository.UpsertStateSpanAsync(DeviceSpan("a", "Running", t0, t0.AddMinutes(30), StateSpanCategory.Exercise));
-        await _repository.UpsertStateSpanAsync(DeviceSpan("b", "Running", t0.AddMinutes(30), t0.AddMinutes(60), StateSpanCategory.Exercise));
+        await _repository.UpsertStateSpanAsync(DeviceSpan("a", "Running", t0, t0.AddMinutes(30), StateSpanCategory.Exercise), WriteOrigin.Live);
+        await _repository.UpsertStateSpanAsync(DeviceSpan("b", "Running", t0.AddMinutes(30), t0.AddMinutes(60), StateSpanCategory.Exercise), WriteOrigin.Live);
 
         (await _repository.GetStateSpansAsync(category: StateSpanCategory.Exercise)).Should().HaveCount(2);
     }
