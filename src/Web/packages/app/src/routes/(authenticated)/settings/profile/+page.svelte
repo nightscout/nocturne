@@ -123,8 +123,24 @@
     return (data?.therapySettings ?? []).find((ts) => ts.profileName === profileName) ?? null;
   }
 
+  // Newest record wins: manual edits create new timestamped records (history-preserving),
+  // and reports/alerts also evaluate against the most recent schedule.
+  function timestampOf(schedule: { timestamp?: string }): number {
+    const timestamp = Date.parse(schedule.timestamp ?? "");
+    return Number.isNaN(timestamp) ? 0 : timestamp;
+  }
+
+  function newestSchedule<T extends { profileName?: string; timestamp?: string }>(
+    schedules: T[],
+    profileName: string
+  ): T | null {
+    const matches = schedules.filter((s) => s.profileName === profileName);
+    if (matches.length === 0) return null;
+    return matches.reduce((newest, s) => (timestampOf(s) > timestampOf(newest) ? s : newest));
+  }
+
   function getBasalForProfile(data: Summary, profileName: string) {
-    return (data?.basalSchedules ?? []).find((b) => b.profileName === profileName) ?? null;
+    return newestSchedule(data?.basalSchedules ?? [], profileName);
   }
 
   function getCarbRatioForProfile(data: Summary, profileName: string) {
@@ -135,14 +151,8 @@
     return (data?.sensitivitySchedules ?? []).find((s) => s.profileName === profileName) ?? null;
   }
 
-  // Newest record wins: manual edits create new timestamped records (history-preserving),
-  // and reports/alerts also evaluate against the most recent schedule.
   function getTargetRangeForProfile(data: Summary, profileName: string) {
-    const matches = (data?.targetRangeSchedules ?? []).filter((t) => t.profileName === profileName);
-    if (matches.length === 0) return null;
-    return matches.reduce((newest, t) =>
-      new Date(t.timestamp ?? 0) > new Date(newest.timestamp ?? 0) ? t : newest
-    );
+    return newestSchedule(data?.targetRangeSchedules ?? [], profileName);
   }
 </script>
 

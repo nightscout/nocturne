@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Activity from "@lucide/svelte/icons/activity";
   import Droplet from "@lucide/svelte/icons/droplet";
   import TrendingUp from "@lucide/svelte/icons/trending-up";
   import { bgLabel } from "#lib/utils/formatting.js";
@@ -10,6 +9,7 @@
     TargetRangeSchedule,
   } from "@nocturne/api-client";
   import ScheduleView from "./ScheduleView.svelte";
+  import BasalCard from "./BasalCard.svelte";
   import TargetRangeCard from "./TargetRangeCard.svelte";
 
   interface Props {
@@ -32,15 +32,9 @@
 </script>
 
 <div class="grid gap-4 @3xl:grid-cols-2">
-  {#if basal?.entries && basal.entries.length > 0}
-    <ScheduleView
-      title="Basal rates"
-      description="Background insulin delivery rates"
-      unit="U/hr"
-      icon={Activity}
-      entries={basal.entries}
-    />
-  {/if}
+  {#key profileName}
+    <BasalCard {profileName} schedule={basal ?? null} {readOnly} />
+  {/key}
 
   {#if carbRatio?.entries && carbRatio.entries.length > 0}
     <ScheduleView

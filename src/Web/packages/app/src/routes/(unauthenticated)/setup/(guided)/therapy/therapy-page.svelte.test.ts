@@ -36,6 +36,7 @@ vi.mock("#lib/api/generated/tenantSettings.generated.remote.js", () => ({
 
 vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
   createTargetRangeSchedule: vi.fn(),
+  createBasalSchedule: vi.fn(),
 }));
 
 import { InsulinActionTimeSource, TherapyGlucoseField, TherapySource } from "#lib/api/index.js";
@@ -358,7 +359,7 @@ describe("therapy settings, synced from an app", () => {
     await expect
       .element(page.getByTestId("therapy-mismatch"))
       .toHaveTextContent(
-        "If no app sends your settings to Nocturne, you can find them on the profile page and change the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed in Nocturne yet."
+        "If no app sends your settings to Nocturne, you can find them on the profile page and change the target range and basal rates there. Carb ratios and insulin sensitivity cannot be changed in Nocturne yet."
       );
     await expect
       .element(page.getByTestId("therapy-mismatch").getByRole("link", { name: "profile page" }))
@@ -399,7 +400,7 @@ describe("therapy settings, imported from Nightscout", () => {
     await expect
       .element(page.getByTestId("therapy-mismatch"))
       .toHaveTextContent(
-        "If no app sends Sam's settings to Nocturne, you can find them on the profile page and change the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed in Nocturne yet."
+        "If no app sends Sam's settings to Nocturne, you can find them on the profile page and change the target range and basal rates there. Carb ratios and insulin sensitivity cannot be changed in Nocturne yet."
       );
   });
 });
