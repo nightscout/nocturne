@@ -265,6 +265,12 @@ public abstract class DecomposerBase
         public string? Owner { get; init; }
 
         /// <summary>
+        /// Whether upstream had accepted a send of the record an <see cref="UpstreamEdit"/> is applied to, which
+        /// the applied edit keeps (<see cref="WriteBackFingerprint.Applied"/>).
+        /// </summary>
+        public bool RecordAccepted { get; init; }
+
+        /// <summary>
         /// The document is one half of a meal write-back split (<see cref="PreBolusSplit.ForWriteBack"/>)
         /// and changed upstream: the record went or is going upstream split, or the document came back
         /// under the id write-back sends the carbs under. It names the whole meal's record, which the
@@ -313,6 +319,9 @@ public abstract class DecomposerBase
         /// hold: the confirmed one, or one begun after it (<see cref="WriteBackFingerprint.Sends"/>).
         /// </summary>
         public bool SentSplit => Governing.Any(stored => WriteBackFingerprint.Sends(stored).Any(send => send.Length > 1));
+
+        /// <summary>Whether upstream accepted a send of the record (<see cref="WriteBackFingerprint.SendAccepted"/>).</summary>
+        public bool SendAccepted => Governing.Any(WriteBackFingerprint.SendAccepted);
     }
 
     /// <summary>
@@ -511,7 +520,7 @@ public abstract class DecomposerBase
                 return planned with { Echo = true };
             if (state.SentSplit || namesSplitHalf?.Invoke(name, key) == true)
                 return planned with { Echo = true, ChangedSplitHalf = true };
-            return planned with { UpstreamEdit = true, Owner = state.Owner };
+            return planned with { UpstreamEdit = true, Owner = state.Owner, RecordAccepted = state.SendAccepted };
         }
     }
 

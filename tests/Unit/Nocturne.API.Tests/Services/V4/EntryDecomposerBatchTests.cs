@@ -477,15 +477,20 @@ public class EntryDecomposerBatchTests : IDisposable
 
     /// <summary>
     /// A pulled copy of a reading write-back sent, which is none of the documents it sent, is an edit made
-    /// upstream: it is written under the reading's own source, and kept as what the reading matches upstream.
+    /// upstream: it is written under the reading's own source, and kept as what the reading matches upstream,
+    /// with whether upstream had accepted a send of it.
     /// </summary>
-    [Fact]
-    public async Task AnUpstreamEditOfASentReading_IsWrittenUnderItsSource_AndKeptAsWhatUpstreamHolds()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnUpstreamEditOfASentReading_IsWrittenUnderItsSource_AndKeptAsWhatUpstreamHolds(bool accepted)
     {
         var now = DateTimeOffset.UtcNow;
         var sentDocument = new Entry { Id = "entry-1", Type = "sgv", Mills = At, Sgv = 120.0 };
         Hold("entry-1");
-        Sent("xdrip", WriteBackFingerprint.Accepted(null, [WriteBackFingerprint.Of(sentDocument)], now));
+        Sent("xdrip", accepted
+            ? WriteBackFingerprint.Accepted(null, [WriteBackFingerprint.Of(sentDocument)], now)
+            : WriteBackFingerprint.Sending(null, [WriteBackFingerprint.Of(sentDocument)], now, "replaced-upstream"));
         var written = CaptureWritten();
         var edited = new Entry { Id = "entry-1", Type = "sgv", Mills = At, Sgv = 150.0, DataSource = DataSources.NightscoutConnector };
 
@@ -496,7 +501,8 @@ public class EntryDecomposerBatchTests : IDisposable
         _keysMock.Verify(
             x => x.RecordAppliedAsync(
                 It.Is<IReadOnlyList<WriteBackSentRecord>>(records => records.Single().LegacyId == "entry-1"
-                    && records.Single().Documents.SequenceEqual(new[] { WriteBackFingerprint.Of(edited) })),
+                    && records.Single().Documents.SequenceEqual(new[] { WriteBackFingerprint.Of(edited) })
+                    && records.Single().RecordAccepted == accepted),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }

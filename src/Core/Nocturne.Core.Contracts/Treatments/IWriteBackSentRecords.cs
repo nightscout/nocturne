@@ -22,7 +22,7 @@ public interface IWriteBackSends
     /// <summary>
     /// Stamps the live rows of each of <paramref name="records"/> with the documents a pull applied an edit made
     /// upstream as (<see cref="WriteBackFingerprint.Applied"/>). Whether upstream accepted a send of the record
-    /// stays as it was: Nocturne wrote none of the edit.
+    /// stays as it was (<see cref="WriteBackSentRecord.RecordAccepted"/>): Nocturne wrote none of the edit.
     /// </summary>
     Task RecordAppliedAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default);
 
@@ -75,5 +75,10 @@ public interface IWriteBackSentRecords : IWriteBackSends
 /// The <see cref="WriteBackFingerprint"/> of each upstream document the send takes the place of, as
 /// <see cref="WriteBackFingerprint.Replaced"/> lists them: a pull that read one before the send can still bring it back.
 /// </param>
+/// <param name="RecordAccepted">
+/// For an upstream edit a pull applied (<see cref="IWriteBackSends.RecordAppliedAsync"/>), whether upstream had
+/// accepted a send of the record before it, as its rows said when the pull planned it
+/// (<see cref="WriteBackFingerprint.Applied"/>).
+/// </param>
 public sealed record WriteBackSentRecord(
-    string? LegacyId, Guid? RecordId, IReadOnlyList<string> Documents, string? Replaced = null);
+    string? LegacyId, Guid? RecordId, IReadOnlyList<string> Documents, string? Replaced = null, bool RecordAccepted = false);

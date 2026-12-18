@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Nocturne.API.Services.Health;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
@@ -28,6 +29,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     private readonly ISleepService _sleepService;
     private readonly IDecomposedActivityKeys _keys;
     private readonly TimeProvider _time;
+    private readonly ConditionalWeakTable<Activity, PlannedIdentity> _upstreamEdits = new();
 
     /// <param name="records">Writes heart rates and step counts and reads the activity tombstones.</param>
     /// <param name="stateSpanRepository">Repository for bulk-creating regular activities as StateSpans.</param>
@@ -74,14 +76,19 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     {
         var pointed = await ApplyStoredIdentitiesAsync(await PlanAsync(activities, ct), [ActivityTable], ct);
         foreach (var (activity, planned) in pointed.Where(p => p.Value.UpstreamEdit))
+        {
             activity.DataSource = planned.Owner;
+            _upstreamEdits.AddOrUpdate(activity, planned);
+        }
         return Copies(pointed);
     }
 
     /// <inheritdoc />
     public Task RecordAppliedAsync(IReadOnlyList<Activity> upstreamEdits, CancellationToken ct = default)
         => _keys.RecordAppliedAsync(
-            [.. upstreamEdits.Select(a => new WriteBackSentRecord(a.Id, null, [WriteBackFingerprint.Of(a)]))], ct);
+            [.. upstreamEdits.Select(a => new WriteBackSentRecord(
+                a.Id, null, [WriteBackFingerprint.Of(a)],
+                RecordAccepted: _upstreamEdits.TryGetValue(a, out var planned) && planned.RecordAccepted))], ct);
 
     private async Task<Dictionary<Activity, PlannedIdentity>> PlanAsync(IReadOnlyList<Activity> activities, CancellationToken ct)
     {

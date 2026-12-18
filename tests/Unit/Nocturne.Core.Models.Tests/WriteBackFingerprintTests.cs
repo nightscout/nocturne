@@ -199,26 +199,30 @@ public class WriteBackFingerprintTests
 
     /// <summary>
     /// A pull that applies an edit made upstream makes it the confirmed send, but Nocturne wrote none of it, so
-    /// whether upstream accepted a send of Nocturne's stays as it was.
+    /// whether upstream accepted a send of Nocturne's stays what it was for the record, on a row the edit wrote
+    /// too.
     /// </summary>
     [Fact]
     public void AnAppliedUpstreamEdit_LeavesWhetherASendWasAccepted()
     {
         var refused = WriteBackFingerprint.Sending(null, ["e"], Now, "o");
-        var applied = WriteBackFingerprint.Applied(refused, ["y"], Now);
+        var applied = WriteBackFingerprint.Applied(refused, ["y"], Now, recordAccepted: false);
 
         WriteBackFingerprint.SendAccepted(applied).Should().BeFalse();
         SendsOf(applied).Should().BeEquivalentTo(new[] { new[] { "y" }, ["e"] }, o => o.WithStrictOrdering());
         WriteBackFingerprint.MayBeSent(applied, "o", Now).Should().BeTrue();
         WriteBackFingerprint.MayBeSent(applied, "x", Now).Should().BeFalse();
 
-        WriteBackFingerprint.Applied("w", ["y"], Now).Should().Be(WriteBackFingerprint.Accepted("w", ["y"], Now));
-        WriteBackFingerprint.SendAccepted(WriteBackFingerprint.Applied("w", ["y"], Now)).Should().BeTrue();
+        WriteBackFingerprint.Applied("w", ["y"], Now, recordAccepted: true).Should().Be(WriteBackFingerprint.Accepted("w", ["y"], Now));
 
-        var unkept = WriteBackFingerprint.Applied(null, ["y"], Now);
+        var unkept = WriteBackFingerprint.Applied(null, ["y"], Now, recordAccepted: false);
         WriteBackFingerprint.SendAccepted(unkept).Should().BeFalse();
         SendsOf(unkept).Should().BeEquivalentTo(new[] { new[] { "y" } });
         WriteBackFingerprint.SendAccepted(WriteBackFingerprint.Accepted(applied, ["f"], Now)).Should().BeTrue();
+
+        var written = WriteBackFingerprint.Applied(null, ["y"], Now, recordAccepted: true);
+        written.Should().Be(WriteBackFingerprint.Accepted(null, ["y"], Now));
+        WriteBackFingerprint.SendAccepted(written).Should().BeTrue();
     }
 
     /// <summary>

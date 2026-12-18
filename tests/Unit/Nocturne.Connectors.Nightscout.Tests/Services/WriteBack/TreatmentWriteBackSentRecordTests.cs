@@ -203,6 +203,26 @@ public class TreatmentWriteBackSentRecordTests
         WriteBackFingerprint.Sends(_sending.Last().Record.Replaced!).Single().Should().BeEquivalentTo(held);
     }
 
+    /// <summary>Both halves of a split edit can resolve to the one document upstream holds, which it replaces once.</summary>
+    [Fact]
+    public async Task ASplitEditWhoseHalvesResolveToOneDocument_KeepsThatDocumentOnce()
+    {
+        var held = new JsonObject
+        {
+            ["_id"] = Key,
+            ["identifier"] = Key,
+            ["eventType"] = "Meal Bolus",
+            ["created_at"] = At,
+            ["insulin"] = 2.0,
+            ["carbs"] = 30.0,
+        };
+
+        await Sink(new HoldingOne(held)).OnUpdatedAsync(Meal(preBolus: 15));
+
+        WriteBackFingerprint.Sends(_recorded.Single().Replaced!).Should().ContainSingle()
+            .Which.Should().Equal(FingerprintOf(held));
+    }
+
     [Fact]
     public async Task AnEditWithWriteBackOff_LooksUpNothing()
     {
@@ -226,6 +246,16 @@ public class TreatmentWriteBackSentRecordTests
             test._requests++;
             return base.SendAsync(request, cancellationToken);
         }
+    }
+
+    /// <summary>Answers every read with the one document it holds, and accepts every write.</summary>
+    private sealed class HoldingOne(JsonObject held) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(request.Method == HttpMethod.Get ? new JsonArray(held.DeepClone()).ToJsonString() : "[]"),
+            });
     }
 
     private sealed class Refusing : HttpMessageHandler

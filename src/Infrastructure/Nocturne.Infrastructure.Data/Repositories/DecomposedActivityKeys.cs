@@ -234,19 +234,19 @@ public sealed class DecomposedActivityKeys(
     /// sleep session by its original id, which a v1 PUT or a re-send of the activity upserts.
     /// </remarks>
     public Task RecordSentAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
-        => StampAsync(records, WriteBackFingerprint.Accepted, ct);
+        => StampAsync(records, WriteBackSentStamp.Accepted, ct);
 
     /// <inheritdoc />
     public Task RecordAppliedAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
-        => StampAsync(records, WriteBackFingerprint.Applied, ct);
+        => StampAsync(records, WriteBackSentStamp.Applied, ct);
 
     /// <inheritdoc />
     public Task RecordSendingAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
-        => StampAsync(records, WriteBackFingerprint.Sending, ct);
+        => StampAsync(records, WriteBackSentStamp.Sending, ct);
 
     private Task StampAsync(
         IReadOnlyList<WriteBackSentRecord> records,
-        Func<string?, IReadOnlyList<string>, DateTimeOffset, string?, string?> next,
+        Func<string?, WriteBackSentRecord, DateTimeOffset, string?> next,
         CancellationToken ct)
         => WriteBackSentStamp.RunAsync(
             contexts, time, records, next, async (db, stamp, token) =>

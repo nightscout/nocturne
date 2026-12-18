@@ -29,12 +29,12 @@ internal sealed class WriteBackSentStamp
     /// <summary>Serialises the stamps of a tenant, each of which reads what its rows store and writes it on.</summary>
     private const int LockClass = 0x4E57_4253;
 
-    private readonly Func<string?, IReadOnlyList<string>, DateTimeOffset, string?, string?> _next;
+    private readonly Func<string?, WriteBackSentRecord, DateTimeOffset, string?> _next;
     private readonly DateTimeOffset _now;
 
     private WriteBackSentStamp(
         IReadOnlyList<WriteBackSentRecord> records,
-        Func<string?, IReadOnlyList<string>, DateTimeOffset, string?, string?> next,
+        Func<string?, WriteBackSentRecord, DateTimeOffset, string?> next,
         DateTimeOffset now)
     {
         _next = next;
@@ -61,7 +61,8 @@ internal sealed class WriteBackSentStamp
     /// <summary>
     /// Runs <paramref name="stamp"/> in one transaction, under a lock on the tenant, so two sends of one
     /// record cannot each write over what the other added. <paramref name="next"/> gives what a row stores
-    /// from what it stored, its record's documents, the time and the upstream documents the send replaced.
+    /// from what it stored, its record and the time: <see cref="Accepted"/>, <see cref="Sending"/> or
+    /// <see cref="Applied"/>.
     /// </summary>
     /// <remarks>
     /// Runs with the member history clamp lifted: the record was sent because its writer may write it, and a
@@ -72,7 +73,7 @@ internal sealed class WriteBackSentStamp
         INocturneDbContextFactory contexts,
         TimeProvider time,
         IReadOnlyList<WriteBackSentRecord> records,
-        Func<string?, IReadOnlyList<string>, DateTimeOffset, string?, string?> next,
+        Func<string?, WriteBackSentRecord, DateTimeOffset, string?> next,
         Func<NocturneDbContext, WriteBackSentStamp, CancellationToken, Task> stamp,
         CancellationToken ct)
     {
@@ -95,6 +96,18 @@ internal sealed class WriteBackSentStamp
             await transaction.CommitAsync(ct);
         });
     }
+
+    /// <summary><see cref="WriteBackFingerprint.Accepted"/> for a row of <paramref name="sent"/>.</summary>
+    public static string? Accepted(string? stored, WriteBackSentRecord sent, DateTimeOffset now) =>
+        WriteBackFingerprint.Accepted(stored, sent.Documents, now, sent.Replaced);
+
+    /// <summary><see cref="WriteBackFingerprint.Sending"/> for a row of <paramref name="sent"/>.</summary>
+    public static string? Sending(string? stored, WriteBackSentRecord sent, DateTimeOffset now) =>
+        WriteBackFingerprint.Sending(stored, sent.Documents, now, sent.Replaced);
+
+    /// <summary><see cref="WriteBackFingerprint.Applied"/> for a row of <paramref name="sent"/>.</summary>
+    public static string? Applied(string? stored, WriteBackSentRecord sent, DateTimeOffset now) =>
+        WriteBackFingerprint.Applied(stored, sent.Documents, now, sent.RecordAccepted);
 
     /// <summary>
     /// Takes the lock <see cref="RunAsync"/> stamps under, for a write that carries what a row stores over to
@@ -148,7 +161,7 @@ internal sealed class WriteBackSentStamp
         var stamped = new Dictionary<Guid, string>();
         foreach (var row in sent)
         {
-            if (_next(row.Stored, row.Sent.Documents, _now, row.Sent.Replaced) is { } value && value != row.Stored)
+            if (_next(row.Stored, row.Sent, _now) is { } value && value != row.Stored)
                 stamped[row.Id] = value;
         }
 

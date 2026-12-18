@@ -47,14 +47,15 @@ public abstract class NightscoutRecordedWriteBackSink<T>(
     /// Notes that <paramref name="item"/> takes the place of the upstream document of <paramref name="fingerprint"/>,
     /// one of those upstream holds the record as, and keeps it on the item's rows with the send about to go
     /// (<see cref="IWriteBackSends.RecordSendingAsync"/>). Each document noted this way is part of one send, as the
-    /// two halves of a split meal are.
+    /// two halves of a split meal are, once however many of them resolve to it.
     /// </summary>
     protected Task ReplacesAsync(T item, string fingerprint, CancellationToken ct) =>
         ReplacesAsync(item, sends =>
         {
             if (sends.Count == 0)
                 sends.Add([]);
-            sends[0].Add(fingerprint);
+            if (!sends[0].Contains(fingerprint))
+                sends[0].Add(fingerprint);
         }, ct);
 
     /// <summary>

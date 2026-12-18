@@ -350,7 +350,8 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
 
     /// <summary>
     /// An upstream edit a pull applies is kept as what upstream holds, but Nocturne wrote none of it, so a row
-    /// whose edit upstream refused still holds no send upstream accepted, and one that held one still does.
+    /// whose edit upstream refused still holds no send upstream accepted, and one that held one still does. A row
+    /// that held nothing, as one the edit wrote in another table, takes what the record held.
     /// </summary>
     [Theory]
     [InlineData("sgv")]
@@ -362,12 +363,18 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         const string applied = "applied-upstream-edit";
         var refused = Row(table, "refused");
         var accepted = Row(table, "accepted");
-        await StoreAsync(refused, accepted);
+        var written = Row(table, "written");
+        await StoreAsync(refused, accepted, written);
         var keys = Keys(table);
         await keys.RecordSendingAsync([new WriteBackSentRecord("refused", null, [Sent], Replaced)]);
         await keys.RecordSentAsync([new WriteBackSentRecord("accepted", null, [Sent])]);
 
-        await keys.RecordAppliedAsync([new WriteBackSentRecord("refused", null, [applied]), new WriteBackSentRecord("accepted", null, [applied])]);
+        await keys.RecordAppliedAsync(
+        [
+            new WriteBackSentRecord("refused", null, [applied]),
+            new WriteBackSentRecord("accepted", null, [applied], RecordAccepted: true),
+            new WriteBackSentRecord("written", null, [applied], RecordAccepted: true),
+        ]);
 
         var keptRefused = await KeptAsync(table, refused);
         WriteBackFingerprint.SendAccepted(keptRefused).Should().BeFalse();
@@ -375,6 +382,9 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         var keptAccepted = await KeptAsync(table, accepted);
         WriteBackFingerprint.SendAccepted(keptAccepted).Should().BeTrue();
         WriteBackFingerprint.Sends(keptAccepted!).First().Should().Equal(applied);
+        var keptWritten = await KeptAsync(table, written);
+        WriteBackFingerprint.SendAccepted(keptWritten).Should().BeTrue();
+        WriteBackFingerprint.Sends(keptWritten!).Should().ContainSingle().Which.Should().Equal(applied);
     }
 
     /// <summary>

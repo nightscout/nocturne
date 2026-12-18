@@ -285,6 +285,38 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     }
 
     /// <summary>
+    /// An upstream edit that changes a record's kind moves it into another table, whose row the edit writes. The
+    /// record still went upstream, so its delete removes the edited copy.
+    /// </summary>
+    [Fact]
+    public async Task ARecordWhoseKindChangedUpstream_DeletedInNocturne_LosesTheEditedCopyUpstream()
+    {
+        var legacyId = MongoObjectId.NewObjectId();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        await CreateAsync(upstream, new Treatment
+        {
+            Id = legacyId,
+            EventType = "Correction Bolus",
+            Insulin = 1.5,
+            CreatedAt = At(UniqueSlot()),
+            DataSource = Uploader,
+        });
+        var changed = Held(upstream).Single();
+        changed["eventType"] = "Carb Correction";
+        changed.Remove("insulin");
+        changed.Remove("amount");
+        changed["carbs"] = 15;
+        await PullAsync(upstream, [changed]);
+        (await BolusesAsync(legacyId)).Should().BeEmpty();
+        (await CarbIntakesAsync(legacyId)).Should().ContainSingle().Which.Amount.Should().Be(15);
+
+        await DeleteAsync(upstream, legacyId);
+
+        upstream.Writes.Count(m => m == HttpMethod.Delete).Should().Be(1);
+        upstream.Documents.Should().BeEmpty();
+    }
+
+    /// <summary>
     /// A meal stored as one record goes upstream as its bolus and its carbs. Each document pulled back
     /// unchanged is an echo. One changed upstream names the whole meal's record, which it cannot be
     /// written to alone, so the meal is kept as it is.

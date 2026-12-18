@@ -40,7 +40,11 @@ public interface IActivityDecomposer
     Task<IReadOnlyDictionary<Activity, PulledCopy>> PointAtStoredAsync(
         IReadOnlyList<Activity> activities, CancellationToken ct = default);
 
-    /// <summary>Keeps each of <paramref name="upstreamEdits"/>, once applied, as what its stored activity matches upstream.</summary>
+    /// <summary>
+    /// Keeps each of <paramref name="upstreamEdits"/>, once applied, as what its stored activity matches upstream.
+    /// Each is an activity <see cref="PointAtStoredAsync"/> of this scope pointed, which says whether upstream had
+    /// accepted a send of the record.
+    /// </summary>
     Task RecordAppliedAsync(IReadOnlyList<Activity> upstreamEdits, CancellationToken ct = default);
 
     /// <summary>

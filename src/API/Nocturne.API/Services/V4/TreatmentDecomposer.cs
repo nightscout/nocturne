@@ -1573,13 +1573,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             [.. treatments.Select(t => t.Id), .. mealCarbs.Values.Select(c => c.Record.LegacyId)]);
 
         var models = new BatchModels();
-        var upstreamEdits = new List<BatchTreatment>();
+        var upstreamEdits = new List<(BatchTreatment Treatment, PlannedIdentity Edit)>();
         foreach (var treatment in writing)
         {
             var pulledSource = treatment.Treatment.DataSource;
             if (UpstreamEditOf(treatment.Treatment) is { } edit)
             {
-                upstreamEdits.Add(treatment);
+                upstreamEdits.Add((treatment, edit));
                 treatment.Treatment.DataSource = edit.Owner;
             }
 
@@ -1673,8 +1673,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         await _keys.RecordAppliedAsync(
             [.. upstreamEdits
-                .Where(e => !result.Rejected.ContainsKey(e.Index))
-                .Select(e => new WriteBackSentRecord(e.Treatment.Id, null, [WriteBackFingerprint.Of(e.Treatment)]))],
+                .Where(e => !result.Rejected.ContainsKey(e.Treatment.Index))
+                .Select(e => new WriteBackSentRecord(
+                    e.Treatment.Treatment.Id, null, [WriteBackFingerprint.Of(e.Treatment.Treatment)], RecordAccepted: e.Edit.RecordAccepted))],
             ct);
 
         return result;

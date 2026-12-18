@@ -1163,7 +1163,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
 
         written.Should().ContainSingle().Which.Insulin.Should().Be(4.0);
         _keys.Applied.Should().ContainSingle().Which.Should().BeEquivalentTo(
-            new WriteBackSentRecord(legacyId, null, [WriteBackFingerprint.Of(edited)]));
+            new WriteBackSentRecord(legacyId, null, [WriteBackFingerprint.Of(edited)], RecordAccepted: true));
     }
 
     /// <summary>The real keys, recording what is stamped as an applied upstream edit instead of writing it.</summary>

@@ -148,7 +148,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         await meter.ReadServedAsync(ServedIds("mbg"), ct);
         await calibration.ReadServedAsync(ServedIds("cal"), ct);
         var echoes = new HashSet<Entry>(ReferenceEqualityComparer.Instance);
-        var upstreamEdits = new List<Entry>();
+        var upstreamEdits = new List<(Entry Entry, PlannedIdentity Edit)>();
         if (!edit)
         {
             echoes.UnionWith(entries.Where(e => !NightscoutPull.IsUnderWay && e.Type.ToLowerInvariant() switch
@@ -165,7 +165,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
                 if (!planned.UpstreamEdit)
                     continue;
                 entry.DataSource = planned.Owner;
-                upstreamEdits.Add(entry);
+                upstreamEdits.Add((entry, planned));
             }
         }
 
@@ -234,7 +234,8 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         }
 
         await _keys.RecordAppliedAsync(
-            [.. upstreamEdits.Select(e => new WriteBackSentRecord(e.Id, null, [WriteBackFingerprint.Of(e)]))], ct);
+            [.. upstreamEdits.Select(e => new WriteBackSentRecord(e.Entry.Id, null, [WriteBackFingerprint.Of(e.Entry)], RecordAccepted: e.Edit.RecordAccepted))],
+            ct);
 
         return result;
 

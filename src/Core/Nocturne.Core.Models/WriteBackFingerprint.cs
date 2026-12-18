@@ -213,11 +213,12 @@ public static class WriteBackFingerprint
 
     /// <summary>
     /// What a row stores once a pull has applied an edit made upstream, as <paramref name="documents"/>: as
-    /// <see cref="Accepted"/>, but whether upstream accepted a send of Nocturne's stays as it was
-    /// (<see cref="SendAccepted"/>, none for a row that stores nothing), since Nocturne wrote none of the edit.
+    /// <see cref="Accepted"/>, but whether upstream accepted a send of Nocturne's stays what it was for the
+    /// record (<paramref name="recordAccepted"/>), since Nocturne wrote none of the edit. A row the edit wrote,
+    /// in another table when it changed the record's kind, stores nothing of its own and takes the record's.
     /// </summary>
-    public static string Applied(string? stored, IReadOnlyList<string> documents, DateTimeOffset now, string? replaced = null) =>
-        Confirmed(stored, documents, now, replaced, accepted: false);
+    public static string Applied(string? stored, IReadOnlyList<string> documents, DateTimeOffset now, bool recordAccepted) =>
+        Confirmed(stored, documents, now, replaced: null, accepted: recordAccepted);
 
     private static string Confirmed(string? stored, IReadOnlyList<string> documents, DateTimeOffset now, string? replaced, bool accepted)
     {
