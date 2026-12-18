@@ -308,6 +308,29 @@ public class ProfileWriteServicePublishTests
         events.Verify(e => e.OnUpdatedAsync(It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Fact]
+    public async Task AnUpdateOfAnInvalidDocumentUnderAServedId_PublishesTheDeleteOfTheDocumentTheIdResolvesTo()
+    {
+        const string served = "5f8d0c1e8a7b4c3d9e5f0002";
+        var stored = Store();
+        var sent = Document(served);
+        sent.IsValid = false;
+        _projection
+            .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string>(StringComparer.Ordinal) { [served] = Id });
+        var decomposition = new InvalidatingDecomposition<Profile>();
+        decomposition.AddInvalidated(sent);
+        _decomposer
+            .Setup(d => d.ReplaceBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(decomposition);
+
+        await Service().UpdateProfileAsync(served, sent);
+
+        sent.Id.Should().Be(Id);
+        _changes.Deleted.Should().ContainSingle().Which.Should().BeSameAs(stored);
+        _changes.Updated.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

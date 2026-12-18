@@ -114,6 +114,9 @@ public class ProfileWriteService : IProfileWriteService
     /// <inheritdoc />
     // NIGHTSCOUT-COMPAT: Nightscout 15.0.9's v1 PUT saves the sent document as it is, whatever its isValid. Here
     // isValid: false settles as a create settles it (SettleInvalidAsync): the stored document is deleted.
+    // NIGHTSCOUT-COMPAT: Nightscout saves a document whatever its stores. Here one with none to write answers
+    // 400, since saving it would tell a client its document was stored when nothing was; that holds for
+    // isValid: false too, so such a PUT deletes nothing, where the POST of the same body deletes the document.
     public async Task<ProfileUpdate?> UpdateProfileAsync(
         string id,
         Profile profile,
@@ -126,7 +129,7 @@ public class ProfileWriteService : IProfileWriteService
         profile.Id = id;
         await ResolveIdsAsync([profile], cancellationToken);
 
-        var named = await ReadNamedAsync(profile.IsValid == false ? [id] : [], cancellationToken);
+        var named = await ReadNamedAsync(profile.IsValid == false ? [profile.Id!] : [], cancellationToken);
 
         var result = await _decomposer.ReplaceBatchAsync([profile], WriteOrigin.Live, RemoteControlStamp.Received, cancellationToken);
         if (result.Refused.Contains(profile))

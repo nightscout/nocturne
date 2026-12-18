@@ -315,8 +315,6 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// Whether <paramref name="profile"/> carries a store a decomposition writes, which is any but a
     /// profile-switch snapshot (<see cref="IsProfileSwitchStoreName"/>). The one rule for "nothing to write".
     /// </summary>
-    // NIGHTSCOUT-COMPAT: Nightscout saves a document whatever its stores. Here one with none to write answers
-    // 400 on a PUT, since saving it would tell a client its document was stored when nothing was.
     internal static bool CarriesWritableStore(Profile profile) =>
         profile.Store.Keys.Any(store => !IsProfileSwitchStoreName(store));
 
