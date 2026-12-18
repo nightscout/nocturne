@@ -178,7 +178,7 @@ public class MigrationResumeTests
 
         var status = await service.GetStatusAsync(tenant.TenantId, job.Id);
         status.State.Should().Be(MigrationJobState.Completed);
-        status.ErrorMessage.Should().BeNull();
+        status.HasUnimportedCollections.Should().BeFalse();
         status.CollectionProgress["entries"].DocumentsMigrated.Should().Be(Entries.Length);
         status.CollectionProgress["devicestatus"].IsComplete.Should().BeTrue();
         status.CollectionProgress["devicestatus"].DocumentsMigrated.Should().BeInRange(
@@ -461,7 +461,7 @@ public class MigrationResumeTests
 
         var status = await service.GetStatusAsync(tenant.TenantId, job.Id);
         status.State.Should().Be(MigrationJobState.Failed);
-        status.ErrorMessage.Should().Contain("Start the import again");
+        (await RunRecordAsync(provider, job.Id)).ErrorMessage.Should().Contain("Start the import again");
     }
 
     [Fact]

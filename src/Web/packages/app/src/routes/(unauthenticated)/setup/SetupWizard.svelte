@@ -32,7 +32,12 @@
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import { startOrResumeMigration } from "./migration-session";
   import { watchImport } from "#lib/migration/background-import.svelte.js";
-  import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
+  import {
+    CODED_WRITE_SURFACE,
+    describeRemoteError,
+    describeSubmitError,
+  } from "#lib/forms/submit-error.js";
+  import { migrationProblemMessages } from "#lib/migration/migration-failure-copy.svelte.js";
   import type { UploaderApp, DataSourceInfo, PatientRelationship } from "@nocturne/api-client";
 
   import StepSidebar from "./StepSidebar.svelte";
@@ -396,11 +401,12 @@
       // The app follows the run from here, whichever way setup is left.
       if (migrationJobId) watchImport(migrationJobId);
     } catch (err) {
-      // Every 400 from start-from-connector means the saved connector is missing or has no URL.
-      migrationStartError =
-        errorStatus(err) === 400
-          ? "Your Nightscout connection is not saved yet."
-          : describeSubmitError(err, "Could not start the import. Try again.");
+      migrationStartError = describeRemoteError(
+        err,
+        "Could not start the import. Try again.",
+        CODED_WRITE_SURFACE,
+        migrationProblemMessages()
+      );
     }
   }
 
