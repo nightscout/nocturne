@@ -50,18 +50,29 @@ export interface Registration extends PlotArgs {
 }
 
 export class Registry {
+  /**
+   * The registrations every write starts from. Under async rendering, reading `regs` where a slide
+   * that faded out lets go can give the value from before the next slide registered, and a write
+   * made from that value drops the next slide's formation.
+   */
+  #list: Registration[] = [];
   regs = $state.raw<Registration[]>([]);
 
+  #set(list: Registration[]) {
+    this.#list = list;
+    this.regs = list;
+  }
+
   add(reg: Registration) {
-    this.regs = [...this.regs, reg];
+    this.#set([...this.#list, reg]);
   }
 
   replace(old: Registration, next: Registration) {
-    this.regs = this.regs.map((r) => (r === old ? next : r));
+    this.#set(this.#list.map((r) => (r === old ? next : r)));
   }
 
   remove(reg: Registration) {
-    this.regs = this.regs.filter((r) => r !== reg);
+    this.#set(this.#list.filter((r) => r !== reg));
   }
 
   /** The formation for a slide. A slide that re-renders registers again before the old one goes. */

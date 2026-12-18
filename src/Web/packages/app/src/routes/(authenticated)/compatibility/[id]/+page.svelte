@@ -8,6 +8,8 @@
   import { getMatchTypeDisplay } from "#lib/utils/compatibility-match.svelte.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { EmptyState } from "#lib/components/shared/index.js";
+  import Check from "@lucide/svelte/icons/check";
+  import X from "@lucide/svelte/icons/x";
 
   // Get ID from route params (guaranteed to exist in [id] route)
   const analysisId = $derived(page.params.id ?? "");
@@ -111,11 +113,17 @@
         <div class="pt-2 border-t">
           <span class="text-muted-foreground">Match</span>
           <span
-            class="ml-2 {analysis.statusCodeMatch
+            class="ml-2 inline-flex items-center gap-1 {analysis.statusCodeMatch
               ? 'text-success'
               : 'text-destructive'} font-semibold"
           >
-            {analysis.statusCodeMatch ? "✓ Matched" : "✗ Different"}
+            {#if analysis.statusCodeMatch}
+              <Check class="size-4" aria-hidden="true" />
+              Matched
+            {:else}
+              <X class="size-4" aria-hidden="true" />
+              Different
+            {/if}
           </span>
         </div>
       </div>

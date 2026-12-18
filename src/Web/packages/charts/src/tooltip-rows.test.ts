@@ -10,7 +10,9 @@ const MINUTE = 60_000;
 const FROM = Date.UTC(2026, 0, 6, 0, 0);
 const at = (minutes: number) => new Date(FROM + minutes * MINUTE);
 
-function chartWithCheck(glucoseUnits: GlucoseUnits, mgdl = 126) {
+const format = { locale: "en-US", hour12: false };
+
+function chartWithCheck(glucoseUnits: GlucoseUnits, mgdl = 126, locale = "en-US") {
   const view = createStaticChartView({
     data: transformChartData({
       maxBasalRate: 0,
@@ -21,7 +23,7 @@ function chartWithCheck(glucoseUnits: GlucoseUnits, mgdl = 126) {
     }),
     range: { from: at(0), to: at(60) },
   });
-  return { view, glucoseUnits, labels: { fingerstickBg: "Fingerstick BG" } as ChartLabels };
+  return { view, glucoseUnits, format: { ...format, locale }, labels: { fingerstickBg: "Fingerstick BG" } as ChartLabels };
 }
 
 describe("bgCheckTooltipRow", () => {
@@ -31,6 +33,11 @@ describe("bgCheckTooltipRow", () => {
       value: "126 mg/dL",
     });
     expect(bgCheckTooltipRow(chartWithCheck("mmol", 140), at(31))?.value).toBe("7.8 mmol/L");
+  });
+
+  it("keeps the trailing zero and the decimal mark of the locale in mmol/L", () => {
+    expect(bgCheckTooltipRow(chartWithCheck("mmol", 180, "en-US"), at(31))?.value).toBe("10.0 mmol/L");
+    expect(bgCheckTooltipRow(chartWithCheck("mmol", 180, "de-DE"), at(31))?.value).toBe("10,0 mmol/L");
   });
 
   it("colours the row by the range the reading falls in", () => {
@@ -56,7 +63,7 @@ describe("bgCheckTooltipRow", () => {
       }),
       range: { from: at(0), to: at(60) },
     });
-    const chart = { view, glucoseUnits: "mg/dl" as const, labels: { fingerstickBg: "Fingerstick BG" } as ChartLabels };
+    const chart = { view, glucoseUnits: "mg/dl" as const, format, labels: { fingerstickBg: "Fingerstick BG" } as ChartLabels };
 
     expect(bgCheckTooltipRow(chart, at(30))?.value).toBe("110 mg/dL");
     expect(bgCheckTooltipRow(chart, at(29.5))?.value).toBe("100 mg/dL");
@@ -83,7 +90,7 @@ describe("invalidReadingTooltipRow", () => {
       }),
       range: { from: at(0), to: at(60) },
     });
-    return { view, glucoseUnits, labels: { sensorError: "Sensor error" } as ChartLabels };
+    return { view, glucoseUnits, format, labels: { sensorError: "Sensor error" } as ChartLabels };
   }
 
   it("names a reading the sensor marked invalid apart from the glucose series", () => {

@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -120,11 +121,11 @@ public class StateSpanDoubleParityTests : IDisposable
         {
             if (write.Update)
             {
-                await repository.UpdateStateSpansAsync(write.Spans);
+                await repository.UpdateStateSpansAsync(write.Spans, WriteOrigin.Live);
             }
             else
             {
-                await repository.BulkUpsertAsync(write.Spans);
+                await repository.BulkUpsertAsync(write.Spans, WriteOrigin.Live);
             }
         }
 
@@ -140,11 +141,11 @@ public class StateSpanDoubleParityTests : IDisposable
         {
             if (write.Update)
             {
-                await service.Object.UpdateStateSpansAsync(write.Spans);
+                await service.Object.UpdateStateSpansAsync(write.Spans, WriteOrigin.Live);
             }
             else
             {
-                await service.Object.UpsertStateSpansAsync(write.Spans);
+                await service.Object.UpsertStateSpansAsync(write.Spans, WriteOrigin.Live);
             }
         }
 

@@ -108,7 +108,7 @@ describe("rule reason phrases", () => {
     glucoseUnits.current = "mmol";
 
     expect(ruleReasonPhrase(meanReason)).toBe(
-      "Mean glucose: 10 mmol/L in the last 14 days. Your rule: above 8.9 mmol/L"
+      "Mean glucose: 10.0 mmol/L in the last 14 days. Your rule: above 8.9 mmol/L"
     );
   });
 
@@ -145,7 +145,7 @@ describe("rule reason phrases", () => {
         glucose: FlagFactGlucose.Level,
         days: undefined,
       })
-    ).toBe("Mean glucose: 10 mmol/L. Your rule: above 8.9 mmol/L");
+    ).toBe("Mean glucose: 10.0 mmol/L. Your rule: above 8.9 mmol/L");
   });
 
   it("states a live figure with no period, below and above", () => {
@@ -287,7 +287,7 @@ describe("short rule reasons", () => {
         BAND_FACTS.timeVeryLow
       )
     ).toBe("Below 3.0 1% (14 days)");
-    expect(ruleReasonShort(meanReason, FLAG_FACTS[2])).toBe("Mean glucose 10 mmol/L (14 days)");
+    expect(ruleReasonShort(meanReason, FLAG_FACTS[2])).toBe("Mean glucose 10.0 mmol/L (14 days)");
     expect(
       ruleReasonShort(
         makeRuleReason({
@@ -298,8 +298,8 @@ describe("short rule reasons", () => {
         BAND_FACTS.timeVeryLow
       )
     ).toBe("Below 3.0 1% (14 days)");
-    expect(ruleReasonShort(meanReason, FLAG_FACTS[2])).toBe("Mean glucose 10 mmol/L (14 days)");
-    expect(ruleReasonShort(meanReason, FLAG_FACTS[2])).toBe("Mean glucose 10 mmol/L (14 days)");
+    expect(ruleReasonShort(meanReason, FLAG_FACTS[2])).toBe("Mean glucose 10.0 mmol/L (14 days)");
+    expect(ruleReasonShort(meanReason, FLAG_FACTS[2])).toBe("Mean glucose 10.0 mmol/L (14 days)");
   });
 
   it("keeps the label of a band whose kind this build does not know", () => {
@@ -381,7 +381,7 @@ describe("rule chips", () => {
 
     expect(
       ruleChipText(makeRule({ field: "mean", value: 180 }), FLAG_FACTS[2], "Mean glucose")
-    ).toBe("Mean glucose > 10 mmol/L · 14 days");
+    ).toBe("Mean glucose > 10.0 mmol/L · 14 days");
     expect(ruleChipText(makeRule({ field: "gone" }), undefined, "gone")).toBe("gone > 4 · 14 days");
   });
 });
@@ -487,7 +487,7 @@ describe("rule sentences", () => {
           glucose: FlagFactGlucose.Level,
         }
       )
-    ).toBe("Mean glucose in the last 14 days is below 4 mmol/L");
+    ).toBe("Mean glucose in the last 14 days is below 4.0 mmol/L");
   });
 });
 

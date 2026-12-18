@@ -18,7 +18,7 @@ public class AuthenticationFailureReasonTests
             : base(new HttpClient(),
                 new ConnectorServerResolver<TestConfig>(null, null, null),
                 NullLogger<TestConnectorService>.Instance,
-                new RecordingRetryDelayStrategy())
+                new RecordingRetryDelayStrategy(), timeProvider: TimeProvider.System)
         {
         }
 

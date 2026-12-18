@@ -254,6 +254,71 @@ public class ProfileProjectionServiceTests
         profile.Store["Night"].Basal.Should().ContainSingle();
     }
 
+    private async Task<Profile> ServeDocumentAsync(string? storedDefault, string? chosen)
+    {
+        var correlationId = Guid.NewGuid();
+        var alpha = CreateTherapySettings(correlationId: correlationId, profileName: "Alpha", legacyId: "doc1:Alpha");
+        var beta = CreateTherapySettings(correlationId: correlationId, profileName: "Beta", legacyId: "doc1:Beta");
+        alpha.DocumentDefaultProfile = storedDefault;
+        beta.DocumentDefaultProfile = storedDefault;
+        alpha.IsDefault = chosen == "Alpha";
+        beta.IsDefault = chosen == "Beta";
+
+        _therapyRepo.Setup(r => r.GetDocumentsAsync(10, 0, true, default)).ReturnsAsync([[alpha, beta]]);
+        SetupCorrelationLookups(
+            correlationId,
+            basals: [CreateBasalSchedule(correlationId, "Alpha"), CreateBasalSchedule(correlationId, "Beta")]);
+
+        return (await _sut.GetProfilesAsync()).Should().ContainSingle().Subject;
+    }
+
+    [Fact]
+    public async Task GetProfilesAsync_StoredDefaultNamingNoStore_IsServedAsStored()
+    {
+        var profile = await ServeDocumentAsync("Missing", chosen: null);
+
+        profile.DefaultProfile.Should().Be("Missing");
+        profile.Store.Keys.Should().BeEquivalentTo("Alpha", "Beta");
+    }
+
+    [Fact]
+    public async Task GetProfilesAsync_StoredDefaultNamingAHeldStore_IsServedAsBefore()
+    {
+        var profile = await ServeDocumentAsync("Beta", chosen: null);
+
+        profile.DefaultProfile.Should().Be("Beta");
+    }
+
+    [Fact]
+    public async Task GetProfilesAsync_StoredDefaultNamingNoStore_YieldsToTheTenantsChosenDefault()
+    {
+        var profile = await ServeDocumentAsync("Missing", chosen: "Beta");
+
+        profile.DefaultProfile.Should().Be("Beta");
+    }
+
+    [Fact]
+    public async Task GetProfilesAsync_StoredDefaultNamingNoStore_YieldsToAChosenDefaultTheStoreIndexHolds()
+    {
+        _therapyRepo.Setup(r => r.GetStoreIndexAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new ProfileStoreRow("doc1", true, "Alpha", new DateTime(2025, 6, 1, 12, 0, 0, DateTimeKind.Utc), false, "Missing"),
+                new ProfileStoreRow("doc1", true, "Beta", new DateTime(2025, 6, 1, 12, 0, 0, DateTimeKind.Utc), true, "Missing"),
+            ]);
+
+        var profile = await ServeDocumentAsync("Missing", chosen: null);
+
+        profile.DefaultProfile.Should().Be("Beta");
+    }
+
+    [Fact]
+    public async Task GetProfilesAsync_NoStoredDefault_IsServedTheStoreInForce()
+    {
+        var profile = await ServeDocumentAsync(null, chosen: null);
+
+        profile.DefaultProfile.Should().Be("Alpha");
+    }
+
     [Fact]
     public async Task GetProfilesAsync_DefaultStoreOlderThanItsSibling_StillNamesTheDocument()
     {

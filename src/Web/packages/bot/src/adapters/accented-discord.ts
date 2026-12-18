@@ -26,14 +26,19 @@ export class AccentedDiscordAdapter extends DiscordAdapter {
     method: string,
     body?: unknown,
   ): Promise<Response> {
-    const accent = currentAlertAccent();
-    if (!accent || !hasEmbeds(body)) {
-      return super.discordFetch(path, method, body);
-    }
-
-    return super.discordFetch(path, method, {
-      ...body,
-      embeds: body.embeds.map((embed) => ({ ...embed, color: accent.rgb })),
-    });
+    return super.discordFetch(path, method, withAccent(body));
   }
+}
+
+/** `body` with the current alert's colour on its embeds; as it was outside an accent scope. */
+export function withAccent(body: unknown): unknown {
+  const accent = currentAlertAccent();
+  if (!accent || !hasEmbeds(body)) {
+    return body;
+  }
+
+  return {
+    ...body,
+    embeds: body.embeds.map((embed) => ({ ...embed, color: accent.rgb })),
+  };
 }

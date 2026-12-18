@@ -17,6 +17,7 @@ using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -184,6 +185,71 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         restoring.Updated.Should().ContainSingle().Which.Id.Should().Be(device.Id);
     }
 
+    [Fact]
+    public async Task A_held_food_log_never_names_the_carb_group_loops_read_and_its_delete_never_reaches_history()
+    {
+        var held = new CarbIntakeEntity
+        {
+            Timestamp = At,
+            Carbs = 40,
+            DataSource = DataSources.GoogleHealthConnector,
+            SyncIdentifier = FoodLogCarbs.Held(Guid.CreateVersion7()),
+        };
+        var pump = new CarbIntakeEntity
+        {
+            Timestamp = At.AddSeconds(30),
+            Carbs = 42,
+            DataSource = DataSources.CareLinkConnector,
+            LegacyId = "pump-carbs-1",
+        };
+        await SeedAsync<CarbIntakeEntity>([held, pump], (db, row) => db.CarbIntakes.Add(row));
+        await using (var link = Fixture.CreateDbContext(Fixture.TenantId))
+            await DuplicateGroups.LinkAsync(link, RecordType.CarbIntake, pump.Id, held.Id);
+
+        var history = await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(0));
+        var served = history.Where(t => t.Carbs is not null).Should().ContainSingle().Subject;
+        served.Id.Should().NotBe(held.Id.ToString(), "a loop never reads a held food log, so the group is never served under its id");
+        served.Carbs.Should().Be(42);
+
+        var cursor = await LastStampAsync(db => db.CarbIntakes.IgnoreQueryFilters().Select(c => c.SysUpdatedAt));
+        await InScopeAsync(async s =>
+        {
+            await s.GetRequiredService<ICarbIntakeRepository>().DeleteAsync(held.Id, WriteOrigin.Live);
+            return true;
+        });
+
+        var after = await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(cursor));
+        after.Should().NotContain(t => t.Id == held.Id.ToString(),
+            "no client was sent the held row, and a loop can match a carbs record it never had to its own by time");
+        after.Where(t => t.Carbs is not null && t.IsValid != false && t.Id != served.Id).Should().BeEmpty(
+            "the client goes on holding the pump's carbs once, under the id it was first sent");
+    }
+
+    [Fact]
+    public async Task A_served_food_logs_delete_reaches_history()
+    {
+        var live = new CarbIntakeEntity
+        {
+            Timestamp = At,
+            Carbs = 40,
+            DataSource = DataSources.GoogleHealthConnector,
+            SyncIdentifier = FoodLogCarbs.Live(Guid.CreateVersion7()),
+        };
+        await SeedAsync<CarbIntakeEntity>([live], (db, row) => db.CarbIntakes.Add(row));
+        (await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(0)))
+            .Should().Contain(t => t.Id == live.Id.ToString());
+
+        var cursor = await LastStampAsync(db => db.CarbIntakes.IgnoreQueryFilters().Select(c => c.SysUpdatedAt));
+        await InScopeAsync(async s =>
+        {
+            await s.GetRequiredService<ICarbIntakeRepository>().DeleteAsync(live.Id, WriteOrigin.Live);
+            return true;
+        });
+
+        (await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(cursor)))
+            .Should().Contain(t => t.Id == live.Id.ToString() && t.IsValid == false, "a loop that read it must drop it");
+    }
+
     private static SensorGlucoseRepository Readings(IServiceProvider services, RecordedWrites writes)
     {
         IRecordChangePublisher changes = writes.Changes;
@@ -222,9 +288,9 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
     public async Task A_relay_first_span_group_keeps_its_id_when_the_linker_moves_it_to_the_device_span()
     {
         await InScopeAsync(s => s.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
-            Span(DataSources.GlookoConnector, "glooko-target-1", RelayTarget)));
+            Span(DataSources.GlookoConnector, "glooko-target-1", RelayTarget), WriteOrigin.Live));
         await InScopeAsync(s => s.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
-            Span(DataSources.DexcomConnector, "pump-target-1", DeviceTarget)));
+            Span(DataSources.DexcomConnector, "pump-target-1", DeviceTarget), WriteOrigin.Live));
 
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
         {
@@ -305,8 +371,12 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         var (relay, device) = await SeedSpansAsync();
         var servedId = relay.Id.ToString();
 
-        (await InScopeAsync(s => s.GetRequiredService<IStateSpanRepository>().DeleteBySourceAsync(DataSources.DexcomConnector)))
-            .Should().Be(1);
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            (await db.AuditedSoftDeleteAsync(
+                db.StateSpans.Where(s => s.Source == DataSources.DexcomConnector), auditContext: null, "test"))
+                .Should().Be(1);
+        }
 
         (await ServedSpansAsync()).Should().ContainSingle().Which.Id.Should().Be(servedId, "the group is still served");
         var history = await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(0));

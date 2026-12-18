@@ -10,6 +10,14 @@ namespace Nocturne.Core.Contracts.Repositories;
 /// time-bounded states such as temporary basals, profile switches, exercise sessions,
 /// and other duration-based events.
 /// </summary>
+/// <remarks>
+/// Every write takes the <see cref="WriteOrigin"/> of the work that caused it and publishes the spans it
+/// created, updated and deleted with it (<see cref="Events.RecordsChanged"/>); the realtime subscriber
+/// sends only <see cref="WriteOrigin.Live"/> ones. An update that moved a span to another category names
+/// its old form among the deleted. Writes that change rows they do not return (supersession settling the
+/// neighbours of a span, the rows a hard delete purges) announce only the spans they name, and a delete
+/// of more than 500 spans names none.
+/// </remarks>
 /// <seealso cref="StateSpan"/>
 /// <seealso cref="StateSpanCategory"/>
 public interface IStateSpanRepository
@@ -83,6 +91,7 @@ public interface IStateSpanRepository
     /// <returns>The persisted <see cref="StateSpan"/>.</returns>
     Task<StateSpan> UpsertStateSpanAsync(
         StateSpan stateSpan,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -92,6 +101,7 @@ public interface IStateSpanRepository
     /// <returns>Per input span, what the upsert did with it.</returns>
     Task<IReadOnlyList<StateSpanUpsert>> BulkUpsertAsync(
         IEnumerable<StateSpan> stateSpans,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -101,6 +111,7 @@ public interface IStateSpanRepository
     /// <returns>Per input span, the row it updated, or <c>null</c> where no live row carries its id.</returns>
     Task<IReadOnlyList<StateSpan?>> UpdateStateSpansAsync(
         IReadOnlyList<StateSpan> stateSpans,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -115,6 +126,7 @@ public interface IStateSpanRepository
     Task<IReadOnlyList<string>> RewriteFromUpstreamAsync(
         string source,
         IReadOnlyList<StateSpan> stateSpans,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -151,6 +163,7 @@ public interface IStateSpanRepository
     Task<StateSpan?> UpdateStateSpanAsync(
         string id,
         StateSpan stateSpan,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -159,6 +172,7 @@ public interface IStateSpanRepository
     /// <returns>The spans deleted, the requested one first; empty if not found.</returns>
     Task<IReadOnlyList<StateSpan>> DeleteStateSpanAsync(
         string id,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -188,6 +202,7 @@ public interface IStateSpanRepository
     Task<CutTreatmentOverridePage> RestoreCutTreatmentOverridesAsync(
         Guid after,
         int pageSize,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -229,7 +244,8 @@ public interface IStateSpanRepository
     /// </summary>
     /// <returns>The number of spans deleted.</returns>
     Task<int> ResetPumpModeSpansAsync(
-        DateTime from, PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default);
+        DateTime from, WriteOrigin origin,
+        PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gives each live suspension span keyed in <paramref name="opened"/> what the row
@@ -244,10 +260,12 @@ public interface IStateSpanRepository
     /// </remarks>
     /// <param name="opened">The keys of the spans a fold opened, each with when the record that opened it arrived.</param>
     /// <param name="spans">The spans <see cref="ResetPumpModeSpansAsync"/> reset; keys of others are left out.</param>
+    /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of spans written.</returns>
     Task<int> CarryPumpModeSpansAsync(
         IReadOnlyDictionary<string, DateTime> opened,
+        WriteOrigin origin,
         PumpFoldSpans spans = PumpFoldSpans.Suspensions,
         CancellationToken cancellationToken = default);
 
@@ -263,10 +281,12 @@ public interface IStateSpanRepository
     /// Whether the end kept moves by as much as the span's start moved from its deleted row's: for a rebuild
     /// that corrected the clocks the spans start at, whose deleted rows' ends were off by as much.
     /// </param>
+    /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of spans ended.</returns>
     Task<int> KeepPumpModeSpanEndsAsync(
         DateTime from,
+        WriteOrigin origin,
         PumpFoldSpans spans = PumpFoldSpans.Suspensions,
         bool moveWithStart = false,
         CancellationToken cancellationToken = default);
@@ -284,14 +304,6 @@ public interface IStateSpanRepository
         IEnumerable<Guid> ids, WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Deletes all state spans originating from the specified data source.
-    /// </summary>
-    /// <returns>The number of records deleted.</returns>
-    Task<long> DeleteBySourceAsync(
-        string source,
-        CancellationToken cancellationToken = default);
-
-    /// <summary>
     /// Hard-deletes every span written by <paramref name="source"/> and writes <paramref name="stateSpans"/>
     /// in their place in one transaction, as given: no end-at-successor or deduplication of them. A span of
     /// another source that a purged span ended is reopened, whatever end the purged span had of its own, as
@@ -302,6 +314,7 @@ public interface IStateSpanRepository
     Task ReplaceBySourceAsync(
         string source,
         IReadOnlyCollection<StateSpan> stateSpans,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -410,12 +423,14 @@ public interface IStateSpanRepository
     /// </returns>
     Task<IEnumerable<StateSpan>> CreateActivitiesAsStateSpansAsync(
         IEnumerable<StateSpan> stateSpans,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <returns>The updated <see cref="StateSpan"/>, or <c>null</c> if not found.</returns>
     Task<StateSpan?> UpdateActivityStateSpanAsync(
         string id,
         StateSpan stateSpan,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -424,6 +439,7 @@ public interface IStateSpanRepository
     /// <returns>The spans deleted, the requested one first; empty if not found.</returns>
     Task<IReadOnlyList<StateSpan>> DeleteActivityStateSpanAsync(
         string id,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default);
 }
 

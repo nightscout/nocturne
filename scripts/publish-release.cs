@@ -59,6 +59,7 @@ try
     var envMetadataPath = Path.Combine(tempDir, "env-metadata.json");
     var installScriptPath = Path.Combine(tempDir, "install.sh");
     var oracleScriptPath = Path.Combine(tempDir, "oracle-cloud-install.sh");
+    var proxmoxScriptPath = Path.Combine(tempDir, "proxmox-install.sh");
 
     if (!File.Exists(composePath))
     {
@@ -84,7 +85,7 @@ try
         return 1;
     }
 
-    foreach (var script in new[] { installScriptPath, oracleScriptPath })
+    foreach (var script in new[] { installScriptPath, oracleScriptPath, proxmoxScriptPath })
     {
         if (File.Exists(script))
             continue;
@@ -101,7 +102,8 @@ try
             (string)n["label"]!,
             (string?)n["description"],
             (string?)n["default"],
-            (bool?)n["optional"] ?? false))
+            Enum.Parse<EnvGroup>((string)n["group"]!, ignoreCase: true),
+            (bool?)n["secret"] ?? false))
         .ToArray();
 
     var groups = ParseAspireEnv(Path.Combine(tempDir, ".env"), envMetadata);
@@ -134,8 +136,8 @@ try
     PruneUnwritten(repoRoot, deployPortainerDir, portainerWritten);
     Console.WriteLine("[publish-release] Updated deploy/portainer/");
 
-    // deploy/install/ and deploy/oracle-cloud/ — the installer for any Linux server, and the
-    // Oracle Cloud one that embeds it (see InstallScriptPublisher).
+    // deploy/install/, deploy/oracle-cloud/ and deploy/proxmox/ — the installer for any Linux
+    // server, and the scripts that embed it (see InstallScriptPublisher).
     var deployInstallDir = Path.Combine(repoRoot, "deploy", "install");
     var installWritten = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     Directory.CreateDirectory(deployInstallDir);
@@ -149,6 +151,32 @@ try
     File.Copy(oracleScriptPath, Owned(deployOracleDir, "oracle-cloud-install.sh", oracleWritten), overwrite: true);
     PruneUnwritten(repoRoot, deployOracleDir, oracleWritten);
     Console.WriteLine("[publish-release] Updated deploy/oracle-cloud/");
+
+    var deployProxmoxDir = Path.Combine(repoRoot, "deploy", "proxmox");
+    var proxmoxWritten = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    Directory.CreateDirectory(deployProxmoxDir);
+    File.Copy(proxmoxScriptPath, Owned(deployProxmoxDir, "proxmox-install.sh", proxmoxWritten), overwrite: true);
+    PruneUnwritten(repoRoot, deployProxmoxDir, proxmoxWritten);
+    Console.WriteLine("[publish-release] Updated deploy/proxmox/");
+
+    // deploy/home-assistant/ — a Home Assistant app repository (see HomeAssistantAppPublisher).
+    var homeAssistantSource = Path.Combine(tempDir, "home-assistant");
+    if (!File.Exists(Path.Combine(homeAssistantSource, "repository.yaml")))
+    {
+        Console.Error.WriteLine("[publish-release] ERROR: aspire publish did not produce home-assistant/repository.yaml");
+        return 1;
+    }
+    var deployHomeAssistantDir = Path.Combine(repoRoot, "deploy", "home-assistant");
+    var homeAssistantWritten = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    foreach (var file in Directory.EnumerateFiles(homeAssistantSource, "*", SearchOption.AllDirectories))
+    {
+        var relative = Path.GetRelativePath(homeAssistantSource, file);
+        var destination = Owned(deployHomeAssistantDir, relative, homeAssistantWritten);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        File.Copy(file, destination, overwrite: true);
+    }
+    PruneUnwritten(repoRoot, deployHomeAssistantDir, homeAssistantWritten);
+    Console.WriteLine("[publish-release] Updated deploy/home-assistant/");
 
     // docs/diagrams/ — Mermaid architecture diagrams produced by MermaidDiagramPublisher.
     var diagramsDir = Path.Combine(repoRoot, "docs", "diagrams");
@@ -192,26 +220,11 @@ static void PruneUnwritten(string repoRoot, string dir, HashSet<string> written)
 
 static EnvVarGroups ParseAspireEnv(string aspireEnvPath, EnvVarMeta[] metadata)
 {
-    var secrets = new HashSet<string>
-    {
-        "POSTGRES_PASSWORD",
-        "POSTGRES_MIGRATOR_PASSWORD",
-        "POSTGRES_APP_PASSWORD",
-        "POSTGRES_WEB_PASSWORD",
-        "INSTANCE_KEY",
-    };
-
-    var requiredConfig = new HashSet<string>
-    {
-        "BASE_DOMAIN",
-    };
-
-    var optional = metadata.Where(m => m.Optional).Select(m => m.Name).ToHashSet();
+    var byName = metadata.ToDictionary(m => m.Name);
 
     var seen = new HashSet<string>();
     var configVars = new List<(string, string)>();
-    var requiredConfigVars = new List<(string, string)>();
-    var secretVars = new List<(string, string)>();
+    var requiredVars = new List<(string, string)>();
     var optionalVars = new List<(string, string)>();
 
     if (File.Exists(aspireEnvPath))
@@ -230,11 +243,14 @@ static EnvVarGroups ParseAspireEnv(string aspireEnvPath, EnvVarMeta[] metadata)
             if (!seen.Add(name)) continue;
             if (name.Contains("_BINDMOUNT_", StringComparison.OrdinalIgnoreCase)) continue;
 
-            if (secrets.Contains(name))
-                secretVars.Add((name, ""));
-            else if (requiredConfig.Contains(name))
-                requiredConfigVars.Add((name, ""));
-            else if (optional.Contains(name))
+            var meta = byName.GetValueOrDefault(name);
+            var group = meta?.Group ?? EnvGroup.Configuration;
+            if (meta?.Secret == true)
+                value = "";
+
+            if (group == EnvGroup.Required)
+                requiredVars.Add((name, ""));
+            else if (group == EnvGroup.Optional)
                 optionalVars.Add((name, value));
             else
                 configVars.Add((name, value));
@@ -243,14 +259,14 @@ static EnvVarGroups ParseAspireEnv(string aspireEnvPath, EnvVarMeta[] metadata)
 
     // Fill in defaults from env-metadata for config vars that Aspire emits as empty.
     var metaDefaults = metadata
-        .Where(m => !m.Optional && m.Default is not null)
+        .Where(m => m.Group != EnvGroup.Optional && !m.Secret && m.Default is not null)
         .ToDictionary(m => m.Name, m => m.Default!);
     configVars = [.. configVars
         .Select(v => string.IsNullOrEmpty(v.Item2) && metaDefaults.TryGetValue(v.Item1, out var def)
             ? (v.Item1, def)
             : v)];
 
-    return new EnvVarGroups(configVars, requiredConfigVars, secretVars, optionalVars);
+    return new EnvVarGroups(configVars, requiredVars, optionalVars);
 }
 
 // ── .env.example ──────────────────────────────────────────────────────────────
@@ -283,9 +299,7 @@ static string GenerateEnvExample(EnvVarGroups groups, EnvVarMeta[] metadata)
     sb.AppendLine();
     sb.AppendLine("# -- Required (set these before first run) ----------------------");
     sb.AppendLine();
-    foreach (var (name, _) in groups.RequiredConfig)
-        AppendVar(name, "");
-    foreach (var (name, _) in groups.Secrets)
+    foreach (var (name, _) in groups.Required)
         AppendVar(name, "");
     sb.AppendLine();
     sb.AppendLine("# -- Configuration (defaults work; change if you need to) --------");
@@ -309,7 +323,7 @@ static string GeneratePortainerTemplate(EnvVarGroups groups, EnvVarMeta[] metada
     var configValues = groups.Config.ToDictionary(v => v.Name, v => v.Value);
 
     var envArray = new JsonArray();
-    foreach (var m in metadata.Where(m => !m.Optional))
+    foreach (var m in metadata.Where(m => m.Group != EnvGroup.Optional))
     {
         var defaultValue = configValues.GetValueOrDefault(m.Name);
 
@@ -353,8 +367,9 @@ static string GeneratePortainerTemplate(EnvVarGroups groups, EnvVarMeta[] metada
 
 record EnvVarGroups(
     List<(string Name, string Value)> Config,
-    List<(string Name, string Value)> RequiredConfig,
-    List<(string Name, string Value)> Secrets,
+    List<(string Name, string Value)> Required,
     List<(string Name, string Value)> Optional);
 
-record EnvVarMeta(string Name, string Label, string? Description, string? Default, bool Optional);
+record EnvVarMeta(string Name, string Label, string? Description, string? Default, EnvGroup Group, bool Secret);
+
+enum EnvGroup { Required, Configuration, Optional }

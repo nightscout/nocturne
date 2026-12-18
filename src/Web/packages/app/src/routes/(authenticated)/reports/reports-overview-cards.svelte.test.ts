@@ -1,14 +1,16 @@
+import {
+  pendingQuery,
+  remoteQuery,
+  remoteQueryError,
+  type LiveQueryState,
+  type RemoteQueryStub,
+} from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
 
-interface QueryState {
-  loading: boolean;
-  error: unknown;
-  current: unknown;
-  refresh: ReturnType<typeof vi.fn>;
-}
+type QueryState = RemoteQueryStub<unknown>;
 
 const queries = vi.hoisted(() => ({
   count: undefined as unknown as QueryState,
@@ -26,7 +28,9 @@ vi.mock("$app/state", () => ({
 }));
 vi.mock("#lib/api/reports.remote.js", () => ({
   getReadingCount: () => queries.count,
-  getReportsAnalysis: () => queries.analysis,
+}));
+vi.mock("#lib/hooks/report-range-read.js", () => ({
+  readOverReportRange: () => queries.analysis,
 }));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({
@@ -48,48 +52,43 @@ vi.mock("#lib/components/ambulatory-glucose-profile/index.js", async () => ({
 
 import ReportsOverviewPage from "./+page.svelte";
 
-const pending = (): QueryState => ({
-  loading: true,
-  error: null,
-  current: undefined,
-  refresh: vi.fn(),
-});
+/** The stub's `refresh`, watched, as the tests count how often each query is asked again. */
+const watched = (query: QueryState): QueryState => {
+  vi.spyOn(query, "refresh");
+  return query;
+};
 
-const counted = (): QueryState => ({
-  loading: false,
-  error: null,
-  current: {
-    readingCount: 4321,
-    dateRange: { from: "2026-03-01", to: "2026-03-14" },
-  },
-  refresh: vi.fn(),
-});
+const pending = (): QueryState => watched(pendingQuery());
 
-const analysed = (): QueryState => ({
-  loading: false,
-  error: null,
-  current: {
-    analysis: {
-      timeInRange: { percentages: { target: 70 } },
-      basicStats: { mean: 154 },
-      glycemicVariability: {},
-    },
-    averagedStats: [],
-    dateRange: {
-      from: "2026-03-01",
-      to: "2026-03-14",
-      lastUpdated: "2026-03-14T00:00:00Z",
-    },
-  },
-  refresh: vi.fn(),
-});
+const counted = (): QueryState =>
+  watched(
+    remoteQuery(() => ({
+      readingCount: 4321,
+      dateRange: { from: "2026-03-01", to: "2026-03-14" },
+    }))
+  );
 
-const failed = (message: string): QueryState => ({
-  loading: false,
-  error: new Error(message),
-  current: undefined,
-  refresh: vi.fn(),
-});
+const analysed = (live: LiveQueryState = {}): QueryState =>
+  watched(
+    remoteQuery(
+      () => ({
+        analysis: {
+          timeInRange: { percentages: { target: 70 } },
+          basicStats: { mean: 154 },
+          glycemicVariability: {},
+        },
+        averagedStats: [],
+        dateRange: {
+          from: "2026-03-01",
+          to: "2026-03-14",
+          lastUpdated: "2026-03-14T00:00:00Z",
+        },
+      }),
+      live
+    )
+  );
+
+const failed = (message: string): QueryState => watched(remoteQueryError(new Error(message)));
 
 describe("reports overview cards", () => {
   beforeEach(() => {
@@ -183,7 +182,7 @@ describe("reports overview cards", () => {
 
   it("keeps the analysis on screen with a status line while a new range loads", async () => {
     queries.count = counted();
-    queries.analysis = { ...analysed(), loading: true };
+    queries.analysis = analysed({ loading: () => true });
     render(ReportsOverviewPage);
 
     await expect.element(page.getByRole("heading", { name: "Time in range" })).toBeVisible();

@@ -11,7 +11,14 @@
     SettingsEvidenceDiaSpan,
     SettingsEvidenceInsulinAction,
   } from "#lib/api/index.js";
-  import { bg, bgLabel, formatLocale, formatWeekdayDate, time } from "#lib/utils/formatting.js";
+  import {
+    bgLabel,
+    formatLocale,
+    formatWeekdayDate,
+    time,
+    bgText,
+    wholePercent,
+  } from "#lib/utils/formatting.js";
   import { startOfDay } from "#lib/utils/date-range.js";
   import { plural } from "#lib/utils/plural.js";
   import Info from "@lucide/svelte/icons/info";
@@ -95,7 +102,7 @@
               A logged meal has {rules.minimumMealGrams} g of carbs or more. Carb entries
               {plural(minutes(rules.mealMergeMs), ["# minute or less", "# minutes or less"])} after the
               first entry of a meal are part of that meal. A rise with no logged carbs is an increase
-              of {bg(rules.riseMgdl ?? 0)}
+              of {bgText(rules.riseMgdl ?? 0)}
               {bgLabel()} or more in
               {plural(minutes(rules.riseWindowMs), ["# minute", "# minutes"])} after glucose stays steady
               for
@@ -120,7 +127,7 @@
     {#if cgmActivePercent != null}
       <li class="flex items-start gap-2" data-testid="loop-analysis-cgm-coverage">
         <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <span>CGM readings cover {Math.round(cgmActivePercent)}% of this range.</span>
+        <span>CGM readings cover {wholePercent(cgmActivePercent)} of this range.</span>
       </li>
     {/if}
     {#if action && showDia}

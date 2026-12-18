@@ -433,22 +433,73 @@ internal static class DuplicateGroupPrimaries
         where TEntity : class, IDuplicateFlagged
     {
         var ids = await rows.Select(e => e.Id).ToArrayAsync(ct);
+        return await ReadSurvivorsOfAsync(ctx, recordType, ids, read, ct);
+    }
 
-        async Task<TResult> ReadAsync(CancellationToken token)
+    /// <summary><see cref="ReadSurvivorsAsync{TEntity, TResult}"/> over the rows <paramref name="ids"/> name.</summary>
+    private static Task<TResult> ReadSurvivorsOfAsync<TEntity, TResult>(
+        NocturneDbContext ctx, RecordType recordType, Guid[] ids,
+        Func<IQueryable<TEntity>, CancellationToken, Task<TResult>> read, CancellationToken ct)
+        where TEntity : class, IDuplicateFlagged =>
+        ctx.ReadPlannedForAsync(ids.Length, async token =>
         {
             var primaries = (await GroupLinksAsync(ctx, recordType, ids, token)).Where(l => l.IsPrimary).Select(l => l.RecordId);
             Guid[] survivors = [.. ids.Union(primaries)];
             return await read(ctx.Set<TEntity>().ExcludeDuplicates().Where(e => survivors.Contains(e.Id)), token);
-        }
+        }, ct);
 
-        if (ids.Length < ArrayFilterPlans.HashedArrayLength)
-            return await ReadAsync(ct);
+    /// <summary>
+    /// The newest of the survivors <see cref="ReadSurvivorsAsync{TEntity, TResult}"/> reads for <paramref name="rows"/>
+    /// that <paramref name="kept"/> keeps, or null when there is none.
+    /// </summary>
+    /// <param name="ctx">The read's context.</param>
+    /// <param name="recordType">The type the rows' groups are linked as.</param>
+    /// <param name="rows">Rows of the entity's set under its filters, so the newest of them that is no copy is a survivor.</param>
+    /// <param name="kept">The survivors a caller takes, applied to the newest row too.</param>
+    /// <param name="ct">Cancels the read.</param>
+    /// <remarks>
+    /// The newest survivor is no older than the newest row that is no copy, and is itself no copy, so it is a record
+    /// stamped at or after that row, of any kind: a row, or the primary of a group a row is in. The rows are counted,
+    /// and those records only as far as the rows' count. When the records are fewer, only their groups are read, and
+    /// the rows only among their members; otherwise, or when every row is a copy, the rows' own groups are read. So
+    /// the ids read and sent grow with the fewer of the two, not with every row.
+    /// </remarks>
+    internal static async Task<TEntity?> ReadNewestSurvivorAsync<TEntity>(
+        NocturneDbContext ctx, RecordType recordType, IQueryable<TEntity> rows,
+        Func<IQueryable<TEntity>, IQueryable<TEntity>> kept, CancellationToken ct)
+        where TEntity : class, IDuplicateFlagged, IObservationTimestamped
+    {
+        Task<TEntity?> NewestAsync(IQueryable<TEntity> survivors, CancellationToken token) =>
+            kept(survivors).AsNoTracking().OrderByDescending(e => e.Timestamp).FirstOrDefaultAsync(token);
 
-        return await ctx.ExecuteInTransactionAsync(async token =>
+        var newest = await kept(rows.ExcludeDuplicates()).OrderByDescending(e => e.Timestamp)
+            .Select(e => new { e.Timestamp, Rows = rows.Count() })
+            .FirstOrDefaultAsync(ct);
+        if (newest is null)
+            return await ReadSurvivorsAsync<TEntity, TEntity?>(ctx, recordType, rows, NewestAsync, ct);
+
+        var since = newest.Timestamp;
+        var fromThen = kept(ctx.Set<TEntity>().ExcludeDuplicates()).Where(e => e.Timestamp >= since);
+        if (await fromThen.OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id).Take(newest.Rows).CountAsync(ct)
+            >= newest.Rows)
+            return await ReadSurvivorsAsync<TEntity, TEntity?>(ctx, recordType, rows, NewestAsync, ct);
+
+        Guid[] later = await fromThen.Select(e => e.Id).ToArrayAsync(ct);
+        return await ctx.ReadPlannedForAsync(later.Length, async token =>
         {
-            await ctx.PlanForEachArrayAsync(ids.Length, token);
-            return await ReadAsync(token);
-        }, ct: ct);
+            var links = await GroupLinksAsync(ctx, recordType, later, token);
+            Guid[] reached = [.. later.Union(links.Select(l => l.RecordId))];
+            var stillToPlan = later.Length >= ArrayFilterPlans.HashedArrayLength ? 0 : reached.Length;
+            return await ctx.ReadPlannedForAsync(stillToPlan, async inner =>
+            {
+                var ofRows = (await rows.Where(e => reached.Contains(e.Id)).Select(e => e.Id).ToListAsync(inner)).ToHashSet();
+                var members = links.ToLookup(l => l.CanonicalId, l => l.RecordId);
+                var primaries = links.Where(l => l.IsPrimary && members[l.CanonicalId].Any(ofRows.Contains))
+                    .Select(l => l.RecordId).ToHashSet();
+                Guid[] survivors = [.. later.Where(id => ofRows.Contains(id) || primaries.Contains(id))];
+                return await NewestAsync(ctx.Set<TEntity>().ExcludeDuplicates().Where(e => survivors.Contains(e.Id)), inner);
+            }, token);
+        }, ct);
     }
 
     /// <summary>

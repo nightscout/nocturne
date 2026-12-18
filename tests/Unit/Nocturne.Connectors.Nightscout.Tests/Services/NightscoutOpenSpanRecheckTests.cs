@@ -809,8 +809,8 @@ public class NightscoutOpenSpanRecheckTests
                 registration.Object,
                 _lookups,
                 SettableTenantAccessor.Resolved(),
-                publisher.Object,
-                Clock);
+                Clock,
+                publisher.Object);
         }
     }
 }

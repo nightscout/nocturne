@@ -5,10 +5,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -47,8 +49,53 @@ public class GlucosePublisherTests
             _mockPatientDeviceStamper.Object,
             new TestAuditActor(),
             new PublishSkipTally(),
-            new SettableTenantAccessor(), NullLogger<GlucosePublisher>.Instance
+            new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<GlucosePublisher>.Instance
         );
+    }
+
+    [Fact]
+    public void AnEntryWithoutAFlagKeepsItsFingerprint()
+    {
+        var entry = new Entry
+        {
+            Type = "sgv",
+            Mills = 1700000000000,
+            Sgv = 120,
+            Direction = "Flat",
+            Device = "dev",
+            IsValid = true,
+        };
+
+        GlucosePublisher.UpstreamFingerprint(entry).Should().Be(DecomposerBase.Fingerprint(
+        [
+            entry.Type, entry.Mills, entry.Sgv, entry.Mgdl, entry.Mbg, entry.Direction, entry.Trend,
+            entry.TrendRate, entry.Delta, entry.Noise, entry.Filtered, entry.Unfiltered, entry.Rssi,
+            entry.Slope, entry.Intercept, entry.Scale, entry.Device, entry.Notes, entry.IsValid,
+        ]));
+    }
+
+    [Fact]
+    public void AFlaggedEntryHashesTheRawQualityAndSensorStatusAfterTheTag()
+    {
+        var entry = new Entry { Type = "sgv", Mills = 1, Quality = "Invalid", SensorStatus = "G7:Errors/info2" };
+
+        GlucosePublisher.UpstreamFingerprint(entry).Should().Be(DecomposerBase.Fingerprint(
+        [
+            entry.Type, entry.Mills, entry.Sgv, entry.Mgdl, entry.Mbg, entry.Direction, entry.Trend,
+            entry.TrendRate, entry.Delta, entry.Noise, entry.Filtered, entry.Unfiltered, entry.Rssi,
+            entry.Slope, entry.Intercept, entry.Scale, entry.Device, entry.Notes, entry.IsValid,
+            "quality", "Invalid", "G7:Errors/info2",
+        ]));
+    }
+
+    [Fact]
+    public void TheQualityAndTheSensorStatusAreNotInterchangeableInTheFingerprint()
+    {
+        var plain = GlucosePublisher.UpstreamFingerprint(new Entry { Type = "sgv", Mills = 1 });
+        var quality = GlucosePublisher.UpstreamFingerprint(new Entry { Type = "sgv", Mills = 1, Quality = "Invalid" });
+        var status = GlucosePublisher.UpstreamFingerprint(new Entry { Type = "sgv", Mills = 1, SensorStatus = "Invalid" });
+
+        new[] { plain, quality, status }.Distinct().Should().HaveCount(3);
     }
 
     [Fact]

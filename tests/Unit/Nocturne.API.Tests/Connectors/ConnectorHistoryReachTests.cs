@@ -77,7 +77,7 @@ public class ConnectorHistoryReachTests
         using var context = db.CreateContext(TenantId);
         context.Tenants.Add(new TenantEntity { Id = TenantId, Slug = "tenant", DisplayName = "Tenant", IsActive = true });
         await context.SaveChangesAsync();
-        var repository = new ConnectorConfigurationRepository(context.AsFactory());
+        var repository = new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System);
         if (stored is not null)
             await repository.SaveConfigurationAsync("glooko", stored, null, null, CancellationToken.None);
         var instance = new ConfigurationBuilder()
@@ -125,11 +125,11 @@ public class ConnectorHistoryReachTests
             .OfType<ConnectorRegistrationAttribute>()
             .DistinctBy(r => r.ConnectorName)];
 
-    private static ConnectorConfigurationService ConfigurationService(
+    internal static ConnectorConfigurationService ConfigurationService(
         NocturneDbContext context, ConnectorConfigurationRepository repository, IConfiguration instance) =>
         new(
             repository,
-            new SubjectRepository(context.AsFactory(), AccountLinkRoutes.Off),
+            new SubjectRepository(context.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new OAuthGrantRepository(context.AsFactory()),
             Mock.Of<ISecretEncryptionService>(),
             Mock.Of<ISignalRBroadcastService>(),

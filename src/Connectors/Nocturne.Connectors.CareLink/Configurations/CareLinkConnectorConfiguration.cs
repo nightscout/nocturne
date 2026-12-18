@@ -9,6 +9,7 @@ namespace Nocturne.Connectors.CareLink.Configurations;
     nameof(ConnectSource.CareLink), DataSources.CareLinkConnector, "carelink",
     ConnectorCategory.Pump, "Connect to Medtronic CareLink",
     "Medtronic CareLink",
+    Manufacturer = "medtronic", Relay = false, LegacyDataSourceIds = [DataSources.MiniMedConnector],
     SupportsHistoricalSync = false,
     SupportsManualSync = true,
     SupportedDataTypes = [SyncDataType.Glucose, SyncDataType.DeviceStatus, SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.TempBasals, SyncDataType.StateSpans, SyncDataType.DeviceEvents],

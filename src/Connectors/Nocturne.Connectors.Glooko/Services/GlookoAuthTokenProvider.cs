@@ -28,12 +28,12 @@ public class GlookoAuthTokenProvider(
     ITenantAccessor tenantAccessor,
     ILogger<GlookoAuthTokenProvider> logger,
     IRetryDelayStrategy retryDelayStrategy,
-    TimeProvider? timeProvider = null,
+    TimeProvider timeProvider,
     IHttpClientFactory? httpClientFactory = null)
     : AuthTokenProviderBase<GlookoConnectorConfiguration>(
         httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
 {
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     /// <summary>
     ///     The client the region lookup is sent on (see <see cref="GlookoConstants.RegionLookupTimeout"/>).

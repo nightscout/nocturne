@@ -1,14 +1,11 @@
 <script lang="ts">
     import { resolve } from "$app/paths";
-    import { ArtworkHero, ConfirmationBackground } from "water-ui";
+    import { ConfirmationBackground } from "water-ui";
     import Content from "../../content/docs/index.svx";
     import SupportNocturne from "#lib/components/docs/SupportNocturne.svelte";
     import ArrowRight from "@lucide/svelte/icons/arrow-right";
-    import { DOCS_HERO } from "#lib/data/docs-artwork.js";
     import HostingPicker from "#lib/components/docs/hosting/HostingPicker.svelte";
     import { hosting, type Hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
-
-    const hero = DOCS_HERO[""];
 
     // A guide with no `hosting` applies to both.
     const GUIDES: { href: string; title: string; desc: string; hosting?: Hosting }[] = [
@@ -30,9 +27,9 @@
             hosting: "self-host",
         },
         {
-            href: resolve("docs/configuration"),
+            href: resolve("/docs/[...slug]", { slug: "configuration" }),
             title: "Configuration guide",
-            desc: "Learn how to configure connectors, settings, and customize your instance.",
+            desc: "The environment variables of your instance: domain, database, secrets, telemetry, and chat bots.",
             hosting: "self-host",
         },
         {
@@ -44,14 +41,6 @@
 </script>
 
 <div class="max-w-3xl">
-    <ArtworkHero
-        artwork={hero.artwork}
-        palette={hero.palette}
-        motion="auto"
-        autoplay="once"
-        size={400}
-        wrap={hero.wrap ?? true}
-    />
     <Content />
 
     <HostingPicker />

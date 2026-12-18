@@ -20,18 +20,26 @@
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import GlucoseSparkline from "#lib/components/calendar/GlucoseSparkline.svelte";
+  import { daysGlucoseCeiling } from "#lib/utils/days-glucose-ceiling.js";
   import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
-  import { getReportDays, getAgpAnalysis, getReportSubject } from "#lib/api/reports.remote.js";
+  import { getReportDays, getReportSubject } from "#lib/api/reports.remote.js";
+  import { getRangeAnalytics } from "#lib/api/generated/statistics.generated.remote.js";
+  import { DiabetesPopulation } from "#lib/api/index.js";
+  import { readOverReportRange } from "#lib/hooks/report-range-read.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { setReportPrintPreparation } from "#lib/components/reports/print/report-print.svelte.js";
   import {
-    bg,
     bgLabel,
     bgText,
     formatLocale,
     formatMediumDateRange,
     formatNumber,
+    onePlacePercent,
+    typedPercent,
+    wholePercent,
+    percentFigure,
+    percentOrDash,
   } from "#lib/utils/formatting.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { plural } from "#lib/utils/plural.js";
@@ -42,10 +50,18 @@
 
   const reportsParams = requireDateParamsContext(14);
 
-  const analysisResource = contextResource(() => getAgpAnalysis(reportsParams.dateRangeInput), {
-    errorTitle: "Error loading AGP report",
-    dateParams: reportsParams,
-  });
+  // The AGP states the standard's own targets, so it is judged against the fixed consensus ranges
+  // whatever the person's target group.
+  const analysisResource = contextResource(
+    () =>
+      readOverReportRange(reportsParams.dateRangeInput, (window) =>
+        getRangeAnalytics({ ...window, population: DiabetesPopulation.Type1Adult })
+      ),
+    {
+      errorTitle: "Error loading AGP report",
+      dateParams: reportsParams,
+    }
+  );
 
   const subject = getReportSubject();
   const dailyProfiles = $derived(getReportDays(reportsParams.dateRangeInput));
@@ -82,9 +98,9 @@
   const name = $derived(subject.current?.name ?? null);
   const dateOfBirth = $derived(subject.current?.dateOfBirth ?? null);
 
-  const percent = (value: number | undefined) => (value == null ? "–" : `${value.toFixed(0)}%`);
+  const percent = (value: number | undefined) => (value == null ? "–" : wholePercent(value));
   const lessThan = (goal: number | undefined) =>
-    goal == null ? undefined : `Goal: less than ${formatNumber(goal)}%`;
+    goal == null ? undefined : `Goal: less than ${typedPercent(goal)}`;
 
   /**
    * The bands top to bottom, as the AGP stacks them. A combined goal follows the two bands it adds.
@@ -124,7 +140,7 @@
             goal:
               targets?.targetTIR == null
                 ? undefined
-                : `Goal: ${formatNumber(targets.targetTIR)}% or more`,
+                : `Goal: ${typedPercent(targets.targetTIR)} or more`,
             detail: "Each 5% increase gives a clinical benefit.",
             personal: goals.note(STRIP_FACTS.timeInRange, range),
             pin: goals.pin(STRIP_FACTS.timeInRange, hasReadings ? tir.target : undefined),
@@ -163,9 +179,7 @@
     {
       label: "Average glucose",
       value:
-        hasReadings && analysis?.basicStats?.mean != null
-          ? String(bg(analysis.basicStats.mean))
-          : "–",
+        hasReadings && analysis?.basicStats?.mean != null ? bgText(analysis.basicStats.mean) : "–",
       unit: bgLabel(),
       note: meanGoal == null ? undefined : `Goal: less than ${formatNumber(meanGoal)} ${bgLabel()}`,
       detail: goals.note(STRIP_FACTS.mean, range),
@@ -173,16 +187,15 @@
     },
     {
       label: "Glucose management indicator (GMI)",
-      value: hasReadings && analysis?.gmi?.value != null ? analysis.gmi.value.toFixed(1) : "–",
-      unit: "%",
+      value:
+        hasReadings && analysis?.gmi?.value != null ? percentFigure(analysis.gmi.value, 1) : "–",
       note: lessThan(targets?.targetGmi),
     },
     {
       label: "Glucose variability (%CV)",
-      value: analysis?.glycemicVariability?.coefficientOfVariation?.toFixed(1) ?? "–",
-      unit: "%",
+      value: percentOrDash(analysis?.glycemicVariability?.coefficientOfVariation, 1),
       note:
-        targets?.targetCV == null ? undefined : `Goal: ${formatNumber(targets.targetCV)}% or less`,
+        targets?.targetCV == null ? undefined : `Goal: ${typedPercent(targets.targetCV)} or less`,
       detail: goals.note(STRIP_FACTS.cv, range),
       pin: goals.pin(
         STRIP_FACTS.cv,
@@ -209,6 +222,7 @@
   );
 
   const days = $derived((dailyProfiles.current?.months ?? []).flatMap((month) => month.days ?? []));
+  const dayGlucoseCeiling = $derived(daysGlucoseCeiling(days));
 </script>
 
 {#if analysisResource.current}
@@ -254,7 +268,7 @@
           <dt class="text-muted-foreground">Time CGM active</dt>
           <dd class="font-semibold tabular-nums" data-testid="agp-cgm-active">
             {analysis?.dataQuality?.cgmActivePercent != null
-              ? `${analysis.dataQuality.cgmActivePercent.toFixed(1)}%`
+              ? onePlacePercent(analysis.dataQuality.cgmActivePercent)
               : "–"}
           </dd>
         </div>
@@ -414,6 +428,7 @@
                             endMills: day.endTimestamp ?? 0,
                           }}
                           thresholds={consensusThresholds}
+                          ceiling={dayGlucoseCeiling}
                           rangeBand
                         />
                       {:else}

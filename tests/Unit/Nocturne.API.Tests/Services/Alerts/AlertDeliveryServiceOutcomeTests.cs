@@ -199,7 +199,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         delivery.Status.Should().Be("delivered");
         _inApp.Verify(n => n.CreateNotificationAsync(
             Member.ToString(),
-            InAppNotificationType.AlertFiring.ToWireString(),
+            InAppNotificationType.AlertFiring,
             It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(),
             It.IsAny<NotificationUrgency?>(),
@@ -287,7 +287,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error && e.Exception == failure);
         _inApp.Verify(n => n.CreateNotificationAsync(
             Member.ToString(),
-            It.IsAny<string>(),
+            It.IsAny<InAppNotificationType>(),
             It.IsAny<string>(),
             It.IsAny<NotificationCategory?>(),
             It.IsAny<NotificationUrgency?>(),

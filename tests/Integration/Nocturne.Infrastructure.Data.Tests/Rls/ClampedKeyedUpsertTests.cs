@@ -5,6 +5,7 @@ using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -131,7 +132,7 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         {
             Category = StateSpanCategory.Override, State = "resent", StartTimestamp = now.AddDays(-5),
             OriginalId = "span-hidden",
-        });
+        }, WriteOrigin.Live);
 
         answered.Id.Should().Be("span-hidden");
         answered.State.Should().Be("resent");
@@ -169,7 +170,7 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
                 Category = StateSpanCategory.Override, State = "resent", StartTimestamp = now.AddDays(-5),
                 OriginalId = "span-deleted",
             },
-        ])).Single();
+        ], WriteOrigin.Live)).Single();
 
         answered.Outcome.Should().BeNull();
         answered.Span.State.Should().Be("resent", "the answer is the span as sent");
@@ -252,12 +253,12 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         await using (var unclamped = _provider.CreateAsyncScope())
         {
             TenantReaderData.Resolve(unclamped.ServiceProvider, _tenant);
-            storedId = Guid.Parse((await new SleepSessionRepository(Factory(unclamped)).UpsertSessionAsync(
+            storedId = Guid.Parse((await new SleepSessionRepository(Factory(unclamped), time: TimeProvider.System).UpsertSessionAsync(
                 Session(start, "sleep-hidden", createdAt: StoredCreatedAt))).Id!);
         }
 
         await using var scope = ClampedScope();
-        var answered = await new SleepSessionRepository(Factory(scope)).UpsertSessionAsync(
+        var answered = await new SleepSessionRepository(Factory(scope), time: TimeProvider.System).UpsertSessionAsync(
             Session(start, "sleep-hidden", createdAt: null));
 
         answered.Id.Should().Be(storedId.ToString(), "a re-sync keeps the session's id");
@@ -289,7 +290,7 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         request.Id = storedId.ToString();
 
         var refusal = (await FluentActions
-            .Awaiting(() => new SleepSessionRepository(Factory(scope)).UpsertSessionAsync(request))
+            .Awaiting(() => new SleepSessionRepository(Factory(scope), time: TimeProvider.System).UpsertSessionAsync(request))
             .Should().ThrowAsync<RecreationBlockedException>()).Which;
 
         refusal.Message.Should().Contain("request-original-id").And.Contain("Fitbit");
@@ -318,12 +319,12 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         await using (var unclamped = _provider.CreateAsyncScope())
         {
             TenantReaderData.Resolve(unclamped.ServiceProvider, _tenant);
-            (await StateSpans(unclamped).BulkUpsertAsync([Upload()])).Single().Outcome
+            (await StateSpans(unclamped).BulkUpsertAsync([Upload()], WriteOrigin.Live)).Single().Outcome
                 .Should().Be(UpsertOutcome.Unchanged, "the control: a writer who can read the row is told it matches");
         }
 
         await using var scope = ClampedScope();
-        (await StateSpans(scope).BulkUpsertAsync([Upload()])).Single().Outcome
+        (await StateSpans(scope).BulkUpsertAsync([Upload()], WriteOrigin.Live)).Single().Outcome
             .Should().Be(UpsertOutcome.Updated, "a clamped writer is not told whether a guess equals a row it cannot read");
     }
 

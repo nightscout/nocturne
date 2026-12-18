@@ -20,7 +20,7 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
     private IQueryable<StateSpanEntity> Rows(NocturneDbContext db) =>
         db.StateSpans.IncludingDeleted().AsNoTracking().Where(s => _categories.Contains(s.Category));
 
-    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetHeldLegacyIdsAsync" />
+    /// <summary>The ids a re-upload would find held, by a live span or by one the user deleted.</summary>
     /// <remarks>
     /// Reads with the history clamp lifted, as <see cref="V4RepositoryBase{TModel,TEntity}.GetHeldLegacyIdsAsync"/> does.
     /// </remarks>

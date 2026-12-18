@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
@@ -15,7 +14,8 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 
 /// <summary>
 /// Writes treatment data back to the upstream Nightscout instance.
-/// Skips treatments that originated from the Nightscout connector to prevent sync loops.
+/// Skips treatments that originated from the Nightscout connector, and the write of one it pulled onto another
+/// uploader's record, to prevent sync loops.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -96,8 +96,7 @@ public class NightscoutTreatmentWriteBackSink(
 
     protected override JsonSerializerOptions SerializerOptions => UpstreamIdentityJson.Options;
 
-    protected override bool ShouldSkip(Treatment item)
-        => item.DataSource == DataSources.NightscoutConnector;
+    protected override string? DataSourceOf(Treatment item) => item.DataSource;
 
     /// <summary>
     /// An edit of a record whose duplicate group holds a copy this connector pulled goes under that copy's

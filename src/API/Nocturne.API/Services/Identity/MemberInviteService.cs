@@ -1,6 +1,4 @@
-using Microsoft.Extensions.Options;
 using Nocturne.API.Extensions;
-using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Constants;
@@ -54,7 +52,6 @@ public class MemberInviteService : IMemberInviteService
     private readonly INocturneDbContextFactory _contexts;
     private readonly IJwtService _jwtService;
     private readonly ITenantRoleService _tenantRoleService;
-    private readonly BaseDomainOptions _baseDomain;
     private readonly TimeProvider _time;
     private readonly ILogger<MemberInviteService> _logger;
     private readonly IAccountLinkRoute _linkRoute;
@@ -67,7 +64,6 @@ public class MemberInviteService : IMemberInviteService
     /// <param name="contexts">For the unit of work an accepted invite commits its use and its membership on.</param>
     /// <param name="jwtService">Generates the invite token.</param>
     /// <param name="tenantRoleService">For checking that the granter may grant the roles an invite names.</param>
-    /// <param name="baseDomainOptions">The public origin an invite link is built on when the caller gives no base URL.</param>
     /// <param name="timeProvider">The clock for an invite's creation, expiry and revocation.</param>
     /// <param name="logger">Logs the audit line for each invite created, accepted and revoked.</param>
     /// <param name="grantRevocation">Revokes the grants of an ended membership an accepted invite replaces.</param>
@@ -79,7 +75,6 @@ public class MemberInviteService : IMemberInviteService
         INocturneDbContextFactory contexts,
         IJwtService jwtService,
         ITenantRoleService tenantRoleService,
-        IOptions<BaseDomainOptions> baseDomainOptions,
         TimeProvider timeProvider,
         ILogger<MemberInviteService> logger,
         IAccountLinkRoute linkRoute,
@@ -92,7 +87,6 @@ public class MemberInviteService : IMemberInviteService
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _jwtService = jwtService;
         _tenantRoleService = tenantRoleService;
-        _baseDomain = baseDomainOptions.Value;
         _time = timeProvider;
         _logger = logger;
         _linkRoute = linkRoute;
@@ -100,19 +94,19 @@ public class MemberInviteService : IMemberInviteService
         _teamStaff = teamStaff;
     }
 
-    /// <inheritdoc />
-    public async Task<MemberInviteResult> CreateInviteAsync(
+    /// <inheritdoc cref="IMemberInviteService.CreateInviteAsync"/>
+    public async Task<MemberInviteOutcome> CreateInviteAsync(
         Guid tenantId,
         Guid createdBySubjectId,
         IEnumerable<string> granterPermissions,
         List<Guid> roleIds,
         DateTime? accessEndsAt,
+        string baseUrl,
         List<string>? directPermissions = null,
         string? label = null,
         int expiresInDays = 7,
         int? maxUses = null,
-        bool limitTo24Hours = false,
-        string? baseUrl = null)
+        bool limitTo24Hours = false)
     {
         if (roleIds.Count == 0 && (directPermissions == null || directPermissions.Count == 0))
             throw new ArgumentException("At least one role or direct permission is required.");
@@ -132,18 +126,13 @@ public class MemberInviteService : IMemberInviteService
         if (!roleGrant.Ok)
             throw new ArgumentException(roleGrant.ErrorDescription);
 
-        if (accessEndsAt is not null
-            && await _members.FindRoleIdBySlugAsync(tenantId, RoleSeeds.Owner, CancellationToken.None) is { } ownerRole
-            && roleIds.Contains(ownerRole))
-            throw new ArgumentException(AccessEndRequest.OwnerDetail);
-
         // Generate token
         var token = _jwtService.GenerateRefreshToken();
         var tokenHash = HashUtils.Sha256Hex(token);
 
         var now = _time.GetUtcNow().UtcDateTime;
         var expiresAt = now.AddDays(expiresInDays);
-        var inviteId = await _invites.CreateAsync(
+        var created = await _invites.CreateAsync(
             new NewMemberInvite(
                 tenantId,
                 createdBySubjectId,
@@ -157,26 +146,27 @@ public class MemberInviteService : IMemberInviteService
                 now,
                 accessEndsAt),
             CancellationToken.None);
+        if (created.Refusal == MemberInviteCreationRefusal.OwnerAccessEnds)
+            throw new ArgumentException(AccessEndRequest.OwnerDetail);
+        if (created.Id is not { } inviteId)
+            return new MemberInviteOutcome(null, created.Refusal);
 
         _logger.LogInformation(
             "MemberInviteAudit: {Event} invite_id={InviteId} tenant_id={TenantId} role_count={RoleCount} expires_at={ExpiresAt}",
             "invite_created", inviteId, tenantId, roleIds.Count, expiresAt);
 
-        // The join page is served per tenant, so the invite has to point at the tenant's own host.
-        // The configured base URL is the instance apex, which in a multi-tenant deployment serves a
-        // different site entirely — only the caller knows the host the invite was minted on.
-        var origin = (baseUrl ?? _baseDomain.PublicOrigin)?.TrimEnd('/') ?? "";
         var inviteUrl =
-            $"{origin}{IMemberInviteService.JoinPath}?{IMemberInviteService.TokenQueryParameter}={token}";
+            $"{baseUrl.TrimEnd('/')}{IMemberInviteService.JoinPath}?{IMemberInviteService.TokenQueryParameter}={token}";
 
         var createdBy = (await _subjects.GetManyAsync([createdBySubjectId], CancellationToken.None)).SingleOrDefault();
 
-        return new MemberInviteResult(
+        var made = new MemberInviteResult(
             inviteId,
             token,
             inviteUrl,
             expiresAt,
             createdBy?.Name ?? "");
+        return new MemberInviteOutcome(made, Refusal: null);
     }
 
     /// <inheritdoc />

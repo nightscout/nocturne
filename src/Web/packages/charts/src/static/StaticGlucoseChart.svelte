@@ -9,7 +9,7 @@
   import { dashOf } from "../print/patterns.js";
   import { curveMonotoneX, scaleTime } from "d3";
   import { getGlucoseColor, getGlucoseColorContinuous } from "../colors.js";
-  import { glucoseValue, formatClockTime, type ChartFormat, type GlucoseUnits } from "../format.js";
+  import { glucoseText, formatClockTime, type ChartFormat, type GlucoseUnits } from "../format.js";
   import type { ChartLabels } from "../labels.js";
   import { gradientStroke, paint, staticText, type StaticRender } from "../theme/static-theme.js";
   import type { ChartDataView, GlucosePoint } from "../view/chart-data-view.svelte.js";
@@ -56,11 +56,7 @@
   const innerHeight = $derived(still.height - padding.top - padding.bottom);
   /** The basal lane's share of the plot, above the glucose. */
   const lane = $derived(hasBasal ? Math.round(innerHeight * 0.16) : 0);
-  const yMax = $derived(
-    thresholds.glucoseYMax === null
-      ? null
-      : Math.max(thresholds.glucoseYMax, thresholds.veryHigh, ...glucose.map((g) => g.sgv), ...invalid.map((g) => g.sgv)) * 1.05
-  );
+  const yMax = $derived(view.glucoseAxisMaxOver(view.displayDateRange));
 
   function pointFill(sgv: number): string {
     if (lineColorMode === LineColorMode.Single) return paint(theme, "var(--glucose-in-range)");
@@ -112,7 +108,6 @@
   }
 </script>
 
-{#if yMax !== null}
 <Chart
   ssr
   width={still.width}
@@ -134,7 +129,7 @@
         ticks={5}
         grid={{ stroke: text.border }}
         rule={false}
-        format={(v: number) => String(glucoseValue(v, glucoseUnits))}
+        format={(v: number) => glucoseText(v, glucoseUnits, format.locale)}
         tickLabelProps={{ fill: text.muted, fontSize: 12, style: text.font }}
       />
       <Axis
@@ -205,4 +200,3 @@
     </Canvas>
   {/snippet}
 </Chart>
-{/if}

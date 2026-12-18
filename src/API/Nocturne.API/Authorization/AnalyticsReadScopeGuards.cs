@@ -51,6 +51,7 @@ internal static class ChartDataReadScopeGuard
         Scope.HeartRateRead,
         Scope.StepCountRead,
         Scope.SleepRead,
+        Scope.FoodRead,
     ];
 
     public static DashboardChartData Redact(
@@ -112,6 +113,9 @@ internal static class ChartDataReadScopeGuard
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.StepCountRead))
             data.StepSeries = [];
+
+        if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.FoodRead))
+            data.FluidMarkers = [];
 
         // ActivitySpans is the one field with two governing categories: the exercise, illness and
         // travel state spans are treatment annotations, while the sleep sessions projected in

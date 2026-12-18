@@ -327,8 +327,8 @@ public class DexcomConnectorServiceSyncTests
             NullLogger<DexcomConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             new SignedInTokenProvider(resolver),
-            publisher,
-            clock);
+            clock ?? TimeProvider.System,
+            publisher);
     }
 
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK)
@@ -350,11 +350,11 @@ public class DexcomConnectorServiceSyncTests
     private sealed class SignedInTokenProvider(IConnectorServerResolver<DexcomConnectorConfiguration> resolver)
         : DexcomAuthTokenProvider(
             new HttpClient(),
-            new ConnectorTokenCache(),
+            new ConnectorTokenCache(TimeProvider.System),
             resolver,
             ResolvedTenant.Accessor(),
             NullLogger<DexcomAuthTokenProvider>.Instance,
-            Mock.Of<IRetryDelayStrategy>())
+            Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System)
     {
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
             DexcomConnectorConfiguration config, CancellationToken cancellationToken) =>

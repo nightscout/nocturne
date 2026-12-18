@@ -155,7 +155,7 @@ public class ReleaseNoticeJob(
 
         await notifications.CreateNotificationAsync(
             userId: ownerId,
-            type: type.ToWireString(),
+            type: type,
             title: (type == InAppNotificationType.SystemUpdateAvailable ? NotificationLabel.UpdateAvailable : NotificationLabel.ReleaseInstalled).ToWireString(),
             sourceId: version,
             metadata: metadata,

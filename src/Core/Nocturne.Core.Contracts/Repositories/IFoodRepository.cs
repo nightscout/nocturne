@@ -63,7 +63,8 @@ public interface IFoodRepository
     );
 
     /// <summary>
-    /// Create multiple food entries
+    /// Create multiple food entries. Foods of one batch that share an id are one food, the last posted;
+    /// each is answered as that food.
     /// </summary>
     /// <param name="foods">The food entries to create</param>
     /// <param name="origin">Whether clients are told of the write: an import is not announced.</param>

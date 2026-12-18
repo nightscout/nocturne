@@ -145,7 +145,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
 
         var affected = _database.ContextFactory.AsNocturneFactory(Affected);
         var found = await new UndecryptableSecretScanner(
-            affected, new ConnectorConfigurationRepository(affected), new AlertRuleRepository(affected, TimeProvider.System), _newKey).ScanTenantAsync(CancellationToken.None);
+            affected, new ConnectorConfigurationRepository(affected, time: TimeProvider.System), new AlertRuleRepository(affected, TimeProvider.System), _newKey).ScanTenantAsync(CancellationToken.None);
 
         found.AlertChannels.Select(c => (c.RuleName, c.Destination)).Should().Equal(
             ("Bare", ""), ("Mixed", "a.example.com"));
@@ -170,7 +170,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
 
         var affected = _database.ContextFactory.AsNocturneFactory(Affected);
         var found = await new UndecryptableSecretScanner(
-            affected, new ConnectorConfigurationRepository(affected), new AlertRuleRepository(affected, TimeProvider.System), _newKey).ScanTenantAsync(CancellationToken.None);
+            affected, new ConnectorConfigurationRepository(affected, time: TimeProvider.System), new AlertRuleRepository(affected, TimeProvider.System), _newKey).ScanTenantAsync(CancellationToken.None);
 
         found.Connectors.Select(c => c.ConnectorName).Should().Equal("nightscout");
     }
@@ -540,7 +540,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         : IInAppNotificationService
     {
         public Task<InAppNotificationDto> CreateNotificationAsync(
-            string userId, string type, string title, NotificationCategory? category = null,
+            string userId, InAppNotificationType type, string title, NotificationCategory? category = null,
             NotificationUrgency? urgency = null, string? icon = null, string? source = null, string? subtitle = null,
             string? sourceId = null, List<NotificationActionDto>? actions = null,
             ResolutionConditions? resolutionConditions = null, Dictionary<string, object>? metadata = null,
@@ -550,10 +550,10 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
                 throw new InvalidOperationException("send failed");
             lock (test._sent)
             {
-                test._sent.Add(new Sent(tenant.TenantId, userId, type, sourceId!, urgency, actions ?? [], metadata!));
+                test._sent.Add(new Sent(tenant.TenantId, userId, type.ToWireString(), sourceId!, urgency, actions ?? [], metadata!));
                 test._active.Add(new InAppNotification
                 {
-                    Id = Guid.NewGuid(), UserId = userId, Type = type, Source = InstanceKeyChangeService.Source,
+                    Id = Guid.NewGuid(), UserId = userId, Type = type.ToWireString(), Source = InstanceKeyChangeService.Source,
                     SourceId = sourceId,
                 });
             }
@@ -573,17 +573,17 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         }
 
         public Task<bool> ArchiveBySourceAsync(
-            string userId, string type, string sourceId, NotificationArchiveReason reason,
+            string userId, InAppNotificationType type, string sourceId, NotificationArchiveReason reason,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<bool> ReplaceMetadataBySourceAsync(
-            string userId, string type, string sourceId, Dictionary<string, object> metadata,
+            string userId, InAppNotificationType type, string sourceId, Dictionary<string, object> metadata,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<bool> CreateNotificationUnlessActiveAsync(
-            string userId, string type, string title, string sourceId, NotificationCategory? category = null,
+            string userId, InAppNotificationType type, string title, string sourceId, NotificationCategory? category = null,
             string? source = null, string? subtitle = null, Dictionary<string, object>? metadata = null,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();

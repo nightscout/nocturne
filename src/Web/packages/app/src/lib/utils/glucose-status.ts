@@ -37,10 +37,15 @@ export function getGlucoseTileVariant(status: GlucoseStatus | undefined): Glucos
 }
 
 /**
- * The colour a status fills its tile with, for a surface coloured inline. Undefined for the neutral
- * fill, which each surface draws its own way.
+ * The custom property holding a variant's colour. Undefined for the neutral fill, which each
+ * surface draws its own way.
  */
+export function getGlucoseVariantProperty(variant: GlucoseTileVariant): string | undefined {
+  return variant === "neutral" ? undefined : `--glucose-${variant}`;
+}
+
+/** The colour a status fills its tile with, for a surface coloured inline. */
 export function getGlucoseStatusColor(status: GlucoseStatus | undefined): string | undefined {
-  const variant = getGlucoseTileVariant(status);
-  return variant === "neutral" ? undefined : `var(--glucose-${variant})`;
+  const property = getGlucoseVariantProperty(getGlucoseTileVariant(status));
+  return property && `var(${property})`;
 }

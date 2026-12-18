@@ -77,6 +77,8 @@ public class DemoSubjectGatedEndpointsTests
         { typeof(OidcController), nameof(OidcController.LinkCallback) },
         { typeof(OidcController), nameof(OidcController.GetLinkedIdentities) },
         { typeof(OidcController), nameof(OidcController.UnlinkIdentity) },
+        { typeof(PendingIdentityLinkController), nameof(PendingIdentityLinkController.Add) },
+        { typeof(PendingIdentityLinkController), nameof(PendingIdentityLinkController.Decline) },
 
         // Chat identity bindings. The shared subject owns every visitor's binding, so one
         // visitor's Discord or Telegram binding is readable and revocable by all of them.

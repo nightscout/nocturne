@@ -1582,7 +1582,7 @@ enum Bound {
 }
 
 /// The duration operands of §1.4.
-const MINUTE_OPERANDS: [(ConditionKind, &str, Bound); 11] = [
+const MINUTE_OPERANDS: [(ConditionKind, &str, Bound); 12] = [
     (ConditionKind::Sustained, "minutes", Bound::Positive),
     (
         ConditionKind::SignalLoss,
@@ -1601,6 +1601,11 @@ const MINUTE_OPERANDS: [(ConditionKind, &str, Bound); 11] = [
     ),
     (
         ConditionKind::TimeSinceLastCarb,
+        "minutes",
+        Bound::NonNegative,
+    ),
+    (
+        ConditionKind::TimeSinceLastFluid,
         "minutes",
         Bound::NonNegative,
     ),

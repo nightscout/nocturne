@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { ArtworkHero } from "water-ui";
     import { resolve } from "$app/paths";
     import NextSteps from "#lib/components/docs/NextSteps.svelte";
     import SupportNocturne from "#lib/components/docs/SupportNocturne.svelte";
@@ -13,11 +12,8 @@
     import KeyFields from "#lib/components/docs/install/KeyFields.svelte";
     import CopyKeysFile from "#lib/components/docs/install/CopyKeysFile.svelte";
     import { createInstallGuide } from "#lib/components/docs/install/guide.svelte.js";
-    import { DOCS_HERO } from "#lib/data/docs-artwork.js";
     import envExample from "#lib/release/portainer/default.env.example?raw";
     import stackFile from "#lib/release/portainer/docker-compose.yaml?raw";
-
-    const hero = DOCS_HERO["installation/portainer"];
 
     const templateUrl = "https://raw.githubusercontent.com/nightscout/nocturne/main/deploy/portainer/templates.json";
 
@@ -55,36 +51,10 @@
     ];
 
     // @wc-ignore
-    const POSTGRES_IMAGE = "postgres:17.6";
-    // @wc-ignore
-    const ARCHIVE_FILE = "nocturne-postgres-data.tar";
-    // @wc-ignore
-    const findVolumeCommand = "docker volume ls --filter name=nocturne-postgres-data";
-    // @wc-ignore
-    const archiveCommand = `docker run --rm --user 0 -e HOST_OWNER="$(id -u):$(id -g)" -v "<volume>:/var/lib/postgresql/data:ro" -v "$PWD:/backup" ${POSTGRES_IMAGE} sh -c 'umask 077 && tar --numeric-owner -C /var/lib/postgresql -cpf /backup/${ARCHIVE_FILE} data && chown "$HOST_OWNER" /backup/${ARCHIVE_FILE}'\ntar -tf ${ARCHIVE_FILE} | head`;
-    // @wc-ignore
-    const copyCommand = `scp ${ARCHIVE_FILE} <user>@<new-server>:`;
-    // @wc-ignore
-    const createVolumeCommand = "docker volume create <volume>";
-    // @wc-ignore
-    const emptyCheckCommand = `docker run --rm -v "<volume>:/var/lib/postgresql/data" ${POSTGRES_IMAGE} ls -A /var/lib/postgresql/data`;
-    // @wc-ignore
-    const restoreCommand = `docker run --rm --user 0 -v "<volume>:/var/lib/postgresql/data" -v "$PWD:/backup" ${POSTGRES_IMAGE} tar --numeric-owner -C /var/lib/postgresql -xpf /backup/${ARCHIVE_FILE}`;
-    // @wc-ignore
-    const CODE = "text-xs bg-muted/50 px-1.5 py-0.5 rounded";
-    // @wc-ignore
     const SUMMARY = "text-sm font-medium text-muted-foreground cursor-pointer hover:text-foreground";
 </script>
 
 <div class="max-w-3xl">
-    <ArtworkHero
-        artwork={hero.artwork}
-        palette={hero.palette}
-        motion="auto"
-        autoplay="once"
-        size={400}
-        wrap={hero.wrap ?? true}
-    />
     <div class="flex items-center gap-4 mb-4">
         <img
             src="/logos/portainer.jpg"
@@ -98,12 +68,13 @@
     </p>
 
     <h2 class="text-2xl font-bold mt-8 mb-4">Before you start</h2>
+    <p class="text-muted-foreground mb-2">You need:</p>
     <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-8">
         <li>A running Portainer instance (Community or Business Edition)</li>
         <li>Docker Engine 24+ and Docker Compose 2.23.1+</li>
         <li>
             A domain with a DNS <strong>A</strong> record for <Domain /> that points at your
-            server. To run more than one tenant, add a wildcard <strong>A</strong> record for
+            server. To run more than one site, add a wildcard <strong>A</strong> record for
             <Domain prefix="*." /> also.
         </li>
         <li>Ports <strong>80</strong> and <strong>443</strong> open to the internet for automatic TLS certificates.</li>
@@ -150,8 +121,8 @@
                 <KeyFields fields={TEMPLATE_FIELDS} keysStep="keys" />
             </li>
             <li>
-                Leave the other fields as they are. If you do not need Discord, Telegram, Slack,
-                or WhatsApp, leave their fields blank. You can configure them later.
+                Leave the other fields as they are. The form has no fields for Discord, Telegram,
+                Slack or WhatsApp. You can configure them later.
             </li>
             <li>
                 Select <strong class="text-foreground">Deploy the stack</strong>.
@@ -195,7 +166,7 @@
     </p>
     <p class="text-muted-foreground mb-8">
         Then open <SiteLink />. The bundled Caddy proxy obtains Let's Encrypt TLS certificates
-        automatically, with no certificate files to manage. Each tenant subdomain gets its own
+        automatically, with no certificate files to manage. Each site's subdomain gets its own
         certificate on demand the first time it is visited.
     </p>
 
@@ -236,129 +207,8 @@
     <details class="mb-3">
         <summary class={SUMMARY}>Move Nocturne to another server</summary>
         <p class="text-muted-foreground mt-2 mb-4">
-            Use these steps to move Nocturne to new hardware. You copy the stopped PostgreSQL data
-            to the new server and start the same stack there. Schedule downtime first. Nocturne is
-            off from the time you stop the old server until the new server runs.
-        </p>
-        <p class="text-muted-foreground mb-4">
-            This copies PostgreSQL's physical data directory. The new server must use the same
-            PostgreSQL major version and the same processor type, for example both x86_64 or both
-            ARM64. PostgreSQL does not support a copy of its files between processor types.
-            A Portainer stack keeps its database in a named Docker volume. It keeps its
-            environment values in the stack, not in a file on disk. These commands assume that
-            Docker runs on a Linux host and that you can open a shell on it.
-        </p>
-        <p class="text-muted-foreground mb-2">
-            <strong class="text-foreground">Keep the same domain.</strong> Do not change
-            <code class={CODE}>BASE_DOMAIN</code>. Nocturne uses the domain in many places. For
-            example:
-        </p>
-        <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
-            <li>
-                <strong class="text-foreground">Passkeys.</strong> The relying party ID of a passkey
-                is the host name in <code class={CODE}>BASE_DOMAIN</code>. A passkey works only on
-                that domain and its subdomains. A passkey from the old domain does not work on a new
-                domain.
-            </li>
-            <li>
-                <strong class="text-foreground">Sign-in providers.</strong> The callback URL of each
-                OpenID Connect provider is
-                <Domain prefix="https://" suffix="/api/auth/oidc/callback" />.
-                On a new domain, register the new URL with each provider.
-            </li>
-            <li>
-                <strong class="text-foreground">Share links.</strong> A public share link has the
-                form <Domain prefix="https://<token>.share." />. A link that you sent still names the
-                old domain.
-            </li>
-            <li>
-                <strong class="text-foreground">Tenants.</strong> Nocturne finds a tenant from the
-                first label of the host name. A tenant answers at
-                <Domain prefix="<slug>." />.
-            </li>
-        </ul>
-        <ol class="list-decimal list-inside space-y-3 text-muted-foreground mb-4">
-            <li>
-                On the old server, update Nocturne to the latest release, as in "Update Nocturne"
-                above. Check that Nocturne works. Then both servers use the same images.
-            </li>
-            <li>
-                In Portainer on the old server, go to your <strong class="text-foreground">nocturne</strong>
-                stack and select <strong class="text-foreground">Editor</strong>. Copy the
-                <strong class="text-foreground">Environment variables</strong> to a file and keep it
-                safe. They include <code class={CODE}>INSTANCE_KEY</code> and the database passwords.
-                The database does not hold them. For what you lose without them, see "If you lose
-                the .env file" in the
-                <a href={resolve("/docs/installation/docker-compose")} class="text-primary hover:underline">Docker Compose guide</a>.
-                Also note the name of the stack. If you edited the stack file, copy it too.
-            </li>
-            <li>
-                On the new server, install Docker and Portainer. Do this before the downtime.
-            </li>
-            <li>
-                In Portainer on the old server, go to the stack. In the
-                <strong class="text-foreground">Stack details</strong> section, stop the stack. Do
-                not delete or remove the stack, and do not delete its volumes. Then, in a shell on
-                the old server, find the volume of PostgreSQL. Its name is the name of the stack, an
-                underscore, and <code class={CODE}>nocturne-postgres-data</code>.
-                <CodeBlock code={findVolumeCommand} class="mt-3" />
-            </li>
-            <li>
-                On the old server, make an archive of the stopped PostgreSQL data, and list its first
-                files. Replace <code class={CODE}>&lt;volume&gt;</code> with the name that you found.
-                The archive holds your whole database, so only you can read it. The command keeps
-                the numeric owner of each file.
-                <CodeBlock code={archiveCommand} class="mt-3" />
-                Look at the PostgreSQL image tag in the stack file on both servers. The two tags
-                must be the same.
-            </li>
-            <li>
-                Copy <code class={CODE}>{ARCHIVE_FILE}</code> to the new server. Use an encrypted
-                channel, for example <code class={CODE}>scp</code>. Replace the values in angle
-                brackets.
-                <CodeBlock code={copyCommand} class="mt-3" />
-            </li>
-            <li>
-                At your DNS provider, change each record that points at the old server to the
-                address of the new server. Do this before you start the stack. Change the
-                <strong>A</strong> record for <Domain />. If you have a wildcard record for
-                <Domain prefix="*." />, change it also. The bundled proxy uses the HTTP-01 challenge
-                to get its certificates, so the records must point at the new server on the first
-                start. The old certificates stay on the old server.
-            </li>
-            <li>
-                On the new server, create the volume. You will create the stack in the last step.
-                The volume name is the name of that stack, an underscore, and
-                <code class={CODE}>nocturne-postgres-data</code>. Portainer cannot create a stack
-                without deploying it. So you make the volume first. The stack then uses it.
-                <CodeBlock code={createVolumeCommand} class="mt-3" />
-            </li>
-            <li>
-                On the new server, check that the volume is empty. The command must show nothing.
-                <CodeBlock code={emptyCheckCommand} class="mt-3" />
-                If it shows files, stop. Make sure that this is the new server, and that its
-                database holds no data that you need. Then delete the stack that uses the volume in
-                Portainer, run <code class={CODE}>docker volume rm &lt;volume&gt;</code>, and do the
-                create step again.
-            </li>
-            <li>
-                Restore the archive into the empty volume. Run the command in the directory that
-                holds <code class={CODE}>{ARCHIVE_FILE}</code>:
-                <CodeBlock code={restoreCommand} class="mt-3" />
-            </li>
-            <li>
-                In Portainer on the new server, create the stack with the same name. Use the same
-                stack file and the environment values that you copied from the old stack, as in "Deploy in
-                Portainer". Do not make new keys or passwords. Select
-                <strong class="text-foreground">Deploy the stack</strong>. Then do Step 3 to verify
-                the installation, and check your existing Nocturne data.
-            </li>
-        </ol>
-        <p class="text-muted-foreground">
-            Keep the old server and its volume until the new server is verified. Do not start the
-            old stack again after the new server takes new data. Then the two databases are
-            different, and you cannot merge them. When the new server is verified, delete
-            <code class={CODE}>{ARCHIVE_FILE}</code> on both servers. It holds your whole database.
+            <a href={resolve("/docs/installation/move-server")} class="text-primary hover:underline">Move to another server</a>
+            moves Nocturne to new hardware with all of its data. Select Portainer as your setup.
         </p>
     </details>
     <details class="mb-8">

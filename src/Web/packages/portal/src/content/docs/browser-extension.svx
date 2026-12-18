@@ -28,6 +28,8 @@ Do not use the extension as your only alarm.
 
 ## Requirements
 
+You need:
+
 - Chrome 120 or later, or another browser that installs extensions from the Chrome Web Store
   (for example Microsoft Edge or Brave)
 - Firefox 140 or later on a computer
@@ -35,8 +37,13 @@ Do not use the extension as your only alarm.
 
 ## Install
 
-- **Chrome:** open the Chrome Web Store, find **Nocturne**, and select **Add to Chrome**.
-- **Firefox:** open Firefox Add-ons (addons.mozilla.org), find **Nocturne**, and select
+Install the extension from your browser's store:
+
+- **Chrome, Edge or Brave:** open
+  [Nocturne in the Chrome Web Store](https://chromewebstore.google.com/detail/nocturne/hnjkbljghagjdimndibcmapgciakhmoh)
+  and select **Add to Chrome**.
+- **Firefox:** open
+  [Nocturne on Firefox Add-ons](https://addons.mozilla.org/addon/nocturne-cgm/) and select
   **Add to Firefox**.
 
 After the installation, the extension opens its settings page.
@@ -89,10 +96,10 @@ notifications. On the settings page, select **Show a test notification** to do a
 ## Settings
 
 Open the settings page from the gear icon in the popup, or from the browser's extension
-menu.
+menu. It has three switches. In Firefox, the labels say "Firefox" in place of "Chrome":
 
-- **Show alerts as browser notifications**
-- **Show other notifications as browser notifications**
+- **Show alerts as Chrome notifications**
+- **Show other notifications as Chrome notifications**
 - **Show the current glucose on the toolbar icon**
 
 If you sign in to the browser on your other computers, these settings go to those computers
@@ -103,15 +110,16 @@ your Nocturne site.
 
 Select **Disconnect** on the settings page. The extension cancels its sign-in on your site
 and deletes the sign-in from the browser. You can also remove the extension's access from
-your site, in the list of apps that are connected to your account.
+your site, under **Site settings > Connectors & apps**.
 
 ## Privacy
 
 The extension sends data only to the Nocturne site that you connect. See the
 [privacy policy](/docs/browser-extension-privacy).
 
-## Build it from source
+## Source code
 
 The source code is in
 [src/Web/packages/browser-extension](https://github.com/nightscout/nocturne/tree/main/src/Web/packages/browser-extension).
-Its README tells you how to build it and load it into the browser as a developer.
+You do not need it to use the extension. Its README tells developers how to build the
+extension and load it into the browser.

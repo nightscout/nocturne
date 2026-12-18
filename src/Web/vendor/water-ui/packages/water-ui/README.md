@@ -120,6 +120,36 @@ is `aria-hidden` with `role="presentation"`. The player is created in an effect
 and disposed on destroy or when any prop changes. It maps props to
 `createArtworkPlayer` options and nothing else.
 
+### Server rendering
+
+Rendered on the server, a component with a baked still puts it in the HTML as a
+`<picture>` (AVIF over WebP, `width` and `height` set, absolutely positioned in
+the frame), so the browser paints it before any script runs. Hydration keeps
+that element: the player takes it as its static rung (`paintedStill`) and draws
+nothing, with no fetch, decode or canvas context, and a player its host drives
+replaces it with the live frame once the engine is ready, as `stillUntilReady`
+describes.
+
+```svelte
+<!-- above the fold: fetched at high priority, eagerly since the surface is known -->
+<ArtworkHero artwork="moonlit-shoreline" surface={data.theme} priority />
+<!-- a 40 px icon takes the 128 px file -->
+<Artwork artwork="heart" sizeHint={40} class="size-10" />
+```
+
+- Without `surface` both the light and the dark still are rendered and CSS shows
+  one: a `.dark`/`.light` class on `<html>`, then `prefers-color-scheme`. The
+  hidden one is lazy and never fetched.
+- The still is rendered where a player on a fresh page would draw it first:
+  `mode` `auto` or `static`. `mode: 'live'` and `'baked'` reveal from blank and
+  render the empty box; an icon with no baked still renders its plain glyph.
+- `Artwork`, `ArtworkHero`, `PaintedUnderline`, `SelectionEdge` and
+  `ConfirmationBackground` paint from the server's HTML. `AvatarWash`,
+  `ReportHeaderWash` and `DropSurface` have no still to render.
+- `stillPreload()` gives the `<link rel="preload">` attributes for a still.
+
+The full account is in `docs/public-api.md` under Server rendering.
+
 ## Paint drops
 
 `DropSurface` wraps arbitrary content and paints abstract marks in the space

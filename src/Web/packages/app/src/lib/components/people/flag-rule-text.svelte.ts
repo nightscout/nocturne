@@ -10,7 +10,14 @@ import {
   type FlagRulePreview,
   type TenantOverviewRuleReason,
 } from "@nocturne/api-client";
-import { bg, bgLabel, bgRange, formatLocale } from "#lib/utils/formatting.js";
+import {
+  bgLabel,
+  bgRange,
+  formatLocale,
+  bgText,
+  roundedPercent,
+  wholePercent,
+} from "#lib/utils/formatting.js";
 import { ratePerMinuteText } from "#lib/components/alerts/summarizeCondition.svelte.js";
 import { daysText } from "#lib/utils/count-phrases.svelte.js";
 import { plural } from "#lib/utils/plural.js";
@@ -41,12 +48,13 @@ export function factUnitLabel(measure: FactMeasure | undefined): string | null {
  * anything else in the fact's own unit.
  */
 export function factValue(value: number, measure: FactMeasure | undefined): string {
-  if (measure?.glucose === FlagFactGlucose.Level) return `${bg(value)} ${bgLabel()}`;
+  if (measure?.glucose === FlagFactGlucose.Level) return `${bgText(value)} ${bgLabel()}`;
   if (measure?.glucose === FlagFactGlucose.RatePerMinute) return ratePerMinuteText(value);
   const unit = measure?.unit;
+  if (unit === "%") return roundedPercent(value, 1);
   const figure = value.toLocaleString(formatLocale(), { maximumFractionDigits: 1 });
   if (!unit) return figure;
-  return unit === "%" ? `${figure}%` : `${figure} ${unit}`;
+  return `${figure} ${unit}`;
 }
 
 /**
@@ -193,8 +201,8 @@ export function ruleReasonDetails(rule: TenantOverviewRuleReason): string[] {
   }
   if (rule.coverage != null) {
     // Coverage is stated only below the sufficiency mark, so it must never round up to read as the mark.
-    const worn = Math.floor(rule.coverage).toLocaleString(formatLocale());
-    details.push(`Limited data: sensor worn ${worn}% of the time`);
+    const worn = wholePercent(Math.floor(rule.coverage));
+    details.push(`Limited data: sensor worn ${worn} of the time`);
   }
   return details;
 }

@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
@@ -14,20 +15,21 @@ let reportedCob: { total?: number | null } | undefined = { total: 12 };
 let reportedCobMissingSettings: MissingTherapySetting[] | undefined;
 
 vi.mock("#lib/api/generated/retrospectives.generated.remote.js", () => ({
-  getRetrospectiveData: () => ({
-    current: reportedError
-      ? undefined
-      : {
-          time: 0,
-          glucose: { value: 120, direction: reportedDirection, delta: reportedDelta },
-          iob: reportedIob,
-          noInsulinActionTime: reportedNoInsulinActionTime,
-          cob: reportedCob,
-          cobMissingSettings: reportedCobMissingSettings,
-        },
-    error: reportedError,
-    refresh: () => {},
-  }),
+  getRetrospectiveData: () =>
+    remoteQuery(
+      () =>
+        reportedError
+          ? undefined
+          : {
+              time: 0,
+              glucose: { value: 120, direction: reportedDirection, delta: reportedDelta },
+              iob: reportedIob,
+              noInsulinActionTime: reportedNoInsulinActionTime,
+              cob: reportedCob,
+              cobMissingSettings: reportedCobMissingSettings,
+            },
+      { error: () => reportedError, refresh: () => {} }
+    ),
 }));
 
 import RetrospectiveStats from "./RetrospectiveStats.svelte";

@@ -3,10 +3,10 @@
   import OidcProvidersTabContent from "./OidcProvidersTabContent.svelte";
   import type { OidcProviderResponse } from "@nocturne/api-client";
 
-  import type { ProviderActionNotice } from "./provider-action.svelte";
+  import type { Message } from "#lib/hooks/message-state.svelte.js";
 
   interface Props {
-    notice: ProviderActionNotice | null;
+    message: Message | null;
     providers: OidcProviderResponse[];
     configManaged: boolean;
     loading: boolean;
@@ -18,7 +18,7 @@
   }
 
   let {
-    notice,
+    message,
     providers,
     configManaged,
     loading,
@@ -32,7 +32,7 @@
 
 <Tabs.Root value="identity-providers">
   <OidcProvidersTabContent
-    {notice}
+    {message}
     {providers}
     {configManaged}
     {loading}

@@ -3,6 +3,7 @@ title: Sign in with GitHub
 ---
 
 <script>
+  import SiteNote from '#lib/components/docs/site/SiteNote.svelte';
   import Callout from '@nocturne/cms/components/Callout.svelte';
   import PlatformAdminNote from '#lib/components/docs/PlatformAdminNote.svelte';
 </script>
@@ -22,10 +23,21 @@ creating an OAuth App on GitHub and registering it in Nocturne.
 | Field | Value |
 |-------|-------|
 | **Application name** | `Nocturne` |
-| **Homepage URL** | `https://your-instance.com` |
-| **Authorization callback URL** | `https://your-instance.com/api/auth/oidc/callback` |
+| **Homepage URL** | `https://nocturne.example.com` |
+| **Authorization callback URL** | `https://nocturne.example.com/api/auth/oidc/callback` |
 
-Replace `your-instance.com` with your actual Nocturne domain.
+Then select **Add callback URL** two times and add the other two
+[redirect URIs](/docs/authentication/oidc#the-redirect-uris):
+
+```
+https://nocturne.example.com/api/auth/oidc/link/callback
+https://nocturne.example.com/api/v4/setup/oidc/callback
+```
+
+Replace `nocturne.example.com` with the domain in your **BASE_DOMAIN** setting. Use that domain
+itself, not the subdomain of a site.
+
+<SiteNote />
 
 4. Select **Register application**
 
@@ -46,29 +58,33 @@ Replace `your-instance.com` with your actual Nocturne domain.
 <PlatformAdminNote />
 
 1. Sign in to your Nocturne instance as a platform admin
-2. Go to **Platform > Administration** (`/settings/admin`) and open the **Identity Providers** tab
-3. Select **Add Provider** and fill in:
+2. Go to **Platform > Administration** (`/settings/admin`) and open the **Identity providers** tab
+3. Select **Add provider**
+4. Set **Type** to **OAuth 2.0**, then select **Use GitHub preset**. The preset fills in these fields:
 
 | Field | Value |
 |-------|-------|
 | **Name** | `GitHub` |
-| **Issuer URL** | `https://github.com` |
-| **Client ID** | The client ID from step 2 |
-| **Client Secret** | The client secret from step 2 |
-| **Scopes** | `openid, user:email` |
+| **Issuer (identity namespace)** | `https://github.com` |
+| **Authorization endpoint** | `https://github.com/login/oauth/authorize` |
+| **Token endpoint** | `https://github.com/login/oauth/access_token` |
+| **Userinfo endpoint** | `https://api.github.com/user` |
+| **Userinfo email endpoint** | `https://api.github.com/user/emails` |
+| **Scopes** | `read:user user:email` |
 | **Icon** | `github` |
-| **Button Color** | `#24292f` |
+| **Button color** | `#24292e` |
 
-4. Select **Save**
+5. Enter the **Client ID** and the **Client secret** from step 2
+6. Select **Create provider**
 
 The GitHub sign-in button will appear on your sign-in page immediately.
 
-<Callout type="info" title="GitHub as an OIDC provider">
+<Callout type="info" title="GitHub is an OAuth 2.0 provider">
 
-  GitHub does not natively implement OpenID Connect discovery, but Nocturne
-  handles this automatically. Just use <code>https://github.com</code> as
-  the issuer URL. Nocturne knows how to map GitHub's OAuth endpoints and
-  retrieve user profile information.
+  GitHub does not implement OpenID Connect: it publishes no discovery document and issues
+  no ID token. For this reason it uses the <strong>OAuth 2.0</strong> type, with its
+  endpoints set in the provider. Nocturne reads the user's identity from the userinfo
+  endpoints.
 
 </Callout>
 
@@ -83,10 +99,17 @@ A GitHub sign-in does not create a Nocturne account. See [New accounts and roles
 
 ## GitHub Enterprise
 
-For GitHub Enterprise Server, use your instance's URL as the issuer:
+For GitHub Enterprise Server, use the GitHub preset, then use the URL of your server as the
+issuer:
 
 ```
 https://github.your-company.com
 ```
 
-The callback URL must still point to your Nocturne instance.
+Also change the four endpoints to your server. GitHub Enterprise Server serves the API under
+`/api/v3`, so the userinfo endpoint is `https://github.your-company.com/api/v3/user`.
+
+The callback URLs must still point to your Nocturne instance. GitHub Enterprise Server versions
+before 3.23 let an OAuth App have only one callback URL, and accept a redirect URI below it. On
+those versions, use `https://your-instance.com/api` as the callback URL. It covers all three
+redirect URIs.

@@ -1,14 +1,17 @@
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
 /// <summary>
-/// <see cref="AlertInviteRepository"/> on PostgreSQL under the runtime role: an invite lasts its lifetime
-/// and is redeemed once, and a redeem or revoke that loses a race with a deletion of the invite answers
-/// as for a missing invite instead of failing the save.
+/// <see cref="AlertInviteRepository"/> on PostgreSQL under the runtime role: an invite lasts its lifetime,
+/// no longer than its maker's access, is made and redeemed only while its maker is a member in force, is
+/// judged valid exactly when a redeem would claim it, and a redeem or revoke that loses a race with a
+/// deletion of the invite answers as for a missing invite.
 /// </summary>
 [Trait("Category", "Integration")]
 public class AlertInviteRepositoryPostgresTests(AlertInviteRepositoryPostgresTests.Database database)
@@ -19,7 +22,7 @@ public class AlertInviteRepositoryPostgresTests(AlertInviteRepositoryPostgresTes
 
     public sealed class Database() : MigratedDatabase("alert_invite_repository");
 
-    private sealed record Seeded(Guid Tenant, Guid Channel);
+    private sealed record Seeded(Guid Tenant, Guid Channel, Guid Maker);
 
     private NocturneDbContext Context(Guid tenant) => TestContexts.Context(database.AppConnectionString, tenant);
 
@@ -45,25 +48,34 @@ public class AlertInviteRepositoryPostgresTests(AlertInviteRepositoryPostgresTes
             Destination = "https://example.invalid/hook",
         });
         await db.SaveChangesAsync(Ct);
-        return new Seeded(tenant, channel);
+        return new Seeded(tenant, channel, await MemberAsync(tenant, $"{slug}-maker"));
+    }
+
+    private async Task<Guid> MemberAsync(Guid tenant, string name)
+    {
+        var contexts = new SuppliedContextFactory(() => Context(tenant));
+        var subject = await new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System).CreateAsync(new NewSubject(name), Ct);
+        (await new TenantMembershipRepository(contexts, AccountLinkRoutes.Off)
+                .AddMemberAsync(new NewTenantMember(tenant, subject, []) { How = MembershipJoinHow.Direct, By = null }, Ct))
+            .Should().BeTrue();
+        return subject;
     }
 
     private AlertInviteRepository Repository(Guid tenant) => new(new SuppliedContextFactory(() => Context(tenant)));
 
     /// <summary>
     /// A repository whose contexts delete invite <paramref name="id"/> on another connection just before
-    /// their first save, as a removal that commits between the read and the write does.
+    /// their first write to it, as a removal that commits between the read and the write does.
     /// </summary>
-    private AlertInviteRepository RacingRepository(Guid tenant, Guid id) => new(new SuppliedContextFactory(() =>
+    private AlertInviteRepository RacingRepository(Guid tenant, Guid id)
     {
-        var db = Context(tenant);
-        db.SavingChanges += (_, _) =>
+        var hook = new BeforeStatement(BeforeStatement.WriteOf("alert_invites"), 1, async () =>
         {
-            using var other = Context(tenant);
-            other.AlertInvites.Where(i => i.Id == id).ExecuteDelete();
-        };
-        return db;
-    }));
+            await using var other = Context(tenant);
+            await other.AlertInvites.Where(i => i.Id == id).ExecuteDeleteAsync(Ct);
+        });
+        return new(new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, tenant, [hook])));
+    }
 
     private async Task<bool> ExistsAsync(Seeded s, Guid id)
     {
@@ -71,8 +83,17 @@ public class AlertInviteRepositoryPostgresTests(AlertInviteRepositoryPostgresTes
         return await db.AlertInvites.AsNoTracking().AnyAsync(i => i.Id == id, Ct);
     }
 
-    private Task<AlertInviteRecord> CreateAsync(Seeded s, DateTime? now = null) =>
-        Repository(s.Tenant).CreateAsync(new NewAlertInvite(Guid.NewGuid(), s.Channel, "view_acknowledge", now ?? Now), Ct);
+    private async Task<AlertInviteRecord> CreateAsync(Seeded s) =>
+        (await Repository(s.Tenant).CreateAsync(new NewAlertInvite(s.Maker, s.Channel, "view_acknowledge", Now), Ct))!;
+
+    private Task<AlertInviteValidity> ValidateAsync(Seeded s, string token, DateTime at) =>
+        Repository(s.Tenant).ValidateAsync(token, at, Ct);
+
+    private async Task SetMakerAccessEndAsync(Seeded s, DateTime end)
+    {
+        await using var db = Context(s.Tenant);
+        await db.TenantMembers.Where(m => m.SubjectId == s.Maker).ExecuteUpdateAsync(u => u.SetProperty(m => m.AccessEndsAt, end), Ct);
+    }
 
     [Fact]
     public async Task ANewInviteLastsItsLifetimeAndIsFoundByItsToken()
@@ -84,8 +105,71 @@ public class AlertInviteRepositoryPostgresTests(AlertInviteRepositoryPostgresTes
         invite.IsUsed.Should().BeFalse();
         invite.CreatedAt.Should().Be(Now);
         invite.ExpiresAt.Should().Be(Now + IAlertInviteRepository.Lifetime);
-        (await Repository(s.Tenant).FindByTokenAsync(invite.Token, Ct)).Should().Be(invite);
+        (await ValidateAsync(s, invite.Token, Now)).Should().Be(new AlertInviteValidity(invite, null));
         (await CreateAsync(s)).Token.Should().NotBe(invite.Token);
+    }
+
+    [Fact]
+    public async Task OnlyAMemberInForceMakesAnInvite()
+    {
+        var s = await SeedAsync("create-in-force");
+        var stranger = await new SubjectRepository(new SuppliedContextFactory(() => Context(s.Tenant)), AccountLinkRoutes.Off, time: TimeProvider.System)
+            .CreateAsync(new NewSubject("create-in-force-stranger"), Ct);
+        await SetMakerAccessEndAsync(s, Now.AddDays(1));
+
+        (await Repository(s.Tenant).CreateAsync(new NewAlertInvite(stranger, s.Channel, "view_acknowledge", Now), Ct))
+            .Should().BeNull("a subject with no membership on the tenant is not a member in force");
+        (await Repository(s.Tenant).CreateAsync(new NewAlertInvite(s.Maker, s.Channel, "view_acknowledge", Now.AddDays(1)), Ct))
+            .Should().BeNull("a member whose access has ended is not in force");
+        await using (var db = Context(s.Tenant))
+            (await db.AlertInvites.AsNoTracking().CountAsync(Ct)).Should().Be(0);
+
+        (await Repository(s.Tenant).CreateAsync(new NewAlertInvite(s.Maker, s.Channel, "view_acknowledge", Now.AddDays(1).AddSeconds(-1)), Ct))
+            .Should().NotBeNull("the maker is a member in force until their end");
+    }
+
+    [Fact]
+    public async Task AnInviteMadeByAMemberWhoseAccessEndsSoonerExpiresAtThatEnd()
+    {
+        var s = await SeedAsync("create-ending");
+        var sooner = Now.AddDays(2);
+        var later = Now + IAlertInviteRepository.Lifetime + TimeSpan.FromDays(1);
+
+        await SetMakerAccessEndAsync(s, sooner);
+        (await CreateAsync(s)).ExpiresAt.Should().Be(sooner);
+        await SetMakerAccessEndAsync(s, later);
+        (await CreateAsync(s)).ExpiresAt.Should().Be(Now + IAlertInviteRepository.Lifetime);
+    }
+
+    [Fact]
+    public async Task AnInviteIsNeitherValidNorRedeemedOnceItsMakersAccessHasEnded()
+    {
+        var s = await SeedAsync("maker-ended");
+        var invite = await CreateAsync(s);
+        await SetMakerAccessEndAsync(s, Now.AddDays(1));
+
+        (await ValidateAsync(s, invite.Token, Now.AddDays(1))).Should().Be(
+            new AlertInviteValidity(invite, AlertInviteRedemption.Expired));
+        (await Repository(s.Tenant).RedeemAsync(invite.Token, Guid.NewGuid(), Now.AddDays(1), Ct)).Should().Be(AlertInviteRedemption.Expired);
+        (await ValidateAsync(s, invite.Token, Now.AddDays(1).AddSeconds(-1))).Refusal.Should().BeNull();
+        (await Repository(s.Tenant).RedeemAsync(invite.Token, Guid.NewGuid(), Now.AddDays(1).AddSeconds(-1), Ct))
+            .Should().Be(AlertInviteRedemption.Redeemed, "the maker is a member in force until their end");
+    }
+
+    [Fact]
+    public async Task AnInviteWhoseMakerIsNoLongerAMemberIsNeitherValidNorRedeemed()
+    {
+        var s = await SeedAsync("maker-removed");
+        var invite = await CreateAsync(s);
+        var memberId = (await new TenantMembershipRepository(new SuppliedContextFactory(() => Context(s.Tenant)), AccountLinkRoutes.Off)
+            .FindMemberAsync(s.Tenant, s.Maker, Ct))!.Id;
+        (await OwnerGuardedWrites.RemoveMemberUnlessLastOwnerAsync(
+                new SuppliedContextFactory(() => Context(s.Tenant)), AccountLinkRoutes.Off, s.Tenant, memberId, MembershipEndHow.Removed, Now, Ct))
+            .Outcome.Should().Be(OwnerGuardedChange.Changed);
+
+        (await ValidateAsync(s, invite.Token, Now)).Should().Be(new AlertInviteValidity(invite, AlertInviteRedemption.Expired));
+        (await Repository(s.Tenant).RedeemAsync(invite.Token, Guid.NewGuid(), Now, Ct)).Should().Be(AlertInviteRedemption.Expired);
+        (await ValidateAsync(s, invite.Token, Now)).Invite!.IsUsed.Should().BeFalse();
     }
 
     [Fact]
@@ -97,6 +181,7 @@ public class AlertInviteRepositoryPostgresTests(AlertInviteRepositoryPostgresTes
 
         (await Repository(s.Tenant).RedeemAsync(invite.Token, subject, Now, Ct)).Should().Be(AlertInviteRedemption.Redeemed);
         (await Repository(s.Tenant).RedeemAsync(invite.Token, Guid.NewGuid(), Now, Ct)).Should().Be(AlertInviteRedemption.AlreadyRedeemed);
+        (await ValidateAsync(s, invite.Token, Now)).Refusal.Should().Be(AlertInviteRedemption.AlreadyRedeemed);
 
         await using var db = Context(s.Tenant);
         var stored = await db.AlertInvites.AsNoTracking().SingleAsync(i => i.Id == invite.Id, Ct);
@@ -111,10 +196,11 @@ public class AlertInviteRepositoryPostgresTests(AlertInviteRepositoryPostgresTes
         var invite = await CreateAsync(s);
         var repository = Repository(s.Tenant);
 
+        (await repository.ValidateAsync(invite.Token, invite.ExpiresAt.AddSeconds(1), Ct)).Refusal.Should().Be(AlertInviteRedemption.Expired);
         (await repository.RedeemAsync(invite.Token, Guid.NewGuid(), invite.ExpiresAt.AddSeconds(1), Ct)).Should().Be(AlertInviteRedemption.Expired);
         (await repository.RedeemAsync("no-such-token", Guid.NewGuid(), Now, Ct)).Should().Be(AlertInviteRedemption.NotFound);
         (await repository.RedeemAsync(invite.Token, null, Now, Ct)).Should().Be(AlertInviteRedemption.NoSubject);
-        (await repository.FindByTokenAsync(invite.Token, Ct))!.IsUsed.Should().BeFalse();
+        (await repository.ValidateAsync(invite.Token, Now, Ct)).Invite!.IsUsed.Should().BeFalse();
     }
 
     [Fact]
@@ -137,6 +223,7 @@ public class AlertInviteRepositoryPostgresTests(AlertInviteRepositoryPostgresTes
     public async Task ARedeemThatLosesARaceWithADeletionAnswersAsAMissingInvite()
     {
         var s = await SeedAsync("redeem-race");
+        await CreateAsync(s);
         var invite = await CreateAsync(s);
 
         var outcome = await RacingRepository(s.Tenant, invite.Id).RedeemAsync(invite.Token, Guid.NewGuid(), Now, Ct);
@@ -157,25 +244,35 @@ public class AlertInviteRepositoryPostgresTests(AlertInviteRepositoryPostgresTes
         (await ExistsAsync(s, invite.Id)).Should().BeFalse();
     }
 
-    private async Task<T> OnUnitAsync<T>(Seeded s, Func<AlertInviteRepository, CancellationToken, Task<T>> work, bool save = true)
+    private async Task<T> OnUnitAsync<T>(Seeded s, Func<AlertInviteRepository, CancellationToken, Task<T>> work)
     {
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(new SuppliedContextFactory(() => Context(Guid.Empty)), s.Tenant);
         var repository = new AlertInviteRepository(unit);
         return await unit.CommitAsync(async ct =>
         {
             var result = await work(repository, ct);
-            if (save)
-                await unit.Context.SaveChangesAsync(ct);
+            await unit.Context.SaveChangesAsync(ct);
             return result;
         });
     }
 
-    private async Task<AlertInviteRecord> MadeByAsync(Seeded s, Guid maker, DateTime? expires = null, bool used = false)
+    private async Task<AlertInviteEntity> MadeByAsync(Seeded s, Guid maker, DateTime? expires = null, bool used = false)
     {
-        var invite = await Repository(s.Tenant).CreateAsync(new NewAlertInvite(maker, s.Channel, "view_acknowledge", Now), Ct);
+        var invite = new AlertInviteEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = s.Tenant,
+            CreatedBy = maker,
+            Token = Guid.NewGuid().ToString("N"),
+            AlertRuleChannelId = s.Channel,
+            PermissionScope = "view_acknowledge",
+            IsUsed = used,
+            ExpiresAt = expires ?? Now.AddDays(3),
+            CreatedAt = Now,
+        };
         await using var db = Context(s.Tenant);
-        await db.AlertInvites.Where(i => i.Id == invite.Id)
-            .ExecuteUpdateAsync(u => u.SetProperty(i => i.ExpiresAt, expires ?? Now.AddDays(3)).SetProperty(i => i.IsUsed, used), Ct);
+        db.AlertInvites.Add(invite);
+        await db.SaveChangesAsync(Ct);
         return invite;
     }
 
@@ -184,7 +281,7 @@ public class AlertInviteRepositoryPostgresTests(AlertInviteRepositoryPostgresTes
     {
         var s = await SeedAsync("find-none");
 
-        (await Repository(s.Tenant).FindByTokenAsync("no-such-token", Ct)).Should().BeNull();
+        (await ValidateAsync(s, "no-such-token", Now)).Should().Be(new AlertInviteValidity(null, AlertInviteRedemption.NotFound));
     }
 
     [Fact]
@@ -193,6 +290,7 @@ public class AlertInviteRepositoryPostgresTests(AlertInviteRepositoryPostgresTes
         var s = await SeedAsync("expiry-edge");
         var invite = await CreateAsync(s);
 
+        (await ValidateAsync(s, invite.Token, invite.ExpiresAt)).Refusal.Should().BeNull();
         (await Repository(s.Tenant).RedeemAsync(invite.Token, Guid.NewGuid(), invite.ExpiresAt, Ct)).Should().Be(AlertInviteRedemption.Redeemed);
     }
 
@@ -206,10 +304,10 @@ public class AlertInviteRepositoryPostgresTests(AlertInviteRepositoryPostgresTes
     }
 
     [Fact]
-    public async Task StagingTheStopOfAMakersInvitesDeletesOnlyTheirLiveUnredeemedOnesOnThatTenant()
+    public async Task TheStopOfAMakersInvitesDeletesOnlyTheirLiveUnredeemedOnesOnThatTenant()
     {
-        var s = await SeedAsync("stage");
-        var other = await SeedAsync("stage-other");
+        var s = await SeedAsync("stop");
+        var other = await SeedAsync("stop-other");
         var maker = Guid.NewGuid();
         var live = await MadeByAsync(s, maker);
         var used = await MadeByAsync(s, maker, used: true);
@@ -218,9 +316,12 @@ public class AlertInviteRepositoryPostgresTests(AlertInviteRepositoryPostgresTes
         var others = await MadeByAsync(s, Guid.NewGuid());
         var elsewhere = await MadeByAsync(other, maker);
 
-        var staged = await OnUnitAsync(s, (r, ct) => r.StageRevokeLiveMadeByAsync(maker, Now, ct));
+        await OnUnitAsync(s, async (r, ct) =>
+        {
+            await r.DeleteLiveMadeByAsync(maker, Now, ct);
+            return 0;
+        });
 
-        staged.Should().BeEquivalentTo([live.Id]);
         (await ExistsAsync(s, live.Id)).Should().BeFalse();
         foreach (var kept in new[] { used, expired, expiring, others })
             (await ExistsAsync(s, kept.Id)).Should().BeTrue();
@@ -228,23 +329,7 @@ public class AlertInviteRepositoryPostgresTests(AlertInviteRepositoryPostgresTes
     }
 
     [Fact]
-    public async Task UnstagingTheStopTakesTheStagedDeletionsBackBeforeTheSave()
-    {
-        var s = await SeedAsync("unstage");
-        var maker = Guid.NewGuid();
-        var live = await MadeByAsync(s, maker);
-
-        await OnUnitAsync(s, async (r, ct) =>
-        {
-            r.UnstageRevokeLiveMadeBy(await r.StageRevokeLiveMadeByAsync(maker, Now, ct));
-            return 0;
-        });
-
-        (await ExistsAsync(s, live.Id)).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task CappingLowersTheExpiryOfOnlyTheMakersLaterLiveInvitesAndSkipsOnesStagedForDeletion()
+    public async Task CappingLowersTheExpiryOfOnlyTheMakersLaterLiveInvites()
     {
         var s = await SeedAsync("cap");
         var other = await SeedAsync("cap-other");
@@ -275,22 +360,5 @@ public class AlertInviteRepositoryPostgresTests(AlertInviteRepositoryPostgresTes
         (await ExpiryAsync(s, used.Id)).Should().Be(Now.AddDays(5));
         (await ExpiryAsync(s, others.Id)).Should().Be(Now.AddDays(5));
         (await ExpiryAsync(other, elsewhere.Id)).Should().Be(Now.AddDays(5));
-    }
-
-    [Fact]
-    public async Task CappingLeavesAnInviteStagedForDeletionToBeDeleted()
-    {
-        var s = await SeedAsync("cap-staged");
-        var maker = Guid.NewGuid();
-        var live = await MadeByAsync(s, maker, expires: Now.AddDays(5));
-
-        await OnUnitAsync(s, async (r, ct) =>
-        {
-            await r.StageRevokeLiveMadeByAsync(maker, Now, ct);
-            await r.CapLiveMadeByAsync(maker, Now.AddDays(1), ct);
-            return 0;
-        });
-
-        (await ExistsAsync(s, live.Id)).Should().BeFalse();
     }
 }

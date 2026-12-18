@@ -1,9 +1,10 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
-  getV4ApiLimits: () => ({ current: { maxDateSpanDays: 366 } }),
+  getV4ApiLimits: () => remoteQuery(() => ({ maxDateSpanDays: 366 })),
 }));
 
 import Harness from "./ReportsFilterSidebar.test-harness.svelte";

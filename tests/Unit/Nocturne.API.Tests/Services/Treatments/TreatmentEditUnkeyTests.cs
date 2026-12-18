@@ -56,14 +56,11 @@ public class TreatmentEditUnkeyTests
         _service = new TreatmentReadService(
             _projection.Object,
             Mock.Of<ITreatmentDecomposer>(),
-            _tempBasalRepo.Object,
-            _bolusRepo.Object,
-            _carbRepo.Object,
-            new Mock<IBGCheckRepository>().Object,
-            _noteRepo.Object,
-            new Mock<IDeviceEventRepository>().Object,
-            new Mock<IBolusCalculationRepository>().Object,
-            new Mock<IProfileActivationRepository>().Object,
+            TestLegacyRepositories.Of(
+                tempBasals: _tempBasalRepo.Object,
+                boluses: _bolusRepo.Object,
+                carbIntakes: _carbRepo.Object,
+                notes: _noteRepo.Object),
             Mock.Of<IStateSpanService>(),
             new NeverSentUpstream(),
             _logs);

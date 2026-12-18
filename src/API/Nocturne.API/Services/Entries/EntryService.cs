@@ -124,6 +124,8 @@ internal class EntryService : IEntryService
         string? uploader,
         CancellationToken cancellationToken = default)
     {
+        _processing.PurifyDocuments(processed);
+
         var probes = processed
             .Select(entry => new EntryDuplicateProbe(entry.Device, entry.Type, entry.Mills))
             .ToArray();
@@ -171,7 +173,7 @@ internal class EntryService : IEntryService
 
         LogReuploadLoop(processed.Count, stored, uploader);
 
-        var written = await CreateEntriesAsync(toWrite, cancellationToken: cancellationToken);
+        var written = await WriteEntriesAsync(toWrite, WriteOrigin.Live, cancellationToken);
 
         _logger.LogDebug("Wrote {Count} entries", written.Count);
 
@@ -262,6 +264,15 @@ internal class EntryService : IEntryService
         WriteOrigin origin = WriteOrigin.Live,
         CancellationToken cancellationToken = default)
     {
+        var entryList = entries.ToList();
+        _processing.PurifyDocuments(entryList);
+
+        return await WriteEntriesAsync(entryList, origin, cancellationToken);
+    }
+
+    private async Task<BulkWrite<Entry>> WriteEntriesAsync(
+        IEnumerable<Entry> entries, WriteOrigin origin, CancellationToken cancellationToken)
+    {
         var validEntries = entries
             .Where(e => !string.IsNullOrEmpty(e.Type) && ValidEntryTypes.Contains(e.Type))
             .ToList();
@@ -280,14 +291,22 @@ internal class EntryService : IEntryService
     /// <inheritdoc />
     public async Task<DecompositionResult> ImportEntriesAsync(
         IReadOnlyList<Entry> entries,
-        CancellationToken cancellationToken = default) =>
-        await _decomposer.DecomposeBatchAsync(entries, WriteOrigin.Backfill, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        _processing.PurifyDocuments(entries);
+
+        return await _decomposer.DecomposeBatchAsync(entries, WriteOrigin.Backfill, cancellationToken);
+    }
 
     /// <inheritdoc />
     public Task ImportSeededEntriesAsync(
         IReadOnlyList<Entry> entries,
-        CancellationToken cancellationToken = default) =>
-        _decomposer.ImportSeededAsync(entries, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        _processing.PurifyDocuments(entries);
+
+        return _decomposer.ImportSeededAsync(entries, cancellationToken);
+    }
 
     /// <inheritdoc />
     /// <returns>The updated <see cref="Entry"/>, or <see langword="null"/> if no entry with the given <paramref name="id"/> exists.</returns>

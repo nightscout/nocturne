@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -64,7 +65,7 @@ public class StateSpanRepositoryBlockTests : IDisposable
     {
         await BlockAsync(_context.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!, "override-erased");
 
-        var written = await _spans.BulkUpsertAsync([Override("override-erased"), Override("override-free")]);
+        var written = await _spans.BulkUpsertAsync([Override("override-erased"), Override("override-free")], WriteOrigin.Live);
 
         written.Select(w => (w.Span.OriginalId, w.Outcome)).Should().Equal(
             ("override-erased", (UpsertOutcome?)null),
@@ -77,7 +78,7 @@ public class StateSpanRepositoryBlockTests : IDisposable
     {
         await BlockAsync("notes", "override-free");
 
-        var written = await _spans.BulkUpsertAsync([Override("override-free")]);
+        var written = await _spans.BulkUpsertAsync([Override("override-free")], WriteOrigin.Live);
 
         written.Should().ContainSingle().Which.Outcome.Should().Be(UpsertOutcome.Created);
     }

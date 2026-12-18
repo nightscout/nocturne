@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 
 namespace Nocturne.API.Tests.Services.V4;
@@ -42,19 +43,19 @@ public class RefoldCareLinkPumpClockSpansJobTests
             });
         _statuses.Setup(d => d.PumpSuspensionWindowStartAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime from, DateTime _, CancellationToken _) => from);
-        _store.Setup(s => s.ResetPumpModeSpansAsync(It.IsAny<DateTime>(), It.IsAny<PumpFoldSpans>(), It.IsAny<CancellationToken>()))
-            .Callback((DateTime from, PumpFoldSpans spans, CancellationToken _) => _calls.Add($"reset {from:HH:mm} {spans}"))
+        _store.Setup(s => s.ResetPumpModeSpansAsync(It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<PumpFoldSpans>(), It.IsAny<CancellationToken>()))
+            .Callback((DateTime from, WriteOrigin _, PumpFoldSpans spans, CancellationToken _) => _calls.Add($"reset {from:HH:mm} {spans}"))
             .ReturnsAsync(0);
-        _store.Setup(s => s.CarryPumpModeSpansAsync(It.IsAny<IReadOnlyDictionary<string, DateTime>>(), It.IsAny<PumpFoldSpans>(), It.IsAny<CancellationToken>()))
-            .Callback((IReadOnlyDictionary<string, DateTime> opened, PumpFoldSpans spans, CancellationToken _) =>
+        _store.Setup(s => s.CarryPumpModeSpansAsync(It.IsAny<IReadOnlyDictionary<string, DateTime>>(), It.IsAny<WriteOrigin>(), It.IsAny<PumpFoldSpans>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyDictionary<string, DateTime> opened, WriteOrigin _, PumpFoldSpans spans, CancellationToken _) =>
                 _calls.Add($"carry {string.Join(",", opened.Keys.Order(StringComparer.Ordinal))} {spans}"))
             .ReturnsAsync(0);
-        _store.Setup(s => s.KeepPumpModeSpanEndsAsync(It.IsAny<DateTime>(), It.IsAny<PumpFoldSpans>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .Callback((DateTime from, PumpFoldSpans spans, bool moved, CancellationToken _) =>
+        _store.Setup(s => s.KeepPumpModeSpanEndsAsync(It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<PumpFoldSpans>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback((DateTime from, WriteOrigin _, PumpFoldSpans spans, bool moved, CancellationToken _) =>
                 _calls.Add($"ends {from:HH:mm} {spans}{(moved ? " moved" : "")}"))
             .ReturnsAsync(0);
-        _statuses.Setup(d => d.ReplayPumpModesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+        _statuses.Setup(d => d.ReplayPumpModesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, WriteOrigin _, CancellationToken _) =>
             {
                 _calls.Add("statuses");
                 return new Dictionary<string, DateTime>();

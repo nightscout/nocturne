@@ -8,13 +8,13 @@ namespace Nocturne.Connectors.Core.Tests.Utilities;
 
 public class ConnectorLegacyIdsTests
 {
-    [ConnectorRegistration("Declared", "declared", "DECLARED", "Declared", "declared-connector", LegacyIdPrefix = "declared")]
+    [ConnectorRegistration("Declared", "declared", "DECLARED", "Declared", "declared-connector", LegacyIdPrefix = "declared", Manufacturer = null, Relay = false)]
     private sealed class DeclaredConfig : BaseConnectorConfiguration;
 
-    [ConnectorRegistration("Sourced", "sourced", "SOURCED", "Sourced", "sourced-connector")]
+    [ConnectorRegistration("Sourced", "sourced", "SOURCED", "Sourced", "sourced-connector", Manufacturer = null, Relay = false)]
     private sealed class SourcedConfig : BaseConnectorConfiguration;
 
-    [ConnectorRegistration("Unsourced", "unsourced", "UNSOURCED", "Unsourced")]
+    [ConnectorRegistration("Unsourced", "unsourced", "UNSOURCED", "Unsourced", Manufacturer = null, Relay = false)]
     private sealed class UnsourcedConfig : BaseConnectorConfiguration;
 
     [Fact]
@@ -29,6 +29,18 @@ public class ConnectorLegacyIdsTests
     {
         new ConnectorLegacyIds("glooko").Of("kind", null, "x").Should().Be("glooko_kind__x");
     }
+
+    [Theory]
+    [InlineData("glooko_basal_12", "12")]
+    [InlineData("glooko_basal_", "")]
+    [InlineData("glooko_basal_12_3", "12_3")]
+    [InlineData("glooko_basal", null)]
+    [InlineData("glooko_basals_12", null)]
+    [InlineData("glooko_v2_basal_12", null)]
+    [InlineData("GLOOKO_basal_12", null)]
+    [InlineData("tandem_basal_12", null)]
+    public void KeyAfter_IsWhatFollowsTheKindInAKeyOfTheConnector(string legacyId, string? key) =>
+        new ConnectorLegacyIds("glooko").KeyAfter("basal", legacyId).Should().Be(key);
 
     [Fact]
     public void Hashed_IsThePrefixAndTheSha1OfThePrefixedParts()

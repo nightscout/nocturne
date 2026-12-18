@@ -1,5 +1,6 @@
 using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
 
@@ -86,6 +87,10 @@ public class ConnectionStream
     /// <summary>The product the origin handles name, or the cleaned identifier when none is recognized.</summary>
     [JsonPropertyName("name")]
     public string Name { get; set; } = string.Empty;
+
+    /// <inheritdoc cref="DataSourceInfo.Kind"/>
+    [JsonPropertyName("kind")]
+    public DataSourceKind? Kind { get; set; }
 
     [JsonPropertyName("sourceType")]
     public string SourceType { get; set; } = string.Empty;

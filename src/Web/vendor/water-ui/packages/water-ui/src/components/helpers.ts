@@ -1,5 +1,5 @@
-import { subscribePresentation } from '../api/presentation';
-import { createArtworkPlayer, type ArtworkPlayer, type PlayerProgressCallback, type PlayerState } from '../api/playback';
+import { type Presentation, subscribePresentation } from '../api/presentation';
+import { createArtworkPlayer, type ArtworkPlayer, type PaintedStill, type PlayerProgressCallback, type PlayerState } from '../api/playback';
 import type { WasmModule } from '../api/engine-host';
 import type { CropWindow } from '../types';
 import { type ArtworkId, type ArtworkOptions, type FitMode, type IconArtworkSource, type Surface, artworkAspect, detailForEdge } from '../types';
@@ -47,6 +47,67 @@ export interface MountOptions extends ArtworkOptions {
   liveStill?: boolean;
   /** See `PlayerOptions.stillUntilReady`. */
   stillUntilReady?: boolean;
+  /**
+   * See `PlayerOptions.paintedStill`. Handed to each player this mount
+   * creates until one of them releases it.
+   */
+  paintedStill?: PaintedStill;
+}
+
+/**
+ * Whether a player created with these options draws the finished still (or
+ * an unbaked icon's glyph) as the first thing on a page that has just loaded,
+ * where the engine is cold: the condition under which a component may render
+ * that still on the server. It reads only props, so the server and the
+ * hydrating client agree.
+ *
+ * Under `still` every source with a still draws it. Otherwise it takes
+ * `mode: 'static'`, or `auto` on the still-first terms of
+ * `PlayerOptions.stillUntilReady`. `live` and `baked` reveal from a blank
+ * sheet, which a still shown first would have to be blanked for.
+ */
+export function paintsStillFirst(
+  options: Pick<MountOptions, 'mode' | 'seed' | 'intensity' | 'releaseAfterFinish' | 'stillUntilReady'>,
+  presentation: Presentation,
+): boolean {
+  if (presentation === 'off') return false;
+  if (presentation === 'still') return true;
+  const mode = options.mode ?? 'auto';
+  if (mode === 'static') return true;
+  if (mode !== 'auto' || options.stillUntilReady === false) return false;
+  const customised = options.seed !== undefined || options.intensity !== undefined;
+  return options.releaseAfterFinish === true || !customised;
+}
+
+let surfacePins = 0;
+let unpinSurface: (() => void) | undefined;
+
+/**
+ * Keeps `data-nwc-surface` on `<html>` at {@link hostSurface} while any
+ * caller holds it. A server-rendered still of unknown surface ships both
+ * variants and picks one in CSS, which can test the class on `<html>` and
+ * the system preference but not a computed `color-scheme`; this attribute
+ * gives that CSS the exact answer once a script runs, and it overrides the
+ * rest. A host that knows its surface on the server can write the attribute
+ * itself.
+ */
+export function pinHostSurface(): () => void {
+  if (typeof document === 'undefined') return () => {};
+  const root = document.documentElement;
+  if (surfacePins++ === 0) {
+    root.dataset.nwcSurface = hostSurface();
+    unpinSurface = watchSurface((surface) => (root.dataset.nwcSurface = surface));
+  }
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    if (--surfacePins > 0) return;
+    unpinSurface?.();
+    unpinSurface = undefined;
+    // The attribute would go stale with nothing watching, and the CSS falls back to the class and the preference.
+    delete root.dataset.nwcSurface;
+  };
 }
 
 /** The page background the artwork sits on; matches Artwork.svelte's default. */
@@ -145,8 +206,14 @@ function resolveBox(containerWidth: number, containerHeight: number, options: Mo
 /**
  * Sizes the canvas to `box`. `keepBacking` changes only its CSS box: resizing
  * the backing store clears it, which a released live canvas cannot redraw.
+ *
+ * The components render their canvas hidden and it is shown here, placed: a
+ * server-rendered canvas has no fit box until a script measures its frame,
+ * and moving a visible element into one counts as a layout shift, though it
+ * is still blank.
  */
 export function applyCanvasFit(canvas: HTMLCanvasElement, box: FitBox, dpr: number, keepBacking = false): void {
+  canvas.style.visibility = '';
   canvas.style.position = 'absolute';
   canvas.style.left = `${box.offsetX}px`;
   canvas.style.top = `${box.offsetY}px`;
@@ -227,6 +294,14 @@ export function mountPlayer(frame: HTMLElement, canvas: HTMLCanvasElement, optio
   let player: ArtworkPlayer | undefined;
   let unready: (() => void) | undefined;
   let repaintTimer: ReturnType<typeof setTimeout> | undefined;
+  // Once a canvas frame has replaced the painted still it is gone for every later player.
+  let painted: PaintedStill | undefined = options.paintedStill && {
+    kind: options.paintedStill.kind,
+    release: () => {
+      painted = undefined;
+      options.paintedStill!.release();
+    },
+  };
 
   const stop = () => {
     clearTimeout(repaintTimer);
@@ -266,6 +341,7 @@ export function mountPlayer(frame: HTMLElement, canvas: HTMLCanvasElement, optio
       releaseAfterFinish: options.releaseAfterFinish,
       liveStill: options.liveStill ?? (options.scene ? false : undefined),
       stillUntilReady: options.stillUntilReady,
+      paintedStill: painted,
       startFinished,
       onProgress: options.onProgress,
       blendTicks: options.blendTicks,

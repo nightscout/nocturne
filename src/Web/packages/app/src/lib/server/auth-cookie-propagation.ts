@@ -6,7 +6,7 @@ import { AUTH_COOKIE_NAMES } from "../config/auth-cookies";
  */
 export interface CookieSetter {
   set(name: string, value: string, opts: CookieSetOptions & { path: string }): void;
-  delete(name: string, opts: { path: string; domain?: string }): void;
+  delete(name: string, opts: { path: string; domain?: string; secure?: boolean }): void;
 }
 
 export interface CookieSetOptions {
@@ -40,6 +40,10 @@ const AUTH_COOKIE_SET: ReadonlySet<string> = new Set([
   // device has to be forwarded or the device is listed as trusted and never recognised. Its
   // deletion matters too: the API clears it when the holder stops trusting this device.
   AUTH_COOKIE_NAMES.trustedDevice,
+  // An identity offer is read and answered through this server, so the API's deletion of an
+  // answered or ended one has to be forwarded or the browser keeps resending it.
+  AUTH_COOKIE_NAMES.pendingIdentityLink,
+  AUTH_COOKIE_NAMES.pendingIdentityLinkHttp,
 ]);
 
 /**
@@ -86,6 +90,8 @@ export function propagateAuthCookies(
       cookies.delete(parsed.name, {
         path: parsed.path ?? "/",
         ...(parsed.domain !== undefined ? { domain: parsed.domain } : {}),
+        // A browser ignores the expiry of a `__Host-` cookie that is not itself Secure.
+        ...(parsed.secure !== undefined ? { secure: parsed.secure } : {}),
       });
       continue;
     }
@@ -102,7 +108,17 @@ export function propagateAuthCookies(
     if (parsed.expires !== undefined) opts.expires = parsed.expires;
     if (parsed.domain !== undefined) opts.domain = parsed.domain;
 
-    cookies.set(parsed.name, parsed.value, opts);
+    // The API percent-encodes a value on the wire and cookies.set encodes it again.
+    cookies.set(parsed.name, decodeCookieValue(parsed.value), opts);
+  }
+}
+
+function decodeCookieValue(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch (error) {
+    if (error instanceof URIError) return value;
+    throw error;
   }
 }
 

@@ -424,7 +424,7 @@ public sealed class WrappedLinkService(
         Year = row.Year,
         SlideKind = WrappedLinkMapper.SlideKindOf(row.SlideKind),
         Final = row.Final,
-        Url = token is null ? null : $"https://{SubdomainParser.WrappedHostLabel}.{baseDomain.Value.BaseDomain}/{token}",
+        Url = token is null || baseDomain.Value.WrappedOrigin is not { } origin ? null : $"{origin}/{token}",
         CreatedAt = Utc(row.CreatedAt),
         ExpiresAt = Utc(row.ExpiresAt),
         EndsOn = DateOnly.FromDateTime(zone is null ? row.ExpiresAt : TimeZoneInfo.ConvertTimeFromUtc(Utc(row.ExpiresAt).UtcDateTime, zone)),
@@ -467,7 +467,7 @@ public sealed class WrappedLinkService(
 
     /// <summary>The token behind <paramref name="encrypted"/>, or null when there is none or it no longer decrypts.</summary>
     private string? Decrypt(string? encrypted) =>
-        encrypted is not null && secrets.CanDecrypt(encrypted) ? secrets.Decrypt(encrypted) : null;
+        encrypted is not null && secrets.TryDecrypt(encrypted, out var token) ? token : null;
 
     private sealed record LinkKey(Guid Subject, int Year, string Kind, string? SlideKind);
 

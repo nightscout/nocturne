@@ -61,7 +61,8 @@ public class ChartDataController : ControllerBase
         Scope.TherapyRead,
         Scope.HeartRateRead,
         Scope.StepCountRead,
-        Scope.SleepRead)]
+        Scope.SleepRead,
+        Scope.FoodRead)]
     [ResponseCache(Duration = 60, Location = ResponseCacheLocation.Client)]
     [ProducesResponseType(typeof(DashboardChartData), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

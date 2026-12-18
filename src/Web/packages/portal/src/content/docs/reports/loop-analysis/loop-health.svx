@@ -14,7 +14,7 @@ Loop health shows how the loop operated. Most tiles show a percentage of time.
 for. The last two tiles show the limits that your loop reported. The charts show
 the data for each hour of the day.
 
-The [Loop Analysis overview](/docs/reports/loop-analysis) tells you about the
+The [Loop analysis overview](/docs/reports/loop-analysis) tells you about the
 filters, net loop correction and how to read the charts. They are the same on
 all the pages.
 
@@ -46,7 +46,7 @@ time.
 ## Unrecorded delivery
 
 When the loop operates but there is no record of the pump delivery, the basal
-for that time is not known. Loop Analysis uses your schedule only for a gap of
+for that time is not known. Loop analysis uses your schedule only for a gap of
 3 hours or less, with records on the two sides. A large quantity of unrecorded
 delivery usually means that pump history does not arrive in Nocturne. It also
 makes the insulin figures on the other pages less complete.

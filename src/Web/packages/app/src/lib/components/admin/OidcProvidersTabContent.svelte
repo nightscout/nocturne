@@ -21,11 +21,12 @@
   import { fingerprintArtwork } from "#lib/watercolour-icons.js";
   import type { OidcProviderResponse } from "#lib/api/index.js";
   import ProviderIcon from "#lib/components/auth/ProviderIcon.svelte";
+  import MessageBanner from "#lib/forms/MessageBanner.svelte";
 
-  import type { ProviderActionNotice } from "./provider-action.svelte";
+  import type { Message } from "#lib/hooks/message-state.svelte.js";
 
   interface Props {
-    notice: ProviderActionNotice | null;
+    message: Message | null;
     providers: OidcProviderResponse[];
     configManaged: boolean;
     loading: boolean;
@@ -37,7 +38,7 @@
   }
 
   let {
-    notice,
+    message,
     providers,
     configManaged,
     loading,
@@ -63,12 +64,7 @@
         </Button>
       </CardHeader>
       <CardContent class="space-y-3">
-        {#if notice}
-          <Alert.Root variant={notice.failed ? "destructive" : "default"}>
-            <AlertTriangle class="h-4 w-4" />
-            <Alert.Description>{notice.text}</Alert.Description>
-          </Alert.Root>
-        {/if}
+        <MessageBanner {message} />
         {#if loading}
           <div class="flex items-center justify-center py-8">
             <Loader2 class="h-6 w-6 animate-spin text-muted-foreground" />

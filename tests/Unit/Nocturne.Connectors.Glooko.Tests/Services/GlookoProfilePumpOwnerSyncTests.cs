@@ -90,7 +90,7 @@ public class GlookoProfilePumpOwnerSyncTests
         private static GlookoConnectorService Service(HttpMessageHandler handler, Mock<IConnectorPublisher> publisher) =>
             new(new HttpClient(handler), new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
                 NullLogger<GlookoConnectorService>.Instance, Mock.Of<IRetryDelayStrategy>(), new StaticGlookoTokenProvider(),
-                publisher.Object, mealMatchLinker: null, timezoneTimelineService: null, timeProvider: null,
+                TimeProvider.System, publisher.Object, mealMatchLinker: null, timezoneTimelineService: null,
                 endpointPause: TimeSpan.Zero);
 
         private Mock<IConnectorPublisher> Publisher()

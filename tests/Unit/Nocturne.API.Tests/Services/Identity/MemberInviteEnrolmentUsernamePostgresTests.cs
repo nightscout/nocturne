@@ -1,8 +1,6 @@
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.Connectors.Core.Utilities;
@@ -61,13 +59,13 @@ public class MemberInviteEnrolmentUsernamePostgresTests(MemberInviteEnrolmentUse
         await members.SeedRolesAsync(tenant, Ct);
         var owner = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Owner, Ct))!.Value;
         var caretaker = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Caretaker, Ct))!.Value;
-        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         var maker = await subjects.CreateAsync(new NewSubject($"{slug}-owner"), Ct);
         (await members.AddMemberAsync(
             new NewTenantMember(tenant, maker, [owner]) { How = MembershipJoinHow.Direct, By = null }, Ct)).Should().BeTrue();
 
         var token = $"token-{Guid.NewGuid():N}";
-        await new MemberInviteRepository(contexts).CreateAsync(
+        await contexts.StoreMemberInviteAsync(
             new NewMemberInvite(
                 tenant, maker, HashUtils.Sha256Hex(token), [caretaker], null, null, false,
                 Now.UtcDateTime.AddDays(7), null, Now.UtcDateTime, null),
@@ -83,11 +81,10 @@ public class MemberInviteEnrolmentUsernamePostgresTests(MemberInviteEnrolmentUse
     private static MemberInviteService InviteService(SuppliedContextFactory contexts, ITenantMembershipRepository members) => new(
         members,
         new MemberInviteRepository(contexts),
-        new SubjectRepository(contexts, AccountLinkRoutes.Off),
+        new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
         contexts,
         Mock.Of<IJwtService>(),
         Mock.Of<ITenantRoleService>(),
-        Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example" }),
         new FakeTimeProvider(Now),
         NullLogger<MemberInviteService>.Instance,
         AccountLinkRoutes.Off,
@@ -159,7 +156,7 @@ public class MemberInviteEnrolmentUsernamePostgresTests(MemberInviteEnrolmentUse
         var s = await SeedAsync("subject-holder");
         var contexts = Contexts(s.Tenant);
         var members = new TenantMembershipRepository(contexts, AccountLinkRoutes.Off);
-        var holder = await new SubjectRepository(contexts, AccountLinkRoutes.Off)
+        var holder = await new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject("subject-holder", Username: "sam"), Ct);
         var caretaker = (await members.FindRoleIdBySlugAsync(s.Tenant, RoleSeeds.Caretaker, Ct))!.Value;
         (await members.AddMemberAsync(
@@ -187,7 +184,7 @@ public class MemberInviteEnrolmentUsernamePostgresTests(MemberInviteEnrolmentUse
         var s = await SeedAsync("except");
         var contexts = Contexts(s.Tenant);
         var members = new TenantMembershipRepository(contexts, AccountLinkRoutes.Off);
-        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         var caretaker = (await members.FindRoleIdBySlugAsync(s.Tenant, RoleSeeds.Caretaker, Ct))!.Value;
         var onSubject = await subjects.CreateAsync(new NewSubject("on-subject", Username: "sam"), Ct);
         var onMembership = await subjects.CreateAsync(new NewSubject("on-membership"), Ct);

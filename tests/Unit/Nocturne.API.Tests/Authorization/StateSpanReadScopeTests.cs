@@ -109,7 +109,7 @@ public class StateSpanReadScopeTests
     {
         var httpContext = new DefaultHttpContext();
         httpContext.Items["GrantedScopes"] = (IReadOnlySet<string>)new HashSet<string>(scopes);
-        return new StateSpansController(service.Object, Mock.Of<ISignalRBroadcastService>())
+        return new StateSpansController(service.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };

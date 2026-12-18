@@ -206,11 +206,11 @@ public class GlookoDeviceClockProbeTests
                 Logger.Object,
                 Mock.Of<IRetryDelayStrategy>(),
                 new StaticGlookoTokenProvider(),
+                new FakeTimeProvider(Instant),
                 Publisher.Object,
                 mealMatchLinker: null,
                 timezoneTimelineService: Timeline.Object,
                 deviceClockService: DeviceClock.Object,
-                timeProvider: new FakeTimeProvider(Instant),
                 endpointPause: TimeSpan.Zero);
 
             return service.SyncDataAsync(

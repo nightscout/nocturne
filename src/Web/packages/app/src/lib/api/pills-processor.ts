@@ -451,6 +451,8 @@ export function processIOB(
       if (typeof iobValue === "number") {
         iobFromDevice = {
           iob: iobValue,
+          // MiniMed Connect: a product name, not copy.
+          // @wc-ignore
           source: status.connect !== undefined ? "MM Connect" : "Pump",
           device: status.device,
           display: `${iobValue.toFixed(2)}U`,

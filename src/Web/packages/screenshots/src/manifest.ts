@@ -32,6 +32,25 @@ async function inviteAGuest({ fetch }: ArrangeContext): Promise<Record<string, s
 }
 
 /**
+ * Registers the example app of the Connecting your app guide, so the consent screen names it. The
+ * guide's PKCE challenge is RFC 7636's worked example; the screen only shows that one was sent.
+ */
+async function registerGuideApp({ fetch }: ArrangeContext): Promise<Record<string, string>> {
+	const registered = await fetch('/api/oauth/register', {
+		method: 'POST',
+		body: {
+			client_name: 'GlucoTracker',
+			software_id: 'com.example.glucotracker',
+			redirect_uris: ['com.example.glucotracker:/oauth/callback'],
+			scope: 'glucose.read treatments.read',
+		},
+	});
+	const clientId = stringField(registered, 'client_id');
+	if (!clientId) throw new Error('registering the example app returned no client_id');
+	return { clientId };
+}
+
+/**
  * Clicks `trigger` until `opened` appears. The settle check cannot tell a server-rendered page from a
  * hydrated one, and a click that lands before hydration is dropped without a trace. Only for a
  * trigger that opens and never closes: once `opened` shows, or `trigger` is gone, it stops clicking.
@@ -127,11 +146,29 @@ async function showOnly(page: Page, container: string, keep: string[]): Promise<
 	await page.addStyleTag({ content: `${container} > :not(${keep.join(', ')}) { display: none !important; }` });
 }
 
-async function seededClockFace({ fetch }: ArrangeContext): Promise<Record<string, string>> {
+/** The face the sample data seeds; {@link aSecondClockFace} adds another beside it. */
+const SEEDED_CLOCK_NAME = 'Bedside Clock';
+const SECOND_CLOCK_NAME = 'Kitchen display';
+
+async function clockFaces({ fetch }: ArrangeContext): Promise<unknown[]> {
 	const faces = await fetch('/api/v4/clockfaces');
-	const clockId = stringField(Array.isArray(faces) ? faces[0] : undefined, 'id');
-	if (!clockId) throw new Error('the seeded tenant has no clock face');
+	return Array.isArray(faces) ? faces : [];
+}
+
+async function seededClockFace(context: ArrangeContext): Promise<Record<string, string>> {
+	const face = (await clockFaces(context)).find((f) => stringField(f, 'name') === SEEDED_CLOCK_NAME);
+	const clockId = stringField(face, 'id');
+	if (!clockId) throw new Error(`the seeded tenant has no "${SEEDED_CLOCK_NAME}" clock face`);
 	return { clockId };
+}
+
+/** A list of one face reads as a placeholder; a second, made from the starter face, reads as a list. */
+async function aSecondClockFace(context: ArrangeContext): Promise<Record<string, string>> {
+	const faces = await clockFaces(context);
+	if (!faces.some((f) => stringField(f, 'name') === SECOND_CLOCK_NAME)) {
+		await context.fetch('/api/v4/clockfaces', { method: 'POST', body: { name: SECOND_CLOCK_NAME } });
+	}
+	return {};
 }
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -435,7 +472,7 @@ export const definitions: ScreenshotDefinition[] = [
 	},
 	{
 		id: 'connect-data-source',
-		route: '/setup/connect',
+		route: '/setup/connect-data',
 		scenario: 'first-run',
 		alt: 'The Connect a Data Source step of setup. Each service Nocturne can collect readings from, and each phone app that can send readings to it, is listed as a tile you pick from.',
 	},
@@ -506,6 +543,18 @@ export const definitions: ScreenshotDefinition[] = [
 		alt: 'The Add food form, expanded. The top row takes the name, the carbs, the portion those carbs are for, the unit that portion is measured in, and whether the food is low, medium or high GI. Underneath it, a second row adds fat, protein, energy in kilocalories, and a category and subcategory to group the food under.',
 	},
 	{
+		id: 'meals-list',
+		route: '/meals',
+		scenario: 'patient',
+		alt: 'The Meals page. A toolbar across the top holds the date range, a search box, a filter by food and an unattributed only filter. Under it the meals are grouped by day, newest first, with each row giving the time, the meal name, the carbs and the insulin given for it.',
+	},
+	{
+		id: 'connections-list',
+		route: '/settings/connectors',
+		scenario: 'patient',
+		alt: 'The Connectors and Apps page. Each app, API token and connector that sends data to this site is one row, with its name, its status and how many records it sent in the last 30 days.',
+	},
+	{
 		id: 'deduplication-card',
 		route: '/settings/data-quality',
 		scenario: 'patient',
@@ -523,14 +572,82 @@ export const definitions: ScreenshotDefinition[] = [
 		scenario: 'patient',
 		alt: 'The Ambulatory Glucose Profile report. It stacks every day of the chosen date range onto one 24-hour graph, drawing a middle line with shaded bands around it, and lists the share of time spent in each glucose range beside it.',
 	},
+	// The report pages below are photographed as the screen a reader lands on. Their figures come
+	// from the seeded data, so every one of them moves a little on each capture.
+	{
+		id: 'report-readings',
+		route: '/reports/readings',
+		scenario: 'patient',
+		alt: 'The Readings report for the last 7 days. One long chart plots every glucose reading as a dot, with markers for boluses and carb entries and tracks for basal, insulin on board and carbs on board underneath. A smaller chart of the whole period sits under it for zooming in.',
+	},
+	{
+		id: 'report-treatments',
+		route: '/reports/treatments',
+		scenario: 'patient',
+		alt: 'The Treatment Log for the last 7 days. A strip across the top gives the number of records, the total bolus insulin and the total carbs. Tiles under it filter by type: insulin, carbs, BG checks, notes and device events. The table below lists each record with its time, type and amounts.',
+	},
+	{
+		id: 'report-week-to-week',
+		route: '/reports/week-to-week',
+		scenario: 'patient',
+		alt: 'The Week to Week report. Seven coloured lines, one for each day of the week, are drawn on one 24-hour chart of glucose, with arrows above it to move back or forward a week.',
+	},
+	{
+		id: 'report-year-overview',
+		route: '/reports/year-overview',
+		scenario: 'patient',
+		alt: 'The Year Overview report. A calendar of the year has one small square for each day, coloured by that day\'s average glucose, with a menu above it to colour the days by another figure and a colour scale beside the menu.',
+	},
+	{
+		id: 'report-site-change-impact',
+		route: '/reports/site-change-impact',
+		scenario: 'patient',
+		alt: 'The Site Change Impact report. A chart lays the glucose around every site change on top of each other, from 12 hours before the change to 24 hours after it, as a middle line with shaded bands. Figures under it compare the average glucose and the time in range before and after the change.',
+	},
+	{
+		id: 'report-sleep',
+		route: '/reports/sleep',
+		scenario: 'patient',
+		alt: 'The Sleep and Overnight report. Two strips of figures across the top give the average sleep, the nights tracked, the sleep score and heart rate variability, then the overnight time in range, the dawn rise and the overnight lows. Charts of each night\'s sleep and glucose follow.',
+	},
+	{
+		id: 'report-steps',
+		route: '/reports/steps',
+		scenario: 'patient',
+		alt: 'The Step Count report. Figures across the top give the total steps, the daily average and the length of the period. Under them, the actogram has one row for each day, with bars for the steps and a line of glucose readings on the same row.',
+	},
+	{
+		id: 'custom-report-starters',
+		route: '/reports/custom/new',
+		scenario: 'patient',
+		// The whole list is several screens tall; the top of the page shows how it is laid out.
+		prepare: async (page) => {
+			await page.getByTestId('report-starters').waitFor();
+		},
+		alt: 'The New custom report page. Under the heading Start with a question, the questions are in groups, starting with Glucose and then Lows and highs. Each question has a line under it that tells what its chart shows, and an arrow to open it.',
+	},
+	{
+		id: 'custom-report-workspace',
+		route: '/reports/custom/new',
+		scenario: 'patient',
+		prepare: async (page) => {
+			await openWith(page.getByText('Is there a dawn rise?'), page.getByTestId('chart-preview'));
+		},
+		alt: 'A custom report started from the question Is there a dawn rise?. Above the chart, one sentence says what it shows. The chart draws glucose over a typical day as a middle line with shaded bands for the 10 to 90 and 25 to 75 percent ranges, over the target range. At the side, the list On this chart names its three signals, with Add a signal under them, then the settings for grouping the days.',
+		anchors: {
+			caption: '[data-testid="chart-caption"]',
+			signals: '[data-testid="signal-rail"]',
+		},
+	},
 	{
 		id: 'loop-analysis-filter-bar',
 		route: '/reports/loop-analysis/daily-profile?days=7',
 		scenario: 'patient',
 		// The Loop Analysis filters sit under the date range in the reports Filters panel, below
-		// the fold of its own scroll area.
+		// the fold of its own scroll area. The panel opens from the report actions menu.
 		prepare: async (page) => {
-			await page.getByRole('button', { name: 'Filters', exact: true }).click();
+			await page.getByRole('button', { name: 'Report actions' }).click();
+			await page.getByRole('menuitem', { name: 'Filters', exact: true }).click();
 			const filters = page.getByTestId('loop-analysis-filters');
 			await filters.waitFor();
 			await filters.scrollIntoViewIfNeeded();
@@ -702,7 +819,8 @@ export const definitions: ScreenshotDefinition[] = [
 		id: 'clock-list',
 		route: '/clock',
 		scenario: 'patient',
-		alt: 'The Clock page, listing the clock faces saved on this instance. One called Bedside Clock is shown as a card: a small live copy of the face on top, then the date it was last changed and buttons to edit it or open it full screen. A New Clock button sits in the page header.',
+		arrange: aSecondClockFace,
+		alt: 'The Clock page, listing the clock faces saved on this instance: one called Bedside Clock and one called Kitchen display. Each is a card with a small live copy of the face on top, then the date it was last changed and buttons to edit it or open it full screen. A New Clock button sits in the page header.',
 	},
 	{
 		id: 'clock-example',
@@ -737,6 +855,15 @@ export const definitions: ScreenshotDefinition[] = [
 			passkey: '[data-testid="passkey-sign-in"]',
 			'request-membership': '[data-testid="request-membership-link"]',
 		},
+	},
+	{
+		id: 'oauth-consent',
+		route:
+			'/oauth/consent?client_id={clientId}&redirect_uri=com.example.glucotracker%3A%2Foauth%2Fcallback&scope=glucose.read%20treatments.read&state=docs&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256',
+		scenario: 'patient',
+		arrange: registerGuideApp,
+		clip: '[data-testid="oauth-consent-card"]',
+		alt: 'The consent screen Nocturne shows when an app asks for access. GlucoTracker wants to access your Nocturne data. A warning says the app is not in the known app directory, a line gives the address that approving sends access to, and a list gives what the app asks to do: view glucose readings and view treatments. A note says the app cannot delete your data. A box offers to share only the last 24 hours of data, and Deny and Approve buttons are at the bottom.',
 	},
 	{
 		id: 'request-membership-dialog',
@@ -951,9 +1078,11 @@ export const definitions: ScreenshotDefinition[] = [
 		route: '/trackers',
 		scenario: 'patient',
 		arrange: sensorTrackerWithThresholds,
+		// Three steps are taller than the editor's 90% of a desktop-high window.
+		viewport: 'desktop-tall',
 		prepare: (page) => centreInTrackerEditor(page, 'tracker-thresholds'),
 		clip: '[data-testid="tracker-thresholds"]',
-		alt: 'The Notification Thresholds list inside the tracker editor, with three steps: an Info notice a day before the sensor ends, a Warning two hours before, and an Urgent alert once it has run its full ten days. Each step has a level, a number of hours, a Channels button for choosing where it is delivered, and a message on the line below.',
+		alt: 'The Notification thresholds list inside the tracker editor, with three steps: an Info notice 1 day before the sensor ends, a Warning 2 hours before it ends, and an Urgent alert 10 days after it starts. Each step has a level, a time made of a number, a unit and before it ends or after it starts, a Channels button for choosing where it is delivered, and a message.',
 	},
 	{
 		id: 'tracker-complete-dialog',

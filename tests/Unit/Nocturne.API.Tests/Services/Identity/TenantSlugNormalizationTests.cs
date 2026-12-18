@@ -1,10 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Nocturne.API.Configuration;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Entities;
@@ -31,20 +29,13 @@ public sealed class TenantSlugNormalizationTests : IDisposable
         var contexts = _db.ContextFactory.AsNocturneFactory();
         var revocation = new GrantRevocationService(
             new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions()));
-        return new TenantService(
+        return TestTenantService.Build(
             contexts,
-            Tenants(),
-            new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
-            new SubjectRepository(contexts, AccountLinkRoutes.Off),
-            new MemoryCache(new MemoryCacheOptions()),
-            Options.Create(new OperatorConfiguration()),
-            Mock.Of<IHttpClientFactory>(),
-            new TenantRoleService(
+            tenants: Tenants(),
+            roles: new TenantRoleService(
                 new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System,
                 Mock.Of<IMemberInviteRepository>(), new TeamRepository(contexts), contexts, revocation),
-            revocation,
-            TimeProvider.System,
-            NullLogger<TenantService>.Instance, AccountLinkRoutes.Off, InertTeamStaff.Announcer());
+            revocation: revocation);
     }
 
     private async Task<Guid> SeedSubjectAsync()

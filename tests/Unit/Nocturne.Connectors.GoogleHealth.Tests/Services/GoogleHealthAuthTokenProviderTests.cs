@@ -179,7 +179,7 @@ public class GoogleHealthAuthTokenProviderTests
     public async Task Malformed_cached_scopes_are_discarded_before_refreshing()
     {
         var tenantId = Guid.NewGuid();
-        var cache = new ConnectorTokenCache();
+        var cache = new ConnectorTokenCache(TimeProvider.System);
         await cache.SetAsync("GoogleHealth", tenantId, new ConnectorSession(
             "access-token",
             DateTime.UtcNow.AddHours(1),
@@ -216,13 +216,13 @@ public class GoogleHealthAuthTokenProviderTests
         var tenantAccessor = SettableTenantAccessor.Resolved(tenantId ?? Guid.NewGuid());
         return new GoogleHealthAuthTokenProvider(
             new HttpClient(handler),
-            cache ?? new ConnectorTokenCache(clock),
+            cache ?? new ConnectorTokenCache(clock ?? TimeProvider.System),
             new ConnectorServerResolver<GoogleHealthConnectorConfiguration>(null, null, null),
             tenantAccessor,
             TestPlatform.Options(),
             NullLogger<GoogleHealthAuthTokenProvider>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            clock);
+            clock ?? TimeProvider.System);
     }
 
     private static GoogleHealthConnectorConfiguration Configuration(string refreshToken) => new()

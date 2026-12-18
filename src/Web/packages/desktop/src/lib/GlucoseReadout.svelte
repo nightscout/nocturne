@@ -26,7 +26,7 @@
   const displayBG = $derived(formatGlucoseValue(reading.sgvMgdl, units));
   const delta = $derived(reading.deltaMgdl ?? 0);
   const direction = $derived(reading.direction ?? "Flat");
-  const displayDelta = $derived(formatGlucoseDelta(delta, units));
+  const displayDelta = $derived(formatGlucoseDelta(delta, units, "en"));
   const angle = $derived(trendAngle(delta));
 
   const timeAgo = $derived(relativeAge(reading.mills, navigator.language, { now }));

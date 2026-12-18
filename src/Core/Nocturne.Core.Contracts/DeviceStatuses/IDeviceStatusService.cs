@@ -56,6 +56,7 @@ public interface IDeviceStatusService
     /// write-back skips for the Nightscout connector's own.
     /// </remarks>
     /// <param name="source">The connector the statuses came from, or <c>null</c> for an upload.</param>
+    /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <returns>
     /// The statuses as reads serve them, or as given when not announced, carrying how many of their
     /// records were not written because the user had deleted them.
@@ -124,7 +125,8 @@ public interface IDeviceStatusService
     /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpModeSpansAsync"/>).
     /// </returns>
     Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
-        IReadOnlyCollection<Guid> snapshotIds, CancellationToken cancellationToken = default);
+        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The stored pump snapshots dated from <paramref name="from"/> on and stored after

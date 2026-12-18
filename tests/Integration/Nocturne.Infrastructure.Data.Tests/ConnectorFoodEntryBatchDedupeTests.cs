@@ -32,7 +32,7 @@ public class ConnectorFoodEntryBatchDedupeTests(ConnectorFoodEntryBatchDedupeTes
         TestContexts.Context(database.AppConnectionString, tenant, npgsql: TestContexts.Retrying);
 
     private ConnectorFoodEntryRepository Repository(NocturneDbContext context) =>
-        new(context.AsFactory(), NullLogger<ConnectorFoodEntryRepository>.Instance);
+        new(context.AsFactory(), NullLogger<ConnectorFoodEntryRepository>.Instance, time: TimeProvider.System);
 
     [Fact]
     public async Task Two_imports_sharing_a_key_save_one_row_and_resolve_to_it()

@@ -2,7 +2,6 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 
@@ -31,8 +30,7 @@ public class NightscoutDeviceStatusWriteBackSink(
 
     protected override string Endpoint => "/api/v1/devicestatus";
 
-    protected override bool ShouldSkip(DeviceStatus item)
-        => item.DataSource == DataSources.NightscoutConnector;
+    protected override string? DataSourceOf(DeviceStatus item) => item.DataSource;
 
     protected override bool IsAlreadyStored(string refusal)
         => refusal.Contains("E11000", StringComparison.Ordinal);

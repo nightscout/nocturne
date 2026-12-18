@@ -11,10 +11,10 @@
 </script>
 
 <FirstReadingChartArea {bypass} {recentHistoryReady} {hasRecentHistory}>
-  {#snippet chart(chartVisible)}
+  {#snippet chart(chartStays)}
     <div>
       CHART SHOWN
-      <span data-testid="coach-eligible">{chartVisible ? "yes" : "no"}</span>
+      <span data-testid="coach-eligible">{chartStays ? "yes" : "no"}</span>
     </div>
   {/snippet}
 </FirstReadingChartArea>

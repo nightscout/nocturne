@@ -889,10 +889,10 @@ public partial class TenantOverviewService : ITenantOverviewService
 
         foreach (var tracker in trackers ?? [])
         {
-            if (tracker.Urgency >= NotificationUrgency.Warn)
+            if (tracker.Urgency is { } urgency && urgency >= NotificationUrgency.Warn)
             {
                 reasons.Add(new(
-                    TenantOverviewAttentionKind.TrackerDue, tracker.Urgency,
+                    TenantOverviewAttentionKind.TrackerDue, urgency,
                     TrackerName: tracker.Name, HoursUntilEvent: tracker.HoursUntilEvent));
             }
         }

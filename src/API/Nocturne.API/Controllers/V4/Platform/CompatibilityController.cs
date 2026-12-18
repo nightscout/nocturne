@@ -271,21 +271,26 @@ public class CompatibilityController : ControllerBase
 
         var queryPath = request.QueryPath.StartsWith("/") ? request.QueryPath : "/" + request.QueryPath;
         var isPost = request.Method?.ToUpperInvariant() == "POST";
-        var forwarded = new ClonedRequest
+        ClonedRequest Forwarded(string contentType)
         {
-            Method = isPost ? "POST" : "GET",
-            Path = queryPath,
-            ContentType = "application/json",
-            Body = isPost && !string.IsNullOrEmpty(request.RequestBody)
-                ? System.Text.Encoding.UTF8.GetBytes(request.RequestBody)
-                : null,
-        };
-        if (!string.IsNullOrWhiteSpace(request.ApiSecret))
-        {
-            forwarded.Headers["api-secret"] = [request.ApiSecret];
+            var forwarded = new ClonedRequest
+            {
+                Method = isPost ? "POST" : "GET",
+                Path = queryPath,
+                ContentType = contentType,
+                Body = isPost && !string.IsNullOrEmpty(request.RequestBody)
+                    ? System.Text.Encoding.UTF8.GetBytes(request.RequestBody)
+                    : null,
+            };
+            if (!string.IsNullOrWhiteSpace(request.ApiSecret))
+            {
+                forwarded.Headers[ForwardedRequestMessage.ApiSecretHeader] = [request.ApiSecret];
+            }
+            return forwarded;
         }
 
-        var nightscout = await forwarding.ForwardManualTestAsync(address, forwarded, cancellationToken);
+        var nightscout = await forwarding.ForwardManualTestAsync(
+            address, Forwarded("application/json"), cancellationToken);
         if (nightscout.Refused)
         {
             return this.BadRequestProblem(nightscout.ErrorMessage!);
@@ -326,21 +331,8 @@ public class CompatibilityController : ControllerBase
             using var nocturneClient = _httpClientFactory.CreateClient(
                 CompatibilityProxyServiceExtensions.ManualTestNocturneHttpClientName
             );
-            using var ncRequest = new HttpRequestMessage(isPost ? HttpMethod.Post : HttpMethod.Get, nocturneUrl);
-
-            if (!string.IsNullOrWhiteSpace(request.ApiSecret))
-            {
-                ncRequest.Headers.Add("api-secret", request.ApiSecret);
-            }
-
-            if (!string.IsNullOrEmpty(request.RequestBody) && isPost)
-            {
-                ncRequest.Content = new StringContent(
-                    request.RequestBody,
-                    System.Text.Encoding.UTF8,
-                    "application/json"
-                );
-            }
+            using var ncRequest = ForwardedRequestMessage.Build(
+                Forwarded("application/json; charset=utf-8"), nocturneUrl);
 
             using var ncResponse = await nocturneClient.SendAsync(ncRequest, cancellationToken);
             ncStopwatch.Stop();

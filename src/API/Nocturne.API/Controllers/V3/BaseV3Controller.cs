@@ -656,17 +656,33 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// values. Food keeps neither, so a faithful check would refuse every v3 food PUT. A settings document
     /// Nocturne took without them, as its create does not require them, takes a first one, as a document
     /// without <c>app</c> or <c>device</c> does.</item>
+    /// <item>A profile that matched a create holds no <c>date</c> or <c>utcOffset</c> it can be compared on
+    /// (<see cref="TakesFirstUploadTime"/>).</item>
     /// <item>An <c>eventType</c> sent for a stored Temp Basal is not refused: the update is answered as a
     /// success and not written (<see cref="LeavesTempBasal"/>).</item>
     /// </list>
     /// </remarks>
-    private static bool IsUnchecked(V3Collection collection, string field, bool holds, JsonObject stored) =>
+    private static bool IsUnchecked(V3Collection collection, string field, bool holds, JsonObject stored, bool deduplication) =>
         field switch
         {
-            "date" or "utcOffset" => collection == V3Collection.Food || (collection == V3Collection.Settings && !holds),
+            "date" or "utcOffset" => collection == V3Collection.Food
+                || (!holds && (collection == V3Collection.Settings || TakesFirstUploadTime(collection, deduplication))),
             "eventType" => collection == V3Collection.Treatments && StringOf(stored["eventType"]) == "Temp Basal",
             _ => false,
         };
+
+    /// <summary>
+    /// Whether the <c>date</c> and <c>utcOffset</c> of a create that matched a stored document go unread from its
+    /// <c>created_at</c>, and a document that holds none takes a first one.
+    /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout stores a document's <c>date</c> and <c>utcOffset</c> when it is created, from
+    /// the <c>created_at</c> its client sent. A profile is served the time its row was written as its
+    /// <c>created_at</c>, so a date read from that matches no upload, and a client posting the same profile again
+    /// without a <c>date</c> would be refused for it.
+    /// </remarks>
+    private static bool TakesFirstUploadTime(V3Collection collection, bool deduplication) =>
+        deduplication && collection == V3Collection.Profile;
 
     /// <summary>
     /// The sent immutable text fields as Nightscout 15.0.9 compares them, which purifies the body before it
@@ -675,7 +691,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// </summary>
     private void Purify(V3Collection collection, JsonObject sent)
     {
-        if (collection is not (V3Collection.Treatments or V3Collection.Entries))
+        if (collection is not (V3Collection.Treatments or V3Collection.Entries or V3Collection.DeviceStatus))
             return;
 
         var text = new JsonObject();
@@ -689,7 +705,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
             return;
 
         var before = ToServedDocument(probe);
-        _documentProcessingService.SanitizeNamed((IProcessableDocument)probe, [.. text.Select(field => field.Key)]);
+        _documentProcessingService.SanitizeNamed(probe, [.. text.Select(field => field.Key)]);
         var after = ToServedDocument(probe);
         foreach (var (field, _) in text)
         {
@@ -756,12 +772,13 @@ public abstract class BaseV3Controller<T> : ControllerBase
         // instant of a stored created_at accepted. The stored side is read as Nightscout's create would have
         // stored it, through ParseDate, so a client restating the date and utcOffset that create gives is accepted.
         var kept = (JsonObject)stored.DeepClone();
-        ParseDate(kept);
+        if (!TakesFirstUploadTime(collection, deduplication))
+            ParseDate(kept);
 
         foreach (var field in ImmutableFields)
         {
             if (sent.TryGetPropertyValue(field, out var value)
-                && !IsSameAsStored(collection, field, value, kept, id))
+                && !IsSameAsStored(collection, field, value, kept, id, deduplication))
                 return ImmutableFieldRefusal(field);
         }
 
@@ -786,14 +803,15 @@ public abstract class BaseV3Controller<T> : ControllerBase
         && sent.TryGetPropertyValue("eventType", out var eventType)
         && StringOf(eventType) != "Temp Basal";
 
-    private static bool IsSameAsStored(V3Collection collection, string field, JsonNode? value, JsonObject stored, string id)
+    private static bool IsSameAsStored(
+        V3Collection collection, string field, JsonNode? value, JsonObject stored, string id, bool deduplication)
     {
         if (field == "identifier" && StringOf(value) == id)
             return true;
 
         stored.TryGetPropertyValue(field, out var storedValue);
         var holds = IsStored(collection, field, storedValue);
-        if (IsUnchecked(collection, field, holds, stored))
+        if (IsUnchecked(collection, field, holds, stored, deduplication))
             return true;
 
         if (holds)

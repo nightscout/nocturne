@@ -571,15 +571,15 @@ public class DuplicateFlagEquivalenceTests(DuplicateFlagEquivalenceTests.Databas
         [
             SpanModel("mylife-connector", "a", start, end: null),
             SpanModel("glooko-connector", "b", start.AddSeconds(10), end: null),
-        ]);
+        ], WriteOrigin.Live);
         var flagged = await FlaggedAsync(tenant, "state_spans");
         flagged.Should().ContainSingle();
 
         var copy = await LegacySpanAsync(tenant, flagged[0]);
-        await repository.BulkUpsertAsync([SpanModel(copy.Source!, copy.LegacyId!, copy.StartTimestamp, end: start.AddHours(1))]);
+        await repository.BulkUpsertAsync([SpanModel(copy.Source!, copy.LegacyId!, copy.StartTimestamp, end: start.AddHours(1))], WriteOrigin.Live);
         (await FlaggedAsync(tenant, "state_spans")).Should().Equal(flagged, "a re-send by original id");
 
-        await repository.UpdateStateSpanAsync(copy.LegacyId!, SpanModel(copy.Source!, copy.LegacyId!, copy.StartTimestamp, end: start.AddHours(2)));
+        await repository.UpdateStateSpanAsync(copy.LegacyId!, SpanModel(copy.Source!, copy.LegacyId!, copy.StartTimestamp, end: start.AddHours(2)), WriteOrigin.Live);
         (await FlaggedAsync(tenant, "state_spans")).Should().Equal(flagged, "an update by id");
         (await MismatchesAsync(tenant)).Should().BeEmpty();
     }

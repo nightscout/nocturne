@@ -180,22 +180,6 @@
     return reachedUrgency(instance, Date.now());
   }
 
-  // Level styling
-  function getLevelStyle(level: NotificationUrgency | null): string {
-    switch (level) {
-      case NotificationUrgency.Urgent:
-        return "border-red-500 bg-red-500/10";
-      case NotificationUrgency.Hazard:
-        return "border-orange-500 bg-orange-500/10";
-      case NotificationUrgency.Warn:
-        return "border-yellow-500 bg-yellow-500/10";
-      case NotificationUrgency.Info:
-        return "border-blue-500 bg-blue-500/10";
-      default:
-        return "";
-    }
-  }
-
   function openEditDefinition(def: TrackerDefinitionDto) {
     editingDefinition = def;
     editDraft = draftFrom(def);
@@ -386,7 +370,6 @@
         {openDeleteInstanceDialog}
         {getInstanceLevel}
         {getTimeRemaining}
-        {getLevelStyle}
         {formatAge}
         {formatDate}
       />

@@ -43,6 +43,13 @@ public class MealEvent
     public TreatmentFood[] Foods { get; set; } = [];
 
     /// <summary>
+    /// The connector food entries matched to this meal's carb intakes, oldest first: each logged food as its
+    /// source recorded it, with every nutrient it sent.
+    /// </summary>
+    [JsonPropertyName("connectorEntries")]
+    public ConnectorFoodEntry[] ConnectorEntries { get; set; } = [];
+
+    /// <summary>
     /// Sum of all <see cref="CarbIntake.Carbs"/> in this meal event (grams).
     /// </summary>
     [JsonPropertyName("totalCarbs")]

@@ -23,5 +23,8 @@ export function isChapterId(value: unknown): value is ChapterId {
   return isOneOf(CHAPTER_IDS, value);
 }
 
+/** The chapter the story opens on, and the one the notice screens sit under. */
+export const COVER_CHAPTER = "Cover";
+
 /** The chapter of the people who followed along, and of the setup. */
 export const CREW_CHAPTER = "Crew";

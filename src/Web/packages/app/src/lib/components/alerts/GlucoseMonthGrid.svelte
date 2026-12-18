@@ -20,6 +20,7 @@
   import { getPunchCardData } from "#lib/api/generated/statistics.generated.remote.js";
   import { weekdayLabels } from "#lib/components/calendar/calendar-date.js";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
+  import { daysGlucoseCeiling } from "#lib/utils/days-glucose-ceiling.js";
   import { formatLocale } from "#lib/utils/formatting.js";
 
   export interface GlucoseMonthGridDay {
@@ -29,6 +30,8 @@
     /** True for days strictly later than `maxValue`. */
     disabled: boolean;
     entries: { mills: number; mgdl: number }[];
+    /** The one glucose ceiling of every day in the grid, in mg/dL; null without readings. */
+    ceiling: number | null;
   }
 
   interface Props {
@@ -104,6 +107,10 @@
     return out;
   });
 
+  const ceiling = $derived(
+    daysGlucoseCeiling(Object.values(entriesByDate).map((entries) => ({ entries })))
+  );
+
   const canGoNext = $derived(!maxValue || endOfMonth(viewMonth).compare(maxValue) < 0);
 
   function gotoPrevMonth(): void {
@@ -163,6 +170,7 @@
         isToday: date.compare(todayValue) === 0,
         disabled: maxValue ? date.compare(maxValue) > 0 : false,
         entries: entriesByDate[date.toString()] ?? [],
+        ceiling,
       })}
     {/each}
   </div>

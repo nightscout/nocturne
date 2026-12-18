@@ -65,12 +65,26 @@ public class OidcProviderRepository : IOidcProviderRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<OidcProviderRecord?> FindByIssuerAsync(string issuerUrl, CancellationToken ct)
+    public virtual async Task<OidcProviderRecord?> FindNocturneRelayAsync(string issuer, CancellationToken ct)
     {
-        var normalized = OidcIssuer.Stored(issuerUrl);
+        var stored = OidcIssuer.Stored(issuer);
         await using var lease = await OpenAsync(ct);
-        var provider = await Providers(lease.Context).FirstOrDefaultAsync(p => p.IssuerUrl == normalized, ct);
+        var provider = await Providers(lease.Context)
+            .FirstOrDefaultAsync(p => p.ProviderType == OidcProvider.NocturneRelayType && p.IssuerUrl == stored, ct);
         return provider is null ? null : ToRecord(provider);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<Guid> FindOrCreateByIssuerAsync(NewOidcProvider provider, CancellationToken ct)
+    {
+        if (_unit is null)
+            throw new InvalidOperationException("Only a unit's transaction holds the sync lock until the new row commits.");
+
+        var issuer = OidcIssuer.Stored(provider.IssuerUrl);
+        // Stryker disable once Statement : the lock is a no-op on SQLite; TenantServiceProvisionOidcProviderPostgresTests pins it on PostgreSQL, which this project's mutate run does not reach
+        await _unit.Context.LockOidcConfigSyncAsync(ct);
+        var rows = await _unit.Context.OidcProviders.ToListAsync(ct);
+        return ByStoredIssuer(rows, issuer)?.Id ?? await CreateAsync(provider with { IssuerUrl = issuer }, ct);
     }
 
     /// <inheritdoc/>
@@ -90,6 +104,7 @@ public class OidcProviderRepository : IOidcProviderRepository
             DisplayOrder = provider.DisplayOrder,
             Icon = provider.Icon,
             ButtonColor = provider.ButtonColor,
+            TrustEmailForAccountMatching = provider.TrustEmailForAccountMatching,
         };
         if (provider.Scopes is not null)
             entity.Scopes = [.. provider.Scopes];
@@ -123,6 +138,7 @@ public class OidcProviderRepository : IOidcProviderRepository
         entity.DefaultRoles = [.. edit.DefaultRoles];
         entity.IsEnabled = edit.IsEnabled;
         entity.DisplayOrder = edit.DisplayOrder;
+        entity.TrustEmailForAccountMatching = edit.TrustEmailForAccountMatching;
 
         await SaveAsync(lease.Context, ct);
         return ToRecord(entity);
@@ -189,10 +205,85 @@ public class OidcProviderRepository : IOidcProviderRepository
             ct: ct);
     }
 
+    /// <inheritdoc/>
+    /// <exception cref="InvalidOperationException">
+    /// A unit stages the save, so the lock would end before the write.
+    /// </exception>
+    public virtual async Task SaveNocturneRelayAsync(string issuer, string? clientId, bool enabled, DateTime now, CancellationToken ct)
+    {
+        if (_unit is not null)
+            throw new InvalidOperationException("A unit stages the save, so the sync lock would end before the write.");
+
+        var stored = OidcIssuer.Stored(issuer);
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        await db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                await db.LockOidcConfigSyncAsync(token);
+                var rows = await db.OidcProviders
+                    .Where(p => p.ProviderType == OidcProvider.NocturneRelayType || p.IssuerUrl == stored)
+                    .ToListAsync(token);
+                var target = rows.FirstOrDefault(p => p.IssuerUrl == stored)
+                    ?? rows.FirstOrDefault(p => p.ProviderType == OidcProvider.NocturneRelayType);
+
+                foreach (var other in rows.Where(p => p != target && p.IsEnabled))
+                {
+                    other.IsEnabled = false;
+                    other.UpdatedAt = now;
+                }
+
+                if (target is null)
+                {
+                    if (!enabled || clientId is null)
+                    {
+                        await db.SaveChangesAsync(token);
+                        return;
+                    }
+
+                    target = new OidcProviderEntity { Id = Guid.CreateVersion7(), CreatedAt = now };
+                    db.OidcProviders.Add(target);
+                }
+
+                var changed = target.ProviderType != OidcProvider.NocturneRelayType
+                    || target.IssuerUrl != stored
+                    || clientId is not null && target.ClientId != clientId
+                    || target.IsEnabled != enabled
+                    || target.ClientSecretEncrypted is not null
+                    || target.OAuth2SettingsJson is not null
+                    || db.Entry(target).State == EntityState.Added;
+                if (changed)
+                {
+                    target.Name = NocturneRelayName;
+                    target.ProviderType = OidcProvider.NocturneRelayType;
+                    target.OAuth2SettingsJson = null;
+                    target.IssuerUrl = stored;
+                    if (clientId is not null)
+                        target.ClientId = clientId;
+                    target.ClientSecretEncrypted = null;
+                    target.Scopes = ["openid", "email", "profile"];
+                    target.ClaimMappingsJson = "{}";
+                    target.DefaultRoles = [];
+                    target.IsEnabled = enabled;
+                    target.DisplayOrder = int.MaxValue;
+                    target.UpdatedAt = now;
+                }
+
+                await db.SaveChangesAsync(token);
+            },
+            ct: ct);
+    }
+
+    /// <summary>The name the relay row is shown by, in the linked sign-in methods of an account.</summary>
+    public const string NocturneRelayName = "Nocturne Relay";
+
     private async Task<IReadOnlyDictionary<string, Guid>> SyncLockedAsync(
         NocturneDbContext db, IReadOnlyList<NewOidcProvider> configured, DateTime now, CancellationToken ct)
     {
-        var existing = await db.OidcProviders.ToListAsync(ct);
+        // The relay row is written only by SaveNocturneRelayAsync. It still holds its issuer, so it
+        // stays a plan that the issuer checks below can be refused by.
+        var all = await db.OidcProviders.ToListAsync(ct);
+        var existing = all.Where(p => p.ProviderType != OidcProvider.NocturneRelayType).ToList();
         var kept = new HashSet<Guid>();
         var ids = new Dictionary<string, Guid>();
 
@@ -210,9 +301,7 @@ public class OidcProviderRepository : IOidcProviderRepository
             if (matched[i] is not null)
                 continue;
 
-            var issuer = OidcIssuer.Stored(configured[i].IssuerUrl);
-            var candidates = existing.Where(p => !kept.Contains(p.Id) && OidcIssuer.Stored(p.IssuerUrl) == issuer).ToList();
-            matched[i] = candidates.FirstOrDefault(p => p.IssuerUrl == issuer) ?? candidates.FirstOrDefault();
+            matched[i] = ByStoredIssuer(existing.Where(p => !kept.Contains(p.Id)), OidcIssuer.Stored(configured[i].IssuerUrl));
             if (matched[i] is { } byIssuer)
                 kept.Add(byIssuer.Id);
         }
@@ -220,7 +309,7 @@ public class OidcProviderRepository : IOidcProviderRepository
         var plans = configured
             .Select((config, i) => new IssuerPlan(matched[i]?.Id ?? config.Id!.Value, matched[i]?.IssuerUrl, OidcIssuer.Stored(config.IssuerUrl)))
             .ToList();
-        CancelUnwritableIssuers([.. plans, .. existing.Where(p => !kept.Contains(p.Id)).Select(p => new IssuerPlan(p.Id, p.IssuerUrl, p.IssuerUrl))]);
+        CancelUnwritableIssuers([.. plans, .. all.Where(p => !kept.Contains(p.Id)).Select(p => new IssuerPlan(p.Id, p.IssuerUrl, p.IssuerUrl))]);
 
         var inserts = new List<OidcProviderEntity>();
         for (var i = 0; i < configured.Count; i++)
@@ -252,6 +341,7 @@ public class OidcProviderRepository : IOidcProviderRepository
             entity.DefaultRoles = [.. config.DefaultRoles ?? []];
             entity.Icon = config.Icon;
             entity.ButtonColor = config.ButtonColor;
+            entity.TrustEmailForAccountMatching = config.TrustEmailForAccountMatching;
         }
 
         foreach (var stale in existing.Where(p => !kept.Contains(p.Id) && p.IsEnabled))
@@ -267,6 +357,16 @@ public class OidcProviderRepository : IOidcProviderRepository
         }
 
         return ids;
+    }
+
+    /// <summary>
+    /// The row among <paramref name="rows"/> whose issuer in stored form is <paramref name="issuer"/>,
+    /// preferring one already stored in that form.
+    /// </summary>
+    private static OidcProviderEntity? ByStoredIssuer(IEnumerable<OidcProviderEntity> rows, string issuer)
+    {
+        var candidates = rows.Where(p => OidcIssuer.Stored(p.IssuerUrl) == issuer).ToList();
+        return candidates.FirstOrDefault(p => p.IssuerUrl == issuer) ?? candidates.FirstOrDefault();
     }
 
     private sealed class IssuerPlan(Guid id, string? current, string? final)
@@ -364,5 +464,6 @@ public class OidcProviderRepository : IOidcProviderRepository
         p.Icon,
         p.ButtonColor,
         p.CreatedAt,
-        p.UpdatedAt);
+        p.UpdatedAt,
+        p.TrustEmailForAccountMatching);
 }

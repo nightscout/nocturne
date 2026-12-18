@@ -6,7 +6,6 @@ import type { Bolus, CarbIntake, ProfileSummary } from "#lib/api/index.js";
 // The module graph for #lib/api transitively imports several $app/* modules
 // and @sveltejs/kit.  Mock them all before loading the module under test.
 vi.mock("$app/env", () => ({ browser: false, dev: false }));
-vi.mock("$app/navigation", () => ({}));
 vi.mock("$app/state", () => ({}));
 vi.mock("$app/server", () => ({
   getRequestEvent: vi.fn(),

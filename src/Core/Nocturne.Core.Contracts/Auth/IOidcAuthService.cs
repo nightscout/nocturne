@@ -55,6 +55,9 @@ public interface IOidcAuthService
     /// </summary>
     bool IsRecoveryState(string state);
 
+    /// <summary>Whether <paramref name="issuer"/>, the <c>iss</c> of a callback, is Nocturne Relay's sign-in broker.</summary>
+    bool IsRelayIssuer(string? issuer);
+
     /// <summary>
     /// Handle the OIDC callback - exchange code for tokens and create session
     /// </summary>
@@ -78,7 +81,8 @@ public interface IOidcAuthService
         string? ipAddress = null,
         string? userAgent = null,
         Guid? currentTenantId = null,
-        string? trustedDeviceToken = null
+        string? trustedDeviceToken = null,
+        string? callbackIssuer = null
     );
 
     /// <param name="ipAddress">Client IP address</param>
@@ -133,7 +137,7 @@ public interface IOidcAuthService
     Task<OidcLinkResult> HandleLinkCallbackAsync(
         string code, string state, string expectedState,
         Guid authenticatedSubjectId,
-        string? ipAddress = null, string? userAgent = null);
+        string? ipAddress = null, string? userAgent = null, string? callbackIssuer = null);
 
     /// <summary>
     /// Generate an authorisation URL for linking an identity to <paramref name="subjectId"/> under
@@ -154,7 +158,7 @@ public interface IOidcAuthService
     /// subject. An identity already linked to another subject is refused.
     /// </summary>
     Task<OidcLinkResult> HandleRecoveryLinkCallbackAsync(
-        string code, string state, string expectedState, Guid recoverySubjectId);
+        string code, string state, string expectedState, Guid recoverySubjectId, string? callbackIssuer = null);
 
     /// <summary>
     /// Generate an authorization URL for OIDC-based owner creation during setup.
@@ -357,6 +361,41 @@ public class OidcCallbackResult
             Error = "not_a_member",
             ErrorDescription = "You are not a member of this account.",
             ReturnUrl = returnUrl,
+        };
+
+    /// <summary>The <see cref="Error"/> of <see cref="AccountMatch"/>.</summary>
+    public const string AccountMatchError = "account_match";
+
+    /// <summary>
+    /// The protected token of an offer to add the identity to the existing account whose confirmed
+    /// address the provider asserted; null for every other result. The caller gives it to the browser
+    /// in a cookie, for the account's owner to answer after they sign in.
+    /// </summary>
+    public string? PendingIdentityLinkToken { get; set; }
+
+    /// <summary>When <see cref="PendingIdentityLinkToken"/> ends (UTC).</summary>
+    public DateTime? PendingIdentityLinkExpiresAt { get; set; }
+
+    /// <summary>
+    /// An identity no account holds, refused a session, and offered to the one account whose
+    /// confirmed address the provider asserted as verified. <paramref name="subjectId"/> is that
+    /// account, for the audit row only: the person is told no more than that an account exists for
+    /// the address they proved.
+    /// </summary>
+    public static OidcCallbackResult AccountMatch(
+        Guid subjectId, Guid providerId, string externalIdentityDigest, string? returnUrl,
+        string pendingIdentityLinkToken, DateTime expiresAt) =>
+        new()
+        {
+            Success = false,
+            SubjectId = subjectId,
+            ProviderId = providerId,
+            ExternalIdentityDigest = externalIdentityDigest,
+            Error = AccountMatchError,
+            ErrorDescription = "An account has this address. Sign in to it to add this provider.",
+            ReturnUrl = returnUrl,
+            PendingIdentityLinkToken = pendingIdentityLinkToken,
+            PendingIdentityLinkExpiresAt = expiresAt,
         };
 }
 

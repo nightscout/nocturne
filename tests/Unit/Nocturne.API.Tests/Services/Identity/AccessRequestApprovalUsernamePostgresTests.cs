@@ -50,7 +50,7 @@ public class AccessRequestApprovalUsernamePostgresTests(AccessRequestApprovalUse
 
     private TenantMembershipRepository Members(Guid tenant) => new(Contexts(tenant), AccountLinkRoutes.Off);
 
-    private SubjectRepository Subjects(Guid tenant) => new(Contexts(tenant), AccountLinkRoutes.Off);
+    private SubjectRepository Subjects(Guid tenant) => new(Contexts(tenant), AccountLinkRoutes.Off, time: TimeProvider.System);
 
     private async Task<Seeded> SeedAsync(string slug)
     {
