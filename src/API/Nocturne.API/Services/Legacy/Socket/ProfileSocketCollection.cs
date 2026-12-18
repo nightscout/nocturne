@@ -8,7 +8,9 @@ namespace Nocturne.API.Services.Legacy.Socket;
 /// <summary>
 /// The <c>profile</c> collection. A new profile with the <c>NSCLIENT_ID</c> of a stored one, or
 /// with none and the same <c>startDate</c>, replaces that one in place and keeps its <c>_id</c>, as
-/// upstream's socket <c>dbAdd</c> replaces it.
+/// upstream's socket <c>dbAdd</c> replaces it. One whose <c>_id</c> names a stored profile, or a stored one
+/// it was served under, replaces that profile too, after the match by <c>NSCLIENT_ID</c> or <c>startDate</c>
+/// has not found one. A match sent with <c>isValid: false</c> is created under the matched id, which deletes it.
 /// </summary>
 /// <remarks>
 /// Reads the documents as stored (<see cref="IProfileProjectionService.GetStoredProfileByIdAsync"/>): a
@@ -49,21 +51,31 @@ public sealed class ProfileSocketCollection(
     protected override async Task<IReadOnlyList<LegacySocketStored>?> DeduplicateAsync(
         Profile record, JsonObject document, CancellationToken cancellationToken)
     {
+        var id = await MatchedIdAsync(record, cancellationToken)
+            ?? (SentId(document) is { } sent && (await GetAsync(sent, cancellationToken)).Count > 0 ? sent : null);
+        if (id is null)
+            return null;
+
+        record.Id = id;
+        if (record.IsValid == false)
+            return [.. (await CreateAsync(record, cancellationToken)).Select(Written)];
+
+        return await writes.UpdateProfileAsync(id, record, cancellationToken) is { } replaced
+            ? [Written(replaced.Saved)]
+            : [];
+    }
+
+    /// <summary>The <c>_id</c> of the stored profile <paramref name="record"/> matches by <c>NSCLIENT_ID</c>, else by <c>startDate</c>.</summary>
+    private async Task<string?> MatchedIdAsync(Profile record, CancellationToken cancellationToken)
+    {
         var nsClientId = NsClientIdOf(record);
         if (nsClientId is null && string.IsNullOrEmpty(record.StartDate))
             return null;
 
         var stored = await profiles.GetStoredProfilesAsync(AllProfiles, ct: cancellationToken);
-        var match = stored.FirstOrDefault(candidate => nsClientId is null
+        return stored.FirstOrDefault(candidate => nsClientId is null
             ? candidate.StartDate == record.StartDate
-            : NsClientIdOf(candidate) == nsClientId);
-        if (match?.Id is not { } id)
-            return null;
-
-        record.Id = id;
-        return await writes.UpdateProfileAsync(id, record, cancellationToken) is { } replaced
-            ? [Written(replaced.Saved)]
-            : [];
+            : NsClientIdOf(candidate) == nsClientId)?.Id;
     }
 
     private static string? NsClientIdOf(Profile profile) => KeptField.AnyKindAsText(profile.NsClientId);

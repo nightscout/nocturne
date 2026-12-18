@@ -198,7 +198,9 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <summary>
     /// Create new profiles with V3 format and deduplication support. A single document whose identifier
     /// (<c>identifier</c>, else <c>_id</c>) names a stored profile replaces it, as a PUT does: the stores it
-    /// no longer carries are deleted, and the answer is 200 with <c>isDeduplication</c>.
+    /// no longer carries are deleted, and the answer is 200 with <c>isDeduplication</c>. An array replaces each
+    /// stored profile its documents name in the same way, whether by the id they were served under or by the stored
+    /// one, and is answered 201 with the documents as written.
     /// </summary>
     /// <param name="profileData">Profile data to create (single object or array)</param>
     /// <param name="cancellationToken">Cancellation token</param>
@@ -267,28 +269,26 @@ public class ProfileController : BaseV3Controller<Profile>
             return V3Deduplicated(invalidated.Id, srvModified: null);
 
         var created = createdProfiles.First();
+        if (createdProfiles.SkippedDeleted > 0)
+            return V3Deduplicated(created.Id, srvModified: null);
+
         return V3Created(nameof(GetProfileById), created.Id);
     }
 
     /// <summary>
-    /// The answer to a create whose <paramref name="sent"/> identifier names a stored profile: the PUT's refusal
+    /// The answer to a create whose <paramref name="sent"/> identifier names a live profile: the PUT's refusal
     /// of a change to a field the client may not modify, else the replace a PUT makes, answered as a
-    /// deduplication. Null when the identifier names no profile, and the create goes on.
+    /// deduplication. Null when no live profile answers, and the create goes on.
     /// </summary>
     /// <remarks>
-    /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 replaces a deleted document and so brings it back. A document its user
-    /// deleted is not brought back here (the socket's <c>dbAdd</c> follows the same ruling, by another mechanism): the
-    /// answer is the deduplication Nightscout gives, decided before the write so that none of the document is
-    /// written. A document the system deleted (an upload sent with <c>isValid: false</c>) is written again, as any
-    /// create of it is.
+    /// A document its user deleted is refused by the rule in <see cref="Nocturne.API.Services.V4.ProfileDecomposer.WriteStoresAsync"/>, and the
+    /// create answers that refusal as a deduplication.
     /// </remarks>
     private async Task<ActionResult?> DeduplicateAsync(JsonElement body, Profile sent, CancellationToken ct)
     {
         var id = sent.Id!;
         if (await _projectionService.GetProfileByIdAsync(id, ct) is not { } stored)
-            return (await _projectionService.GetProfileTombstonesAsync(id, ct)).Any(tombstone => tombstone.DeletedByUser)
-                ? V3Deduplicated(id, srvModified: null)
-                : null;
+            return null;
 
         if (UnwrittenUpdateAnswer(
                 V3Collection.Profile, body, ToV3Document(stored, stored.Id), id, replace: true, deduplication: true) is { } refused)
