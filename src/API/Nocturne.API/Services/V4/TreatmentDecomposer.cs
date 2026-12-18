@@ -1189,8 +1189,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <remarks>
     /// The removal is system-attributed: a user tombstone would stop a later upload that writes the
     /// table again from re-creating the row (<see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>).
-    /// A treatment Nocturne does not store writes nothing and removes nothing, and a bolus or carbs
-    /// under a temp basal's id leaves the temp basal (<see cref="Writing"/>).
+    /// A treatment Nocturne does not store writes nothing and removes nothing. A bolus or carbs under a
+    /// temp basal's id is refused before it gets here (<see cref="Writing"/>), so one that does replaced the temp basal.
     /// A history-clamped writer leaves what it would leave unclamped, so its drop and the settle after it run
     /// in a scope that reads as no one (<see cref="TenantJobScope"/>): the rows the clamp hides, the copies
     /// of their duplicate groups and the neighbours a dropped activation ended. Nothing read there comes back
@@ -1214,10 +1214,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var id = treatment.Id;
             var writes = c.Tables;
             var held = kinds.GetValueOrDefault(id) ?? [];
-            if (held.Contains(typeof(V4Models.TempBasal)) && !writes.Contains(typeof(V4Models.TempBasal))
-                && (c.Writes<V4Models.Bolus>() || c.Writes<V4Models.CarbIntake>()))
-                continue;
-
             foreach (var table in held.Except(writes))
             {
                 if (!drop.Tables.TryGetValue(table, out var dropIds))
@@ -1853,8 +1849,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// and every treatment with no legacy id. One that Nocturne does not store writes nothing and keeps
     /// nothing from being written, and so does one settled onto the content id of a record the user
     /// deleted (<see cref="SettleIdentitiesAsync"/>), which is skipped as a user delete. A bolus or carbs
-    /// under a temp basal's legacy id writes nothing, whether the temp basal is stored or an earlier
-    /// version in the batch: an AAPS that read a temp basal served with insulin holds it as a bolus under
+    /// under a temp basal's legacy id writes nothing while the temp basal is in force, whether it is stored or
+    /// an earlier version in the batch; a version that replaces it (a note) ends that, as it does when the
+    /// versions are sent one at a time: an AAPS that read a temp basal served with insulin holds it as a bolus under
     /// the temp basal's identifier (see <see cref="Treatment.Insulin"/>) and edits it as one, and writing
     /// that edit would put a bolus beside every temp basal it touches. Under a synthetic id an upload with <c>isValid: false</c> and
     /// a valid one are different records with the same content, so neither replaces the other: an
