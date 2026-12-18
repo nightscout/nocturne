@@ -31,9 +31,15 @@ internal sealed record ReaderCounts(long Steps, long Foods, long Notes, long Spa
 
 internal static class TenantReaderData
 {
-    public static ServiceProvider BuildProvider(string connectionString) =>
+    /// <param name="configure">Further registrations, such as an <c>IAuditContext</c> for an audited write.</param>
+    public static ServiceProvider BuildProvider(string connectionString, Action<IServiceCollection>? configure = null) =>
         TestContexts.BuildProvider(
-            connectionString, configure: services => services.AddScoped<ITenantAccessor, SettableTenantAccessor>());
+            connectionString,
+            configure: services =>
+            {
+                services.AddScoped<ITenantAccessor, SettableTenantAccessor>();
+                configure?.Invoke(services);
+            });
 
     public static async Task<Guid> SeedTenantAsync(RlsCompletenessFixture fx, IServiceProvider root)
     {
