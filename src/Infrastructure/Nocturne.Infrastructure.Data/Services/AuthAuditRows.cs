@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
 
@@ -35,7 +36,7 @@ internal static class AuthAuditRows
             EventType = eventType,
             TargetSubjectId = targetSubjectId,
             ActorSubjectId = actor.SubjectId,
-            ActorCredential = actor.Credential is { Length: > CredentialLength } credential ? credential[..CredentialLength] : actor.Credential,
+            ActorCredential = actor.Credential is { } credential ? ColumnText.Fit(credential, CredentialLength) : null,
             TenantId = tenantId,
             TeamId = teamId,
             Success = true,

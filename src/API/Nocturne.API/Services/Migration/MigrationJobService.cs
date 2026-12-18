@@ -984,7 +984,7 @@ internal class MigrationJob
         run.SourceId = sourceId;
         run.TenantId = _tenantId;
         run.Mode = _request.Mode.ToString();
-        run.SourceDescription = _info.SourceDescription is { Length: > 512 } d ? d[..512] : _info.SourceDescription;
+        run.SourceDescription = _info.SourceDescription is { } d ? ColumnText.Fit(d, ColumnLengths.MigrationRun.SourceDescription) : null;
         run.State = state.ToString();
         run.StartedAt = startedAt == default ? _info.CreatedAt : startedAt;
         run.CompletedAt = completedAt;

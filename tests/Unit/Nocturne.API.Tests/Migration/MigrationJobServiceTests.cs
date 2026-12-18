@@ -147,6 +147,25 @@ public class MigrationJobServiceTests
     }
 
     [Fact]
+    public async Task A_source_description_cut_to_the_column_never_ends_on_half_a_surrogate_pair()
+    {
+        var (service, _) = CreateService();
+        var tenant = Tenant(Guid.NewGuid());
+        const string Prefix = "MongoDB: ";
+        var request = new StartMigrationRequest
+        {
+            Mode = MigrationMode.MongoDb,
+            MongoDatabaseName = new string('d', 512 - Prefix.Length - 1) + "\U0001F600tail",
+        };
+
+        var job = await service.StartMigrationAsync(request, tenant, starter: null);
+
+        var history = await service.GetHistoryAsync(tenant.TenantId);
+        history.Should().ContainSingle(h => h.Id == job.Id).Which.SourceDescription
+            .Should().Be(Prefix + new string('d', 512 - Prefix.Length - 1));
+    }
+
+    [Fact]
     public async Task GetSourcesAsync_only_returns_the_calling_tenants_sources()
     {
         // A source URL frequently identifies a person; one tenant must never see another
