@@ -361,18 +361,29 @@ public class NightscoutConnectorBackgroundService
         Logger.LogInformation(
             "The Socket.IO listener for tenant {TenantSlug} lost its connection ({Reason}); connecting it again",
             listener.Slug, reason);
-        _ = ReconnectAsync(listener, Volatile.Read(ref _reconnects).Token);
+        CancellationToken stopping;
+        try
+        {
+            stopping = Volatile.Read(ref _reconnects).Token;
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
+        _ = ReconnectAsync(listener, stopping);
     }
 
     private async Task ReconnectAsync(ListenerTenant listener, CancellationToken cancellationToken)
     {
+        await Task.Delay(ReconnectDelay * (1 + Random.Shared.NextDouble()), Clock, cancellationToken)
+            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (cancellationToken.IsCancellationRequested)
+            return;
+
         try
         {
-            await Task.Delay(ReconnectDelay * (1 + Random.Shared.NextDouble()), Clock, cancellationToken);
             await StartListenerForTenantAsync(listener, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -504,7 +515,8 @@ public class NightscoutConnectorBackgroundService
     /// <inheritdoc />
     public async Task StopRealtimeListenersAsync()
     {
-        await Interlocked.Exchange(ref _reconnects, new CancellationTokenSource()).CancelAsync();
+        using (var stopped = Interlocked.Exchange(ref _reconnects, new CancellationTokenSource()))
+            await stopped.CancelAsync();
 
         foreach (var (tenantId, client) in _socketClients)
         {

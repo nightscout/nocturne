@@ -46,7 +46,8 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
     {
         _refuseHandshakes = refuseHandshakes;
         _openSessions.Clear();
-        Interlocked.Exchange(ref _running, new CancellationTokenSource()).Cancel();
+        using var stopped = Interlocked.Exchange(ref _running, new CancellationTokenSource());
+        stopped.Cancel();
     }
 
     /// <summary>Starts the site on a loopback port of its own.</summary>

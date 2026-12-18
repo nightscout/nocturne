@@ -18,7 +18,8 @@ public class EngineIoPollingHttpClientTests
     [InlineData(HttpStatusCode.BadGateway)]
     public async Task SendAsync_AnswerThatIsNotASuccess_Throws(HttpStatusCode status)
     {
-        var client = new EngineIoPollingHttpClient(new HttpClient(new Answering(status, "{\"code\":1}")));
+        using var http = new HttpClient(new Answering(status, "{\"code\":1}"));
+        var client = new EngineIoPollingHttpClient(http);
 
         var send = () => client.SendAsync(Poll(), CancellationToken.None);
 
@@ -28,7 +29,8 @@ public class EngineIoPollingHttpClientTests
     [Fact]
     public async Task SendAsync_Success_ReturnsTheBody()
     {
-        var client = new EngineIoPollingHttpClient(new HttpClient(new Answering(HttpStatusCode.OK, "40")));
+        using var http = new HttpClient(new Answering(HttpStatusCode.OK, "40"));
+        var client = new EngineIoPollingHttpClient(http);
 
         var response = await client.SendAsync(Poll(), CancellationToken.None);
 
@@ -39,7 +41,8 @@ public class EngineIoPollingHttpClientTests
     public async Task SendAsync_RequestHeaders_AreSentWithTheContentTypeOnTheBody()
     {
         var handler = new Answering(HttpStatusCode.OK, "ok");
-        var client = new EngineIoPollingHttpClient(new HttpClient(handler));
+        using var http = new HttpClient(handler);
+        var client = new EngineIoPollingHttpClient(http);
         var request = Poll();
         request.Method = RequestMethod.Post;
         request.BodyType = RequestBodyType.Text;
