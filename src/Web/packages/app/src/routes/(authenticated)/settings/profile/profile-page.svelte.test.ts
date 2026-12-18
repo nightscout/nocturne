@@ -71,6 +71,7 @@ beforeEach(() => {
   therapySettings = [];
   deleted.length = 0;
   (appState.url as URL).search = "";
+  (appState.data as { dataSourceLabels?: unknown }).dataSourceLabels = [];
 });
 
 describe("settings/profile delete", () => {
@@ -130,7 +131,7 @@ describe("settings/profile delete", () => {
     await deleteButton().click();
 
     await expect
-      .element(page.getByText(/nightscout-connector will send this profile again/))
+      .element(page.getByText(/Nightscout Connector will send this profile again/))
       .toBeVisible();
     await expect.element(page.getByRole("link", { name: /Manage data sources/ })).toBeVisible();
   });
@@ -185,7 +186,43 @@ describe("settings/profile delete", () => {
 
     render(ProfilePage, {});
 
-    await expect.element(page.getByText(/Synced from nightscout-connector/)).toBeVisible();
+    await expect.element(page.getByText(/Synced from Nightscout Connector/)).toBeVisible();
+  });
+
+  it("names the data source by its display name and does not repeat it as the entering app", async () => {
+    (appState.data as { dataSourceLabels?: unknown }).dataSourceLabels = [
+      { id: "glooko-connector", brandName: "Glooko" },
+    ];
+    therapySettings = [
+      therapy({
+        profileName: "Default",
+        isExternallyManaged: true,
+        enteredBy: "Glooko",
+        dataSource: "glooko-connector",
+      }),
+      therapy({ profileName: "default", isDefault: true }),
+    ];
+    select("Default");
+
+    const { container } = render(ProfilePage, {});
+
+    await expect.element(page.getByText(/Synced from Glooko/)).toBeVisible();
+    expect(container.textContent).not.toMatch(/Entered by Glooko/);
+    expect(container.textContent).not.toMatch(/glooko-connector/);
+  });
+
+  it("names the entering app beside a source that is a different name", async () => {
+    therapySettings = [
+      therapy({ profileName: "Default", enteredBy: "Loop", dataSource: "nightscout-connector" }),
+      therapy({ profileName: "default", isDefault: true }),
+    ];
+    select("Default");
+
+    render(ProfilePage, {});
+
+    await expect
+      .element(page.getByText(/Entered by Loop · Synced from Nightscout Connector/))
+      .toBeVisible();
   });
 
   it("says carbs per hour is not set, with no unit, when the profile has none", async () => {

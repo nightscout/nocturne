@@ -4,6 +4,8 @@ import { error } from "@sveltejs/kit";
 import config from "@nocturne/web-test-sources/remote-codegen-config";
 import { parseCode, parseErrorBody } from "#lib/api/error-body.js";
 import {
+  CODED_READ_SURFACE,
+  CODED_WRITE_SURFACE,
   describeRemoteError,
   describeSubmitError,
   errorIssues,
@@ -606,5 +608,40 @@ describe("a problem code the caller has a sentence for", () => {
     const err = { status: 429, body: { message: "Too many requests", code: "role_name_taken" } };
 
     expect(describeSubmitError(err, FALLBACK, KNOWN)).toBe(rateLimitedError());
+  });
+});
+
+describe("a surface that words every refusal itself", () => {
+  const FALLBACK = "Could not start.";
+  const KNOWN = { known_code: "Known sentence." };
+  const leak = "Could not connect to mongodb://owner:hunter2@db.example/ns";
+
+  it.each([
+    ["write", CODED_WRITE_SURFACE],
+    ["read", CODED_READ_SURFACE],
+  ])("answers a known code with its sentence on the %s half", (_, policy) => {
+    const err = { status: 400, body: { message: leak, code: "known_code" } };
+
+    expect(describeRemoteError(err, FALLBACK, policy, KNOWN)).toBe("Known sentence.");
+  });
+
+  it.each([
+    ["write", CODED_WRITE_SURFACE],
+    ["read", CODED_READ_SURFACE],
+  ])("never shows the server's text on the %s half", (_, policy) => {
+    for (const status of [400, 403, 409, 500]) {
+      for (const code of [undefined, "unknown_code"]) {
+        const err = { status, body: { message: leak, ...(code ? { code } : {}) } };
+
+        expect(describeRemoteError(err, FALLBACK, policy, KNOWN)).toBe(FALLBACK);
+      }
+    }
+  });
+
+  it("leaves the default halves showing a 4xx the server worded", () => {
+    const err = { status: 400, body: { message: "Diabetes type is required" } };
+
+    expect(describeSubmitError(err, FALLBACK, KNOWN)).toBe("Diabetes type is required");
+    expect(remoteErrorMessage(err, FALLBACK)).toBe("Diabetes type is required");
   });
 });

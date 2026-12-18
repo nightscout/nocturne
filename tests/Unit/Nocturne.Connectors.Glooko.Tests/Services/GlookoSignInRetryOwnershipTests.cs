@@ -10,6 +10,7 @@ using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -74,7 +75,7 @@ public class GlookoSignInRetryOwnershipTests
 
         token.Should().BeNull();
         glooko.SignIns.Should().Be(1);
-        reason.Should().Contain("did not accept this sign-in");
+        reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
     [Fact]
@@ -84,7 +85,7 @@ public class GlookoSignInRetryOwnershipTests
 
         var (_, reason) = await SignInWithReasonAsync(glooko, maxRetryAttempts: 3);
 
-        reason.Should().Contain("usually temporary").And.NotContain("did not accept this sign-in");
+        reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     /// <summary>
@@ -106,7 +107,7 @@ public class GlookoSignInRetryOwnershipTests
         token.Should().BeNull();
         glooko.SignIns.Should().Be(1);
         glooko.Profiles.Should().Be(1);
-        reason.Should().Contain("usually temporary");
+        reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     /// <summary>
@@ -134,7 +135,7 @@ public class GlookoSignInRetryOwnershipTests
         FakeGlooko glooko, int maxRetryAttempts, bool useV3Api = false) =>
         (await SignInWithReasonAsync(glooko, maxRetryAttempts, useV3Api)).Token;
 
-    private static async Task<(string? Token, string Reason)> SignInWithReasonAsync(
+    private static async Task<(string? Token, ConnectorSyncReason Reason)> SignInWithReasonAsync(
         FakeGlooko glooko, int maxRetryAttempts, bool useV3Api = false)
     {
         var time = new FakeTimeProvider();

@@ -39,7 +39,14 @@ public sealed record AdoptedLegacyCredential(
 /// their own access ends. The credential expires then, so it stops when they do; a member whose
 /// access does not end makes one with no expiry.
 /// </summary>
-public sealed record CredentialMaker(Guid SubjectId, DateTime? AccessEndsAt);
+/// <param name="SubjectId">The maker, whose stamp the credential carries.</param>
+/// <param name="AccessEndsAt">When the maker's access ends, as the caller read it; null when it does not end.</param>
+/// <param name="ReadAsMember">
+/// Whether the request read the maker as a member of its tenant. A maker read so whose membership is
+/// gone by the time the credential is stored was removed in between, and is refused; one never read so
+/// (a platform caller, the instance key) holds no membership to lose.
+/// </param>
+public sealed record CredentialMaker(Guid SubjectId, DateTime? AccessEndsAt, bool ReadAsMember);
 
 /// <summary>The client a grant was made for.</summary>
 /// <param name="SoftwareId">The identifier the app's publisher registers every install under.</param>

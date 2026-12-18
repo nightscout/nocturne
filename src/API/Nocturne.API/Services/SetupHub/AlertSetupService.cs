@@ -120,11 +120,11 @@ public class AlertSetupService(
     /// saves racing to create the rules meet at the one-per-kind index; the loser saves again over
     /// the winner's rules.
     /// </remarks>
-    /// <exception cref="SetupInputException">
+    /// <exception cref="InputRefusedException">
     /// A threshold is missing or out of range, a channel cannot deliver, or a rule left on would have
     /// only channels on Nocturne Relay where <see cref="RelayChannelRequirements"/> refuses that.
     /// </exception>
-    /// <exception cref="SetupConflictException">The onboarder is a helper, who leaves alerts to the recipient.</exception>
+    /// <exception cref="ConflictRefusedException">The onboarder is a helper, who leaves alerts to the recipient.</exception>
     public async Task<AlertSetupStatus> SaveAsync(
         Guid callerId, DateTime? callerAccessEndsAt, SaveAlertSetupRequest request, CancellationToken ct)
     {
@@ -160,14 +160,14 @@ public class AlertSetupService(
         var db = unit.Context;
         var routing = await RoutingAsync(db, ct);
         if (routing == AlertRouting.LeftForRecipient)
-            throw new SetupConflictException("The person this is handed over to chooses where alerts go.");
+            throw new ConflictRefusedException("The person this is handed over to chooses where alerts go.");
         if (request.Rules.GroupBy(r => r.Kind).Any(g => g.Count() > 1))
-            throw new SetupInputException("Each starter rule may be given once.");
+            throw new InputRefusedException("Each starter rule may be given once.");
 
         var channelRequests = ChannelsFor(callerId, request.Channels);
         if (await _channels.ResolveAndValidateAsync(
             channelRequests, AlertRuleChannelWriter.NoStoredRecipients, db, members, callerId, time.GetUtcNow().UtcDateTime, ct) is { } badChannel)
-            throw new SetupInputException(badChannel);
+            throw new InputRefusedException(badChannel);
 
         var units = await UnitsAsync(callerId, ct);
         var writer = new AlertRuleRepository(unit, time);
@@ -180,7 +180,7 @@ public class AlertSetupService(
         void RefuseRelayOnly(AlertRuleSeverity severity, RuleScopeClass scope, IEnumerable<(ChannelType, int)> channels)
         {
             if (RelayChannelRequirements.Refuses(RelayChannelRequirements.Of(severity, scope), [.. channels], relayHealth.IsRelayed))
-                throw new SetupInputException(RelayChannelRequirements.NonRelayFirstDetail);
+                throw new InputRefusedException(RelayChannelRequirements.NonRelayFirstDetail);
         }
 
         foreach (var kind in Enum.GetValues<StarterAlertKind>())
@@ -261,16 +261,16 @@ public class AlertSetupService(
     /// Sends a test alert through the first enabled starter rule's destination, the same way a
     /// real alert is sent, and not to anyone added for urgent lows only.
     /// </summary>
-    /// <exception cref="SetupConflictException">No starter rule is enabled, or the onboarder is a helper.</exception>
+    /// <exception cref="ConflictRefusedException">No starter rule is enabled, or the onboarder is a helper.</exception>
     public async Task<AlertSetupTest> SendTestAsync(Guid callerId, CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
         if (await RoutingAsync(db, ct) == AlertRouting.LeftForRecipient)
-            throw new SetupConflictException("The person this is handed over to chooses where alerts go.");
+            throw new ConflictRefusedException("The person this is handed over to chooses where alerts go.");
 
         var starters = await rules.GetStarterRulesAsync(ct);
         var rule = starters.Values.FirstOrDefault(r => r.IsEnabled)
-            ?? throw new SetupConflictException("No starter alert is switched on.");
+            ?? throw new ConflictRefusedException("No starter alert is switched on.");
 
         var channels = PrimaryChannels(rule, callerId).ToList();
         var fired = await delivery.TestFireAsync(
@@ -305,14 +305,14 @@ public class AlertSetupService(
     /// <paramref name="acknowledgedOpenPageOnly"/>.
     /// </summary>
     /// <exception cref="KeyNotFoundException">No test of a starter rule has this id.</exception>
-    /// <exception cref="SetupConflictException">The test cannot show that alerts reach the caller, or the onboarder is a helper.</exception>
+    /// <exception cref="ConflictRefusedException">The test cannot show that alerts reach the caller, or the onboarder is a helper.</exception>
     public async Task<AlertSetupStatus> ConfirmReceivedAsync(
         Guid callerId, Guid instanceId, bool acknowledgedOpenPageOnly, CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
         var routing = await RoutingAsync(db, ct);
         if (routing == AlertRouting.LeftForRecipient)
-            throw new SetupConflictException("The person this is handed over to chooses where alerts go.");
+            throw new ConflictRefusedException("The person this is handed over to chooses where alerts go.");
 
         var instance = await db.AlertInstances
             .Include(i => i.AlertExcursion)
@@ -325,13 +325,13 @@ public class AlertSetupService(
         var current = (await rules.GetChannelsAsync([ruleId], ct)).GetValueOrDefault(ruleId) ?? [];
         if (!AlertDeliveryCheck.Matches(sent, current)
             || !(await AlertDeliveryCheck.EnabledStarterChannelsAsync(rules, ct)).All(rule => AlertDeliveryCheck.Matches(sent, rule)))
-            throw new SetupConflictException("This test did not reach every place alerts now go. Send another.");
+            throw new ConflictRefusedException("This test did not reach every place alerts now go. Send another.");
 
         var whileClosed = sent.Any(s => AlertDeliveryCheck.DeliversWhileClosed(s.Type));
         if (!whileClosed && routing == AlertRouting.ToYouAsCaregiver)
-            throw new SetupConflictException("A caregiver's alerts need a destination that works while Nocturne is closed.");
+            throw new ConflictRefusedException("A caregiver's alerts need a destination that works while Nocturne is closed.");
         if (!whileClosed && !acknowledgedOpenPageOnly)
-            throw new SetupConflictException("Alerts on this device show only while Nocturne is open, which needs acknowledging.");
+            throw new ConflictRefusedException("Alerts on this device show only while Nocturne is open, which needs acknowledging.");
 
         instance.ReceiptConfirmedAt ??= time.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(ct);
@@ -340,7 +340,7 @@ public class AlertSetupService(
 
     /// <summary>Adds a member to, or takes them off, the urgent low rule, on their own account.</summary>
     /// <exception cref="KeyNotFoundException">The subject is not another member of this tenant.</exception>
-    /// <exception cref="SetupConflictException">
+    /// <exception cref="ConflictRefusedException">
     /// The starter rules are not saved yet, the onboarder is not the patient, or taking the member off
     /// would leave urgent lows only on Nocturne Relay.
     /// </exception>
@@ -349,13 +349,13 @@ public class AlertSetupService(
     {
         await using var db = await contexts.CreateAsync(ct);
         if (await RoutingAsync(db, ct) != AlertRouting.ToYou)
-            throw new SetupConflictException("Only a patient setting up their own alerts adds someone to urgent lows.");
+            throw new ConflictRefusedException("Only a patient setting up their own alerts adds someone to urgent lows.");
         if (!(await MembersAsync(db, callerId, null, ct)).Any(m => m.SubjectId == memberId))
             throw new KeyNotFoundException();
 
         var starters = await rules.GetStarterRulesAsync(ct);
         var urgentLow = starters.GetValueOrDefault(StarterAlertKind.UrgentLow)
-            ?? throw new SetupConflictException("The starter rules are not saved yet.");
+            ?? throw new ConflictRefusedException("The starter rules are not saved yet.");
 
         var destination = memberId.ToString();
         var existing = urgentLow.Channels.FirstOrDefault(c => c.ChannelType == ChannelType.InApp && c.Destination == destination);
@@ -368,7 +368,7 @@ public class AlertSetupService(
             if (urgentLow.IsEnabled
                 && RelayChannelRequirements.Refuses(
                     RelayChannelRequirements.Of(urgentLow.Rule.Severity, urgentLow.Rule.ScopeClass), left, health.IsRelayed))
-                throw new SetupConflictException(RelayChannelRequirements.NonRelayFirstDetail);
+                throw new ConflictRefusedException(RelayChannelRequirements.NonRelayFirstDetail);
             await rules.RemoveChannelAsync(urgentLow.Rule.Id, existing.Id, ct);
         }
 
@@ -384,20 +384,20 @@ public class AlertSetupService(
         if (requested is null)
             return [new CreateAlertRuleChannelRequest { ChannelType = ChannelType.InApp, Destination = callerId.ToString() }];
         if (requested.Count == 0)
-            throw new SetupInputException("Choose where alerts go.");
+            throw new InputRefusedException("Choose where alerts go.");
 
         foreach (var channel in requested)
         {
             if (channel.ChannelType == ChannelType.WebPush)
-                throw new SetupInputException("Browser push reaches no browser yet. Choose another destination.");
+                throw new InputRefusedException("Browser push reaches no browser yet. Choose another destination.");
             if (channel.ChannelType == ChannelType.DeviceAction)
-                throw new SetupInputException("A device alert is set up in the rule builder. Choose another destination.");
+                throw new InputRefusedException("A device alert is set up in the rule builder. Choose another destination.");
             if (channel.ChannelType != ChannelType.InApp)
                 continue;
             if (string.IsNullOrWhiteSpace(channel.Destination))
                 channel.Destination = callerId.ToString();
             else if (channel.Destination != callerId.ToString())
-                throw new SetupInputException("An in-app alert set up here goes to you.");
+                throw new InputRefusedException("An in-app alert set up here goes to you.");
         }
 
         return requested;
@@ -546,7 +546,7 @@ public class AlertSetupService(
     private static decimal ToMgdl(StarterAlertKind kind, decimal? threshold, decimal stored, string units)
     {
         if (threshold is not { } value)
-            throw new SetupInputException($"The {StarterAlertRules.Of(kind).Name} alert needs a threshold.");
+            throw new InputRefusedException($"The {StarterAlertRules.Of(kind).Name} alert needs a threshold.");
         if (value == Display(stored, units))
             return stored;
 
@@ -555,7 +555,7 @@ public class AlertSetupService(
             : Math.Round(value, 0, MidpointRounding.AwayFromZero);
         return mgdl is >= MinThresholdMgdl and <= MaxThresholdMgdl
             ? mgdl
-            : throw new SetupInputException(
+            : throw new InputRefusedException(
                 $"The {StarterAlertRules.Of(kind).Name} alert's threshold must be between "
                 + $"{Display(MinThresholdMgdl, units)} and {Display(MaxThresholdMgdl, units)}.");
     }

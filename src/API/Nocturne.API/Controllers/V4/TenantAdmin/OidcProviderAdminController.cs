@@ -33,12 +33,15 @@ public class OidcProviderAdminController : ControllerBase
     private readonly IOidcProviderService _providerService;
     private readonly ISubjectRepository _subjects;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ILogger<OidcProviderAdminController> _logger;
 
     public OidcProviderAdminController(
         IOidcProviderService providerService,
         ISubjectRepository subjects,
-        IHttpClientFactory httpClientFactory)
+        IHttpClientFactory httpClientFactory,
+        ILogger<OidcProviderAdminController> logger)
     {
+        _logger = logger;
         _providerService = providerService;
         _subjects = subjects ?? throw new ArgumentNullException(nameof(subjects));
         _httpClientFactory = httpClientFactory;
@@ -273,7 +276,8 @@ public class OidcProviderAdminController : ControllerBase
             sw.Stop();
             result.ResponseTime = sw.Elapsed;
             result.Success = false;
-            result.Error = $"Failed to connect: {ex.Message}";
+            result.Error = "The provider could not be reached.";
+            _logger.LogWarning(ex, "Could not reach the discovery document of OIDC provider {Issuer}", request.IssuerUrl);
         }
 
         return Ok(result);

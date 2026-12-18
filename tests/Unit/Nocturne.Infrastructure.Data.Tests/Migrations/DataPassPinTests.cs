@@ -61,6 +61,9 @@ public class DataPassPinTests
         ("20261212080937_EncryptTheStoredKeyRing", """
             key ring protection: fa7f016e59ba20f2
             """),
+        ("20261217182118_ShowMarkedPeriodsToShares", """
+            share policy state_spans: 85632e4834800e43
+            """),
     ];
 
     /// <summary>

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using Nocturne.API.Authorization;
+using Nocturne.API.Extensions;
 
 namespace Nocturne.API.RateLimiting;
 
@@ -9,7 +10,8 @@ namespace Nocturne.API.RateLimiting;
 /// </summary>
 /// <remarks>
 /// Which address that is, and why a header may name it, is settled by
-/// <see cref="ClientAddressResolver"/>.
+/// <see cref="ClientAddressResolver"/>. The key reads the verdict the request already holds
+/// (<see cref="HttpContextExtensions.GetClientIpAddress"/>).
 /// <para>
 /// The partition is the client, not the address: an IPv6 address counts as its network (see
 /// <see cref="IPv6ClientPrefixLength"/>), and an IPv4-mapped address as the IPv4 address it carries,
@@ -18,7 +20,7 @@ namespace Nocturne.API.RateLimiting;
 /// the policies themselves in <see cref="Extensions.ServiceRegistrationExtensions"/>.
 /// </para>
 /// </remarks>
-public sealed class ClientRateLimitKey
+public static class ClientRateLimitKey
 {
     private const string Unknown = "unknown";
 
@@ -33,19 +35,9 @@ public sealed class ClientRateLimitKey
     /// </remarks>
     internal const int IPv6ClientPrefixLength = 64;
 
-    private readonly ClientAddressResolver _address;
-
-    public ClientRateLimitKey(IConfiguration configuration)
-    {
-        _address = new ClientAddressResolver(configuration);
-    }
-
-    /// <summary>
-    /// The partition key for this request: the client of the address
-    /// <see cref="ClientAddressResolver.Resolve"/> names.
-    /// </summary>
-    public string Resolve(HttpContext context) =>
-        _address.Resolve(context) is { } address ? Client(address) : Unknown;
+    /// <summary>The partition key for this request: the client of its resolved address.</summary>
+    public static string Resolve(HttpContext context) =>
+        context.GetClientIpAddress() is { } address ? Client(address) : Unknown;
 
     private static string Client(IPAddress address)
     {

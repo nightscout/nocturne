@@ -5,6 +5,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.MyFitnessPal.Configurations;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.MyFitnessPal.Tests.Services;
@@ -18,10 +19,6 @@ namespace Nocturne.Connectors.MyFitnessPal.Tests.Services;
 public class MyFitnessPalUserIdHeaderTests
 {
     private const string TokenForNoAccount = """{"access_token":"token","refresh_token":"refresh","expires_in":7200}""";
-
-    private const string IssuedIdRefusal =
-        "MyFitnessPal accepted the sign-in but gave an account ID that Nocturne cannot send. "
-        + "The next sync will try again.";
 
     private static readonly FakeTimeProvider Clock = new(new DateTimeOffset(2026, 7, 20, 10, 0, 0, TimeSpan.Zero));
 
@@ -79,7 +76,7 @@ public class MyFitnessPalUserIdHeaderTests
 
         source.Paths.Should().Equal(MyFitnessPalConstants.Endpoints.Token);
         result.Success.Should().BeFalse();
-        result.Message.Should().Be(IssuedIdRefusal);
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
         fixture.Config.UserId.Should().Be("12345");
         ShouldHaveStored(fixture, refreshToken: "refresh", userId: "12345");
     }
@@ -136,9 +133,8 @@ public class MyFitnessPalUserIdHeaderTests
 
         source.Paths.Should().Equal(MyFitnessPalConstants.Endpoints.Token);
         result.Success.Should().BeFalse();
-        result.Message.Should().Be(
-            "MyFitnessPal accepted the sign-in, but the saved account ID has a character that "
-            + "Nocturne cannot send. Delete the configuration of this connector and set it up again.");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInSavedAccountUnusable);
+        ConnectorErrorCategory.Classify(false, null, result.Message).Should().Be(ConnectorErrorCategory.Config);
         fixture.Config.RefreshToken.Should().Be("refresh");
         ShouldHaveStored(fixture, refreshToken: "refresh", userId: "12\r\n345");
     }
@@ -161,7 +157,7 @@ public class MyFitnessPalUserIdHeaderTests
         var second = await fixture.Service.SyncDataAsync(FoodRequest(), fixture.Config, CancellationToken.None);
 
         first.Success.Should().BeFalse();
-        first.Message.Should().EndWith("The next sync will try again.");
+        first.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
         second.Success.Should().BeTrue();
         source.Paths.Count(path => path == MyFitnessPalConstants.Endpoints.Token).Should().Be(2);
         source.UserIdsSent.Should().NotBeEmpty().And.OnlyContain(sent => sent == "67890");
