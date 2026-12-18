@@ -82,7 +82,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         return new Seeded(tenant, maker, contexts);
     }
 
-    private static CredentialMaker MakerOf(Seeded seeded, DateTime? accessEndsAt) => new(seeded.Maker, accessEndsAt);
+    private static CredentialMaker MakerOf(Seeded seeded, DateTime? accessEndsAt) => new(seeded.Maker, accessEndsAt, ReadAsMember: true);
 
     /// <summary><paramref name="maker"/> saving as a caller who may change the site's settings, so a save adopts.</summary>
     private static ConnectorSecretSaver SettingsHolder(CredentialMaker maker) =>
@@ -315,9 +315,9 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         revocation: new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions())),
         time: new FakeTimeProvider(Now));
 
-    private async Task<Guid> MemberIdAsync(Seeded seeded) =>
+    private async Task<Guid> MemberIdAsync(Seeded seeded, Guid? subject = null) =>
         (await new TenantMembershipRepository(seeded.Contexts, AccountLinkRoutes.Off)
-            .FindMemberAsync(seeded.Tenant, seeded.Maker, CancellationToken.None))!.Id;
+            .FindMemberAsync(seeded.Tenant, subject ?? seeded.Maker, CancellationToken.None))!.Id;
 
     private async Task<OwnerGuardedChange> SetEndAsync(Seeded seeded, DateTime? end, INocturneDbContextFactory? contexts = null) =>
         await Service(contexts ?? seeded.Contexts, Sessions())
@@ -366,7 +366,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         var seeded = await SeedAsync("cap-scope", accessEndsAt: null);
         var other = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject("cap-scope-other"), CancellationToken.None);
-        var theirs = (await MintTokenAsync(seeded, new CredentialMaker(other, null))).Id;
+        var theirs = (await MintTokenAsync(seeded, new CredentialMaker(other, null, ReadAsMember: false))).Id;
 
         await SetEndAsync(seeded, Now.UtcDateTime.AddDays(1));
 
@@ -429,7 +429,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
 
         var created = await service.CreateAsync(
             seeded.Tenant, device, "Lost acknowledgement", [Scope.GlucoseRead], null, false, null, null,
-            createdBySubjectId: seeded.Maker);
+            maker: MakerOf(seeded, null));
 
         fault.Fired.Should().BeTrue();
         await using var check = Context(seeded.Tenant);
@@ -507,9 +507,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         var seeded = await SeedAsync("keep", end);
         var (minted, token) = await MintTokenAsync(seeded, MakerOf(seeded, end));
 
-        (await new DirectGrantService(
-                    seeded.Contexts, Mock.Of<IAuthAuditService>(), Revocation(Sessions()), TimeProvider.System, NullLogger<DirectGrantService>.Instance)
-                .KeepDeviceCredentialAsync(minted))
+        (await DirectGrants(seeded).KeepDeviceCredentialAsync(minted, await KeeperAsync(seeded, null), keeperReadAsMember: true))
             .Should().BeTrue();
 
         (await GrantAsync(seeded, minted)).ExpiresAt.Should().BeNull();
@@ -538,7 +536,19 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
     }
 
     private DirectGrantService DirectGrants(Seeded seeded) =>
-        new(seeded.Contexts, Mock.Of<IAuthAuditService>(), Revocation(Sessions()), TimeProvider.System, NullLogger<DirectGrantService>.Instance);
+        new(seeded.Contexts, Mock.Of<IAuthAuditService>(), Revocation(Sessions()), new FakeTimeProvider(Now), NullLogger<DirectGrantService>.Instance);
+
+    /// <summary>A member who manages the members, the one who keeps, whose membership ends at <paramref name="accessEndsAt"/>.</summary>
+    private static async Task<Guid> KeeperAsync(Seeded seeded, DateTime? accessEndsAt)
+    {
+        var members = new TenantMembershipRepository(seeded.Contexts, AccountLinkRoutes.Off);
+        var admin = (await members.FindRoleIdBySlugAsync(seeded.Tenant, RoleSeeds.Admin, CancellationToken.None))!.Value;
+        var keeper = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
+            .CreateAsync(new NewSubject($"keeper-{Guid.NewGuid():N}"), CancellationToken.None);
+        (await members.AddMemberAsync(new NewTenantMember(seeded.Tenant, keeper, [admin], AccessEndsAt: accessEndsAt) { How = MembershipJoinHow.Direct, By = null }, CancellationToken.None))
+            .Should().BeTrue();
+        return keeper;
+    }
 
     [Fact]
     public async Task AKeptCredentialStaysKeptThroughEveryLaterChangeToItsMaker()
@@ -546,7 +556,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         var end = Now.UtcDateTime.AddDays(5);
         var seeded = await SeedAsync("keep-lasts", end);
         var (minted, _) = await MintTokenAsync(seeded, MakerOf(seeded, end));
-        (await DirectGrants(seeded).KeepDeviceCredentialAsync(minted)).Should().BeTrue();
+        (await DirectGrants(seeded).KeepDeviceCredentialAsync(minted, await KeeperAsync(seeded, null), keeperReadAsMember: true)).Should().BeTrue();
 
         await SetEndAsync(seeded, Now.UtcDateTime.AddDays(1));
         (await GrantAsync(seeded, minted)).ExpiresAt.Should().BeNull("a shorter end date no longer reaches a kept credential");
@@ -574,9 +584,10 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         var expiresAt = Now.UtcDateTime.AddDays(1);
         var admin = await DirectGrants(seeded).CreateAsync(
             seeded.Tenant, await DeviceSubjectAsync(seeded), "Admin-made", [Scope.GlucoseRead], expiresAt, false,
-            null, null, createdBySubjectId: null);
+            null, null, maker: null);
 
-        (await DirectGrants(seeded).KeepDeviceCredentialAsync(admin.Response!.Id)).Should().BeFalse();
+        (await DirectGrants(seeded).KeepDeviceCredentialAsync(admin.Response!.Id, await KeeperAsync(seeded, null), keeperReadAsMember: true))
+            .Should().BeFalse();
 
         (await GrantAsync(seeded, admin.Response.Id)).ExpiresAt.Should().Be(expiresAt);
         (await DeviceCredentialAuditAsync(seeded)).Should().BeEmpty();
@@ -677,6 +688,9 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         {
             RequestServices = new ServiceCollection()
                 .AddSingleton<IOAuthGrantRepository>(new OAuthGrantRepository(seeded.Contexts))
+                .AddSingleton<ITenantMemberService>(new TenantMemberService(
+                    new TenantMembershipRepository(seeded.Contexts, AccountLinkRoutes.Off), new FakeTimeProvider(Now)))
+                .AddSingleton<TimeProvider>(new FakeTimeProvider(Now))
                 .BuildServiceProvider(),
         };
         context.Items["AuthContext"] = new AuthContext
@@ -699,7 +713,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
 
         var maker = await Presenting(seeded, await DeviceSubjectAsync(seeded), first).CredentialMakerAsync(CancellationToken.None);
 
-        maker.Should().Be(new CredentialMaker(seeded.Maker, end));
+        maker.Should().Be(new CredentialMaker(seeded.Maker, end, ReadAsMember: true));
         var (second, _) = await MintTokenAsync(seeded, maker!);
         var made = await GrantAsync(seeded, second);
         made.ExpiresAt.Should().Be(end, "a credential cannot make one that outlasts itself");
@@ -708,6 +722,98 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         await SetEndAsync(seeded, Now.UtcDateTime.AddDays(1));
         (await GrantAsync(seeded, second)).ExpiresAt.Should().Be(Now.UtcDateTime.AddDays(1),
             "the member's shorter date reaches what their credential made");
+    }
+
+    /// <summary>Runs <paramref name="between"/> once, after read number <paramref name="afterRead"/> of a grant's state returns.</summary>
+    private sealed class ChangingAfterAStateRead(INocturneDbContextFactory contexts, int afterRead, Func<Task> between)
+        : OAuthGrantRepository(contexts)
+    {
+        private int _reads;
+
+        public override async Task<OAuthGrantState?> GetStateAsync(Guid tenantId, Guid grantId, CancellationToken ct)
+        {
+            var state = await base.GetStateAsync(tenantId, grantId, ct);
+            if (++_reads == afterRead)
+                await between();
+
+            return state;
+        }
+    }
+
+    private DefaultHttpContext PresentingWhile(Seeded seeded, Guid subject, Guid grantId, Func<Task> between, int afterRead = 1)
+    {
+        var context = Presenting(seeded, subject, grantId);
+        context.RequestServices = new ServiceCollection()
+            .AddSingleton<IOAuthGrantRepository>(new ChangingAfterAStateRead(seeded.Contexts, afterRead, between))
+            .AddSingleton(context.RequestServices.GetRequiredService<ITenantMemberService>())
+            .AddSingleton(context.RequestServices.GetRequiredService<TimeProvider>())
+            .BuildServiceProvider();
+        return context;
+    }
+
+    private Func<Task> Removal(Seeded seeded) => async () =>
+    {
+        await using var removal = await HoldRemovalAsync(seeded);
+        await CommitHeldAsync(removal);
+    };
+
+    [Fact]
+    public async Task AMakerRemovedBeforeTheirTokenIsReadAgainPassesNothingOn()
+    {
+        var end = Now.UtcDateTime.AddDays(10);
+        var seeded = await SeedAsync("launder-removed", end);
+        var (first, _) = await MintTokenAsync(seeded, MakerOf(seeded, end));
+        var device = await DeviceSubjectAsync(seeded);
+
+        await FluentActions.Awaiting(() => PresentingWhile(seeded, device, first, Removal(seeded))
+                .CredentialMakerAsync(CancellationToken.None))
+            .Should().ThrowAsync<MemberAccessChangedException>();
+        (await GrantAsync(seeded, first)).ExpiresAt.Should().Be(Now.UtcDateTime, "the removal capped the token at once");
+    }
+
+    [Fact]
+    public async Task AMakerRemovedAfterTheirTokenIsReadAgainIsRefusedUnderTheirLockAndMakesNothing()
+    {
+        var end = Now.UtcDateTime.AddDays(10);
+        var seeded = await SeedAsync("launder-removed-late", end);
+        var (first, _) = await MintTokenAsync(seeded, MakerOf(seeded, end));
+
+        var maker = await PresentingWhile(seeded, await DeviceSubjectAsync(seeded), first, Removal(seeded), afterRead: 2)
+            .CredentialMakerAsync(CancellationToken.None);
+
+        maker.Should().Be(new CredentialMaker(seeded.Maker, end, ReadAsMember: true));
+        await FluentActions.Awaiting(() => MintTokenAsync(seeded, maker!)).Should().ThrowAsync<MemberAccessChangedException>();
+        (await MadeByMakerAsync(seeded)).Should().Equal(first);
+    }
+
+    [Fact]
+    public async Task ATokenRevokedAfterTheRequestReadItPassesNothingOn()
+    {
+        var seeded = await SeedAsync("launder-revoked", accessEndsAt: null);
+        var (first, _) = await MintTokenAsync(seeded, MakerOf(seeded, null));
+        var device = await DeviceSubjectAsync(seeded);
+
+        await FluentActions.Awaiting(() => PresentingWhile(seeded, device, first, async () =>
+                {
+                    await using var db = Context(seeded.Tenant);
+                    await db.OAuthGrants.Where(g => g.Id == first).ExecuteUpdateAsync(s => s.SetProperty(g => g.RevokedAt, Now.UtcDateTime));
+                })
+                .CredentialMakerAsync(CancellationToken.None))
+            .Should().ThrowAsync<MemberAccessChangedException>();
+    }
+
+    [Fact]
+    public async Task AMembersOwnKeyRevokedBeforeItIsReadMakesNothing()
+    {
+        var seeded = await SeedAsync("own-key-revoked", accessEndsAt: null);
+        var key = await new OAuthGrantRepository(seeded.Contexts).CreateAsync(
+            new NewOAuthGrant(null, seeded.Maker, OAuthGrantTypes.Direct, [Scope.FullAccess], "mine", Guid.NewGuid().ToString("N"), null, null, false),
+            CancellationToken.None);
+        await using (var db = Context(seeded.Tenant))
+            await db.OAuthGrants.Where(g => g.Id == key).ExecuteUpdateAsync(s => s.SetProperty(g => g.RevokedAt, Now.UtcDateTime));
+
+        await FluentActions.Awaiting(() => Presenting(seeded, seeded.Maker, key).CredentialMakerAsync(CancellationToken.None))
+            .Should().ThrowAsync<MemberAccessChangedException>();
     }
 
     [Fact]
@@ -724,7 +830,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
                 new MembershipFacts(Guid.NewGuid(), new TenantMemberAccess(new HashSet<string> { Scope.FullAccess }, false, Now.UtcDateTime.AddDays(3)), new TenantMemberAccess(new HashSet<string> { Scope.FullAccess }, false, Now.UtcDateTime.AddDays(3)), null))
             .StoreOn(context);
 
-        (await context.CredentialMakerAsync(CancellationToken.None)).Should().Be(new CredentialMaker(seeded.Maker, keyExpires));
+        (await context.CredentialMakerAsync(CancellationToken.None)).Should().Be(new CredentialMaker(seeded.Maker, keyExpires, ReadAsMember: true));
     }
 
     [Fact]
@@ -754,7 +860,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         var owner = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject("readopt-owner"), CancellationToken.None);
 
-        (await SaveSecretAsync(seeded, secret, SettingsHolder(new CredentialMaker(owner, null)), Now.AddHours(2)))
+        (await SaveSecretAsync(seeded, secret, SettingsHolder(new CredentialMaker(owner, null, ReadAsMember: false)), Now.AddHours(2)))
             .SecretAlreadyInUse.Should().BeFalse();
 
         var latest = await GrantAsync(seeded, (await SecretGrantsAsync(seeded, secret)).Last());
@@ -980,7 +1086,8 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         await using var unit = DbUnitOfWork.Own(Context(seeded.Tenant));
         await using var held = await unit.Context.Database.BeginTransactionAsync();
 
-        (await MemberCreations.LockImportStarterAsync(unit, import.JobId, CancellationToken.None)).Should().Be(MakerOf(seeded, end));
+        (await MemberCreations.LockImportStarterAsync(unit, import.JobId, CancellationToken.None))
+            .Should().Be(new CredentialMaker(seeded.Maker, end, ReadAsMember: false));
 
         (await unit.Context.Database.SqlQuery<int>($"""
             SELECT count(*)::int AS "Value" FROM pg_locks
@@ -997,29 +1104,56 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
     }
 
     /// <summary>
-    /// Lowers the maker's end to <paramref name="lowered"/> and caps what they made, as
-    /// <see cref="TenantService.SetMemberAccessEndAsync"/> does, on a unit whose transaction is left open: a cap
-    /// that has read what the maker made and not yet committed (<see cref="CommitCapAsync"/>). The tenant's
-    /// device subject is made first, so a mint that waits waits on the cap's locks.
+    /// Lowers the end of <paramref name="subject"/>, the maker unless named, to <paramref name="lowered"/> and caps
+    /// what they made, as <see cref="TenantService.SetMemberAccessEndAsync"/> does, on a unit whose transaction is
+    /// left open: a cap that has read what they made and not yet committed (<see cref="CommitHeldAsync"/>). The
+    /// tenant's device subject is made first, so a mint that waits waits on the cap's locks.
     /// </summary>
-    private async Task<DbUnitOfWork> HoldCapAsync(Seeded seeded, DateTime lowered)
+    private async Task<DbUnitOfWork> HoldCapAsync(Seeded seeded, DateTime lowered, Guid? subject = null)
     {
         await using (var db = Context(seeded.Tenant))
             await db.DeviceSubjectOf(seeded.Tenant);
-        var memberId = await MemberIdAsync(seeded);
+        var memberId = await MemberIdAsync(seeded, subject);
         var cap = DbUnitOfWork.Own(Context(seeded.Tenant));
         await cap.Context.Database.BeginTransactionAsync();
         (await new TenantMembershipRepository(cap, AccountLinkRoutes.Off)
                 .SetAccessEndUnlessOwnerAsync(seeded.Tenant, memberId, lowered, Now.UtcDateTime, CancellationToken.None))
             .AccessEndLoweredTo.Should().Be(lowered);
-        await MemberCreations.CapAsync(cap, seeded.Maker, lowered, Now.UtcDateTime, CancellationToken.None);
+        await MemberCreations.CapAsync(cap, subject ?? seeded.Maker, lowered, Now.UtcDateTime, CancellationToken.None);
         return cap;
     }
 
-    private static async Task CommitCapAsync(DbUnitOfWork cap)
+    /// <summary>
+    /// Removes the maker as <see cref="RemoveAsync"/> does, on a unit whose transaction is left open: a removal
+    /// that has stopped what the maker made and not yet committed (<see cref="CommitHeldAsync"/>). The tenant's
+    /// device subject is made first, so a mint that waits waits on the removal's locks.
+    /// </summary>
+    private async Task<DbUnitOfWork> HoldRemovalAsync(Seeded seeded)
     {
-        await cap.Context.SaveChangesAsync();
-        await cap.Context.Database.CommitTransactionAsync();
+        await using (var db = Context(seeded.Tenant))
+            await db.DeviceSubjectOf(seeded.Tenant);
+        var removal = DbUnitOfWork.Own(Context(seeded.Tenant));
+        await removal.Context.Database.BeginTransactionAsync();
+        var members = new TenantMembershipRepository(removal, AccountLinkRoutes.Off);
+        var member = (await members.FindMemberAsync(seeded.Tenant, seeded.Maker, CancellationToken.None))!;
+        (await MembershipRemoval.StageAsync(
+                removal, members, Revocation(Sessions()), seeded.Tenant, member, MembershipEndHow.Removed, Now.UtcDateTime,
+                CancellationToken.None))
+            .Outcome.Should().Be(OwnerGuardedChange.Changed);
+        return removal;
+    }
+
+    private static async Task CommitHeldAsync(DbUnitOfWork held)
+    {
+        await held.Context.SaveChangesAsync();
+        await held.Context.Database.CommitTransactionAsync();
+    }
+
+    /// <summary>The grants stamped with the maker.</summary>
+    private async Task<List<Guid>> MadeByMakerAsync(Seeded seeded)
+    {
+        await using var db = Context(seeded.Tenant);
+        return await db.OAuthGrants.AsNoTracking().Where(g => g.CreatedBySubjectId == seeded.Maker).Select(g => g.Id).ToListAsync();
     }
 
     [Fact]
@@ -1033,7 +1167,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
 
         var finish = FinishImportAsync(seeded, import);
         await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, finish);
-        await CommitCapAsync(cap);
+        await CommitHeldAsync(cap);
 
         (await finish.WaitAsync(Eventually.DefaultPatience)).ExpiresAt.Should().Be(lowered);
     }
@@ -1049,7 +1183,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
 
         var save = SaveSecretAsync(seeded, secret, SettingsHolder(MakerOf(seeded, end)), Now);
         await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, save);
-        await CommitCapAsync(cap);
+        await CommitHeldAsync(cap);
 
         (await save.WaitAsync(Eventually.DefaultPatience)).SecretAlreadyInUse.Should().BeFalse();
         (await GrantAsync(seeded, (await SecretGrantsAsync(seeded, secret)).Single())).ExpiresAt.Should().Be(lowered);
@@ -1065,21 +1199,25 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
 
         var mint = MintTokenAsync(seeded, MakerOf(seeded, end));
         await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, mint);
-        await CommitCapAsync(cap);
+        await CommitHeldAsync(cap);
 
         (await GrantAsync(seeded, (await mint.WaitAsync(Eventually.DefaultPatience)).Id)).ExpiresAt.Should().Be(lowered);
     }
 
     /// <summary>Creates a guest link of the maker's own data as the maker, whose access the caller read as ending at <paramref name="makerEnd"/>.</summary>
-    private static async Task<OAuthGrantRecord> CreateGuestLinkAsync(Seeded seeded, DateTime? makerEnd)
+    private static Task<OAuthGrantRecord> CreateGuestLinkAsync(Seeded seeded, DateTime? makerEnd) =>
+        CreateGuestLinkAsync(seeded, MakerOf(seeded, makerEnd));
+
+    /// <summary>Creates a guest link of the maker's own data as <paramref name="creator"/>.</summary>
+    private static async Task<OAuthGrantRecord> CreateGuestLinkAsync(Seeded seeded, CredentialMaker creator)
     {
         var sessions = Sessions();
         var grants = new OAuthGrantRepository(seeded.Contexts);
         var created = await new GuestLinkService(
                 seeded.Contexts, grants, sessions, Revocation(sessions), new FakeTimeProvider(Now), NullLogger<GuestLinkService>.Instance)
             .CreateGuestLinkAsync(
-                seeded.Maker, seeded.Maker, "Camp nurse", "https://example.test",
-                ResolvedScopes(RoleSeeds.Caretaker), makerEnd);
+                seeded.Maker, creator, "Camp nurse", "https://example.test",
+                ResolvedScopes(RoleSeeds.Caretaker));
         return (await grants.GetAsync(created.Info.Id, CancellationToken.None))!;
     }
 
@@ -1093,9 +1231,171 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
 
         var create = CreateGuestLinkAsync(seeded, end);
         await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, create);
-        await CommitCapAsync(cap);
+        await CommitHeldAsync(cap);
 
         (await create.WaitAsync(Eventually.DefaultPatience)).ExpiresAt.Should().Be(lowered);
+    }
+
+    [Fact]
+    public async Task ARemovalThatCommitsWhileATokenIsMintedRefusesTheMintAndStoresNothing()
+    {
+        var end = Now.UtcDateTime.AddDays(10);
+        var seeded = await SeedAsync("token-racing-removal", end);
+        await using var removal = await HoldRemovalAsync(seeded);
+
+        var mint = MintTokenAsync(seeded, MakerOf(seeded, end));
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, mint);
+        await CommitHeldAsync(removal);
+
+        await FluentActions.Awaiting(() => mint.WaitAsync(Eventually.DefaultPatience))
+            .Should().ThrowAsync<MemberAccessChangedException>();
+        (await MadeByMakerAsync(seeded)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ARemovalThatCommitsWhileASavedSecretIsAdoptedAdoptsNothing()
+    {
+        var end = Now.UtcDateTime.AddDays(10);
+        var seeded = await SeedAsync("secret-racing-removal", end);
+        var secret = $"secret-{Guid.NewGuid():N}";
+        await using var removal = await HoldRemovalAsync(seeded);
+
+        var save = SaveSecretAsync(seeded, secret, SettingsHolder(MakerOf(seeded, end)), Now);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, save);
+        await CommitHeldAsync(removal);
+
+        (await save.WaitAsync(Eventually.DefaultPatience)).NotAdopted.Should().BeTrue();
+        (await SecretGrantsAsync(seeded, secret)).Should().BeEmpty();
+        (await SecretAuthenticatesAsync(seeded, secret, Now)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ARemovalThatCommitsWhileAGuestLinkIsCreatedRefusesTheLinkAndStoresNothing()
+    {
+        var end = Now.UtcDateTime.AddDays(10);
+        var seeded = await SeedAsync("guest-racing-removal", end);
+        await using var removal = await HoldRemovalAsync(seeded);
+
+        var create = CreateGuestLinkAsync(seeded, end);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, create);
+        await CommitHeldAsync(removal);
+
+        await FluentActions.Awaiting(() => create.WaitAsync(Eventually.DefaultPatience))
+            .Should().ThrowAsync<MemberAccessChangedException>();
+        (await MadeByMakerAsync(seeded)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ACallerNeverReadAsAMemberMakesEachDeviceCredentialWithTheEndItRead()
+    {
+        var seeded = await SeedAsync("platform-maker", accessEndsAt: null);
+        var platform = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
+            .CreateAsync(new NewSubject("platform-maker-admin"), CancellationToken.None);
+        var caller = new CredentialMaker(platform, null, ReadAsMember: false);
+
+        var token = await GrantAsync(seeded, (await MintTokenAsync(seeded, caller)).Id);
+        var secret = await GrantAsync(seeded, await AdoptSecretAsync(seeded, $"secret-{Guid.NewGuid():N}", caller));
+        var link = await CreateGuestLinkAsync(seeded, caller);
+
+        token.ExpiresAt.Should().BeNull();
+        secret.ExpiresAt.Should().BeNull();
+        link.ExpiresAt.Should().Be(Now.UtcDateTime.AddHours(48));
+        new[] { token, secret, link }.Should().OnlyContain(g => g.CreatedBySubjectId == platform);
+    }
+
+    [Fact]
+    public async Task ATokenACallerNeverReadAsAMemberMadePassesOnItsMakerAndMakesAnother()
+    {
+        var seeded = await SeedAsync("platform-launder", accessEndsAt: null);
+        var platform = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
+            .CreateAsync(new NewSubject("platform-launder-admin"), CancellationToken.None);
+        var (first, _) = await MintTokenAsync(seeded, new CredentialMaker(platform, null, ReadAsMember: false));
+
+        var maker = await Presenting(seeded, await DeviceSubjectAsync(seeded), first).CredentialMakerAsync(CancellationToken.None);
+
+        maker.Should().Be(new CredentialMaker(platform, null, ReadAsMember: false));
+        var made = await GrantAsync(seeded, (await MintTokenAsync(seeded, maker!)).Id);
+        made.ExpiresAt.Should().BeNull();
+        made.CreatedBySubjectId.Should().Be(platform);
+    }
+
+    [Fact]
+    public async Task AnEndDateThatCommitsWhileAKeepWaitsRefusesTheKeepAndLeavesTheCredential()
+    {
+        var end = Now.UtcDateTime.AddDays(5);
+        var seeded = await SeedAsync("keep-racing-cap", end);
+        var (minted, _) = await MintTokenAsync(seeded, MakerOf(seeded, end));
+        var keeper = await KeeperAsync(seeded, null);
+        await using var cap = await HoldCapAsync(seeded, Now.UtcDateTime.AddDays(1), keeper);
+
+        var keep = DirectGrants(seeded).KeepDeviceCredentialAsync(minted, keeper, keeperReadAsMember: true);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, keep);
+        await CommitHeldAsync(cap);
+
+        await FluentActions.Awaiting(() => keep.WaitAsync(Eventually.DefaultPatience))
+            .Should().ThrowAsync<MemberAccessChangedException>();
+        var grant = await GrantAsync(seeded, minted);
+        grant.ExpiresAt.Should().Be(end);
+        grant.CreatedBySubjectId.Should().Be(seeded.Maker);
+        (await DeviceCredentialAuditAsync(seeded)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AKeeperWhoseAccessNowEndsOrWhoIsNoLongerAMemberIsRefusedAndTheCredentialIsLeft()
+    {
+        var end = Now.UtcDateTime.AddDays(5);
+        var seeded = await SeedAsync("keep-refused", end);
+        var (minted, _) = await MintTokenAsync(seeded, MakerOf(seeded, end));
+        var ending = await KeeperAsync(seeded, Now.UtcDateTime.AddDays(30));
+        var gone = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
+            .CreateAsync(new NewSubject("keep-refused-gone"), CancellationToken.None);
+
+        foreach (var keeper in new[] { ending, gone })
+        {
+            await DirectGrants(seeded).Invoking(d => d.KeepDeviceCredentialAsync(minted, keeper, keeperReadAsMember: true))
+                .Should().ThrowAsync<MemberAccessChangedException>();
+        }
+
+        var grant = await GrantAsync(seeded, minted);
+        grant.ExpiresAt.Should().Be(end);
+        grant.CreatedBySubjectId.Should().Be(seeded.Maker);
+        (await DeviceCredentialAuditAsync(seeded)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AKeeperNeverReadAsAMemberKeepsAsAMemberWhoseAccessDoesNotEnd()
+    {
+        var end = Now.UtcDateTime.AddDays(5);
+        var seeded = await SeedAsync("keep-platform", end);
+        var (minted, _) = await MintTokenAsync(seeded, MakerOf(seeded, end));
+        var platform = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
+            .CreateAsync(new NewSubject("keep-platform-admin"), CancellationToken.None);
+
+        (await DirectGrants(seeded).KeepDeviceCredentialAsync(minted, platform, keeperReadAsMember: false)).Should().BeTrue();
+
+        (await GrantAsync(seeded, minted)).ExpiresAt.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(TransactionFault.BeforeCommit)]
+    [InlineData(TransactionFault.AfterCommit)]
+    public async Task AKeepWhoseCommitReportedFailureIsKeptOnce(TransactionFault at)
+    {
+        var end = Now.UtcDateTime.AddDays(5);
+        var seeded = await SeedAsync($"keep-fault-{at}", end);
+        var (minted, _) = await MintTokenAsync(seeded, MakerOf(seeded, end));
+        var keeper = await KeeperAsync(seeded, null);
+        var fault = new FirstTransactionFault(at);
+        var service = new DirectGrantService(
+            new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, seeded.Tenant, [fault], LosingCommits)),
+            Mock.Of<IAuthAuditService>(), Revocation(Sessions()), new FakeTimeProvider(Now), NullLogger<DirectGrantService>.Instance);
+
+        (await service.KeepDeviceCredentialAsync(minted, keeper, keeperReadAsMember: true)).Should().BeTrue();
+
+        fault.Fired.Should().BeTrue();
+        (await GrantAsync(seeded, minted)).ExpiresAt.Should().BeNull();
+        (await DeviceCredentialAuditAsync(seeded)).Should().ContainSingle()
+            .Which.EventType.Should().Be(AuthAuditEventType.DeviceCredentialKept);
     }
 
     [Fact]
@@ -1103,7 +1403,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
     {
         var seeded = await SeedAsync("guest-no-end", accessEndsAt: null);
 
-        (await CreateGuestLinkAsync(seeded, null)).ExpiresAt.Should().Be(Now.UtcDateTime.AddHours(48));
+        (await CreateGuestLinkAsync(seeded, makerEnd: null)).ExpiresAt.Should().Be(Now.UtcDateTime.AddHours(48));
     }
 
     [Fact]
@@ -1114,7 +1414,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         var elsewhere = await SeedAsync("import-scope-elsewhere", accessEndsAt: null);
         var other = await new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject("import-scope-other"), CancellationToken.None);
-        var theirs = await StartImportAsync(seeded, new CredentialMaker(other, end));
+        var theirs = await StartImportAsync(seeded, new CredentialMaker(other, end, ReadAsMember: false));
         var startersElsewhere = await StartImportAsync(elsewhere, MakerOf(seeded, end));
         await using var theirsProvider = theirs.Provider;
         await using var elsewhereProvider = startersElsewhere.Provider;

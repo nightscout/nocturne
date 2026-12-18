@@ -239,7 +239,7 @@ public class AuthorizationServiceCrudTests : IDisposable
             d => d.CreateAsync(
                 It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
                 It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(),
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid?>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
                 It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
@@ -293,7 +293,7 @@ public class AuthorizationServiceCrudTests : IDisposable
             .Setup(d => d.CreateAsync(
                 It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
                 It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(),
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid?>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
                 It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DirectGrantCreationResult.Created(new CreateDirectGrantResponse
             {
@@ -306,11 +306,12 @@ public class AuthorizationServiceCrudTests : IDisposable
 
         var makerId = Guid.CreateVersion7();
         var accessEndsAt = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        var maker = new CredentialMaker(makerId, accessEndsAt, ReadAsMember: true);
         var result = await _authorizationService.CreateSubjectAsync(new LegacySubject
         {
             Name = "New Device Subject",
             Roles = ["readable"],
-        }, new CredentialMaker(makerId, accessEndsAt));
+        }, maker);
 
         result.Id.Should().Be(grantId.ToString());
         result.AccessToken.Should().Be("noc_generated-token");
@@ -324,8 +325,36 @@ public class AuthorizationServiceCrudTests : IDisposable
                 _deviceSubjectId,
                 "New Device Subject",
                 It.Is<IReadOnlyCollection<string>>(scopes => scopes.Contains(Scope.GlucoseRead)),
-                accessEndsAt, false, null, null, makerId, null, It.IsAny<CancellationToken>()),
+                null, false, null, null, maker, null, It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CreateSubjectAsync_LogsAFailureAsAnErrorButNotAMakerRemovedBeforeTheTokenIsStored(bool failure)
+    {
+        _mockRoleService
+            .Setup(r => r.GetAllRolesAsync())
+            .ReturnsAsync([new AuthRoleModel { Id = Guid.NewGuid(), Name = "readable", Permissions = ["*:*:read"] }]);
+        Exception thrown = failure ? new InvalidOperationException("store down") : new MemberAccessChangedException();
+        _mockDirectGrantService
+            .Setup(d => d.CreateAsync(
+                It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
+                It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(thrown);
+
+        var act = () => _authorizationService.CreateSubjectAsync(
+            new LegacySubject { Name = "Removed", Roles = ["readable"] },
+            new CredentialMaker(Guid.CreateVersion7(), null, ReadAsMember: true));
+
+        (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(thrown);
+        _mockLogger.Verify(
+            l => l.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            failure ? Times.Once() : Times.Never());
     }
 
     [Fact]
@@ -345,7 +374,7 @@ public class AuthorizationServiceCrudTests : IDisposable
             .Setup(d => d.CreateAsync(
                 It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
                 It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(),
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid?>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
                 It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DirectGrantCreationResult.Created(new CreateDirectGrantResponse
             {
@@ -366,7 +395,7 @@ public class AuthorizationServiceCrudTests : IDisposable
             d => d.CreateAsync(
                 It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
                 It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), true,
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid?>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
                 It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -404,9 +433,9 @@ public class AuthorizationServiceCrudTests : IDisposable
             .Setup(d => d.CreateAsync(
                 It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
                 It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(),
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid?>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
                 It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()))
-            .Callback<Guid?, Guid, string, IReadOnlyCollection<string>, DateTime?, bool, string?, string?, Guid?, AuthAuditActor?, CancellationToken>(
+            .Callback<Guid?, Guid, string, IReadOnlyCollection<string>, DateTime?, bool, string?, string?, CredentialMaker?, AuthAuditActor?, CancellationToken>(
                 (_, _, _, scopes, _, _, _, _, _, _, _) => minted = scopes)
             .ReturnsAsync(DirectGrantCreationResult.Created(new CreateDirectGrantResponse
             {
@@ -495,7 +524,7 @@ public class AuthorizationServiceCrudTests : IDisposable
             d => d.CreateAsync(
                 It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
                 It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(),
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid?>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
                 It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
@@ -513,9 +542,9 @@ public class AuthorizationServiceCrudTests : IDisposable
             .Setup(d => d.CreateAsync(
                 It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<string>(),
                 It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTime?>(), It.IsAny<bool>(),
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid?>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CredentialMaker?>(),
                 It.IsAny<AuthAuditActor>(), It.IsAny<CancellationToken>()))
-            .Callback<Guid?, Guid, string, IReadOnlyCollection<string>, DateTime?, bool, string?, string?, Guid?, AuthAuditActor?, CancellationToken>(
+            .Callback<Guid?, Guid, string, IReadOnlyCollection<string>, DateTime?, bool, string?, string?, CredentialMaker?, AuthAuditActor?, CancellationToken>(
                 (_, _, _, scopes, _, _, _, _, _, _, _) => minted = scopes)
             .ReturnsAsync(DirectGrantCreationResult.Created(new CreateDirectGrantResponse
             {

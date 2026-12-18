@@ -278,6 +278,17 @@ public static class HttpContextExtensions
         controller.ProblemWithCode(CallerAccessFromTeam.Code, CallerAccessFromTeam.Detail, StatusCodes.Status409Conflict);
 
     /// <summary>
+    /// The 403 for a device credential's mint or keep whose maker, keeper or presented credential lost the
+    /// access the request read before the write was stored (<see cref="MemberAccessChangedException"/>); nothing
+    /// was stored.
+    /// </summary>
+    public static ObjectResult CallerAccessChangedProblem(this ControllerBase controller) =>
+        controller.Problem(detail: CallerAccessChangedDetail, statusCode: StatusCodes.Status403Forbidden, title: "Forbidden");
+
+    /// <summary>The refusal <see cref="CallerAccessChangedProblem"/> reads.</summary>
+    public const string CallerAccessChangedDetail = "Your access to this site changed, so nothing was saved.";
+
+    /// <summary>
     /// Clamps every read on the request's services to the last 24 hours, through
     /// <see cref="ICategoryReadContext"/>, which every context of the request and the PHI caches
     /// read. There is no way to lift it.
@@ -325,6 +336,14 @@ public static class HttpContextExtensions
             { AccessEndsAt: null } => null,
             _ => controller.Problem(detail: PublicSharingEndDateDetail, statusCode: StatusCodes.Status403Forbidden),
         };
+
+    /// <summary>
+    /// Whether the request read the caller as a member of its tenant: the membership
+    /// <see cref="CallerAccessEndsAt"/> reads. False for a credential held to no membership.
+    /// </summary>
+    public static bool IsCallerMember(this HttpContext context) =>
+        context.GetAuthContext() is { SubjectId: { } subjectId, TenantId: { } tenantId }
+        && RequestMembership.Of(context, subjectId, tenantId)?.Membership is not null;
 
     /// <summary>
     /// When the caller's own membership of the request's tenant ends, read from the membership the
@@ -388,21 +407,45 @@ public static class HttpContextExtensions
     /// another subject, a device credential, passes its maker on, so the member stays the one whose
     /// end date and removal reach what it makes.
     /// </summary>
+    /// <remarks>
+    /// The request read only the caller's membership (<see cref="IsCallerMember"/>), so a maker passed on
+    /// is read as a member by one read of their membership here. A stamp alone does not say: a platform
+    /// caller's credentials carry one, and so do those a member with no end date left behind when removed.
+    /// The presented grant is read again after that membership read and its end taken from the second read.
+    /// A removal that commits before the membership read has stamped its cap on the grant if the maker's
+    /// access had an end, and left it live if it had none, as a removal leaves every credential of such a
+    /// maker; one that commits after it is refused under the maker's lock.
+    /// </remarks>
+    /// <exception cref="MemberAccessChangedException">
+    /// The presented grant was revoked, deleted or stopped at the read after the maker's membership read, so
+    /// nothing it makes may be stored.
+    /// </exception>
     public static async Task<CredentialMaker?> CredentialMakerAsync(this HttpContext context, CancellationToken ct)
     {
         if (context.GetAuthContext() is not { SubjectId: { } subjectId } auth)
             return null;
 
         var accessEndsAt = context.CallerAccessEndsAt();
-        if (auth is not { TokenId: { } grantId, TenantId: { } tenantId }
-            || await context.RequestServices.GetRequiredService<IOAuthGrantRepository>()
-                .GetStateAsync(tenantId, grantId, ct) is not { } presented)
-            return new CredentialMaker(subjectId, accessEndsAt);
+        if (auth is not { TokenId: { } grantId, TenantId: { } tenantId })
+            return new CredentialMaker(subjectId, accessEndsAt, context.IsCallerMember());
 
-        var endsAt = TimeBounds.Earlier(accessEndsAt, presented.ExpiresAt);
-        return presented.CreatedBySubjectId is { } maker && maker != subjectId
-            ? new CredentialMaker(maker, endsAt)
-            : new CredentialMaker(subjectId, endsAt);
+        var grants = context.RequestServices.GetRequiredService<IOAuthGrantRepository>();
+        if (await grants.GetStateAsync(tenantId, grantId, ct) is not { } firstRead)
+            return new CredentialMaker(subjectId, accessEndsAt, context.IsCallerMember());
+
+        var presented = (OAuthGrantState?)firstRead;
+        var maker = subjectId;
+        var readAsMember = context.IsCallerMember();
+        if (firstRead.CreatedBySubjectId is { } madeBy && madeBy != subjectId)
+        {
+            maker = madeBy;
+            readAsMember = await context.RequestServices.GetRequiredService<ITenantMemberService>().IsMemberAsync(madeBy, tenantId, ct);
+            presented = await grants.GetStateAsync(tenantId, grantId, ct);
+        }
+
+        return presented is { } live && live.IsLiveAt(context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime)
+            ? new CredentialMaker(maker, TimeBounds.Earlier(accessEndsAt, live.ExpiresAt), readAsMember)
+            : throw new MemberAccessChangedException();
     }
 
     /// <summary>

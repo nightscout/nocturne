@@ -57,12 +57,12 @@ public class DirectGrantControllerKeepTests
     public async Task AMemberManagerWhoseAccessDoesNotEndKeepsTheCredential()
     {
         var grantId = Guid.CreateVersion7();
-        _grants.Setup(g => g.KeepDeviceCredentialAsync(grantId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _grants.Setup(g => g.KeepDeviceCredentialAsync(grantId, Caller, true, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         var result = await Controller(null, Scope.MembersManage).Keep(grantId);
 
         result.Should().BeOfType<NoContentResult>();
-        _grants.Verify(g => g.KeepDeviceCredentialAsync(grantId, It.IsAny<CancellationToken>()), Times.Once);
+        _grants.Verify(g => g.KeepDeviceCredentialAsync(grantId, Caller, true, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public class DirectGrantControllerKeepTests
         problem.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
         problem.Value.Should().BeOfType<ProblemDetails>()
             .Which.Detail.Should().Be(HttpContextExtensions.KeepDeviceCredentialEndDateDetail);
-        _grants.Verify(g => g.KeepDeviceCredentialAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _grants.Verify(g => g.KeepDeviceCredentialAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public class DirectGrantControllerKeepTests
         var result = await Controller(null, Scope.MembersManage).Keep(Guid.CreateVersion7());
 
         result.Should().BeOfType<ForbidResult>();
-        _grants.Verify(g => g.KeepDeviceCredentialAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _grants.Verify(g => g.KeepDeviceCredentialAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public class DirectGrantControllerKeepTests
 
         result.Should().BeOfType<ObjectResult>().Which.Value.Should().BeOfType<ProblemDetails>()
             .Which.Detail.Should().Be(HttpContextExtensions.KeepDeviceCredentialEndDateDetail);
-        _grants.Verify(g => g.KeepDeviceCredentialAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _grants.Verify(g => g.KeepDeviceCredentialAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public class DirectGrantControllerKeepTests
         controller.HttpContext.SetGrantCeiling(new GrantCeiling(new HashSet<string> { Scope.GlucoseRead }, null, false));
 
         (await controller.Keep(Guid.CreateVersion7())).Should().BeOfType<ForbidResult>();
-        _grants.Verify(g => g.KeepDeviceCredentialAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _grants.Verify(g => g.KeepDeviceCredentialAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -138,7 +138,35 @@ public class DirectGrantControllerKeepTests
         controller.HttpContext.SetGrantCeiling(null);
 
         GrantCeilingAssertions.ShouldRefuseAsAccessFromTeam(await controller.Keep(Guid.CreateVersion7()));
-        _grants.Verify(g => g.KeepDeviceCredentialAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _grants.Verify(g => g.KeepDeviceCredentialAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ACallerWithNoMembershipKeepsAsOneNeverReadAsAMember()
+    {
+        var grantId = Guid.CreateVersion7();
+        _grants.Setup(g => g.KeepDeviceCredentialAsync(grantId, Caller, false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var controller = Controller(null, Scope.MembersManage);
+        controller.HttpContext.Items.Remove("RequestMembership");
+
+        (await controller.Keep(grantId)).Should().BeOfType<NoContentResult>();
+        _grants.Verify(g => g.KeepDeviceCredentialAsync(grantId, Caller, false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AKeeperWhoseAccessChangedWhileTheKeepWaitedIsRefusedAndToldNothingWasSaved()
+    {
+        _grants
+            .Setup(g => g.KeepDeviceCredentialAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new MemberAccessChangedException());
+
+        var result = await Controller(null, Scope.MembersManage).Keep(Guid.CreateVersion7());
+
+        var problem = result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        var details = problem.Value.Should().BeOfType<ProblemDetails>().Subject;
+        details.Detail.Should().Be(HttpContextExtensions.CallerAccessChangedDetail);
+        details.Title.Should().Be("Forbidden");
     }
 
     [Fact]

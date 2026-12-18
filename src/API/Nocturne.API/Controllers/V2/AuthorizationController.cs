@@ -201,6 +201,10 @@ public class AuthorizationController : ControllerBase
         {
             return Problem(detail: ex.Message, statusCode: 400, title: "Bad Request");
         }
+        catch (MemberAccessChangedException)
+        {
+            return this.CallerAccessChangedProblem();
+        }
 
         _logger.LogDebug(
             "Successfully created subject: {Name} with ID: {Id}",
