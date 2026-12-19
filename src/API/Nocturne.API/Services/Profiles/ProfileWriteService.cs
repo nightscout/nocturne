@@ -210,16 +210,17 @@ public class ProfileWriteService : IProfileWriteService
     {
         var documentIds = await _therapySettings.GetDocumentIdsAsync(cancellationToken);
 
+        var pruned = documentIds.Skip(keep).ToList();
+        var stored = await ReadStoredAsync(pruned);
         var deleted = new List<Profile>();
         var count = 0;
-        foreach (var id in documentIds.Skip(keep))
+        foreach (var id in pruned)
         {
-            var stored = await ReadStoredAsync(id);
             if (await _decomposer.DeleteDocumentAsync(id, WriteOrigin.Live, CancellationToken.None) > 0)
             {
                 count++;
-                if (stored is not null)
-                    deleted.Add(stored);
+                if (stored.TryGetValue(id, out var profile))
+                    deleted.Add(profile);
             }
         }
 
@@ -255,14 +256,10 @@ public class ProfileWriteService : IProfileWriteService
     private async Task<Dictionary<string, Profile>> ReadNamedAsync(
         IEnumerable<string> ids, CancellationToken cancellationToken)
     {
-        var named = new Dictionary<string, Profile>(StringComparer.Ordinal);
-        foreach (var id in ids.Distinct(StringComparer.Ordinal))
-        {
-            if (await _projection.GetStoredProfileByIdAsync(id, cancellationToken) is { } stored)
-                named[id] = stored;
-        }
-
-        return named;
+        var asked = ids.Distinct(StringComparer.Ordinal).ToList();
+        return asked.Count == 0
+            ? new Dictionary<string, Profile>(StringComparer.Ordinal)
+            : new Dictionary<string, Profile>(await _projection.GetStoredProfilesByIdAsync(asked, cancellationToken), StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -301,19 +298,23 @@ public class ProfileWriteService : IProfileWriteService
     }
 
     /// <summary>
-    /// The stored document, read before a write that commits whatever the read does, or
-    /// <see langword="null"/> when the store fails: the write is not to fail for an announcement.
+    /// The stored documents, read in one batch before a write that commits whatever the read does, or
+    /// none when the store fails: the write is not to fail for an announcement.
     /// </summary>
-    private async Task<Profile?> ReadStoredAsync(string id)
+    private async Task<IReadOnlyDictionary<string, Profile>> ReadStoredAsync(IReadOnlyCollection<string> ids)
     {
+        if (ids.Count == 0)
+            return new Dictionary<string, Profile>(StringComparer.Ordinal);
+
         try
         {
-            return await _projection.GetStoredProfileByIdAsync(id, CancellationToken.None);
+            return await _projection.GetStoredProfilesByIdAsync(ids, CancellationToken.None);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
-            _logger.LogWarning(ex, "Profile {Id} could not be read to announce its write", id);
-            return null;
+            // Stryker disable once Statement,String : a log line no behaviour depends on
+            _logger.LogWarning(ex, "Profiles {Ids} could not be read to announce their write", string.Join(", ", ids));
+            return new Dictionary<string, Profile>(StringComparer.Ordinal);
         }
     }
 

@@ -50,6 +50,14 @@ public interface IProfileProjectionService
     Task<Profile?> GetStoredProfileByIdAsync(string id, CancellationToken ct = default);
 
     /// <summary>
+    /// <see cref="GetStoredProfileByIdAsync"/> for each of <paramref name="ids"/>, resolved and read in the
+    /// batches <see cref="GetProfilesByIdAsync"/> reads them in.
+    /// </summary>
+    /// <returns>The documents keyed by the id asked for; an id that names none is absent.</returns>
+    Task<IReadOnlyDictionary<string, Profile>> GetStoredProfilesByIdAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default);
+
+    /// <summary>
     /// The deleted therapy settings rows of the profile document <paramref name="id"/> names: its own
     /// rows, or a row's own key.
     /// </summary>

@@ -110,6 +110,7 @@ public interface ITherapySettingsRepository : IProfileScopedRepository<TherapySe
     /// <paramref name="documentIds"/>, in one query. A document with no live row is absent.
     /// </summary>
     /// <param name="documentIds">The documents' <c>_id</c> values.</param>
+    /// <returns>The rows keyed by the document's id under <see cref="Models.LegacyIdCase.Stored"/>, which finds a row not yet lower-cased.</returns>
     Task<IReadOnlyDictionary<string, IReadOnlyList<TherapySettings>>> GetDocumentRowsAsync(
         IReadOnlyCollection<string> documentIds, CancellationToken ct = default);
 

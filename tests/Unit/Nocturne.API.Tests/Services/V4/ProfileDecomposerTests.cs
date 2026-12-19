@@ -662,6 +662,27 @@ public class ProfileDecomposerTests
         repos.SetDefaultCalls.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("sent", true)]
+    [InlineData("sent2", false)]
+    public async Task DecomposeBatchAsync_ADocumentOlderThanTheNewestStoredRow_ClaimsTheDefaultOnlyWhenThatRowIsOfItsOwnDocument(
+        string storedDocument, bool claims)
+    {
+        var repos = new Repositories(storedSettings:
+        [
+            new TherapySettings
+            {
+                LegacyId = storedDocument + ":Default", ProfileName = "Default", IsDefault = true,
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(1700000900000).UtcDateTime,
+            },
+        ]);
+        var sent = BuildProfile(id: "sent", stores: ["Default"], mills: 1700000000000);
+
+        await repos.Decomposer.DecomposeBatchAsync([sent], WriteOrigin.Live);
+
+        repos.SetDefaultCalls.Should().HaveCount(claims ? 1 : 0);
+    }
+
     [Fact]
     public async Task DecomposeBatchAsync_ANewerDocumentWhoseDefaultStoreWasRefused_LetsTheOlderOneClaim_AsOneAtATimeDoes()
     {

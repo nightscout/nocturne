@@ -61,8 +61,17 @@ public class ProfileProjectionService : IProfileProjectionService
         GetProfileByIdAsync(id, withRemoteControl: true, ct);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<string, Profile>> GetProfilesByIdAsync(
-        IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    public Task<IReadOnlyDictionary<string, Profile>> GetProfilesByIdAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default) =>
+        GetProfilesByIdAsync(ids, withRemoteControl: true, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, Profile>> GetStoredProfilesByIdAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default) =>
+        GetProfilesByIdAsync(ids, withRemoteControl: false, ct);
+
+    private async Task<IReadOnlyDictionary<string, Profile>> GetProfilesByIdAsync(
+        IReadOnlyCollection<string> ids, bool withRemoteControl, CancellationToken ct)
     {
         var documentIds = new Dictionary<string, string>(StringComparer.Ordinal);
         var rows = new Dictionary<string, IReadOnlyList<TherapySettings>>(StringComparer.Ordinal);
@@ -87,7 +96,7 @@ public class ProfileProjectionService : IProfileProjectionService
         if (documents.Count == 0)
             return new Dictionary<string, Profile>(StringComparer.Ordinal);
 
-        var remoteControl = await RemoteControlAsync(newestDocument: null, ct);
+        var remoteControl = withRemoteControl ? await RemoteControlAsync(newestDocument: null, ct) : null;
         var assembled = (await AssembleDocumentsAsync(documents, remoteControl, ct))
             .ToDictionary(p => p.Id!, StringComparer.Ordinal);
         return documentIds
@@ -158,8 +167,12 @@ public class ProfileProjectionService : IProfileProjectionService
         if (asked.Count == 0)
             return resolved;
 
-        foreach (var (documentId, rows) in await _therapyRepo.GetDocumentRowsAsync(asked, ct))
-            resolved[documentId] = new Resolved(documentId, rows);
+        var documents = await _therapyRepo.GetDocumentRowsAsync(asked, ct);
+        foreach (var id in asked)
+        {
+            if (LegacyIdCase.Stored(id)! is var documentId && documents.TryGetValue(documentId, out var rows))
+                resolved[id] = new Resolved(documentId, rows);
+        }
 
         List<string> Unresolved() => [.. asked.Where(id => !resolved.ContainsKey(id))];
 

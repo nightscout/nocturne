@@ -46,6 +46,12 @@ public class ProfileWriteServicePublishTests
             .Setup(p => p.GetStoredProfileByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string id, CancellationToken _) => _stored.GetValueOrDefault(id));
         _projection
+            .Setup(p => p.GetStoredProfilesByIdAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => (IReadOnlyDictionary<string, Profile>)ids
+                .Where(_stored.ContainsKey)
+                .Distinct(StringComparer.Ordinal)
+                .ToDictionary(id => id, id => _stored[id], StringComparer.Ordinal));
+        _projection
             .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => (IReadOnlyDictionary<string, string>)ids
                 .Distinct(StringComparer.Ordinal)
@@ -417,6 +423,41 @@ public class ProfileWriteServicePublishTests
     }
 
     [Fact]
+    public async Task APrune_ReadsTheDocumentsItDeletesInOneBatchedCall()
+    {
+        string[] ids = ["5f8d0c1e8a7b4c3d9e5f0001", "5f8d0c1e8a7b4c3d9e5f0002", "5f8d0c1e8a7b4c3d9e5f0003", "5f8d0c1e8a7b4c3d9e5f0004"];
+        foreach (var id in ids)
+            Store(id);
+        _therapySettings.Setup(t => t.GetDocumentIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ids);
+        _decomposer
+            .Setup(d => d.DeleteDocumentAsync(It.IsAny<string>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1);
+
+        await Service().PruneProfilesAsync(keep: 1);
+
+        _projection.Verify(
+            p => p.GetStoredProfilesByIdAsync(
+                It.Is<IReadOnlyCollection<string>>(asked => asked.SequenceEqual(ids.Skip(1))), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _projection.Verify(p => p.GetStoredProfileByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AWriteOfSeveralInvalidDocuments_ReadsTheStoredOnesInOneBatchedCall()
+    {
+        string[] ids = ["5f8d0c1e8a7b4c3d9e5f0002", "5f8d0c1e8a7b4c3d9e5f0003", "5f8d0c1e8a7b4c3d9e5f0004"];
+        var invalid = ids.Select(id => { var document = Document(id); document.IsValid = false; return document; }).ToList();
+
+        await Service().CreateProfilesAsync(invalid);
+
+        _projection.Verify(
+            p => p.GetStoredProfilesByIdAsync(
+                It.Is<IReadOnlyCollection<string>>(asked => asked.SequenceEqual(ids)), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _projection.Verify(p => p.GetStoredProfileByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task ACreateThatAlsoInvalidates_PublishesItsCreatesAndDeletesTogether()
     {
         const string invalidId = "5f8d0c1e8a7b4c3d9e5f0002";
@@ -460,7 +501,7 @@ public class ProfileWriteServicePublishTests
         string[] ids = ["5f8d0c1e8a7b4c3d9e5f0001", "5f8d0c1e8a7b4c3d9e5f0002", "5f8d0c1e8a7b4c3d9e5f0003"];
         _therapySettings.Setup(t => t.GetDocumentIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ids);
         _projection
-            .Setup(p => p.GetStoredProfileByIdAsync(ids[1], It.IsAny<CancellationToken>()))
+            .Setup(p => p.GetStoredProfilesByIdAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NpgsqlException("connection refused"));
         _decomposer
             .Setup(d => d.DeleteDocumentAsync(It.IsAny<string>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
