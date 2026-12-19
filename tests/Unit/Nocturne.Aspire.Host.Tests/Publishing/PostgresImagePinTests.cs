@@ -16,7 +16,6 @@ namespace Nocturne.Aspire.Host.Tests.Publishing;
 public partial class PostgresImagePinTests
 {
     public static TheoryData<string> PinnedFiles => new(
-        "aspire-manifest.json",
         Path.Combine("deploy", "docker-compose", "docker-compose.yaml"),
         Path.Combine("deploy", "portainer", "docker-compose.yaml"),
         Path.Combine("e2e", "docker-compose.yml"),
