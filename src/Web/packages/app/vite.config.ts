@@ -73,11 +73,15 @@ export default defineConfig(({ mode }) => {
       // adapter-node marks every production dependency external unless it is named here, and the
       // runtime image installs none of the workspace packages, so those stay bundled as Vite
       // bundled linked packages before.
+      //
+      // runed is bundled so that the image installs none of it: installed, it brings its optional
+      // @sveltejs/kit peer and with it Vite and its build tooling.
       noExternal: [
         ...workspaceDependencies,
         "@resend/chat-sdk-adapter",
         "layerchart",
         /^@layerstack\//,
+        "runed",
       ],
     },
     optimizeDeps: {

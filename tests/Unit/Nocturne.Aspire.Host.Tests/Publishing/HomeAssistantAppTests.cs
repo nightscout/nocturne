@@ -76,7 +76,8 @@ public class HomeAssistantAppTests
     private static readonly WebImage Web = new(
         "24",
         new Dictionary<string, string> { ["NODE_ENV"] = "production", ["BODY_SIZE_LIMIT"] = "44M" },
-        "RUN node -e \"import('zod')\"");
+        "RUN node -e \"import('zod')\"",
+        "11.5.0");
 
     private static IReadOnlyDictionary<string, string> Render(string compose = Compose, string caddyfile = Caddyfile)
         => HomeAssistantApp.Render(compose, Defaults, Secrets, caddyfile, Web).Files;
@@ -318,13 +319,24 @@ public class HomeAssistantAppTests
         Env(Render(compose)["web.env"])["BODY_SIZE_LIMIT"].Should().Be("1M");
     }
 
+    private const string DependenciesStage = """
+        FROM node:24-alpine AS dependencies
+        RUN npm install -g pnpm@11.5.0
+        RUN pnpm install --prod --frozen-lockfile --filter @nocturne/app...
+
+        """;
+
     [Fact]
     public void TheWebImageIsReadFromItsRuntimeStage()
     {
         var web = WebImage.Read("""
             FROM --platform=$BUILDPLATFORM node:24-alpine AS builder
             ENV NODE_OPTIONS=--max-old-space-size=8192
+            RUN npm install -g pnpm@10.0.0
             RUN node -e "build"
+            FROM node:24-alpine AS dependencies
+            RUN npm install -g pnpm@11.5.0
+            RUN pnpm install --prod --frozen-lockfile --filter @nocturne/app...
             FROM node:22-alpine
             RUN node -e "import('zod'); \
               import('x')"
@@ -335,13 +347,15 @@ public class HomeAssistantAppTests
         web.NodeMajor.Should().Be("22");
         web.Environment.Should().BeEquivalentTo(new Dictionary<string, string> { ["NODE_ENV"] = "production" });
         web.ImportCheck.Should().Be("RUN node -e \"import('zod');   import('x')\"", "Docker joins a continued line to the next");
+        web.PnpmVersion.Should().Be("11.5.0", "the app installs the production dependencies with the pnpm that installed them, not the builder's");
     }
 
     [Fact]
     public void TheWebImageIsReadAsDockerReadsItsLines()
     {
         var web = WebImage.Read(
-            "FROM node:24\n"
+            DependenciesStage
+            + "FROM node:24\n"
             + "# a comment that ends in a backslash \\\n"
             + "ENV A=1\n"
             + "\tenv B=2\n"
@@ -364,6 +378,40 @@ public class HomeAssistantAppTests
         var read = () => WebImage.Read(dockerfile);
 
         read.Should().Throw<InvalidOperationException>().WithMessage(message);
+    }
+
+    private const string Runtime = "FROM node:24\nRUN node -e \"x\"\n";
+
+    [Theory]
+    [InlineData("FROM node:24 AS a\nRUN npm install -g pnpm@11.5.0\n" + Runtime, "*has 0 stages that install*")]
+    [InlineData(
+        "FROM node:24 AS a\nRUN npm install -g pnpm@11.5.0\nRUN pnpm install --prod\n"
+        + "FROM node:24 AS b\nRUN npm install -g pnpm@11.5.0\nRUN pnpm install --frozen-lockfile --prod\n" + Runtime,
+        "*has 2 stages that install*")]
+    [InlineData("FROM node:24 AS a\nRUN pnpm install --prod\n" + Runtime, "*has 0 RUN npm install -g pnpm@<version> lines*")]
+    [InlineData(
+        "FROM node:24 AS a\nRUN npm install -g pnpm@11.5.0\nRUN npm install -g pnpm@11.6.0\nRUN pnpm install --prod\n" + Runtime,
+        "*has 2 RUN npm install -g pnpm@<version> lines*")]
+    [InlineData("FROM node:24 AS a\nRUN npm install -g pnpm@latest\nRUN pnpm install --prod\n" + Runtime, "*has 0 RUN npm install -g pnpm@<version> lines*")]
+    public void AWebImageWithoutOnePnpmForItsProductionDependenciesFailsThePublish(string dockerfile, string message)
+    {
+        var read = () => WebImage.Read(dockerfile);
+
+        read.Should().Throw<InvalidOperationException>().WithMessage(message);
+    }
+
+    [Fact]
+    public void TheAppIsGivenThePnpmOfTheWebImage()
+        => HomeAssistantApp.Placeholders(Web)["WEB_PNPM_VERSION"].Should().Be("11.5.0");
+
+    [Fact]
+    public void ADevelopmentInstallIsNotTheProductionOne()
+    {
+        var web = WebImage.Read(
+            "FROM node:24 AS builder\nRUN npm install -g pnpm@10.0.0\nRUN pnpm install --frozen-lockfile --production-ish\n"
+            + DependenciesStage + Runtime);
+
+        web.PnpmVersion.Should().Be("11.5.0");
     }
 
     [Fact]
@@ -534,6 +582,16 @@ public class HomeAssistantAppSourceTests
             .Select(file => Path.GetRelativePath(App, file));
 
         literal.Should().BeEmpty("a database directory opens only with the major version that made it, which is the compose bundle's");
+    }
+
+    [Fact]
+    public void TheAppInstallsTheWebImagesPnpmAndNoOther()
+    {
+        var dockerfile = File.ReadAllText(Path.Combine(App, "Dockerfile"));
+
+        Regex.Matches(dockerfile, @"pnpm@\S+").Select(match => match.Value)
+            .Should().Equal(["pnpm@@@WEB_PNPM_VERSION@@"], "the lockfile is read with the pnpm Dockerfile.web installs it with");
+        Placeholders["WEB_PNPM_VERSION"].Should().MatchRegex(@"^\d+\.\d+\.\d+$");
     }
 
     [Fact]

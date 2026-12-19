@@ -75,7 +75,7 @@
 
     // File names and commands, not user-facing text.
     // @wc-ignore
-    const POSTGRES_IMAGE = "postgres:17.6";
+    const POSTGRES_IMAGE = "postgres:17.12";
     // @wc-ignore
     const ARCHIVE_FILE = "nocturne-postgres-data.tar";
     // @wc-ignore

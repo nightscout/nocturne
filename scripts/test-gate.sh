@@ -56,7 +56,7 @@ SLOT_ROOT="${TEMP:-/tmp}/heavy-test-slots"
 LOG_DIR="${TEST_GATE_LOG_DIR:-${TEMP:-/tmp}/nocturne-test-gate}"
 
 PG_CONTAINER=nocturne-test-pg
-PG_IMAGE=postgres:17.6
+PG_IMAGE=postgres:17.12
 PG_PORT=${NOCTURNE_TEST_PG_PORT:-55432}
 PG_PASSWORD=shared-postgres-test-only
 
