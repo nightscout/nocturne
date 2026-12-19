@@ -24,7 +24,7 @@ public class TreatmentReadServiceCountTests
             Mock.Of<ITreatmentDecomposer>(),
             TestLegacyRepositories.Of(),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
     }
 

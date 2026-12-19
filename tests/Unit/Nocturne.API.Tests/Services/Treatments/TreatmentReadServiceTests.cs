@@ -53,7 +53,7 @@ public class TreatmentReadServiceTests
                 bolusCalculations: _bolusCalcRepo.Object,
                 profileActivations: new Mock<IProfileActivationRepository>().AnswersServedIdsPerKey<IProfileActivationRepository, ProfileActivation>().Object),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             _logs);
     }
 

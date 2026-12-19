@@ -134,7 +134,7 @@ public class TreatmentClientIdRoundTripTests : IDisposable
                 bolusCalculations: bolusCalcRepo,
                 profileActivations: ProfileActivationTestDeps.Repository(_context)),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
 
         _service = new TreatmentService(

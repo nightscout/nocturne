@@ -162,9 +162,6 @@ public abstract class DecomposedTreatmentTable(Type model)
         IReadOnlyDictionary<Guid, WriteBackSentRecord> byCorrelation,
         CancellationToken ct);
 
-    /// <summary>The ids of <paramref name="legacyIds"/> a row of this table holds a send upstream accepted under.</summary>
-    internal abstract Task<List<string>> SentUpstreamAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
-
     /// <summary>The ids of this table's live rows among <paramref name="rowIds"/> that hold a send upstream accepted.</summary>
     internal abstract Task<List<Guid>> SentLiveRowsAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct);
 
@@ -298,16 +295,6 @@ internal sealed class DecomposedTreatmentTable<T>(
         }
 
         await stamp.WriteAsync(rowsOf(db), sent, ct);
-    }
-
-    internal override Task<List<string>> SentUpstreamAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
-    {
-        var forms = LegacyIdCase.LookupForms(legacyIds);
-        return rowsOf(db).IncludingDeleted().AsNoTracking().WhereSendAccepted()
-            .Where(e => e.LegacyId != null && forms.Contains(e.LegacyId))
-            .Select(e => e.LegacyId!)
-            .Distinct()
-            .ToListAsync(ct);
     }
 
     internal override Task<List<Guid>> SentLiveRowsAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct)
