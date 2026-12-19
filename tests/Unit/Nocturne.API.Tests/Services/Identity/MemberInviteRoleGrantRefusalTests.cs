@@ -68,6 +68,6 @@ public class MemberInviteRoleGrantRefusalTests
         var act = () => CreateInviteAsync(service);
 
         (await act.Should().ThrowAsync<InputRefusedException>())
-            .WithMessage("The roles cannot be granted.");
+            .WithMessage("You cannot grant these roles.");
     }
 }
