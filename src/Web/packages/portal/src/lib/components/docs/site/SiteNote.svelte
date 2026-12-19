@@ -5,7 +5,7 @@
 </script>
 
 <!-- Says where the domain in a page's addresses comes from. Markdown cannot name the placeholder
-     itself, because rehype-reader-site.js would swap it. -->
+     itself, because rehypeReaderSite would swap it. -->
 <p class="text-sm text-muted-foreground">
     {#if docsSite.host}
         The addresses and commands on this page use your domain, <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded"
