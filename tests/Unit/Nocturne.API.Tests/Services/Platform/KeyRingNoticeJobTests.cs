@@ -71,6 +71,24 @@ public class KeyRingNoticeJobTests
         _archived.Should().Equal((First.SubjectId.ToString(), standing.Id, NotificationArchiveReason.Completed));
     }
 
+    [Fact]
+    public async Task A_new_notice_leaves_the_standing_notices_of_another_type_alone()
+    {
+        var other = new InAppNotification
+        {
+            Id = Guid.NewGuid(),
+            UserId = First.SubjectId.ToString(),
+            Type = InAppNotificationType.SystemUpdateAvailable.ToWireString(),
+            SourceId = "another-source-id",
+        };
+        _active.Add(other);
+
+        await RunAsync(secret: null);
+
+        _sent.Should().Contain(s => s.UserId == First.SubjectId.ToString());
+        _archived.Should().BeEmpty();
+    }
+
     private async Task<JobOutcome> RunAsync(string? secret, DateTimeOffset? startedAt = null)
     {
         var configuration = new ConfigurationBuilder()
