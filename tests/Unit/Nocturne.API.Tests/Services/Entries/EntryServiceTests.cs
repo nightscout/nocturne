@@ -36,6 +36,7 @@ public class EntryServiceTests
             _decomposer.Object,
             _cache.Object,
             new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            TimeProvider.System,
             Mock.Of<ILogger<EntryService>>());
     }
 
