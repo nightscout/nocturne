@@ -40,7 +40,13 @@ public interface ISourceOwnedDataReader
     /// </summary>
     Task<bool> HoldsRowsByDataSourceAsync(string dataSource, CancellationToken ct);
 
-    /// <summary>Every row <paramref name="source"/> owns, counted by data type, non-zero only.</summary>
+    /// <summary>Whether any table holds a live row <paramref name="source"/> owns, by either of its handles.</summary>
+    Task<bool> HoldsRowsAsync(string source, CancellationToken ct);
+
+    /// <summary>
+    /// The records <paramref name="source"/> owns, counted by data type, non-zero only. A record that
+    /// several tables hold parts of (a profile store) counts once; every other table counts by its rows.
+    /// </summary>
     Task<IReadOnlyDictionary<string, long>> CountsBySourceAsync(string source, CancellationToken ct);
 
     /// <summary>
