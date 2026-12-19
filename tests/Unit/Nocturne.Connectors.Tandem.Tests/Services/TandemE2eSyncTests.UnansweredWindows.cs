@@ -85,7 +85,7 @@ public partial class TandemE2eSyncTests
     }
 
     [Fact]
-    public async Task A_run_whose_first_window_is_unanswered_moves_a_later_stored_position_back_to_it()
+    public async Task A_run_whose_first_window_is_unanswered_leaves_a_stored_position_after_it_as_it_is()
     {
         var fixture = ThreeWindowFixture("startDate=2026-03-01", Utc(2026, 3, 1, 0, 0, 0));
         var stored = new TandemPosition(0, 500, Utc(2026, 3, 10, 12, 0, 0));
@@ -93,10 +93,79 @@ public partial class TandemE2eSyncTests
 
         (await fixture.RunAsync()).Success.Should().BeTrue();
 
-        var held = fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>()!;
-        (held.SequenceGroup, held.SequenceNumber).Should().Be((0, 500u));
-        held.At.Date.Should().Be(new DateTime(2026, 3, 1));
-        held.At.Should().BeBefore(stored.At);
+        fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>().Should().Be(stored);
+    }
+
+    [Fact]
+    public async Task A_bounded_run_with_an_old_window_unanswered_leaves_a_recent_stored_position_as_it_is()
+    {
+        var fixture = ThreeWindowFixture("startDate=2026-03-01", Utc(2026, 3, 1, 0, 0, 0));
+        var stored = new TandemPosition(0, 90000, Utc(2026, 5, 19, 12, 0, 0));
+        fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(stored)!;
+
+        (await fixture.RunAsync(new SyncRequest { From = Utc(2026, 3, 1, 0, 0, 0), To = Utc(2026, 3, 30, 0, 0, 0) }))
+            .Success.Should().BeTrue();
+
+        StartDates(fixture).Should().StartWith("2026-03-01");
+        fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>().Should().Be(stored);
+    }
+
+    [Fact]
+    public async Task A_run_with_no_position_and_a_failed_publish_still_holds_the_start_at_the_unanswered_window()
+    {
+        string[] exercise = [StartExercise(1250, "2026-05-10T09:00:00"), StopExercise(1260, "2026-05-10T09:30:00")];
+        var first = new Fixture(
+            PumperUpTo("2026-05-20T10:00:00", first: "2026-03-01T00:00:00"),
+            PumpLogsOf([.. ThreeWindowLog, .. exercise]),
+            latestEntry: Utc(2026, 3, 1, 0, 0, 0),
+            latestTreatment: Utc(2026, 3, 1, 0, 0, 0),
+            clock: At(5, 20, 15),
+            leavesUnanswered: "startDate=2026-03-29");
+        first.Publisher.FailStateSpans = true;
+
+        (await first.RunAsync()).Success.Should().BeFalse();
+
+        var held = first.State.Vendor[PositionKey].Deserialize<TandemPosition>()!;
+        (held.SequenceGroup, held.SequenceNumber).Should().Be((0, 0u));
+        held.At.Date.Should().Be(new DateTime(2026, 3, 29));
+
+        var second = ThreeWindowFixture(null, Utc(2026, 5, 10, 12, 0, 0));
+        second.State.Vendor[PositionKey] = first.State.Vendor[PositionKey];
+
+        await second.RunAsync();
+
+        StartDates(second).Should().StartWith("2026-03-29");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_failed_publish_stores_the_failed_sync_of_an_unanswered_row_and_nothing_else(bool stateStored)
+    {
+        var fixture = new Fixture(
+            PumperUpTo("2026-05-20T10:00:00", first: "2026-03-01T00:00:00"),
+            PumpLogsOf(
+                StartExercise(900, "2026-03-10T10:00:00"),
+                StopExercise(901, "2026-03-10T11:00:00"),
+                StartExercise(1100, "2026-05-15T10:00:00"),
+                StopExercise(1200, "2026-05-15T11:00:00"),
+                Logs.Basal(2000, "2026-05-20T09:00:00")),
+            latestEntry: Utc(2026, 5, 20, 12, 0, 0),
+            latestTreatment: Utc(2026, 5, 20, 12, 0, 0),
+            clock: At(5, 20, 15),
+            leavesUnanswered: "startDate=2026-05-14");
+        fixture.Publisher.OpenStateSpans["tandem_usermode_900"] = Utc(2026, 3, 10, 14, 0, 0);
+        fixture.Publisher.OpenStateSpans[OpenExerciseId] = Utc(2026, 5, 15, 14, 0, 0);
+        fixture.Publisher.FailStateSpans = true;
+        var earlier = stateStored ? ReadAfter(Utc(2026, 3, 1, 14, 0, 0), 800) : null;
+        if (stateStored)
+            fixture.State.Vendor[ReadAgainKey] = JsonSerializer.SerializeToNode(new TandemExerciseReadAgain(false, earlier))!;
+
+        (await fixture.RunAsync()).Success.Should().BeFalse();
+
+        fixture.Publisher.StateSpans.Should().BeEmpty();
+        ReadAgainOf(fixture).Should().Be(new TandemExerciseReadAgain(
+            false, earlier, null, new TandemExerciseReadFailed(OpenExerciseId, 1)));
     }
 
     [Fact]

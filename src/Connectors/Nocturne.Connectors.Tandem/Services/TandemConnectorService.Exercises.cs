@@ -157,8 +157,11 @@ public partial class TandemConnectorService
     /// <remarks>
     /// A sync asks for <see cref="ReadAgainWindowsPerSync"/> windows at most, and the next sync goes on
     /// where it stopped. Starts on neighbouring days are read as one stretch, and a gap starts a new one, so
-    /// no stop is paired across days that were not read. Where it got to is kept only when every window was
-    /// answered and the publish was taken; once every exercise was read, it is never done again. An exercise a
+    /// no stop is paired across days that were not read. Where it got to is kept when the publish was taken; once
+    /// every exercise was read, it is never done again. A window that was not answered counts as a failed sync
+    /// for the exercise it was asked for (<see cref="TandemExerciseReadAgain.Failed"/>), kept even when the
+    /// publish was not taken; after <see cref="ReadAgainFailedSyncsLimit"/> of them in a row the exercise is
+    /// given up, logged, and the read moves past it as if it had been read. An exercise a
     /// sync runs out of windows in is kept (<see cref="TandemExerciseReadAgain.On"/>), and the next sync reads its
     /// start's days again and goes on from the day after the last one read, so no window is asked for twice
     /// past them. A window that reached the newest event but held an event dated ahead of now
@@ -280,7 +283,6 @@ public partial class TandemConnectorService
                     break;
                 }
 
-                // Stryker disable once Statement,String : a log line
                 _logger.LogWarning(
                     "[{Source}] Gave up reading open exercise {Exercise}, started {Start:yyyy-MM-dd HH:mm} UTC, of device {Device} again after {Syncs} failed syncs",
                     ConnectorSource, rows[i].Key, rows[i].Value, device.AssignmentId, ReadAgainFailedSyncsLimit);
@@ -307,14 +309,18 @@ public partial class TandemConnectorService
             ConnectorSource, i, rows.Count, device.AssignmentId, windows, closed.Count);
 
         // Stryker disable once String : the text only names the publish in a log line
-        if (closed.Count > 0
-            && !await PublishRecordTypeAsync(result, activeTypes, closed, config, cancellationToken, context: "read again"))
+        var published = closed.Count == 0
+            || await PublishRecordTypeAsync(result, activeTypes, closed, config, cancellationToken, context: "read again");
+        if (!published && failed is null)
             return;
 
+        var recorded = published
+            ? new TandemExerciseReadAgain(i >= rows.Count, after, on, failed)
+            : (state ?? new TandemExerciseReadAgain(false, null)) with { Failed = failed };
         // Stryker disable once String : the text only names the write in a log line
         await WriteStateBestEffortAsync(
             "record how far the open exercises were read again",
-            () => SetVendorStateAsync(key, new TandemExerciseReadAgain(i >= rows.Count, after, on, failed), cancellationToken),
+            () => SetVendorStateAsync(key, recorded, cancellationToken),
             cancellationToken);
     }
 

@@ -277,7 +277,6 @@ public partial class TandemConnectorService
             region, pumperId, device.AssignmentId, windows, eventIdsFilter, config, session, cancellationToken);
         var (allEvents, clockChanges, answered) = (fetched.Events, fetched.ClockChanges, fetched.Answered);
         if (fetched.Gap is { } gap)
-            // Stryker disable once Statement,String : a log line
             _logger.LogWarning(
                 "[{Source}] The pump-logs window starting {Gap:yyyy-MM-dd} of device {Device} was not answered; the position stays before it and the next sync reads it again",
                 ConnectorSource, gap, device.AssignmentId);
@@ -309,10 +308,10 @@ public partial class TandemConnectorService
             activeTypes, window, result, config, cancellationToken);
 
         var reached = TandemPosition.Of(allEvents.Where(fetched.InOrder), clock, running);
-        var next = reached is not null && reached.IsAfter(position) ? reached : null;
-        if (fetched.Gap is { } unansweredFrom)
-            next = TandemPosition.HeldAt(next ?? position, unansweredFrom, running);
-        if (result.Success && next is not null && !next.Equals(position))
+        var next = fetched.Gap is { } unansweredFrom && window is null && position is null
+            ? TandemPosition.HeldAt(result.Success ? reached : null, unansweredFrom, running)
+            : result.Success && reached is not null && reached.IsAfter(position) ? reached : null;
+        if (next is not null && !next.Equals(position))
             await RememberPositionAsync(device, next, cancellationToken);
 
         if (result.Success && follows is not null)

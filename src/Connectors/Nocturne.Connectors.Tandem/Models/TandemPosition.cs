@@ -26,14 +26,15 @@ public sealed record TandemPosition(
             : null;
 
     /// <summary>
-    /// This position, or one no later than <paramref name="gap"/> when it is: the start of a window the
-    /// pump did not answer, which the next run reads again. With no position, the one the next run starts
-    /// at, before any event.
+    /// The position an open-ended run stores when it has none and left a window unanswered: the newest event
+    /// before the window (<paramref name="reached"/>) held no later than <paramref name="gap"/>, the window's
+    /// start, or with no such event a position before every event that starts there. The next run starts at
+    /// or before the gap, which the stored records alone would put it after.
     /// </summary>
-    public static TandemPosition HeldAt(TandemPosition? position, DateTime gap, IReadOnlyList<TandemRunningExercise>? running) =>
-        position is null
+    public static TandemPosition HeldAt(TandemPosition? reached, DateTime gap, IReadOnlyList<TandemRunningExercise>? running) =>
+        reached is null
             ? new TandemPosition(0, 0, gap, running)
-            : position with { At = TimeBounds.Earlier(position.At, gap) };
+            : reached with { At = TimeBounds.Earlier(reached.At, gap) };
 
     /// <summary>Overrides the record's equality, which compares the list-valued <c>Running</c> by reference; a null list equals an empty one.</summary>
     public bool Equals(TandemPosition? other) =>
