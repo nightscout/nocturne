@@ -1,13 +1,16 @@
 using System.Text.Json.Serialization.Metadata;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 
 /// <summary>
-/// The <see cref="UpstreamIdentityJson.Options"/> modifier that leaves <c>preBolus</c> out of a
-/// treatment written back to Nightscout.
+/// The <see cref="UpstreamIdentityJson"/> modifiers for the treatment fields Nightscout holds otherwise than
+/// Nocturne: <c>preBolus</c> and <c>amount</c> are left out of a treatment written back, and a pulled
+/// treatment reads its insulin from <c>insulin</c> alone unless it is a temp basal.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Nightscout's v1 treatment writes (<c>lib/server/treatments.js</c>) never store <c>preBolus</c>
 /// beside <c>carbs</c>: <c>prepareData</c> deletes the carbs of any document with a non-zero
 /// <c>preBolus</c>, and a POST then upserts a second document, <c>{created_at + preBolus minutes,
@@ -16,20 +19,41 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// second intake, and a PUT drops the carbs from upstream altogether. Write-back splits a meal itself,
 /// under ids the pull resolves (<see cref="PreBolusSplit.ForWriteBack"/>), and sends the carbs of any
 /// other treatment at its own time, as Nocturne holds them.
+/// </para>
+/// <para>
+/// <see cref="Treatment.Amount"/> and <see cref="Treatment.Insulin"/> each stand in for the other. Sent
+/// as <c>amount</c>, a bolus's insulin would be held upstream twice, and an edit there that removes
+/// <c>insulin</c> would leave the dose in <c>amount</c> for the pull to read back. A temp basal keeps
+/// <c>amount</c> as an uploader such as Loop sends it.
+/// </para>
 /// </remarks>
 internal static class TreatmentWriteBackJson
 {
-    private const string PreBolusName = "preBolus";
+    private static readonly string[] UnsentNames = ["preBolus", "amount"];
 
-    public static void OmitPreBolus(JsonTypeInfo info)
+    public static void OmitUnsent(JsonTypeInfo info)
     {
         if (!typeof(Treatment).IsAssignableFrom(info.Type))
             return;
 
         foreach (var property in info.Properties)
         {
-            if (property.Name == PreBolusName)
+            if (UnsentNames.Contains(property.Name))
                 property.ShouldSerialize = static (_, _) => false;
         }
+    }
+
+    public static void ReadInsulinAsSent(JsonTypeInfo info)
+    {
+        // Stryker disable once Boolean,Unary,Statement : the options resolve each type once per process, before a mutant is switched on; UpstreamIdentityJsonTests fail on either by hand
+        if (!typeof(Treatment).IsAssignableFrom(info.Type))
+            return;
+
+        info.OnDeserialized = static document =>
+        {
+            var treatment = (Treatment)document;
+            if (!TreatmentTypes.IsTempBasal(treatment.EventType))
+                treatment.Amount = null;
+        };
     }
 }

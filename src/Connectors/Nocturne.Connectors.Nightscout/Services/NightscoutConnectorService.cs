@@ -484,7 +484,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// <param name="recent">
     ///     Collects every page the read returns. Entries are read on their own time with no margin, so
     ///     the read reaches down to <see cref="RecentRecords{T}.ReadFrom"/> when that lies below
-    ///     <paramref name="from"/>; only entries from <paramref name="from"/> on are yielded to publish.
+    ///     <paramref name="from"/>; only entries from <paramref name="from"/> on are yielded to publish,
+    ///     less the <see cref="IdentifierCopies"/> of each page.
     /// </param>
     private IAsyncEnumerable<Entry[]> FetchGlucosePagesAsync(
         DateTime? from, DateTime? to, RecentRecords<Entry>? recent, CancellationToken cancellationToken)
@@ -501,7 +502,9 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     entry.DataSource = ConnectorSource;
                     TakeEditedReading(entry);
                 }
-                recent?.Collect(page);
+                var shadowed = IdentifierCopies.Shadowed(page);
+                recent?.Collect(page, shadowed);
+                page = [.. page.Where(e => !shadowed.Contains(e))];
                 return readFrom == from ? page : page.Where(e => EntryTime(e) is not { } at || at >= from).ToArray();
             });
     }
@@ -528,7 +531,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ///     <paramref name="stamp"/> as it arrives. <paramref name="recent"/> collects every page the read
     ///     returns, before the crawl's window is applied. A full reconcile reaches back to
     ///     <see cref="RecentRecords{T}.ReadFrom"/> when that lies below <paramref name="from"/>; only records
-    ///     from <paramref name="from"/> on are yielded to publish.
+    ///     from <paramref name="from"/> on are yielded to publish, less the <see cref="IdentifierCopies"/> of
+    ///     each page as it was read.
     /// </summary>
     private async IAsyncEnumerable<T[]> FetchReconciledPagesAsync<T>(
         DateTime? from, DateTime? to, RecentRecords<T>? recent, string collection, Func<T, string?> createdAtOf,
@@ -536,6 +540,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         where T : ProcessableDocumentBase
     {
         var readFrom = recent is { Full: true } && from > recent.ReadFrom ? recent.ReadFrom : from;
+        IReadOnlySet<T> shadowed = new HashSet<T>();
 
         await foreach (var page in FetchCreatedAtPagesAsync<T>(
             readFrom, to, collection, createdAtOf, operationName, cancellationToken,
@@ -543,10 +548,12 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             {
                 foreach (var record in raw)
                     stamp(record);
-                recent?.Collect(raw);
+                shadowed = IdentifierCopies.Shadowed(raw);
+                recent?.Collect(raw, shadowed);
             }))
         {
             var kept = readFrom == from ? page : page.Where(r => BackwardTimePager.CreatedAtWithin(createdAtOf(r), from, to)).ToArray();
+            kept = [.. kept.Where(r => !shadowed.Contains(r))];
             if (kept.Length > 0)
                 yield return kept;
         }
@@ -641,11 +648,13 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         /// </summary>
         public Dictionary<string, DateTime> Served { get; } = [];
 
-        public void Collect(IEnumerable<T> page)
+        /// <summary>Collects <paramref name="page"/>; its <see cref="IdentifierCopies"/>, <paramref name="shadowed"/>, are served but not published.</summary>
+        public void Collect(IEnumerable<T> page, IReadOnlySet<T>? shadowed = null)
         {
             foreach (var record in page.Where(r => TimeOf(r) is not { } at || at >= ReadFrom))
             {
-                Records.Add(record);
+                if (shadowed?.Contains(record) != true)
+                    Records.Add(record);
                 if (TimeOf(record) is not { } at)
                     continue;
 
