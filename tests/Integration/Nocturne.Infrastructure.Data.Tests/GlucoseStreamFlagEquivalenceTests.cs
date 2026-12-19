@@ -418,7 +418,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
     }
 
     [Fact]
-    public async Task ARankingEditRequestsTheWalk_AndAnEditOfAnythingElseDoesNot()
+    public async Task AnEditOfAKeyOfThePriorityOrderRequestsTheWalk_AndAnEditOfAnythingElseDoesNot()
     {
         var tenant = await SeedTenantAsync();
         await using var scope = Scope(tenant);
@@ -430,13 +430,61 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         await ClearWalkRequestAsync(tenant);
 
         cgm.Notes = "renamed";
+        cgm.Manufacturer = "Other";
         await devices.UpdateAsync(cgm.Id, cgm, WriteOrigin.Live);
         await devices.ReorderAsync([(pump.Id, 5)], WriteOrigin.Live);
-        (await WalkRequestedAsync(tenant)).Should().BeFalse("a note or a pump's rank decides no glucose stream");
+        pump.SerialNumber = "pump-serial";
+        await devices.UpdateAsync(pump.Id, pump, WriteOrigin.Live);
+        (await WalkRequestedAsync(tenant)).Should().BeFalse("a note, a manufacturer or a pump's order decides no glucose stream");
 
         await devices.ReorderAsync([(cgm.Id, 2)], WriteOrigin.Live);
+        (await WalkRequestedAsync(tenant)).Should().BeTrue("a rank is a key of the order");
+        cgm.Rank = 2;
+
+        foreach (var edit in new (string Key, Action<PatientDevice> Apply)[]
+        {
+            ("serial number", d => d.SerialNumber = "serial-1"),
+            ("catalog id", d => d.CatalogId = "catalog-1"),
+            ("model", d => d.Model = "Model 2"),
+        })
+        {
+            await ClearWalkRequestAsync(tenant);
+            edit.Apply(cgm);
+            await devices.UpdateAsync(cgm.Id, cgm, WriteOrigin.Live);
+            (await WalkRequestedAsync(tenant)).Should().BeTrue($"a {edit.Key} is a key of the order");
+        }
+    }
+
+    /// <summary>
+    /// Two CGMs saved together tie down to their serial numbers. Renaming a serial so the other sorts first
+    /// hands the buckets to the other CGM, so it requests the walk that rewrites the stored flags.
+    /// </summary>
+    [Fact]
+    public async Task ASerialEditThatMovesTheWinnerOfTwoTiedCgmsRequestsTheWalk()
+    {
+        var tenant = await SeedTenantAsync();
+        await using var scope = Scope(tenant);
+        var devices = new PatientDeviceRepository(Factory(scope), NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System);
+        var first = await devices.CreateAsync(Tied("a-serial"), WriteOrigin.Live);
+        var second = await devices.CreateAsync(Tied("b-serial"), WriteOrigin.Live);
+        await ExecuteAsync(tenant, "UPDATE patient_devices SET sys_created_at = TIMESTAMPTZ '2026-03-01 00:00:00+00'");
+        (await devices.GetAllAsync()).First().Id.Should().Be(first.Id);
+        await ClearWalkRequestAsync(tenant);
+
+        second.SerialNumber = "0-serial";
+        await devices.UpdateAsync(second.Id, second, WriteOrigin.Live);
+
+        (await devices.GetAllAsync()).First().Id.Should().Be(second.Id);
         (await WalkRequestedAsync(tenant)).Should().BeTrue();
     }
+
+    private static PatientDevice Tied(string serial) => new()
+    {
+        DeviceCategory = DeviceCategory.CGM,
+        Manufacturer = "Test",
+        Model = "CGM",
+        SerialNumber = serial,
+    };
 
     /// <summary>
     /// The bucket's winner is decided over readings with a usable value: a write that turns the

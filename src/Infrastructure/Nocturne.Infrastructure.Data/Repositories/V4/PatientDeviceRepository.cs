@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -49,7 +50,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         await using var ctx = await _contextFactory.CreateAsync(ct);
         var entities = await ctx.PatientDevices
             .AsNoTracking()
-            .InPriorityOrder(EntityPriorityKeys)
+            .InPriorityOrder(EntityKeysFor(ctx))
             .ToListAsync(ct);
 
         return entities.Select(PatientDeviceMapper.ToDomainModel);
@@ -59,20 +60,32 @@ public class PatientDeviceRepository : IPatientDeviceRepository
     /// <see cref="PatientDevicePriority"/>'s keys on the stored device. The management list's order is the
     /// priority order, so a reorder, which persists rank = list index, does not snap back on refresh.
     /// </summary>
-    private static readonly PatientDevicePriorityKeys<PatientDeviceEntity> EntityPriorityKeys = new(
+    private static readonly PatientDevicePriorityKeys<PatientDeviceEntity> EntityPriorityKeys = EntityKeys(
+        text => EF.Functions.Collate(text, "C"));
+
+    /// <summary>The same keys for a provider that has no collations, which compares text by code point already.</summary>
+    private static readonly PatientDevicePriorityKeys<PatientDeviceEntity> NonRelationalPriorityKeys = EntityKeys(null);
+
+    private static PatientDevicePriorityKeys<PatientDeviceEntity> EntityKeysFor(DbContext ctx) =>
+        // Stryker disable once Conditional : only the Postgres and InMemory integration and API tests tell the provider's keys apart, and Stryker.NET does not run them
+        ctx.Database.IsRelational() ? EntityPriorityKeys : NonRelationalPriorityKeys;
+
+    private static PatientDevicePriorityKeys<PatientDeviceEntity> EntityKeys(
+        Expression<Func<string, string>>? ordinalText) => new(
         e => e.Rank,
         e => e.StartDate,
         e => e.SysCreatedAt,
         e => e.SerialNumber,
         e => e.CatalogId,
         e => e.Model,
-        e => e.Id);
+        e => e.Id,
+        ordinalText);
 
-    /// <summary>The current devices of <paramref name="devices"/>, in priority order.</summary>
-    internal static IQueryable<PatientDeviceEntity> InCurrentOrder(IQueryable<PatientDeviceEntity> devices) =>
+    /// <summary>The current devices of <paramref name="ctx"/>, in priority order.</summary>
+    internal static IQueryable<PatientDeviceEntity> InCurrentOrder(DbContext ctx, IQueryable<PatientDeviceEntity> devices) =>
         devices
             .Where(e => e.IsCurrent)
-            .InPriorityOrder(EntityPriorityKeys);
+            .InPriorityOrder(EntityKeysFor(ctx));
 
     /// <summary>
     /// Gets all currently used patient devices.
@@ -82,7 +95,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
     public async Task<IEnumerable<PatientDevice>> GetCurrentAsync(CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        var entities = await InCurrentOrder(ctx.PatientDevices.AsNoTracking()).ToListAsync(ct);
+        var entities = await InCurrentOrder(ctx, ctx.PatientDevices.AsNoTracking()).ToListAsync(ct);
 
         return entities.Select(PatientDeviceMapper.ToDomainModel);
     }
@@ -109,7 +122,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
             .Where(e =>
                 (e.StartDate == null || e.StartDate <= toDate) &&
                 (e.EndDate == null || e.EndDate >= fromDate))
-            .InPriorityOrder(EntityPriorityKeys)
+            .InPriorityOrder(EntityKeysFor(ctx))
             .ToListAsync(ct);
 
         return entities.Select(PatientDeviceMapper.ToDomainModel);
@@ -168,10 +181,12 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         var entity = await ctx.PatientDevices.FindAsync([id], ct)
             ?? throw new KeyNotFoundException($"PatientDevice {id} not found");
 
-        var before = (entity.DeviceCategory, entity.Rank, entity.StartDate);
+        var category = entity.DeviceCategory;
+        var before = EntityPriorityKeys.Snapshot(entity);
         PatientDeviceMapper.UpdateEntity(entity, model);
-        var reranked = (IsCgm(before.DeviceCategory) || IsCgm(entity.DeviceCategory))
-            && before != (entity.DeviceCategory, entity.Rank, entity.StartDate);
+        // Stryker disable once Logical,Equality,Boolean : each operand is pinned by GlucoseStreamFlagEquivalenceTests on Postgres, an integration test Stryker.NET does not run
+        var reranked = (IsCgm(category) || IsCgm(entity.DeviceCategory))
+            && (category != entity.DeviceCategory || !before.SequenceEqual(EntityPriorityKeys.Snapshot(entity)));
         await SaveAsync(ctx, reranked, ct);
         return PatientDeviceMapper.ToDomainModel(entity);
     }
