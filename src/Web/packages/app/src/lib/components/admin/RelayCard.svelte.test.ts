@@ -6,6 +6,7 @@ import {
   RelayConnectionPhase,
   RelayEntitlementStanding,
   RelayEntitlementState,
+  RelayPlanCheckOutcome,
   RelayProblem,
   type RelayStatus,
 } from "#lib/api/index.js";
@@ -41,8 +42,19 @@ function props(status: RelayStatus | null) {
     onCancel: vi.fn().mockResolvedValue(undefined),
     onDisconnect: vi.fn().mockResolvedValue({ confirmed: true }),
     onSetSignIn: vi.fn().mockResolvedValue(undefined),
+    onCheck: vi.fn().mockResolvedValue({ outcome: RelayPlanCheckOutcome.Stopped, status }),
   };
 }
+
+const ended: RelayStatus = {
+  ...connected,
+  entitlement: {
+    standing: RelayEntitlementStanding.Current,
+    state: RelayEntitlementState.Ended,
+    relayDelivers: false,
+  },
+  socket: { connected: false, heldHere: true, since: "2026-12-14T09:00:00Z", transports: [] },
+};
 
 describe("RelayCard", () => {
   beforeEach(() => {
@@ -91,6 +103,69 @@ describe("RelayCard", () => {
     await expect.element(page.getByTestId("relay-plan")).toHaveTextContent("Paid");
     await expect.element(page.getByText("(gateway_down)")).toBeVisible();
     await expect.element(page.getByText("telegram")).toBeVisible();
+  });
+
+  it("does not offer a plan check while the plan runs", async () => {
+    render(RelayCard, props(connected));
+
+    await expect.element(page.getByTestId("relay-plan")).toHaveTextContent("Paid");
+    await expect.element(page.getByRole("button", { name: "Check now" })).not.toBeInTheDocument();
+  });
+
+  it("says when a check finds the plan runs again", async () => {
+    const p = props(ended);
+    p.onCheck.mockResolvedValue({ outcome: RelayPlanCheckOutcome.Relaying, status: connected });
+    render(RelayCard, p);
+
+    await expect.element(page.getByTestId("relay-plan")).toHaveTextContent("Stopped");
+    await page.getByRole("button", { name: "Check now" }).click();
+
+    const result = page.getByTestId("relay-check-result");
+    await expect.element(result).toHaveTextContent("Relaying again.");
+    await expect.element(result).toHaveFocus();
+    expect(p.onCheck).toHaveBeenCalledOnce();
+  });
+
+  it("drops the outcome of a check once the status is read again", async () => {
+    const p = props(ended);
+    p.onCheck.mockResolvedValue({ outcome: RelayPlanCheckOutcome.Relaying, status: connected });
+    const screen = render(RelayCard, p);
+
+    await page.getByRole("button", { name: "Check now" }).click();
+    await expect.element(page.getByTestId("relay-check-result")).toBeVisible();
+
+    await screen.rerender({ ...p, status: { ...ended } });
+
+    await expect.element(page.getByTestId("relay-check-result")).not.toBeInTheDocument();
+  });
+
+  it("says when a check finds the plan still stopped, and waits before the next check", async () => {
+    const p = props(ended);
+    render(RelayCard, p);
+
+    const button = page.getByRole("button", { name: "Check now" });
+    await button.click();
+
+    await expect
+      .element(page.getByTestId("relay-check-result"))
+      .toHaveTextContent("Still stopped. The relay says that the plan is stopped.");
+    await expect.element(button).toBeDisabled();
+    await expect
+      .element(page.getByTestId("relay-check-wait"))
+      .toHaveTextContent(/after one minute/);
+    expect(p.onCheck).toHaveBeenCalledOnce();
+  });
+
+  it("says when a check could not reach the relay", async () => {
+    const p = props(ended);
+    p.onCheck.mockRejectedValue(new Error("offline"));
+    render(RelayCard, p);
+
+    await page.getByRole("button", { name: "Check now" }).click();
+
+    await expect
+      .element(page.getByTestId("relay-check-result"))
+      .toHaveTextContent(/Could not get a plan token/);
   });
 
   it("warns when the server has no current plan token", async () => {

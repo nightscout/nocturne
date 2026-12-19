@@ -57,4 +57,30 @@ public class SpanStateWriteTests
             s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
+
+    [Fact]
+    public async Task ASpanARowOfAnotherSourceHolds_IsNeitherWrittenNorCountedAsDeleted()
+    {
+        var held = Span("held", 0);
+        var written = Span("written", 1);
+        var spans = new SpanState([]);
+        spans.Open(held);
+        spans.Open(written);
+        var service = new Mock<IStateSpanService>();
+        service
+            .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<StateSpanUpsert>)
+            [
+                new StateSpanUpsert(new StateSpan { OriginalId = "held", Source = "another" }, null, HeldByAnotherSource: true),
+                new StateSpanUpsert(written, UpsertOutcome.Created),
+            ]);
+        var result = new DecompositionResult();
+
+        await spans.WriteAsync(service.Object, result, [], WriteOrigin.Live, default);
+
+        result.CreatedRecords.Should().Equal(written);
+        result.UpdatedRecords.Should().BeEmpty();
+        result.UnchangedRecords.Should().BeEmpty();
+        result.SkippedDeleted.Should().Be(0);
+    }
 }

@@ -27,12 +27,21 @@ using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4;
 
-public class SetupDevicesControllerTests
+public class SetupDevicesControllerTests : IDisposable
 {
-    private static SetupDevicesController Build(params string[] grantedScopes)
+    private readonly List<IDisposable> _owned = [];
+
+    public void Dispose()
     {
-        var db = TestDbContextFactory.CreateInMemoryContext($"setup_devices_{Guid.NewGuid()}");
-        db.TenantId = Guid.CreateVersion7();
+        foreach (var owned in Enumerable.Reverse(_owned))
+            owned.Dispose();
+    }
+
+    private SetupDevicesController Build(params string[] grantedScopes)
+    {
+        var database = TestDbContextFactory.CreateSqlite();
+        var db = database.CreateContext(Guid.CreateVersion7());
+        _owned.AddRange([database, db]);
         db.Tenants.Add(new TenantEntity { Id = db.TenantId, Slug = "own", DisplayName = "Own" });
         db.SaveChanges();
         var factory = new TestNocturneDbContextFactory(db);

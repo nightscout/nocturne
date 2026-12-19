@@ -194,7 +194,7 @@ public class TreatmentCreateServedIdReadsTests
                 bolusCalculations: Table<IBolusCalculationRepository, BolusCalculation>().Object,
                 profileActivations: Table<IProfileActivationRepository, ProfileActivation>().Object),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
 
         var stored = new List<StoredTreatment>();

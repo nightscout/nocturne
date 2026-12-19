@@ -61,8 +61,17 @@ public class ProfileProjectionService : IProfileProjectionService
         GetProfileByIdAsync(id, withRemoteControl: true, ct);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<string, Profile>> GetProfilesByIdAsync(
-        IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    public Task<IReadOnlyDictionary<string, Profile>> GetProfilesByIdAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default) =>
+        GetProfilesByIdAsync(ids, withRemoteControl: true, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, Profile>> GetStoredProfilesByIdAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default) =>
+        GetProfilesByIdAsync(ids, withRemoteControl: false, ct);
+
+    private async Task<IReadOnlyDictionary<string, Profile>> GetProfilesByIdAsync(
+        IReadOnlyCollection<string> ids, bool withRemoteControl, CancellationToken ct)
     {
         var documentIds = new Dictionary<string, string>(StringComparer.Ordinal);
         var rows = new Dictionary<string, IReadOnlyList<TherapySettings>>(StringComparer.Ordinal);
@@ -87,7 +96,7 @@ public class ProfileProjectionService : IProfileProjectionService
         if (documents.Count == 0)
             return new Dictionary<string, Profile>(StringComparer.Ordinal);
 
-        var remoteControl = await RemoteControlAsync(newestDocument: null, ct);
+        var remoteControl = withRemoteControl ? await RemoteControlAsync(newestDocument: null, ct) : null;
         var assembled = (await AssembleDocumentsAsync(documents, remoteControl, ct))
             .ToDictionary(p => p.Id!, StringComparer.Ordinal);
         return documentIds
@@ -158,8 +167,12 @@ public class ProfileProjectionService : IProfileProjectionService
         if (asked.Count == 0)
             return resolved;
 
-        foreach (var (documentId, rows) in await _therapyRepo.GetDocumentRowsAsync(asked, ct))
-            resolved[documentId] = new Resolved(documentId, rows);
+        var documents = await _therapyRepo.GetDocumentRowsAsync(asked, ct);
+        foreach (var id in asked)
+        {
+            if (LegacyIdCase.Stored(id)! is var documentId && documents.TryGetValue(documentId, out var rows))
+                resolved[id] = new Resolved(documentId, rows);
+        }
 
         List<string> Unresolved() => [.. asked.Where(id => !resolved.ContainsKey(id))];
 
@@ -717,6 +730,9 @@ public class ProfileProjectionService : IProfileProjectionService
     /// served in its own units: a row stored without them holds mg/dL values, which the document's
     /// units, read off another row, may not be.
     /// </param>
+    /// <param name="schedules">The schedules of the page the rows are on, keyed by the row instance.</param>
+    /// <param name="timeline">Which store each time of the document reads as its default.</param>
+    /// <param name="remoteControl">The registration served with the newest document; null for any other.</param>
     /// <remarks>
     /// <para>
     /// An own store keeps the units it was stored with. A document's own rows come from one upload,
@@ -725,9 +741,9 @@ public class ProfileProjectionService : IProfileProjectionService
     /// own through the V4 API is its document's only own row, whose units the document reads.
     /// </para>
     /// <para>
-    /// <c>remoteControl</c> is set on the newest document. Its registration is served unless the document carries the
-    /// fields itself from an upload newer than the registration (<see cref="ProfileUploaderFields.RemoteControlWrittenAtKey"/>;
-    /// one stored before that stamp counts as older): whichever was written last is served.
+    /// The registration is served unless the document carries the fields itself from an upload newer
+    /// than the registration (<see cref="ProfileUploaderFields.RemoteControlWrittenAtKey"/>; one stored
+    /// before that stamp counts as older): whichever was written last is served.
     /// </para>
     /// </remarks>
     private static Profile AssembleDocument(

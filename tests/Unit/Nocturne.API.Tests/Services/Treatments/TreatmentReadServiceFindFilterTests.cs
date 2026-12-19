@@ -29,7 +29,7 @@ public class TreatmentReadServiceFindFilterTests
             new Mock<ITreatmentDecomposer>().Object,
             TestLegacyRepositories.Of(),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
     }
 

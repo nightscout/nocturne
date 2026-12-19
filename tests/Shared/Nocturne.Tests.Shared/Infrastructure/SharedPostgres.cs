@@ -155,7 +155,7 @@ public static class SharedPostgres
 
     private static async Task<Server> StartContainerAsync()
     {
-        var container = new PostgreSqlBuilder("postgres:17.6")
+        var container = new PostgreSqlBuilder("postgres:17.12")
             .WithDatabase(EmptyTemplate)
             .WithUsername("postgres")
             .WithPassword(SuperPassword)

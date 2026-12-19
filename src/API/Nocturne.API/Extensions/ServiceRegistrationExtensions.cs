@@ -86,6 +86,7 @@ using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
@@ -1193,6 +1194,8 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<RepairBatchCorrelationIdsJob>();
         services.AddScheduledJob<AapsIcfgInsulinRepairJob>();
         services.AddScheduledJob<LegacyIdCaseBackfillJob>();
+        // Stryker disable once Statement : registration is read by the Postgres integration ScheduledJobRegistrationTests, which Stryker.NET does not run
+        services.AddScheduledJob<LegacyIdCaseProfileBackfillJob>();
         services.AddScoped<IDeviceStatusDecomposer, DeviceStatusDecomposer>();
         services.AddScheduledJob<ApsSnapshotCurvesJob>();
         services.AddScheduledJob<TempBasalOriginCorroborationJob>();
@@ -1420,6 +1423,8 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<DeduplicationRunJob>();
         services.AddScheduledJob<RelayPrimaryRepickJob>();
         services.AddScheduledJob<GlucoseStreamRecomputeJob>();
+        // Stryker disable once Statement : only ScheduledJobRegistrationTests resolves the registrations, an integration test Stryker.NET does not run
+        services.AddScheduledJob<GlucoseStreamRequestedRecomputeJob>();
 
         return services;
     }
@@ -1459,6 +1464,7 @@ public static class ServiceRegistrationExtensions
         // Connector runtime
         services.AddBaseConnectorServices();
         services.AddScoped<PublishSkipTally>();
+        services.AddScoped<IHeldByAnotherSourceTally>(sp => sp.GetRequiredService<PublishSkipTally>());
         services.AddScoped<IGlucosePublisher, GlucosePublisher>();
         services.AddScoped<ITreatmentPublisher, TreatmentPublisher>();
         services.AddScoped<IDevicePublisher, DevicePublisher>();

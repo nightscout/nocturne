@@ -104,9 +104,36 @@ public sealed class DecomposedEntryKeys(INocturneDbContextFactory contexts, Time
             .. await OtherThan("cal", db.Calibrations),
         ], StringComparer.Ordinal);
 
-        async Task<IEnumerable<string>> OtherThan<T>(string type, IQueryable<T> rows) where T : class, IWriteBackSent =>
-            (await rows.Where(r => r.LegacyId != null && ids.Contains(r.LegacyId)).Select(r => r.LegacyId!).ToListAsync(ct))
+        async Task<IEnumerable<string>> OtherThan<T>(string type, IQueryable<T> rows)
+            where T : class, IWriteBackSent, ISoftDeletable =>
+            (await rows.IncludingDeleted()
+                .Where(r => r.DeletedAt == null || !EF.Property<bool>(r, NocturneDbContext.DeletedByUserProperty))
+                .Where(r => r.LegacyId != null && ids.Contains(r.LegacyId)).Select(r => r.LegacyId!).ToListAsync(ct))
             .Where(id => typeOf[id] != type);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlySet<string>>> GetLiveTypesByCorrelationIdAsync(
+        IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default)
+    {
+        if (correlationIds.Count == 0)
+            return new Dictionary<Guid, IReadOnlySet<string>>();
+
+        Guid[] ids = [.. correlationIds];
+        await using var db = await contexts.CreateAsync(ct);
+        List<(Guid CorrelationId, string Type)> held =
+        [
+            .. await Holding("sgv", db.SensorGlucose),
+            .. await Holding("mbg", db.MeterGlucose),
+            .. await Holding("cal", db.Calibrations),
+        ];
+        return held.GroupBy(h => h.CorrelationId).ToDictionary(
+            g => g.Key, IReadOnlySet<string> (g) => g.Select(h => h.Type).ToHashSet(StringComparer.Ordinal));
+
+        async Task<IEnumerable<(Guid, string)>> Holding<T>(string type, IQueryable<T> rows) where T : V4TimeSeriesEntityBase =>
+            (await rows.AsNoTracking().Where(r => r.CorrelationId != null && ids.Contains(r.CorrelationId.Value))
+                .Select(r => r.CorrelationId!.Value).Distinct().ToListAsync(ct))
+            .Select(id => (id, type));
     }
 
     /// <inheritdoc />

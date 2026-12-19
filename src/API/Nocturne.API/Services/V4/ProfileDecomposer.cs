@@ -163,7 +163,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             {
                 var stores = profiles
                     .Where(p => p.Id is not null && unstored.Contains(p.Id))
-                    .SelectMany(p => p.Store.Keys.Select(store => (LegacyId: $"{p.Id}:{store}", DocumentId: p.Id!)))
+                    .SelectMany(p => p.Store.Keys.Select(store => (LegacyId: LegacyIdCase.DocumentKey(p.Id!, store), DocumentId: p.Id!)))
                     .DistinctBy(s => s.LegacyId, StringComparer.Ordinal)
                     .ToDictionary(s => s.LegacyId, s => s.DocumentId, StringComparer.Ordinal);
                 var deleted = await _therapySettingsRepo.GetDeletedLegacyIdsAsync(stores.Keys, token);
@@ -480,7 +480,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
                     continue;
                 }
 
-                entries.Add(new StoreEntry(profile, storeName, profileData, $"{profile.Id}:{storeName}", minted));
+                entries.Add(new StoreEntry(profile, storeName, profileData, LegacyIdCase.DocumentKey(profile.Id!, storeName), minted));
             }
         }
 
@@ -552,11 +552,11 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         var storedNewest = await _therapySettingsRepo.GetNewestDocumentRowAsync(ct);
         var claims = storedNewest is null
             || storedNewest.Timestamp <= VersionStart(newest)
-            || storedNewest.LegacyId?.StartsWith($"{newest.Id}:", StringComparison.Ordinal) == true;
+            || storedNewest.LegacyId?.StartsWith(LegacyIdCase.DocumentKey(newest.Id!, string.Empty), StringComparison.Ordinal) == true;
         if (!claims)
             return new DefaultClaim(false, null);
 
-        return new DefaultClaim(true, DefaultStoreOf(newest) is { } store ? $"{newest.Id}:{store}" : null);
+        return new DefaultClaim(true, DefaultStoreOf(newest) is { } store ? LegacyIdCase.DocumentKey(newest.Id!, store) : null);
     }
 
     /// <summary>The store <paramref name="profile"/> names as its default among those it carries, an exact match.</summary>
@@ -564,7 +564,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         profile.Store.Keys.FirstOrDefault(k => string.Equals(k, profile.DefaultProfile, StringComparison.Ordinal));
 
     private static bool IsUnwritten(Profile profile, string store, IReadOnlySet<string> refused) =>
-        IsProfileSwitchStoreName(store) || refused.Contains($"{profile.Id}:{store}");
+        IsProfileSwitchStoreName(store) || refused.Contains(LegacyIdCase.DocumentKey(profile.Id!, store));
 
     /// <summary>The outcome of <see cref="ResolveDefaultClaimAsync"/>.</summary>
     private sealed record DefaultClaim(bool Claims, string? LegacyId);
@@ -987,7 +987,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             document => document.Id,
             document => document.Written!.Store.Keys
                 .Where(store => !IsProfileSwitchStoreName(store))
-                .Select(store => $"{document.Id}:{store}")
+                .Select(store => LegacyIdCase.DocumentKey(document.Id, store))
                 .ToHashSet(StringComparer.Ordinal),
             StringComparer.Ordinal);
 
@@ -1095,7 +1095,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     }
 
     private static bool IsKeyedUnder(V4Models.TherapySettings row, string documentId) =>
-        row.LegacyId?.StartsWith(documentId + ":", StringComparison.Ordinal) == true;
+        row.LegacyId?.StartsWith(LegacyIdCase.DocumentKey(documentId, string.Empty), StringComparison.Ordinal) == true;
 
     /// <summary>
     /// Keys each of the unkeyed settings <paramref name="rows"/>, and the schedules
@@ -1113,7 +1113,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         await KeySiblingsAsync(_targetRangeScheduleRepo, rows, documentId, origin, ct);
         foreach (var row in rows)
         {
-            row.LegacyId = $"{documentId}:{row.ProfileName}";
+            row.LegacyId = LegacyIdCase.DocumentKey(documentId, row.ProfileName);
             await _therapySettingsRepo.UpdateAsync(row.Id, row, origin, ct);
         }
     }
@@ -1127,7 +1127,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         {
             foreach (var sibling in siblings)
             {
-                sibling.LegacyId = $"{documentId}:{row.ProfileName}";
+                sibling.LegacyId = LegacyIdCase.DocumentKey(documentId, row.ProfileName);
                 await repository.UpdateAsync(sibling.Id, sibling, origin, ct);
             }
         }
@@ -1190,7 +1190,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// <inheritdoc />
     public async Task<int> DeleteByLegacyIdAsync(string legacyId, WriteOrigin origin, CancellationToken ct = default)
     {
-        var prefix = legacyId + ":";
+        var prefix = LegacyIdCase.DocumentKey(legacyId, string.Empty);
         var deleted = 0;
 
         deleted += await _therapySettingsRepo.DeleteByLegacyIdPrefixAsync(prefix, origin, ct);

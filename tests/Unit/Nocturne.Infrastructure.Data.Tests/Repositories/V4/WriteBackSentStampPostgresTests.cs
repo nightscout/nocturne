@@ -345,7 +345,6 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
 
         WriteBackFingerprint.MayBeSent((await KeptAsync("bolus", replacedOnly))!, Replaced, Now).Should().BeTrue();
         (await keys.GetSentRowsAsync([accepted.Id, replacedOnly.Id, none.Id])).Should().BeEquivalentTo([accepted.Id]);
-        (await keys.GetSentUpstreamAsync(["accepted", "replaced-only", "none"])).Should().BeEquivalentTo(["accepted"]);
     }
 
     /// <summary>

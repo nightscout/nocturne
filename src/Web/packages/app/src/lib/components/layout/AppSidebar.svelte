@@ -16,7 +16,8 @@
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import Shield from "@lucide/svelte/icons/shield";
   import Eye from "@lucide/svelte/icons/eye";
-  import { stillArtwork } from "#lib/watercolour-deferral.svelte.js";
+  import { SelectionEdge } from "water-ui";
+  import { incidentalWatercolour } from "#lib/watercolour-deferral.svelte.js";
   import { coachmark } from "@nocturne/coach";
   import { whileShown } from "#lib/coach-marks/attach.js";
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
@@ -63,8 +64,7 @@
 
   const sidebar = Sidebar.useSidebar();
 
-  // Absolutely positioned over the item, so the menu lays out the same before it arrives.
-  const selectionEdge = stillArtwork(() => import("#lib/watercolour/selection-edge.js"));
+  const selectionEdge = incidentalWatercolour();
 
   // Defer localStorage check to after hydration so SSR and client initial render
   // both produce the same DOM (avoids hydration mismatch from conditional rendering).
@@ -178,8 +178,8 @@
 </script>
 
 {#snippet edge(active: boolean)}
-  {#if selectionEdge.component}
-    <selectionEdge.component {active} />
+  {#if selectionEdge.shown}
+    <SelectionEdge {active} class="watercolour-incidental" />
   {/if}
 {/snippet}
 

@@ -40,6 +40,12 @@ public class EntryReadServiceHistoryTests
             .ReturnsAsync([]);
         _calRepo.Setup(r => r.GetModifiedSinceAsync(It.IsAny<long>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
+        _sgRepo.Setup(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _sgRepo.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _mgRepo.Setup(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _mgRepo.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _calRepo.Setup(r => r.GetByServedIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _calRepo.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
     }
 
     [Fact]
@@ -257,7 +263,7 @@ public class EntryReadServiceHistoryTests
 
     private EntryReadService CreateSut() =>
         new(_sgRepo.Object, _mgRepo.Object, _calRepo.Object, new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()),
-            NullLogger<EntryReadService>.Instance);
+            Mock.Of<IDecomposedEntryKeys>(), NullLogger<EntryReadService>.Instance);
 
     private static HistoryRecord<T> Live<T>(T record) => new(record, Deleted: false);
 

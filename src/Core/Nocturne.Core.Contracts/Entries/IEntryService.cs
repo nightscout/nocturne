@@ -103,7 +103,8 @@ public interface IEntryService
     /// </param>
     /// <returns>
     /// The accepted entries, carrying how many of their records were not written because the user
-    /// had deleted them.
+    /// had deleted them, and in <see cref="BulkWrite{TRecord}.Rejected"/> the entries refused for a
+    /// date too far ahead of the server (<see cref="FutureDatedReadings"/>).
     /// </returns>
     Task<BulkWrite<Entry>> CreateEntriesAsync(
         IEnumerable<Entry> entries,

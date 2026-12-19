@@ -17,6 +17,9 @@ public class MergeTandemExercisesHeldByAnotherWriterFixture : IAsyncLifetime
     internal const string FirstAlreadyRan = "20261218012241_StampConnectorProfileRows";
     internal const string BothInOrder = "20261217182118_ShowMarkedPeriodsToShares";
 
+    /// <summary>The migration under test; the fixture migrates to it, not past it.</summary>
+    internal const string UnderTest = "20261218111722_MergeTandemExercisesHeldByAnotherWriter";
+
     internal const string Tandem = "tconnectsync-connector";
     internal const string Glooko = "glooko-connector";
     internal const string Remote = "nocturne-remote-connector";
@@ -85,10 +88,10 @@ public class MergeTandemExercisesHeldByAnotherWriterFixture : IAsyncLifetime
 
             await SeedAsync(database.Migrator, seededAt);
             await ReadAsync(database.Migrator, database.Before, []);
-            await MigrateToAsync(database.Migrator, null);
+            await MigrateToAsync(database.Migrator, UnderTest);
             await ReadAsync(database.Migrator, database.AfterUp, database.LinksAfterUp);
             await MigrateToAsync(database.Migrator, seededAt);
-            await MigrateToAsync(database.Migrator, null);
+            await MigrateToAsync(database.Migrator, UnderTest);
             await ReadAsync(database.Migrator, database.AfterSecondUp, database.LinksAfterSecondUp);
         }
     }

@@ -29,7 +29,7 @@ using static Nocturne.API.Tests.Services.Identity.TenantOverviewTestKit;
 namespace Nocturne.API.Tests.Services.Identity;
 
 [Trait("Category", "Unit")]
-public class TenantOverviewPersonTests
+public class TenantOverviewPersonTests : TenantOverviewDatabases
 {
     private static readonly DateTime Now = new(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc);
 

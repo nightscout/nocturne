@@ -106,7 +106,7 @@ public partial class TandemE2eSyncTests
             .RunAsync()).Success.Should().BeTrue();
 
         VendorOf(store)[PositionKey].Deserialize<TandemPosition>().Should().Be(new TandemPosition(
-            0, 1150, Utc(2026, 5, 16, 2, 30, 0), new TandemRunningExercise("tandem_usermode_1100", Utc(2026, 5, 15, 14, 0, 0))));
+            0, 1150, Utc(2026, 5, 16, 2, 30, 0), [new TandemRunningExercise("tandem_usermode_1100", Utc(2026, 5, 15, 14, 0, 0))]));
 
         store.Watermark = Utc(2026, 5, 16, 2, 30, 0);
         var during = new Fixture(PumperUpTo("2026-05-16T09:40:00"), PumpLogsOf([.. before, .. after]), clock: At(5, 16, 13, 45), publisher: store);
@@ -161,7 +161,7 @@ public partial class TandemE2eSyncTests
             latestTreatment: Utc(2026, 5, 16, 2, 30, 0),
             clock: At(5, 16, 13, 45));
         fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(new TandemPosition(
-            0, 1150, Utc(2026, 5, 16, 2, 30, 0), new TandemRunningExercise("tandem_usermode_1100", Utc(2026, 5, 15, 14, 0, 0))))!;
+            0, 1150, Utc(2026, 5, 16, 2, 30, 0), [new TandemRunningExercise("tandem_usermode_1100", Utc(2026, 5, 15, 14, 0, 0))]))!;
 
         (await fixture.RunAsync()).Success.Should().BeTrue();
 
@@ -505,14 +505,53 @@ public partial class TandemE2eSyncTests
             clock: At(5, 16, 13, 45));
         var running = new TandemRunningExercise("tandem_usermode_1100", Utc(2026, 5, 15, 14, 0, 0));
         fixture.State.Vendor[PositionKey] =
-            JsonSerializer.SerializeToNode(new TandemPosition(0, 1150, Utc(2026, 5, 16, 2, 30, 0), running))!;
+            JsonSerializer.SerializeToNode(new TandemPosition(0, 1150, Utc(2026, 5, 16, 2, 30, 0), [running]))!;
 
         (await fixture.RunAsync()).Success.Should().BeTrue();
 
         fixture.Publisher.StateSpans.Select(span => (span.OriginalId, span.EndTimestamp))
             .Should().Equal(("tandem_usermode_1100", (DateTime?)null));
         fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>()
-            .Should().Be(new TandemPosition(0, 1350, Utc(2026, 5, 16, 13, 40, 0), running));
+            .Should().Be(new TandemPosition(0, 1350, Utc(2026, 5, 16, 13, 40, 0), [running]));
+    }
+
+    [Fact]
+    public async Task A_held_read_that_answers_with_no_exercise_event_keeps_the_running_exercise_for_the_next_run()
+    {
+        var fixture = new Fixture(
+            PumperUpTo("2026-05-16T09:40:00"),
+            PumpLogsOf(Logs.Basal(1350, "2026-05-16T09:40:00")),
+            latestEntry: Utc(2026, 5, 16, 2, 30, 0),
+            latestTreatment: Utc(2026, 5, 16, 2, 30, 0),
+            clock: At(5, 16, 13, 45));
+        var running = new TandemRunningExercise("tandem_usermode_1100", Utc(2026, 5, 15, 14, 0, 0));
+        fixture.State.Vendor[PositionKey] =
+            JsonSerializer.SerializeToNode(new TandemPosition(0, 1150, Utc(2026, 5, 16, 2, 30, 0), [running]))!;
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        fixture.Publisher.StateSpans.Should().BeEmpty();
+        fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>()
+            .Should().Be(new TandemPosition(0, 1350, Utc(2026, 5, 16, 13, 40, 0), [running]));
+    }
+
+    [Fact]
+    public async Task A_stored_open_exercise_still_running_in_the_held_days_is_left_as_stored()
+    {
+        var fixture = new Fixture(
+            PumperUpTo("2026-05-16T09:40:00"),
+            PumpLogsOf(
+                StartExercise(1100, "2026-05-15T20:00:00"),
+                Logs.Basal(1150, "2026-05-15T22:30:00"),
+                Logs.Basal(1350, "2026-05-16T09:40:00")),
+            latestEntry: Utc(2026, 5, 16, 2, 30, 0),
+            latestTreatment: Utc(2026, 5, 16, 2, 30, 0),
+            clock: At(5, 16, 13, 45));
+        fixture.Publisher.OpenStateSpans["tandem_usermode_1100"] = Utc(2026, 5, 16, 0, 0, 0);
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        fixture.Publisher.StateSpans.Should().BeEmpty();
     }
 
     /// <summary>
@@ -772,7 +811,7 @@ public partial class TandemE2eSyncTests
             .RunAsync(followsExercises ? null : new SyncRequest { DataTypes = [SyncDataType.Boluses] })).Success.Should().BeTrue();
 
         VendorOf(store)[PositionKey].Deserialize<TandemPosition>()
-            .Should().Be(new TandemPosition(0, 1200, Utc(2026, 5, 16, 7, 0, 0), running));
+            .Should().Be(new TandemPosition(0, 1200, Utc(2026, 5, 16, 7, 0, 0), [running]));
 
         store.Watermark = Utc(2026, 5, 16, 7, 0, 0);
         (await new Fixture(
@@ -817,7 +856,7 @@ public partial class TandemE2eSyncTests
 
         StoredExercises(store).Should().BeEmpty();
         VendorOf(store)[PositionKey].Deserialize<TandemPosition>().Should().Be(new TandemPosition(
-            0, 1350, Utc(2026, 5, 16, 5, 30, 0), new TandemRunningExercise("tandem_usermode_1100", Utc(2026, 5, 16, 0, 0, 0))));
+            0, 1350, Utc(2026, 5, 16, 5, 30, 0), [new TandemRunningExercise("tandem_usermode_1100", Utc(2026, 5, 16, 0, 0, 0))]));
 
         store.Watermark = Utc(2026, 5, 16, 5, 30, 0);
         (await new Fixture(
@@ -826,6 +865,115 @@ public partial class TandemE2eSyncTests
 
         StoredExercises(store).Select(span => (span.OriginalId, span.StartTimestamp, span.EndTimestamp)).Should().Equal(
             ("tandem_usermode_1100", Utc(2026, 5, 16, 0, 0, 0), (DateTime?)Utc(2026, 5, 16, 5, 0, 0)));
+    }
+
+    /// <summary>
+    /// An exercise a run withheld is not lost to a later start in the events of a run that did not read its held
+    /// days: the carry keeps both, and the run that reads those days stores the first with its real stop, the
+    /// start of the second. The held read of that run is not answered, or the run does not follow exercises.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_exercise_withheld_before_a_run_that_did_not_read_its_held_days_and_started_another_is_stored_once_with_its_stop(
+        bool followsExercises)
+    {
+        var store = new StoringConnectorPublisher { Watermark = Utc(2026, 4, 1, 0, 0, 0) };
+        string[] before =
+        [
+            Logs.Basal(1000, "2026-04-02T08:00:00"),
+            StartExercise(1100, "2026-05-15T20:00:00"),
+            Logs.Basal(1150, "2026-05-16T00:30:00"),
+        ];
+        string[] middle = [StartExercise(1180, "2026-05-16T02:00:00"), Logs.Basal(1200, "2026-05-16T03:00:00")];
+        string[] after = [StopExercise(1300, "2026-05-16T09:00:00"), Logs.Basal(1350, "2026-05-16T10:00:00")];
+        var first = new TandemRunningExercise("tandem_usermode_1100", Utc(2026, 5, 16, 0, 0, 0));
+        var second = new TandemRunningExercise("tandem_usermode_1180", Utc(2026, 5, 16, 6, 0, 0));
+
+        await new Fixture(
+            PumperUpTo("2026-05-16T00:30:00", first: "2026-04-01T00:00:00"), PumpLogsOf(before), clock: At(5, 16, 5),
+            publisher: store, leavesUnanswered: "startDate=2026-04-01").RunAsync();
+
+        store.Watermark = Utc(2026, 5, 16, 4, 30, 0);
+        (await new Fixture(
+            PumperUpTo("2026-05-16T03:00:00", first: "2026-04-01T00:00:00"), PumpLogsOf([.. before, .. middle]),
+            clock: At(5, 16, 8), publisher: store, leavesUnanswered: followsExercises ? "startDate=2026-05-15" : null)
+            .RunAsync(followsExercises ? null : new SyncRequest { DataTypes = [SyncDataType.Boluses] })).Success.Should().BeTrue();
+
+        VendorOf(store)[PositionKey].Deserialize<TandemPosition>()
+            .Should().Be(new TandemPosition(0, 1200, Utc(2026, 5, 16, 7, 0, 0), [first, second]));
+
+        store.Watermark = Utc(2026, 5, 16, 7, 0, 0);
+        (await new Fixture(
+            PumperUpTo("2026-05-16T10:00:00", first: "2026-04-01T00:00:00"), PumpLogsOf([.. before, .. middle, .. after]),
+            clock: At(5, 16, 14), publisher: store).RunAsync()).Success.Should().BeTrue();
+
+        StoredExercises(store).Select(span => (span.OriginalId, span.StartTimestamp, span.EndTimestamp))
+            .Should().BeEquivalentTo(
+            [
+                ("tandem_usermode_1100", Utc(2026, 5, 16, 0, 0, 0), (DateTime?)Utc(2026, 5, 16, 6, 0, 0)),
+                ("tandem_usermode_1180", Utc(2026, 5, 16, 6, 0, 0), (DateTime?)Utc(2026, 5, 16, 13, 0, 0)),
+            ]);
+    }
+
+    /// <summary>
+    /// The position a run stored before it held more than one exercise holds the one, as an object. It loads as
+    /// a list of one, and the run after it writes the list.
+    /// </summary>
+    [Fact]
+    public void A_position_stored_with_a_single_running_exercise_loads_as_a_list_of_one()
+    {
+        var stored = JsonNode.Parse(
+            """{"SequenceGroup":0,"SequenceNumber":1150,"At":"2026-05-16T02:30:00Z","Running":{"Id":"tandem_usermode_1100","Start":"2026-05-15T14:00:00Z"}}""")!;
+
+        var position = stored.Deserialize<TandemPosition>()!;
+
+        position.Running.Should().Equal(new TandemRunningExercise("tandem_usermode_1100", Utc(2026, 5, 15, 14, 0, 0)));
+        JsonSerializer.SerializeToNode(position)!["Running"]!.Should().BeAssignableTo<JsonArray>();
+    }
+
+    /// <summary>
+    /// Every exercise the position holds is read again from its start and published with its stop, and an
+    /// exercise of the held days that starts with or after the earliest of them is published too, and one before it
+    /// is not.
+    /// </summary>
+    [Fact]
+    public async Task Two_exercises_the_position_holds_and_one_that_starts_after_them_are_all_published_by_the_run_that_reads_the_held_days()
+    {
+        var fixture = new Fixture(
+            PumperUpTo("2026-05-16T09:40:00"),
+            PumpLogsOf(
+                StartExercise(1050, "2026-05-15T09:00:00"),
+                StopExercise(1060, "2026-05-15T09:30:00"),
+                StartExercise(1100, "2026-05-15T12:00:00"),
+                StartExercise(1101, "2026-05-15T12:00:00"),
+                StartExercise(1110, "2026-05-15T14:00:00"),
+                StartExercise(1120, "2026-05-15T16:00:00"),
+                StartExercise(1140, "2026-05-15T19:00:00"),
+                StopExercise(1160, "2026-05-15T20:00:00"),
+                Logs.Basal(1150, "2026-05-15T22:30:00"),
+                Logs.Basal(1350, "2026-05-16T09:40:00")),
+            latestEntry: Utc(2026, 5, 16, 2, 30, 0),
+            latestTreatment: Utc(2026, 5, 16, 2, 30, 0),
+            clock: At(5, 16, 13, 45));
+        fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(new TandemPosition(
+            0, 1150, Utc(2026, 5, 16, 2, 30, 0),
+            [
+                new TandemRunningExercise("tandem_usermode_1100", Utc(2026, 5, 15, 16, 0, 0)),
+                new TandemRunningExercise("tandem_usermode_1120", Utc(2026, 5, 15, 20, 0, 0)),
+            ]))!;
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        fixture.Publisher.StateSpans.Select(span => (span.OriginalId, span.StartTimestamp, span.EndTimestamp))
+            .Should().BeEquivalentTo(
+            [
+                ("tandem_usermode_1100", Utc(2026, 5, 15, 16, 0, 0), (DateTime?)Utc(2026, 5, 15, 16, 0, 0)),
+                ("tandem_usermode_1101", Utc(2026, 5, 15, 16, 0, 0), (DateTime?)Utc(2026, 5, 15, 18, 0, 0)),
+                ("tandem_usermode_1110", Utc(2026, 5, 15, 18, 0, 0), (DateTime?)Utc(2026, 5, 15, 20, 0, 0)),
+                ("tandem_usermode_1120", Utc(2026, 5, 15, 20, 0, 0), (DateTime?)Utc(2026, 5, 15, 23, 0, 0)),
+                ("tandem_usermode_1140", Utc(2026, 5, 15, 23, 0, 0), (DateTime?)Utc(2026, 5, 16, 0, 0, 0)),
+            ]);
     }
 
     /// <summary>
@@ -860,7 +1008,7 @@ public partial class TandemE2eSyncTests
             clock: new FakeTimeProvider(new DateTimeOffset(now)), publisher: store).RunAsync()).Success.Should().BeTrue();
 
         VendorOf(store)[PositionKey].Deserialize<TandemPosition>().Should().Be(new TandemPosition(
-            0, 1200, newest, kept ? new TandemRunningExercise("tandem_usermode_1100", start) : null));
+            0, 1200, newest, kept ? [new TandemRunningExercise("tandem_usermode_1100", start)] : null));
     }
 
     /// <summary>

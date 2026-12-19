@@ -206,7 +206,7 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>The <see cref="V3CreateResponse"/> for one document; the created profiles for an array.</returns>
     /// <response code="200">The document replaced the stored profile its identifier names, or names a deleted one.</response>
-    /// <response code="400">The document changes a field the client may not modify of the profile it replaces, or names a stored profile and carries no store to write.</response>
+    /// <response code="400">The document changes a field the client may not modify of the profile it replaces, or carries no store to write, unless it names a deleted profile.</response>
     /// <response code="422">The profile it replaces is read-only.</response>
     [HttpPost]
     [Authorize]
@@ -264,6 +264,9 @@ public class ProfileController : BaseV3Controller<Profile>
         {
             return StatusCode(201, createdProfiles.ToArray());
         }
+
+        if (createdProfiles.Count == 0)
+            return NothingToWrite();
 
         if (createdProfiles.Invalidated is [var invalidated])
             return V3Deduplicated(invalidated.Id, srvModified: null);

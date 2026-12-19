@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const surfaceWatch = vi.hoisted(() => ({
   onchange: undefined as ((surface: "light" | "dark") => void) | undefined,
@@ -72,9 +72,25 @@ describe("StepArtwork", () => {
 });
 
 describe("StepArtwork theme", () => {
+  afterEach(() => {
+    delete document.documentElement.dataset.hydrated;
+  });
+
   it("hands the artwork the new surface when the theme changes", async () => {
+    // Mounted on the client, after the page's hydration.
+    document.documentElement.dataset.hydrated = "";
     render(StepArtwork, { art: "welcome" });
     await expect.element(artwork()).toHaveAttribute("data-surface", "light");
+
+    surfaceWatch.onchange?.("dark");
+
+    await expect.element(artwork()).toHaveAttribute("data-surface", "dark");
+  });
+
+  it("names no surface while it hydrates the server's pair of stills, then the one a theme change brings", async () => {
+    render(StepArtwork, { art: "welcome" });
+    await expect.element(artwork()).toBeInTheDocument();
+    expect(artwork().element().hasAttribute("data-surface")).toBe(false);
 
     surfaceWatch.onchange?.("dark");
 

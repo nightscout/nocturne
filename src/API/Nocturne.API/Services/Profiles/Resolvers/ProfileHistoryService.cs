@@ -62,8 +62,16 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     /// <summary>
     /// A stretch one profile span reads one version of every schedule over.
     /// </summary>
+    /// <param name="StartMills">The first Unix millisecond of the stretch.</param>
+    /// <param name="EndMills">The Unix millisecond the stretch stops before.</param>
+    /// <param name="ProfileName">The store the stretch reads.</param>
     /// <param name="Pending">The percentage and timeshift still to apply to the entries.</param>
     /// <param name="Reported">The percentage and timeshift the activation names, applied already or not; null when it changes nothing.</param>
+    /// <param name="Timezone">The timezone its schedules are written in; null when the version names none.</param>
+    /// <param name="Basal">The basal entries, before the percentage and timeshift.</param>
+    /// <param name="Sensitivity">The sensitivity entries, before the percentage and timeshift.</param>
+    /// <param name="CarbRatio">The carb ratio entries, before the percentage and timeshift.</param>
+    /// <param name="Targets">The target entries, before the timeshift.</param>
     private sealed record Piece(
         long StartMills,
         long EndMills,
@@ -310,6 +318,8 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     /// <paramref name="entries"/> as a day reads them once scaled and shifted: starting at midnight, each
     /// entry at the local time it takes effect.
     /// </summary>
+    /// <param name="entries">The schedule's entries as written, in time order.</param>
+    /// <param name="factor">The multiplier each entry's value takes.</param>
     /// <param name="shiftSeconds">A lookup at a local time reads the entry in force that many seconds later.</param>
     private static List<ProfileHistoryEntry> AsInForce(List<Timed> entries, double factor, int shiftSeconds)
     {
