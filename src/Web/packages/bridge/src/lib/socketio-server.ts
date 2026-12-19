@@ -13,7 +13,7 @@ import {
   type RealtimeGrant,
 } from './handshake-ticket.js';
 import { isRecord, stringField, type Payload } from './payload.js';
-import { LegacyDeltaBuffer, legacyFamilies, ddataDocuments, type LegacyFamily } from './legacy-delta.js';
+import { DEFAULT_KEY, LegacyDeltaBuffer, legacyFamilies, ddataDocuments, type LegacyFamily } from './legacy-delta.js';
 
 /** What a socket carries from its handshake to its handlers. */
 interface BridgeSocketData {
@@ -42,6 +42,7 @@ interface BridgeSocketData {
   categories?: string[];
   /** Whether the socket was admitted through the classic `authorize` exchange. */
   legacy?: boolean;
+  loopFollow?: boolean;
   /** What a classic socket's `authorize` acks, from its latest admission. */
   classic?: ClassicPermissions;
   /** Whether the socket has been sent `connected` (see {@link SocketIOServer.announceConnected}). */
@@ -923,6 +924,7 @@ class SocketIOServer {
 
     this.setGrant(socket, tenantSlug, admission);
     socket.data.legacy = true;
+    socket.data.loopFollow = stringField(payload, 'client') === 'LoopFollow';
     socket.data.classic = admission.classic;
     socket.data.handshakeToken = undefined;
     this.joinTenantRoom(socket);
@@ -1080,15 +1082,25 @@ class SocketIOServer {
    * tenant's storage events are reaching the bridge. A socket that is not sent it keeps its
    * client polling at its own pace.
    */
-  private announceConnected(socket: BridgeSocket): void {
+  private announceConnected(socket: BridgeSocket, catchUp = false): void {
     const { tenantSlug, legacy, connectedAnnounced, categories = [] } = socket.data;
     if (!legacy || connectedAnnounced || !tenantSlug) return;
     // NIGHTSCOUT-COMPAT: Nightscout sends `connected` on every successful authorize, since its
     // deltas always flow. Here they may not, and a client told otherwise stops refreshing.
-    if (!this.relays.has(tenantSlug) || legacyFamilies(categories).length === 0) return;
+    const families = legacyFamilies(categories);
+    if (!this.relays.has(tenantSlug) || families.length === 0) return;
 
     socket.data.connectedAnnounced = true;
     socket.emit('connected');
+
+    // Empty deltas prompt LoopFollow to refetch writes missed while the relay was down.
+    if (catchUp && socket.data.loopFollow) {
+      const delta: Payload = { delta: true };
+      for (const family of families) {
+        if (family !== 'food') delta[DEFAULT_KEY[family]] = [];
+      }
+      if (Object.keys(delta).length > 1) socket.emit('dataUpdate', delta);
+    }
   }
 
   /**
@@ -1107,7 +1119,7 @@ class SocketIOServer {
 
     for (const socket of this.io?.of('/').sockets.values() ?? []) {
       if (socket.data.tenantSlug !== tenantSlug || !socket.data.legacy) continue;
-      if (relayed) this.announceConnected(socket);
+      if (relayed) this.announceConnected(socket, true);
       else if (socket.data.connectedAnnounced) this.disconnectSocket(socket);
     }
   }
