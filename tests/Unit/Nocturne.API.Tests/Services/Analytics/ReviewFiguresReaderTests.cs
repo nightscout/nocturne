@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Analytics;
@@ -104,10 +105,11 @@ public class ReviewFiguresReaderTests
         var records = new Mock<IPatientRecordRepository>();
         records.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(population);
 
+        using var database = TestDbContextFactory.CreateSqliteSharedCache();
         var services = new ServiceCollection();
         services.AddScoped<ScopeConnection>();
         services.AddScoped<INocturneDbContextFactory>(_ =>
-            new TenantOverviewTestKit.ScopeContextFactory(TenantOverviewTestKit.NewOptions(), () => Guid.NewGuid()));
+            new TenantOverviewTestKit.ScopeContextFactory(database.Options, () => Guid.NewGuid()));
         using var provider = services.BuildServiceProvider();
 
         var clock = new TenantClockResolver(
