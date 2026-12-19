@@ -31,8 +31,7 @@ public class SetupDevicesControllerTests
 {
     private static SetupDevicesController Build(params string[] grantedScopes)
     {
-        var db = TestDbContextFactory.CreateInMemoryContext($"setup_devices_{Guid.NewGuid()}");
-        db.TenantId = Guid.CreateVersion7();
+        var db = TestDbContextFactory.CreateSqlite().CreateContext(Guid.CreateVersion7());
         db.Tenants.Add(new TenantEntity { Id = db.TenantId, Slug = "own", DisplayName = "Own" });
         db.SaveChanges();
         var factory = new TestNocturneDbContextFactory(db);

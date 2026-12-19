@@ -12,7 +12,7 @@ public sealed class PatientDevicePriorityKeys<T>
 
     /// <summary>
     /// <paramref name="ordinalText"/> wraps a text key so a query compares it by code point, as the in-memory
-    /// order does; null when the provider already does.
+    /// order does; the in-memory order needs none.
     /// </summary>
     public PatientDevicePriorityKeys(
         Expression<Func<T, int?>> rank,

@@ -62,7 +62,7 @@ public class PatientRecordRepository : IPatientRecordRepository
         if (!withTherapy)
             return new PatientFacts(record?.DateOfBirth, record?.TakesNoInsulin == true, null, false);
 
-        var devices = await PatientDeviceRepository.InCurrentOrder(ctx, ctx.PatientDevices.AsNoTracking()).ToListAsync(ct);
+        var devices = await PatientDeviceRepository.InCurrentOrder(ctx.PatientDevices.AsNoTracking()).ToListAsync(ct);
         var insulin = await ctx.PatientInsulins.AnyAsync(i => i.IsCurrent, ct);
         return new PatientFacts(
             record?.DateOfBirth, record?.TakesNoInsulin == true, [.. devices.Select(PatientDeviceMapper.ToDomainModel)], insulin);

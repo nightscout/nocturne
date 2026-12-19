@@ -51,9 +51,7 @@ internal static class TenantOverviewTestKit
     }
 
     public static DbContextOptions<NocturneDbContext> NewOptions() =>
-        new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options;
+        TestDbContextFactory.CreateSqlite().Options;
 
     public static Guid SeedMembership(
         DbContextOptions<NocturneDbContext> options,

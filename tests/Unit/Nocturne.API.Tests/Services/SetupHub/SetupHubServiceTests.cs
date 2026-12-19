@@ -20,12 +20,12 @@ using Xunit;
 
 namespace Nocturne.API.Tests.Services.SetupHub;
 
-public class SetupHubServiceTests
+public class SetupHubServiceTests : IDisposable
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid OtherTenantId = Guid.CreateVersion7();
 
-    private readonly string _database = $"setup_hub_{Guid.NewGuid()}";
+    private readonly SqliteTestDatabase _sqlite = TestDbContextFactory.CreateSqlite();
     private readonly NocturneDbContext _db;
 
     public SetupHubServiceTests()
@@ -39,9 +39,13 @@ public class SetupHubServiceTests
 
     private NocturneDbContext ContextFor(Guid tenantId)
     {
-        var db = TestDbContextFactory.CreateInMemoryContext(_database);
-        db.TenantId = tenantId;
-        return db;
+        return _sqlite.CreateContext(tenantId);
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        _sqlite.Dispose();
     }
 
     /// <summary>The items stored per tenant, in hub order; every key but the lasting one.</summary>
@@ -249,19 +253,33 @@ public class SetupHubServiceTests
         return subject.Id;
     }
 
-    private void AddGrant(string grantType, DateTime? expiresAt = null, DateTime? revokedAt = null) =>
+    private void AddGrant(string grantType, DateTime? expiresAt = null, DateTime? revokedAt = null)
+    {
+        var subject = new SubjectEntity { Id = Guid.CreateVersion7(), Name = "Grantee" };
+        _db.Subjects.Add(subject);
         _db.OAuthGrants.Add(new OAuthGrantEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, SubjectId = Guid.CreateVersion7(), GrantType = grantType,
-            ExpiresAt = expiresAt, RevokedAt = revokedAt,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            SubjectId = subject.Id,
+            GrantType = grantType,
+            ExpiresAt = expiresAt,
+            RevokedAt = revokedAt,
         });
+    }
 
     /// <summary>An invite <paramref name="maker"/> made; one is live only while its maker is a member in force.</summary>
     private void AddInvite(Guid maker, DateTime expiresAt, DateTime? revokedAt = null, int useCount = 0) =>
         _db.MemberInvites.Add(new MemberInviteEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, CreatedBySubjectId = maker, TokenHash = "hash", ExpiresAt = expiresAt,
-            RevokedAt = revokedAt, MaxUses = 1, UseCount = useCount,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            CreatedBySubjectId = maker,
+            TokenHash = Guid.NewGuid().ToString(),
+            ExpiresAt = expiresAt,
+            RevokedAt = revokedAt,
+            MaxUses = 1,
+            UseCount = useCount,
         });
 
     private async Task<SetupHubItemState> SharingStateAsync() =>
