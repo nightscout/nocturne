@@ -47,27 +47,32 @@ public class PatientDeviceRepository : IPatientDeviceRepository
     public async Task<IEnumerable<PatientDevice>> GetAllAsync(CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        // Rank leads the sort so the management list's order IS the priority order — otherwise
-        // drag/arrow reordering (which persists rank = list index) would snap back on refresh.
-        // Unranked devices fall back to the previous current-then-recent ordering.
         var entities = await ctx.PatientDevices
             .AsNoTracking()
-            .OrderBy(e => e.Rank == null)
-            .ThenBy(e => e.Rank)
-            .ThenByDescending(e => e.IsCurrent)
-            .ThenByDescending(e => e.StartDate)
+            .InPriorityOrder(EntityPriorityKeys)
             .ToListAsync(ct);
 
         return entities.Select(PatientDeviceMapper.ToDomainModel);
     }
 
-    /// <summary>The current devices of <paramref name="devices"/>, ranked first by rank, then the newest started.</summary>
+    /// <summary>
+    /// <see cref="PatientDevicePriority"/>'s keys on the stored device. The management list's order is the
+    /// priority order, so a reorder, which persists rank = list index, does not snap back on refresh.
+    /// </summary>
+    private static readonly PatientDevicePriorityKeys<PatientDeviceEntity> EntityPriorityKeys = new(
+        e => e.Rank,
+        e => e.StartDate,
+        e => e.SysCreatedAt,
+        e => e.SerialNumber,
+        e => e.CatalogId,
+        e => e.Model,
+        e => e.Id);
+
+    /// <summary>The current devices of <paramref name="devices"/>, in priority order.</summary>
     internal static IQueryable<PatientDeviceEntity> InCurrentOrder(IQueryable<PatientDeviceEntity> devices) =>
         devices
             .Where(e => e.IsCurrent)
-            .OrderBy(e => e.Rank == null)
-            .ThenBy(e => e.Rank)
-            .ThenByDescending(e => e.StartDate);
+            .InPriorityOrder(EntityPriorityKeys);
 
     /// <summary>
     /// Gets all currently used patient devices.
@@ -104,9 +109,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
             .Where(e =>
                 (e.StartDate == null || e.StartDate <= toDate) &&
                 (e.EndDate == null || e.EndDate >= fromDate))
-            .OrderBy(e => e.Rank == null)
-            .ThenBy(e => e.Rank)
-            .ThenByDescending(e => e.StartDate)
+            .InPriorityOrder(EntityPriorityKeys)
             .ToListAsync(ct);
 
         return entities.Select(PatientDeviceMapper.ToDomainModel);

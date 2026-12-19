@@ -133,12 +133,7 @@ public static class CanonicalGlucoseStream
     {
         var rankedDeviceKeys = devices
             .Where(d => d.DeviceCategory == DeviceCategory.CGM)
-            .OrderBy(d => d.Rank == null)
-            .ThenBy(d => d.Rank)
-            .ThenByDescending(d => d.StartDate.HasValue)
-            .ThenByDescending(d => d.StartDate)
-            .ThenByDescending(d => d.CreatedAt)
-            .ThenBy(d => d.Id)
+            .InPriorityOrder()
             .Select(d => d.Id.ToString())
             .ToList();
 
