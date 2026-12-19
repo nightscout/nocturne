@@ -53,6 +53,51 @@ describe("@nocturne/charts GlucoseChart", () => {
     expect(container.querySelector("path.fill-carbs\\/40")).toBeNull();
   });
 
+  it("leaves the legend out when showLegend is false", async () => {
+    render(GlucoseChart, {
+      data: transformChartData({
+        maxBasalRate: 0,
+        maxIob: 0,
+        minIob: 0,
+        maxCob: 0,
+        glucoseData: [{ time: start, sgv: 120 }],
+      }),
+      xDomain: { from: new Date(start), to: new Date(start + HOUR) },
+      glucoseUnits: "mg/dl",
+      labels: glucoseChartLabels(),
+      format: { locale: "en-US", hour12: true },
+      heightClass: "h-[400px] w-[600px]",
+      showLegend: false,
+    });
+
+    await expect.element(page.getByTestId("glucose-plot")).toBeVisible();
+    await expect.element(page.getByText("In range")).not.toBeInTheDocument();
+  });
+
+  it("reports where a reading draws, inside the plot's padding", async () => {
+    let toPixel: ((time: Date, mgdl: number) => { x: number; y: number }) | undefined;
+    render(GlucoseChart, {
+      data: transformChartData({
+        maxBasalRate: 0,
+        maxIob: 0,
+        minIob: 0,
+        maxCob: 0,
+        glucoseData: [{ time: start, sgv: 120 }],
+      }),
+      xDomain: { from: new Date(start), to: new Date(start + HOUR) },
+      glucoseUnits: "mg/dl",
+      labels: glucoseChartLabels(),
+      format: { locale: "en-US", hour12: true },
+      heightClass: "h-[400px] w-[600px]",
+      onGlucosePlot: (fn) => (toPixel = fn),
+    });
+
+    await expect.poll(() => toPixel).toBeDefined();
+    // With no basal, IOB or mode lanes the glucose track fills the plot: 48px gutters, 8px top, 30px bottom.
+    expect(toPixel!(new Date(start), 0)).toEqual({ x: 48, y: 370 });
+    expect(toPixel!(new Date(start + HOUR), 0).x).toBe(552);
+  });
+
   const glucoseData = Array.from({ length: 12 }, (_, i) => ({
     time: start + i * 5 * 60 * 1000,
     sgv: 100 + i * 5,

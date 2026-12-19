@@ -3,7 +3,7 @@
   the legend. Everything it shows comes in as props; what a click opens is the host's.
 -->
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import type { ComponentProps, Snippet } from "svelte";
   import GlucoseChartShell from "./GlucoseChartShell.svelte";
   import ChartLegend from "./ChartLegend.svelte";
   import ChartTooltip from "./ChartTooltip.svelte";
@@ -72,6 +72,9 @@
      * variants, sized by its rules, and no legend.
      */
     variant?: "default" | "nightscout";
+    /** False leaves the legend out, for a chart shown as a picture of one. */
+    showLegend?: boolean;
+    onGlucosePlot?: ComponentProps<typeof GlucoseChartShell>["onGlucosePlot"];
   }
 
   let {
@@ -98,6 +101,8 @@
     belowPlot,
     tooltipExtras,
     variant = "default",
+    showLegend = true,
+    onGlucosePlot,
   }: Props = $props();
 
   const ownLegend = createLegendState();
@@ -151,6 +156,7 @@
       {padding}
       predictions={drawnPredictions}
       layoutMode={variant}
+      {onGlucosePlot}
       timeAxisClass={variant === "nightscout" ? "fill-foreground" : undefined}
     >
       {#snippet tracks()}
@@ -202,7 +208,7 @@
 
 {@render belowPlot?.()}
 
-{#if variant === "default"}
+{#if variant === "default" && showLegend}
 <ChartLegend
   omitted={omittedTracks}
   {glucoseUnits}

@@ -52,6 +52,8 @@
     timeAxisClass?: string;
     /** Where a failed read's message goes: over the middle of the plot, or along its bottom edge. */
     errorPlacement?: "center" | "bottom";
+    /** Called with where a reading draws, in pixels from the chart's top left, each time the layout changes. */
+    onGlucosePlot?: (toPixel: (time: Date, mgdl: number) => { x: number; y: number }) => void;
   }
 
   const {
@@ -76,9 +78,11 @@
     layoutMode = "default",
     timeAxisClass = "text-xs fill-muted-foreground",
     errorPlacement = "center",
+    onGlucosePlot,
   }: Props = $props();
 
   let chartHeight = $state(0);
+  let chartWidth = $state(0);
 
   // Paper carries no forecast, so its axis ends where the period does.
   const chartXDomain = $derived({
@@ -181,6 +185,20 @@
     },
   };
   setGlucoseChartContext(ctx);
+
+  $effect(() => {
+    if (!onGlucosePlot || chartHeight <= 0 || chartWidth <= 0) return;
+    const { from, to } = chartXDomain;
+    const span = to.getTime() - from.getTime();
+    const glucose = layout.glucose.axisScale;
+    const left = padding.left;
+    const top = padding.top;
+    const width = chartWidth;
+    onGlucosePlot((time, mgdl) => ({
+      x: left + ((time.getTime() - from.getTime()) / span) * width,
+      y: top + glucose(mgdl),
+    }));
+  });
 </script>
 
 <!-- print:break-inside-auto lets a tall multi-day chart flow across pages instead of being clipped by the global break-inside:avoid on svg. -->
@@ -200,7 +218,7 @@
     height={size?.height}
   >
     {#snippet children({ context })}
-      {(chartHeight = context.height, "")}
+      {(chartHeight = context.height, chartWidth = context.width, "")}
 
       <Svg>
         {#if chartHeight > 0}
