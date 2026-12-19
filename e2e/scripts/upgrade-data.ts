@@ -145,7 +145,33 @@ export function upgradeStack(project: string, api: string, baseDomain: string) {
     if (connector.isActive !== false) throw new Error(`${slug}: the Nightscout connector was not saved disabled`);
     await call("PUT", "/api/v4/connectors/config/nightscout/secrets", { ...h, body: { apiSecret: "e2e-fake-nightscout-secret" } });
     const grant = await call<{ token: string }>("POST", "/api/auth/direct-grants", { ...h, body: { label: "upgrade", scopes: ["*"] } });
+    await rankCgms(slug, h);
     return { slug, accessToken: seeded.accessToken, apiToken: grant.token };
+  }
+
+  /**
+   * Ranks the tenant's CGMs by serial, as the sample seed does since #6076, and waits until the
+   * release that wrote them has walked the glucose stream again. A seed from before #6076 leaves its two
+   * CGMs unranked and created in one save, a tie that release broke on the random bits of the device
+   * id and a newer one breaks by serial (`PatientDevicePriority`), so without the ranks the newer
+   * release's walk would serve the other CGM in about half of the seeds.
+   */
+  async function rankCgms(slug: string, h: { host: string; token: string }) {
+    const devices = await call<Array<{ id: string; deviceCategory: string; serialNumber?: string | null }>>("GET", "/api/v4/patient-record/devices", h);
+    const cgms = devices
+      .filter((d) => d.deviceCategory === "CGM")
+      .sort((a, b) => ((a.serialNumber ?? "") < (b.serialNumber ?? "") ? -1 : (a.serialNumber ?? "") > (b.serialNumber ?? "") ? 1 : 0));
+    if (cgms.length < 2) return;
+    await call("POST", "/api/v4/patient-record/devices/reorder", { ...h, body: cgms.map((d, rank) => ({ id: d.id, rank })) });
+
+    const pending = `SELECT count(*) FROM job_ledger j JOIN tenants t ON t.id = j.tenant_id
+      WHERE t.slug = '${slug}' AND j.job LIKE 'glucose-stream-recompute%'
+        AND (j.lease_holder IS NOT NULL OR j.next_due_at <= now() OR j.attempts > 0)`;
+    const deadline = Date.now() + 120_000;
+    while (Number(psql(pending)) > 0) {
+      if (Date.now() > deadline) throw new Error(`${slug}: the glucose stream walk the CGM ranks requested did not finish in 120s`);
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    }
   }
 
   /** Drops the fields the previous release could not report, then compares. */
