@@ -220,6 +220,9 @@ public class EntriesController : BaseV3Controller<Entry>
             new[] { processedEntry },
             cancellationToken: cancellationToken
         );
+        if (createdEntries.Rejected is [{ Reason: var reason }])
+            return CreateV3ErrorResponse(400, reason);
+
         var createdEntry = createdEntries.FirstOrDefault()
             ?? throw new InvalidOperationException("The entry create stored no document.");
 

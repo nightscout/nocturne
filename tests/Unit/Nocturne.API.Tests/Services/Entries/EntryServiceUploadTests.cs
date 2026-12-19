@@ -32,7 +32,7 @@ public class EntryServiceUploadTests
             .ReturnsAsync(new InvalidatingDecomposition<Entry>());
         StubStoredAt();
 
-        _sut = new EntryService(_store.Object, _decomposer.Object, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), _logger.Object);
+        _sut = new EntryService(_store.Object, _decomposer.Object, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, _logger.Object);
     }
 
     [Fact]
