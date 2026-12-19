@@ -43,31 +43,31 @@ RUN pnpm run translations:sync
 # Build the app
 RUN pnpm --filter @nocturne/app run build
 
-FROM node:24-alpine
+# The production dependencies, installed for the target platform: the report image canvas is a
+# native addon. The runtime stage takes the result without pnpm or npm.
+FROM node:24-alpine AS dependencies
 WORKDIR /app
 
 RUN npm install -g pnpm@11.5.0
 
-# Copy workspace structure
-COPY --from=builder /app/package.json ./
-COPY --from=builder /app/pnpm-lock.yaml ./
-COPY --from=builder /app/pnpm-workspace.yaml ./
-COPY --from=builder /app/patches ./patches
-COPY --from=builder /app/packages/app/package.json ./packages/app/
-COPY --from=builder /app/packages/bridge/package.json ./packages/bridge/
+COPY src/Web/package.json src/Web/pnpm-lock.yaml src/Web/pnpm-workspace.yaml ./
+COPY src/Web/patches ./patches
+COPY src/Web/packages/app/package.json ./packages/app/
+COPY src/Web/packages/bridge/package.json ./packages/bridge/
 
-# Install only runtime dependencies required by the app workspace package.
-# This ensures server-side imports (e.g. zod) are installed in packages/app/node_modules
-# where the adapter-node build resolves modules at runtime.
-#
-# Pin the pnpm store to /usr/local/share/pnpm. pnpm defaults it under $HOME
-# (/root under the root build user, mode 0700), which the non-root runtime
-# (runAsUser 1000) cannot traverse, leaving prod deps linked there unresolvable
-# at runtime. /usr/local/share is world-traversable in the base image.
+# The store holds what node_modules links to, so it stays where the runtime stage keeps it. pnpm
+# defaults it under $HOME (/root, mode 0700), which the non-root runtime user (runAsUser 1000)
+# cannot traverse; /usr/local/share is world-traversable in the base image.
 RUN pnpm install --prod --frozen-lockfile --filter @nocturne/app... --store-dir /usr/local/share/pnpm
 
-# After the install, which runs under emulation on arm64 and stays cached only while its inputs
-# are manifests.
+FROM node:24-alpine
+WORKDIR /app
+
+RUN rm -rf /usr/local/lib/node_modules /opt/yarn-v* \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
+
+COPY --from=dependencies /usr/local/share/pnpm /usr/local/share/pnpm
+COPY --from=dependencies /app ./
 COPY --from=builder /app/packages/bridge/dist ./packages/bridge/dist
 
 # Run from the app package directory so Node resolves dependencies from
