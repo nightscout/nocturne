@@ -61,8 +61,6 @@ public class WriteBackSentStampTests(RlsCompletenessFixture fx) : IAsyncLifetime
 
         await using var scope = ClampedScope();
         var keys = new DecomposedTreatmentKeys(scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(), TimeProvider.System);
-        (await keys.GetSentUpstreamAsync([keyed, other])).Should().BeEquivalentTo([keyed], "a deletion keeps what was sent before it");
-
         await keys.RecordSentAsync(
         [
             new WriteBackSentRecord(keyed, null, ["bolus-half", "carbs-half"]),
@@ -87,7 +85,6 @@ public class WriteBackSentStampTests(RlsCompletenessFixture fx) : IAsyncLifetime
                 [unkeyedCarbs] = "unkeyed",
                 [tombstone] = "earlier",
             });
-        (await keys.GetSentUpstreamAsync([keyed, other, "never-sent"])).Should().BeEquivalentTo([keyed, other]);
     }
 
     /// <summary>
@@ -137,7 +134,6 @@ public class WriteBackSentStampTests(RlsCompletenessFixture fx) : IAsyncLifetime
             [unkeyedBolus] = "unkeyed;unkeyed-edit",
             [unkeyedCarbs] = "unkeyed;unkeyed-edit",
         });
-        (await keys.GetSentUpstreamAsync([sent, neverSent])).Should().BeEquivalentTo([sent]);
 
         await keys.RecordSentAsync([new WriteBackSentRecord(sent, null, ["bolus-half", "carbs-half"])]);
 

@@ -72,6 +72,8 @@ public class NightscoutConnectorBackgroundService
     /// </summary>
     internal TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
+    internal WebSocketKeepAlive KeepAlive { get; init; } = ConnectorClientWebSocket.DefaultKeepAlive;
+
     /// <summary>How many tenants' listeners connect at once.</summary>
     private const int ConcurrentConnects = 8;
 
@@ -309,7 +311,8 @@ public class NightscoutConnectorBackgroundService
             address,
             _serviceProvider.GetRequiredService<IHttpClientFactory>(),
             _serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>(),
-            upgrade);
+            upgrade,
+            KeepAlive);
 
         foreach (var evt in new[] { "dataUpdate", "create", "update" })
             client.On(evt, _ => { RequestImmediateSync(tenantId); return Task.CompletedTask; });
@@ -480,7 +483,8 @@ public class NightscoutConnectorBackgroundService
         NightscoutAddress address,
         IHttpClientFactory clients,
         IHttpMessageHandlerFactory handlers,
-        bool upgrade = true)
+        bool upgrade = true,
+        WebSocketKeepAlive? keepAlive = null)
     {
         var options = new SocketIOOptions
         {
@@ -503,7 +507,8 @@ public class NightscoutConnectorBackgroundService
                 services.AddScoped<IWebSocketClient>(provider => new ConnectorClientWebSocket(
                     handlers,
                     NightscoutConnectorInstaller.RealtimeHttpClientName,
-                    provider.GetRequiredService<HttpClient>().DefaultRequestHeaders));
+                    provider.GetRequiredService<HttpClient>().DefaultRequestHeaders,
+                    keepAlive));
             });
     }
 

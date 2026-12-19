@@ -1183,9 +1183,6 @@ public class TreatmentDecomposerBatchTests : IDisposable
         public Task RecordSendingAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
             => keys.RecordSendingAsync(records, ct);
 
-        public Task<IReadOnlySet<string>> GetSentUpstreamAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
-            => keys.GetSentUpstreamAsync(legacyIds, ct);
-
         public Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
             => keys.GetSentRowsAsync(rowIds, ct);
 

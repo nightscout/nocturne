@@ -11,9 +11,6 @@ internal sealed class NeverSentUpstream : IWriteBackSentRecords
 
     public Task RecordSendingAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default) => Task.CompletedTask;
 
-    public Task<IReadOnlySet<string>> GetSentUpstreamAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlySet<string>>(new HashSet<string>());
-
     public Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
 

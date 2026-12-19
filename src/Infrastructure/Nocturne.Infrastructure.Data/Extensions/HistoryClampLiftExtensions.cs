@@ -37,8 +37,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// the restore's check of the unique keys a restored row would take
 /// (<see cref="SoftDeleteRestoreExtensions"/>), which the index enforces over the whole tenant, and
 /// the first arrival of each glucose stream, which replay classifies readings by
-/// (<see cref="Repositories.V4.SensorGlucoseRepository.GetStreamFirstArrivalsAsync"/>), and whether
-/// write-back sent a record (<see cref="Repositories.V4.DecomposedTreatmentKeys.GetSentUpstreamAsync"/>), and the stored
+/// (<see cref="Repositories.V4.SensorGlucoseRepository.GetStreamFirstArrivalsAsync"/>), and the stored
 /// group a decomposer writes a re-sent record into: the correlation ids, kinds and legacy ids its rows hold and a
 /// status's stored extras (<see cref="Repositories.V4.V4RepositoryBase{TModel,TEntity}.GetCorrelationIdsByLegacyIdAsync"/>,
 /// <see cref="Repositories.V4.DecomposedTreatmentKeys.GetStoredGroupRowsAsync"/>,
