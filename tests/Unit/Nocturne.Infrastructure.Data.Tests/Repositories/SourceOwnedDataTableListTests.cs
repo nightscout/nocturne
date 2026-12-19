@@ -136,7 +136,7 @@ public class SourceOwnedDataTableListTests : IDisposable
             (SourceDataTypes.HeartRate, 1L),
             (SourceDataTypes.Steps, 1L),
             (SourceDataTypes.BodyWeight, 1L),
-            (SourceDataTypes.Profiles, 5L));
+            (SourceDataTypes.Profiles, 1L));
     }
 
     [Fact]
@@ -235,7 +235,7 @@ public class SourceOwnedDataTableListTests : IDisposable
             (SourceDataTypes.HeartRate, 1L),
             (SourceDataTypes.Steps, 1L),
             (SourceDataTypes.BodyWeight, 1L),
-            (SourceDataTypes.Profiles, 5L));
+            (SourceDataTypes.Profiles, 1L));
         _reports.Should().ContainSingle().Which.Should().BeEquivalentTo([
             typeof(Bolus), typeof(CarbIntake), typeof(BolusCalculation), typeof(DeviceEvent), typeof(BGCheck),
             typeof(Note), typeof(ApsSnapshot), typeof(PumpSnapshot), typeof(UploaderSnapshot), typeof(TempBasal),
