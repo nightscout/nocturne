@@ -91,6 +91,8 @@ public static class HttpClientExtensions
 
             // At the sink rather than at config-validation time, so a base URL already sitting in
             // the database is covered too.
+            builder.Services.TryAddSingleton(services => new CachedAddressResolver(
+                OutboundDestination.SystemResolver, services.GetRequiredService<TimeProvider>()));
             builder.Services.AddTransient<LinkLocalGuardHandler>();
             builder.AddHttpMessageHandler<LinkLocalGuardHandler>();
             builder.AddHttpMessageHandler(() => new HeaderValueGuardHandler());
