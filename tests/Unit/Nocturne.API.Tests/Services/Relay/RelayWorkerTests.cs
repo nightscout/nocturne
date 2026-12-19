@@ -86,8 +86,8 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         await peer.SendAsync($$"""{"type":"hello","instance_id":"{{instanceId}}","heartbeat_seconds":60}""");
         await NextFrameAsync(peer);
 
-        (await NextFrameAsync(peer)).After.TotalSeconds.Should().BeInRange(
-            RelaySocketSession.MaxHeartbeatSeconds, RelaySocketSession.MaxHeartbeatSeconds + 1);
+        (await NextFrameAsync(peer)).After.Should().BeCloseTo(
+            TimeSpan.FromSeconds(RelaySocketSession.MaxHeartbeatSeconds), FrameLag);
     }
 
     [Fact]
