@@ -154,6 +154,8 @@ internal sealed class InterceptingPublisher(
 
     public int Refused => inner?.Refused ?? 0;
 
+    public int HeldByAnotherSource => inner?.HeldByAnotherSource ?? 0;
+
     private T Wrap<T>(T? target) where T : class
     {
         var proxy = DispatchProxy.Create<T, Interceptor<T>>();

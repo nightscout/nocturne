@@ -339,7 +339,7 @@ public class StoredDataSourceEditTests : IDisposable
         pulled.State = "Cycling";
 
         using (NightscoutPull.Begin())
-            await StateSpans().UpsertStateSpanAsync(pulled, WriteOrigin.Live);
+            await StateSpans().BulkUpsertAsync([pulled], WriteOrigin.Live);
 
         var row = _context.StateSpans.AsNoTracking().Single();
         (row.State, row.Source, row.WrittenLive).Should().Be(("Cycling", Stored, false));
@@ -360,13 +360,13 @@ public class StoredDataSourceEditTests : IDisposable
     }
 
     [Fact]
-    public async Task AStateSpanUpsertMatchedByItsOriginalId_KeepsTheStoredSource()
+    public async Task AStateSpanFoldMatchedByItsOriginalId_KeepsTheStoredSource()
     {
         await StateSpans().UpsertStateSpanAsync(Span(Stored), WriteOrigin.Live);
 
         var resent = Span("adopter");
         resent.State = "Cycling";
-        await StateSpans().UpsertStateSpanAsync(resent, WriteOrigin.Live);
+        await StateSpans().BulkUpsertAsync([resent], WriteOrigin.Live);
 
         var row = _context.StateSpans.AsNoTracking().Single();
         (row.State, row.Source).Should().Be(("Cycling", Stored));

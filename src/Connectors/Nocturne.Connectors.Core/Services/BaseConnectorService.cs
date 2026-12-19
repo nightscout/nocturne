@@ -200,11 +200,17 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         _requestRefusal = null;
         var skippedBefore = _publisher?.SkippedDeleted ?? 0;
         var refusedBefore = _publisher?.Refused ?? 0;
+        var heldBefore = _publisher?.HeldByAnotherSource ?? 0;
         try
         {
             var result = HeaderSettingsRefusal(config) ?? await EndedByRefusalAsync(body);
             result.ItemsSkipped = (_publisher?.SkippedDeleted ?? 0) - skippedBefore;
             result.ItemsRefused = (_publisher?.Refused ?? 0) - refusedBefore;
+            result.ItemsHeldByAnotherSource = (_publisher?.HeldByAnotherSource ?? 0) - heldBefore;
+            if (result.ItemsHeldByAnotherSource > 0)
+                _logger.LogWarning(
+                    "[{ConnectorSource}] {Count} records were not written: a stored row of another source holds their legacy id",
+                    ConnectorSource, result.ItemsHeldByAnotherSource);
             StandInFailureMessage(result);
             StandInFailureReason(result);
             await ReportSyncOutcomeAsync(result.Success, FailureMessage(result), cancellationToken);

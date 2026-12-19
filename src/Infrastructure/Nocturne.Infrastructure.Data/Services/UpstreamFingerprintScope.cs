@@ -22,8 +22,18 @@ public static class UpstreamFingerprintScope
 
     public static bool IsOpen => Current.Value is not null;
 
+    /// <summary>Whether the writes under way are a connector's publish (<see cref="Open"/>).</summary>
+    public static bool IsConnectorPublish => Current.Value?.Published is not null;
+
     public static IDisposable Open(IReadOnlyDictionary<(string? Source, string LegacyId), string?> fingerprints)
         => Enter(new State(fingerprints, null));
+
+    /// <summary>
+    /// <see cref="Open"/> naming no fingerprint, for a connector publish of records that carry none, so its
+    /// writes are still known as the connector's (<see cref="IsConnectorPublish"/>).
+    /// </summary>
+    public static IDisposable OpenUnfingerprinted() =>
+        Open(new Dictionary<(string? Source, string LegacyId), string?>());
 
     /// <summary>Clears the fingerprint of every row stored under one of <paramref name="legacyIds"/>, whatever its source.</summary>
     public static IDisposable OpenRestated(IReadOnlySet<string> legacyIds) => Enter(new State(null, legacyIds));
