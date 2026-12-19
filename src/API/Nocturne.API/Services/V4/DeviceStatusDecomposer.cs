@@ -451,18 +451,22 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         foreach (var ds in statuses)
             NormalizeMills(ds);
 
-        var echoes = await PointAtStoredStatusesAsync(statuses, source, ct);
+        var echoes = await PointAtStoredStatusesAsync(statuses, ct);
         if (echoes.Count > 0)
             statuses = [.. statuses.Where(s => !echoes.Contains(s))];
         if (statuses.Count == 0)
             return into ?? new DeviceStatusDecomposition();
 
         var correlationIds = await GetStoredCorrelationIdsAsync(statuses.Select(s => s.Id), SnapshotTables, ct);
+        var stored = statuses
+            .Where(s => s.Id is { } id && correlationIds.ContainsKey(id))
+            .ToHashSet<DeviceStatus>(ReferenceEqualityComparer.Instance);
         var batch = statuses
             .Select(ds => new BatchStatus(ds, ds.Id, CorrelationIdFor(ds.Id, correlationIds), ResolveTimestamp(ds)))
             .ToList();
         var result = into ?? new DeviceStatusDecomposition();
         result.CorrelationId = batch[0].CorrelationId;
+        result.Stored = stored;
         result.Begin([.. batch.Select(s => s.CorrelationId)]);
 
         var writing = await SettleInvalidAsync(batch, source, origin, result, ct);
@@ -603,7 +607,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// </remarks>
     /// <returns>The write-back echoes, which store nothing.</returns>
     private Task<IReadOnlySet<DeviceStatus>> PointAtStoredStatusesAsync(
-        IEnumerable<DeviceStatus> statuses, string? source, CancellationToken ct)
+        IEnumerable<DeviceStatus> statuses, CancellationToken ct)
         => PointAtStoredRecordsAsync(
             statuses,
             [
@@ -611,7 +615,6 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
                 Table(_pumpRepo, WireForms.UuidPrefix),
                 Table(_uploaderRepo, WireForms.UuidPrefix),
             ],
-            _ => DataSources.IsNightscoutConnector(source),
             ct);
 
     /// <summary>

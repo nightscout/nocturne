@@ -8,7 +8,6 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 
 /// <summary>
 /// Writes food data back to the upstream Nightscout instance.
-/// Skips food records that originated from the Nightscout connector to prevent sync loops.
 /// </summary>
 public class NightscoutFoodWriteBackSink(
     HttpClient httpClient,
@@ -16,9 +15,7 @@ public class NightscoutFoodWriteBackSink(
     NightscoutCircuitBreaker circuitBreaker,
     ITenantAccessor tenant,
     ILogger<NightscoutFoodWriteBackSink> logger)
-    : NightscoutWriteBackSink<Food>(httpClient, configLoader, circuitBreaker, tenant, logger)
+    : NightscoutUpsertWriteBackSink<Food>(httpClient, configLoader, circuitBreaker, tenant, food => food.Id, logger)
 {
     protected override string Endpoint => "/api/v1/food";
-
-    protected override string? DataSourceOf(Food item) => item.DataSource;
 }

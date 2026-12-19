@@ -57,6 +57,7 @@ vi.mock("#lib/api/generated/bodyWeights.generated.remote.js", () => ({
 }));
 vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
   getCatalog: () => remoteQuery(() => []),
+  getNameMatch: () => remoteQuery(() => ({ formulation: undefined })),
 }));
 vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
   getSetupHub: () => remoteQuery(() => undefined, { refresh: state.hubRefreshed }),

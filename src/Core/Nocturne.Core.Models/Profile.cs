@@ -18,10 +18,16 @@ namespace Nocturne.Core.Models;
 public class Profile
 {
     /// <summary>
-    /// MongoDB ObjectId
+    /// MongoDB ObjectId, or a uuid in lower case (<see cref="LegacyIdCase.Stored"/>).
     /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 keeps the <c>_id</c> as sent, so it holds one profile document for each
+    /// case of one uuid. This is one document, as every other record type's uuid id is.
+    /// </remarks>
     [JsonPropertyName("_id")]
-    public string? Id { get; set; }
+    public string? Id { get => _id; set => _id = LegacyIdCase.Stored(value); }
+
+    private string? _id;
 
     /// <summary>
     /// Name of the default profile in the store

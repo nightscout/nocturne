@@ -662,6 +662,27 @@ public class ProfileDecomposerTests
         repos.SetDefaultCalls.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("sent", true)]
+    [InlineData("sent2", false)]
+    public async Task DecomposeBatchAsync_ADocumentOlderThanTheNewestStoredRow_ClaimsTheDefaultOnlyWhenThatRowIsOfItsOwnDocument(
+        string storedDocument, bool claims)
+    {
+        var repos = new Repositories(storedSettings:
+        [
+            new TherapySettings
+            {
+                LegacyId = storedDocument + ":Default", ProfileName = "Default", IsDefault = true,
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(1700000900000).UtcDateTime,
+            },
+        ]);
+        var sent = BuildProfile(id: "sent", stores: ["Default"], mills: 1700000000000);
+
+        await repos.Decomposer.DecomposeBatchAsync([sent], WriteOrigin.Live);
+
+        repos.SetDefaultCalls.Should().HaveCount(claims ? 1 : 0);
+    }
+
     [Fact]
     public async Task DecomposeBatchAsync_ANewerDocumentWhoseDefaultStoreWasRefused_LetsTheOlderOneClaim_AsOneAtATimeDoes()
     {
@@ -984,7 +1005,7 @@ public class ProfileDecomposerTests
             .Setup(m => m.BeforeWriteAsync(It.IsAny<TherapySettings>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(move);
 
-        var act = () => repos.Decomposer.ReplaceDocumentAsync(Moving(), WriteOrigin.Live);
+        var act = () => repos.Decomposer.ReplaceBatchAsync([Moving()], WriteOrigin.Live, RemoteControlStamp.Received);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
         repos.Moves.Verify(m => m.AfterWriteAsync(move, It.IsAny<TherapySettings>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -1041,7 +1062,7 @@ public class ProfileDecomposerTests
             .Setup(m => m.BeforeWriteAsync(It.IsAny<TherapySettings>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(move);
 
-        (await repos.Decomposer.ReplaceDocumentAsync(Moving(), WriteOrigin.Live)).Should().BeTrue();
+        (await repos.Decomposer.ReplaceBatchAsync([Moving()], WriteOrigin.Live, RemoteControlStamp.Received)).Refused.Should().BeEmpty();
 
         repos.Moves.Verify(m => m.AfterWriteAsync(move, It.IsAny<TherapySettings>(), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -1057,7 +1078,7 @@ public class ProfileDecomposerTests
         var document = Moving();
         document.Store["Night"] = document.Store["Default"];
 
-        (await repos.Decomposer.ReplaceDocumentAsync(document, WriteOrigin.Live)).Should().BeFalse();
+        (await repos.Decomposer.ReplaceBatchAsync([document], WriteOrigin.Live, RemoteControlStamp.Received)).Refused.Should().BeEmpty();
 
         repos.Moves.Verify(m => m.AfterWriteAsync(move, It.IsAny<TherapySettings>(), It.IsAny<CancellationToken>()), Times.Once);
     }

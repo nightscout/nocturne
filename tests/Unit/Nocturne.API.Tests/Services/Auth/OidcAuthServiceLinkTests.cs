@@ -46,6 +46,7 @@ public class OidcAuthServiceLinkTests
             new Mock<ITenantRepository>().Object,
             new SignInCompletion(new Mock<ITotpService>().Object, _tenantMemberService.Object,
                 _sessionService.Object, _subjectService.Object, new Mock<IAuthAuditService>().Object),
+            new NoProviderGrants(),
             Mock.Of<IRelaySignIn>(),
             PendingIdentityLinks.OfferingNothing(),
             new EphemeralDataProtectionProvider(),

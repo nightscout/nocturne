@@ -574,7 +574,8 @@ public static class DatabaseInitializationExtensions
             parent is null ? null : ShareDataCategories.RecencyColumnFor(parent.Table),
             parent is null ? null : ShareDataCategories.SpanEndColumnFor(parent.Table),
             ShareDataCategories.OpenSpanBoundFor(table),
-            ShareDataCategories.SpanEarlyEndColumnFor(table));
+            ShareDataCategories.SpanEarlyEndColumnFor(table),
+            ShareDataCategories.SharedRowsFor(table));
     }
 
     /// <summary>A table's share policy as the catalog holds it.</summary>

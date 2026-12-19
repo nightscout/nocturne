@@ -170,6 +170,12 @@ public static class ServiceNames
         /// </summary>
         /// <seealso cref="ConfigKeys.InstanceKey"/>
         public const string InstanceKey = "instance-key";
+
+        /// <summary>
+        /// Parameter name for the secret that encrypts the Data Protection key ring.
+        /// </summary>
+        /// <seealso cref="ConfigKeys.DataProtectionKey"/>
+        public const string DataProtectionKey = "data-protection-key";
     }
 
     /// <summary>
@@ -227,6 +233,13 @@ public static class ServiceNames
         /// </summary>
         /// <seealso cref="Parameters.InstanceKey"/>
         public const string InstanceKey = "INSTANCE_KEY";
+
+        /// <summary>
+        /// Secret that encrypts the Data Protection key ring. It is kept outside the database, so a
+        /// database backup alone cannot read what the key ring protects.
+        /// </summary>
+        /// <seealso cref="Parameters.DataProtectionKey"/>
+        public const string DataProtectionKey = "DATA_PROTECTION_KEY";
 
         /// <summary>
         /// Site name reported by the legacy Nightscout <c>/status</c> endpoint.

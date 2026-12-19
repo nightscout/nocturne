@@ -36,7 +36,7 @@ namespace Nocturne.Connectors.Tandem.Tests.Services;
 /// verbatim slice of real captured events used upstream (deviceAssignmentId redacted), and the
 /// assertions are the Nocturne equivalents of upstream's golden Nightscout writes.
 /// </summary>
-public class TandemE2eSyncTests
+public partial class TandemE2eSyncTests
 {
     // The upstream fixture's pump lives at UTC-4 (America/New_York in May); every naive
     // pump-local timestamp below shifts by +4h to UTC.
@@ -647,7 +647,7 @@ public class TandemE2eSyncTests
         keys[nameof(Bolus)].Should().BeEquivalentTo("tandem_bolus_1583", "tandem_bolus_1600");
         keys[nameof(TempBasal)].Should().Contain("tandem_basal_441311");
         keys[nameof(DeviceEvent)].Should().Contain("tandem_devent_448073");
-        keys[nameof(StateSpan)].Should().BeEquivalentTo("tandem_usermode_450100_450300", "tandem_usermode_450400_450410");
+        keys[nameof(StateSpan)].Should().BeEquivalentTo("tandem_usermode_450100", "tandem_usermode_450400");
     }
 
     [Fact]
@@ -666,7 +666,7 @@ public class TandemE2eSyncTests
         var keys = KeysByType(store);
         keys[nameof(SensorGlucose)].Should().BeEquivalentTo(
             "tandem_cgm_441314", "tandem_cgm_441339", "tandem_cgm_2222222.441314", "tandem_cgm_2222222.441339");
-        keys[nameof(StateSpan)].Should().Contain("tandem_usermode_2222222.450100_2222222.450300");
+        keys[nameof(StateSpan)].Should().Contain("tandem_usermode_2222222.450100");
     }
 
     [Fact]
@@ -1063,8 +1063,7 @@ public class TandemE2eSyncTests
 
     /// <summary>
     /// An exercise span is paired from its start and stop events, and a stop in the day fetched past
-    /// the window closes it. Left unpaired it publishes open, under the id an unpaired span carries
-    /// — a second row beside the closed one a full sync stored, rather than an upsert over it.
+    /// the window closes it.
     /// </summary>
     [Fact]
     public async Task Exercise_span_stopped_in_the_padded_day_is_published_closed()
@@ -1081,7 +1080,7 @@ public class TandemE2eSyncTests
         var span = fixture.Publisher.StateSpans.Should().ContainSingle().Subject;
         span.StartTimestamp.Should().Be(Utc(2026, 5, 15, 14, 0, 0));
         span.EndTimestamp.Should().Be(Utc(2026, 5, 16, 13, 30, 0));
-        span.OriginalId.Should().Be("tandem_usermode_450100_450300");
+        span.OriginalId.Should().Be("tandem_usermode_450100");
     }
 
     /// <summary>
@@ -1918,7 +1917,8 @@ public class TandemE2eSyncTests
         bool servesEveryWindow = false,
         string? timesOutOn = null,
         CancellationTokenSource? cancelsOnTimeout = null,
-        bool honoursEventCodes = false)
+        bool honoursEventCodes = false,
+        string? leavesUnanswered = null)
         : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
@@ -1941,6 +1941,13 @@ public class TandemE2eSyncTests
             foreach (var (key, json) in responses)
                 if (path.Contains(key, StringComparison.OrdinalIgnoreCase))
                 {
+                    if (leavesUnanswered is not null && key.Contains("pump-logs", StringComparison.Ordinal)
+                        && pathAndQuery.Contains(leavesUnanswered, StringComparison.Ordinal))
+                        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent("null", Encoding.UTF8, "application/json"),
+                        });
+
                     var body = key.Contains("pump-logs", StringComparison.Ordinal) && !servesEveryWindow
                         ? WithinWindow(json, pathAndQuery)
                         : json;
@@ -2089,6 +2096,7 @@ public class TandemE2eSyncTests
         public int SkippedDeleted => 0;
 
         public int Refused => 0;
+        public int HeldByAnotherSource => 0;
 
         private static Task<bool> Record<T>(List<T> sink, IEnumerable<T> records)
         {
@@ -2213,7 +2221,23 @@ public class TandemE2eSyncTests
         public Task<int> DeleteActivityAsync(string source, IReadOnlySet<string> ids, CancellationToken ct = default) =>
             Task.FromResult(0);
         public Task<bool> PublishStateSpansAsync(IEnumerable<StateSpan> stateSpans, string source, WriteOrigin origin, CancellationToken ct = default) =>
-            Record(StateSpans, stateSpans);
+            FailStateSpans ? Task.FromResult(false) : Record(StateSpans, stateSpans);
+
+        public bool FailStateSpans { get; set; }
+
+        /// <summary>The open spans the store answers with, by id.</summary>
+        public Dictionary<string, DateTime> OpenStateSpans { get; } = [];
+
+        /// <summary>The categories each read of the open spans asked for.</summary>
+        public List<StateSpanCategory> OpenStateSpanReads { get; } = [];
+
+        public Task<IReadOnlyDictionary<string, DateTime>> GetOpenStateSpansAsync(string source, StateSpanCategory category, CancellationToken ct = default)
+        {
+            OpenStateSpanReads.Add(category);
+            return Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>(OpenStateSpans));
+        }
+        public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(StateSpanCategory category, IReadOnlyCollection<string> originalIds, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<StateSpan>>([]);
         public Task<bool> PublishProfileActivationsAsync(IEnumerable<ProfileActivation> activations, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
         public Task<bool> PublishSystemEventsAsync(IEnumerable<SystemEvent> systemEvents, string source, WriteOrigin origin, CancellationToken ct = default) =>
@@ -2305,7 +2329,8 @@ public class TandemE2eSyncTests
             ILogger<TandemConnectorService>? logger = null,
             ITimezoneTimelineService? timezoneTimeline = null,
             bool honoursEventCodes = false,
-            bool ownerStateFaults = false)
+            bool ownerStateFaults = false,
+            string? leavesUnanswered = null)
         {
             _cancellation = cancellation;
             // Default watermarks put the catch-up start just before the pump's available range so
@@ -2345,7 +2370,8 @@ public class TandemE2eSyncTests
                 ["/api/reports/bff/pumper/"] = pumperJson ?? PumperJson,
                 ["/api/reports/bff/pump-logs/"] = pumpLogsJson,
             };
-            var handler = new CapturingHandler(_responses, Requests, servesEveryWindow, timesOutOn, cancellation, honoursEventCodes);
+            var handler = new CapturingHandler(
+                _responses, Requests, servesEveryWindow, timesOutOn, cancellation, honoursEventCodes, leavesUnanswered);
 
             _service = new TandemConnectorService(
                 new HttpClient(handler),

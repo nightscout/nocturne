@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Infrastructure.Data.Entities;
 
@@ -41,7 +42,7 @@ public class MigrationRunEntity
     /// <see cref="MigrationSourceEntity.NightscoutUrl"/>, or the database name
     /// </summary>
     [Column("source_description")]
-    [MaxLength(512)]
+    [MaxLength(ColumnLengths.MigrationRun.SourceDescription)]
     public string? SourceDescription { get; set; }
 
     /// <summary>

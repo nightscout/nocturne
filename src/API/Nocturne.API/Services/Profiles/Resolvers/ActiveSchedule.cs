@@ -119,4 +119,42 @@ internal static class ActiveSchedule
         snapshot is not null
             ? snapshotEntries(snapshot)
             : await versions.GetActiveAtAsync(repo, profileName, timestamp, ct) is { } stored ? storedEntries(stored) : null;
+
+    /// <summary>
+    /// <paramref name="entries"/> as a schedule in local time: the entries a lookup reads at each time of day under
+    /// the <paramref name="adjustment"/>'s timeshift (<see cref="ScheduleShift.SecondOfDayAt"/>), starting at midnight
+    /// and wherever the shifted schedule changes, including where the shifted time of day wraps past midnight.
+    /// </summary>
+    public static List<TargetRangeEntry> Shifted(List<TargetRangeEntry> entries, CircadianAdjustment? adjustment)
+    {
+        var timeshiftMs = adjustment?.TimeshiftMs ?? 0;
+        var shiftSeconds = ScheduleShift.WholeHours(timeshiftMs) * SecondsPerHour;
+        if (shiftSeconds == 0)
+            return entries;
+
+        int StartOf(TargetRangeEntry e) => ScheduleEntryTime.SecondsOf(e.TimeAsSeconds, e.Time);
+        var starts = entries.Select(e => ScheduleShift.TakesEffectAtSecond(StartOf(e), timeshiftMs)).ToHashSet();
+        starts.Add(0);
+        starts.Add(ScheduleShift.TakesEffectAtSecond(0, timeshiftMs));
+        return [.. starts
+            .Order()
+            .Select(start =>
+            {
+                ScheduleEntryTime.TryEntryAt(entries, (start - shiftSeconds + SecondsPerDay) % SecondsPerDay, StartOf, out var inForce);
+                return new TargetRangeEntry
+                {
+                    Time = TimeSpan.FromSeconds(start).ToString(),
+                    TimeAsSeconds = start,
+                    Low = inForce.Low,
+                    High = inForce.High,
+                    VeryLow = inForce.VeryLow,
+                    TightLow = inForce.TightLow,
+                    TightHigh = inForce.TightHigh,
+                    VeryHigh = inForce.VeryHigh,
+                };
+            })];
+    }
+
+    private const int SecondsPerHour = 3_600;
+    private const int SecondsPerDay = 86_400;
 }

@@ -163,7 +163,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             {
                 var stores = profiles
                     .Where(p => p.Id is not null && unstored.Contains(p.Id))
-                    .SelectMany(p => p.Store.Keys.Select(store => (LegacyId: $"{p.Id}:{store}", DocumentId: p.Id!)))
+                    .SelectMany(p => p.Store.Keys.Select(store => (LegacyId: LegacyIdCase.DocumentKey(p.Id!, store), DocumentId: p.Id!)))
                     .DistinctBy(s => s.LegacyId, StringComparer.Ordinal)
                     .ToDictionary(s => s.LegacyId, s => s.DocumentId, StringComparer.Ordinal);
                 var deleted = await _therapySettingsRepo.GetDeletedLegacyIdsAsync(stores.Keys, token);
@@ -257,7 +257,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         CancellationToken ct)
     {
         var documents = profiles
-            .Where(profile => profile.Id is not null && profile.Store.Keys.Any(store => !IsProfileSwitchStoreName(store)))
+            .Where(profile => profile.Id is not null && CarriesWritableStore(profile))
             .GroupBy(profile => profile.Id!, StringComparer.Ordinal)
             .ToList();
         if (documents.Count == 0)
@@ -310,6 +310,13 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// which is the switch's <see cref="V4Models.ProfileActivation"/> snapshot here and no profile.
     /// </summary>
     internal static bool IsProfileSwitchStoreName(string storeName) => ProfileSwitchStoreName.IsMatch(storeName);
+
+    /// <summary>
+    /// Whether <paramref name="profile"/> carries a store a decomposition writes, which is any but a
+    /// profile-switch snapshot (<see cref="IsProfileSwitchStoreName"/>). The one rule for "nothing to write".
+    /// </summary>
+    internal static bool CarriesWritableStore(Profile profile) =>
+        profile.Store.Keys.Any(store => !IsProfileSwitchStoreName(store));
 
     private static readonly Regex ProfileSwitchStoreName = new("@@@@@[0-9]+$", RegexOptions.Compiled);
 
@@ -473,7 +480,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
                     continue;
                 }
 
-                entries.Add(new StoreEntry(profile, storeName, profileData, $"{profile.Id}:{storeName}", minted));
+                entries.Add(new StoreEntry(profile, storeName, profileData, LegacyIdCase.DocumentKey(profile.Id!, storeName), minted));
             }
         }
 
@@ -545,11 +552,11 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         var storedNewest = await _therapySettingsRepo.GetNewestDocumentRowAsync(ct);
         var claims = storedNewest is null
             || storedNewest.Timestamp <= VersionStart(newest)
-            || storedNewest.LegacyId?.StartsWith($"{newest.Id}:", StringComparison.Ordinal) == true;
+            || storedNewest.LegacyId?.StartsWith(LegacyIdCase.DocumentKey(newest.Id!, string.Empty), StringComparison.Ordinal) == true;
         if (!claims)
             return new DefaultClaim(false, null);
 
-        return new DefaultClaim(true, DefaultStoreOf(newest) is { } store ? $"{newest.Id}:{store}" : null);
+        return new DefaultClaim(true, DefaultStoreOf(newest) is { } store ? LegacyIdCase.DocumentKey(newest.Id!, store) : null);
     }
 
     /// <summary>The store <paramref name="profile"/> names as its default among those it carries, an exact match.</summary>
@@ -557,7 +564,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         profile.Store.Keys.FirstOrDefault(k => string.Equals(k, profile.DefaultProfile, StringComparison.Ordinal));
 
     private static bool IsUnwritten(Profile profile, string store, IReadOnlySet<string> refused) =>
-        IsProfileSwitchStoreName(store) || refused.Contains($"{profile.Id}:{store}");
+        IsProfileSwitchStoreName(store) || refused.Contains(LegacyIdCase.DocumentKey(profile.Id!, store));
 
     /// <summary>The outcome of <see cref="ResolveDefaultClaimAsync"/>.</summary>
     private sealed record DefaultClaim(bool Claims, string? LegacyId);
@@ -928,10 +935,6 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     #endregion
 
     /// <inheritdoc />
-    public async Task<bool> ReplaceDocumentAsync(Profile profile, WriteOrigin origin, CancellationToken ct = default) =>
-        (await ReplaceWritingAsync([profile], origin, StampOf(origin), new V4Models.InvalidatingDecomposition<Profile>(), read: null, ct)).Contains(profile.Id!);
-
-    /// <inheritdoc />
     public async Task<V4Models.InvalidatingDecomposition<Profile>> ReplaceBatchAsync(
         IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp, CancellationToken ct = default)
     {
@@ -960,8 +963,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// deleted and rewritten: the recreation guard would then refuse every store it rewrote. A document
     /// one of whose stores was refused (a user deleted that identity) deletes nothing.
     /// </remarks>
-    /// <returns>The ids of the documents replaced.</returns>
-    private async Task<HashSet<string>> ReplaceWritingAsync(
+    private async Task ReplaceWritingAsync(
         IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp,
         V4Models.InvalidatingDecomposition<Profile> result, StoredRows? read, CancellationToken ct)
     {
@@ -970,7 +972,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             .GroupBy(profile => profile.Id!, StringComparer.Ordinal)
             .Select(document => (
                 Id: document.Key,
-                Written: document.LastOrDefault(profile => profile.Store.Keys.Any(store => !IsProfileSwitchStoreName(store))),
+                Written: document.LastOrDefault(CarriesWritableStore),
                 All: document.ToList()))
             .ToList();
         foreach (var document in documents)
@@ -985,7 +987,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             document => document.Id,
             document => document.Written!.Store.Keys
                 .Where(store => !IsProfileSwitchStoreName(store))
-                .Select(store => $"{document.Id}:{store}")
+                .Select(store => LegacyIdCase.DocumentKey(document.Id, store))
                 .ToHashSet(StringComparer.Ordinal),
             StringComparer.Ordinal);
 
@@ -1004,13 +1006,12 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         }
 
         if (replacing.Count == 0)
-            return [];
+            return;
 
         var stored = (read ?? await ReadStoredAsync(replacing, ct))
             .Where(document => carried.ContainsKey(document.Key))
             .ToDictionary(document => document.Key, document => document.Value);
         var moves = await BeginMovesAsync(replacing, stored, ct);
-        HashSet<string> replaced;
         try
         {
             var changes = new ScheduleChanges();
@@ -1036,7 +1037,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             var written = result.StoredRecords.OfType<V4Models.TherapySettings>()
                 .Select(row => row.LegacyId)
                 .ToHashSet(StringComparer.Ordinal);
-            replaced = carried
+            var replaced = carried
                 .Where(document => document.Value.All(written.Contains))
                 .Select(document => document.Key)
                 .ToHashSet(StringComparer.Ordinal);
@@ -1064,8 +1065,6 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         {
             await EndMovesAsync(moves);
         }
-
-        return replaced;
     }
 
     /// <inheritdoc />
@@ -1096,7 +1095,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     }
 
     private static bool IsKeyedUnder(V4Models.TherapySettings row, string documentId) =>
-        row.LegacyId?.StartsWith(documentId + ":", StringComparison.Ordinal) == true;
+        row.LegacyId?.StartsWith(LegacyIdCase.DocumentKey(documentId, string.Empty), StringComparison.Ordinal) == true;
 
     /// <summary>
     /// Keys each of the unkeyed settings <paramref name="rows"/>, and the schedules
@@ -1114,7 +1113,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         await KeySiblingsAsync(_targetRangeScheduleRepo, rows, documentId, origin, ct);
         foreach (var row in rows)
         {
-            row.LegacyId = $"{documentId}:{row.ProfileName}";
+            row.LegacyId = LegacyIdCase.DocumentKey(documentId, row.ProfileName);
             await _therapySettingsRepo.UpdateAsync(row.Id, row, origin, ct);
         }
     }
@@ -1128,7 +1127,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         {
             foreach (var sibling in siblings)
             {
-                sibling.LegacyId = $"{documentId}:{row.ProfileName}";
+                sibling.LegacyId = LegacyIdCase.DocumentKey(documentId, row.ProfileName);
                 await repository.UpdateAsync(sibling.Id, sibling, origin, ct);
             }
         }
@@ -1191,7 +1190,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// <inheritdoc />
     public async Task<int> DeleteByLegacyIdAsync(string legacyId, WriteOrigin origin, CancellationToken ct = default)
     {
-        var prefix = legacyId + ":";
+        var prefix = LegacyIdCase.DocumentKey(legacyId, string.Empty);
         var deleted = 0;
 
         deleted += await _therapySettingsRepo.DeleteByLegacyIdPrefixAsync(prefix, origin, ct);

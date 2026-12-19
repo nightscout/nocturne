@@ -81,8 +81,8 @@ public class MigrationRunJobIntegrationTests : ApiIntegrationTestBase
 
         var status = await Migrations.GetStatusAsync(Fixture.TenantId, job.Id);
         status.State.Should().Be(MigrationJobState.Failed, "the source cannot be reached");
-        status.ErrorMessage.Should().NotBeNullOrEmpty();
         var run = await RunRecordAsync(job.Id);
+        run.ErrorMessage.Should().NotBeNullOrEmpty();
         run.RequestEncrypted.Should().BeNull("the source's credentials are held only while the run is live");
         run.Checkpoint.Should().BeNull();
         var row = await LedgerRowAsync();

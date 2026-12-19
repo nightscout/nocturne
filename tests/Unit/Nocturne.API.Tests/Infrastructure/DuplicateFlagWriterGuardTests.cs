@@ -63,6 +63,8 @@ public partial class DuplicateFlagWriterGuardTests
             "deletes an aged-out row's own link in the row's statement",
         [$"{Data}/Repositories/TombstoneStore.cs: TombstoneStore.EraseSql ({Delete})"] =
             "deletes an erased tombstone's own link in the row's statement",
+        [$"{Data}/Repositories/StateSpanRepository.cs: StateSpanRepository.Readable ({Flag})"] =
+            "copies the stored flag into an untracked projection of the spans a share may read, which is never saved",
     };
 
     /// <summary>The deduplication module, whose members may query the links freely.</summary>

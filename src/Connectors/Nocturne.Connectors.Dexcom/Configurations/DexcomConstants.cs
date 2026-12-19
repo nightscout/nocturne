@@ -26,6 +26,9 @@ public static class DexcomConstants
         "AccountPasswordInvalid",
         "SSO_AuthenticateAccountNotFound",
         "SSO_AuthenticatePasswordInvalid",
-        "SSO_AuthenticateMaxAttemptsExceeded",
+        AccountLockedCode,
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The <see cref="RejectedCredentialCodes"/> member that says the account is locked.</summary>
+    public const string AccountLockedCode = "SSO_AuthenticateMaxAttemptsExceeded";
 }

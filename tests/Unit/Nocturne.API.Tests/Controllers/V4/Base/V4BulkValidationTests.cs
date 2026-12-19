@@ -581,5 +581,6 @@ public class V4BulkValidationTests
             (repo ?? new Mock<ISensorGlucoseRepository>()).Object,
             Mock.Of<IGlucoseProcessingResolver>(),
             Mock.Of<IPatientDeviceRepository>(),
-            Mock.Of<IPatientDeviceStamper>()));
+            Mock.Of<IPatientDeviceStamper>(),
+            TimeProvider.System));
 }

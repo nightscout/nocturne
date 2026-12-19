@@ -12,11 +12,32 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "A saved setting cannot be sent to the service. Check the connector settings.",
   [ConnectorSyncReason.SignInFailed]:
     "Sign-in to the connector failed. Check the connector settings.",
+  [ConnectorSyncReason.SignInCredentialsRefused]:
+    "The service did not accept the sign-in. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account.",
+  [ConnectorSyncReason.SignInSecretRefused]:
+    "The service did not accept the API secret or token. Enter the correct value in the connector settings.",
+  [ConnectorSyncReason.SignInAccountLocked]:
+    "The service locked the account after too many failed sign-ins. Wait, then sign in on the website of the service to unlock the account.",
+  [ConnectorSyncReason.SignInReconnectRequired]:
+    "The saved sign-in is not valid now. Sign in again in the connector settings.",
+  [ConnectorSyncReason.SignInAccountActionRequired]:
+    "The account needs your action before Nocturne can sign in. Sign in on the app or website of the service and do the steps that it shows.",
+  [ConnectorSyncReason.SignInWrongServer]:
+    "The service did not accept the sign-in on the selected server. Set the server to Automatic, or check the sign-in details.",
+  [ConnectorSyncReason.SignInBlocked]:
+    "The service, or a firewall in front of it, blocked Nocturne. Make sure that it accepts connections from Nocturne.",
+  [ConnectorSyncReason.SignInWrongAddress]:
+    "The service did not answer at the saved address. Check the address in the connector settings.",
+  [ConnectorSyncReason.SignInSavedAccountUnusable]:
+    "Nocturne cannot use the saved account. Remove the connector and configure it again.",
+  [ConnectorSyncReason.SignInUnavailable]:
+    "Nocturne could not sign in to the service. This problem is usually temporary. The next sync will try again.",
   [ConnectorSyncReason.FetchFailed]:
     "Nocturne could not fetch data from the service. Try again later.",
   [ConnectorSyncReason.PublishFailed]:
     "Nocturne could not save the data it fetched. Try again later.",
-  [ConnectorSyncReason.RequestRefused]: "The service refused the request. Try again later.",
+  [ConnectorSyncReason.RequestRefused]:
+    "Nocturne did not send the request to the service. Check the connector settings.",
   [ConnectorSyncReason.TimedOut]: "The sync took too long and was stopped. It will try again.",
   [ConnectorSyncReason.Stalled]: "The sync stopped getting data. It will try again.",
   [ConnectorSyncReason.AlreadyRunning]: "A sync is already running. Wait for it to finish.",

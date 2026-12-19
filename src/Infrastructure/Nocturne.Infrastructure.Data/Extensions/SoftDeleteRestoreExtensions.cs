@@ -23,12 +23,17 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// The live primaries that kept their place in a group the restore moved the served identity of
 /// (<see cref="GroupRepoint.Reidentified"/>), read back as <paramref name="Promoted"/> are.
 /// </param>
+/// <param name="StreamPromoted">
+/// The glucose readings the restore made canonical in a bucket, and stamped
+/// (<see cref="GlucoseStreamFlags"/>); empty for any other type.
+/// </param>
 public sealed record GroupRestore<TEntity>(
     IReadOnlyList<TEntity> Restored,
     IReadOnlyList<Guid> Conflicts,
     IReadOnlyList<TEntity> Copies,
     IReadOnlyList<Guid> Promoted,
-    IReadOnlyList<Guid> Reidentified);
+    IReadOnlyList<Guid> Reidentified,
+    IReadOnlyList<Guid> StreamPromoted);
 
 /// <summary>
 /// Restore and trash-listing over <see cref="ISoftDeletable.DeletedAt"/>, for every tenant-scoped
@@ -207,10 +212,13 @@ public static class SoftDeleteRestoreExtensions
                 ? await DuplicateGroupPrimaries.RepointRestoredGroupsAsync(
                     ctx, restoredType, restoredIds, ctx.NowAtStoredPrecision(), token)
                 : GroupRepoint.None;
-            if (typeof(TEntity) == typeof(SensorGlucoseEntity))
-                await GlucoseStreamFlags.AfterRowsChangedAsync(ctx, restoredIds, token);
+            // Stryker disable once Conditional : the true variant runs the call for another type, which finds no reading among its ids and returns none, and on PostgreSQL differs only in the walk a wide delete or restore requests, which no SQLite test sees; the false variant is killed by the glucose delete and restore tests
+            var streamPromoted = typeof(TEntity) == typeof(SensorGlucoseEntity)
+                ? await GlucoseStreamFlags.AfterRowsChangedAsync(ctx, restoredIds, token)
+                : [];
 
-            return new GroupRestore<TEntity>(restoring, conflicts, copies, repoint.Promoted, repoint.Reidentified);
+            return new GroupRestore<TEntity>(
+                restoring, conflicts, copies, repoint.Promoted, repoint.Reidentified, streamPromoted);
         }, ct: ct);
 
     /// <summary>

@@ -72,9 +72,9 @@ public class EntryDecomposerRestatedFingerprintTests : IDisposable
         await PulledAsync(type);
         var store = new Mock<IEntryStore>();
         store.Setup(s => s.GetForEditAsync(identity, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new EditedEntry(new Entry { Id = identity }, await RowIdAsync(type)));
+            .ReturnsAsync(new EditedEntry(new Entry { Id = identity, Type = type }, await RowIdAsync(type)));
         var entries = new EntryService(
-            store.Object, _decomposer, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), NullLogger<EntryService>.Instance);
+            store.Object, _decomposer, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, NullLogger<EntryService>.Instance);
 
         await entries.UpdateEntryAsync(identity, Reading(type, identity, 130, "xdrip"));
 

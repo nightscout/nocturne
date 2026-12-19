@@ -42,17 +42,16 @@ public sealed class AidSystemMetricsReader(
     ITempBasalRepository tempBasalRepository,
     IDeviceEventRepository deviceEventRepository,
     ISensorGlucoseRepository sensorGlucoseRepository,
-    ITargetRangeScheduleRepository targetRangeScheduleRepository,
-    IActiveProfileResolver activeProfileResolver,
+    ITargetRangeResolver targetRanges,
     IStatisticsService statisticsService,
     IAidMetricsService aidMetricsService,
     DeviceDateClockResolver deviceDates,
-    TimeProvider timeProvider)
+    ILogger<AidSystemMetricsReader> logger)
 {
     /// <summary>
     /// Every collection is read uncapped, for the reason given on
-    /// <see cref="InsulinDeliveryReader.ReadRecordsAsync"/>. The target range is the active
-    /// profile's now (<see cref="ActiveTargetRange"/>) and is left out if it cannot be read.
+    /// <see cref="InsulinDeliveryReader.ReadRecordsAsync"/>. The target range is the one in force at the
+    /// window's end (<see cref="ITargetRangeResolver.FindPermanentScheduleAsync"/>) and is left out if it cannot be read.
     /// </summary>
     public async Task<AidSystemMetrics> ReadAsync(DateTime start, DateTime end, CancellationToken ct)
     {
@@ -86,19 +85,13 @@ public sealed class AidSystemMetricsReader(
 
         await Task.WhenAll(apsTask, basalTask, eventTask, glucoseTask);
 
+        var activeSchedule = await RangeAnalyticsReader.ReadScheduleFromAsync(targetRanges, logger, end, ct);
         double? targetLow = null;
         double? targetHigh = null;
-        try
+        if (activeSchedule?.Entries.Count > 0)
         {
-            var activeSchedule = await ActiveTargetRange.ScheduleAsync(activeProfileResolver, targetRangeScheduleRepository, timeProvider, null, ct);
-            if (activeSchedule?.Entries.Count > 0)
-            {
-                targetLow = activeSchedule.Entries.Min(e => e.Low);
-                targetHigh = activeSchedule.Entries.Max(e => e.High);
-            }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
+            targetLow = activeSchedule.Entries.Min(e => e.Low);
+            targetHigh = activeSchedule.Entries.Max(e => e.High);
         }
 
         return (

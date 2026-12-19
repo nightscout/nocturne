@@ -150,12 +150,6 @@ internal abstract record StoredTreatment(Treatment Created)
     /// </summary>
     public bool Updated { get; init; }
 
-    /// <summary>
-    /// Whether the treatment is one the Nightscout connector pulled. Its record may keep another
-    /// uploader's data source.
-    /// </summary>
-    public bool Pulled { get; init; }
-
     /// <summary>The data source of the record that names the treatment.</summary>
     public string? Source { get; init; }
 

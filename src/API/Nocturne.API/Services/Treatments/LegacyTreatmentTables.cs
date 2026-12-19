@@ -1047,13 +1047,15 @@ internal static class LegacyTreatmentTables
         TrackedSpans(context, table => table.Rows(context).Where(s => s.Source == source));
 
     /// <summary>
-    /// The spans <see cref="ServedStateSpansFromSource"/> returns that are still open, or that were
-    /// uploaded indefinite and given no duration since, whatever end a later override closed them at.
-    /// An indefinite upload keeps a duration of zero.
+    /// Open and indefinite spans, plus Trio overrides through one reconcile interval after expiry.
     /// </summary>
-    internal static IQueryable<StateSpanEntity> OpenStateSpansFromSource(NocturneDbContext context, string source)
+    internal static IQueryable<StateSpanEntity> OpenStateSpansFromSource(
+        NocturneDbContext context, string source, DateTime now)
     {
-        Expression<Func<StateSpanEntity, bool>> running = s => s.EndTimestamp == null;
+        var trioCutoff = now.AddHours(-1); // Matches the Nightscout connector's FullReconcileEvery.
+        Expression<Func<StateSpanEntity, bool>> running = s => s.EndTimestamp == null
+            || (s.Category == nameof(StateSpanCategory.Override) && s.StartTimestamp <= now && s.EndTimestamp > trioCutoff
+                && EF.Functions.JsonContains(s.MetadataJson!, TrioExerciseJson));
         Expression<Func<StateSpanEntity, bool>> indefinite = s =>
             EF.Functions.JsonContains(s.MetadataJson!, IndefiniteOverrideJson)
             && (!EF.Functions.JsonExists(s.MetadataJson!, StateSpanMetadataExtensions.UploadedDurationKey)
@@ -1068,6 +1070,8 @@ internal static class LegacyTreatmentTables
             ReplacingExpressionVisitor.Replace(indefinite.Parameters[0], span, indefinite.Body));
         return ServedStateSpansFromSource(context, source).Where(Expression.Lambda<Func<StateSpanEntity, bool>>(open, span));
     }
+
+    internal const string TrioExerciseJson = $$"""{"{{UploadedEventTypeKey}}":"{{TreatmentTypes.Exercise}}"}""";
 
     private const string IndefiniteOverrideJson = """{"durationType":"indefinite"}""";
 
@@ -1332,7 +1336,7 @@ internal static class LegacyTreatmentTables
     internal const string NotesKey = "notes";
 
     /// <summary>Metadata key for the <c>syncIdentifier</c> NightscoutKit reads on every treatment.</summary>
-    internal const string SyncIdentifierKey = "syncIdentifier";
+    internal const string SyncIdentifierKey = UploadedSyncIdentifier.Key;
 
     /// <summary>Metadata key for the <c>insulinType</c> NightscoutKit reads on every treatment.</summary>
     internal const string InsulinTypeKey = "insulinType";
@@ -1602,6 +1606,7 @@ internal static class LegacyTreatmentTables
             UtcOffset = carb.UtcOffset,
         };
         UploadedAppFields.RestoreAll(treatment, carb.AdditionalProperties, carb.App, carb.Device);
+        UploadedPumpFields.RestoreWithPumpId(treatment, carb.AdditionalProperties);
         return treatment;
     }
 
@@ -1642,6 +1647,7 @@ internal static class LegacyTreatmentTables
             UtcOffset = bgCheck.UtcOffset,
         };
         UploadedAppFields.RestoreAll(treatment, bgCheck.AdditionalProperties, bgCheck.App, bgCheck.Device);
+        UploadedPumpFields.RestoreWithPumpId(treatment, bgCheck.AdditionalProperties);
         return treatment;
     }
 
@@ -1663,6 +1669,7 @@ internal static class LegacyTreatmentTables
             UtcOffset = note.UtcOffset,
         };
         UploadedAppFields.RestoreAll(treatment, note.AdditionalProperties, note.App, note.Device);
+        UploadedPumpFields.RestoreWithPumpId(treatment, note.AdditionalProperties);
         return treatment;
     }
 
@@ -1684,6 +1691,7 @@ internal static class LegacyTreatmentTables
             UtcOffset = deviceEvent.UtcOffset,
         };
         UploadedAppFields.RestoreAll(treatment, deviceEvent.AdditionalProperties, deviceEvent.App, deviceEvent.Device);
+        UploadedPumpFields.RestoreWithPumpId(treatment, deviceEvent.AdditionalProperties);
         return treatment;
     }
 
@@ -1717,6 +1725,8 @@ internal static class LegacyTreatmentTables
             UtcOffset = bc.UtcOffset,
         };
         UploadedAppFields.RestoreAll(treatment, bc.AdditionalProperties, bc.App, bc.Device);
+        UploadedPumpFields.RestoreWithPumpId(treatment, bc.AdditionalProperties);
+        UploadedSyncIdentifier.Restore(treatment, bc.AdditionalProperties);
         return treatment;
     }
 }

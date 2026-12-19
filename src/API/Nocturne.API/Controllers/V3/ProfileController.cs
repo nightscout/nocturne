@@ -206,7 +206,7 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>The <see cref="V3CreateResponse"/> for one document; the created profiles for an array.</returns>
     /// <response code="200">The document replaced the stored profile its identifier names, or names a deleted one.</response>
-    /// <response code="400">The document changes a field the client may not modify of the profile it replaces.</response>
+    /// <response code="400">The document changes a field the client may not modify of the profile it replaces, or carries no store to write, unless it names a deleted profile.</response>
     /// <response code="422">The profile it replaces is read-only.</response>
     [HttpPost]
     [Authorize]
@@ -265,6 +265,9 @@ public class ProfileController : BaseV3Controller<Profile>
             return StatusCode(201, createdProfiles.ToArray());
         }
 
+        if (createdProfiles.Count == 0)
+            return NothingToWrite();
+
         if (createdProfiles.Invalidated is [var invalidated])
             return V3Deduplicated(invalidated.Id, srvModified: null);
 
@@ -297,6 +300,9 @@ public class ProfileController : BaseV3Controller<Profile>
         _documentProcessingService.PurifyDocument(sent);
         if (await _writeService.UpdateProfileAsync(id, sent, ct) is not { } updated)
             return await ProfileMissingAsync(id, ct);
+
+        if (updated.NothingToWrite)
+            return NothingToWrite();
 
         return V3Deduplicated(stored.Id, (updated.ReadBack ?? stored).SrvModified);
     }
@@ -364,10 +370,16 @@ public class ProfileController : BaseV3Controller<Profile>
         if (updatedProfile == null)
             return await ProfileMissingAsync(id, cancellationToken);
 
+        if (updatedProfile.NothingToWrite)
+            return NothingToWrite();
+
         _logger.LogDebug("Successfully updated profile with ID {Id}", id);
 
         return V3Replaced();
     }
+
+    private ActionResult NothingToWrite() =>
+        CreateV3ErrorResponse(400, "Invalid request body", ProfileUpdate.NothingToWriteMessage);
 
     /// <summary>
     /// Delete a profile by ID

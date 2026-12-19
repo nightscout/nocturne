@@ -5,17 +5,18 @@ namespace Nocturne.API.Services.BackgroundServices;
 
 /// <summary>
 /// Recomputes which stream every glucose bucket of a tenant's history shows
-/// (<see cref="ISensorGlucoseRepository.RecomputeStreamsAsync"/>): requested when a CGM device's
-/// place in the priority order moves, when readings are back-stamped to a device, and when a delete
-/// or restore is too wide to recompute inline; and run daily, which repairs whatever a write path
-/// left out of date.
+/// (<see cref="ISensorGlucoseRepository.RecomputeStreamsAsync"/>) once a day, which repairs whatever a
+/// write path left out of date. The walks a person's action asks for are
+/// <see cref="GlucoseStreamRequestedRecomputeJob"/>.
 /// </summary>
 /// <remarks>
 /// A run walks the whole history and keeps no cursor: a crashed run starts again, and the walk writes
 /// only readings still out of date. A request made while a run holds the row brings the row due again
-/// when it finishes, so a device moved mid-walk is walked again. A requested run cannot be told from
-/// the daily one, so readings it changes are logged at Information. An inactive tenant's row is
-/// not claimed (<see cref="SkipsInactiveTenants"/>).
+/// when it finishes. This run writes the flag only: it is a repair, so it moves no reading's modified
+/// stamp and a modified-since reader is not sent what it changes. The exception is a page that reads
+/// the tenant's <see cref="GlucoseStreamRequestedRecomputeJob"/> as due or held: a person's change asked for
+/// those flips to be stamped, so the page stamps what it makes canonical. Readings it changes are logged at
+/// Information. An inactive tenant's row is not claimed (<see cref="SkipsInactiveTenants"/>).
 /// </remarks>
 internal sealed class GlucoseStreamRecomputeJob(ILogger<GlucoseStreamRecomputeJob> logger) : IScheduledJob
 {
@@ -31,7 +32,7 @@ internal sealed class GlucoseStreamRecomputeJob(ILogger<GlucoseStreamRecomputeJo
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var changed = await run.Services.GetRequiredService<ISensorGlucoseRepository>().RecomputeStreamsAsync(ct);
+        var changed = await run.Services.GetRequiredService<ISensorGlucoseRepository>().RecomputeStreamsAsync(stampPromoted: false, ct);
         if (changed > 0)
             logger.LogInformation(
                 "Recomputed the glucose streams of tenant {TenantSlug}: {Changed} readings changed",

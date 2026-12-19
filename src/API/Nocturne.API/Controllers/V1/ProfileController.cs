@@ -268,6 +268,9 @@ public class ProfileController : ControllerBase
                 profiles,
                 cancellationToken
             );
+            if (body.ValueKind == System.Text.Json.JsonValueKind.Object && createdProfiles.Count == 0)
+                return BadRequest(ProfileUpdate.NothingToWriteMessage);
+
             var result = createdProfiles.ToArray();
 
             _logger.LogDebug("Created {Count} profiles", result.Length);
@@ -304,11 +307,6 @@ public class ProfileController : ControllerBase
             return BadRequest("Profile _id is required for update");
         }
 
-        if (profile.Store.Count == 0)
-        {
-            return BadRequest("Profile store must name at least one profile");
-        }
-
         _documentProcessingService.PurifyDocument(profile);
         StampCreatedAt(profile);
 
@@ -317,9 +315,12 @@ public class ProfileController : ControllerBase
             profile,
             cancellationToken
         );
-        return saved is null
-            ? Conflict("A profile with this _id was deleted and cannot be recreated")
-            : Ok(saved.Saved);
+        return saved switch
+        {
+            null => Conflict("A profile with this _id was deleted and cannot be recreated"),
+            { NothingToWrite: true } => BadRequest(ProfileUpdate.NothingToWriteMessage),
+            _ => Ok(saved.Saved),
+        };
     }
 
     /// <summary>

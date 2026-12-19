@@ -85,6 +85,9 @@ public class HistoryClampLiftPremiseTests
         "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261203004118_MoveNocturneSettingsOutOfV3Settings.cs",
         // A migration runs as the migrator, outside any reader's clamp, and upserts job_ledger rows.
         "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261208235233_RepairBatchWideCorrelationIds.cs",
+        // A migration runs as the migrator, outside any reader's clamp, and inserts recreation_blocks rows, doing
+        // nothing on conflict.
+        "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261219000913_RekeyMirroredStateSpans.cs",
     ];
 
     /// <summary>

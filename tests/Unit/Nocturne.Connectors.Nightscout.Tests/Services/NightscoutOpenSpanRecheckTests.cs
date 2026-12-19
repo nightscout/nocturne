@@ -192,6 +192,76 @@ public class NightscoutOpenSpanRecheckTests
         harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([Override1]);
     }
 
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(-60d, 1)]
+    [InlineData(-5d, 2)]
+    [InlineData(5d, 2)]
+    [InlineData(0.06, 2)]
+    public async Task Trio_lookup_frequency_depends_on_the_planned_end(double? minutesUntilEnd, int reads)
+    {
+        var harness = new Harness("15.0.8");
+        var end = minutesUntilEnd is { } minutes ? Now.AddMinutes(minutes) : (DateTimeOffset?)null;
+        harness.Upstream.Add(Override1, DaysAgo, t =>
+        {
+            t["enteredBy"] = "Trio";
+            t["eventType"] = "Exercise";
+            t["duration"] = (end - DaysAgo)?.TotalMinutes ?? 0;
+        });
+        harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime,
+            Running: end is null, Trio: true, End: end?.UtcDateTime));
+
+        await harness.SyncAsync();
+        harness.Upstream.IdReads.Should().ContainSingle();
+        harness.Clock.Advance(TimeSpan.FromMinutes(1));
+        await harness.SyncAsync();
+        harness.Upstream.IdReads.Should().HaveCount(reads);
+        harness.Published.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_invalid_Trio_override_is_replaced_at_its_original_start()
+    {
+        var harness = new Harness("15.0.8");
+        harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime, Trio: true, End: Now.AddDays(1).UtcDateTime));
+        harness.Upstream.Add(Override1, DaysAgo, t => t["isValid"] = false);
+        harness.Upstream.Add(Override2, DaysAgo, t =>
+        {
+            t["enteredBy"] = "Trio";
+            t["eventType"] = "Exercise";
+            t["duration"] = 4320;
+        });
+
+        await harness.SyncAsync();
+
+        harness.Published.SelectMany(batch => batch).Should().ContainSingle().Which.Id.Should().Be(Override2);
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([Override1]);
+    }
+
+    [Fact]
+    public async Task A_failed_final_repost_lookup_does_not_block_other_spans_or_retry_forever()
+    {
+        var harness = OneMissingBesideAFoundOverride();
+        harness.Open[0] = harness.Open[0] with { Trio = true, End = Now.AddDays(1).UtcDateTime };
+        await harness.SyncAsync();
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([Override1]);
+        harness.Open.Clear();
+        var at = DaysAgo.AddDays(1);
+        harness.Upstream.Add(StoredGone, at, t => { Indefinite(t); Ended(t); });
+        harness.Open.Add(new StoredTreatmentKey(StoredGone, at.UtcDateTime));
+        harness.Upstream.FailsWithBadGateway = RangeReadAroundOverride1;
+
+        harness.Clock.Advance(TimeSpan.FromMinutes(61));
+        harness.Upstream.Reads.Clear();
+        await harness.SyncAsync();
+        harness.Upstream.Reads.Should().Contain(uri => RangeReadAroundOverride1(Uri.UnescapeDataString(uri.Query)));
+        harness.Published.SelectMany(batch => batch).Should().ContainSingle().Which.Id.Should().Be(StoredGone);
+
+        harness.Upstream.Reads.Clear();
+        await harness.SyncAsync();
+        harness.Upstream.Reads.Should().NotContain(uri => RangeReadAroundOverride1(Uri.UnescapeDataString(uri.Query)));
+    }
+
     [Fact]
     public async Task A_missing_override_is_kept_while_nothing_vouches_for_the_lookup()
     {

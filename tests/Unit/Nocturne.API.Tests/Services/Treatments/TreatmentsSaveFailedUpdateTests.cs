@@ -52,7 +52,7 @@ public class TreatmentsSaveFailedUpdateTests
                 bolusCalculations: new Mock<IBolusCalculationRepository>().HasNoTombstones<IBolusCalculationRepository, BolusCalculation>().Object,
                 profileActivations: new Mock<IProfileActivationRepository>().HasNoTombstones<IProfileActivationRepository, ProfileActivation>().Object),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
 
         var service = new TreatmentService(

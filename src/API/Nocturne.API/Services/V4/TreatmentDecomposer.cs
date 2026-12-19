@@ -403,7 +403,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Write<V4Models.Note>();
             isAnnouncement = true;
         }
-        else if (IsTrioExercise(treatment))
+        else if (treatment.IsTrioExercise())
         {
             isOverride = true;
             delegateToStateSpan = true;
@@ -495,9 +495,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Table(repository, forms);
     }
 
-    private static bool PulledFromNightscout(Treatment treatment)
-        => Nocturne.Core.Constants.DataSources.IsNightscoutConnector(treatment.DataSource);
-
     /// <summary>
     /// <see cref="DecomposerBase.PlanStoredIdentitiesAsync"/> across the treatment tables, telling a
     /// write-back echo from an upstream edit by <see cref="WriteBackFingerprint"/>.
@@ -506,7 +503,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         var now = _time.GetUtcNow();
         var plans = await PlanStoredIdentitiesAsync(
-            treatments, TreatmentTables, PulledFromNightscout, ct,
+            treatments, TreatmentTables, ct,
             sentCopy: (treatment, stored) => WriteBackFingerprint.MayBeSent(stored, WriteBackFingerprint.Of(treatment), now),
             namesSplitHalf: PreBolusSplit.NamesWriteBackCarbs);
         foreach (var (treatment, planned) in plans.Where(p => p.Value.ChangedSplitHalf))
@@ -651,14 +648,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     };
 
     private const string ExerciseState = "exercise";
-
-    /// <summary>
-    /// Trio uploads each override it runs as an <c>Exercise</c> treatment named by its <c>notes</c>
-    /// (NightscoutExercise.swift, OverrideStorage.swift), so it is stored as the override it is.
-    /// </summary>
-    private static bool IsTrioExercise(Treatment treatment) =>
-        string.Equals(treatment.EventType?.Trim(), TreatmentTypes.Exercise, StringComparison.OrdinalIgnoreCase)
-        && string.Equals(treatment.EnteredBy, "Trio", StringComparison.OrdinalIgnoreCase);
 
     private static StateSpan BuildTemporaryTargetSpan(Treatment treatment)
     {
@@ -932,8 +921,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             LegacyId = treatment.Id,
             AdditionalProperties = PreBolusSplit.AddMealId(
                 UploadedEventType(
-                    UploadedAppFields.KeepAll(
-                        TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                    UploadedPumpFields.KeepWithPumpId(
+                        UploadedAppFields.KeepAll(
+                            TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                            treatment),
                         treatment),
                     treatment, keepEventType, TreatmentTypes.CarbCorrection),
                 treatment),
@@ -964,8 +955,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.BGCheck
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedAppFields.KeepAll(
-                TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+            AdditionalProperties = UploadedPumpFields.KeepWithPumpId(
+                UploadedAppFields.KeepAll(
+                    TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                    treatment),
                 treatment),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Glucose = treatment.Glucose ?? 0,
@@ -985,8 +978,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.Note
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedAppFields.KeepAll(
-                TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+            AdditionalProperties = UploadedPumpFields.KeepWithPumpId(
+                UploadedAppFields.KeepAll(
+                    TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                    treatment),
                 treatment),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Text = treatment.Notes ?? string.Empty,
@@ -1006,8 +1001,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.DeviceEvent
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedAppFields.KeepAll(
-                TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+            AdditionalProperties = UploadedPumpFields.KeepWithPumpId(
+                UploadedAppFields.KeepAll(
+                    TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                    treatment),
                 treatment),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             EventType = deviceEventType,
@@ -1026,8 +1023,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.BolusCalculation
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedAppFields.KeepAll(
-                TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+            AdditionalProperties = UploadedSyncIdentifier.Keep(
+                UploadedPumpFields.KeepWithPumpId(
+                    UploadedAppFields.KeepAll(
+                        TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                        treatment),
+                    treatment),
                 treatment),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             BloodGlucoseInput = treatment.BloodGlucoseInput,
@@ -1189,8 +1190,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <remarks>
     /// The removal is system-attributed: a user tombstone would stop a later upload that writes the
     /// table again from re-creating the row (<see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>).
-    /// A treatment Nocturne does not store writes nothing and removes nothing, and a bolus or carbs
-    /// under a temp basal's id leaves the temp basal (<see cref="Writing"/>).
+    /// A treatment Nocturne does not store writes nothing and removes nothing. A bolus or carbs under a
+    /// temp basal's id is refused before it gets here (<see cref="Writing"/>), so one that does replaced the temp basal.
     /// A history-clamped writer leaves what it would leave unclamped, so its drop and the settle after it run
     /// in a scope that reads as no one (<see cref="TenantJobScope"/>): the rows the clamp hides, the copies
     /// of their duplicate groups and the neighbours a dropped activation ended. Nothing read there comes back
@@ -1214,10 +1215,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var id = treatment.Id;
             var writes = c.Tables;
             var held = kinds.GetValueOrDefault(id) ?? [];
-            if (held.Contains(typeof(V4Models.TempBasal)) && !writes.Contains(typeof(V4Models.TempBasal))
-                && (c.Writes<V4Models.Bolus>() || c.Writes<V4Models.CarbIntake>()))
-                continue;
-
             foreach (var table in held.Except(writes))
             {
                 if (!drop.Tables.TryGetValue(table, out var dropIds))
@@ -1436,7 +1433,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         metadata.KeepUploadedDuration(treatment);
 
-        if (IsTrioExercise(treatment))
+        if (treatment.IsTrioExercise())
         {
             metadata[LegacyTreatmentTables.UploadedEventTypeKey] = TreatmentTypes.Exercise;
             if (!string.IsNullOrWhiteSpace(treatment.Notes))
@@ -1567,13 +1564,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             [.. treatments.Select(t => t.Id), .. mealCarbs.Values.Select(c => c.Record.LegacyId)]);
 
         var models = new BatchModels();
-        var upstreamEdits = new List<BatchTreatment>();
+        var upstreamEdits = new List<(BatchTreatment Treatment, PlannedIdentity Edit)>();
         foreach (var treatment in writing)
         {
             var pulledSource = treatment.Treatment.DataSource;
             if (UpstreamEditOf(treatment.Treatment) is { } edit)
             {
-                upstreamEdits.Add(treatment);
+                upstreamEdits.Add((treatment, edit));
                 treatment.Treatment.DataSource = edit.Owner;
             }
 
@@ -1665,10 +1662,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             });
         }
 
-        await _keys.RecordSentAsync(
+        await _keys.RecordAppliedAsync(
             [.. upstreamEdits
-                .Where(e => !result.Rejected.ContainsKey(e.Index))
-                .Select(e => new WriteBackSentRecord(e.Treatment.Id, null, [WriteBackFingerprint.Of(e.Treatment)]))],
+                .Where(e => !result.Rejected.ContainsKey(e.Treatment.Index))
+                .Select(e => new WriteBackSentRecord(
+                    e.Treatment.Treatment.Id, null, [WriteBackFingerprint.Of(e.Treatment.Treatment)], RecordAccepted: e.Edit.RecordAccepted))],
             ct);
 
         return result;
@@ -1856,8 +1854,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// and every treatment with no legacy id. One that Nocturne does not store writes nothing and keeps
     /// nothing from being written, and so does one settled onto the content id of a record the user
     /// deleted (<see cref="SettleIdentitiesAsync"/>), which is skipped as a user delete. A bolus or carbs
-    /// under a temp basal's legacy id writes nothing, whether the temp basal is stored or an earlier
-    /// version in the batch: an AAPS that read a temp basal served with insulin holds it as a bolus under
+    /// under a temp basal's legacy id writes nothing while the temp basal is in force, whether it is stored or
+    /// an earlier version in the batch; a version that replaces it (a note) ends that, as it does when the
+    /// versions are sent one at a time: an AAPS that read a temp basal served with insulin holds it as a bolus under
     /// the temp basal's identifier (see <see cref="Treatment.Insulin"/>) and edits it as one, and writing
     /// that edit would put a bolus beside every temp basal it touches. Under a synthetic id an upload with <c>isValid: false</c> and
     /// a valid one are different records with the same content, so neither replaces the other: an
@@ -3013,7 +3012,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         string source, StoredTreatmentKey? after, int limit, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var open = LegacyTreatmentTables.OpenStateSpansFromSource(db, source).AsNoTracking();
+        var open = LegacyTreatmentTables.OpenStateSpansFromSource(db, source, _time.GetUtcNow().UtcDateTime).AsNoTracking();
         // The key reads in lower case (LegacyIdCase.Stored) where a row not yet backfilled holds it in another.
         if (after is { } last)
             open = open.Where(s => s.StartTimestamp > last.At
@@ -3022,11 +3021,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var rows = await open
             .OrderBy(s => s.StartTimestamp)
             .ThenBy(s => s.LegacyId!.ToLower())
-            .Select(s => new { Id = s.LegacyId!, At = s.StartTimestamp, Running = s.EndTimestamp == null })
+            .Select(s => new
+            {
+                Id = s.LegacyId!, At = s.StartTimestamp, s.EndTimestamp,
+                Trio = s.Category == nameof(StateSpanCategory.Override) && s.MetadataJson != null
+                    && EF.Functions.JsonContains(s.MetadataJson, LegacyTreatmentTables.TrioExerciseJson),
+            })
             .Take(limit)
             .ToListAsync(ct);
 
-        return rows.Select(r => new StoredTreatmentKey(r.Id, r.At, r.Running)).ToList();
+        return rows.Select(r => new StoredTreatmentKey(r.Id, r.At, r.EndTimestamp == null, r.Trio, r.EndTimestamp)).ToList();
     }
 
     /// <inheritdoc />
@@ -3075,8 +3079,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// All of this is keyed by the id each treatment is stored under, which for a copy Nightscout
     /// re-keyed is not the <c>_id</c> it came back with, so each is first planned onto the record it
     /// names (<see cref="PlanForRepublishAsync"/>). A write-back echo is never selected, and an
-    /// upstream edit of a record write-back sent always is: that record is not this source's, so it
-    /// carries none of its fingerprints.
+    /// upstream edit of a record write-back sent always is, whichever source's fingerprints it carries.
     /// </para>
     /// </remarks>
     public async Task<TreatmentRepublish> SelectForRepublishAsync(

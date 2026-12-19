@@ -204,6 +204,7 @@ builder.Services.AddControllers(options =>
     options.Filters.Add<ScheduleConventionFilter>();
     options.Filters.Add<TenantCacheVaryFilter>();
     options.Filters.Add<RecreationBlockedFilter>();
+    options.Filters.Add<RefusalFilter>();
     options.Filters.Add<RemoteAccountAccessFilter>();
     options.Filters.Add<RelayOnlyOwnerFilter>();
     options.Filters.AddService<ReadAccessAuditFilter>();

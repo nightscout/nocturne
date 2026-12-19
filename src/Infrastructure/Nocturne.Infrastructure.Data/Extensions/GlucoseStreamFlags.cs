@@ -18,8 +18,16 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// recomputed in the transaction of every change to either: a reading written, moved, deleted or
 /// restored, and a duplicate flag moved (<see cref="DuplicateGroupPrimaries.SetPrimariesAsync"/>). A
 /// change too wide to recompute inline, a device change and an attribution back-stamp request the
-/// tenant's history walk instead (<see cref="ISensorGlucoseRepository.RecomputeStreamsJob"/>), which also runs daily and repairs
-/// whatever a path missed.
+/// tenant's history walk instead (<see cref="ISensorGlucoseRepository.RecomputeStreamsRequestedJob"/>), and a
+/// daily walk (<see cref="ISensorGlucoseRepository.RecomputeStreamsJob"/>) repairs whatever a path missed.
+/// </para>
+/// <para>
+/// A reading that becomes canonical (<see cref="SensorGlucoseEntity.IsSecondaryStream"/> true to false) has
+/// its <c>SysUpdatedAt</c> stamped in the statement that flips it, so a modified-since reader is sent it.
+/// An inline recompute and a requested walk stamp; so does a daily walk while the tenant's requested walk is
+/// due or held. Otherwise the daily walk and a repair write the flag only. A reading that becomes secondary
+/// is never stamped. The stamp is the database clock (<see cref="HistoryHorizon.StampAsync"/>), one per
+/// write, so a promotion and the rows deleted beside it carry one clock.
 /// </para>
 /// <para>
 /// Every recompute holds the tenant's stream lock (<see cref="LockAsync"/>) from before it reads the
@@ -52,6 +60,12 @@ internal static class GlucoseStreamFlags
     /// <summary>Rows the history walk reads per page.</summary>
     internal const int HistoryPageSize = 10_000;
 
+    /// <summary>The readings a recompute made canonical and the number of flags it changed.</summary>
+    internal readonly record struct Flipped(int Changed, IReadOnlyList<Guid> Promoted)
+    {
+        public static Flipped None { get; } = new(0, []);
+    }
+
     /// <summary>Ids one flag statement writes.</summary>
     private const int WriteChunkSize = 10_000;
 
@@ -61,6 +75,9 @@ internal static class GlucoseStreamFlags
     internal const int StreamLockClass = 0x4753_5452;
 
     private static readonly long BucketTicks = CanonicalGlucoseStream.BucketSize.Ticks;
+
+    /// <summary>Whether <see cref="WithoutStamping"/> is open.</summary>
+    private static readonly AsyncLocal<bool> Unstamped = new();
 
     /// <summary>The context whose stream flags <see cref="DeferIfWideAsync"/> handed to the walk.</summary>
     private static readonly AsyncLocal<NocturneDbContext?> Deferred = new();
@@ -88,8 +105,20 @@ internal static class GlucoseStreamFlags
 
     private static async Task<IDisposable?> RequestedAsync(NocturneDbContext ctx, IDisposable deferral, CancellationToken ct)
     {
-        await RequestHistoryAsync(ctx, ct);
+        // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
+        await RequestHistoryAsync(ctx, stamp: true, ct);
         return deferral;
+    }
+
+    /// <summary>
+    /// Until the result is disposed, <see cref="AfterRowsChangedAsync"/> writes the flags of a repair
+    /// without stamping, and requests the daily walk in place of the requested one.
+    /// </summary>
+    public static IDisposable WithoutStamping()
+    {
+        var previous = Unstamped.Value;
+        Unstamped.Value = true;
+        return new Restore(() => Unstamped.Value = previous);
     }
 
     private sealed class Restore(Action restore) : IDisposable
@@ -102,18 +131,22 @@ internal static class GlucoseStreamFlags
 
     /// <summary>
     /// Recomputes the buckets of the rows <paramref name="ids"/> name, deleted or not, or requests the
-    /// tenant's history walk when they are more than <see cref="InlineRowLimit"/>.
+    /// tenant's history walk when they are more than <see cref="InlineRowLimit"/>. A reading made canonical is
+    /// stamped, and the walk asked for stamps, unless <see cref="WithoutStamping"/> is open.
     /// </summary>
+    /// <returns>The readings made canonical; none when the walk was requested or deferred.</returns>
     /// <exception cref="InvalidOperationException">No transaction is open on a relational context.</exception>
-    public static async Task AfterRowsChangedAsync(
+    public static async Task<IReadOnlyList<Guid>> AfterRowsChangedAsync(
         NocturneDbContext ctx, IReadOnlyCollection<Guid> ids, CancellationToken ct)
     {
         if (ids.Count == 0 || IsDeferred(ctx))
-            return;
+            return [];
+        var stamp = !Unstamped.Value;
         if (ids.Count > InlineRowLimit)
         {
-            await RequestHistoryAsync(ctx, ct);
-            return;
+            // Stryker disable once Statement : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
+            await RequestHistoryAsync(ctx, stamp, ct);
+            return [];
         }
 
         var idArray = ids.ToArray();
@@ -123,16 +156,25 @@ internal static class GlucoseStreamFlags
                 .Select(e => e.Timestamp)
                 .ToListAsync(token),
             ct);
-        await RecomputeAsync(ctx, timestamps, ct);
+        return (await RecomputeAsync(ctx, timestamps, stamp, ct)).Promoted;
     }
 
     /// <summary>
-    /// Recomputes every bucket one of <paramref name="timestamps"/> falls in.
+    /// Recomputes every bucket one of <paramref name="timestamps"/> falls in, stamping each reading it
+    /// makes canonical when <paramref name="stamp"/>.
     /// </summary>
-    /// <returns>The number of readings whose flag changed.</returns>
     /// <exception cref="InvalidOperationException">No transaction is open on a relational context.</exception>
-    public static Task<int> RecomputeAsync(
-        NocturneDbContext ctx, IEnumerable<DateTime> timestamps, CancellationToken ct)
+    public static Task<Flipped> RecomputeAsync(
+        NocturneDbContext ctx, IEnumerable<DateTime> timestamps, bool stamp, CancellationToken ct) =>
+        RecomputeAsync(ctx, timestamps, stamp, stampIfRequested: false, ct);
+
+    /// <summary>
+    /// <see cref="RecomputeAsync(NocturneDbContext, IEnumerable{DateTime}, bool, CancellationToken)"/>, which also
+    /// stamps when <paramref name="stampIfRequested"/> and the tenant's requested walk is due or held:
+    /// read under the stream lock, so a page that sees the device order a request was made for sees the request.
+    /// </summary>
+    private static Task<Flipped> RecomputeAsync(
+        NocturneDbContext ctx, IEnumerable<DateTime> timestamps, bool stamp, bool stampIfRequested, CancellationToken ct)
     {
         if (ctx.Database.IsRelational() && ctx.Database.CurrentTransaction is null)
             throw new InvalidOperationException(
@@ -140,7 +182,7 @@ internal static class GlucoseStreamFlags
 
         var runs = Runs(timestamps.Select(t => t.Ticks / BucketTicks));
         if (runs.Count == 0 || IsDeferred(ctx))
-            return Task.FromResult(0);
+            return Task.FromResult(Flipped.None);
 
         return ctx.WriteWithHistoryClampLiftedAsync(async token =>
         {
@@ -149,18 +191,22 @@ internal static class GlucoseStreamFlags
             var pool = await VisibleAsync(ctx, runs, token);
 
             var devices = await DevicesIfContestedAsync(ctx, pool, token);
-            return await WriteAsync(ctx, Differing(pool, devices), token);
+            var stampNow = stamp || (stampIfRequested && await RequestedWalkPendingAsync(ctx, token));
+            return await WriteAsync(ctx, Differing(pool, devices), stampNow, token);
         }, ct);
     }
 
     /// <summary>
     /// Walks the tenant's whole history in bucket-aligned pages, oldest first, and recomputes every page
     /// whose stored flags differ from the rule, each in its own transaction. A page that already agrees
-    /// takes no lock and writes nothing.
+    /// takes no lock and writes nothing. A reading it makes canonical is stamped when
+    /// <paramref name="stamp"/>, or, without it, when the tenant's requested walk is due or held
+    /// (<see cref="RequestedWalkPendingAsync"/>): the flips a person's change asked to stamp are not
+    /// written silently by whichever walk reaches them first.
     /// </summary>
     /// <returns>The number of readings whose flag changed.</returns>
     public static async Task<int> RecomputeHistoryAsync(
-        NocturneDbContext ctx, int pageSize, CancellationToken ct)
+        NocturneDbContext ctx, int pageSize, bool stamp, CancellationToken ct)
     {
         IReadOnlyList<PatientDevice>? devices = null;
         DateTime? from = null;
@@ -190,8 +236,8 @@ internal static class GlucoseStreamFlags
 
             var stale = Differing(page, devices ?? []);
             if (stale.Count > 0)
-                changed += await ctx.ExecuteInTransactionAsync(
-                    token => RecomputeAsync(ctx, stale.Select(r => r.Timestamp), token), ct: ct);
+                changed += (await ctx.ExecuteInTransactionAsync(
+                    token => RecomputeAsync(ctx, stale.Select(r => r.Timestamp), stamp, stampIfRequested: !stamp, token), ct: ct)).Changed;
 
             if (!full)
                 return changed;
@@ -207,10 +253,24 @@ internal static class GlucoseStreamFlags
     public static Task LockAsync(NocturneDbContext ctx, CancellationToken ct) =>
         IsDeferred(ctx) ? Task.CompletedTask : ctx.LockForTransactionAsync(StreamLockClass, ctx.TenantId, ct);
 
-    /// <summary>Requests the tenant's history walk in the caller's transaction. PostgreSQL only.</summary>
-    public static Task RequestHistoryAsync(NocturneDbContext ctx, CancellationToken ct) =>
+    /// <summary>
+    /// Whether the tenant's requested walk (<see cref="ISensorGlucoseRepository.RecomputeStreamsRequestedJob"/>)
+    /// is due or held, as the caller's transaction reads the job ledger.
+    /// </summary>
+    private static Task<bool> RequestedWalkPendingAsync(NocturneDbContext ctx, CancellationToken ct) =>
+        JobLedgerRepository.IsPendingInTransactionAsync(ctx, ISensorGlucoseRepository.RecomputeStreamsRequestedJob, ct);
+
+    /// <summary>
+    /// Requests the tenant's history walk in the caller's transaction: the one that stamps what it makes
+    /// canonical when <paramref name="stamp"/>, else the daily one. PostgreSQL only.
+    /// </summary>
+    public static Task RequestHistoryAsync(NocturneDbContext ctx, bool stamp, CancellationToken ct) =>
         ctx.Database.IsNpgsql()
-            ? JobLedgerRepository.RequestInTransactionAsync(ctx, ISensorGlucoseRepository.RecomputeStreamsJob, ct)
+            ? JobLedgerRepository.RequestInTransactionAsync(
+                ctx,
+                // Stryker disable once Conditional : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
+                stamp ? ISensorGlucoseRepository.RecomputeStreamsRequestedJob : ISensorGlucoseRepository.RecomputeStreamsJob,
+                ct)
             : Task.CompletedTask;
 
     /// <summary>
@@ -267,20 +327,42 @@ internal static class GlucoseStreamFlags
         return pool.Where(r => r.IsSecondaryStream == kept.Contains(r.Id)).ToList();
     }
 
-    private static async Task<int> WriteAsync(NocturneDbContext ctx, List<StreamRow> differing, CancellationToken ct)
+    private static async Task<Flipped> WriteAsync(
+        NocturneDbContext ctx, List<StreamRow> differing, bool stamp, CancellationToken ct)
     {
         var written = 0;
+        List<Guid> promoted = [];
         foreach (var rows in differing.GroupBy(r => !r.IsSecondaryStream))
         {
             var secondary = rows.Key;
-            foreach (var chunk in rows.Select(r => r.Id).Order().Chunk(WriteChunkSize))
+            // Stryker disable once Linq : the ids are sorted only so a statement names them in a fixed order; the stamp depends on the group of 1000, not the order inside it
+            var ids = rows.Select(r => r.Id).Order().ToList();
+            if (secondary || !stamp)
             {
-                written += await ctx.SensorGlucose
-                    .Where(e => chunk.Contains(e.Id) && e.IsSecondaryStream != secondary)
-                    .ExecuteUpdateAsync(s => s.SetProperty(e => e.IsSecondaryStream, secondary), ct);
+                foreach (var chunk in ids.Chunk(WriteChunkSize))
+                {
+                    written += await ctx.SensorGlucose
+                        .Where(e => chunk.Contains(e.Id) && e.IsSecondaryStream != secondary)
+                        .ExecuteUpdateAsync(s => s.SetProperty(e => e.IsSecondaryStream, secondary), ct);
+                }
             }
+            else
+            {
+                var stampedAt = await HistoryHorizon.StampAsync(ctx, ct);
+                foreach (var (chunk, at) in NocturneDbContext.StampGroups(ids, stampedAt))
+                {
+                    written += await ctx.SensorGlucose
+                        .Where(e => chunk.Contains(e.Id) && e.IsSecondaryStream)
+                        .ExecuteUpdateAsync(s => s
+                            .SetProperty(e => e.IsSecondaryStream, false)
+                            .SetProperty(e => e.SysUpdatedAt, at), ct);
+                }
+            }
+
+            if (!secondary)
+                promoted.AddRange(ids);
         }
-        return written;
+        return new Flipped(written, promoted);
     }
 
     /// <summary>The bucket runs covering <paramref name="buckets"/>, as half-open time ranges.</summary>

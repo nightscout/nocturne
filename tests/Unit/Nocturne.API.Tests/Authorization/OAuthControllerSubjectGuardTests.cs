@@ -6,7 +6,9 @@ using Moq;
 using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Middleware;
 using Nocturne.API.Models.OAuth;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
 
@@ -215,6 +217,37 @@ public class OAuthControllerSubjectGuardTests
                 It.IsAny<IEnumerable<string>?>(),
                 It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task A_refused_scope_change_answers_a_fixed_description_and_not_the_exceptions_text()
+    {
+        const string leak = "Scope 'glucose.read?token=s3cret-fragment' is not a recognised scope.";
+        var subjectId = Guid.CreateVersion7();
+        var tenantId = Guid.CreateVersion7();
+        var controller = CreateController(new AuthContext
+        {
+            IsAuthenticated = true,
+            AuthType = AuthType.SessionCookie,
+            SubjectId = subjectId,
+            TenantId = tenantId,
+            SessionId = LiveSession.Id,
+        });
+        new RequestMembership(subjectId, tenantId, null).StoreOn(controller.HttpContext);
+        controller.HttpContext.RequestServices = TestRequestServices.Build(clamped: false, services => services.AddLiveSession().AddActiveSubjects());
+        _grantService
+            .Setup(s => s.UpdateOwnAppGrantAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<string?>(),
+                It.IsAny<IEnumerable<string>?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InputRefusedException(leak));
+
+        var result = await controller.UpdateGrant(
+            Guid.CreateVersion7(), new UpdateGrantRequest { Scopes = [Scope.GlucoseRead] });
+
+        var error = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject.Value.Should().BeOfType<OAuthError>().Subject;
+        error.Error.Should().Be("invalid_scope");
+        error.ErrorDescription.Should().Be("A scope is not valid for this grant, or the grant has none.");
+        error.ErrorDescription.Should().NotContain("s3cret-fragment");
     }
 
     private static Task<ActionResult> Authorize(OAuthController controller) => controller.Authorize(

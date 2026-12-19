@@ -24,7 +24,7 @@ namespace Nocturne.Connectors.Tandem.Services;
 /// and CGM-session device events, pump suspend/resume, alarms, CGM alerts, sleep/exercise spans,
 /// device status, and profiles.
 /// </summary>
-public class TandemConnectorService
+public partial class TandemConnectorService
     : TokenConnectorService<TandemConnectorConfiguration, TandemAuthTokenProvider>
 {
     private readonly TandemSourceApiClient _apiClient;
@@ -246,6 +246,10 @@ public class TandemConnectorService
             return null;
         }
 
+        var follows = FollowsExercises(request, activeTypes)
+            ? await OpenExercisesAsync(pump, cancellationToken)
+            : null;
+
         // A record at either edge of a bounded window is assembled from, or closed by, events on
         // the far side of it: a bolus's request messages, a basal span's successor, an exercise
         // stop. The fetch reaches a day past each edge so those events are in hand — the pump-logs
@@ -269,37 +273,62 @@ public class TandemConnectorService
         // tconnectsync, which processes the whole requested range in one pass. The pump's clock
         // changes are read over the same set.
         var windows = Chunk(fetchFrom, fetchTo).ToList();
-        var (allEvents, clockChanges) = await FetchEventsAsync(
+        var (allEvents, clockChanges, answered) = await FetchEventsAsync(
             region, pumperId, device.AssignmentId, windows, eventIdsFilter, config, session, cancellationToken);
         var clock = TandemPumpClock.Of(time, allEvents, clockChanges);
+        var held = follows is null
+            ? null
+            : await ReadHeldExercisesAsync(
+                region, pumperId, device, pump, time, follows, position, fetchFrom, now, config, session, cancellationToken);
 
-        var latestCredible = DeviceClockSkew.LatestCredible(now);
-        var ahead = allEvents.RemoveAll(e => clock.ToUtc(e) > latestCredible);
-        if (ahead > 0)
-            _logger.LogWarning(
-                "[{Source}] {Count} pump events are dated after {LatestCredible:yyyy-MM-dd HH:mm} UTC and are not published: the pump clock ran ahead",
-                ConnectorSource, ahead, latestCredible);
-
+        DropEventsAhead(allEvents, clock, now);
         if (allEvents.Count == 0)
             return null;
 
         // What the payload is complete through: the ceiling only when the fetch reached it.
         var fetchedThrough = fetchTo < ceiling ? null : (DateTime?)ceiling;
 
+        var records = MapEvents(pump, allEvents, clock, fetchedThrough, config);
+        var (exercise, running) = ExercisesOf(
+            pump, records.ExerciseSpans, allEvents, clockChanges, held, position?.Running, time, now,
+            readToNewest: fetchedThrough is not null && answered);
         var stretches = allEvents
             .Where(e => TandemEventClasses.ForEvent(e) == TandemEventClass.Basal)
             .ToDictionary(e => TandemBasalMapper.LegacyIdOf(pump, e), clock.StretchOf);
         var unclosed = await PublishEventsAsync(
-            MapEvents(pump, allEvents, clock, fetchedThrough, config),
+            records with { ExerciseSpans = exercise },
             MapEvents(pump, allEvents, TandemPumpClock.Of(time, [], []), fetchedThrough, config),
             span => stretches.GetValueOrDefault(span.LegacyId!, -1),
             Recorrecting ? DailyStatuses(pump, allEvents, clock, time) : [],
             activeTypes, window, result, config, cancellationToken);
 
-        if (result.Success && TandemPosition.Of(allEvents, clock) is { } reached && reached.IsAfter(position))
+        if (result.Success
+            && TandemPosition.Of(allEvents, clock, running) is { } reached
+            && reached.IsAfter(position))
             await RememberPositionAsync(device, reached, cancellationToken);
 
+        if (result.Success && follows is not null)
+            await ReadOpenExercisesAgainAsync(
+                region, pumperId, device, pump, time, follows, answered ? fetchFrom.Date : null, activeTypes, ceiling,
+                now, result, config, session, cancellationToken);
+
         return unclosed;
+    }
+
+    /// <summary>
+    /// Removes the events of <paramref name="events"/> dated after <see cref="DeviceClockSkew.LatestCredible"/>
+    /// by <paramref name="clock"/>: a pump clock that ran ahead logged them, and they have not happened yet.
+    /// </summary>
+    /// <returns>How many events were removed.</returns>
+    private int DropEventsAhead(List<TandemPumpEvent> events, TandemPumpClock clock, DateTime now)
+    {
+        var latestCredible = DeviceClockSkew.LatestCredible(now);
+        var ahead = events.RemoveAll(e => clock.ToUtc(e) > latestCredible);
+        if (ahead > 0)
+            _logger.LogWarning(
+                "[{Source}] {Count} pump events are dated after {LatestCredible:yyyy-MM-dd HH:mm} UTC and are not published: the pump clock ran ahead",
+                ConnectorSource, ahead, latestCredible);
+        return ahead;
     }
 
     /// <summary>
@@ -339,7 +368,7 @@ public class TandemConnectorService
 
         var pump = await PumpKeyAsync(device, remember: false, cancellationToken);
         var time = await ReadTimeAsync(config, cancellationToken);
-        var (events, clockChanges) = await FetchEventsAsync(
+        var (events, clockChanges, _) = await FetchEventsAsync(
             region, pumperId, device.AssignmentId, Windows(pumpDates), eventIdsFilter: null, config, session,
             cancellationToken, windowRead);
         var clock = TandemPumpClock.Of(time, events, clockChanges);
@@ -351,7 +380,7 @@ public class TandemConnectorService
         ];
         if (shifted.Count > 0)
         {
-            var (more, moreChanges) = await FetchEventsAsync(
+            var (more, moreChanges, _) = await FetchEventsAsync(
                 region, pumperId, device.AssignmentId, Windows(shifted), eventIdsFilter: null, config, session,
                 cancellationToken, windowRead);
             events = [.. events.Concat(more).DistinctBy(e => (e.SequenceGroup, e.SeqNum))];
@@ -378,9 +407,10 @@ public class TandemConnectorService
 
     /// <summary>
     /// The events and clock changes of <paramref name="deviceAssignmentId"/> over <paramref name="windows"/>,
-    /// each once: an event in more than one window is kept by its (sequenceGroup, sequenceNumber) identity.
+    /// each once: an event in more than one window is kept by its (sequenceGroup, sequenceNumber) identity,
+    /// and whether every window was answered.
     /// </summary>
-    private async Task<(List<TandemPumpEvent> Events, List<TandemPumpEvent> ClockChanges)> FetchEventsAsync(
+    private async Task<(List<TandemPumpEvent> Events, List<TandemPumpEvent> ClockChanges, bool Answered)> FetchEventsAsync(
         TandemConstants.RegionUrls region, string pumperId, string deviceAssignmentId,
         IEnumerable<(DateTime Start, DateTime End)> windows, int[]? eventIdsFilter,
         TandemConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken,
@@ -390,6 +420,7 @@ public class TandemConnectorService
         var clockChanges = new List<TandemPumpEvent>();
         var seenEvents = new HashSet<(long, uint)>();
         var seenChanges = new HashSet<(long, uint)>();
+        var answered = true;
         foreach (var (windowStart, windowEnd) in windows)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -397,6 +428,7 @@ public class TandemConnectorService
             var response = await FetchWindowAsync(
                 region, pumperId, deviceAssignmentId, windowStart, windowEnd, eventIdsFilter,
                 config, session, cancellationToken);
+            answered &= response is not null;
             foreach (var logEvent in response?.Events ?? [])
                 if (seenEvents.Add((logEvent.SequenceGroup, logEvent.SequenceNumber)))
                     events.Add(TandemEventDecoder.Decode(logEvent, _logger));
@@ -407,7 +439,7 @@ public class TandemConnectorService
                 DateOnly.FromDateTime(windowStart), DateOnly.FromDateTime(windowEnd), response?.Events.Count ?? 0));
         }
 
-        return (events, clockChanges);
+        return (events, clockChanges, answered);
     }
 
     /// <summary>The status of every daily event of <paramref name="events"/>, each with the id a status of it was once stored under.</summary>

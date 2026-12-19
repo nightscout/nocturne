@@ -83,6 +83,7 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
             Mock.Of<ITenantRepository>(),
             new SignInCompletion(Mock.Of<ITotpService>(), Mock.Of<ITenantMemberService>(),
                 Mock.Of<ISessionService>(), _subjects.Object, Mock.Of<IAuthAuditService>()),
+            new NoProviderGrants(),
             _rig.SignIn,
             PendingIdentityLinks.OfferingNothing(),
             new EphemeralDataProtectionProvider(),

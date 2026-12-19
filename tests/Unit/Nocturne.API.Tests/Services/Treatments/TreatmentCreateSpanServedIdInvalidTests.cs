@@ -87,7 +87,7 @@ public class TreatmentCreateSpanServedIdInvalidTests : IDisposable
                 bolusCalculations: calculations.Object,
                 profileActivations: new Mock<IProfileActivationRepository>().AnswersServedIdsPerKey<IProfileActivationRepository, Nocturne.Core.Models.V4.ProfileActivation>().Object),
             _spans,
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
     }
 

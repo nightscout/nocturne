@@ -7,6 +7,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyFitnessPal.Configurations;
 using Nocturne.Connectors.MyFitnessPal.Models;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.MyFitnessPal.Services;
 
@@ -106,6 +107,8 @@ public class MyFitnessPalAuthTokenProvider(
         if (string.IsNullOrWhiteSpace(config.Password))
         {
             _logger.LogError("MyFitnessPal refresh token is unusable and no password is configured");
+            if (AttemptRefusedCredentials)
+                RecordLoginAnswer(ConnectorSyncReason.SignInReconnectRequired);
             return (null, false);
         }
 

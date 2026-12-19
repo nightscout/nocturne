@@ -9,6 +9,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.CareLink.Services;
 
@@ -121,7 +122,7 @@ public class CareLinkAuthTokenProvider(
                 "Cannot authenticate: refresh token is invalid/expired and no password is configured. " +
                 "Please provide a valid password or a new refresh token.");
             if (refreshTokenRefused)
-                RecordSignInRefused();
+                RecordSignInRefused(ConnectorSyncReason.SignInReconnectRequired);
             return (null, DateTime.MinValue, null);
         }
 
@@ -133,8 +134,17 @@ public class CareLinkAuthTokenProvider(
                     config.Username, attempt + 1, maxRetries);
 
                 using var authFlow = CreateAuthFlow();
-                var login = await authFlow.LoginAsync(config.Username, config.Password!, config.Server, cancellationToken);
-                return (login.Result, login.ShouldRetry);
+                try
+                {
+                    var login = await authFlow.LoginAsync(config.Username, config.Password!, config.Server, cancellationToken);
+                    return (login.Result, login.ShouldRetry);
+                }
+                catch (CareLinkCaptchaRequiredException ex)
+                {
+                    _logger.LogError(ex, "CareLink login asked for a CAPTCHA");
+                    RecordLoginAnswer(ConnectorSyncReason.SignInReconnectRequired);
+                    return (null, false);
+                }
             },
             maxRetries, "CareLink credential login", cancellationToken);
 

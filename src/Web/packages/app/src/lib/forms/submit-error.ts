@@ -227,6 +227,12 @@ export interface RemoteErrorPolicy {
    * absent. Read only when `serverError` is false.
    */
   readonly fault?: () => string;
+  /**
+   * Whether text the server wrote may reach the person. False answers every case that would show it
+   * with the caller's fallback, so a surface whose endpoint sends a problem code for each refusal
+   * it knows words them all itself.
+   */
+  readonly serverText?: boolean;
 }
 
 const WRITE_SURFACE: RemoteErrorPolicy = {
@@ -258,12 +264,18 @@ export const PERMISSION_GATED_MUTATION: RemoteErrorPolicy = {
 export const permissionGatedMutationError = (err: unknown, fallback: string): string =>
   describeRemoteError(err, fallback, PERMISSION_GATED_MUTATION);
 
+/** The writing half for a surface that words every refusal itself. @see RemoteErrorPolicy.serverText */
+export const CODED_WRITE_SURFACE: RemoteErrorPolicy = { ...WRITE_SURFACE, serverText: false };
+
 /** @see RemoteErrorPolicy */
 export const READ_SURFACE: RemoteErrorPolicy = {
   missing: missingItemError,
   forbiddenReason: false,
   serverError: true,
 };
+
+/** The reading half for a surface that words every refusal itself. @see RemoteErrorPolicy.serverText */
+export const CODED_READ_SURFACE: RemoteErrorPolicy = { ...READ_SURFACE, serverText: false };
 
 /** Turns a rejected remote function into a message for the user. */
 export function describeRemoteError(
@@ -301,16 +313,18 @@ function describe(
     return codes[code];
   }
 
+  const serverReason = () => (policy.serverText === false ? undefined : serverWrittenReason(err));
+
   if (status === 404) return policy.missing?.() ?? fallback;
   if (status === 403) {
     if (policy.forbiddenReason && code === MISSING_SCOPE_CODE) {
       return policy.ownRefusalSentence ? fallback : missingScopeError();
     }
-    return (policy.forbiddenReason ? serverWrittenReason(err) : undefined) ?? fallback;
+    return (policy.forbiddenReason ? serverReason() : undefined) ?? fallback;
   }
 
   const is4xx = status !== undefined && status >= 400 && status < 500;
-  if (is4xx || policy.serverError) return serverWrittenReason(err) ?? fallback;
+  if (is4xx || policy.serverError) return serverReason() ?? fallback;
 
   return policy.fault?.() ?? fallback;
 }

@@ -313,16 +313,19 @@ public class StoredDataSourceEditTests : IDisposable
     /// was sent, and does not take back the sign another live write left.
     /// </summary>
     [Theory]
-    [InlineData(WriteOrigin.Backfill, DataSources.NightscoutConnector, false)]
-    [InlineData(WriteOrigin.Backfill, "adopter", true)]
-    [InlineData(WriteOrigin.Live, DataSources.NightscoutConnector, true)]
-    public async Task ALiveUpsertMarksTheStoredRowWrittenLive_UnlessItIsAPull(WriteOrigin storedBy, string uploaded, bool marked)
+    [InlineData(WriteOrigin.Backfill, DataSources.NightscoutConnector, true, false)]
+    [InlineData(WriteOrigin.Backfill, DataSources.NightscoutConnector, false, true)]
+    [InlineData(WriteOrigin.Backfill, "adopter", false, true)]
+    [InlineData(WriteOrigin.Live, DataSources.NightscoutConnector, true, true)]
+    public async Task ALiveUpsertMarksTheStoredRowWrittenLive_UnlessItIsAPull(
+        WriteOrigin storedBy, string uploaded, bool isPull, bool marked)
     {
         await Boluses().CreateAsync(
             new Bolus { Insulin = 2, Timestamp = At, DataSource = Stored, LegacyId = "bolus-1" }, storedBy);
 
-        await Boluses().BulkUpsertAsync(
-            [new Bolus { Insulin = 3, Timestamp = At, DataSource = uploaded, LegacyId = "bolus-1" }], WriteOrigin.Live);
+        using (isPull ? NightscoutPull.Begin() : null)
+            await Boluses().BulkUpsertAsync(
+                [new Bolus { Insulin = 3, Timestamp = At, DataSource = uploaded, LegacyId = "bolus-1" }], WriteOrigin.Live);
 
         var row = _context.Boluses.AsNoTracking().Single();
         (row.Insulin, row.DataSource, row.WrittenLive).Should().Be((3, Stored, marked));
@@ -335,7 +338,8 @@ public class StoredDataSourceEditTests : IDisposable
         var pulled = Span(DataSources.NightscoutConnector);
         pulled.State = "Cycling";
 
-        await StateSpans().UpsertStateSpanAsync(pulled, WriteOrigin.Live);
+        using (NightscoutPull.Begin())
+            await StateSpans().BulkUpsertAsync([pulled], WriteOrigin.Live);
 
         var row = _context.StateSpans.AsNoTracking().Single();
         (row.State, row.Source, row.WrittenLive).Should().Be(("Cycling", Stored, false));
@@ -356,13 +360,13 @@ public class StoredDataSourceEditTests : IDisposable
     }
 
     [Fact]
-    public async Task AStateSpanUpsertMatchedByItsOriginalId_KeepsTheStoredSource()
+    public async Task AStateSpanFoldMatchedByItsOriginalId_KeepsTheStoredSource()
     {
         await StateSpans().UpsertStateSpanAsync(Span(Stored), WriteOrigin.Live);
 
         var resent = Span("adopter");
         resent.State = "Cycling";
-        await StateSpans().UpsertStateSpanAsync(resent, WriteOrigin.Live);
+        await StateSpans().BulkUpsertAsync([resent], WriteOrigin.Live);
 
         var row = _context.StateSpans.AsNoTracking().Single();
         (row.State, row.Source).Should().Be(("Cycling", Stored));
@@ -441,7 +445,7 @@ public class StoredDataSourceEditTests : IDisposable
         await HeartRates().UpsertAsync(
             [new HeartRate { Id = recordId, Mills = At.ToMills(), Bpm = 70, DataSource = "adopter" }]);
 
-        var found = await new DecomposedActivityKeys(_factory).GetFingerprintsFromSourceAsync(Stored, [recordId]);
+        var found = await new DecomposedActivityKeys(_factory, TimeProvider.System).GetFingerprintsFromSourceAsync(Stored, [recordId]);
 
         found.Keys.Should().ContainSingle().Which.Should().Be(recordId);
     }

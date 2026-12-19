@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
@@ -21,6 +22,8 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 /// Reads are admitted on any category the report merges; <see cref="ErroneousReadingsReadScopeGuard"/> names the ones
 /// it is built from. A mark is a <see cref="StateSpanCategory.DataExclusion"/> span, which decides whether glucose
 /// readings count, so its writes need <see cref="Scope.GlucoseReadWrite"/>, as <c>StateSpanWriteScopeGuard</c> gives.
+/// The report names who or what made each mark, so <c>[Authorize]</c> refuses a share, which knows only when a period
+/// was and its kind.
 /// </remarks>
 /// <seealso cref="IErroneousReadingsService"/>
 /// <seealso cref="IDataExclusionService"/>
@@ -28,6 +31,7 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 [Tags("Analytics")]
 [Route("api/v4/erroneous-readings")]
 [Produces("application/json")]
+[Authorize]
 [RequireScope(Scope.GlucoseRead, Scope.TreatmentsRead)]
 public class ErroneousReadingsController(
     IErroneousReadingsService erroneousReadings, IDataExclusionService dataExclusions, TimeProvider time) : ControllerBase

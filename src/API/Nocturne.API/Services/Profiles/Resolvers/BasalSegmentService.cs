@@ -1,6 +1,5 @@
 using System.Runtime.CompilerServices;
 using Nocturne.Core.Clinical.Schedules;
-using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;

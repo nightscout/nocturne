@@ -1,7 +1,8 @@
 import { browser } from "$app/env";
 import { WARM_IDLE_TIMEOUT_MS } from "water-ui";
-import { watercolourDue } from "#lib/stores/illustrations.svelte.js";
+import { watercolourDue, watercolourWanted } from "#lib/stores/illustrations.svelte.js";
 import { lazyComponent, type AnyComponent } from "#lib/utils/lazy-component.svelte.js";
+import { pastHydration } from "#lib/utils/server-rendered.svelte.js";
 import { whenIdle } from "#lib/utils/when-idle.js";
 
 /** Counted from navigation start. */
@@ -24,7 +25,7 @@ export interface DeferredWatercolour {
  * one created after it is due at once, as on a soft navigation.
  *
  * Without it, at the next idle period: the library draws an artwork's baked still until the engine
- * is ready, so it boots nothing and only its chunk is worth keeping off the hydration path.
+ * is ready, so it boots nothing and only its mount is worth keeping off the hydration path.
  *
  * Call during component initialisation.
  */
@@ -51,6 +52,26 @@ export function deferredWatercolour({
   return {
     get due() {
       return watercolourDue(passed);
+    },
+  };
+}
+
+/**
+ * Whether watercolour the page could do without renders, for artwork the library can paint from the
+ * server's HTML (`Artwork`, an active `SelectionEdge`): a lazy import would leave the server
+ * nothing to render, so such artwork is imported statically and gated on this instead. Always on
+ * the server and through hydration, which has to match it; from then on only where
+ * {@link watercolourWanted}. Until hydration the `off` preference hides the server's still through
+ * `data-nwc-presentation`, and a browser saving data through the `watercolour-incidental` class
+ * (app.css), which the artwork has to carry.
+ *
+ * Call during component initialisation.
+ */
+export function incidentalWatercolour(): { readonly shown: boolean } {
+  const past = pastHydration();
+  return {
+    get shown() {
+      return !past.current || watercolourWanted();
     },
   };
 }
@@ -87,8 +108,10 @@ export function deferredArtwork<C extends AnyComponent>(
 }
 
 /**
- * A decorative watercolour component that draws its baked still while the engine is cold, imported
- * at the next idle period once `wanted` holds; see {@link deferredWatercolour}.
+ * A decorative watercolour component that boots no engine while it is cold, imported at the next
+ * idle period once `wanted` holds; see {@link deferredWatercolour}. For artwork the server cannot
+ * paint (an `AvatarWash`, the glucose tile's wash, whose markup waits on a reading); artwork it can
+ * is {@link incidentalWatercolour}'s.
  *
  * Call during component initialisation.
  */

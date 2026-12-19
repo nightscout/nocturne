@@ -117,7 +117,7 @@ The install scripts under `deploy/install/`, `deploy/oracle-cloud/` and `deploy/
 
 `deploy/home-assistant/` is the Home Assistant app repository, written by the `home-assistant-app` publish step (`HomeAssistantAppPublisher`). Its sources are in `src/Aspire/Nocturne.Aspire.Host/home-assistant/`. The step adds `rootfs/usr/share/nocturne/` from the published compose file: every service's environment, the gateway's routes as Caddy routes, the Postgres settings and the generated secrets. A compose change the single-container app cannot reproduce fails the publish.
 
-The sources of both hold no copy of a fact the AppHost declares. A fact they share with it (the image repository, the proxy port, the Postgres major version, the domain pattern) is a `@@NAME@@` that the publisher fills from `PublishedStack`, which the AppHost also declares the stack with; the web image's environment and import check are read from `Dockerfile.web`. A placeholder without a value fails the publish.
+The sources of both hold no copy of a fact the AppHost declares. A fact they share with it (the image repository, the proxy port, the Postgres major version, the domain pattern) is a `@@NAME@@` that the publisher fills from `PublishedStack`, which the AppHost also declares the stack with; the web image's environment, its import check and the pnpm version that installs its production dependencies are read from `Dockerfile.web`. A placeholder without a value fails the publish.
 
 To stage translation changes after editing `.po` files or adding new strings, use `pnpm run translations:stage` (it unhides the locales files, then stages them).
 
@@ -509,6 +509,11 @@ therapy resolvers on the default profile. A hidden table whose rows are parts of
 in `ShareDataCategories.HiddenParentRecency` (`treatment_foods`, `sleep_stages`,
 `sleep_biometric_samples`, `alert_excursion_mutes`, `alert_deliveries`), is shown exactly
 while the clamp shows its parent, by an `EXISTS` on the parent.
+A hidden table in `ShareDataCategories.PartlySharedTables` is the exception: a share reads the rows
+of one category of it under a scope and its window, and no other row. `state_spans` is the only one,
+for its `DataExclusion` periods under `glucose.read`, so that a share's statistics are the owner's.
+The policy hides rows, not columns, so `StateSpanRepository` serves a share each period's kind and
+clipped bounds only, and a read of the table outside it must serve no more.
 `ShareDataCategoriesGuardTests` fails on a tenant-scoped table that is neither
 shareable, clamped, nor listed as deliberately unclamped.
 `IS [NOT] DISTINCT FROM` keeps the clamp test non-null when a GUC is unset.)

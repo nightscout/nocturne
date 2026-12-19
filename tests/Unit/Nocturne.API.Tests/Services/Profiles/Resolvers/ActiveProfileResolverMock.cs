@@ -14,6 +14,8 @@ internal static class ActiveProfileResolverMock
         var mock = new Mock<IActiveProfileResolver>();
         mock.Setup(r => r.GetDefaultProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(defaultProfile);
+        mock.Setup(r => r.GetPermanentActiveAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ActiveProfileAt(defaultProfile, null));
         mock.Setup(r => r.GetProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .Returns(async (long timeMills, CancellationToken ct) =>
                 await mock.Object.GetActiveProfileNameAsync(timeMills, ct) ?? defaultProfile);

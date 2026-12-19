@@ -10,17 +10,40 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// lower-case form finds every row.
 /// </summary>
 /// <remarks>
-/// Runs <see cref="StepsPerRun"/> windows a run and resumes at the next. A tenant with nothing to lower-case
-/// costs one read of each record table, a window at a time. A second run finds nothing to change.
+/// Runs <see cref="LegacyIdCaseBackfillJobBase.StepsPerRun"/> windows a run and resumes at the next. A tenant with nothing to lower-case
+/// costs one read of each table the job walks, a window at a time: every table but the profile tables here, and only
+/// those in <see cref="LegacyIdCaseProfileBackfillJob"/>. Both save a position as an index into the one table list of
+/// <see cref="LegacyIdCaseBackfill"/>, so the cursor of a run saved before the second job existed resumes where it stopped.
+/// A second run finds nothing to change.
 /// </remarks>
-internal sealed class LegacyIdCaseBackfillJob(ILogger<LegacyIdCaseBackfillJob> logger, int stepsPerRun = LegacyIdCaseBackfillJob.StepsPerRun)
-    : IScheduledJob
+internal sealed class LegacyIdCaseBackfillJob(ILogger<LegacyIdCaseBackfillJob> logger, int stepsPerRun = LegacyIdCaseBackfillJobBase.StepsPerRun)
+    : LegacyIdCaseBackfillJobBase(logger, LegacyIdCaseScope.Records, stepsPerRun)
 {
     internal const string JobName = "legacy-id-case-backfill";
 
+    public override string Name => JobName;
+}
+
+/// <summary>
+/// <see cref="LegacyIdCaseBackfillJob"/> for the document ids of the five profile tables' keys
+/// (<see cref="LegacyIdCaseScope.ProfileDocuments"/>), a job of its own because a finished
+/// <see cref="LegacyIdCaseBackfillJob"/> never comes due again and its tables are not walked a second time.
+/// </summary>
+internal sealed class LegacyIdCaseProfileBackfillJob(
+    ILogger<LegacyIdCaseProfileBackfillJob> logger, int stepsPerRun = LegacyIdCaseBackfillJobBase.StepsPerRun)
+    : LegacyIdCaseBackfillJobBase(logger, LegacyIdCaseScope.ProfileDocuments, stepsPerRun)
+{
+    internal const string JobName = "legacy-id-case-profile-backfill";
+
+    public override string Name => JobName;
+}
+
+/// <summary>The windows a <see cref="LegacyIdCaseScope"/> is lower-cased in, a run at a time.</summary>
+internal abstract class LegacyIdCaseBackfillJobBase(ILogger logger, LegacyIdCaseScope scope, int stepsPerRun) : IScheduledJob
+{
     internal const int StepsPerRun = 20;
 
-    public string Name => JobName;
+    public abstract string Name { get; }
 
     public JobEnrolment Enrolment => JobEnrolment.PerTenant;
 
@@ -34,7 +57,7 @@ internal sealed class LegacyIdCaseBackfillJob(ILogger<LegacyIdCaseBackfillJob> l
         var (lowered, retired, merged) = (0, 0, 0);
         for (var steps = 0; steps < stepsPerRun; steps++)
         {
-            var step = await backfill.RunAsync(position, ct);
+            var step = await backfill.RunAsync(scope, position, ct);
             (lowered, retired, merged) = (lowered + step.Lowered, retired + step.Retired, merged + step.Merged);
             if (step.Next is not { } next)
             {

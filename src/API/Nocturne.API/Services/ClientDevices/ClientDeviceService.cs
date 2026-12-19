@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.ClientDevices;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Infrastructure.Data;
@@ -52,12 +53,12 @@ public class ClientDeviceService : IClientDeviceService
         await using var db = await _contexts.CreateAsync(cancellationToken);
         if (string.IsNullOrWhiteSpace(request.InstallId))
         {
-            throw new ArgumentException("InstallId is required.", nameof(request));
+            throw new InputRefusedException("InstallId is required.");
         }
 
         if (!DeviceKinds.IsValid(request.Kind))
         {
-            throw new ArgumentException($"Unknown device kind '{LogText.Quote(request.Kind)}'.", nameof(request));
+            throw new InputRefusedException($"Unknown device kind '{LogText.Quote(request.Kind)}'.");
         }
 
         var accepted = DeviceCapabilities
@@ -130,7 +131,7 @@ public class ClientDeviceService : IClientDeviceService
     {
         if (existing.SubjectId != subjectId)
         {
-            throw new InvalidOperationException(
+            throw new ConflictRefusedException(
                 $"Install id '{request.InstallId}' is already registered to another user.");
         }
 

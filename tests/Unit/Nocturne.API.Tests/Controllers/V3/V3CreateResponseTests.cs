@@ -161,6 +161,54 @@ public class V3CreateResponseTests
     }
 
     [Fact]
+    public async Task A_treatment_create_marked_invalid_is_written_rather_than_answered_as_a_duplicate()
+    {
+        var stored = new Treatment { Id = StoredId, EventType = "Note", SrvModified = SrvModified };
+        var (controller, service) = TreatmentsController(
+            existing: stored, body: $$"""{"identifier":"{{SubmittedId}}","eventType":"Note","isValid":false}""");
+
+        var result = await controller.CreateTreatment(
+            new Treatment { Id = SubmittedId, EventType = "Note", IsValid = false });
+
+        result.Should().BeOfType<OkObjectResult>();
+        service.Verify(
+            s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task A_deduplicated_devicestatus_answers_the_stored_identifier()
+    {
+        var (controller, service) = DeviceStatusController(
+            new DeviceStatus { Id = StoredId, Device = "openaps://phone", SrvModified = SrvModified });
+
+        var result = await controller.CreateDeviceStatus(
+            Json($$"""{"_id":"{{SubmittedId}}","device":"openaps://phone","app":"AAPS"}"""));
+
+        AssertDeduplicated(result, controller);
+        service.Verify(
+            s => s.CreateDeviceStatusesAsync(
+                It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task A_devicestatus_create_marked_invalid_is_not_a_duplicate_of_the_stored_one()
+    {
+        var (controller, service) = DeviceStatusController(
+            new DeviceStatus { Id = StoredId, Device = "openaps://phone", SrvModified = SrvModified });
+
+        var result = await controller.CreateDeviceStatus(
+            Json($$"""{"_id":"{{SubmittedId}}","device":"openaps://phone","app":"AAPS","isValid":false}"""));
+
+        result.Should().BeOfType<CreatedAtActionResult>();
+        service.Verify(
+            s => s.CreateDeviceStatusesAsync(
+                It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
     public async Task A_profile_array_create_still_answers_the_created_documents()
     {
         var writer = new Mock<IProfileWriteService>();
@@ -214,6 +262,24 @@ public class V3CreateResponseTests
             processing.Object,
             service.Object,
             NullLogger<TreatmentsController>.Instance), body);
+        return (controller, service);
+    }
+
+    private static (DeviceStatusController, Mock<IDeviceStatusService>) DeviceStatusController(DeviceStatus existing)
+    {
+        var service = new Mock<IDeviceStatusService>();
+        service
+            .Setup(s => s.GetDeviceStatusByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existing);
+        service
+            .Setup(s => s.CreateDeviceStatusesAsync(
+                It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<DeviceStatus> statuses, string? _, WriteOrigin _, CancellationToken _) =>
+                new BulkWrite<DeviceStatus>(statuses.Select(x => { x.Id = StoredId; return x; }).ToList(), 0));
+        var controller = WithContext(new DeviceStatusController(
+            service.Object,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            NullLogger<DeviceStatusController>.Instance));
         return (controller, service);
     }
 

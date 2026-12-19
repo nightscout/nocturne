@@ -150,25 +150,29 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     <see cref="SyncResult.Errors"/> and the summary in <see cref="SyncResult.Message"/>
     ///     because the terminal progress message reads the former and the tenant's sync card the latter.
     /// </summary>
-    /// <remarks>
-    ///     A reason recorded through <see cref="TrackFailedAuthentication"/>, or else a refused
-    ///     request (<see cref="TrackRefusedRequest"/>), names the failure instead. A connector that
-    ///     never reached its source has no credential to fix; telling that person their secret was
-    ///     rejected sends them after the wrong thing.
-    /// </remarks>
     protected SyncResult AuthenticationFailedResult()
     {
-        var reason = _authenticationFailureReason ?? _requestRefusal;
+        var detail = _authenticationFailureDetail ?? _requestRefusal
+                     ?? $"Sign-in failed: {SignInFailure}";
         return new SyncResult
         {
             Success = false,
-            Reason = _authenticationFailureReason is null && _requestRefusal is not null
-                ? ConnectorSyncReason.RequestRefused
-                : ConnectorSyncReason.SignInFailed,
-            Message = reason ?? "Authentication failed",
-            Errors = { reason ?? $"Authentication failed for {ConnectorSource}" },
+            Reason = SignInFailure,
+            Message = detail,
+            Errors = { detail },
         };
     }
+
+    /// <summary>
+    ///     Why the run's sign-in failed: the reason recorded through
+    ///     <see cref="TrackFailedAuthentication"/>, or else a refused request
+    ///     (<see cref="TrackRefusedRequest"/>), or else <see cref="ConnectorSyncReason.SignInUnavailable"/>.
+    ///     A connector that never reached its source has no credential to fix; telling that person
+    ///     their secret was rejected sends them after the wrong thing.
+    /// </summary>
+    protected ConnectorSyncReason SignInFailure =>
+        _authenticationFailureReason
+        ?? (_requestRefusal is not null ? ConnectorSyncReason.RequestRefused : ConnectorSyncReason.SignInUnavailable);
 
     /// <summary>
     ///     Runs one sync for the lifetime of <paramref name="progressReporter"/> and emits the
@@ -196,11 +200,17 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         _requestRefusal = null;
         var skippedBefore = _publisher?.SkippedDeleted ?? 0;
         var refusedBefore = _publisher?.Refused ?? 0;
+        var heldBefore = _publisher?.HeldByAnotherSource ?? 0;
         try
         {
             var result = HeaderSettingsRefusal(config) ?? await EndedByRefusalAsync(body);
             result.ItemsSkipped = (_publisher?.SkippedDeleted ?? 0) - skippedBefore;
             result.ItemsRefused = (_publisher?.Refused ?? 0) - refusedBefore;
+            result.ItemsHeldByAnotherSource = (_publisher?.HeldByAnotherSource ?? 0) - heldBefore;
+            if (result.ItemsHeldByAnotherSource > 0)
+                _logger.LogWarning(
+                    "[{ConnectorSource}] {Count} records were not written: a stored row of another source holds their legacy id",
+                    ConnectorSource, result.ItemsHeldByAnotherSource);
             StandInFailureMessage(result);
             StandInFailureReason(result);
             await ReportSyncOutcomeAsync(result.Success, FailureMessage(result), cancellationToken);
@@ -575,16 +585,19 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
     private static bool WidensToResumePoint(SyncRequest request) => request.To is null;
 
+    /// <summary>How far below the newest stored record a catch-up starts, to absorb clock drift.</summary>
+    protected static readonly TimeSpan CatchUpOverlap = TimeSpan.FromMinutes(5);
+
     /// <summary>
     ///     Applies the catch-up overlap to a latest-record timestamp: returns the timestamp
-    ///     minus a small overlap (to absorb clock drift), or <c>null</c> when there is no
+    ///     minus <see cref="CatchUpOverlap"/>, or <c>null</c> when there is no
     ///     usable prior timestamp.
     /// </summary>
     private DateTime? TryCalculateCatchUpSince(DateTime? latestTimestamp, string dataType)
     {
         if (latestTimestamp.HasValue && latestTimestamp.Value > DateTime.MinValue.AddMinutes(10))
         {
-            var sinceWithOverlap = latestTimestamp.Value.AddMinutes(-5);
+            var sinceWithOverlap = latestTimestamp.Value - CatchUpOverlap;
 
             _logger?.LogInformation(
                 "Starting catch-up sync for {DataType} from {ConnectorSource} since {Since:yyyy-MM-dd HH:mm:ss} UTC",
@@ -1345,21 +1358,19 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         // HttpClient is managed by IHttpClientFactory - do not dispose
     }
 
-    private string? _authenticationFailureReason;
+    private ConnectorSyncReason? _authenticationFailureReason;
+    private string? _authenticationFailureDetail;
 
     /// <summary>
-    ///     Records a failed authentication along with what the tenant has to fix, for
-    ///     <see cref="AuthenticationFailedResult"/> to report in place of the generic wording.
+    ///     Records a failed authentication and why, for <see cref="AuthenticationFailedResult"/> to
+    ///     report. <paramref name="detail"/> goes to the log and to the stored error message, which the
+    ///     web never shows: a person reads only the sentence for <paramref name="reason"/>.
     /// </summary>
-    /// <remarks>
-    ///     Separate from <see cref="TrackFailedRequest"/>: most reasons recorded there are written
-    ///     for the log — "HTTP Unauthorized", "JSON parsing error". Those must not become what a
-    ///     tenant is told to go and do, so only a reason passed here is user-facing.
-    /// </remarks>
-    protected void TrackFailedAuthentication(string reason)
+    protected void TrackFailedAuthentication(ConnectorSyncReason reason, string? detail = null)
     {
         _authenticationFailureReason = reason;
-        TrackFailedRequest(reason);
+        _authenticationFailureDetail = detail;
+        TrackFailedRequest(detail is null ? reason.ToString() : $"{reason}: {detail}");
     }
 
     protected void TrackFailedRequest(string? reason = null)
@@ -1378,6 +1389,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     protected void TrackSuccessfulRequest()
     {
         _authenticationFailureReason = null;
+        _authenticationFailureDetail = null;
     }
 
     /// <summary>

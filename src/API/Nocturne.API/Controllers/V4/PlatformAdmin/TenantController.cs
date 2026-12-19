@@ -135,8 +135,7 @@ public class TenantController : ControllerBase
 
         return result.Ok
             ? NoContent()
-            : Problem(
-                detail: result.ErrorDescription, statusCode: 400, title: result.ErrorDescription);
+            : this.BadRequestProblem(result.ErrorDescription, title: result.ErrorDescription);
     }
 
     [HttpDelete("{id:guid}")]
@@ -186,27 +185,16 @@ public class TenantController : ControllerBase
             && OidcIssuer.Stored(identity.Issuer) == OidcIssuer.Stored(relaySignIn.Issuer))
             return this.BadRequestProblem("The owner of a provisioned site cannot sign in through Nocturne Relay.");
 
-        try
-        {
-            var result = await _tenantService.ProvisionWithOwnerAsync(
-                request.Slug,
-                request.DisplayName,
-                request.OwnerUsername,
-                request.OwnerEmail,
-                request.Credential,
-                request.OidcIdentity,
-                ct);
+        var result = await _tenantService.ProvisionWithOwnerAsync(
+            request.Slug,
+            request.DisplayName,
+            request.OwnerUsername,
+            request.OwnerEmail,
+            request.Credential,
+            request.OidcIdentity,
+            ct);
 
-            return StatusCode(StatusCodes.Status201Created, result);
-        }
-        catch (ProvisionConflictException ex)
-        {
-            return Problem(detail: ex.Message, statusCode: 409, title: "Conflict");
-        }
-        catch (ProvisionRefusedException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
+        return StatusCode(StatusCodes.Status201Created, result);
     }
 
     // ── Credential management (admin proxy for account portal) ──────────
@@ -275,10 +263,8 @@ public class TenantController : ControllerBase
             OidcLinkOutcome.Created => NoContent(),
             OidcLinkOutcome.AlreadyLinkedToSelf => NoContent(),
             // An external client branches on this code.
-            OidcLinkOutcome.AlreadyLinkedToOther => Problem(
-                detail: "This provider account is already linked to another Nocturne user.",
-                statusCode: 400,
-                title: "Bad Request",
+            OidcLinkOutcome.AlreadyLinkedToOther => this.BadRequestProblem(
+                "This provider account is already linked to another Nocturne user.",
                 extensions: new Dictionary<string, object?> { ["error"] = nameof(OidcLinkOutcome.AlreadyLinkedToOther) }),
             _ => throw new InvalidOperationException($"Unexpected OidcLinkOutcome: {outcome}"),
         };

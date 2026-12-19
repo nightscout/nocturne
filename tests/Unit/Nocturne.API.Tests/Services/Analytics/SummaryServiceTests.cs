@@ -303,13 +303,20 @@ public class SummaryServiceTests
                 .Where(r => TherapySettings.DocumentIdOf(r) == documentId)
                 .ToList());
 
+        _mockTherapySettings.ServeDocuments(rows);
+        _mockTherapySettings
+            .Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => rows.Where(r => ids.Contains(r.Id)).ToList());
+        _mockTherapySettings
+            .Setup(r => r.GetNamedRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, IReadOnlyList<TherapySettings>>());
+        _mockTherapySettings
+            .Setup(r => r.GetByGuidRangesAsync(It.IsAny<IReadOnlyCollection<(string Id, Guid Low, Guid High)>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, TherapySettings>());
         foreach (var row in rows)
         {
             var (basalValue, carbRatioValue, low, high) = _storedValues[row.Id];
             var correlationId = row.CorrelationId!.Value;
-            _mockTherapySettings
-                .Setup(r => r.GetByIdAsync(row.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(row);
             basals.Add(new BasalSchedule
             {
                 CorrelationId = correlationId,

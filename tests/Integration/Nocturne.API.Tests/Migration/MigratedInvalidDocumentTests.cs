@@ -239,7 +239,7 @@ public class MigratedInvalidDocumentTests : ApiIntegrationTestBase, IClassFixtur
             },
             step: TimeSpan.FromMilliseconds(250));
 
-        status.State.Should().Be(MigrationJobState.Completed, status.ErrorMessage);
+        status.State.Should().Be(MigrationJobState.Completed);
         foreach (var collection in request.Collections)
             status.CollectionProgress[collection].DocumentsFailed.Should().Be(0, collection);
     }
