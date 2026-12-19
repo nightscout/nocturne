@@ -52,7 +52,7 @@ public class EntryReadServiceBatchProbeParityTests : IDisposable
                 NullLogger<SensorGlucoseRepository>.Instance),
             new MeterGlucoseRepository(factory, audit, NullLogger<MeterGlucoseRepository>.Instance),
             new CalibrationRepository(factory, audit, NullLogger<CalibrationRepository>.Instance),
-            new DemoReadScope(demoMode.Object, new SettableTenantAccessor()),
+            new DemoReadScope(demoMode.Object, new SettableTenantAccessor()), Mock.Of<IDecomposedEntryKeys>(),
             NullLogger<EntryReadService>.Instance);
     }
 

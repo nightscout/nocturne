@@ -201,4 +201,29 @@ public class WriteBackMaySendTests : IDisposable
 
         static Entry Sent(string? id, string type) => new() { Id = id, Type = type };
     }
+
+    /// <summary>
+    /// An edit that changes an entry's type deletes the reading it was as the system before it stores the new one,
+    /// so that reading still names it retyped. A reading a person deleted does not.
+    /// </summary>
+    [Fact]
+    public async Task An_entry_is_retyped_when_its_id_is_held_by_a_reading_an_edit_moved()
+    {
+        var moved = Reading("moved", "app", true, null);
+        moved.DeletedAt = At;
+        var deleted = Reading("deleted", "app", true, null);
+        deleted.DeletedAt = At;
+        await using (var db = _db.CreateContext())
+        {
+            db.AddRange(moved, deleted);
+            db.Entry(deleted).Property<bool>(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
+            await db.SaveChangesAsync();
+        }
+        var keys = new DecomposedEntryKeys(new TestNocturneDbContextFactory(_db.CreateContext()), TimeProvider.System);
+
+        var retyped = await keys.GetRetypedAsync(
+            [new Entry { Id = "moved", Type = "mbg" }, new Entry { Id = "deleted", Type = "mbg" }]);
+
+        retyped.Should().BeEquivalentTo("moved");
+    }
 }
