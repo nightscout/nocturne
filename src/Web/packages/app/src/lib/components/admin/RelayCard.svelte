@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import {
     Card,
     CardContent,
@@ -46,13 +46,19 @@
 
   let { status, onConnect, onCancel, onDisconnect, onSetSignIn, onCheck }: Props = $props();
 
-  /** How long "Check now" stays off after a check. The server also fetches at most every 15 seconds. */
-  const CHECK_COOLDOWN_MS = 10_000;
+  /** How long "Check now" stays off after a check: the server's shortest time between two fetches. */
+  const CHECK_COOLDOWN_MS = 60_000;
 
   let busy = $state(false);
   let checking = $state(false);
   let checkCoolingDown = $state(false);
   let checkOutcome = $state<RelayPlanCheckOutcome | null>(null);
+  /**
+   * The status the check answered with. A later read of the status replaces it, and the outcome
+   * goes.
+   */
+  let checkedStatus = $state.raw<RelayStatus | null>(null);
+  let checkResult = $state<HTMLElement | null>(null);
 
   const phase = $derived(status?.phase ?? RelayConnectionPhase.NotConnected);
   const entitlement = $derived(status?.entitlement);
@@ -78,9 +84,13 @@
         entitlement?.standing === RelayEntitlementStanding.Expired)
   );
 
+  const shownOutcome = $derived(
+    checkOutcome !== null && status === checkedStatus ? checkOutcome : null
+  );
+
   const checkText: Record<RelayPlanCheckOutcome, string> = {
     [RelayPlanCheckOutcome.Relaying]: "Relaying again.",
-    [RelayPlanCheckOutcome.Stopped]: "Still stopped. The plan is not paid.",
+    [RelayPlanCheckOutcome.Stopped]: "Still stopped. The relay says that the plan is stopped.",
     [RelayPlanCheckOutcome.Unreachable]:
       "Could not get a plan token from the relay. This server tries again automatically.",
     [RelayPlanCheckOutcome.NotConnected]:
@@ -100,10 +110,14 @@
     } catch {
       checkOutcome = RelayPlanCheckOutcome.Unreachable;
     } finally {
+      checkedStatus = status;
       checking = false;
       checkCoolingDown = true;
       cooldownTimer = setTimeout(() => (checkCoolingDown = false), CHECK_COOLDOWN_MS);
     }
+    // The button goes once the plan runs, so focus moves to the outcome rather than to the page.
+    await tick();
+    checkResult?.focus();
   }
 
   const problemText: Record<RelayProblem, string> = {
@@ -347,7 +361,7 @@
           {/if}
         </dl>
 
-        {#if canCheck || checkOutcome}
+        {#if canCheck || shownOutcome}
           <div class="flex flex-wrap items-center gap-3" data-testid="relay-check">
             {#if canCheck}
               <Button
@@ -360,22 +374,29 @@
                 Check now
               </Button>
             {/if}
-            {#if checkOutcome}
+            {#if shownOutcome}
               <p
-                class="flex items-center gap-2 text-sm"
+                bind:this={checkResult}
+                tabindex="-1"
+                class="flex items-center gap-2 text-sm outline-none"
                 role="status"
                 data-testid="relay-check-result"
               >
-                {#if checkOutcome === RelayPlanCheckOutcome.Relaying}
+                {#if shownOutcome === RelayPlanCheckOutcome.Relaying}
                   <CircleCheck class="h-4 w-4 text-success" />
                 {:else}
                   <CircleX class="h-4 w-4 text-destructive" />
                 {/if}
-                {checkText[checkOutcome]}
+                {checkText[shownOutcome]}
               </p>
             {:else if canCheck}
               <p class="text-sm text-muted-foreground">
-                This server checks the plan every few minutes. If you paid, select Check now.
+                This server checks the plan again automatically. If you paid, select Check now.
+              </p>
+            {/if}
+            {#if canCheck && checkCoolingDown}
+              <p class="w-full text-xs text-muted-foreground" data-testid="relay-check-wait">
+                You can check again after one minute.
               </p>
             {/if}
           </div>

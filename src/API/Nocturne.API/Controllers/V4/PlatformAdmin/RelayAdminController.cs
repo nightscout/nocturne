@@ -58,8 +58,8 @@ public class RelayAdminController(
 
     /// <summary>
     /// Fetches the entitlement token now rather than on the server's schedule, for a plan that was
-    /// stopped and may have been paid again, and opens the socket when the plan runs. Presses closer
-    /// together than a few seconds read the last token fetched.
+    /// stopped and may have been paid again, and opens the socket when the plan runs. A press within a
+    /// minute of the last fetch answers from the token stored (<see cref="RelayPlanCheck"/>).
     /// </summary>
     [HttpPost("check")]
     [RemoteCommand(Invalidates = ["GetRelayStatus"])]

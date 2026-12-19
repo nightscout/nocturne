@@ -120,10 +120,23 @@ describe("RelayCard", () => {
     await expect.element(page.getByTestId("relay-plan")).toHaveTextContent("Stopped");
     await page.getByRole("button", { name: "Check now" }).click();
 
-    await expect
-      .element(page.getByTestId("relay-check-result"))
-      .toHaveTextContent("Relaying again.");
+    const result = page.getByTestId("relay-check-result");
+    await expect.element(result).toHaveTextContent("Relaying again.");
+    await expect.element(result).toHaveFocus();
     expect(p.onCheck).toHaveBeenCalledOnce();
+  });
+
+  it("drops the outcome of a check once the status is read again", async () => {
+    const p = props(ended);
+    p.onCheck.mockResolvedValue({ outcome: RelayPlanCheckOutcome.Relaying, status: connected });
+    const screen = render(RelayCard, p);
+
+    await page.getByRole("button", { name: "Check now" }).click();
+    await expect.element(page.getByTestId("relay-check-result")).toBeVisible();
+
+    await screen.rerender({ ...p, status: { ...ended } });
+
+    await expect.element(page.getByTestId("relay-check-result")).not.toBeInTheDocument();
   });
 
   it("says when a check finds the plan still stopped, and waits before the next check", async () => {
@@ -133,8 +146,13 @@ describe("RelayCard", () => {
     const button = page.getByRole("button", { name: "Check now" });
     await button.click();
 
-    await expect.element(page.getByTestId("relay-check-result")).toHaveTextContent(/Still stopped/);
+    await expect
+      .element(page.getByTestId("relay-check-result"))
+      .toHaveTextContent("Still stopped. The relay says that the plan is stopped.");
     await expect.element(button).toBeDisabled();
+    await expect
+      .element(page.getByTestId("relay-check-wait"))
+      .toHaveTextContent(/after one minute/);
     expect(p.onCheck).toHaveBeenCalledOnce();
   });
 
