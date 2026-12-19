@@ -356,13 +356,13 @@ describe("ClockFaceRenderer", () => {
     });
   });
 
-  it("draws a background chart's axis ticks in the face's units, not the viewer's", async () => {
+  it("draws a chart's axis ticks in the face's units, not the viewer's", async () => {
     glucoseUnits.current = "mg/dl";
-    const backgroundFace: ClockFaceConfig = {
+    const mmolFace: ClockFaceConfig = {
       rows: [
         {
           elements: [
-            { type: "chart", hours: 3, chartConfig: { asBackground: true } },
+            { type: "chart", hours: 3 },
             { type: "sg", size: 40 },
           ],
         },
@@ -370,7 +370,7 @@ describe("ClockFaceRenderer", () => {
       settings: { glucoseUnits: "mmol" },
     };
     const { container } = render(Harness, {
-      config: backgroundFace,
+      config: mmolFace,
       glucose: reading,
       faceData: withChart,
       showCharts: true,
