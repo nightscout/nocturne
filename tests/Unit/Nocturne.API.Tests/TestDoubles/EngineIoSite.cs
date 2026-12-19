@@ -16,11 +16,14 @@ namespace Nocturne.API.Tests.TestDoubles;
 /// a <c>dataUpdate</c>, which the site sends only over a WebSocket. <see cref="Restart"/> forgets
 /// every open session and drops every open WebSocket, as a site does when it restarts, and
 /// <see cref="ServeAPage"/> answers every polling request with an HTML page, as a parking page does.
+/// <see cref="CloseWebSocketsAsync"/> sends each open WebSocket a Close frame and leaves the connection up, as
+/// a proxy that reloads does.
 /// </summary>
 internal sealed class EngineIoSite(bool refuseWebSockets = false)
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _connectsToAnswer = new();
     private readonly ConcurrentDictionary<string, byte> _openSessions = new();
+    private readonly ConcurrentDictionary<WebSocket, byte> _webSockets = new();
     private CancellationTokenSource _running = new();
     private volatile bool _refuseHandshakes;
     private volatile bool _servingAPage;
@@ -52,6 +55,11 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
         _running = new CancellationTokenSource();
         stopped.Cancel();
     }
+
+    /// <summary>Sends every open WebSocket a Close frame, 1001 Going Away, and keeps its connection open.</summary>
+    public Task CloseWebSocketsAsync() => Task.WhenAll(
+        _webSockets.Keys.Select(socket => socket.CloseOutputAsync(
+            WebSocketCloseStatus.EndpointUnavailable, "Going Away", CancellationToken.None)));
 
     /// <summary>
     /// Answers each held poll, and every later polling request, 200 with an HTML page at once, as a
@@ -91,7 +99,17 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
 
             using var open = CancellationTokenSource.CreateLinkedTokenSource(
                 context.RequestAborted, Volatile.Read(ref _running).Token);
-            await AnswerWebSocketAsync(await context.WebSockets.AcceptWebSocketAsync(), open.Token);
+            var socket = await context.WebSockets.AcceptWebSocketAsync();
+            _webSockets[socket] = 0;
+            try
+            {
+                await AnswerWebSocketAsync(socket, open.Token);
+            }
+            finally
+            {
+                _webSockets.TryRemove(socket, out _);
+            }
+
             if (!context.RequestAborted.IsCancellationRequested)
                 context.Abort();
             return;
@@ -176,7 +194,7 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
         var buffer = new byte[4096];
         try
         {
-            while (socket.State == WebSocketState.Open)
+            while (socket.State is WebSocketState.Open or WebSocketState.CloseSent)
             {
                 var received = await socket.ReceiveAsync(buffer, aborted);
                 if (received.MessageType == WebSocketMessageType.Close)

@@ -222,7 +222,6 @@ public class TreatmentReadServiceDeleteByIdTests
         var deleted = await _service.DeleteAsync(bolus.Id.ToString(), findUpstreamCopies: true);
 
         deleted!.UpstreamLegacyIds.Should().Equal(sent ? [bolus.LegacyId!] : []);
-        _sentRecords.Verify(r => r.GetSentUpstreamAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

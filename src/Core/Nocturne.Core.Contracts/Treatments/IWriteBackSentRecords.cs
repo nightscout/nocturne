@@ -39,19 +39,8 @@ public interface IWriteBackSends
 public interface IWriteBackSentRecords : IWriteBackSends
 {
     /// <summary>
-    /// The ids among <paramref name="legacyIds"/> whose record upstream accepted a send of
-    /// (<see cref="WriteBackFingerprint.SendAccepted"/>).
-    /// </summary>
-    /// <remarks>
-    /// It reads past the member history clamp, so its answer may only feed a decision made inside
-    /// Nocturne, such as whether to remove a record upstream. It must never be returned to a caller: a
-    /// clamped member would learn of a record dated before the window.
-    /// </remarks>
-    Task<IReadOnlySet<string>> GetSentUpstreamAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
-
-    /// <summary>
     /// The ids among <paramref name="rowIds"/> of live treatment rows that hold a send upstream accepted
-    /// (<see cref="WriteBackFingerprint.SendAccepted"/>). Unlike <see cref="GetSentUpstreamAsync"/> it answers for those rows alone: a tombstone
+    /// (<see cref="WriteBackFingerprint.SendAccepted"/>). It answers for those rows alone: a tombstone
     /// or another row under the same legacy id does not count.
     /// </summary>
     Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
