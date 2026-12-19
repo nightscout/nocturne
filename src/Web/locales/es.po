@@ -65030,43 +65030,43 @@ msgstr "Tu acceso a este sitio ha caducado, por lo que no puedes crear una invit
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The service did not accept the sign-in. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account."
-msgstr ""
+msgstr "El servicio no ha aceptado el inicio de sesión. Comprueba los datos de acceso en la configuración del conector y vuelve a guardarlos. Si son correctos, inicia sesión en la web del servicio para revisar la cuenta."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The service did not accept the API secret or token. Enter the correct value in the connector settings."
-msgstr ""
+msgstr "El servicio no ha aceptado el secreto de API o el token. Introduce el valor correcto en la configuración del conector."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The service locked the account after too many failed sign-ins. Wait, then sign in on the website of the service to unlock the account."
-msgstr ""
+msgstr "El servicio ha bloqueado la cuenta tras demasiados intentos fallidos de inicio de sesión. Espera y, después, inicia sesión en la web del servicio para desbloquear la cuenta."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The saved sign-in is not valid now. Sign in again in the connector settings."
-msgstr ""
+msgstr "Los datos de acceso guardados ya no son válidos. Vuelve a iniciar sesión en la configuración del conector."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The account needs your action before Nocturne can sign in. Sign in on the app or website of the service and do the steps that it shows."
-msgstr ""
+msgstr "La cuenta necesita que intervengas antes de que Nocturne pueda iniciar sesión. Accede a la aplicación o a la web del servicio y sigue los pasos que se indiquen."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The service did not accept the sign-in on the selected server. Set the server to Automatic, or check the sign-in details."
-msgstr ""
+msgstr "El servicio no ha aceptado el inicio de sesión en el servidor seleccionado. Configura el servidor como Automático o comprueba los datos de acceso."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The service, or a firewall in front of it, blocked Nocturne. Make sure that it accepts connections from Nocturne."
-msgstr ""
+msgstr "El servicio, o un cortafuegos situado delante de él, ha bloqueado Nocturne. Asegúrate de que acepta conexiones de Nocturne."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The service did not answer at the saved address. Check the address in the connector settings."
-msgstr ""
+msgstr "El servicio no ha respondido en la dirección guardada. Comprueba la dirección en la configuración del conector."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nocturne cannot use the saved account. Remove the connector and configure it again."
-msgstr ""
+msgstr "Nocturne no puede utilizar la cuenta guardada. Elimina el conector y configúralo de nuevo."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nocturne could not sign in to the service. This problem is usually temporary. The next sync will try again."
-msgstr ""
+msgstr "Nocturne no ha podido iniciar sesión en el servicio. Este problema suele ser temporal. Se volverá a intentar en la próxima sincronización."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nocturne did not send the request to the service. Check the connector settings."
