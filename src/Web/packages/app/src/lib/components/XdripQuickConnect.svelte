@@ -156,6 +156,7 @@
   <!-- Connection Status -->
   {#if connectionState === "waiting"}
     <div
+      data-waiting-for-data
       role="status"
       aria-live="polite"
       aria-atomic="true"
