@@ -10,16 +10,16 @@ FROM ${NOCTURNE_IMAGES}/nocturne-web:${NOCTURNE_TAG} AS web
 FROM docker.io/library/caddy:2 AS caddy
 
 # The web image runs on musl, and its native modules (the report image canvas) only load there,
-# so its production dependencies are installed again for glibc from the same lockfile. The
-# workspace uses pnpm's global virtual store: node_modules holds relative links into the store, so
-# the workspace and the store are installed at the paths the final image keeps them at.
+# so its production dependencies are installed again for glibc from the same lockfile, with the
+# pnpm the web image installs them with. The workspace uses pnpm's global virtual store:
+# node_modules holds relative links into the store, so the workspace and the store are installed
+# at the paths the final image keeps them at.
 FROM docker.io/library/node:24-trixie-slim AS webapp
-COPY --from=web /usr/local/lib/node_modules/pnpm /usr/local/lib/node_modules/pnpm
+RUN npm install -g pnpm@11.5.0
 COPY --from=web /app /opt/nocturne/web
 WORKDIR /opt/nocturne/web
 RUN find . -name node_modules -type d -prune -exec rm -rf {} + \
-    && node /usr/local/lib/node_modules/pnpm/bin/pnpm.cjs install --prod --frozen-lockfile \
-        --filter '@nocturne/app...' --store-dir /usr/local/share/pnpm
+    && pnpm install --prod --frozen-lockfile --filter '@nocturne/app...' --store-dir /usr/local/share/pnpm
 WORKDIR /opt/nocturne/web/packages/app
 # Dockerfile.web's check of the imports the server makes, copied from it by the publisher.
 RUN node -e "import('zod'); import('@nocturne/bridge'); import('./server-origin-warning.js'); import('@napi-rs/canvas').then((c) => c.createCanvas(2, 2).toBuffer('image/png')); import('./build/report-image-worker/worker.mjs')"
