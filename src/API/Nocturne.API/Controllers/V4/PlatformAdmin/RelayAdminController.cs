@@ -23,6 +23,7 @@ public class RelayAdminController(
     RelayConnector connector,
     IRelaySignInSwitch signInSwitch,
     RelaySignIn signIn,
+    RelayPlanCheck planCheck,
     IRelayRegistrationStore store) : ControllerBase
 {
     /// <summary>The registration, the entitlement as this instance acts on it, and the socket.</summary>
@@ -54,6 +55,20 @@ public class RelayAdminController(
             _ => this.ProblemWithCode(
                 RelayProblemCodes.Refused, "The relay refused to start a connect.", StatusCodes.Status502BadGateway),
         };
+
+    /// <summary>
+    /// Fetches the entitlement token now rather than on the server's schedule, for a plan that was
+    /// stopped and may have been paid again, and opens the socket when the plan runs. A press within a
+    /// minute of the last fetch answers from the token stored (<see cref="RelayPlanCheck"/>).
+    /// </summary>
+    [HttpPost("check")]
+    [RemoteCommand(Invalidates = ["GetRelayStatus"])]
+    [ProducesResponseType(typeof(RelayPlanCheckResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<RelayPlanCheckResponse>> CheckRelayPlan(CancellationToken ct)
+    {
+        var outcome = await planCheck.CheckAsync(ct);
+        return Ok(new RelayPlanCheckResponse { Outcome = outcome, Status = await status.GetAsync(ct) });
+    }
 
     /// <summary>Drops a connect that waits for approval. A key already in use is kept.</summary>
     [HttpPost("connect/cancel")]
