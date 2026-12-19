@@ -9,6 +9,7 @@ using Nocturne.Connectors.NocturneRemote;
 using Nocturne.Core.Constants;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
+using Nocturne.Connectors.Core.Services;
 
 namespace Nocturne.API.Tests.Integration;
 

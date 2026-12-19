@@ -44,12 +44,14 @@ public class OwnSocketClientGuardTests
 
     private const string Listeners = "src/API/Nocturne.API/Services/BackgroundServices/";
 
+    private const string ConnectorCore = "src/Connectors/Nocturne.Connectors.Core/Services/";
+
     private static readonly Dictionary<string, string> MayNameOne = new()
     {
-        [Listeners + "ConnectorClientHandler.cs"] =
+        [ConnectorCore + "ConnectorClientHandler.cs"] =
             "connects the socket it is given with an invoker over a named client's handler " +
             "(NightscoutClientSpanTests, NightscoutRealtimeListenerTests, NocturneRemoteRealtimeListenerTests)",
-        [Listeners + "ConnectorClientWebSocket.cs"] =
+        [ConnectorCore + "ConnectorClientWebSocket.cs"] =
             "connects its socket through ConnectorClientHandler, over the handler it reads as a connector " +
             "client's (NightscoutClientSpanTests, NightscoutRealtimeListenerTests)",
         [Listeners + "NightscoutConnectorBackgroundService.cs"] =
@@ -58,6 +60,9 @@ public class OwnSocketClientGuardTests
         [Listeners + "NocturneRemoteConnectorBackgroundService.cs"] =
             "SendThroughConnectorClient takes over the hub connection's requests and its WebSocket " +
             "(NocturneRemoteRealtimeListenerTests)",
+        ["src/Connectors/Nocturne.Connectors.Glooko/Xt/GlookoXtSocketDataClient.cs"] =
+            "gives its Socket.IO client the GlookoXtRealtime connector client and ConnectorClientWebSocket " +
+            "(GlookoXtSocketClientTests)",
         ["src/API/Nocturne.API/Services/Relay/RelaySocket.cs"] =
             "the Nocturne Relay socket, not a connector's: it connects only to Nocturne Relay's address " +
             "(RelayOptions.BaseUrl), which no member can set, with the headers RelayClient " +

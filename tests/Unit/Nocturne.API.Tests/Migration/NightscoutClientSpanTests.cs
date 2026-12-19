@@ -27,6 +27,7 @@ using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Outbound;
 using OpenTelemetry.Trace;
+using Nocturne.Connectors.Core.Services;
 
 namespace Nocturne.API.Tests.Migration;
 

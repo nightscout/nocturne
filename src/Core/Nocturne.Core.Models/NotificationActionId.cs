@@ -63,6 +63,13 @@ public enum NotificationActionId
     /// </summary>
     [EnumMember(Value = "open_team"), JsonStringEnumMemberName("open_team")]
     OpenTeam,
+
+    /// <summary>
+    /// Opens the settings page of the connector a reconnect notification names. The web app answers it
+    /// from the connector id in the source id; the server does not run it.
+    /// </summary>
+    [EnumMember(Value = "open"), JsonStringEnumMemberName("open")]
+    Open,
 }
 
 public static class NotificationActionIdExtensions

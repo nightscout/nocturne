@@ -164,6 +164,15 @@ public enum NotificationLabel
     [EnumMember(Value = "mute_for_me"), JsonStringEnumMemberName("mute_for_me")]
     MuteForMe,
 
+    [EnumMember(Value = "connector_reconnect_required"), JsonStringEnumMemberName("connector_reconnect_required")]
+    ConnectorReconnectRequired,
+
+    [EnumMember(Value = "connector_reconnect_soon"), JsonStringEnumMemberName("connector_reconnect_soon")]
+    ConnectorReconnectSoon,
+
+    [EnumMember(Value = "connector_open_settings"), JsonStringEnumMemberName("connector_open_settings")]
+    ConnectorOpenSettings,
+
     [EnumMember(Value = "accept"), JsonStringEnumMemberName("accept")]
     Accept,
 
