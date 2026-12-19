@@ -7,8 +7,9 @@ import { deferredWatercolour } from "#lib/watercolour-deferral.svelte.js";
  * Warms the watercolour engine from a layout. Artwork created while the engine is cold draws its
  * still (water-ui's `stillUntilReady`). Once the engine is warm, artwork created after it runs
  * live, and a still that its host drives (`seekTo`, `play`) goes live on its painted frame with no
- * visible change. A still that plays its reveal on its own keeps it; `RevealArtwork` is for artwork
- * whose reveal on load is the point.
+ * visible change. A still that plays its reveal on its own keeps it; `RevealArtwork` is for a
+ * page's own artwork, which is its still in the server's HTML and reveals when a client navigation
+ * mounts it.
  *
  * The first engine acquire blocks the main thread for a few hundred ms while the wasm loads. Paid
  * on a pointer-enter it freezes the transition that pointer started, and a paint drop's backend is

@@ -49,7 +49,6 @@ async function paintedPixels(canvas: HTMLCanvasElement): Promise<number> {
   return count;
 }
 
-/** The painting is imported on first render, so it arrives after the text. */
 async function artCanvas(container: HTMLElement): Promise<HTMLCanvasElement> {
   return vi.waitFor(() => {
     const canvas = container.querySelector("canvas");
@@ -87,17 +86,21 @@ describe("EmptyState", () => {
     await expect.element(page.getByRole("button", { name: "Create a token" })).toBeVisible();
   });
 
-  it("renders its painting at once, without waiting for the engine window, in the slot held for it", async () => {
+  it("renders its painting with its text, without waiting for the engine window", async () => {
     resetWatercolour();
     const { container } = render(EmptyState, { art: "key", title: "No API tokens yet" });
 
-    await expect.element(page.getByText("No API tokens yet")).toBeVisible();
-    const slot = container
-      .querySelector<HTMLElement>("[aria-hidden='true']")!
-      .getBoundingClientRect();
+    const canvas = container.querySelector("canvas");
+    expect(canvas).not.toBeNull();
+    const painted = canvas!.parentElement!.getBoundingClientRect();
+    expect([painted.width, painted.height]).toEqual([160, 160]);
+  });
 
-    const painted = (await artCanvas(container)).parentElement!.getBoundingClientRect();
-    expect([painted.width, painted.height]).toEqual([slot.width, slot.height]);
+  it("marks its painting as watercolour a browser saving data does not fetch", async () => {
+    const { container } = render(EmptyState, { art: "key", title: "No API tokens yet" });
+
+    const frame = (await artCanvas(container)).parentElement!;
+    expect(frame.classList.contains("watercolour-incidental")).toBe(true);
   });
 
   it("paints a still at once, without waiting for the first-interaction window", async () => {
