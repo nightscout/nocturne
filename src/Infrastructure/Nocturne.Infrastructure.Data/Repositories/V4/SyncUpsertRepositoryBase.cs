@@ -92,14 +92,16 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 var hidden = (await HiddenAsync(ctx, [existing], ct)).Count > 0;
                 var before = ToDomain(existing);
                 WriteSyncUpsert(existing, model, hidden);
+                List<Guid> promoted = [];
                 if (hidden)
                     await ctx.WriteWithHistoryClampLiftedAsync(
-                        token => SaveWriteAsync(ctx, existing, before.Timestamp, token), ct);
+                        token => SaveWriteAsync(ctx, existing, before.Timestamp, promoted, token), ct);
                 else
-                    await SaveWriteAsync(ctx, existing, before.Timestamp, ct);
+                    await SaveWriteAsync(ctx, existing, before.Timestamp, promoted, ct);
                 var upserted = hidden ? AsSent(entity, existing) : ToDomain(existing);
                 // A single explicit upsert always broadcasts (no material-change gate on the single path).
                 await RaiseBroadcastAsync([], [upserted], [], origin, ct, vacated: [before]);
+                await AnnouncePromotedAsync(promoted, origin, ct);
                 return new SyncUpsert<TModel>(upserted, Created: false);
             }
         }

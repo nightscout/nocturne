@@ -216,12 +216,13 @@ internal static class DuplicateGroupPrimaries
     /// <param name="ct">The cancellation token.</param>
     /// <returns>
     /// What the saves wrote, the other copies deleted with the row that the caller's history clamp
-    /// shows it, and the ids of every other copy deleted, those the clamp hides included.
+    /// shows it, the ids of every other copy deleted, those the clamp hides included, and the glucose
+    /// readings the delete made canonical (<see cref="GlucoseStreamFlags"/>).
     /// </returns>
-    public static Task<(int Saved, IReadOnlyList<TEntity> Copies, IReadOnlyList<Guid> CopyIds)> SoftDeleteAsync<TEntity>(
+    public static Task<(int Saved, IReadOnlyList<TEntity> Copies, IReadOnlyList<Guid> CopyIds, IReadOnlyList<Guid> StreamPromoted)> SoftDeleteAsync<TEntity>(
         NocturneDbContext ctx, TEntity entity, RecordType? recordType, CancellationToken ct)
         where TEntity : class, IIdentified, ISoftDeletable =>
-        ctx.ExecuteInTransactionAsync<(int, IReadOnlyList<TEntity>, IReadOnlyList<Guid>)>(async token =>
+        ctx.ExecuteInTransactionAsync<(int, IReadOnlyList<TEntity>, IReadOnlyList<Guid>, IReadOnlyList<Guid>)>(async token =>
         {
             var deletedAt = ctx.NowAtStoredPrecision();
             entity.DeletedAt = deletedAt;
@@ -240,9 +241,11 @@ internal static class DuplicateGroupPrimaries
             var hidden = await HiddenRowsAsync(ctx, ctx.Set<TEntity>(), copyIds, copies.Select(c => c.Id), token);
             saved += await SaveHiddenAsync(ctx, hidden, e => e.DeletedAt = deletedAt, token);
             IReadOnlyList<Guid> deletedCopyIds = [.. copies.Select(c => c.Id), .. hidden.Select(h => h.Id)];
-            if (recordType == RecordType.SensorGlucose)
-                await GlucoseStreamFlags.AfterRowsChangedAsync(ctx, [entity.Id, .. deletedCopyIds], token);
-            return (saved, copies, deletedCopyIds);
+            // Stryker disable once Conditional : for another type the call finds no reading among its ids and returns none, so the gate only saves a query and no test can tell it apart
+            var streamPromoted = recordType == RecordType.SensorGlucose
+                ? await GlucoseStreamFlags.AfterRowsChangedAsync(ctx, [entity.Id, .. deletedCopyIds], token)
+                : [];
+            return (saved, copies, deletedCopyIds, streamPromoted);
         }, ct: ct);
 
     /// <summary>

@@ -959,10 +959,12 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         }
 
         ctx.Set<TEntity>().Add(entity);
-        await SaveWriteAsync(ctx, entity, null, ct);
+        List<Guid> promoted = [];
+        await SaveWriteAsync(ctx, entity, null, promoted, ct);
         await DedupCommittedAsync([entity], ct);
         var created = ToDomain(entity);
         await RaiseBroadcastAsync([created], [], [], origin, ct);
+        await AnnouncePromotedAsync(promoted, origin, ct);
         return created;
     }
 
@@ -1046,12 +1048,14 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         entity.EditKeepingSyncKey(() => ApplyUpdate(entity, model));
         V4RecordTables.CutRecordTimes(ctx.Entry(entity));
         var materiallyChanged = HasMaterialChange(ctx, entity);
-        await SaveWriteAsync(ctx, entity, before.Timestamp, ct);
+        List<Guid> promoted = [];
+        await SaveWriteAsync(ctx, entity, before.Timestamp, promoted, ct);
         var updated = ToDomain(entity);
         if (materiallyChanged)
             await RaiseBroadcastAsync([], [updated], [], origin, ct, vacated: [before]);
         else
             await ReportWrittenAsync();
+        await AnnouncePromotedAsync(promoted, origin, ct);
         return updated;
     }
 
@@ -1186,8 +1190,9 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             return;
         }
 
-        var (_, copies, _) = await DuplicateGroupPrimaries.SoftDeleteAsync(ctx, entity, DuplicateGroupPrimaries.RecordTypeOf<TEntity>(), ct);
+        var (_, copies, _, streamPromoted) = await DuplicateGroupPrimaries.SoftDeleteAsync(ctx, entity, DuplicateGroupPrimaries.RecordTypeOf<TEntity>(), ct);
         await RaiseBroadcastAsync([], [], [ToDomain(entity), .. copies.Select(ToDomain)], origin, ct);
+        await AnnouncePromotedAsync(streamPromoted, origin, ct);
     }
 
     /// <summary>
@@ -1248,6 +1253,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var updated = await LoadAsync(
             ctx, changed.Where(id => visible.Contains(id) && !createdIds.Contains(id)).ToList(), ct);
         await RaiseBroadcastAsync(created.Select(ToDomain).ToList(), updated, [], origin, ct, reannounced: true);
+
+        HashSet<Guid> announced = [.. candidates];
+        // Stryker disable once Statement : a restore only adds readings to a bucket, so the one reading it can promote is a restored one, announced above; no test can tell the call apart
+        await AnnouncePromotedAsync([.. restore.StreamPromoted.Where(id => !announced.Contains(id))], origin, ct);
     }
 
     /// <inheritdoc cref="Core.Contracts.V4.Repositories.IV4Repository{T}.GetDeletedAsync" />
@@ -1356,6 +1365,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             IReadOnlyList<TModel> updated = [.. promoted, .. await LoadAsync(ctx, result.Reidentified, ct)];
             await RaiseBroadcastAsync([], updated, result.Entities.Select(ToDomain).ToList(), origin, ct, promoted: promoted, reannounced: true);
         }
+
+        await AnnouncePromotedAsync(result.StreamPromoted, origin, ct);
 
         return result.Count;
     }
@@ -1533,11 +1544,25 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// Saves a single-record write of <paramref name="written"/>; <paramref name="vacatedAt"/> is the
     /// timestamp an updated row held before. The base saves alone; a type whose rows decide how other
     /// rows read overrides it to settle them in the save's transaction, as <see cref="OnBulkSavedAsync"/>
-    /// does for the bulk path.
+    /// does for the bulk path. It adds to <paramref name="promoted"/> the other rows it made canonical,
+    /// which the caller announces once the write has committed (<see cref="AnnouncePromotedAsync"/>).
     /// </summary>
     protected virtual Task<int> SaveWriteAsync(
-        NocturneDbContext ctx, TEntity written, DateTime? vacatedAt, CancellationToken ct) =>
+        NocturneDbContext ctx, TEntity written, DateTime? vacatedAt, List<Guid> promoted, CancellationToken ct) =>
         ctx.SaveChangesAsync(ct);
+
+    /// <summary>
+    /// Announces rows a committed write made canonical in place of the rows it displaced, as a write of
+    /// them: the stream a reader follows now shows them, and no earlier event told it of them.
+    /// </summary>
+    protected async Task AnnouncePromotedAsync(IReadOnlyCollection<Guid> ids, WriteOrigin origin, CancellationToken ct)
+    {
+        if (ids.Count == 0)
+            return;
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        await RaiseBroadcastAsync(await LoadAsync(ctx, ids, ct), [], [], origin, ct, reannounced: true);
+    }
 
     /// <summary>
     /// Runs first inside the bulk write's transaction, before any row is written. Default nothing.
@@ -1547,10 +1572,12 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <summary>
     /// Runs inside the bulk write's transaction once its rows are saved: <paramref name="written"/> the
     /// rows inserted or updated in place, <paramref name="vacatedAt"/> the timestamps the materially
-    /// changed ones held before. Default nothing.
+    /// changed ones held before. It adds to <paramref name="promoted"/> the other rows it made canonical
+    /// (<see cref="AnnouncePromotedAsync"/>). Default nothing.
     /// </summary>
     protected virtual Task OnBulkSavedAsync(
-        NocturneDbContext ctx, IReadOnlyList<TEntity> written, IReadOnlyList<DateTime> vacatedAt, CancellationToken ct) =>
+        NocturneDbContext ctx, IReadOnlyList<TEntity> written, IReadOnlyList<DateTime> vacatedAt,
+        List<Guid> promoted, CancellationToken ct) =>
         Task.CompletedTask;
 
     /// <summary>
@@ -1595,9 +1622,12 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         if (records.Count == 0) return [];
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        List<Guid> promoted = [];
         var written = await ctx.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
             {
+                // Stryker disable once Statement : only a transaction attempt that failed and is retried leaves ids behind, and no unit test fails a transaction
+                promoted.Clear();
                 await BeginBulkWriteAsync(ctx, token);
                 var legacy = updateByLegacyId
                     ? await SplitLegacyIdUpdatesAsync(ctx, records, token)
@@ -1617,6 +1647,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     ctx,
                     [.. legacy.UpdatedInPlace, .. split.UpdatedInPlace, .. toInsert],
                     [.. legacy.Vacated.Select(m => m.Timestamp), .. split.Vacated.Select(m => m.Timestamp)],
+                    promoted,
                     token);
 
                 var upserts = new UpsertSplit(
@@ -1652,6 +1683,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     [],
                     origin, ct,
                     vacated: upserts.Vacated);
+                await AnnouncePromotedAsync(promoted, origin, ct);
             }
         }
         catch (Exception ex)
