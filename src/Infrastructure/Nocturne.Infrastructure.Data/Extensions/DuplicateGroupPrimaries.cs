@@ -241,7 +241,7 @@ internal static class DuplicateGroupPrimaries
             var hidden = await HiddenRowsAsync(ctx, ctx.Set<TEntity>(), copyIds, copies.Select(c => c.Id), token);
             saved += await SaveHiddenAsync(ctx, hidden, e => e.DeletedAt = deletedAt, token);
             IReadOnlyList<Guid> deletedCopyIds = [.. copies.Select(c => c.Id), .. hidden.Select(h => h.Id)];
-            // Stryker disable once Conditional : for another type the call finds no reading among its ids and returns none, so the gate only saves a query and no test can tell it apart
+            // Stryker disable once Conditional : the true variant runs the call for another type, which finds no reading among its ids and returns none, and on PostgreSQL differs only in the walk a wide delete or restore requests, which no SQLite test sees; the false variant is killed by the glucose delete and restore tests
             var streamPromoted = recordType == RecordType.SensorGlucose
                 ? await GlucoseStreamFlags.AfterRowsChangedAsync(ctx, [entity.Id, .. deletedCopyIds], token)
                 : [];

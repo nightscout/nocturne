@@ -263,7 +263,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             var saved = await ctx.SaveChangesAsync(token);
             var flipped = await GlucoseStreamFlags.RecomputeAsync(
                 ctx, vacatedAt is { } before ? [written.Timestamp, before] : [written.Timestamp], stamp: true, token);
-            promoted.AddRange(flipped.Promoted.Where(id => id != written.Id));
+            promoted.AddRange(flipped.Promoted);
             return saved;
         }, ct: ct);
 
@@ -278,8 +278,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     {
         var flipped = await GlucoseStreamFlags.RecomputeAsync(
             ctx, [.. written.Select(e => e.Timestamp), .. vacatedAt], stamp: true, ct);
-        var writtenIds = written.Select(e => e.Id).ToHashSet();
-        promoted.AddRange(flipped.Promoted.Where(id => !writtenIds.Contains(id)));
+        promoted.AddRange(flipped.Promoted);
     }
 
     /// <inheritdoc />

@@ -24,8 +24,10 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// <para>
 /// A reading that becomes canonical (<see cref="SensorGlucoseEntity.IsSecondaryStream"/> true to false) has
 /// its <c>SysUpdatedAt</c> stamped in the statement that flips it, so a modified-since reader is sent it.
-/// An inline recompute and a requested walk stamp; the daily walk and a repair write the flag only. A
-/// reading that becomes secondary is never stamped.
+/// An inline recompute and a requested walk stamp; so does a daily walk while the tenant's requested walk is
+/// due or held. Otherwise the daily walk and a repair write the flag only. A reading that becomes secondary
+/// is never stamped. The stamp is the database clock (<see cref="HistoryHorizon.StampAsync"/>), one per
+/// write, so a promotion and the rows deleted beside it carry one clock.
 /// </para>
 /// <para>
 /// Every recompute holds the tenant's stream lock (<see cref="LockAsync"/>) from before it reads the
@@ -142,7 +144,7 @@ internal static class GlucoseStreamFlags
         var stamp = !Unstamped.Value;
         if (ids.Count > InlineRowLimit)
         {
-            // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
+            // Stryker disable once Statement : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
             await RequestHistoryAsync(ctx, stamp, ct);
             return [];
         }
@@ -163,7 +165,16 @@ internal static class GlucoseStreamFlags
     /// </summary>
     /// <exception cref="InvalidOperationException">No transaction is open on a relational context.</exception>
     public static Task<Flipped> RecomputeAsync(
-        NocturneDbContext ctx, IEnumerable<DateTime> timestamps, bool stamp, CancellationToken ct)
+        NocturneDbContext ctx, IEnumerable<DateTime> timestamps, bool stamp, CancellationToken ct) =>
+        RecomputeAsync(ctx, timestamps, stamp, stampIfRequested: false, ct);
+
+    /// <summary>
+    /// <see cref="RecomputeAsync(NocturneDbContext, IEnumerable{DateTime}, bool, CancellationToken)"/>, which also
+    /// stamps when <paramref name="stampIfRequested"/> and the tenant's requested walk is due or held:
+    /// read under the stream lock, so a page that sees the device order a request was made for sees the request.
+    /// </summary>
+    private static Task<Flipped> RecomputeAsync(
+        NocturneDbContext ctx, IEnumerable<DateTime> timestamps, bool stamp, bool stampIfRequested, CancellationToken ct)
     {
         if (ctx.Database.IsRelational() && ctx.Database.CurrentTransaction is null)
             throw new InvalidOperationException(
@@ -180,7 +191,8 @@ internal static class GlucoseStreamFlags
             var pool = await VisibleAsync(ctx, runs, token);
 
             var devices = await DevicesIfContestedAsync(ctx, pool, token);
-            return await WriteAsync(ctx, Differing(pool, devices), stamp, token);
+            var stampNow = stamp || (stampIfRequested && await RequestedWalkPendingAsync(ctx, token));
+            return await WriteAsync(ctx, Differing(pool, devices), stampNow, token);
         }, ct);
     }
 
@@ -188,7 +200,9 @@ internal static class GlucoseStreamFlags
     /// Walks the tenant's whole history in bucket-aligned pages, oldest first, and recomputes every page
     /// whose stored flags differ from the rule, each in its own transaction. A page that already agrees
     /// takes no lock and writes nothing. A reading it makes canonical is stamped when
-    /// <paramref name="stamp"/>.
+    /// <paramref name="stamp"/>, or, without it, when the tenant's requested walk is due or held
+    /// (<see cref="RequestedWalkPendingAsync"/>): the flips a person's change asked to stamp are not
+    /// written silently by whichever walk reaches them first.
     /// </summary>
     /// <returns>The number of readings whose flag changed.</returns>
     public static async Task<int> RecomputeHistoryAsync(
@@ -223,7 +237,7 @@ internal static class GlucoseStreamFlags
             var stale = Differing(page, devices ?? []);
             if (stale.Count > 0)
                 changed += (await ctx.ExecuteInTransactionAsync(
-                    token => RecomputeAsync(ctx, stale.Select(r => r.Timestamp), stamp, token), ct: ct)).Changed;
+                    token => RecomputeAsync(ctx, stale.Select(r => r.Timestamp), stamp, stampIfRequested: !stamp, token), ct: ct)).Changed;
 
             if (!full)
                 return changed;
@@ -238,6 +252,13 @@ internal static class GlucoseStreamFlags
     /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
     public static Task LockAsync(NocturneDbContext ctx, CancellationToken ct) =>
         IsDeferred(ctx) ? Task.CompletedTask : ctx.LockForTransactionAsync(StreamLockClass, ctx.TenantId, ct);
+
+    /// <summary>
+    /// Whether the tenant's requested walk (<see cref="ISensorGlucoseRepository.RecomputeStreamsRequestedJob"/>)
+    /// is due or held, as the caller's transaction reads the job ledger.
+    /// </summary>
+    private static Task<bool> RequestedWalkPendingAsync(NocturneDbContext ctx, CancellationToken ct) =>
+        JobLedgerRepository.IsPendingInTransactionAsync(ctx, ISensorGlucoseRepository.RecomputeStreamsRequestedJob, ct);
 
     /// <summary>
     /// Requests the tenant's history walk in the caller's transaction: the one that stamps what it makes
@@ -327,7 +348,8 @@ internal static class GlucoseStreamFlags
             }
             else
             {
-                foreach (var (chunk, at) in NocturneDbContext.StampGroups(ids, ctx.NowAtStoredPrecision()))
+                var stampedAt = await HistoryHorizon.StampAsync(ctx, ct);
+                foreach (var (chunk, at) in NocturneDbContext.StampGroups(ids, stampedAt))
                 {
                     written += await ctx.SensorGlucose
                         .Where(e => chunk.Contains(e.Id) && e.IsSecondaryStream)

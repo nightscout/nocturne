@@ -5,8 +5,10 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -36,6 +38,7 @@ public class SensorGlucoseStreamFlipTests : IDisposable
     private readonly Guid _firstDevice;
     private readonly Guid _secondDevice;
     private readonly Guid _thirdDevice;
+    private Guid _third;
 
     public SensorGlucoseStreamFlipTests()
     {
@@ -102,7 +105,7 @@ public class SensorGlucoseStreamFlipTests : IDisposable
     {
         var ahead = await _glucose.CreateAsync(Reading("a-cgm", 0, 120, _firstDevice, syncId), WriteOrigin.Live);
         var behind = await _glucose.CreateAsync(Reading(behindSource, 1, 130, _secondDevice), WriteOrigin.Live);
-        await _glucose.CreateAsync(Reading("c-cgm", 2, 140, _thirdDevice), WriteOrigin.Live);
+        _third = (await _glucose.CreateAsync(Reading("c-cgm", 2, 140, _thirdDevice), WriteOrigin.Live)).Id;
         (await ShownAsync()).Should().Equal(ahead.Id);
         await Task.Delay(20);
         _sink.Created.Clear();
@@ -323,6 +326,7 @@ public class SensorGlucoseStreamFlipTests : IDisposable
         var (ahead, behind) = await TwoStreamsAsync();
         var promotedBefore = await StampAsync(behind.Id);
         await RerankAsync();
+        await AddLedgerRowAsync(ISensorGlucoseRepository.RecomputeStreamsRequestedJob, DateTime.UtcNow);
 
         await using var transaction = await _context.Database.BeginTransactionAsync();
         using (GlucoseStreamFlags.WithoutStamping())
@@ -338,6 +342,76 @@ public class SensorGlucoseStreamFlipTests : IDisposable
 
         (await ShownAsync()).Should().Equal(ahead.Id);
         (await StampAsync(ahead.Id)).Should().BeAfter(promotedBefore);
+    }
+
+    [Fact]
+    public async Task A_restore_announces_a_reading_a_stale_flag_promotes_that_it_did_not_restore()
+    {
+        var (_, behind) = await TwoStreamsAsync();
+        await _glucose.DeleteAsync(_third, WriteOrigin.Live);
+        await RerankAsync();
+        _changes.Created.Clear();
+
+        await _glucose.RestoreAsync(_third, WriteOrigin.Live);
+
+        (await ShownAsync()).Should().Equal(behind.Id);
+        _changes.Created.Should().Contain(behind.Id);
+    }
+
+    [Fact]
+    public async Task An_update_that_is_not_material_announces_the_written_reading_a_stale_flag_promotes()
+    {
+        var (_, behind) = await TwoStreamsAsync();
+        await RerankAsync();
+        _changes.Created.Clear();
+
+        await _glucose.UpdateAsync(behind.Id, behind, WriteOrigin.Live);
+
+        (await ShownAsync()).Should().Equal(behind.Id);
+        _changes.Created.Should().Equal(behind.Id);
+    }
+
+    [Fact]
+    public async Task A_daily_walk_stamps_what_it_promotes_while_the_requested_walk_is_due()
+    {
+        var (ahead, behind) = await TwoStreamsAsync();
+        var promotedBefore = await StampAsync(behind.Id);
+        var demotedBefore = await StampAsync(ahead.Id);
+        await RerankAsync();
+        await AddLedgerRowAsync(ISensorGlucoseRepository.RecomputeStreamsRequestedJob, DateTime.UtcNow);
+
+        (await _glucose.RecomputeStreamsAsync(stampPromoted: false)).Should().Be(2);
+
+        (await StampAsync(behind.Id)).Should().BeAfter(promotedBefore);
+        (await StampAsync(ahead.Id)).Should().Be(demotedBefore);
+    }
+
+    [Fact]
+    public async Task A_daily_walk_stamps_nothing_when_no_requested_walk_is_due_or_held()
+    {
+        var (ahead, behind) = await TwoStreamsAsync();
+        var promotedBefore = await StampAsync(behind.Id);
+        var demotedBefore = await StampAsync(ahead.Id);
+        await RerankAsync();
+        await AddLedgerRowAsync(ISensorGlucoseRepository.RecomputeStreamsRequestedJob, null);
+        await AddLedgerRowAsync(ISensorGlucoseRepository.RecomputeStreamsJob, DateTime.UtcNow);
+
+        (await _glucose.RecomputeStreamsAsync(stampPromoted: false)).Should().Be(2);
+
+        (await StampAsync(behind.Id)).Should().Be(promotedBefore);
+        (await StampAsync(ahead.Id)).Should().Be(demotedBefore);
+    }
+
+    private async Task AddLedgerRowAsync(string job, DateTime? nextDueAt)
+    {
+        _context.JobLedger.Add(new JobLedgerEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Job = job,
+            TenantId = TestTenantId,
+            NextDueAt = nextDueAt,
+        });
+        await _context.SaveChangesAsync();
     }
 
     private sealed class CapturingSink : IDataEventSink<Entry>

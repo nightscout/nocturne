@@ -964,7 +964,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         await DedupCommittedAsync([entity], ct);
         var created = ToDomain(entity);
         await RaiseBroadcastAsync([created], [], [], origin, ct);
-        await AnnouncePromotedAsync(promoted, origin, ct);
+        await AnnouncePromotedAsync(promoted, [entity.Id], origin, ct);
         return created;
     }
 
@@ -1055,7 +1055,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             await RaiseBroadcastAsync([], [updated], [], origin, ct, vacated: [before]);
         else
             await ReportWrittenAsync();
-        await AnnouncePromotedAsync(promoted, origin, ct);
+        await AnnouncePromotedAsync(promoted, materiallyChanged ? [id] : [], origin, ct);
         return updated;
     }
 
@@ -1192,7 +1192,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         var (_, copies, _, streamPromoted) = await DuplicateGroupPrimaries.SoftDeleteAsync(ctx, entity, DuplicateGroupPrimaries.RecordTypeOf<TEntity>(), ct);
         await RaiseBroadcastAsync([], [], [ToDomain(entity), .. copies.Select(ToDomain)], origin, ct);
-        await AnnouncePromotedAsync(streamPromoted, origin, ct);
+        await AnnouncePromotedAsync(streamPromoted, [], origin, ct);
     }
 
     /// <summary>
@@ -1254,9 +1254,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             ctx, changed.Where(id => visible.Contains(id) && !createdIds.Contains(id)).ToList(), ct);
         await RaiseBroadcastAsync(created.Select(ToDomain).ToList(), updated, [], origin, ct, reannounced: true);
 
-        HashSet<Guid> announced = [.. candidates];
-        // Stryker disable once Statement : a restore only adds readings to a bucket, so the one reading it can promote is a restored one, announced above; no test can tell the call apart
-        await AnnouncePromotedAsync([.. restore.StreamPromoted.Where(id => !announced.Contains(id))], origin, ct);
+        await AnnouncePromotedAsync(restore.StreamPromoted, candidates, origin, ct);
     }
 
     /// <inheritdoc cref="Core.Contracts.V4.Repositories.IV4Repository{T}.GetDeletedAsync" />
@@ -1366,7 +1364,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             await RaiseBroadcastAsync([], updated, result.Entities.Select(ToDomain).ToList(), origin, ct, promoted: promoted, reannounced: true);
         }
 
-        await AnnouncePromotedAsync(result.StreamPromoted, origin, ct);
+        await AnnouncePromotedAsync(result.StreamPromoted, [], origin, ct);
 
         return result.Count;
     }
@@ -1553,15 +1551,18 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>
     /// Announces rows a committed write made canonical in place of the rows it displaced, as a write of
-    /// them: the stream a reader follows now shows them, and no earlier event told it of them.
+    /// them: the stream a reader follows now shows them, and no earlier event told it of them. A row in
+    /// <paramref name="broadcast"/> is left out, as the write's own broadcast told of it.
     /// </summary>
-    protected async Task AnnouncePromotedAsync(IReadOnlyCollection<Guid> ids, WriteOrigin origin, CancellationToken ct)
+    protected async Task AnnouncePromotedAsync(
+        IReadOnlyCollection<Guid> ids, IReadOnlyCollection<Guid> broadcast, WriteOrigin origin, CancellationToken ct)
     {
-        if (ids.Count == 0)
+        List<Guid> unannounced = [.. ids.Except(broadcast)];
+        if (unannounced.Count == 0)
             return;
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        await RaiseBroadcastAsync(await LoadAsync(ctx, ids, ct), [], [], origin, ct, reannounced: true);
+        await RaiseBroadcastAsync(await LoadAsync(ctx, unannounced, ct), [], [], origin, ct, reannounced: true);
     }
 
     /// <summary>
@@ -1683,7 +1684,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     [],
                     origin, ct,
                     vacated: upserts.Vacated);
-                await AnnouncePromotedAsync(promoted, origin, ct);
+                await AnnouncePromotedAsync(
+                    promoted,
+                    [.. inserted.Select(e => e.Id), .. upserts.MateriallyChanged.Select(e => e.Id)],
+                    origin, ct);
             }
         }
         catch (Exception ex)

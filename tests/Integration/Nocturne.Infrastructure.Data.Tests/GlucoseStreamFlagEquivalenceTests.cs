@@ -588,7 +588,10 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         (await StampOfAsync(tenant, streams.Ahead.Id)).Should().Be(demotedStamp);
     }
 
-    /// <summary>The daily walk is a repair: it flips the flags and moves no reading's stamp.</summary>
+    /// <summary>
+    /// The daily walk is a repair: with no requested walk due or held it flips the flags and moves no
+    /// reading's stamp.
+    /// </summary>
     [Fact]
     public async Task TheDailyWalk_FlipsTheFlagsWithoutStamping()
     {
@@ -599,12 +602,38 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
 
         await using (var scope = Scope(tenant))
             await Devices(scope).ReorderAsync([(streams.First.Id, 2), (streams.Second.Id, 1)], WriteOrigin.Live);
+        await ClearWalkRequestAsync(tenant);
         await using (var scope = Scope(tenant))
             (await Repository(scope).RecomputeStreamsAsync(stampPromoted: false)).Should().Be(2);
 
         (await ShownAsync(tenant)).Should().Equal(streams.Behind.Id);
         (await FeedSinceAsync(tenant, cursor)).Should().BeEmpty();
         (await StampOfAsync(tenant, streams.Behind.Id)).Should().Be(stamp);
+    }
+
+    /// <summary>
+    /// A re-rank requests the stamping walk in the transaction that moves the device. A daily walk that
+    /// reaches the re-ranked buckets first stamps what it makes canonical, so the requested walk that
+    /// follows has nothing left to flip and the feed is the same.
+    /// </summary>
+    [Fact]
+    public async Task TheDailyWalk_StampsWhatItFlipsWhileTheRequestedWalkIsDue()
+    {
+        var tenant = await SeedTenantAsync();
+        var streams = await TwoStreamsAsync(tenant);
+        var demotedStamp = await StampOfAsync(tenant, streams.Ahead.Id);
+        var cursor = await CursorAfterWritesAsync(tenant);
+
+        await using (var scope = Scope(tenant))
+            await Devices(scope).ReorderAsync([(streams.First.Id, 2), (streams.Second.Id, 1)], WriteOrigin.Live);
+        await using (var scope = Scope(tenant))
+            (await Repository(scope).RecomputeStreamsAsync(stampPromoted: false)).Should().Be(2);
+        await using (var scope = Scope(tenant))
+            (await Repository(scope).RecomputeStreamsAsync(stampPromoted: true)).Should().Be(0);
+
+        (await ShownAsync(tenant)).Should().Equal(streams.Behind.Id);
+        (await FeedSinceAsync(tenant, cursor)).Should().Equal([(streams.Behind.Id, false)]);
+        (await StampOfAsync(tenant, streams.Ahead.Id)).Should().Be(demotedStamp);
     }
 
     /// <summary>

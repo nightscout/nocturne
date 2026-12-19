@@ -173,7 +173,8 @@ public interface ISensorGlucoseRepository
     /// <summary>
     /// Recomputes which stream every bucket of the tenant's history shows, writing only readings whose
     /// stored decision is out of date. A reading the walk makes canonical has its modified stamp moved
-    /// when <paramref name="stampPromoted"/>, so a modified-since reader is sent it.
+    /// when <paramref name="stampPromoted"/>, or when the tenant's <see cref="RecomputeStreamsRequestedJob"/>
+    /// is due or held, so a modified-since reader is sent it.
     /// </summary>
     /// <returns>The number of readings whose decision changed.</returns>
     Task<int> RecomputeStreamsAsync(bool stampPromoted, CancellationToken ct = default);

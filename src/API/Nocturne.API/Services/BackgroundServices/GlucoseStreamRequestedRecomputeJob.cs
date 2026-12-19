@@ -11,7 +11,9 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// </summary>
 /// <remarks>
 /// Rows come only from requests. A request made while a run holds the row brings the row due again
-/// when it finishes, so a device moved mid-walk is walked again. It pushes no realtime event.
+/// when it finishes, so a device moved mid-walk is walked again. It pushes no realtime event. A daily
+/// walk page that finds this job due or held stamps in its place, so whichever walk reaches a bucket first
+/// delivers its newly canonical reading.
 /// </remarks>
 internal sealed class GlucoseStreamRequestedRecomputeJob : IScheduledJob
 {

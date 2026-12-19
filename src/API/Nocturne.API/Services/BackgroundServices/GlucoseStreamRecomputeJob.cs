@@ -12,8 +12,10 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// <remarks>
 /// A run walks the whole history and keeps no cursor: a crashed run starts again, and the walk writes
 /// only readings still out of date. A request made while a run holds the row brings the row due again
-/// when it finishes. This run only writes the flag: it is a repair, so it moves no reading's modified
-/// stamp and a modified-since reader is not sent what it changes. Readings it changes are logged at
+/// when it finishes. This run writes the flag only: it is a repair, so it moves no reading's modified
+/// stamp and a modified-since reader is not sent what it changes. The exception is a page that reads
+/// the tenant's <see cref="GlucoseStreamRequestedRecomputeJob"/> as due or held: a person's change asked for
+/// those flips to be stamped, so the page stamps what it makes canonical. Readings it changes are logged at
 /// Information. An inactive tenant's row is not claimed (<see cref="SkipsInactiveTenants"/>).
 /// </remarks>
 internal sealed class GlucoseStreamRecomputeJob(ILogger<GlucoseStreamRecomputeJob> logger) : IScheduledJob
