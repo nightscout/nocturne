@@ -305,7 +305,7 @@ public class SensorGlucoseStreamFlipTests : IDisposable
     }
 
     [Fact]
-    public async Task The_daily_walk_flips_the_flags_and_stamps_nothing()
+    public async Task A_repair_walk_flips_the_flags_and_stamps_nothing()
     {
         var (ahead, behind) = await TwoStreamsAsync();
         var promotedBefore = await StampAsync(behind.Id);
@@ -372,7 +372,7 @@ public class SensorGlucoseStreamFlipTests : IDisposable
     }
 
     [Fact]
-    public async Task A_daily_walk_stamps_what_it_promotes_while_the_requested_walk_is_due()
+    public async Task A_repair_walk_stamps_what_it_promotes_while_the_requested_walk_is_due()
     {
         var (ahead, behind) = await TwoStreamsAsync();
         var promotedBefore = await StampAsync(behind.Id);
@@ -387,14 +387,14 @@ public class SensorGlucoseStreamFlipTests : IDisposable
     }
 
     [Fact]
-    public async Task A_daily_walk_stamps_nothing_when_no_requested_walk_is_due_or_held()
+    public async Task A_repair_walk_stamps_nothing_when_no_requested_walk_is_due_or_held()
     {
         var (ahead, behind) = await TwoStreamsAsync();
         var promotedBefore = await StampAsync(behind.Id);
         var demotedBefore = await StampAsync(ahead.Id);
         await RerankAsync();
         await AddLedgerRowAsync(ISensorGlucoseRepository.RecomputeStreamsRequestedJob, null);
-        await AddLedgerRowAsync(ISensorGlucoseRepository.RecomputeStreamsJob, DateTime.UtcNow);
+        await AddLedgerRowAsync(ISensorGlucoseRepository.RecomputeStreamsRepairJob, DateTime.UtcNow);
 
         (await _glucose.RecomputeStreamsAsync(stampPromoted: false)).Should().Be(2);
 

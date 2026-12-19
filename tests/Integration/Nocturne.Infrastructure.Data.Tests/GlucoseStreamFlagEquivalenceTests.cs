@@ -186,8 +186,8 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
 
         statements.Count.Should().Be(0, "a delete over the inline limit leaves every bucket to the walk");
         (await WalkRequestedAsync(tenant)).Should().BeTrue();
-        (await WalkRequestedAsync(tenant, ISensorGlucoseRepository.RecomputeStreamsJob)).Should().BeFalse(
-            "a delete's deferred flips are stamped like an inline one, so the person's walk runs, not the daily one");
+        (await WalkRequestedAsync(tenant, ISensorGlucoseRepository.RecomputeStreamsRepairJob)).Should().BeFalse(
+            "a delete's deferred flips are stamped like an inline one, so the person's walk runs, not a repair's");
 
         await using (var scope = Scope(tenant))
             await Repository(scope).RecomputeStreamsAsync(stampPromoted: true);
@@ -434,51 +434,45 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
 
         cgm.Notes = "renamed";
         cgm.Manufacturer = "Other";
+        cgm.SerialNumber = "serial-1";
+        cgm.CatalogId = "catalog-1";
+        cgm.Model = "Model 2";
         await devices.UpdateAsync(cgm.Id, cgm, WriteOrigin.Live);
         await devices.ReorderAsync([(pump.Id, 5)], WriteOrigin.Live);
         pump.SerialNumber = "pump-serial";
         await devices.UpdateAsync(pump.Id, pump, WriteOrigin.Live);
-        (await WalkRequestedAsync(tenant)).Should().BeFalse("a note, a manufacturer or a pump's order decides no glucose stream");
+        (await WalkRequestedAsync(tenant)).Should().BeFalse("a note, a manufacturer, a serial, a catalog id, a model or a pump's order decides no glucose stream");
 
         await devices.ReorderAsync([(cgm.Id, 2)], WriteOrigin.Live);
         (await WalkRequestedAsync(tenant)).Should().BeTrue("a rank is a key of the order");
-        cgm.Rank = 2;
-
-        foreach (var edit in new (string Key, Action<PatientDevice> Apply)[]
-        {
-            ("serial number", d => d.SerialNumber = "serial-1"),
-            ("catalog id", d => d.CatalogId = "catalog-1"),
-            ("model", d => d.Model = "Model 2"),
-        })
-        {
-            await ClearWalkRequestAsync(tenant);
-            edit.Apply(cgm);
-            await devices.UpdateAsync(cgm.Id, cgm, WriteOrigin.Live);
-            (await WalkRequestedAsync(tenant)).Should().BeTrue($"a {edit.Key} is a key of the order");
-        }
     }
 
     /// <summary>
-    /// Two CGMs saved together tie down to their serial numbers. Renaming a serial so the other sorts first
-    /// hands the buckets to the other CGM, so it requests the walk that rewrites the stored flags.
+    /// Two CGMs saved together tie on everything but their ids, so the lower id leads whatever the serials,
+    /// and a serial edit neither moves the winner nor requests the walk.
     /// </summary>
     [Fact]
-    public async Task ASerialEditThatMovesTheWinnerOfTwoTiedCgmsRequestsTheWalk()
+    public async Task OfTwoTiedCgmsTheLowerIdLeads_AndASerialEditMovesNothing()
     {
         var tenant = await SeedTenantAsync();
         await using var scope = Scope(tenant);
         var devices = new PatientDeviceRepository(Factory(scope), NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System);
-        var first = await devices.CreateAsync(Tied("a-serial"), WriteOrigin.Live);
-        var second = await devices.CreateAsync(Tied("b-serial"), WriteOrigin.Live);
+        var created = new[]
+        {
+            await devices.CreateAsync(Tied("b-serial"), WriteOrigin.Live),
+            await devices.CreateAsync(Tied("a-serial"), WriteOrigin.Live),
+        };
         await ExecuteAsync(tenant, "UPDATE patient_devices SET sys_created_at = TIMESTAMPTZ '2026-03-01 00:00:00+00'");
-        (await devices.GetAllAsync()).First().Id.Should().Be(first.Id);
+        var lower = created.MinBy(d => d.Id)!;
+        var higher = created.MaxBy(d => d.Id)!;
+        (await devices.GetAllAsync()).First().Id.Should().Be(lower.Id);
         await ClearWalkRequestAsync(tenant);
 
-        second.SerialNumber = "0-serial";
-        await devices.UpdateAsync(second.Id, second, WriteOrigin.Live);
+        higher.SerialNumber = "0-serial";
+        await devices.UpdateAsync(higher.Id, higher, WriteOrigin.Live);
 
-        (await devices.GetAllAsync()).First().Id.Should().Be(second.Id);
-        (await WalkRequestedAsync(tenant)).Should().BeTrue();
+        (await devices.GetAllAsync()).First().Id.Should().Be(lower.Id);
+        (await WalkRequestedAsync(tenant)).Should().BeFalse();
     }
 
     private static PatientDevice Tied(string serial) => new()
@@ -637,11 +631,10 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
     }
 
     /// <summary>
-    /// The daily walk is a repair: with no requested walk due or held it flips the flags and moves no
-    /// reading's stamp.
+    /// A repair's walk, with no requested walk due or held, flips the flags and moves no reading's stamp.
     /// </summary>
     [Fact]
-    public async Task TheDailyWalk_FlipsTheFlagsWithoutStamping()
+    public async Task ARepairWalk_FlipsTheFlagsWithoutStamping()
     {
         var tenant = await SeedTenantAsync();
         var streams = await TwoStreamsAsync(tenant);
@@ -660,12 +653,12 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
     }
 
     /// <summary>
-    /// A re-rank requests the stamping walk in the transaction that moves the device. A daily walk that
+    /// A re-rank requests the stamping walk in the transaction that moves the device. A repair's walk that
     /// reaches the re-ranked buckets first stamps what it makes canonical, so the requested walk that
     /// follows has nothing left to flip and the feed is the same.
     /// </summary>
     [Fact]
-    public async Task TheDailyWalk_StampsWhatItFlipsWhileTheRequestedWalkIsDue()
+    public async Task ARepairWalk_StampsWhatItFlipsWhileTheRequestedWalkIsDue()
     {
         var tenant = await SeedTenantAsync();
         var streams = await TwoStreamsAsync(tenant);
@@ -1062,7 +1055,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
         await using var cmd = new NpgsqlCommand(
-            $"DELETE FROM job_ledger WHERE job IN ('{ISensorGlucoseRepository.RecomputeStreamsJob}', '{ISensorGlucoseRepository.RecomputeStreamsRequestedJob}') AND tenant_id = '{tenant}'", conn);
+            $"DELETE FROM job_ledger WHERE job IN ('{ISensorGlucoseRepository.RecomputeStreamsJob}', '{ISensorGlucoseRepository.RecomputeStreamsRequestedJob}', '{ISensorGlucoseRepository.RecomputeStreamsRepairJob}') AND tenant_id = '{tenant}'", conn);
         await cmd.ExecuteNonQueryAsync();
     }
 
