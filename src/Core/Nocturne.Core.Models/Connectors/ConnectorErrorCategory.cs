@@ -48,16 +48,16 @@ public static partial class ConnectorErrorCategory
     /// </summary>
     public static string Classify(bool isHealthy, ConnectorSyncReason? lastErrorReason, string? lastErrorMessage)
     {
-        var hasText = !string.IsNullOrWhiteSpace(lastErrorMessage);
-        if (lastErrorReason is { } reason && !(hasText && NamesNoCause(reason)))
+        var text = string.IsNullOrWhiteSpace(lastErrorMessage) ? null : lastErrorMessage;
+        if (lastErrorReason is { } reason && !(text is not null && NamesNoCause(reason)))
             return OfReason(reason);
 
-        if (!hasText)
+        if (text is null)
             return isHealthy ? None : Unknown;
 
         foreach (var (category, pattern) in Rules)
         {
-            if (pattern.IsMatch(lastErrorMessage))
+            if (pattern.IsMatch(text))
                 return category;
         }
 
