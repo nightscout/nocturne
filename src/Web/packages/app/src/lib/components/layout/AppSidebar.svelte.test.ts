@@ -5,6 +5,7 @@ import { page as pageState } from "$app/state";
 import { createQueryResource, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { flushIdle, resetIdle } from "#lib/test-stubs/when-idle.js";
 import { chartLineColorMode } from "#lib/stores/appearance-store.svelte.js";
+import { illustrations } from "#lib/stores/illustrations.svelte.js";
 
 vi.mock("#lib/utils/when-idle.js", () => import("#lib/test-stubs/when-idle.js"));
 
@@ -97,6 +98,27 @@ describe("AppSidebar", () => {
 
     await expect.element(group("Reports")).toBeVisible();
     await expect.element(group("My settings")).not.toBeInTheDocument();
+  });
+
+  it("renders the active page's selection edge with the menu, and none with illustrations off", async () => {
+    pageState.data = { effectivePermissions: ["*"] };
+
+    const view = render(Harness, { user: MEMBER });
+
+    await expect.element(link("Dashboard")).toBeVisible();
+    const edge = link("Dashboard").element().querySelector(".watercolour-incidental");
+    expect(edge).not.toBeNull();
+    expect(edge!.querySelector("canvas")).not.toBeNull();
+    view.unmount();
+
+    illustrations.current = "off";
+    try {
+      render(Harness, { user: MEMBER });
+      await expect.element(link("Dashboard")).toBeVisible();
+      await expect.poll(() => document.querySelector(".watercolour-incidental")).toBeNull();
+    } finally {
+      illustrations.current = "animated";
+    }
   });
 
   it("offers a member the surfaces they own", async () => {

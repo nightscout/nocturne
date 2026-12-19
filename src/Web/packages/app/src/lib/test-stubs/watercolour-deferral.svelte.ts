@@ -5,7 +5,7 @@
  * `vi.mock("#lib/watercolour-deferral.svelte.js", () =>
  * import("#lib/test-stubs/watercolour-deferral.svelte.js"))`.
  */
-import { watercolourDue } from "#lib/stores/illustrations.svelte.js";
+import { watercolourDue, watercolourWanted } from "#lib/stores/illustrations.svelte.js";
 import { lazyComponent, type AnyComponent } from "#lib/utils/lazy-component.svelte.js";
 
 const deferral = $state({ due: false });
@@ -18,6 +18,15 @@ export function deferredWatercolour({ needsEngine = true }: { needsEngine?: bool
   return {
     get due() {
       return watercolourDue(!needsEngine || deferral.due);
+    },
+  };
+}
+
+/** As the real one once hydration is over: a component test mounts on the client. */
+export function incidentalWatercolour(): { readonly shown: boolean } {
+  return {
+    get shown() {
+      return watercolourWanted();
     },
   };
 }

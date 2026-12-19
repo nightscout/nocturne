@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { illustrations } from "#lib/stores/illustrations.svelte.js";
 
 vi.mock("water-ui", async (importOriginal) => ({
   ...(await importOriginal<typeof import("water-ui")>()),
@@ -12,6 +13,29 @@ import ChoiceCard from "./ChoiceCardHarness.test.svelte";
 const card = (name: string) => page.getByRole("radio", { name });
 
 describe("ChoiceCard", () => {
+  afterEach(() => {
+    illustrations.current = "animated";
+    delete document.documentElement.dataset.hydrated;
+  });
+
+  it("renders the chosen card's wash with the card, marked as watercolour a browser saving data does not fetch", async () => {
+    render(ChoiceCard);
+
+    const wash = document.querySelector("[data-choice-wash] [data-testid=artwork]");
+    expect(wash).not.toBeNull();
+    expect(wash!.classList.contains("watercolour-incidental")).toBe(true);
+  });
+
+  it("leaves the wash out with illustrations off", async () => {
+    illustrations.current = "off";
+    document.documentElement.dataset.hydrated = "";
+
+    render(ChoiceCard);
+
+    await expect.element(card("Start with a blank slate")).toHaveAttribute("aria-checked", "true");
+    expect(document.querySelector("[data-choice-wash]")).toBeNull();
+  });
+
   it("fills the chosen card with the wash, and moves it with the choice", async () => {
     render(ChoiceCard);
 
