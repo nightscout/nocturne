@@ -174,7 +174,7 @@ public static class ConsumableTrackerSpecs
     public static ConsumableTrackerSpec? For(LegacyConsumableKind kind, IEnumerable<PatientDevice> devices)
     {
         var serving = devices
-            .OrderBy(d => d.Rank ?? int.MaxValue)
+            .InPriorityOrder()
             .Select(d => d.CatalogId is { } id ? DeviceCatalog.GetById(id) : null)
             .OfType<DeviceCatalogEntry>()
             .SelectMany(SpecsFor)
