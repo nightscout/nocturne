@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nocturne.Connectors.Tandem.EventParser;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Tandem.Models;
 
@@ -23,6 +24,16 @@ public sealed record TandemPosition(
         events.MaxBy(e => (e.SequenceGroup, e.SeqNum)) is { } newest
             ? new TandemPosition(newest.SequenceGroup, newest.SeqNum, clock.ToUtc(newest), running)
             : null;
+
+    /// <summary>
+    /// This position, or one no later than <paramref name="gap"/> when it is: the start of a window the
+    /// pump did not answer, which the next run reads again. With no position, the one the next run starts
+    /// at, before any event.
+    /// </summary>
+    public static TandemPosition HeldAt(TandemPosition? position, DateTime gap, IReadOnlyList<TandemRunningExercise>? running) =>
+        position is null
+            ? new TandemPosition(0, 0, gap, running)
+            : position with { At = TimeBounds.Earlier(position.At, gap) };
 
     /// <summary>Overrides the record's equality, which compares the list-valued <c>Running</c> by reference; a null list equals an empty one.</summary>
     public bool Equals(TandemPosition? other) =>

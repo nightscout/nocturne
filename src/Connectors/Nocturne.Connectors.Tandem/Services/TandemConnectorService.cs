@@ -273,8 +273,14 @@ public partial class TandemConnectorService
         // tconnectsync, which processes the whole requested range in one pass. The pump's clock
         // changes are read over the same set.
         var windows = Chunk(fetchFrom, fetchTo).ToList();
-        var (allEvents, clockChanges, answered) = await FetchEventsAsync(
+        var fetched = await FetchEventsAsync(
             region, pumperId, device.AssignmentId, windows, eventIdsFilter, config, session, cancellationToken);
+        var (allEvents, clockChanges, answered) = (fetched.Events, fetched.ClockChanges, fetched.Answered);
+        if (fetched.Gap is { } gap)
+            // Stryker disable once Statement,String : a log line
+            _logger.LogWarning(
+                "[{Source}] The pump-logs window starting {Gap:yyyy-MM-dd} of device {Device} was not answered; the position stays before it and the next sync reads it again",
+                ConnectorSource, gap, device.AssignmentId);
         var clock = TandemPumpClock.Of(time, allEvents, clockChanges);
         var held = follows is null
             ? null
@@ -302,10 +308,12 @@ public partial class TandemConnectorService
             Recorrecting ? DailyStatuses(pump, allEvents, clock, time) : [],
             activeTypes, window, result, config, cancellationToken);
 
-        if (result.Success
-            && TandemPosition.Of(allEvents, clock, running) is { } reached
-            && reached.IsAfter(position))
-            await RememberPositionAsync(device, reached, cancellationToken);
+        var reached = TandemPosition.Of(allEvents.Where(fetched.InOrder), clock, running);
+        var next = reached is not null && reached.IsAfter(position) ? reached : null;
+        if (fetched.Gap is { } unansweredFrom)
+            next = TandemPosition.HeldAt(next ?? position, unansweredFrom, running);
+        if (result.Success && next is not null && !next.Equals(position))
+            await RememberPositionAsync(device, next, cancellationToken);
 
         if (result.Success && follows is not null)
             await ReadOpenExercisesAgainAsync(
@@ -368,7 +376,7 @@ public partial class TandemConnectorService
 
         var pump = await PumpKeyAsync(device, remember: false, cancellationToken);
         var time = await ReadTimeAsync(config, cancellationToken);
-        var (events, clockChanges, _) = await FetchEventsAsync(
+        var (events, clockChanges) = await FetchEventsAsync(
             region, pumperId, device.AssignmentId, Windows(pumpDates), eventIdsFilter: null, config, session,
             cancellationToken, windowRead);
         var clock = TandemPumpClock.Of(time, events, clockChanges);
@@ -380,7 +388,7 @@ public partial class TandemConnectorService
         ];
         if (shifted.Count > 0)
         {
-            var (more, moreChanges, _) = await FetchEventsAsync(
+            var (more, moreChanges) = await FetchEventsAsync(
                 region, pumperId, device.AssignmentId, Windows(shifted), eventIdsFilter: null, config, session,
                 cancellationToken, windowRead);
             events = [.. events.Concat(more).DistinctBy(e => (e.SequenceGroup, e.SeqNum))];
@@ -407,20 +415,26 @@ public partial class TandemConnectorService
 
     /// <summary>
     /// The events and clock changes of <paramref name="deviceAssignmentId"/> over <paramref name="windows"/>,
-    /// each once: an event in more than one window is kept by its (sequenceGroup, sequenceNumber) identity,
-    /// and whether every window was answered.
+    /// each once: an event in more than one window is kept by its (sequenceGroup, sequenceNumber) identity.
+    /// With <paramref name="filterOnClient"/> only the events <paramref name="eventIdsFilter"/> names and the
+    /// clock changes among them are decoded, since the service returns every event whatever it is asked for;
+    /// the reads that need the whole log leave it unset.
     /// </summary>
-    private async Task<(List<TandemPumpEvent> Events, List<TandemPumpEvent> ClockChanges, bool Answered)> FetchEventsAsync(
+    private async Task<FetchedEvents> FetchEventsAsync(
         TandemConstants.RegionUrls region, string pumperId, string deviceAssignmentId,
         IEnumerable<(DateTime Start, DateTime End)> windows, int[]? eventIdsFilter,
         TandemConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken,
-        Action<TandemWindowRead>? windowRead = null)
+        Action<TandemWindowRead>? windowRead = null, bool filterOnClient = false)
     {
+        HashSet<int>? decoded = filterOnClient && eventIdsFilter is not null
+            ? [.. eventIdsFilter, .. TandemPumpClock.ClockChangeIds]
+            : null;
         var events = new List<TandemPumpEvent>();
         var clockChanges = new List<TandemPumpEvent>();
         var seenEvents = new HashSet<(long, uint)>();
         var seenChanges = new HashSet<(long, uint)>();
-        var answered = true;
+        var inOrder = new HashSet<(long, uint)>();
+        DateTime? gap = null;
         foreach (var (windowStart, windowEnd) in windows)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -428,10 +442,17 @@ public partial class TandemConnectorService
             var response = await FetchWindowAsync(
                 region, pumperId, deviceAssignmentId, windowStart, windowEnd, eventIdsFilter,
                 config, session, cancellationToken);
-            answered &= response is not null;
+            if (response is null)
+                gap ??= windowStart;
             foreach (var logEvent in response?.Events ?? [])
-                if (seenEvents.Add((logEvent.SequenceGroup, logEvent.SequenceNumber)))
+                if ((decoded is null || decoded.Contains(logEvent.EventCode))
+                    && seenEvents.Add((logEvent.SequenceGroup, logEvent.SequenceNumber)))
+                {
                     events.Add(TandemEventDecoder.Decode(logEvent, _logger));
+                    if (gap is null)
+                        inOrder.Add((logEvent.SequenceGroup, logEvent.SequenceNumber));
+                }
+
             foreach (var logEvent in response?.ClockChanges ?? [])
                 if (seenChanges.Add((logEvent.SequenceGroup, logEvent.SequenceNumber)))
                     clockChanges.Add(TandemEventDecoder.Decode(logEvent, _logger));
@@ -439,7 +460,24 @@ public partial class TandemConnectorService
                 DateOnly.FromDateTime(windowStart), DateOnly.FromDateTime(windowEnd), response?.Events.Count ?? 0));
         }
 
-        return (events, clockChanges, answered);
+        return new FetchedEvents(events, clockChanges, gap, inOrder);
+    }
+
+    /// <summary>What <see cref="FetchEventsAsync"/> read.</summary>
+    /// <param name="Events">The events of every window answered.</param>
+    /// <param name="ClockChanges">The clock changes the answered windows returned apart from their events.</param>
+    /// <param name="Gap">The start of the first window that was not answered, or <c>null</c> when every one was.</param>
+    /// <param name="InOrderKeys">The (sequenceGroup, sequenceNumber) of the events of the windows before <paramref name="Gap"/>.</param>
+    private sealed record FetchedEvents(
+        List<TandemPumpEvent> Events, List<TandemPumpEvent> ClockChanges, DateTime? Gap,
+        IReadOnlySet<(long, uint)> InOrderKeys)
+    {
+        internal bool Answered => Gap is null;
+
+        internal bool InOrder(TandemPumpEvent ev) => InOrderKeys.Contains((ev.SequenceGroup, ev.SeqNum));
+
+        internal void Deconstruct(out List<TandemPumpEvent> events, out List<TandemPumpEvent> clockChanges) =>
+            (events, clockChanges) = (Events, ClockChanges);
     }
 
     /// <summary>The status of every daily event of <paramref name="events"/>, each with the id a status of it was once stored under.</summary>
