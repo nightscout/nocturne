@@ -1,6 +1,6 @@
 services:
   nocturne-postgres-server:
-    image: "docker.io/library/postgres:17.6"
+    image: "docker.io/library/postgres:17.12"
     command:
     - "-c"
     - "max_connections=130"

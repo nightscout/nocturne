@@ -89,7 +89,7 @@
     // @wc-ignore
     const updateCommand = $derived(`${compose} pull\n${compose} up -d`);
     // @wc-ignore
-    const POSTGRES_IMAGE = "postgres:17.6";
+    const POSTGRES_IMAGE = "postgres:17.12";
     // @wc-ignore
     const ARCHIVE_FILE = "nocturne-postgres-data.tar";
     // The archive command reads this container's mounts, whichever storage it uses.
