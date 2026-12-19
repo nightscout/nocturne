@@ -137,6 +137,7 @@
     expandedPumpModes: false,
     toggle() {},
   });
+  const showAxes = $derived(!chartConfig?.asBackground);
   const drawsOnBoard = $derived(legend.bolus || legend.carbs || legend.iob || legend.cob);
 </script>
 
@@ -147,16 +148,17 @@
   heightClass="h-full"
   {glucoseUnits}
   errorPlacement={chartConfig?.asBackground ? "bottom" : "center"}
+  showTimeAxis={showAxes}
 >
   {#snippet tracks()}
     {#if legend.basal}
-      <BasalTrack />
+      <BasalTrack showAxis={showAxes} />
     {/if}
     <ThresholdRules />
-    <GlucoseTrack showPoints={false} {lineColorMode} {lineColor} />
+    <GlucoseTrack showAxis={showAxes} showPoints={false} {lineColorMode} {lineColor} />
     <PredictionTrack />
     {#if drawsOnBoard}
-      <IobCobTrack />
+      <IobCobTrack showAxis={showAxes} />
     {/if}
     {#if legend.deviceEvents}
       <DeviceEventMarkers />

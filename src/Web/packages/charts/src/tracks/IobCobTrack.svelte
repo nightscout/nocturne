@@ -32,9 +32,11 @@
      * reading nearest its time, sized by its amount, with no IOB/COB track.
      */
     variant?: "default" | "nightscout";
+    /** Print the track's axis and name; off leaves the drawing alone. */
+    showAxis?: boolean;
   }
 
-  let { carbRatio, onMarkerClick, onPointClick, variant = "default" }: Props = $props();
+  let { carbRatio, onMarkerClick, onPointClick, variant = "default", showAxis = true }: Props = $props();
   const ratio = $derived(
     carbRatio ?? (variant === "nightscout" ? DEFAULT_BUBBLE_CARB_RATIO : COB_AXIS_CARB_RATIO)
   );
@@ -247,10 +249,12 @@
        Magnitude is conveyed by the marker labels, not height. -->
   {@const markerBaselineY = (iobCobLayout.top + iobCobLayout.bottom) / 2}
 
-  {#if ranged}
-    <TrackAxis scale={iobAxisScale} unit={ctx.labels.insulinUnits} />
+  {#if showAxis}
+    {#if ranged}
+      <TrackAxis scale={iobAxisScale} unit={ctx.labels.insulinUnits} />
+    {/if}
+    <TrackLabel label={ctx.labels.iobCob} top={iobCobLayout.top} bottom={iobCobLayout.bottom} />
   {/if}
-  <TrackLabel label={ctx.labels.iobCob} top={iobCobLayout.top} bottom={iobCobLayout.bottom} />
 
   <ChartClipPath>
     <!-- COB area (scaled by carb ratio to show on IOB-equivalent scale) -->

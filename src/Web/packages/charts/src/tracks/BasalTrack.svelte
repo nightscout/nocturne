@@ -28,9 +28,11 @@
      * and no axis, track name or temp basal strips.
      */
     variant?: "default" | "nightscout";
+    /** Print the track's rate axis and name; off leaves the drawing alone. */
+    showAxis?: boolean;
   }
 
-  let { onPointClick, variant = "default" }: Props = $props();
+  let { onPointClick, variant = "default", showAxis = true }: Props = $props();
 
   const SCHEDULED_LINE = {
     default: "stroke-muted-foreground/50 stroke-1 fill-none print:stroke-foreground/70",
@@ -232,7 +234,7 @@
     </ChartClipPath>
   {/if}
 
-  {#if variant === "default"}
+  {#if variant === "default" && showAxis}
     <TrackAxis scale={basalAxisScale} unit={ctx.labels.unitsPerHour} />
     <TrackLabel label={ctx.labels.basal} top={basalLayout.top} bottom={basalLayout.bottom} />
   {/if}
