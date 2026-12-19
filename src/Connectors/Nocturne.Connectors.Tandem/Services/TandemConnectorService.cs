@@ -276,10 +276,14 @@ public partial class TandemConnectorService
         var fetched = await FetchEventsAsync(
             region, pumperId, device.AssignmentId, windows, eventIdsFilter, config, session, cancellationToken);
         var (allEvents, clockChanges, answered) = (fetched.Events, fetched.ClockChanges, fetched.Answered);
-        if (fetched.Gap is { } gap)
+        if (fetched.Gap is { } gap && window is null)
             _logger.LogWarning(
                 "[{Source}] The pump-logs window starting {Gap:yyyy-MM-dd} of device {Device} was not answered; the position stays before it and the next sync reads it again",
                 ConnectorSource, gap, device.AssignmentId);
+        else if (fetched.Gap is { } rangeGap)
+            _logger.LogWarning(
+                "[{Source}] The pump-logs window starting {Gap:yyyy-MM-dd} of device {Device} was not answered; run the range again to read it",
+                ConnectorSource, rangeGap, device.AssignmentId);
         var clock = TandemPumpClock.Of(time, allEvents, clockChanges);
         var held = follows is null
             ? null

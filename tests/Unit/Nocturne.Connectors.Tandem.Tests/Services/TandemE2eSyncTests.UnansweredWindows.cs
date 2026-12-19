@@ -24,14 +24,16 @@ public partial class TandemE2eSyncTests
         Logs.Cgm(1300, "2026-05-10T08:00:00", "2026-05-10T08:00:00", 140),
     ];
 
-    private static Fixture ThreeWindowFixture(string? leavesUnanswered, DateTime latestRecord) =>
+    private static Fixture ThreeWindowFixture(
+        string? leavesUnanswered, DateTime latestRecord, ILogger<TandemConnectorService>? logger = null) =>
         new(
             PumperUpTo("2026-05-20T10:00:00", first: "2026-03-01T00:00:00"),
             PumpLogsOf(ThreeWindowLog),
             latestEntry: latestRecord,
             latestTreatment: latestRecord,
             clock: At(5, 20, 15),
-            leavesUnanswered: leavesUnanswered);
+            leavesUnanswered: leavesUnanswered,
+            logger: logger);
 
     private static string[] StartDates(Fixture fixture) =>
         [.. PumpLogReads(fixture).Select(path => path.Split("startDate=")[1][..10])];
@@ -108,6 +110,22 @@ public partial class TandemE2eSyncTests
 
         StartDates(fixture).Should().StartWith("2026-03-01");
         fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>().Should().Be(stored);
+    }
+
+    [Fact]
+    public async Task A_bounded_run_with_no_stored_position_and_an_old_window_unanswered_stores_no_floor()
+    {
+        var logger = LoggerAtEveryLevel();
+        var fixture = ThreeWindowFixture("startDate=2026-03-01", Utc(2026, 3, 1, 0, 0, 0), logger.Object);
+
+        (await fixture.RunAsync(new SyncRequest { From = Utc(2026, 3, 1, 0, 0, 0), To = Utc(2026, 3, 30, 0, 0, 0) }))
+            .Success.Should().BeTrue();
+
+        StartDates(fixture).Should().StartWith("2026-03-01");
+        fixture.State.Vendor.Should().NotContainKey(PositionKey);
+        VerifyLogged(logger, LogLevel.Warning, "window starting 2026-03-01 of device");
+        VerifyLogged(logger, LogLevel.Warning, "run the range again to read it");
+        VerifyLogged(logger, LogLevel.Warning, "the next sync reads it again", Times.Never());
     }
 
     [Fact]
@@ -196,6 +214,8 @@ public partial class TandemE2eSyncTests
         await fixture.RunAsync();
 
         VerifyLogged(logger, LogLevel.Warning, "window starting 2026-03-29");
+        VerifyLogged(logger, LogLevel.Warning, "the next sync reads it again");
+        VerifyLogged(logger, LogLevel.Warning, "run the range again", Times.Never());
     }
 
     private static Fixture ReadAgainFixture(
