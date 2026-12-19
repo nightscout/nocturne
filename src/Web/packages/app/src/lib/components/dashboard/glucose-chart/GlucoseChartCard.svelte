@@ -27,7 +27,7 @@
     GlucoseChartView,
     PredictionDisplayMode as ForecastMode,
     createLegendState,
-    drawnForecast,
+    forecastFor,
     plotPadding,
     type TransformedChartData,
   } from "@nocturne/charts";
@@ -229,6 +229,11 @@
   const effectiveShowPredictions = $derived(
     showPredictions && engine.effectiveShowPredictions && !print.active
   );
+  const predictionOptions = $derived({
+    show: effectiveShowPredictions,
+    displayMode: predictionDisplayMode.current,
+    enabled: predictionEnabled.current,
+  });
 
   // The controls' line is held until the prediction status says nothing will fill it.
   const reservePredictionControls = $derived(
@@ -275,9 +280,7 @@
 
   // ===== MINI OVERVIEW DATA =====
   const miniForecast = $derived(
-    effectiveShowPredictions && predictionEnabled.current && engine.predictionData
-      ? drawnForecast(engine.predictionData.curves, ForecastMode.Main)
-      : []
+    forecastFor(predictionOptions, engine.predictionData, ForecastMode.Main) ?? []
   );
   const miniAxisMax = $derived(engine.glucoseAxisMaxOver(engine.fullXDomain, miniForecast));
   const miniSelectedDomain = $derived<[Date, Date]>(
@@ -369,11 +372,7 @@
         areaMode: chartAreaMode.current,
         areaOpacity: chartAreaOpacity.current,
       }}
-      predictions={{
-        show: effectiveShowPredictions,
-        displayMode: predictionDisplayMode.current,
-        enabled: predictionEnabled.current,
-      }}
+      predictions={predictionOptions}
       onMarkerClick={handleMarkerClick}
       onTimeClick={openDayInReview}
     >

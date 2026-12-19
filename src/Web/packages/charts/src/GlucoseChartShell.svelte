@@ -19,7 +19,7 @@
   import type { ChartLabels } from "./labels.js";
   import type { GlucoseRangePalette } from "./colors.js";
   import type { PredictionOptions } from "./options.js";
-  import { drawnForecast } from "./predictions.js";
+  import { forecastFor } from "./predictions.js";
   import { hourTicks } from "./view/axis-ticks.js";
 
   interface Props {
@@ -89,9 +89,10 @@
   });
 
   const forecast = $derived(
-    predictions?.show && predictions.enabled && view.predictionData
-      ? drawnForecast(
-          view.predictionData.curves,
+    predictions
+      ? forecastFor(
+          predictions,
+          view.predictionData,
           predictions.displayMode,
           view.displayDateRangeWithPredictions.to.getTime()
         )
