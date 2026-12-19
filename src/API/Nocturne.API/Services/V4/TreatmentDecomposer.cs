@@ -327,6 +327,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var sanitizedEventTypeForLog = LogText.Sanitize(treatment.EventType);
         var hasInsulin = treatment.Insulin is > 0;
         var hasCarbs = treatment.Carbs is > 0;
+        // The Nightscout connector reads a pulled bolus's insulin from `insulin` alone, so a dose it pulls
+        // with neither field is empty: it stores nothing, and as an upstream edit it removes its record (Writing).
+        var keepsEmptyDose = !NightscoutPull.IsUnderWay || treatment.Insulin is not null || treatment.Carbs is not null;
 
         HashSet<Type> writes = [];
         void Write<TRecord>(bool when = true) where TRecord : V4Models.IV4Record
@@ -343,7 +346,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var isAnnouncement = false;
         DeviceEventType parsedDeviceEventType = default;
 
-        if (IsTempBasal(eventType))
+        if (TreatmentTypes.IsTempBasal(eventType))
         {
             Write<V4Models.TempBasal>();
             delegateToStateSpan = true;
@@ -373,10 +376,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             // AAPS uploads one meal as two of these, one carrying only the carbs and one only the
             // insulin (CarbsExtension.kt, BolusExtension.kt); each half decomposes into what it
-            // carries, so neither gains a zero-valued twin. A record carrying neither keeps both,
-            // so it still round-trips as the Meal Bolus it was sent as.
-            Write<V4Models.Bolus>(hasInsulin || !hasCarbs);
-            Write<V4Models.CarbIntake>(hasCarbs || !hasInsulin);
+            // carries, so neither gains a zero-valued twin. A record uploaded carrying neither keeps
+            // both, so it still round-trips as the Meal Bolus it was sent as.
+            Write<V4Models.Bolus>(hasInsulin || (!hasCarbs && keepsEmptyDose));
+            Write<V4Models.CarbIntake>(hasCarbs || (!hasInsulin && keepsEmptyDose));
         }
         else if (string.Equals(eventType, TreatmentTypes.CorrectionBolus, StringComparison.OrdinalIgnoreCase)
               || string.Equals(eventType, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase)
@@ -386,7 +389,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             // As with a meal half, a dose type carrying only carbs is a carb intake, and a Carb
             // Correction carrying only insulin is a bolus, so neither drops what it was uploaded with.
-            Write<V4Models.Bolus>(hasInsulin || !hasCarbs);
+            Write<V4Models.Bolus>(hasInsulin || (!hasCarbs && keepsEmptyDose));
             Write<V4Models.CarbIntake>(hasCarbs);
         }
         else if (string.Equals(eventType, TreatmentTypes.CarbCorrection, StringComparison.OrdinalIgnoreCase))
@@ -1169,15 +1172,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         string.Equals(treatment.EventType?.Trim(), TreatmentTypes.ProfileSwitch, StringComparison.OrdinalIgnoreCase)
         || EffectiveProfileSwitch.Is(treatment);
 
-    private static bool IsTempBasal(string? eventType)
-    {
-        if (string.IsNullOrEmpty(eventType))
-            return false;
-
-        return TreatmentTypes.TempBasalEventTypes.Any(
-            t => string.Equals(eventType, t, StringComparison.OrdinalIgnoreCase));
-    }
-
     /// <summary>
     /// Removes what an earlier upload of each treatment wrote under its id that its classification
     /// now leaves out: a Note that became an effective profile switch, the carb half of a meal edited
@@ -1190,7 +1184,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <remarks>
     /// The removal is system-attributed: a user tombstone would stop a later upload that writes the
     /// table again from re-creating the row (<see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>).
-    /// A treatment Nocturne does not store writes nothing and removes nothing. A bolus or carbs under a
+    /// A treatment Nocturne does not store gets here only as an upstream edit (<see cref="Writing"/>), and
+    /// removes every row of its record. A bolus or carbs under a
     /// temp basal's id is refused before it gets here (<see cref="Writing"/>), so one that does replaced the temp basal.
     /// A history-clamped writer leaves what it would leave unclamped, so its drop and the settle after it run
     /// in a scope that reads as no one (<see cref="TenantJobScope"/>): the rows the clamp hides, the copies
@@ -1209,7 +1204,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var drop = new Drop([], [], SpansRead: !stored.Clamped, [.. hiddenMealCarbs.Distinct(StringComparer.Ordinal)]);
         foreach (var (treatment, c) in written)
         {
-            if (string.IsNullOrEmpty(treatment.Id) || c.ProducesNothing)
+            if (string.IsNullOrEmpty(treatment.Id))
                 continue;
 
             var id = treatment.Id;
@@ -1850,7 +1845,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// The treatments of the batch that write: per legacy id the last version that writes anything,
     /// and every treatment with no legacy id. One that Nocturne does not store writes nothing and keeps
     /// nothing from being written, and so does one settled onto the content id of a record the user
-    /// deleted (<see cref="SettleIdentitiesAsync"/>), which is skipped as a user delete. A bolus or carbs
+    /// deleted (<see cref="SettleIdentitiesAsync"/>), which is skipped as a user delete. An upstream edit of
+    /// a record write-back sent that Nocturne does not store is kept: its record loses every row
+    /// (<see cref="DropAbsentAsync"/>). A bolus or carbs
     /// under a temp basal's legacy id writes nothing while the temp basal is in force, whether it is stored or
     /// an earlier version in the batch; a version that replaces it (a note) ends that, as it does when the
     /// versions are sent one at a time: an AAPS that read a temp basal served with insulin holds it as a bolus under
@@ -1880,7 +1877,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
 
             var c = treatment.Classification;
-            if (c.ProducesNothing)
+            if (c.ProducesNothing && UpstreamEditOf(treatment.Treatment) is null)
             {
                 result.SkippedUnsupported++;
                 result.WritesNothing(treatment.Index);
@@ -3207,7 +3204,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// Whether decomposing <paramref name="treatment"/> again is safe and worthwhile. A treatment
-    /// that stores nothing is not. Nor is a <paramref name="stored"/> one whose type re-derives state
+    /// that stores nothing is not, unless it is an upstream edit, which removes its record
+    /// (<see cref="Writing"/>). Nor is a <paramref name="stored"/> one whose type re-derives state
     /// that later writes have moved on. An override or temporary target resets its span's end, and a
     /// pump suspend or resume reopens or closes the current suspension. A stored profile switch is
     /// decomposed again: <see cref="ProfileActivationWriter"/> rewrites its row in place and settles
@@ -3217,7 +3215,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         var c = ClassifyTreatment(treatment);
         if (c.ProducesNothing)
-            return false;
+            return UpstreamEditOf(treatment) is not null;
 
         var rewritesLaterState = c.WritesSpan
             || (c.Writes<V4Models.DeviceEvent>()
