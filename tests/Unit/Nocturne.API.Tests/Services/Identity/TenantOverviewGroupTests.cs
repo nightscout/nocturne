@@ -31,17 +31,22 @@ namespace Nocturne.API.Tests.Services.Identity;
 /// caller reads, as the overview of everyone orders and flags them, and how many others the group holds, by number only.
 /// </summary>
 [Trait("Category", "Unit")]
-public class TenantOverviewGroupTests
+public class TenantOverviewGroupTests : TenantOverviewDatabases
 {
     private static readonly List<string> GlucoseReader = [Scope.GlucoseRead];
 
     private readonly Guid _subject = Guid.NewGuid();
     private readonly Guid _group = Guid.NewGuid();
-    private readonly DbContextOptions<NocturneDbContext> _options = NewOptions();
+    private readonly DbContextOptions<NocturneDbContext> _options;
     private readonly Mock<ITeamRepository> _teams = InNoGroup();
     private readonly Dictionary<Guid, SensorGlucose> _latest = [];
     private readonly ListLogger<TenantOverviewService> _errors = new();
     private readonly ScriptedRules _rules = new();
+
+    public TenantOverviewGroupTests()
+    {
+        _options = NewOptions();
+    }
 
     [Fact]
     public async Task A_group_lists_the_people_the_caller_reads_in_the_overviews_order_and_counts_the_others()

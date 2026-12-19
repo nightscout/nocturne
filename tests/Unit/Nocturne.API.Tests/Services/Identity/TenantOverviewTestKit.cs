@@ -21,6 +21,29 @@ using Nocturne.Tests.Shared.Infrastructure;
 namespace Nocturne.API.Tests.Services.Identity;
 
 /// <summary>
+/// Owns the databases a test class opens: <see cref="TenantOverviewService"/> reads people on several
+/// threads, so each context gets a connection of its own to a shared-cache database.
+/// </summary>
+public abstract class TenantOverviewDatabases : IDisposable
+{
+    private readonly List<SqliteTestDatabase> _databases = [];
+
+    protected DbContextOptions<NocturneDbContext> NewOptions()
+    {
+        var database = TestDbContextFactory.CreateSqliteSharedCache();
+        lock (_databases)
+            _databases.Add(database);
+        return database.Options;
+    }
+
+    public void Dispose()
+    {
+        foreach (var database in _databases)
+            database.Dispose();
+    }
+}
+
+/// <summary>
 /// The membership store and the per-tenant scope plumbing the cross-tenant overview and review
 /// tests share.
 /// </summary>
@@ -49,11 +72,6 @@ internal static class TenantOverviewTestKit
             .ReturnsAsync(new Dictionary<Guid, Guid>());
         return teams;
     }
-
-    public static DbContextOptions<NocturneDbContext> NewOptions() =>
-        new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options;
 
     public static Guid SeedMembership(
         DbContextOptions<NocturneDbContext> options,

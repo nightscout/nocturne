@@ -26,12 +26,13 @@ using Xunit;
 
 namespace Nocturne.API.Tests.Services.SetupHub;
 
-public class DeviceSetupServiceTests
+public class DeviceSetupServiceTests : IDisposable
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private const string Owner = "owner-subject";
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 10, 29, 3, 0, 0, TimeSpan.Zero));
+    private readonly SqliteTestDatabase _sqlite = TestDbContextFactory.CreateSqlite();
     private readonly NocturneDbContext _db;
     private readonly DeviceSetupService _service;
     private readonly Mock<IDeviceReattributionService> _reattribution = new();
@@ -43,8 +44,7 @@ public class DeviceSetupServiceTests
 
     public DeviceSetupServiceTests()
     {
-        _db = TestDbContextFactory.CreateInMemoryContext($"device_setup_{Guid.NewGuid()}");
-        _db.TenantId = TenantId;
+        _db = _sqlite.CreateContext(TenantId);
         _db.Tenants.Add(new TenantEntity { Id = TenantId, Slug = "own", DisplayName = "Own" });
         _db.SaveChanges();
 
@@ -69,6 +69,12 @@ public class DeviceSetupServiceTests
         _therapySettings.Setup(t => t.GetActionTimeAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Profile5h);
         _therapySettings.Setup(t => t.GetTimezoneAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync("Pacific/Auckland");
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        _sqlite.Dispose();
     }
 
     private Task<DeviceSetup> Setup() => _service.GetAsync(CancellationToken.None);
