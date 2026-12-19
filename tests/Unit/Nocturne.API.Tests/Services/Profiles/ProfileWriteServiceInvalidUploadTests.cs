@@ -47,6 +47,11 @@ public class ProfileWriteServiceInvalidUploadTests
             .Setup(p => p.GetStoredProfileByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string id, CancellationToken _) => Document(id, isValid: null));
         _projection
+            .Setup(p => p.GetStoredProfilesByIdAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => (IReadOnlyDictionary<string, Profile>)ids
+                .Distinct(StringComparer.Ordinal)
+                .ToDictionary(id => id, id => Document(id, isValid: null), StringComparer.Ordinal));
+        _projection
             .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, string>());
     }

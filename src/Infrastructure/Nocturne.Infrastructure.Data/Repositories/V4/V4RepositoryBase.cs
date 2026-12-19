@@ -492,7 +492,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <summary>Returns a single record by its legacy (MongoDB ObjectId) identifier, or null.</summary>
     public async Task<TModel?> GetByLegacyIdAsync(string legacyId, CancellationToken ct = default)
     {
-        var forms = LegacyIdCase.LookupForms(legacyId);
+        var forms = LegacyKeyCase.LookupForms<TEntity>(legacyId);
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entity = await ctx.Set<TEntity>().FirstOrDefaultAsync(e => e.LegacyId != null && forms.Contains(e.LegacyId), ct);
         return entity is null ? null : ToDomain(entity);
@@ -502,7 +502,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     public async Task<IEnumerable<TModel>> GetByLegacyIdsAsync(
         IEnumerable<string> legacyIds, CancellationToken ct = default)
     {
-        var ids = LegacyIdCase.LookupForms(legacyIds);
+        var ids = LegacyKeyCase.LookupForms<TEntity>(legacyIds);
         if (ids.Length == 0) return [];
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
@@ -632,7 +632,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             .ToListAsync(ct);
 
         var all = ctx.Set<TEntity>();
-        var forms = LegacyIdCase.LookupForms(id);
+        var forms = LegacyKeyCase.LookupForms<TEntity>(id);
         if (Guid.TryParse(id, out var guid))
             return await Read(all.Where(OrSyncIdentifier(e => e.Id == guid || (e.LegacyId != null && forms.Contains(e.LegacyId)), id)));
 
@@ -667,7 +667,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     public async Task<IEnumerable<LegacyCorrelation>> GetCorrelationIdsByLegacyIdAsync(
         IEnumerable<string> legacyIds, CancellationToken ct = default)
     {
-        var ids = LegacyIdCase.LookupForms(legacyIds);
+        var ids = LegacyKeyCase.LookupForms<TEntity>(legacyIds);
         if (ids.Length == 0) return [];
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
@@ -704,7 +704,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         if (legacyIds.Count == 0)
             return RecreationBlocks<string>.None.Held;
 
-        var ids = LegacyIdCase.LookupForms(legacyIds);
+        var ids = LegacyKeyCase.LookupForms<TEntity>(legacyIds);
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var deleted = await ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
             .Where(e => e.DeletedAt != null && e.LegacyId != null && ids.Contains(e.LegacyId))
@@ -742,7 +742,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             return [];
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var ids = LegacyIdCase.LookupForms(legacyIds);
+        var ids = LegacyKeyCase.LookupForms<TEntity>(legacyIds);
         var held = ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
             .Where(e => e.LegacyId != null && ids.Contains(e.LegacyId))
             .WhereBlocksRecreation();
@@ -811,6 +811,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <inheritdoc cref="Core.Contracts.V4.Repositories.IV4Repository{T}.GetByGuidRangeAsync" />
+    /// <remarks>The therapy settings table reads many ranges in one query: <see cref="TherapySettingsRepository.GetByGuidRangesAsync"/>.</remarks>
     public async Task<TModel?> GetByGuidRangeAsync(Guid low, Guid high, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
@@ -911,8 +912,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         foreach (var (row, claimed) in claims)
         {
             var id = row.Id;
-            var legacyId = LegacyIdCase.Stored(claimed)!;
-            var forms = LegacyIdCase.LookupForms(legacyId);
+            var legacyId = LegacyKeyCase.Stored<TEntity>(claimed)!;
+            var forms = LegacyKeyCase.LookupForms<TEntity>(legacyId);
             var target = ctx.Set<TEntity>()
                 .IncludingDeleted()
                 .Where(e => e.Id == id && e.LegacyId == null);
@@ -1088,7 +1089,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         await using var ctx = await ContextFactory.CreateAsync(ct);
 
-        var legacyIds = LegacyIdCase.LookupForms(byLegacyId.Keys);
+        var legacyIds = LegacyKeyCase.LookupForms<TEntity>(byLegacyId.Keys);
         var stored = await ctx.Set<TEntity>()
             .Where(e => e.LegacyId != null && legacyIds.Contains(e.LegacyId))
             .ToListAsync(ct);
@@ -1294,7 +1295,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     public virtual async Task<int> DeleteByLegacyIdAsync(string legacyId, WriteOrigin origin, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var forms = LegacyIdCase.LookupForms(legacyId);
+        var forms = LegacyKeyCase.LookupForms<TEntity>(legacyId);
         var rows = ctx.Set<TEntity>().Where(e => e.LegacyId != null && forms.Contains(e.LegacyId));
         return await AuditedSoftDeleteAndBroadcastAsync(
             ctx, rows, $"legacy_id={legacyId}", await UserDeleteOfAsync(ctx, rows, ct), origin, ct);
@@ -1308,7 +1309,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         if (legacyIds.Count == 0 && ids.Count == 0)
             return 0;
 
-        var keys = LegacyIdCase.LookupForms(legacyIds);
+        var keys = LegacyKeyCase.LookupForms<TEntity>(legacyIds);
         Guid[] rows = [.. ids.Distinct()];
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await AuditedSoftDeleteAndBroadcastAsync(
@@ -1689,7 +1690,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         HashSet<TEntity> hidden = [];
         if (lastByLegacyId.Count > 0)
         {
-            var legacyIds = LegacyIdCase.LookupForms(lastByLegacyId.Keys);
+            var legacyIds = LegacyKeyCase.LookupForms<TEntity>(lastByLegacyId.Keys);
             var stored = await ctx.WriteWithHistoryClampLiftedAsync(
                 token => ctx.Set<TEntity>()
                     .Where(e => e.LegacyId != null && legacyIds.Contains(e.LegacyId))
