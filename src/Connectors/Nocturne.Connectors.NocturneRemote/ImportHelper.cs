@@ -1,3 +1,5 @@
+using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -30,6 +32,8 @@ namespace Nocturne.Connectors.NocturneRemote;
 /// </remarks>
 public static class ImportHelper
 {
+    private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<NocturneRemoteConnectorConfiguration>();
+
     /// <summary>
     ///     Prepares a collection of V4 records for import into the local instance.
     /// </summary>
@@ -63,6 +67,26 @@ public static class ImportHelper
                     deviceEvent.DeviceId = null;
                     break;
             }
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    ///     Keys each remote state span under this connector's prefix and the id the remote names it by: its
+    ///     original id, or else its row id. The store holds one live span per original id whatever its source,
+    ///     so a span the remote stored under the key a local connector also writes would otherwise share that
+    ///     connector's row. A Profile span keeps its id, which the profile activation it is published as is
+    ///     keyed by.
+    /// </summary>
+    public static List<StateSpan> PrepareStateSpansForImport(IEnumerable<StateSpan> spans)
+    {
+        var list = spans.ToList();
+        foreach (var span in list.Where(span => span.Category != StateSpanCategory.Profile))
+        {
+            if ((span.OriginalId ?? span.Id) is { Length: > 0 } id)
+                span.OriginalId = LegacyIds.Of(LegacyIdCase.Stored(id));
+            span.Id = null;
         }
 
         return list;

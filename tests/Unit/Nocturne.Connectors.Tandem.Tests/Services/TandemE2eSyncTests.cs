@@ -2096,6 +2096,7 @@ public partial class TandemE2eSyncTests
         public int SkippedDeleted => 0;
 
         public int Refused => 0;
+        public int HeldByAnotherSource => 0;
 
         private static Task<bool> Record<T>(List<T> sink, IEnumerable<T> records)
         {
