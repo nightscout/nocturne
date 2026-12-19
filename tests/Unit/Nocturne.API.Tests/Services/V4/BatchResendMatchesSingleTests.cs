@@ -263,8 +263,8 @@ public class BatchResendMatchesSingleTests : IDisposable
     [Fact]
     public async Task Activity_BatchResend_UpdatesTheHeartRateRow()
     {
-        var decomposer = new ActivityDecomposer(
-            new ActivityRecordRepository(_context.AsFactory(), TimeProvider.System), Mock.Of<IStateSpanRepository>(), Mock.Of<ISleepService>(), TimeProvider.System, NullLogger<ActivityDecomposer>.Instance);
+        var decomposer = ActivityDecomposerDoubles.Build(
+            new ActivityRecordRepository(_context.AsFactory(), TimeProvider.System));
 
         Activity HeartRate(int bpm) => new()
         {

@@ -2096,6 +2096,7 @@ public partial class TandemE2eSyncTests
         public int SkippedDeleted => 0;
 
         public int Refused => 0;
+        public int HeldByAnotherSource => 0;
 
         private static Task<bool> Record<T>(List<T> sink, IEnumerable<T> records)
         {
@@ -2235,6 +2236,8 @@ public partial class TandemE2eSyncTests
             OpenStateSpanReads.Add(category);
             return Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>(OpenStateSpans));
         }
+        public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(StateSpanCategory category, IReadOnlyCollection<string> originalIds, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<StateSpan>>([]);
         public Task<bool> PublishProfileActivationsAsync(IEnumerable<ProfileActivation> activations, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
         public Task<bool> PublishSystemEventsAsync(IEnumerable<SystemEvent> systemEvents, string source, WriteOrigin origin, CancellationToken ct = default) =>

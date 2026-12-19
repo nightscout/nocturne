@@ -2548,13 +2548,14 @@ public class StateSpanRepositoryTests : IDisposable
         await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Exercise, "Running", 8, "act-deleted"), WriteOrigin.Live);
         (await _repository.DeleteStateSpanAsync("act-deleted", WriteOrigin.Live)).Should().NotBeEmpty();
 
-        var created = (await _repository.CreateActivitiesAsStateSpansAsync(
+        var created = await _repository.CreateActivitiesAsStateSpansAsync(
         [
             Span(StateSpanCategory.Exercise, "Running", 8, "act-deleted"),
             Span(StateSpanCategory.Illness, "Flu", 10, "act-fresh"),
-        ], WriteOrigin.Live)).ToList();
+        ], WriteOrigin.Live);
 
         created.Select(s => s.OriginalId).Should().Equal("act-fresh");
+        created.SkippedDeleted.Should().Be(1);
         (await RowsForAsync("act-deleted")).Should().ContainSingle().Which.DeletedAt.Should().NotBeNull();
     }
 
@@ -2564,17 +2565,37 @@ public class StateSpanRepositoryTests : IDisposable
         await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Exercise, "Running", 8, "act-stored"), WriteOrigin.Live);
         var savesBefore = _saves.Count;
 
-        var created = (await _repository.CreateActivitiesAsStateSpansAsync(
+        var created = await _repository.CreateActivitiesAsStateSpansAsync(
         [
             Span(StateSpanCategory.Exercise, "Running", 8, "act-stored", endHour: 9),
             Span(StateSpanCategory.Illness, "Flu", 10, "act-a"),
             Span(StateSpanCategory.Travel, "Flight", 12, "act-b"),
-        ], WriteOrigin.Live)).ToList();
+        ], WriteOrigin.Live);
 
         _saves.Count.Should().Be(savesBefore + 1);
         created.Select(s => s.OriginalId).Should().Equal("act-stored", "act-a", "act-b");
         created[0].EndTimestamp.Should().Be(BatchDay.AddHours(9));
+        created.Updated.Select(s => s.OriginalId).Should().Equal("act-stored");
+        created.Unchanged.Should().BeEmpty();
+        created.Created.Select(s => s.OriginalId).Should().Equal("act-a", "act-b");
+        created.SkippedDeleted.Should().Be(0);
         (await RowsForAsync("act-stored")).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task CreateActivitiesAsStateSpansAsync_ASpanTheRowAlreadyHolds_IsUnchanged()
+    {
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Exercise, "Running", 8, "act-stored"), WriteOrigin.Live);
+
+        var written = await _repository.CreateActivitiesAsStateSpansAsync(
+        [
+            Span(StateSpanCategory.Exercise, "Running", 8, "act-stored"),
+            Span(StateSpanCategory.Illness, "Flu", 10, "act-a"),
+        ], WriteOrigin.Live);
+
+        written.Unchanged.Select(s => s.OriginalId).Should().Equal("act-stored");
+        written.Updated.Should().BeEmpty();
+        written.Created.Select(s => s.OriginalId).Should().Equal("act-a");
     }
 
     // --- Restore and supersession ---
@@ -3164,13 +3185,13 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task UpsertStateSpanAsync_ASpanMovedToAnotherCategory_NamesItsOldFormAmongTheDeleted()
+    public async Task BulkUpsertAsync_AFoldMovingASpanToAnotherCategory_NamesItsOldFormAmongTheDeleted()
     {
         var (repository, changes) = AnnouncingRepository();
         var first = await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-move"), WriteOrigin.Live);
         changes.Announced.Clear();
 
-        await repository.UpsertStateSpanAsync(Span(StateSpanCategory.TemporaryTarget, "Custom", 8, "ov-move"), WriteOrigin.Live);
+        await repository.BulkUpsertAsync([Span(StateSpanCategory.TemporaryTarget, "Custom", 8, "ov-move")], WriteOrigin.Live);
 
         var change = changes.Announced.Should().ContainSingle().Subject;
         change.Updated.Cast<StateSpan>().Should().ContainSingle().Which.Category.Should().Be(StateSpanCategory.TemporaryTarget);

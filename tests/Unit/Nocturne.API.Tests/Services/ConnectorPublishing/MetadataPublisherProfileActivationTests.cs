@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
@@ -49,6 +50,7 @@ public sealed class MetadataPublisherProfileActivationTests : IDisposable
             Mock.Of<IFoodService>(),
             Mock.Of<IConnectorFoodEntryService>(),
             Mock.Of<IActivityService>(),
+            ActivityDecomposerDoubles.Build(),
             _stateSpans.Object,
             Mock.Of<ISystemEventRepository>(),
             Mock.Of<INoteRepository>(),
@@ -58,7 +60,7 @@ public sealed class MetadataPublisherProfileActivationTests : IDisposable
             Mock.Of<ISleepService>(),
             Mock.Of<ITenantOwnerResolver>(),
             new SettableTenantAccessor(),
-            new DecomposedActivityKeys(_context.AsFactory()),
+            new DecomposedActivityKeys(_context.AsFactory(), TimeProvider.System),
             ProfileActivationTestDeps.Repository(_context),
             ProfileActivationTestDeps.Writer(_context),
             new TestAuditActor(),

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
@@ -415,9 +416,21 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
             DataSource = DataSources.NightscoutConnector,
         };
 
-        await Decomposer().ResolveStoredIdentitiesAsync([pulled]);
+        using (NightscoutPull.Begin())
+            await Decomposer().ResolveStoredIdentitiesAsync([pulled]);
 
         pulled.Id.Should().Be("meal-split");
+
+        var uploaded = new Treatment
+        {
+            Id = MongoObjectId.Coerce(PreBolusSplit.WriteBackCarbsId("meal-split")),
+            EventType = "Carb Correction",
+            Mills = At,
+            Carbs = 40,
+            DataSource = DataSources.NightscoutConnector,
+        };
+        await Decomposer().ResolveStoredIdentitiesAsync([uploaded]);
+        uploaded.Id.Should().NotBe("meal-split", "an upload that claims the connector as its source is no pull");
     }
 
     [Fact]

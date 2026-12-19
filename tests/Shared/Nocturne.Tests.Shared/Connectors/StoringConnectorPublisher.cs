@@ -55,6 +55,8 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public DateTime? Watermark { get; set; }
     public int Refused => 0;
 
+    public int HeldByAnotherSource => 0;
+
     /// <summary>The rows the store would hold, keyed by record type name and key.</summary>
     public IReadOnlyDictionary<(string Type, string Key), object> Stored
     {
@@ -280,6 +282,15 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                 .Where(held => held.Key.Type == nameof(StateSpan)
                     && held.Value is StateSpan { EndTimestamp: null } span && span.Category == category)
                 .ToDictionary(held => held.Key.Key, held => ((StateSpan)held.Value).StartTimestamp));
+    }
+
+    public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(StateSpanCategory category, IReadOnlyCollection<string> originalIds, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyList<StateSpan>>([.. originalIds
+                .Select(id => _stored.GetValueOrDefault((nameof(StateSpan), id)))
+                .OfType<StateSpan>()
+                .Where(span => span.Category == category)]);
     }
     public Task<bool> PublishProfileActivationsAsync(IEnumerable<ProfileActivation> activations, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(activations);
     public Task<bool> PublishSystemEventsAsync(IEnumerable<SystemEvent> systemEvents, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(systemEvents);

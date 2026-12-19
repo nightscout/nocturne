@@ -20,7 +20,7 @@ public static class ConnectorWrittenRows
     /// declares none keys its records by its data source id, which ends in <c>-connector</c>.
     /// </summary>
     public static readonly IReadOnlyList<string> DeclaredLegacyIdPrefixes =
-        ["carelink", "dexcom", "eversense", "libre", "glooko", "mylife", "tandem", "tidepool", "twiist"];
+        ["carelink", "dexcom", "eversense", "libre", "glooko", "mylife", "nocturneremote", "tandem", "tidepool", "twiist"];
 
     /// <summary>The tables the Nocturne Remote connector's V4 crawl writes.</summary>
     public static readonly IReadOnlyList<string> NocturneRemoteCrawledTables =

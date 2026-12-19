@@ -31,7 +31,7 @@ internal static partial class PublishedStack
     /// with the major version that made it, so a change of major needs an upgrade path for the
     /// compose volume and for the Home Assistant app's <c>/data/postgres</c>.
     /// </summary>
-    public const string PostgresImageTag = "17.6";
+    public const string PostgresImageTag = "17.12";
 
     /// <summary>A lower-case domain name of two or more labels, none starting or ending with a hyphen.</summary>
     public const string DomainPattern = @"([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}";

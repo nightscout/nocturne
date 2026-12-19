@@ -18,7 +18,9 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
@@ -128,7 +130,8 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         await using var scope = OpenTenantScope();
         var raised = new Raised(WriteBack(upstream, scope.ServiceProvider));
         var service = ActivatorUtilities.CreateInstance<TreatmentService>(scope.ServiceProvider, (IDataEventSink<Treatment>)raised);
-        var publisher = ActivatorUtilities.CreateInstance<TreatmentPublisher>(scope.ServiceProvider, (ITreatmentService)service);
+        var publisher = ConnectorStoreFailures<ITreatmentPublisher>.Over(
+            ActivatorUtilities.CreateInstance<TreatmentPublisher>(scope.ServiceProvider, (ITreatmentService)service));
         (await publisher.PublishTreatmentsAsync(pulled, DataSources.NightscoutConnector, WriteOrigin.Live)).Should().BeTrue();
         return raised;
     }
@@ -282,6 +285,38 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     }
 
     /// <summary>
+    /// An upstream edit that changes a record's kind moves it into another table, whose row the edit writes. The
+    /// record still went upstream, so its delete removes the edited copy.
+    /// </summary>
+    [Fact]
+    public async Task ARecordWhoseKindChangedUpstream_DeletedInNocturne_LosesTheEditedCopyUpstream()
+    {
+        var legacyId = MongoObjectId.NewObjectId();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        await CreateAsync(upstream, new Treatment
+        {
+            Id = legacyId,
+            EventType = "Correction Bolus",
+            Insulin = 1.5,
+            CreatedAt = At(UniqueSlot()),
+            DataSource = Uploader,
+        });
+        var changed = Held(upstream).Single();
+        changed["eventType"] = "Carb Correction";
+        changed.Remove("insulin");
+        changed.Remove("amount");
+        changed["carbs"] = 15;
+        await PullAsync(upstream, [changed]);
+        (await BolusesAsync(legacyId)).Should().BeEmpty();
+        (await CarbIntakesAsync(legacyId)).Should().ContainSingle().Which.Amount.Should().Be(15);
+
+        await DeleteAsync(upstream, legacyId);
+
+        upstream.Writes.Count(m => m == HttpMethod.Delete).Should().Be(1);
+        upstream.Documents.Should().BeEmpty();
+    }
+
+    /// <summary>
     /// A meal stored as one record goes upstream as its bolus and its carbs. Each document pulled back
     /// unchanged is an echo. One changed upstream names the whole meal's record, which it cannot be
     /// written to alone, so the meal is kept as it is.
@@ -344,6 +379,52 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
             .Which.Should().Be(new StoredRow(5, Uploader, true, FingerprintOf(held)));
         var again = await PullAsync(upstream, [held]);
         again.Updated.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A temp basal a V4 client wrote with its own sync identifier serves it through the Nightscout API, so an
+    /// edit sent back as it was read keeps it, and write-back sends it upstream with the edit.
+    /// </summary>
+    [Fact]
+    public async Task ATempBasalAV4ClientWroteWithASyncIdentifier_ServesIt_AndItsEditTakesItUpstream()
+    {
+        var slot = UniqueSlot();
+        var legacyId = MongoObjectId.NewObjectId();
+        await using (var scope = OpenTenantScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ITempBasalRepository>().CreateAsync(new TempBasal
+            {
+                StartTimestamp = slot.UtcDateTime,
+                EndTimestamp = slot.UtcDateTime.AddMinutes(30),
+                Rate = 1.25,
+                Origin = TempBasalOrigin.Algorithm,
+                LegacyId = legacyId,
+                DataSource = "v4-client",
+                SyncIdentifier = "v4-sync-1",
+            }, WriteOrigin.Live);
+        }
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        upstream.Seed(new JsonObject
+        {
+            ["_id"] = legacyId,
+            ["eventType"] = "Temp Basal",
+            ["absolute"] = 1.25,
+            ["duration"] = 30,
+            ["created_at"] = At(slot),
+        }, asObjectId: true);
+
+        Treatment served;
+        await using (var scope = OpenTenantScope())
+            served = (await scope.ServiceProvider.GetRequiredService<ITreatmentService>().GetTreatmentByIdAsync(legacyId))!;
+        served.SyncIdentifier.Should().Be("v4-sync-1");
+
+        served.Absolute = 1.5;
+        served.Rate = 1.5;
+        await UpdateAsync(upstream, legacyId, served);
+
+        var held = upstream.Documents.Should().ContainSingle().Which.Document;
+        ((double)held["absolute"]!).Should().Be(1.5);
+        ((string?)held["syncIdentifier"]).Should().Be("v4-sync-1");
     }
 
     /// <summary>
@@ -429,16 +510,19 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     }
 
     [Fact]
-    public async Task WasSentUpstream_IsAnsweredForARecordWriteBackSent()
+    public async Task GetSentRowsAsync_NamesTheBolusRowOfAMealWriteBackSent_AndNotOneItRefused()
     {
         var sent = MongoObjectId.NewObjectId();
         var local = MongoObjectId.NewObjectId();
         await CreateAsync(new FakeNightscoutTreatments("15.0.8"), Meal(sent, UniqueSlot()));
         await CreateAsync(new Refusing(), Meal(local, UniqueSlot()));
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var sentRow = await db.Boluses.AsNoTracking().Where(b => b.LegacyId == sent).Select(b => b.Id).SingleAsync();
+        var localRow = await db.Boluses.AsNoTracking().Where(b => b.LegacyId == local).Select(b => b.Id).SingleAsync();
 
         await using var scope = OpenTenantScope();
-        (await scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>().GetSentUpstreamAsync([sent, local]))
-            .Should().BeEquivalentTo([sent]);
+        (await scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>().GetSentRowsAsync([sentRow, localRow]))
+            .Should().BeEquivalentTo([sentRow]);
     }
 
     /// <summary>
@@ -517,12 +601,6 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         var sentEdit = Meal(sentBefore, sentSlot, preBolus: 15);
         sentEdit.Insulin = 5;
         await UpdateAsync(new Refusing(), sentBefore, sentEdit);
-
-        await using (var scope = OpenTenantScope())
-        {
-            (await scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>().GetSentUpstreamAsync([neverSent, sentBefore]))
-                .Should().BeEquivalentTo([sentBefore]);
-        }
 
         (await BolusesAsync(neverSent)).Should().ContainSingle().Which.SentFingerprint.Should().BeNull();
         (await CarbIntakesAsync(neverSent)).Should().ContainSingle().Which.SentFingerprint.Should().BeNull();
@@ -681,12 +759,11 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         var held = new FakeNightscoutTreatments("15.0.8");
         var upstream = new Interposed(held);
         Raised? between = null;
-        IReadOnlySet<string>? sentBetween = null;
+        StoredRow? stampBetween = null;
         upstream.OnAccepted = async () =>
         {
             between = await PullAsync(upstream, Held(held));
-            await using var scope = OpenTenantScope();
-            sentBetween = await scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>().GetSentUpstreamAsync([legacyId]);
+            stampBetween = (await BolusesAsync(legacyId)).Single();
         };
 
         await CreateAsync(upstream, Meal(legacyId, UniqueSlot()));
@@ -694,11 +771,10 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         between.Should().NotBeNull();
         between!.Created.Should().BeEmpty();
         between.Updated.Should().BeEmpty();
-        sentBetween.Should().BeEmpty();
-        (await BolusesAsync(legacyId)).Should().ContainSingle().Which.Amount.Should().Be(2);
-        await using var after = OpenTenantScope();
-        (await after.ServiceProvider.GetRequiredService<IWriteBackSentRecords>().GetSentUpstreamAsync([legacyId]))
-            .Should().BeEquivalentTo([legacyId]);
+        stampBetween!.SentFingerprint.Should().BeNull();
+        var stored = (await BolusesAsync(legacyId)).Should().ContainSingle().Subject;
+        stored.Amount.Should().Be(2);
+        stored.SentFingerprint.Should().Be(FingerprintOf(Held(held).Single()));
     }
 
     /// <summary>

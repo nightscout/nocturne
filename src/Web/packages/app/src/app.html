@@ -5,6 +5,24 @@
     <link rel="icon" href="%sveltekit.assets%/logos/nocturne.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     %sveltekit.head%
+    <!--
+      Before first paint, for the watercolour stills in the server's HTML: which surface CSS shows,
+      read after mode-watcher's script above has set the theme class; this device's stored
+      presentation (illustrations.svelte.ts), so `off` never shows one; and whether the browser
+      saves data, which hides the incidental ones (app.css).
+    -->
+    <script nonce="%sveltekit.nonce%">
+      (function () {
+        var root = document.documentElement;
+        root.dataset.nwcSurface = root.classList.contains("dark") ? "dark" : "light";
+        var stored = null;
+        try {
+          stored = localStorage.getItem("nocturne-illustrations");
+        } catch (e) {}
+        if (stored === "still" || stored === "off") root.dataset.nwcPresentation = stored;
+        if (navigator.connection && navigator.connection.saveData) root.dataset.saveData = "";
+      })();
+    </script>
   </head>
   <body data-sveltekit-preload-data="hover">
     <div style="display: contents">%sveltekit.body%</div>

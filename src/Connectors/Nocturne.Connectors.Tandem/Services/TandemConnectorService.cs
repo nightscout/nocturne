@@ -290,7 +290,7 @@ public partial class TandemConnectorService
 
         var records = MapEvents(pump, allEvents, clock, fetchedThrough, config);
         var (exercise, running) = ExercisesOf(
-            pump, records.ExerciseSpans, allEvents, clockChanges, held, position?.Running, time,
+            pump, records.ExerciseSpans, allEvents, clockChanges, held, position?.Running, time, now,
             readToNewest: fetchedThrough is not null && answered);
         var stretches = allEvents
             .Where(e => TandemEventClasses.ForEvent(e) == TandemEventClass.Basal)
@@ -319,7 +319,8 @@ public partial class TandemConnectorService
     /// Removes the events of <paramref name="events"/> dated after <see cref="DeviceClockSkew.LatestCredible"/>
     /// by <paramref name="clock"/>: a pump clock that ran ahead logged them, and they have not happened yet.
     /// </summary>
-    private void DropEventsAhead(List<TandemPumpEvent> events, TandemPumpClock clock, DateTime now)
+    /// <returns>How many events were removed.</returns>
+    private int DropEventsAhead(List<TandemPumpEvent> events, TandemPumpClock clock, DateTime now)
     {
         var latestCredible = DeviceClockSkew.LatestCredible(now);
         var ahead = events.RemoveAll(e => clock.ToUtc(e) > latestCredible);
@@ -327,6 +328,7 @@ public partial class TandemConnectorService
             _logger.LogWarning(
                 "[{Source}] {Count} pump events are dated after {LatestCredible:yyyy-MM-dd HH:mm} UTC and are not published: the pump clock ran ahead",
                 ConnectorSource, ahead, latestCredible);
+        return ahead;
     }
 
     /// <summary>

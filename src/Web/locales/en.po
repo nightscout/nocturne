@@ -60777,9 +60777,8 @@ msgstr "Minutes without new data before status changes from stale to inactive"
 msgid "Enable write-back"
 msgstr "Enable write-back"
 
-#: src/lib/config/connector-property-labels.svelte.ts
-msgid "Allow writing data back to the source service"
-msgstr "Allow writing data back to the source service"
+#~ msgid "Allow writing data back to the source service"
+#~ msgstr "Allow writing data back to the source service"
 
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Write-back batch size"
@@ -65194,3 +65193,35 @@ msgstr "This Nocturne server has no GitHub app for app builds."
 #: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
 msgid "How the server operator configures app builds"
 msgstr "How the server operator configures app builds"
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Send the records you add or change in Nocturne to the source"
+msgstr "Send the records you add or change in Nocturne to the source"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Relaying again."
+msgstr "Relaying again."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Still stopped. The relay says that the plan is stopped."
+msgstr "Still stopped. The relay says that the plan is stopped."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Could not get a plan token from the relay. This server tries again automatically."
+msgstr "Could not get a plan token from the relay. This server tries again automatically."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server is not connected to the relay. Connect again."
+msgstr "This server is not connected to the relay. Connect again."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "<0/> Check now"
+msgstr "<0/> Check now"
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server checks the plan again automatically. If you paid, select Check now."
+msgstr "This server checks the plan again automatically. If you paid, select Check now."
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "You can check again after one minute."
+msgstr "You can check again after one minute."

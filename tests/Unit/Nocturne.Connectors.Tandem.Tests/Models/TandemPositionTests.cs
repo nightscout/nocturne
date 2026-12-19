@@ -19,4 +19,26 @@ public class TandemPositionTests
     [Fact]
     public void Any_position_is_after_none() =>
         new TandemPosition(0, 0, At).IsAfter(null).Should().BeTrue();
+
+    private static readonly TandemRunningExercise Running = new("tandem_usermode_1100", At);
+
+    [Fact]
+    public void Positions_are_equal_when_every_part_is_and_a_missing_list_is_an_empty_one()
+    {
+        new TandemPosition(0, 1, At, [Running]).Should().Be(new TandemPosition(0, 1, At, [Running]));
+        new TandemPosition(0, 1, At).Should().Be(new TandemPosition(0, 1, At, []));
+    }
+
+    [Fact]
+    public void Positions_differing_in_any_part_are_not_equal()
+    {
+        var position = new TandemPosition(0, 1, At, [Running]);
+
+        position.Equals(null).Should().BeFalse();
+        position.Equals(new TandemPosition(1, 1, At, [Running])).Should().BeFalse();
+        position.Equals(new TandemPosition(0, 2, At, [Running])).Should().BeFalse();
+        position.Equals(new TandemPosition(0, 1, At.AddSeconds(1), [Running])).Should().BeFalse();
+        position.Equals(new TandemPosition(0, 1, At)).Should().BeFalse();
+        position.Equals(new TandemPosition(0, 1, At, [Running, Running])).Should().BeFalse();
+    }
 }

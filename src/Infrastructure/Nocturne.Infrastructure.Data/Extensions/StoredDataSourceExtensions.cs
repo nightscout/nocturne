@@ -16,10 +16,6 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// A state span uploaded with no source is stored under who entered it or <c>nightscout</c>, each of which names
 /// an uploader, so it is kept. An edit by id (<see cref="EditKeepingSyncKey(ISourcedEntity, Action)"/>) never
 /// claims.
-/// <para>
-/// An upload that carries the Nightscout connector's source is a pull, whatever source its row keeps, and is
-/// recorded as one (<see cref="LiveWriteScope.RecordPull"/>).
-/// </para>
 /// </remarks>
 public static class StoredDataSourceExtensions
 {
@@ -39,15 +35,15 @@ public static class StoredDataSourceExtensions
 
     /// <inheritdoc cref="EditKeepingSyncKey(ISourcedEntity, Action)"/>
     public static void EditKeepingSyncKey(this StateSpanEntity entity, Action edit)
-        => Keep(entity, () => entity.Source, claimable: false, edit, source => entity.Source = source);
+        => Keep(() => entity.Source, claimable: false, edit, source => entity.Source = source);
 
     /// <inheritdoc cref="UpsertKeepingSyncKey(ISourcedEntity, Action)"/>
     public static void UpsertKeepingSyncKey(this StateSpanEntity entity, Action edit)
-        => Keep(entity, () => entity.Source, claimable: true, edit, source => entity.Source = source);
+        => Keep(() => entity.Source, claimable: true, edit, source => entity.Source = source);
 
     /// <inheritdoc cref="UpsertKeepingSyncKey(ISourcedEntity, Action)"/>
     public static void UpsertKeepingSyncKey(this SystemEventEntity entity, Action edit)
-        => Keep(entity, () => entity.Source, claimable: true, edit, source => entity.Source = source);
+        => Keep(() => entity.Source, claimable: true, edit, source => entity.Source = source);
 
     /// <summary>Whether an upsert sent with <paramref name="uploaded"/> claims a row stored with <paramref name="stored"/>.</summary>
     internal static bool UpsertClaims(string? stored, string? uploaded) =>
@@ -58,7 +54,6 @@ public static class StoredDataSourceExtensions
     {
         var syncIdentifier = (entity as ISyncDedupable)?.SyncIdentifier;
         Keep(
-            entity,
             () => entity.DataSource,
             claimable,
             edit,
@@ -70,13 +65,11 @@ public static class StoredDataSourceExtensions
             });
     }
 
-    private static void Keep(object entity, Func<string?> source, bool claimable, Action edit, Action<string?> restore)
+    private static void Keep(Func<string?> source, bool claimable, Action edit, Action<string?> restore)
     {
         var stored = source();
         edit();
         var uploaded = source();
-        if (DataSources.IsNightscoutConnector(uploaded))
-            LiveWriteScope.RecordPull(entity);
         if (!claimable || !UpsertClaims(stored, uploaded))
             restore(stored);
     }

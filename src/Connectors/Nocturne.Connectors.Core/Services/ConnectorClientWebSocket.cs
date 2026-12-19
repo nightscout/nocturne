@@ -10,8 +10,22 @@ namespace Nocturne.Connectors.Core.Services;
 /// client in place of a bare <see cref="ClientWebSocket"/>, with the client's default headers
 /// (<see cref="ConnectorClientHandler"/>).
 /// </summary>
+/// <remarks>
+/// SocketIOClient ends its receive loop on a Close frame without reporting a disconnect, and has no
+/// Engine.IO ping timeout of its own, so a Close frame the peer sent throws from <see cref="ReceiveAsync"/>
+/// and a peer that goes silent fails the receive through the WebSocket's own keep-alive. Either makes the
+/// client report a transport error, which the listener reconnects. The echo of a Close this side sent
+/// is returned, not thrown, so a disconnect this service starts is not reported as a lost connection.
+/// </remarks>
 public sealed class ConnectorClientWebSocket : IWebSocketClient
 {
+    /// <summary>
+    /// How often a ping is sent and how long its pong may take: the Engine.IO ping interval and timeout
+    /// Nightscout advertises, so a peer silent for as long as the site itself would wait is dead.
+    /// </summary>
+    public static readonly WebSocketKeepAlive DefaultKeepAlive =
+        new(TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(20));
+
     private readonly ClientWebSocket _ws = new();
     private readonly IHttpMessageHandlerFactory _handlers;
     private readonly string _clientName;
@@ -19,14 +33,20 @@ public sealed class ConnectorClientWebSocket : IWebSocketClient
     public ConnectorClientWebSocket(
         IHttpMessageHandlerFactory handlers,
         string clientName,
-        HttpRequestHeaders defaultHeaders)
+        HttpRequestHeaders defaultHeaders,
+        WebSocketKeepAlive? keepAlive = null)
     {
         _handlers = handlers;
         _clientName = clientName;
+        var (interval, timeout) = keepAlive ?? DefaultKeepAlive;
+        _ws.Options.KeepAliveInterval = interval;
+        _ws.Options.KeepAliveTimeout = timeout;
         ConnectorClientHandler.CarryDefaultHeaders(_ws.Options, defaultHeaders);
     }
 
     public WebSocketState State => _ws.State;
+
+    public WebSocketKeepAlive KeepAlive => new(_ws.Options.KeepAliveInterval, _ws.Options.KeepAliveTimeout);
 
     public Task ConnectAsync(Uri uri, CancellationToken cancellationToken) =>
         ConnectorClientHandler.ConnectAsync(
@@ -39,8 +59,15 @@ public sealed class ConnectorClientWebSocket : IWebSocketClient
         CancellationToken cancellationToken) =>
         _ws.SendAsync(buffer, messageType, endOfMessage, cancellationToken);
 
-    public Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken) =>
-        _ws.ReceiveAsync(buffer, cancellationToken);
+    public async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
+    {
+        var result = await _ws.ReceiveAsync(buffer, cancellationToken);
+        return result.MessageType == WebSocketMessageType.Close && _ws.State != WebSocketState.Closed
+            ? throw new WebSocketException(
+                WebSocketError.ConnectionClosedPrematurely,
+                $"The site closed the WebSocket ({result.CloseStatus}).")
+            : result;
+    }
 
     public Task CloseAsync(WebSocketCloseStatus closeStatus, string desc, CancellationToken cancellationToken) =>
         _ws.CloseAsync(closeStatus, desc, cancellationToken);
@@ -49,3 +76,7 @@ public sealed class ConnectorClientWebSocket : IWebSocketClient
 
     public void Dispose() => _ws.Dispose();
 }
+
+/// <param name="Interval">How often the socket sends a ping.</param>
+/// <param name="Timeout">How long a ping may go unanswered before the socket fails.</param>
+public readonly record struct WebSocketKeepAlive(TimeSpan Interval, TimeSpan Timeout);

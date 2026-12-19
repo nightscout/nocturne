@@ -17,8 +17,10 @@ public interface IProfileWriteService
     /// is stored deleted, or deletes the live document its id names.
     /// </summary>
     /// <returns>
-    /// Every profile given, each with its assigned ID, which is the stored document's when it resolved to one. A
-    /// document the user had deleted is not written, announced or allowed to claim the default, and counts in
+    /// Every profile given but those with no store to write (<c>ProfileDecomposer.CarriesWritableStore</c>) whose
+    /// <c>isValid</c> is not false, which are not written, announced or echoed. Each carries its assigned ID, which is
+    /// the stored document's when it resolved to one. A document the user had deleted is echoed whatever stores it
+    /// carries, is not written, announced or allowed to claim the default, and counts in
     /// <see cref="BulkWrite{TRecord}.SkippedDeleted"/>.
     /// </returns>
     Task<BulkWrite<Profile>> CreateProfilesAsync(

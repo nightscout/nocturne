@@ -55,7 +55,7 @@ public sealed class GlookoGuidlessCgmResyncTests : IDisposable
             new PublishSkipTally(),
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
-            NullLogger<GlucosePublisher>.Instance);
+            TimeProvider.System, NullLogger<GlucosePublisher>.Instance);
     }
 
     public void Dispose() => _store.Dispose();

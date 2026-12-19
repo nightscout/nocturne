@@ -19,6 +19,7 @@ using Nocturne.API.Services.Demo;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Clinical.Statistics;
@@ -413,16 +414,16 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
 
         private IActiveProfileResolver Profiles()
         {
-            var profiles = new Mock<IActiveProfileResolver>();
-            profiles.Setup(p => p.GetProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-                .Callback(() => Interlocked.Increment(ref _roundTrips)).ReturnsAsync("Default");
+            var profiles = ActiveProfileResolverMock.WithDefault();
+            profiles.Setup(p => p.GetPermanentActiveAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+                .Callback(() => Interlocked.Increment(ref _roundTrips)).ReturnsAsync(new ActiveProfileAt("Default", null));
             return profiles.Object;
         }
 
         private ITargetRangeScheduleRepository TargetRanges(Guid tenant)
         {
             var ranges = new Mock<ITargetRangeScheduleRepository>();
-            ranges.Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(() =>
+            ranges.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync(() =>
             {
                 Interlocked.Increment(ref _scheduleReads);
                 Interlocked.Increment(ref _roundTrips);
@@ -431,15 +432,13 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
                 if (ScheduleDefect is { } defect)
                     throw defect;
                 return Data.TryGetValue(tenant, out var person) && person.Schedule is { } schedule
-                    ? new TargetRangeSchedule
+                    ? [new TargetRangeSchedule
                     {
                         ProfileName = "Default",
                         Entries = [.. schedule.Select(e => new TargetRangeEntry { Time = e.Time, Low = e.Low, High = e.High })],
-                    }
-                    : null;
+                    }]
+                    : Array.Empty<TargetRangeSchedule>();
             });
-            ranges.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
-                .Callback(() => Interlocked.Increment(ref _roundTrips)).ReturnsAsync([]);
             return ranges.Object;
         }
 
@@ -565,10 +564,8 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
                 Mock.Of<IPatientDeviceRepository>(),
                 services.GetRequiredService<IStatisticsService>(),
                 services.GetRequiredService<TenantClockResolver>(),
-                Mock.Of<IActiveProfileResolver>(),
-                services.GetRequiredService<ITargetRangeScheduleRepository>(),
+                services.GetRequiredService<ITargetRangeResolver>(),
                 insulinDelivery: null!,
-                Time,
                 NullLogger<RangeAnalyticsReader>.Instance);
             return await reader.ReadAsync(from.UtcDateTime, to.UtcDateTime, DiabetesPopulation.Type1Adult, null, CancellationToken.None);
         }

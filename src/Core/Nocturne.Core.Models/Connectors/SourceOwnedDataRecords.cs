@@ -89,5 +89,7 @@ public sealed record SourceTypeStats(
     DateTime? Oldest = null);
 
 /// <summary>What a soft delete of a source's rows removed.</summary>
-/// <param name="DeletedCounts">Rows deleted by <see cref="SourceDataTypes"/> name, non-zero only.</param>
+/// <param name="DeletedCounts">
+/// Records deleted, by <see cref="SourceDataTypes"/> name, counted as a source's summary counts them, non-zero only.
+/// </param>
 public sealed record SourcePurgeResult(IReadOnlyDictionary<string, long> DeletedCounts);

@@ -58,8 +58,8 @@ public partial class TandemConnectorService
     /// <summary>
     /// The events of the days from the start of each exercise that may still be running, back no more than
     /// <see cref="ExerciseHoldLimit"/>, up to the day before <paramref name="fetchFrom"/>, or <c>null</c>
-    /// when those days hold no event. Those exercises are the pump's stored ones in
-    /// <paramref name="open"/> and the one <paramref name="position"/> says the last run read running.
+    /// when those days hold no event or were not all answered. Those exercises are the pump's stored ones in
+    /// <paramref name="open"/> and those <paramref name="position"/> says the last runs read running.
     /// </summary>
     private async Task<HeldExercises?> ReadHeldExercisesAsync(
         TandemConstants.RegionUrls region, string pumperId, TandemBffPump device, TandemPumpKey pump,
@@ -69,7 +69,8 @@ public partial class TandemConnectorService
     {
         var since = now - ExerciseHoldLimit;
         var held = open.Where(row => row.Value >= since).ToDictionary(row => row.Key, row => row.Value, StringComparer.Ordinal);
-        if (position?.Running is { } running && running.Start >= since && TandemUserModeMapper.IsExerciseOf(pump, running.Id))
+        var carried = StillHeld(position?.Running, now).Where(running => TandemUserModeMapper.IsExerciseOf(pump, running.Id)).ToList();
+        foreach (var running in carried)
             held.TryAdd(running.Id, running.Start);
         if (held.Count == 0)
             return null;
@@ -77,48 +78,58 @@ public partial class TandemConnectorService
         var from = PumpDate(held.Values.Min(), time);
         if (FirstEvent(device, time) is { } first)
             from = TimeBounds.Later(from, PumpDate(first, time));
-        var (events, _, _) = await FetchEventsAsync(
+        var (events, _, answered) = await FetchEventsAsync(
             region, pumperId, device.AssignmentId, Chunk(from, fetchFrom.Date.AddDays(-1)), UserModeEventIds, config,
             session, cancellationToken);
-        if (events.Count == 0)
+        if (events.Count == 0 || !answered)
             return null;
 
-        return new HeldExercises(held.Keys.ToHashSet(StringComparer.Ordinal), open, events);
+        return new HeldExercises(
+            held.Keys.ToHashSet(StringComparer.Ordinal), open, events, carried.Count > 0 ? carried.Min(c => c.Start) : null);
     }
 
     /// <summary>
-    /// The exercises a run publishes, and the one it read running. A run reads its own events
-    /// (<paramref name="own"/>) and the held days (<see cref="ReadHeldExercisesAsync"/>) as one list, so a start
-    /// held and a stop of its own make one exercise. It publishes those of its own events, and those of the held
-    /// days that ended or that no row holds open. A run that did not read up to the pump's newest event, with
-    /// every window answered (<paramref name="readToNewest"/>), publishes none that has not ended, since its stop
-    /// can lie past what the run read, and the row stored under its id may hold that end. The one read running
-    /// is kept all the same, so the next run holds its start. A run that did not read the held days keeps the
-    /// one the last run read running (<paramref name="wasRunning"/>) unless an exercise starts or stops in its own
-    /// events, which ends it. The run's own <paramref name="clockChanges"/> serve the held days too: every
-    /// answered window returns every clock change (<see cref="TandemPumpClock"/>).
+    /// Those of <paramref name="running"/> that started within <see cref="ExerciseHoldLimit"/> of <paramref name="now"/>.
     /// </summary>
-    private (List<StateSpan>? Publish, TandemRunningExercise? Running) ExercisesOf(
-        TandemPumpKey pump, List<StateSpan>? own, IReadOnlyList<TandemPumpEvent> events,
-        IReadOnlyList<TandemPumpEvent> clockChanges, HeldExercises? held, TandemRunningExercise? wasRunning,
-        TandemTimeResolver time, bool readToNewest)
-    {
-        if (held is null && !events.Any(e => IsUserMode(e) && TandemUserModeMapper.ChangesExercise(e)))
-            return (Published(own, readToNewest), wasRunning);
+    private static List<TandemRunningExercise> StillHeld(IReadOnlyList<TandemRunningExercise>? running, DateTime now) =>
+        [.. (running ?? []).Where(exercise => exercise.Start >= now - ExerciseHoldLimit)];
 
-        var read = own;
-        var spans = own;
-        if (held is not null)
+    /// <summary>
+    /// The exercises a run publishes, and those it read running. A run reads its own events
+    /// (<paramref name="own"/>) and the held days (<see cref="ReadHeldExercisesAsync"/>) as one list, so a start
+    /// held and a stop of its own make one exercise. It publishes those of its own events, those of the held
+    /// days that ended or that no row holds open, and those that started with or after the earliest the last runs read
+    /// running. A run that did not read up to the pump's newest event, with
+    /// every window answered (<paramref name="readToNewest"/>), publishes none that has not ended, since its stop
+    /// can lie past what the run read, and the row stored under its id may hold that end. Those it read running
+    /// are kept all the same, so the next run holds their starts. A run that did not read the held days keeps
+    /// every one the last runs read running (<paramref name="wasRunning"/>), while it is held, and adds the one
+    /// that starts in its own events: it did not read the days a stop of them can lie in. A stop alone does not
+    /// end one: the next run reads the start again and pairs it with that stop, in the held days or in its own
+    /// first day. The run's own <paramref name="clockChanges"/> serve the
+    /// held days too: every answered window returns every clock change (<see cref="TandemPumpClock"/>).
+    /// </summary>
+    private (List<StateSpan>? Publish, List<TandemRunningExercise> Running) ExercisesOf(
+        TandemPumpKey pump, List<StateSpan>? own, IReadOnlyList<TandemPumpEvent> events,
+        IReadOnlyList<TandemPumpEvent> clockChanges, HeldExercises? held,
+        IReadOnlyList<TandemRunningExercise>? wasRunning, TandemTimeResolver time, DateTime now, bool readToNewest)
+    {
+        if (held is null)
         {
-            HashSet<string> ownIds = [.. (own ?? []).Select(span => span.OriginalId!)];
-            List<TandemPumpEvent> all = [.. events.Concat(held.Events).DistinctBy(e => (e.SequenceGroup, e.SeqNum))];
-            read = [.. new TandemUserModeMapper(_logger, TandemPumpClock.Of(time, all, clockChanges), pump).Map(all.Where(IsUserMode))];
-            spans = [.. read.Where(span => ownIds.Contains(span.OriginalId!)
-                || (held.Ids.Contains(span.OriginalId!)
-                    && (span.EndTimestamp is not null || !held.Open.ContainsKey(span.OriginalId!))))];
+            List<TandemRunningExercise> kept = [.. StillHeld(wasRunning, now)];
+            kept.AddRange(RunningOf(own).Where(running => kept.TrueForAll(k => k.Id != running.Id)));
+            return (Published(own, readToNewest), kept);
         }
 
-        return (Published(spans, readToNewest), RunningOf(read));
+        HashSet<string> ownIds = [.. (own ?? []).Select(span => span.OriginalId!)];
+        List<TandemPumpEvent> all = [.. events.Concat(held.Events).DistinctBy(e => (e.SequenceGroup, e.SeqNum))];
+        var read = new TandemUserModeMapper(_logger, TandemPumpClock.Of(time, all, clockChanges), pump).Map(all.Where(IsUserMode)).ToList();
+        var spans = read.Where(span => ownIds.Contains(span.OriginalId!)
+            || (held.Ids.Contains(span.OriginalId!)
+                && (span.EndTimestamp is not null || !held.Open.ContainsKey(span.OriginalId!)))
+            || (span.StartTimestamp >= held.CarriedFrom && !held.Open.ContainsKey(span.OriginalId!))).ToList();
+
+        return (Published(spans, readToNewest), [.. RunningOf(read)]);
     }
 
     /// <summary>
@@ -128,12 +139,10 @@ public partial class TandemConnectorService
     private static List<StateSpan>? Published(List<StateSpan>? spans, bool readToNewest) =>
         spans is null || readToNewest ? spans : [.. spans.Where(span => span.EndTimestamp is not null)];
 
-    /// <summary>The exercise of <paramref name="spans"/> that started last and has not ended, if any.</summary>
-    // Stryker disable once Linq : one read pairs each start with the next, so no more than one span has not ended
-    private static TandemRunningExercise? RunningOf(IEnumerable<StateSpan>? spans) =>
-        spans?.Where(span => span.EndTimestamp is null).MaxBy(span => span.StartTimestamp) is { } running
-            ? new TandemRunningExercise(running.OriginalId!, running.StartTimestamp)
-            : null;
+    /// <summary>The exercises of <paramref name="spans"/> that have not ended.</summary>
+    private static IEnumerable<TandemRunningExercise> RunningOf(IEnumerable<StateSpan>? spans) =>
+        (spans ?? []).Where(span => span.EndTimestamp is null)
+            .Select(span => new TandemRunningExercise(span.OriginalId!, span.StartTimestamp));
 
     /// <summary>
     /// Reads the pump's log again, once, from the start of each of its stored exercises that has not ended
@@ -149,9 +158,11 @@ public partial class TandemConnectorService
     /// answered and the publish was taken; once every exercise was read, it is never done again. An exercise a
     /// sync runs out of windows in is kept (<see cref="TandemExerciseReadAgain.On"/>), and the next sync reads its
     /// start's days again and goes on from the day after the last one read, so no window is asked for twice
-    /// past them. An exercise that started on or after
-    /// <paramref name="coveredFrom"/>, the first day of the run's own read when every window of it was
-    /// answered, was paired there and is not read again.
+    /// past them. A window that reached the newest event but held an event dated ahead of now
+    /// (<see cref="DropEventsAhead"/>) does not count as read: its exercise is kept the same way and the window
+    /// is read again by a later sync, since the stop dropped may be the one that ends it. An exercise that
+    /// started on or after <paramref name="coveredFrom"/>, the first day of the run's own read when every window
+    /// of it was answered, was paired there and is not read again.
     /// </remarks>
     private async Task ReadOpenExercisesAgainAsync(
         TandemConstants.RegionUrls region, string pumperId, TandemBffPump device, TandemPumpKey pump,
@@ -224,11 +235,11 @@ public partial class TandemConnectorService
                 }
 
                 var clock = TandemPumpClock.Of(time, events, clockChanges);
-                DropEventsAhead(events, clock, now);
+                var credible = DropEventsAhead(events, clock, now) == 0;
                 var spans = new TandemUserModeMapper(_logger, clock, pump)
                     .Map(events.Where(IsUserMode))
                     .ToDictionary(span => span.OriginalId!, StringComparer.Ordinal);
-                var reachedNewest = through >= last;
+                var reachedNewest = through >= last && credible;
                 while (i < rows.Count && PumpDate(rows[i].Value, time) <= through)
                 {
                     var (id, startAt) = rows[i];
@@ -247,10 +258,18 @@ public partial class TandemConnectorService
                     break;
                 }
 
+                if (through >= last)
+                    break;
                 cursor = through.AddDays(1);
             }
 
-            on = settled ? null : new TandemExerciseReadOn(rows[i].Key, cursor.AddDays(-1));
+            if (!settled)
+            {
+                on = new TandemExerciseReadOn(rows[i].Key, cursor.AddDays(-1));
+                break;
+            }
+
+            on = null;
         }
 
         // Stryker disable once Statement,String : a log line
@@ -279,6 +298,8 @@ public partial class TandemConnectorService
     /// <param name="Ids">The exercises held.</param>
     /// <param name="Open">The pump's stored exercises that have not ended.</param>
     /// <param name="Events">The events read.</param>
+    /// <param name="CarriedFrom">When the earliest exercise the position held started, if it held one.</param>
     private sealed record HeldExercises(
-        IReadOnlySet<string> Ids, IReadOnlyDictionary<string, DateTime> Open, List<TandemPumpEvent> Events);
+        IReadOnlySet<string> Ids, IReadOnlyDictionary<string, DateTime> Open, List<TandemPumpEvent> Events,
+        DateTime? CarriedFrom);
 }

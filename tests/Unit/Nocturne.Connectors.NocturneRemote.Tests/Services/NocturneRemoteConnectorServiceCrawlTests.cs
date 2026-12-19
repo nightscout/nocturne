@@ -1460,10 +1460,13 @@ public class NocturneRemoteConnectorServiceCrawlTests
         private readonly bool _honoursWindow;
         private readonly bool _capped;
 
-        internal IReadOnlyList<string> Ids => _records.Select(r => r.Id).ToList();
+        /// <summary>The records' ids as the mirror publishes them: under its prefix, since each is an exercise span.</summary>
+        internal IReadOnlyList<string> Ids => _records.Select(r => Mirrored(r.Id)).ToList();
 
         internal IReadOnlyList<string> IdsFrom(DateTime from) =>
-            _records.Where(r => r.At >= from).Select(r => r.Id).ToList();
+            _records.Where(r => r.At >= from).Select(r => Mirrored(r.Id)).ToList();
+
+        private static string Mirrored(string id) => $"nocturneremote_{id}";
 
         /// <summary>The time of the record at <paramref name="index"/>, one second below the one above it.</summary>
         internal static DateTime At(int index) => Newest.AddSeconds(-index);

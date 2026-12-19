@@ -87,6 +87,15 @@ public interface IMetadataPublisher
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The live state spans of <paramref name="category"/> stored under any of <paramref name="originalIds"/>,
+    /// whatever their source: the rows a publish of those ids writes over.
+    /// </summary>
+    Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Upserts the active-program readings a connector reports as effective
     /// <see cref="ProfileActivation"/>s, keyed by their <see cref="ProfileActivation.SyncIdentifier"/>.
     /// </summary>

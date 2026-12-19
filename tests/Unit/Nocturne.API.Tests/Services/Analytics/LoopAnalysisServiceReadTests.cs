@@ -140,12 +140,11 @@ public class LoopAnalysisServiceReadTests
             Mock.Of<ITempBasalRepository>(),
             Mock.Of<IDeviceEventRepository>(),
             Mock.Of<ISensorGlucoseRepository>(),
-            Mock.Of<ITargetRangeScheduleRepository>(),
-            Mock.Of<IActiveProfileResolver>(),
+            Mock.Of<ITargetRangeResolver>(),
             _statistics.Object,
             aid.Object,
             DeviceDateClockDoubles.Utc(),
-            TimeProvider.System);
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AidSystemMetricsReader>.Instance);
     }
 
     [Fact]
@@ -403,22 +402,6 @@ public class LoopAnalysisServiceReadTests
             .Should().Equal(new ApsLoopState(at.ToMills(), closed));
         LoopAnalysisService.LoopStates([SeriesPoints.Aps(at, null, closedLoop: closedLoop)])
             .Should().Equal(new ApsLoopState(at.ToMills(), closed));
-    }
-
-    [Fact]
-    public async Task ActiveTargetRange_ReadsNowOnce_FromTheTimeProvider()
-    {
-        var now = new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.Zero);
-        var profiles = new Mock<IActiveProfileResolver>();
-        profiles.Setup(r => r.GetProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync("Default");
-        var schedules = new Mock<ITargetRangeScheduleRepository>();
-        var schedule = new TargetRangeSchedule();
-        schedules.Setup(r => r.GetActiveAtAsync("Default", now.UtcDateTime, It.IsAny<CancellationToken>())).ReturnsAsync(schedule);
-
-        var active = await ActiveTargetRange.ScheduleAsync(profiles.Object, schedules.Object, new FakeTimeProvider(now), null, CancellationToken.None);
-
-        active.Should().BeSameAs(schedule);
-        profiles.Verify(r => r.GetProfileNameAsync(now.ToUnixTimeMilliseconds(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]

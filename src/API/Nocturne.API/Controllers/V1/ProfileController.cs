@@ -268,6 +268,9 @@ public class ProfileController : ControllerBase
                 profiles,
                 cancellationToken
             );
+            if (body.ValueKind == System.Text.Json.JsonValueKind.Object && createdProfiles.Count == 0)
+                return BadRequest(ProfileUpdate.NothingToWriteMessage);
+
             var result = createdProfiles.ToArray();
 
             _logger.LogDebug("Created {Count} profiles", result.Length);

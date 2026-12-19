@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -73,10 +74,7 @@ public interface IStateSpanService
         string id,
         CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Create or update a state span (upsert by originalId)
-    /// </summary>
-    /// <returns>Created or updated state span</returns>
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.UpsertStateSpanAsync"/>
     Task<StateSpan> UpsertStateSpanAsync(
         StateSpan stateSpan,
         WriteOrigin origin,
@@ -219,7 +217,7 @@ public interface IStateSpanService
     /// Stores each activity as a <see cref="StateSpan"/> and returns the activities as stored. An activity whose
     /// original id the user deleted is neither written nor returned.
     /// </summary>
-    Task<IEnumerable<Activity>> CreateActivitiesAsync(
+    Task<BulkWrite<Activity>> CreateActivitiesAsync(
         IEnumerable<Activity> activities,
         WriteOrigin origin,
         CancellationToken cancellationToken = default);

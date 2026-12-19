@@ -86,8 +86,8 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         await peer.SendAsync($$"""{"type":"hello","instance_id":"{{instanceId}}","heartbeat_seconds":60}""");
         await NextFrameAsync(peer);
 
-        (await NextFrameAsync(peer)).After.TotalSeconds.Should().BeInRange(
-            RelaySocketSession.MaxHeartbeatSeconds, RelaySocketSession.MaxHeartbeatSeconds + 1);
+        (await NextFrameAsync(peer)).After.Should().BeCloseTo(
+            TimeSpan.FromSeconds(RelaySocketSession.MaxHeartbeatSeconds), FrameLag);
     }
 
     [Fact]
@@ -230,11 +230,311 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         var peer = await OpenAsync();
 
         // The relay closes even when the ended token it pushed first did not arrive.
+        var fetches = EntitlementFetches();
         await CloseAsync(peer, RelayProtocol.CloseCodes.EntitlementEnded);
+        EntitlementFetches().Should().Be(fetches + 1, "the close is checked against a fresh token at once");
         await _rig.Worker.TickAsync(CancellationToken.None);
 
         _rig.Relay.Sockets.Reader.TryRead(out _).Should().BeFalse(
             "a token issued no later than the close does not say the plan is live again");
+    }
+
+    [Fact]
+    public async Task APlanPaidAgainAfterItLapsedRelaysAgainWithinAboutAMinute()
+    {
+        var instanceId = await _rig.ConnectAsync();
+        await OpenAsync();
+        await LapseAsync(instanceId);
+
+        // The renewal lands 10 seconds after the close, as it did when this was found.
+        await TickEveryAsync(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10));
+        _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(RelayEntitlementState.Active);
+
+        var delay = await TimeUntilOpenAsync(TimeSpan.FromSeconds(5), RelayProtocol.EntitlementRefresh);
+        delay.Should().BeLessThanOrEqualTo(
+            RelayWorker.StoppedRecheckFast * 1.25,
+            "a lapsed plan is fetched about every minute, not at the hourly fetch");
+    }
+
+    [Fact]
+    public async Task APlanEndedWithNoGraceDateIsFetchedEveryMinuteFromTheClose()
+    {
+        // A token with no grace_until (no subscription the relay knows of) dates the lapse by the 4403.
+        var instanceId = await _rig.ConnectAsync();
+        await OpenAsync();
+        _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(RelayEntitlementState.Ended);
+        await _rig.Relay.PushPlanAsync(instanceId);
+        await ClosedAsync(RelayProtocol.CloseCodes.EntitlementEnded);
+        var fetches = EntitlementFetches();
+
+        await TickEveryAsync(TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5));
+
+        EntitlementFetches().Should().BeInRange(fetches + 4, fetches + 6);
+    }
+
+    [Fact]
+    public async Task ALapsedPlanIsFetchedEveryMinuteForHalfAnHourThenEveryFewMinutesThenHourly()
+    {
+        var instanceId = await _rig.ConnectAsync();
+        await OpenAsync();
+        await LapseAsync(instanceId);
+        var fetches = EntitlementFetches();
+
+        await TickEveryAsync(TimeSpan.FromSeconds(30), RelayWorker.StoppedFastWindow);
+        EntitlementFetches().Should().BeInRange(fetches + 29, fetches + 31, "one fetch a minute for the first half hour");
+
+        fetches = EntitlementFetches();
+        await TickEveryAsync(TimeSpan.FromSeconds(30), TimeSpan.FromHours(1));
+        EntitlementFetches().Should().BeInRange(fetches + 7, fetches + 9, "7.5 minutes apart at the middle of the jitter");
+
+        _rig.Time.Advance(RelayWorker.StoppedSlowWindow);
+        await _rig.Worker.TickAsync(CancellationToken.None);
+        fetches = EntitlementFetches();
+        await TickEveryAsync(TimeSpan.FromMinutes(1), TimeSpan.FromHours(3));
+        EntitlementFetches().Should().Be(fetches + 3, "a day after the lapse the fetch is hourly again");
+        _rig.Relay.Sockets.Reader.TryRead(out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task APlanAnOperatorEndedIsFetchedHourly()
+    {
+        // Ended with grace_until ahead: the relay issues that only for an operator's end (abuse, or a refund).
+        var instanceId = await _rig.ConnectAsync();
+        await OpenAsync();
+
+        // Tokens issued in the second of the close would be fetched again until one is issued later.
+        _rig.Time.Advance(TimeSpan.FromSeconds(5));
+        var now = _rig.Time.GetUtcNow();
+        _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(
+            RelayEntitlementState.Ended, PaidThrough: now.AddDays(10), GraceUntil: now.AddDays(24));
+        await _rig.Relay.PushPlanAsync(instanceId);
+        await ClosedAsync(RelayProtocol.CloseCodes.EntitlementEnded);
+        var fetches = EntitlementFetches();
+
+        await TickEveryAsync(TimeSpan.FromSeconds(30), RelayProtocol.EntitlementRefresh - TimeSpan.FromMinutes(1));
+        EntitlementFetches().Should().Be(fetches);
+
+        await TickEveryAsync(TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1));
+        EntitlementFetches().Should().Be(fetches + 1);
+    }
+
+    [Fact]
+    public async Task AProcessThatStartsOnALapsedPlanKeepsTheScheduleOfTheLapseRatherThanStartingItAgain()
+    {
+        // Lapsed two hours ago: a restart, or another process taking the lease, reads the same grace_until.
+        var now = _rig.Time.GetUtcNow();
+        await _rig.ConnectAsync(new FakeRelay.TokenShape(
+            RelayEntitlementState.Ended, PaidThrough: now.AddDays(-14).AddHours(-2), GraceUntil: now.AddHours(-2)));
+        var fetches = EntitlementFetches();
+
+        await _rig.Worker.TickAsync(CancellationToken.None);
+        EntitlementFetches().Should().Be(fetches, "the token was fetched at the connect, less than an interval ago");
+
+        await TickEveryAsync(TimeSpan.FromSeconds(30), RelayWorker.StoppedFastWindow);
+        EntitlementFetches().Should().BeInRange(fetches + 3, fetches + 5, "7.5 minutes apart, two hours after the lapse");
+    }
+
+    [Fact]
+    public async Task GraceRunningOutOnThisServersClockStopsTheSocketAndARenewalRelaysAgainWithinAboutAMinute()
+    {
+        // The relay's own close may come later; the instance acts on grace_until by its own clock.
+        _rig.Relay.IdleTimeout = null;
+        var now = _rig.Time.GetUtcNow();
+        var graceUntil = now.AddMinutes(10);
+        var instanceId = await _rig.ConnectAsync(new FakeRelay.TokenShape(
+            RelayEntitlementState.Grace, PaidThrough: graceUntil.AddDays(-14), GraceUntil: graceUntil));
+        await OpenAsync();
+
+        _rig.Time.Advance(graceUntil - now + TimeSpan.FromSeconds(1));
+        await _rig.Worker.TickAsync(CancellationToken.None).WaitAsync(Wait);
+        _rig.Worker.SessionTask.Should().BeNull();
+
+        await TickEveryAsync(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30));
+        _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(RelayEntitlementState.Active);
+
+        var delay = await TimeUntilOpenAsync(TimeSpan.FromSeconds(5), RelayProtocol.EntitlementRefresh);
+        delay.Should().BeLessThanOrEqualTo(RelayWorker.StoppedRecheckFast * 1.25);
+    }
+
+    [Fact]
+    public async Task FetchesThatFailAfterALapseBackOffTowardTheHourlyFetch()
+    {
+        var instanceId = await _rig.ConnectAsync();
+        await OpenAsync();
+        await LapseAsync(instanceId);
+        _rig.Relay.Unreachable = true;
+        var fetches = EntitlementFetches();
+
+        await TickEveryAsync(TimeSpan.FromSeconds(30), TimeSpan.FromHours(2));
+
+        // 1, 2, 4, 8, 16, 32 and 60 minutes apart.
+        EntitlementFetches().Should().BeInRange(fetches + 7, fetches + 8);
+    }
+
+    [Fact]
+    public async Task OnceThePlanRunsAgainTheTokenIsFetchedHourly()
+    {
+        // The clock runs for an hour with the socket open, past every heartbeat the relay would see.
+        _rig.Relay.IdleTimeout = null;
+        var instanceId = await _rig.ConnectAsync();
+        await OpenAsync();
+        await LapseAsync(instanceId);
+        _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(RelayEntitlementState.Active);
+        await TimeUntilOpenAsync(TimeSpan.FromSeconds(5), RelayProtocol.EntitlementRefresh);
+        var fetches = EntitlementFetches();
+
+        await TickEveryAsync(TimeSpan.FromMinutes(1), RelayProtocol.EntitlementRefresh - TimeSpan.FromMinutes(1));
+        EntitlementFetches().Should().Be(fetches, "an active plan goes back to the hourly fetch");
+
+        await TickEveryAsync(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+        EntitlementFetches().Should().Be(fetches + 1);
+    }
+
+    [Fact]
+    public async Task CheckNowOnAPlanPaidAgainFetchesAtOnceAndOpensTheSocket()
+    {
+        var instanceId = await _rig.ConnectAsync();
+        await OpenAsync();
+        await LapseAsync(instanceId);
+        _rig.Time.Advance(RelayPlanCheck.MinInterval);
+        _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(RelayEntitlementState.Active);
+        var fetches = EntitlementFetches();
+
+        var check = _rig.PlanCheck.CheckAsync(CancellationToken.None);
+        await Until(() => _rig.Entitlements.Stored(_rig.Store.Current)?.State == RelayEntitlementState.Active);
+        EntitlementFetches().Should().Be(fetches + 1);
+        await OpenAsync();
+
+        (await check.WaitAsync(Wait)).Should().Be(RelayPlanCheckOutcome.Relaying);
+        _rig.State.Snapshot().Connected.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CheckNowFetchesAtMostOnceAMinuteCountingTheWorkersFetches()
+    {
+        var instanceId = await _rig.ConnectAsync();
+        await OpenAsync();
+        await LapseAsync(instanceId);
+        var fetches = EntitlementFetches();
+
+        (await CheckNowAsync()).Should().Be(RelayPlanCheckOutcome.Stopped);
+        EntitlementFetches().Should().Be(fetches, "the worker stored a token at the close, under a minute ago");
+
+        // One a minute at most: 15 of the 60 signed requests the relay allows an address in 15 minutes.
+        _rig.Time.Advance(TimeSpan.FromMinutes(1));
+        (await CheckNowAsync()).Should().Be(RelayPlanCheckOutcome.Stopped);
+        EntitlementFetches().Should().Be(fetches + 1);
+
+        _rig.Time.Advance(TimeSpan.FromSeconds(59));
+        (await CheckNowAsync()).Should().Be(RelayPlanCheckOutcome.Stopped);
+        EntitlementFetches().Should().Be(fetches + 1);
+
+        await _rig.Worker.TickAsync(CancellationToken.None);
+        EntitlementFetches().Should().Be(fetches + 1, "the check's fetch moves the worker's next one");
+        _rig.Worker.SessionTask.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task CheckNowOnAnExpiredTokenSaysTheRelayDidNotAnswerNotThatThePlanStopped()
+    {
+        await _rig.ConnectAsync();
+        _rig.Relay.Unreachable = true;
+        _rig.Time.Advance(TimeSpan.FromHours(7));
+
+        (await CheckNowAsync()).Should().Be(RelayPlanCheckOutcome.Unreachable);
+        _rig.Time.Advance(TimeSpan.FromSeconds(12));
+        (await CheckNowAsync()).Should().Be(RelayPlanCheckOutcome.Unreachable);
+
+        _rig.Relay.Unreachable = false;
+        _rig.Time.Advance(RelayPlanCheck.MinInterval);
+        var check = _rig.PlanCheck.CheckAsync(CancellationToken.None);
+        await Until(() => _rig.Entitlements.Stored(_rig.Store.Current)?.IsCurrent(_rig.Time.GetUtcNow()) == true);
+        await OpenAsync();
+        (await check.WaitAsync(Wait)).Should().Be(RelayPlanCheckOutcome.Relaying);
+    }
+
+    [Fact]
+    public async Task CheckNowThatReadsAnExpiredTokenSaysTheRelayDidNotAnswer()
+    {
+        // A token stored under a minute ago is read rather than fetched again, and it may expire meanwhile.
+        var instanceId = await _rig.ConnectAsync();
+        var shortLived = _rig.Relay.Mint(
+            instanceId, _rig.Store.Current.Key!.Thumbprint, new FakeRelay.TokenShape(RelayEntitlementState.Ended),
+            lifetime: TimeSpan.FromSeconds(30));
+        (await _rig.Entitlements.AcceptPushedAsync(_rig.Store.Current, shortLived, CancellationToken.None)).Should().NotBeNull();
+        _rig.Time.Advance(TimeSpan.FromSeconds(40));
+        var fetches = EntitlementFetches();
+
+        (await CheckNowAsync()).Should().Be(RelayPlanCheckOutcome.Unreachable);
+        EntitlementFetches().Should().Be(fetches);
+    }
+
+    [Fact]
+    public async Task CheckNowWaitsOutTheRelaysRetryAfter()
+    {
+        await _rig.ConnectAsync(new FakeRelay.TokenShape(RelayEntitlementState.Ended));
+        _rig.Time.Advance(RelayPlanCheck.MinInterval);
+        _rig.Relay.Refusals.Enqueue((HttpStatusCode.TooManyRequests, RelayProtocol.Errors.RateLimited, TimeSpan.FromMinutes(5)));
+        var fetches = EntitlementFetches();
+
+        (await CheckNowAsync()).Should().Be(RelayPlanCheckOutcome.Unreachable);
+        _rig.Time.Advance(TimeSpan.FromMinutes(4));
+        (await CheckNowAsync()).Should().Be(RelayPlanCheckOutcome.Unreachable);
+        EntitlementFetches().Should().Be(fetches + 1);
+
+        _rig.Time.Advance(TimeSpan.FromMinutes(1));
+        (await CheckNowAsync()).Should().Be(RelayPlanCheckOutcome.Stopped);
+        EntitlementFetches().Should().Be(fetches + 2);
+    }
+
+    [Fact]
+    public async Task CheckNowSaysWhenTheServerIsNotConnected()
+    {
+        (await CheckNowAsync()).Should().Be(RelayPlanCheckOutcome.NotConnected);
+        EntitlementFetches().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task CheckNowFetchesNothingForAKeyTheRelayRefused()
+    {
+        await _rig.ConnectAsync(new FakeRelay.TokenShape(RelayEntitlementState.Ended));
+        await _rig.Store.MarkKeyRefusedAsync(_rig.Store.Current.Key!.Thumbprint, CancellationToken.None);
+        _rig.Time.Advance(RelayPlanCheck.MinInterval);
+        var fetches = EntitlementFetches();
+
+        (await CheckNowAsync()).Should().Be(RelayPlanCheckOutcome.NotConnected);
+        EntitlementFetches().Should().Be(fetches);
+    }
+
+    [Fact]
+    public async Task CheckNowWakesTheWorkerSoTheSocketOpensWithoutWaitingForItsNextTick()
+    {
+        var instanceId = await _rig.ConnectAsync();
+        await OpenAsync();
+
+        // The worker's own next fetch is 75 seconds after the last at the top of the jitter, so it is
+        // not due when the check fetches, a minute after.
+        _rig.Worker.Jitter = () => 1.0;
+        await LapseAsync(instanceId);
+        _rig.Time.Advance(RelayPlanCheck.MinInterval);
+        _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(RelayEntitlementState.Active);
+
+        // The worker's loop waits on this fake clock, which nothing advances: only a wake makes it tick.
+        using var stopping = new CancellationTokenSource();
+        await _rig.Worker.StartAsync(stopping.Token);
+        try
+        {
+            // Lets the loop's first tick, which runs at start, finish before the check.
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
+            _rig.Worker.SessionTask.Should().BeNull();
+            (await _rig.PlanCheck.CheckAsync(CancellationToken.None).WaitAsync(Wait))
+                .Should().Be(RelayPlanCheckOutcome.Relaying);
+            _rig.State.Snapshot().Connected.Should().BeTrue();
+        }
+        finally
+        {
+            await _rig.Worker.StopAsync(CancellationToken.None);
+        }
     }
 
     [Fact]
@@ -694,6 +994,56 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     {
         (await _rig.Worker.SessionTask!.WaitAsync(Wait)).Should().Be(code);
         await _rig.Worker.TickAsync(CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Lapses the plan as the relay does once grace runs out unpaid: an ended token with
+    /// <c>grace_until</c> just passed, pushed down the socket, then the 4403.
+    /// </summary>
+    private async Task LapseAsync(string instanceId)
+    {
+        // Later than the token the socket opened with, as a lapse always is: a token issued in the
+        // second of the close is fetched again until one is issued later.
+        _rig.Time.Advance(TimeSpan.FromSeconds(5));
+        var now = _rig.Time.GetUtcNow();
+        _rig.Relay.Plans[instanceId] = new FakeRelay.TokenShape(
+            RelayEntitlementState.Ended, PaidThrough: now.AddDays(-14), GraceUntil: now);
+        await _rig.Relay.PushPlanAsync(instanceId);
+        await ClosedAsync(RelayProtocol.CloseCodes.EntitlementEnded);
+    }
+
+    /// <summary>A "Check now" whose plan is not expected to run, so it does not wait for a socket no tick opens.</summary>
+    private Task<RelayPlanCheckOutcome> CheckNowAsync() => _rig.PlanCheck.CheckAsync(CancellationToken.None).WaitAsync(Wait);
+
+    /// <summary>Ticks the worker every <paramref name="step"/> for <paramref name="span"/>.</summary>
+    private async Task TickEveryAsync(TimeSpan step, TimeSpan span)
+    {
+        for (var elapsed = TimeSpan.Zero; elapsed < span; elapsed += step)
+        {
+            _rig.Time.Advance(step);
+            await _rig.Worker.TickAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// Ticks the worker every <paramref name="step"/> until it opens the socket, as its loop does, and
+    /// returns how long that took.
+    /// </summary>
+    private async Task<TimeSpan> TimeUntilOpenAsync(TimeSpan step, TimeSpan limit)
+    {
+        for (var waited = TimeSpan.Zero; waited <= limit; waited += step)
+        {
+            if (_rig.Worker.SessionTask is not null)
+            {
+                await _rig.Relay.Sockets.Reader.ReadAsync().AsTask().WaitAsync(Wait);
+                return waited;
+            }
+
+            _rig.Time.Advance(step);
+            await _rig.Worker.TickAsync(CancellationToken.None);
+        }
+
+        throw new TimeoutException("The worker did not open the socket.");
     }
 
     /// <summary>Advances the clock a quarter second at a time until the worker opens a socket again.</summary>

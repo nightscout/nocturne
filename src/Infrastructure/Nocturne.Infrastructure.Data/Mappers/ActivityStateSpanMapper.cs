@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -104,6 +103,7 @@ public static class ActivityStateSpanMapper
         return new Activity
         {
             Id = ActivityRouting.SleepActivityId(session),
+            UpstreamIdentifier = session.OriginalId,
             Mills = session.StartMills,
             Type = session.Type == SleepSessionType.Nap ? "nap" : "sleep",
             Duration = durationMinutes,
@@ -111,7 +111,7 @@ public static class ActivityStateSpanMapper
             Notes = MetadataString(session, "notes"),
             Name = MetadataString(session, "name"),
             EnteredBy = MetadataString(session, UploadedAppFields.EnteredByKey) ?? session.SourceApp ?? "nocturne",
-            CreatedAt = session.CreatedAt?.ToString("o", CultureInfo.InvariantCulture),
+            CreatedAt = MapperHelpers.CreatedAtFromReading(session.StartTime),
         };
     }
 

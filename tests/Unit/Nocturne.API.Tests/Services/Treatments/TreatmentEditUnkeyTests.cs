@@ -62,7 +62,7 @@ public class TreatmentEditUnkeyTests
                 carbIntakes: _carbRepo.Object,
                 notes: _noteRepo.Object),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             _logs);
     }
 

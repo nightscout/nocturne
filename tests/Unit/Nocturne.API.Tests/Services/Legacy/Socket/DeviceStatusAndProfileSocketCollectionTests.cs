@@ -60,14 +60,12 @@ public class DeviceStatusAndProfileSocketCollectionTests
     public async Task A_status_update_changes_only_the_fields_it_names_and_keeps_the_state_the_wire_form_does_not_carry()
     {
         var stored = Status(At);
-        stored.DataSource = "connector";
         stored.Uploader = new UploaderStatus { Battery = 50 };
         var before = new DeviceStatus
         {
             Id = StoredId,
             CreatedAt = At,
             Device = "openaps://phone",
-            DataSource = "connector",
             Uploader = stored.Uploader,
         };
         var (collection, service, _) = DeviceStatuses();
@@ -81,7 +79,7 @@ public class DeviceStatusAndProfileSocketCollectionTests
         await collection.ChangeAsync(StoredId, Doc("""{"isCharging":true}"""), [], CancellationToken.None);
 
         saved.Should().BeEquivalentTo(before, options => options.Excluding(s => s.IsCharging).Excluding(s => s.Mills));
-        (saved!.IsCharging, saved.HasUploaderKey, saved.DataSource).Should().Be((true, true, "connector"));
+        (saved!.IsCharging, saved.HasUploaderKey).Should().Be((true, true));
     }
 
     [Fact]
@@ -153,6 +151,20 @@ public class DeviceStatusAndProfileSocketCollectionTests
             .ChangeAsync(StoredId, new JsonObject { ["units"] = "mmol" }, [], CancellationToken.None);
 
         accepted.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_profile_add_of_a_new_one_with_nothing_to_write_answers_nothing_written()
+    {
+        var (collection, writes) = Profiles();
+        writes
+            .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkWrite<Profile>([], 0));
+
+        var answer = await collection.AddAsync(Doc("""{"defaultProfile":"Default","store":{}}"""), CancellationToken.None);
+
+        answer.Should().BeEmpty();
+        writes.Verify(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

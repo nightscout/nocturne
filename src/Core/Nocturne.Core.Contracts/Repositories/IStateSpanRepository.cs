@@ -86,17 +86,24 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Creates or updates a state span, matched by its identifier or original ID.
+    /// Creates or updates a state span by its original id, as a v4 client or a connector writes one: over a
+    /// row of its own source in another category it writes only its start, end and state, and it writes
+    /// nothing over a row of another source it may not claim. A Nightscout pull writes as a v1 or v3 fold does
+    /// (<see cref="BulkUpsertAsync"/>).
     /// </summary>
     /// <returns>The persisted <see cref="StateSpan"/>.</returns>
+    /// <exception cref="V4.Repositories.RecreationBlockedException">A row of another source holds the span's original id.</exception>
     Task<StateSpan> UpsertStateSpanAsync(
         StateSpan stateSpan,
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Upserts <paramref name="stateSpans"/> by original id with one save, leaving the rows
-    /// <see cref="UpsertStateSpanAsync"/> per span in input order would.
+    /// Upserts <paramref name="stateSpans"/> by original id with one save, leaving the rows a save per span in
+    /// input order would. A fold of a v1 or v3 upload writes over the row its original id names, whatever its
+    /// source or category, as Nightscout does, and so does a Nightscout pull. Any other connector's publish is weighed as
+    /// <see cref="UpsertStateSpanAsync"/> weighs it, a span held by another source answering
+    /// <see cref="StateSpanUpsert.HeldByAnotherSource"/>.
     /// </summary>
     /// <returns>Per input span, what the upsert did with it.</returns>
     Task<IReadOnlyList<StateSpanUpsert>> BulkUpsertAsync(
@@ -437,7 +444,7 @@ public interface IStateSpanRepository
     /// The created or updated <see cref="StateSpan"/> records. A span whose original id the user
     /// deleted is not written and not returned.
     /// </returns>
-    Task<IEnumerable<StateSpan>> CreateActivitiesAsStateSpansAsync(
+    Task<V4.Repositories.BulkWrite<StateSpan>> CreateActivitiesAsStateSpansAsync(
         IEnumerable<StateSpan> stateSpans,
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
@@ -460,8 +467,10 @@ public interface IStateSpanRepository
 }
 
 /// <summary>What an upsert did with one state span.</summary>
-/// <param name="Span">The row the span wrote, or the soft-deleted row that blocked it.</param>
+/// <param name="Span">The row the span wrote, or the row that blocked it.</param>
 /// <param name="Outcome">
-/// <see langword="null"/> when a row the user deleted holds the span's original id, so nothing was written.
+/// <see langword="null"/> when a row the user deleted, or one of another source, holds the span's original
+/// id, so nothing was written.
 /// </param>
-public sealed record StateSpanUpsert(StateSpan Span, V4.Repositories.UpsertOutcome? Outcome);
+/// <param name="HeldByAnotherSource">Whether the row that blocked it is a live row of another source.</param>
+public sealed record StateSpanUpsert(StateSpan Span, V4.Repositories.UpsertOutcome? Outcome, bool HeldByAnotherSource = false);

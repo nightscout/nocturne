@@ -49,10 +49,10 @@ public class LegacyIdCaseBackfillPlanTests(RlsCompletenessFixture fx)
         var backfill = new LegacyIdCaseBackfill(new TestNocturneDbContextFactory(ctx), 5_000);
         var table = LegacyIdCaseBackfill.Tables(ctx).FindIndex(t => t.Name == Table);
 
-        var first = await backfill.RunAsync(LegacyIdCaseBackfillPosition.Start with { Table = table });
+        var first = await backfill.RunAsync(LegacyIdCaseScope.Records, LegacyIdCaseBackfillPosition.Start with { Table = table });
         readers.Commands.Clear();
         writes.Commands.Clear();
-        var second = await backfill.RunAsync(first.Next!);
+        var second = await backfill.RunAsync(LegacyIdCaseScope.Records, first.Next!);
 
         first.Lowered.Should().BePositive();
         second.Lowered.Should().BePositive();
