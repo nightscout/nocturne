@@ -221,7 +221,8 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         {
             var restored = await ctx.RestoreDeletedAsync<PatientDeviceEntity>(id, nameof(PatientDevice), token);
             if (IsCgm(restored.DeviceCategory))
-                await GlucoseStreamFlags.RequestHistoryAsync(ctx, token);
+                // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
+                await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, token);
             return PatientDeviceMapper.ToDomainModel(restored);
         }, ct: ct);
     }
@@ -234,7 +235,8 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         {
             var restored = await ctx.RestoreDeletedAsync<PatientDeviceEntity>(ids, nameof(PatientDevice), token);
             if (restored.Restored.Any(d => IsCgm(d.DeviceCategory)))
-                await GlucoseStreamFlags.RequestHistoryAsync(ctx, token);
+                // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
+                await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, token);
             return restored.Map(PatientDeviceMapper.ToDomainModel);
         }, ct: ct);
     }
@@ -245,7 +247,8 @@ public class PatientDeviceRepository : IPatientDeviceRepository
             ? ctx.ExecuteInTransactionAsync(async token =>
             {
                 await ctx.SaveChangesAsync(token);
-                await GlucoseStreamFlags.RequestHistoryAsync(ctx, token);
+                // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
+                await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, token);
             }, ct)
             : ctx.SaveChangesAsync(ct);
 

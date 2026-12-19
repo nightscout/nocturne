@@ -44,7 +44,8 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         public override async Task InitializeAsync()
         {
             await base.InitializeAsync();
-            Provider = TenantReaderData.BuildProvider(AppConnectionString);
+            Provider = TenantReaderData.BuildProvider(
+                AppConnectionString, services => services.AddSingleton(new HistoryCommitMargin(TimeSpan.Zero)));
         }
 
         public override async Task DisposeAsync()
@@ -94,7 +95,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         await using var aTransaction = await a.Database.BeginTransactionAsync();
         a.SensorGlucose.Add(first);
         await a.SaveChangesAsync();
-        await GlucoseStreamFlags.RecomputeAsync(a, [first.Timestamp], default);
+        await GlucoseStreamFlags.RecomputeAsync(a, [first.Timestamp], stamp: true, default);
 
         var writer = Task.Run(async () =>
         {
@@ -102,7 +103,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
             await using var bTransaction = await b.Database.BeginTransactionAsync();
             b.SensorGlucose.Add(second);
             await b.SaveChangesAsync();
-            await GlucoseStreamFlags.RecomputeAsync(b, [second.Timestamp], default);
+            await GlucoseStreamFlags.RecomputeAsync(b, [second.Timestamp], stamp: true, default);
             await bTransaction.CommitAsync();
         });
         (await Task.WhenAny(writer, Task.Delay(StaysBlockedFor))).Should().NotBe(writer,
@@ -185,9 +186,11 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
 
         statements.Count.Should().Be(0, "a delete over the inline limit leaves every bucket to the walk");
         (await WalkRequestedAsync(tenant)).Should().BeTrue();
+        (await WalkRequestedAsync(tenant, ISensorGlucoseRepository.RecomputeStreamsJob)).Should().BeFalse(
+            "a delete's deferred flips are stamped like an inline one, so the person's walk runs, not the daily one");
 
         await using (var scope = Scope(tenant))
-            await Repository(scope).RecomputeStreamsAsync();
+            await Repository(scope).RecomputeStreamsAsync(stampPromoted: true);
         (await MismatchesAsync(tenant)).Should().BeEmpty();
         (await ShownAsync(tenant)).Should().HaveCount(pairs);
     }
@@ -409,9 +412,9 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
 
         await using (var db = Context(tenant))
         {
-            var changed = await GlucoseStreamFlags.RecomputeHistoryAsync(db, pageSize: 3, default);
+            var changed = await GlucoseStreamFlags.RecomputeHistoryAsync(db, pageSize: 3, stamp: false, default);
             changed.Should().Be(rows.Count);
-            (await GlucoseStreamFlags.RecomputeHistoryAsync(db, pageSize: 3, default)).Should().Be(0);
+            (await GlucoseStreamFlags.RecomputeHistoryAsync(db, pageSize: 3, stamp: false, default)).Should().Be(0);
         }
 
         (await MismatchesAsync(tenant)).Should().BeEmpty();
@@ -521,6 +524,193 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         await repository.CreateAsync(Model(at.AddMinutes(1), "libre-connector", "linkup", 200), WriteOrigin.Live);
         sink.Created.Should().BeEmpty("the registered CGM wins the bucket");
         (await MismatchesAsync(tenant)).Should().BeEmpty();
+    }
+
+    /// <summary>Two CGMs' readings in one bucket, the first ranked ahead, so only the first is canonical.</summary>
+    private async Task<TwoStreams> TwoStreamsAsync(Guid tenant, IDataEventSink<Entry>? sink = null, IRecordChangePublisher? changes = null)
+    {
+        await using var scope = Scope(tenant);
+        var devices = Devices(scope);
+        var first = await devices.CreateAsync(Cgm(rank: 1), WriteOrigin.Live);
+        var second = await devices.CreateAsync(Cgm(rank: 2), WriteOrigin.Live);
+        var at = Bucket(DateTime.UtcNow.AddMinutes(-30));
+        var repository = Repository(scope, sink, changes);
+        var ahead = await repository.CreateAsync(Model(at, "a-cgm", "sensor", 120, first.Id), WriteOrigin.Live);
+        var behind = await repository.CreateAsync(Model(at.AddMinutes(1), "b-cgm", "sensor", 130, second.Id), WriteOrigin.Live);
+        (await ShownAsync(tenant)).Should().Equal(ahead.Id);
+        return new TwoStreams(first, second, ahead, behind);
+    }
+
+    private sealed record TwoStreams(PatientDevice First, PatientDevice Second, SensorGlucose Ahead, SensorGlucose Behind);
+
+    private async Task<long> CursorAfterWritesAsync(Guid tenant)
+    {
+        await using var scope = Scope(tenant);
+        await HistorySettle.UntilHorizonPassesAsync(scope.ServiceProvider);
+        return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    }
+
+    private async Task<List<(Guid Id, bool Deleted)>> FeedSinceAsync(Guid tenant, long cursor)
+    {
+        await using var scope = Scope(tenant);
+        await HistorySettle.UntilHorizonPassesAsync(scope.ServiceProvider);
+        return (await Repository(scope).GetCanonicalModifiedSinceAsync(cursor, 100))
+            .Select(h => (h.Record.Id, h.Deleted)).ToList();
+    }
+
+    private async Task<DateTime> StampOfAsync(Guid tenant, Guid id)
+    {
+        await using var scope = Scope(tenant);
+        await using var db = await Factory(scope).CreateAsync();
+        return await db.SensorGlucose.AsNoTracking().Where(e => e.Id == id).Select(e => e.SysUpdatedAt).SingleAsync();
+    }
+
+    /// <summary>
+    /// Ranking the second CGM ahead flips the bucket. A follower reading modified-since from before the
+    /// flip is sent the reading that became canonical, live; it is not sent the demoted one, live or
+    /// as deleted, and that reading's stamp does not move.
+    /// </summary>
+    [Fact]
+    public async Task ARequestedWalkAfterAReRank_SendsTheNewlyCanonicalReading_AndNothingForTheDemotedOne()
+    {
+        var tenant = await SeedTenantAsync();
+        var streams = await TwoStreamsAsync(tenant);
+        var demotedStamp = await StampOfAsync(tenant, streams.Ahead.Id);
+        var cursor = await CursorAfterWritesAsync(tenant);
+
+        await using (var scope = Scope(tenant))
+            await Devices(scope).ReorderAsync([(streams.First.Id, 2), (streams.Second.Id, 1)], WriteOrigin.Live);
+        await using (var scope = Scope(tenant))
+            (await Repository(scope).RecomputeStreamsAsync(stampPromoted: true)).Should().Be(2);
+
+        (await ShownAsync(tenant)).Should().Equal(streams.Behind.Id);
+        (await FeedSinceAsync(tenant, cursor)).Should().Equal([(streams.Behind.Id, false)]);
+        (await StampOfAsync(tenant, streams.Ahead.Id)).Should().Be(demotedStamp);
+    }
+
+    /// <summary>
+    /// The daily walk is a repair: with no requested walk due or held it flips the flags and moves no
+    /// reading's stamp.
+    /// </summary>
+    [Fact]
+    public async Task TheDailyWalk_FlipsTheFlagsWithoutStamping()
+    {
+        var tenant = await SeedTenantAsync();
+        var streams = await TwoStreamsAsync(tenant);
+        var stamp = await StampOfAsync(tenant, streams.Behind.Id);
+        var cursor = await CursorAfterWritesAsync(tenant);
+
+        await using (var scope = Scope(tenant))
+            await Devices(scope).ReorderAsync([(streams.First.Id, 2), (streams.Second.Id, 1)], WriteOrigin.Live);
+        await ClearWalkRequestAsync(tenant);
+        await using (var scope = Scope(tenant))
+            (await Repository(scope).RecomputeStreamsAsync(stampPromoted: false)).Should().Be(2);
+
+        (await ShownAsync(tenant)).Should().Equal(streams.Behind.Id);
+        (await FeedSinceAsync(tenant, cursor)).Should().BeEmpty();
+        (await StampOfAsync(tenant, streams.Behind.Id)).Should().Be(stamp);
+    }
+
+    /// <summary>
+    /// A re-rank requests the stamping walk in the transaction that moves the device. A daily walk that
+    /// reaches the re-ranked buckets first stamps what it makes canonical, so the requested walk that
+    /// follows has nothing left to flip and the feed is the same.
+    /// </summary>
+    [Fact]
+    public async Task TheDailyWalk_StampsWhatItFlipsWhileTheRequestedWalkIsDue()
+    {
+        var tenant = await SeedTenantAsync();
+        var streams = await TwoStreamsAsync(tenant);
+        var demotedStamp = await StampOfAsync(tenant, streams.Ahead.Id);
+        var cursor = await CursorAfterWritesAsync(tenant);
+
+        await using (var scope = Scope(tenant))
+            await Devices(scope).ReorderAsync([(streams.First.Id, 2), (streams.Second.Id, 1)], WriteOrigin.Live);
+        await using (var scope = Scope(tenant))
+            (await Repository(scope).RecomputeStreamsAsync(stampPromoted: false)).Should().Be(2);
+        await using (var scope = Scope(tenant))
+            (await Repository(scope).RecomputeStreamsAsync(stampPromoted: true)).Should().Be(0);
+
+        (await ShownAsync(tenant)).Should().Equal(streams.Behind.Id);
+        (await FeedSinceAsync(tenant, cursor)).Should().Equal([(streams.Behind.Id, false)]);
+        (await StampOfAsync(tenant, streams.Ahead.Id)).Should().Be(demotedStamp);
+    }
+
+    /// <summary>
+    /// A write that hands its bucket to another stream, and a delete that does, each stamp the reading
+    /// that became canonical and announce it as a created reading, as a newly written canonical one is.
+    /// </summary>
+    [Fact]
+    public async Task AnInlineFlip_StampsThePromotedReading_AndAnnouncesIt()
+    {
+        var tenant = await SeedTenantAsync();
+        var sink = new CapturingSink();
+        var changes = new CapturingChanges();
+        var streams = await TwoStreamsAsync(tenant, sink, changes);
+        var cursor = await CursorAfterWritesAsync(tenant);
+        sink.Created.Clear();
+        changes.Batches.Clear();
+
+        await using (var scope = Scope(tenant))
+        {
+            streams.Ahead.Mgdl = 0;
+            await Repository(scope, sink, changes).UpdateAsync(streams.Ahead.Id, streams.Ahead, WriteOrigin.Live);
+        }
+
+        (await ShownAsync(tenant)).Should().Equal(streams.Behind.Id);
+        sink.Created.Should().ContainSingle("the promoted reading reaches a legacy client as a new reading");
+        changes.Created.Should().Equal(streams.Behind.Id);
+        (await FeedSinceAsync(tenant, cursor)).Should().Contain((streams.Behind.Id, false));
+
+        // Deleting the promoted reading hands the bucket to the other stream again.
+        var afterWrite = await CursorAfterWritesAsync(tenant);
+        sink.Created.Clear();
+        changes.Batches.Clear();
+        await using (var scope = Scope(tenant))
+        {
+            streams.Ahead.Mgdl = 120;
+            await Repository(scope, sink, changes).UpdateAsync(streams.Ahead.Id, streams.Ahead, WriteOrigin.Live);
+            await Repository(scope, sink, changes).DeleteAsync(streams.Ahead.Id, WriteOrigin.Live);
+        }
+
+        (await ShownAsync(tenant)).Should().Equal(streams.Behind.Id);
+        sink.Created.Should().ContainSingle();
+        changes.Created.Should().Equal(streams.Behind.Id);
+        (await FeedSinceAsync(tenant, afterWrite)).Should().Contain((streams.Behind.Id, false));
+    }
+
+    /// <summary>A requested walk stamps what it promotes and, as a walk, announces nothing.</summary>
+    [Fact]
+    public async Task ARequestedWalk_AnnouncesNothing()
+    {
+        var tenant = await SeedTenantAsync();
+        var sink = new CapturingSink();
+        var changes = new CapturingChanges();
+        var streams = await TwoStreamsAsync(tenant, sink, changes);
+        sink.Created.Clear();
+        changes.Batches.Clear();
+
+        await using (var scope = Scope(tenant))
+            await Devices(scope).ReorderAsync([(streams.First.Id, 2), (streams.Second.Id, 1)], WriteOrigin.Live);
+        await using (var scope = Scope(tenant))
+            await Repository(scope, sink, changes).RecomputeStreamsAsync(stampPromoted: true);
+
+        sink.Created.Should().BeEmpty();
+        changes.Created.Should().BeEmpty();
+    }
+
+    private sealed class CapturingChanges : IRecordChangePublisher
+    {
+        public List<RecordsChanged> Batches { get; } = [];
+
+        public IEnumerable<Guid> Created => Batches.SelectMany(b => b.Changes)
+            .Where(c => c.RecordType == typeof(SensorGlucose)).SelectMany(c => c.Created.Select(r => ((SensorGlucose)r).Id));
+
+        public Task PublishAsync(RecordsChanged batch, CancellationToken ct)
+        {
+            Batches.Add(batch);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class CapturingSink : IDataEventSink<Entry>
@@ -777,7 +967,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
             (await _test.WalkRequestedAsync(_tenant)).Should().BeTrue("the change requests the tenant's walk");
             await _test.ClearWalkRequestAsync(_tenant);
             await using var scope = _test.Scope(_tenant);
-            await Repository(scope).RecomputeStreamsAsync();
+            await Repository(scope).RecomputeStreamsAsync(stampPromoted: true);
         }
 
         private string Done(string operation)
@@ -813,10 +1003,10 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
     /// Whether the tenant's walk is due: a request is stamped from the API's clock, which the
     /// database's <c>now()</c> need not agree with, and the row is cleared after each check.
     /// </summary>
-    private async Task<bool> WalkRequestedAsync(Guid tenant) =>
+    private async Task<bool> WalkRequestedAsync(Guid tenant, string job = ISensorGlucoseRepository.RecomputeStreamsRequestedJob) =>
         await CountAsync(tenant, $"""
             SELECT count(*) FROM job_ledger
-            WHERE job = '{ISensorGlucoseRepository.RecomputeStreamsJob}' AND tenant_id = '{tenant}' AND next_due_at IS NOT NULL
+            WHERE job = '{job}' AND tenant_id = '{tenant}' AND next_due_at IS NOT NULL
             """) > 0;
 
     private async Task ClearWalkRequestAsync(Guid tenant)
@@ -824,7 +1014,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
         await using var cmd = new NpgsqlCommand(
-            $"DELETE FROM job_ledger WHERE job = '{ISensorGlucoseRepository.RecomputeStreamsJob}' AND tenant_id = '{tenant}'", conn);
+            $"DELETE FROM job_ledger WHERE job IN ('{ISensorGlucoseRepository.RecomputeStreamsJob}', '{ISensorGlucoseRepository.RecomputeStreamsRequestedJob}') AND tenant_id = '{tenant}'", conn);
         await cmd.ExecuteNonQueryAsync();
     }
 
@@ -874,9 +1064,10 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
     private static INocturneDbContextFactory Factory(AsyncServiceScope scope) =>
         scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>();
 
-    private static SensorGlucoseRepository Repository(AsyncServiceScope scope, IDataEventSink<Entry>? sink = null) =>
+    private static SensorGlucoseRepository Repository(
+        AsyncServiceScope scope, IDataEventSink<Entry>? sink = null, IRecordChangePublisher? changes = null) =>
         new(Factory(scope), scope.ServiceProvider.GetRequiredService<IDuplicateLinker>(), Audit,
-            NullLogger<SensorGlucoseRepository>.Instance, entrySink: sink);
+            NullLogger<SensorGlucoseRepository>.Instance, changes: changes, entrySink: sink);
 
     private static PatientDeviceRepository Devices(AsyncServiceScope scope) =>
         new(Factory(scope), NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System);
