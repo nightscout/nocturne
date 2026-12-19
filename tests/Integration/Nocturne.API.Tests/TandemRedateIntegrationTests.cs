@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Connectors.Tandem;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
@@ -178,7 +179,10 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         var store = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>();
         var publisher = new Mock<IConnectorPublisher>();
         publisher.Setup(p => p.IsAvailable).Returns(true);
-        publisher.Setup(p => p.Glucose).Returns(store.Glucose);
+        // The server reads the sync's clock too, as it refuses a reading dated a day past its own (FutureDatedReadings).
+        publisher.Setup(p => p.Glucose).Returns(clock is null
+            ? store.Glucose
+            : ActivatorUtilities.CreateInstance<GlucosePublisher>(scope.ServiceProvider, clock));
         publisher.Setup(p => p.Treatments).Returns(store.Treatments);
         publisher.Setup(p => p.Device).Returns(statuses is null ? store.Device : new StatusCopies(store.Device, statuses));
         publisher.Setup(p => p.Metadata).Returns(store.Metadata);
