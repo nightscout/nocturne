@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +16,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -77,6 +79,39 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         var rows = await db.SensorGlucose.AsNoTracking().ToDictionaryAsync(r => r.Id);
         rows[device.Id].Mgdl.Should().Be(150, "an edit naming the group's id is written onto its primary");
         rows[relay.Id].Mgdl.Should().Be(relay.Mgdl);
+    }
+
+    [Theory]
+    [InlineData("put")]
+    [InlineData("patch")]
+    public async Task A_type_change_naming_the_first_arrival_moves_that_reading_and_leaves_the_other_source_live(string edit)
+    {
+        var (relay, device) = await SeedReadingsAsync(relayFirst: true);
+
+        await InScopeAsync(s => edit == "put"
+            ? s.GetRequiredService<IEntryService>().UpdateEntryAsync(
+                RelayLegacyId, new Entry { Type = "mbg", Mbg = 150, Mills = AtMills, Device = "meter" })
+            : s.GetRequiredService<IEntryService>().PatchEntryAsync(
+                RelayLegacyId, JsonSerializer.SerializeToElement(new { type = "mbg", mbg = 150 })));
+
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var readings = await db.SensorGlucose.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey]).AsNoTracking()
+                .ToDictionaryAsync(r => r.Id);
+            readings[device.Id].DeletedAt.Should().BeNull("another source's reading is not deleted by an edit of the relay's");
+            readings[device.Id].Mgdl.Should().Be(device.Mgdl);
+            readings[relay.Id].DeletedAt.Should().NotBeNull("the named reading moved to the meter table");
+            db.Entry(readings[relay.Id]).Property<bool>(NocturneDbContext.DeletedByUserProperty).CurrentValue.Should().BeFalse();
+            readings.Values.Where(r => r.Id != relay.Id).Should().OnlyContain(r => r.DeletedAt == null);
+            (await db.MeterGlucose.AsNoTracking().Where(m => m.LegacyId == RelayLegacyId).Select(m => m.Mgdl).ToListAsync())
+                .Should().Equal(150);
+        }
+
+        var read = await InScopeAsync(s => s.GetRequiredService<IEntryService>().GetEntryByIdAsync(RelayLegacyId));
+        read!.Type.Should().Be("mbg");
+        var deviceRead = await InScopeAsync(s => s.GetRequiredService<IEntryService>().GetEntryByIdAsync(DeviceLegacyId));
+        deviceRead!.Type.Should().Be("sgv");
+        deviceRead.Sgv.Should().Be(device.Mgdl);
     }
 
     [Fact]
