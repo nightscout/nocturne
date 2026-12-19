@@ -730,6 +730,9 @@ public class ProfileProjectionService : IProfileProjectionService
     /// served in its own units: a row stored without them holds mg/dL values, which the document's
     /// units, read off another row, may not be.
     /// </param>
+    /// <param name="schedules">The schedules of the page the rows are on, keyed by the row instance.</param>
+    /// <param name="timeline">Which store each time of the document reads as its default.</param>
+    /// <param name="remoteControl">The registration served with the newest document; null for any other.</param>
     /// <remarks>
     /// <para>
     /// An own store keeps the units it was stored with. A document's own rows come from one upload,
@@ -738,9 +741,9 @@ public class ProfileProjectionService : IProfileProjectionService
     /// own through the V4 API is its document's only own row, whose units the document reads.
     /// </para>
     /// <para>
-    /// <c>remoteControl</c> is set on the newest document. Its registration is served unless the document carries the
-    /// fields itself from an upload newer than the registration (<see cref="ProfileUploaderFields.RemoteControlWrittenAtKey"/>;
-    /// one stored before that stamp counts as older): whichever was written last is served.
+    /// The registration is served unless the document carries the fields itself from an upload newer
+    /// than the registration (<see cref="ProfileUploaderFields.RemoteControlWrittenAtKey"/>; one stored
+    /// before that stamp counts as older): whichever was written last is served.
     /// </para>
     /// </remarks>
     private static Profile AssembleDocument(

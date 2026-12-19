@@ -12,6 +12,10 @@ public class ConnectorErrorCategoryTests
         ConnectorErrorCategory.Classify(isHealthy: true, null, null).Should().Be(ConnectorErrorCategory.None);
 
     [Fact]
+    public void AHealthyConnectorWithOnlyWhitespaceForAMessageHasNone() =>
+        ConnectorErrorCategory.Classify(isHealthy: true, null, "  ").Should().Be(ConnectorErrorCategory.None);
+
+    [Fact]
     public void AnUnhealthyConnectorWithNoMessageIsUnknown() =>
         ConnectorErrorCategory.Classify(isHealthy: false, null, "  ").Should().Be(ConnectorErrorCategory.Unknown);
 

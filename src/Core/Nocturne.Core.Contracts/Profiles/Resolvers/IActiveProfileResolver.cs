@@ -73,6 +73,7 @@ public interface IActiveProfileResolver
 
 /// <summary>The profile in force at a time: its store profile, and the activation that selects it, if any.</summary>
 /// <param name="ProfileName">The store profile, the activation's or else the default one.</param>
+/// <param name="Active">The activation in force, or null when none is and the default store is read.</param>
 public sealed record ActiveProfileAt(string ProfileName, ResolvedProfileActivation? Active);
 
 /// <summary>
@@ -112,6 +113,8 @@ public record CircadianAdjustment(double Percentage, long TimeshiftMs)
 /// resolution.
 /// </summary>
 /// <param name="ProfileName">The stored profile read; see <see cref="IActiveProfileResolver.GetProfileNameAsync"/>.</param>
+/// <param name="StartMills">The first Unix millisecond of the stretch.</param>
+/// <param name="EndMills">The Unix millisecond the stretch stops before, or null when it runs to the end of the range read.</param>
 /// <param name="Adjustment">The activation's percentage and timeshift, or null; see <see cref="IActiveProfileResolver.GetCircadianAdjustmentAsync"/>.</param>
 /// <param name="Schedules">The schedules to read in place of the store's; see <see cref="ResolvedProfileActivation.Schedules"/>.</param>
 /// <param name="AppliedAdjustment">
