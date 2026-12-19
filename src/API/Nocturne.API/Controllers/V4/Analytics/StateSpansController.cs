@@ -334,6 +334,11 @@ public class StateSpansController : ControllerBase
     /// <summary>
     /// Create a new state span (manual entry)
     /// </summary>
+    /// <remarks>
+    /// A span carrying an `originalId` that a stored span already holds updates it. Over a span of the same
+    /// `source` that a person moved to another category, only the start, end and state are written. Over a span
+    /// of another source, nothing is written and the request is refused with `409 Conflict`.
+    /// </remarks>
     [HttpPost]
     [RemoteCommand(Invalidates = [
         nameof(GetStateSpans),
@@ -343,6 +348,7 @@ public class StateSpansController : ControllerBase
     [ProducesResponseType(typeof(StateSpan), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<StateSpan>> CreateStateSpan(
         [FromBody] CreateStateSpanRequest request,
         CancellationToken cancellationToken = default)

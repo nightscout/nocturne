@@ -326,7 +326,8 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         var spans = await CrawlAsync(SyncDataType.StateSpans, from, to,
             (pageFrom, pageTo) => FetchPagesAsync<StateSpan>(NocturneRemoteConstants.StateSpans, pageFrom, pageTo, config, ct),
             s => s.StartTimestamp,
-            async page => await PublishByRouteAsync(await WithoutReopenedAsync(page, ct), config, ct),
+            async page => await PublishByRouteAsync(
+                await WithoutReopenedAsync(ImportHelper.PrepareStateSpansForImport(page), ct), config, ct),
             config, result, ct);
 
         // A crawl that resumed below its bound replayed spans there, so the activations reach as far.
@@ -340,7 +341,9 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
     /// <summary>
     ///     <paramref name="page"/> less each span with no end whose original id names a stored live span of
     ///     its category with the same start and an end. The store writes a span again with the end it is
-    ///     sent, so the remote's open copy of an exercise this instance has ended would reopen it.
+    ///     sent, so the remote's open copy of an exercise this instance has ended would reopen it. Ids and
+    ///     starts are compared as the store keeps them: an id in its stored case
+    ///     (<see cref="LegacyIdCase.Stored"/>) and a start at the millisecond (<see cref="RecordTime.AtMillisecond"/>).
     /// </summary>
     private async Task<List<StateSpan>> WithoutReopenedAsync(List<StateSpan> page, CancellationToken ct)
     {
@@ -353,12 +356,13 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         {
             var stored = await publisher.Metadata.GetStateSpansKeyedAsync(
                 category.Key, [.. category.Select(span => span.OriginalId!)], ct);
-            ended.UnionWith(stored.Where(span => span.EndTimestamp is not null)
-                .Select(span => (span.OriginalId, span.StartTimestamp)));
+            ended.UnionWith(stored.Where(span => span.EndTimestamp is not null).Select(AsStored));
         }
 
-        return [.. page.Where(span =>
-            span.EndTimestamp is not null || !ended.Contains((span.OriginalId, span.StartTimestamp)))];
+        return [.. page.Where(span => span.EndTimestamp is not null || !ended.Contains(AsStored(span)))];
+
+        static (string?, DateTime) AsStored(StateSpan span) =>
+            (LegacyIdCase.Stored(span.OriginalId), RecordTime.AtMillisecond(span.StartTimestamp));
     }
 
     /// <summary>

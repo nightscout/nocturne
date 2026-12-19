@@ -23,4 +23,10 @@ public interface IConnectorPublisher
     /// <see cref="SkippedDeleted"/>.
     /// </summary>
     int Refused { get; }
+
+    /// <summary>
+    /// Records this publisher's scope has left unwritten so far because a stored row of another source holds
+    /// their legacy id. Cumulative, like <see cref="SkippedDeleted"/>.
+    /// </summary>
+    int HeldByAnotherSource { get; }
 }

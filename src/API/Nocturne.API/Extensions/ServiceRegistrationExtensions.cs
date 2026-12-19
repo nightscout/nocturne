@@ -86,6 +86,7 @@ using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
@@ -1459,6 +1460,7 @@ public static class ServiceRegistrationExtensions
         // Connector runtime
         services.AddBaseConnectorServices();
         services.AddScoped<PublishSkipTally>();
+        services.AddScoped<IHeldByAnotherSourceTally>(sp => sp.GetRequiredService<PublishSkipTally>());
         services.AddScoped<IGlucosePublisher, GlucosePublisher>();
         services.AddScoped<ITreatmentPublisher, TreatmentPublisher>();
         services.AddScoped<IDevicePublisher, DevicePublisher>();

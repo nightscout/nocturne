@@ -55,6 +55,8 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public DateTime? Watermark { get; set; }
     public int Refused => 0;
 
+    public int HeldByAnotherSource => 0;
+
     /// <summary>The rows the store would hold, keyed by record type name and key.</summary>
     public IReadOnlyDictionary<(string Type, string Key), object> Stored
     {

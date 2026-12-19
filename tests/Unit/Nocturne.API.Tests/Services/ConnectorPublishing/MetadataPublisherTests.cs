@@ -255,6 +255,39 @@ public class MetadataPublisherTests
         );
     }
 
+    [Fact]
+    public async Task PublishStateSpansAsync_WritesTheRestOfTheSpans_WhenARowOfAnotherSourceHoldsOne()
+    {
+        var held = new StateSpan { OriginalId = "held" };
+        _mockStateSpanService
+            .Setup(s => s.UpsertStateSpanAsync(held, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new RecreationBlockedException(nameof(StateSpan), RecreationBlockedException.LegacyIdIdentity("held")));
+        var publisher = CreatePublisher();
+
+        var result = await publisher.PublishStateSpansAsync([held, new StateSpan()], "test-source", WriteOrigin.Live);
+
+        result.Should().BeTrue();
+        _mockStateSpanService.Verify(
+            s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task PublishStateSpansAsync_WritesEachSpanAsAConnectorPublish()
+    {
+        var underPublish = new List<bool>();
+        _mockStateSpanService
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback(() => underPublish.Add(Nocturne.Infrastructure.Data.Services.UpstreamFingerprintScope.IsConnectorPublish))
+            .ReturnsAsync(new StateSpan());
+        var publisher = CreatePublisher();
+
+        await publisher.PublishStateSpansAsync([new StateSpan()], "test-source", WriteOrigin.Live);
+
+        underPublish.Should().Equal(true);
+        Nocturne.Infrastructure.Data.Services.UpstreamFingerprintScope.IsConnectorPublish.Should().BeFalse();
+    }
+
     [Theory]
     [MemberData(nameof(StoreFailureTests.StoreFailures), MemberType = typeof(StoreFailureTests))]
     public async Task PublishStateSpansAsync_ReturnsFalse_OnAStoreFailure(Exception failure)

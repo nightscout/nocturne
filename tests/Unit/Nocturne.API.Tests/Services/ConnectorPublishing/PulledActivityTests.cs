@@ -51,6 +51,7 @@ public class PulledActivityTests : IDisposable
     private string _heldUpstream = "[]";
     private readonly ActivityService _activities;
     private readonly IMetadataPublisher _publisher;
+    private readonly PublishSkipTally _skips = new();
 
     public PulledActivityTests()
     {
@@ -59,7 +60,8 @@ public class PulledActivityTests : IDisposable
         _context = _db.CreateContext();
         var contexts = new TestNocturneDbContextFactory(_context);
         var audit = new TestAuditActor();
-        var spans = new StateSpanRepository(contexts, Mock.Of<IDuplicateLinker>(), audit, NullLogger<StateSpanRepository>.Instance);
+        var spans = new StateSpanRepository(
+            contexts, Mock.Of<IDuplicateLinker>(), audit, NullLogger<StateSpanRepository>.Instance, held: _skips);
 
         var keys = new DecomposedActivityKeys(contexts, TimeProvider.System);
 
@@ -104,7 +106,7 @@ public class PulledActivityTests : IDisposable
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
             audit,
-            new PublishSkipTally(),
+            _skips,
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<MetadataPublisher>.Instance));
     }
@@ -130,6 +132,23 @@ public class PulledActivityTests : IDisposable
         _upstream.Requests.Should().BeEmpty();
         var stored = await StoredAsync();
         (Minutes(stored), stored.Source, stored.WrittenLive).Should().Be((pulledMinutes, "xdrip", false));
+    }
+
+    /// <summary>
+    /// A Nightscout pull restates the site every uploader sent the activity to; another connector sending an
+    /// activity under the id the uploader stored it by is a writer the row does not belong to.
+    /// </summary>
+    [Fact]
+    public async Task Another_connectors_activity_under_an_uploaders_id_is_refused_and_counted()
+    {
+        await UploadAsync(30, WriteOrigin.Backfill);
+
+        await _publisher.PublishActivityAsync(
+            [Activity("act-1", 45, DataSources.GlookoConnector)], DataSources.GlookoConnector, WriteOrigin.Live);
+
+        var stored = await StoredAsync();
+        (Minutes(stored), stored.Source).Should().Be((30, "xdrip"));
+        _skips.HeldByAnotherSource.Should().Be(1);
     }
 
     /// <summary>

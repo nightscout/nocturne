@@ -207,4 +207,36 @@ public class ImportHelperTests
         prepared.Carbs.Should().Be(30);
         prepared.LegacyId.Should().Be(RemoteId.ToString());
     }
+
+    [Fact]
+    public void AStateSpanIsKeyedUnderTheConnectorsPrefixAndItsRemoteOriginalId()
+    {
+        var span = new StateSpan { Id = RemoteId.ToString(), OriginalId = "tandem_usermode_1300", Category = StateSpanCategory.Exercise };
+
+        var prepared = ImportHelper.PrepareStateSpansForImport([span]).Single();
+
+        prepared.OriginalId.Should().Be("nocturneremote_tandem_usermode_1300");
+        prepared.Id.Should().BeNull();
+    }
+
+    [Fact]
+    public void AStateSpanWithNoOriginalIdIsKeyedByItsRemoteRowIdInItsStoredCase()
+    {
+        var span = new StateSpan { Id = RemoteId.ToString().ToUpperInvariant(), Category = StateSpanCategory.PumpMode };
+
+        var prepared = ImportHelper.PrepareStateSpansForImport([span]).Single();
+
+        prepared.OriginalId.Should().Be($"nocturneremote_{RemoteId}");
+    }
+
+    [Fact]
+    public void AProfileSpanKeepsTheIdItsActivationIsKeyedBy()
+    {
+        var span = new StateSpan { Id = RemoteId.ToString(), OriginalId = "aaps_profile_1", Category = StateSpanCategory.Profile };
+
+        var prepared = ImportHelper.PrepareStateSpansForImport([span]).Single();
+
+        prepared.OriginalId.Should().Be("aaps_profile_1");
+        prepared.Id.Should().Be(RemoteId.ToString());
+    }
 }
