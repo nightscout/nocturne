@@ -13,6 +13,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -75,6 +76,22 @@ public class DevicePublisherTests
                 It.IsAny<CancellationToken>()),
             Times.Once
         );
+    }
+
+    [Fact]
+    public async Task PublishDeviceStatusAsync_StoresTheStatusesAsAConnectorPublish()
+    {
+        var underPublish = new List<bool>();
+        _mockDeviceStatuses
+            .Setup(d => d.CreateDeviceStatusesAsync(
+                It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback(() => underPublish.Add(UpstreamFingerprintScope.IsConnectorPublish))
+            .ReturnsAsync([]);
+
+        await _publisher.PublishDeviceStatusAsync([new DeviceStatus()], "test-source", WriteOrigin.Live);
+
+        underPublish.Should().Equal(true);
+        UpstreamFingerprintScope.IsConnectorPublish.Should().BeFalse();
     }
 
     [Theory]

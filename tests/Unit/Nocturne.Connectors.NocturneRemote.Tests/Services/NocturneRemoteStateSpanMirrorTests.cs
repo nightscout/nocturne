@@ -17,12 +17,13 @@ using Xunit;
 namespace Nocturne.Connectors.NocturneRemote.Tests.Services;
 
 /// <summary>
-/// The remote still holds open an exercise this instance stored ended under the same name, as after the
+/// The remote still holds open an exercise this instance stored ended under the mirror's key, as after the
 /// migration merges a Tandem exercise's finished copy into the row the mirror stored open.
 /// </summary>
 public class NocturneRemoteStateSpanMirrorTests
 {
     private const string Id = "tandem_usermode_1300";
+    private const string Mirrored = "nocturneremote_" + Id;
     private static readonly DateTime Start = new(2026, 6, 10, 10, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime End = new(2026, 6, 10, 11, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime LaterEnd = new(2026, 6, 10, 11, 30, 0, DateTimeKind.Utc);
@@ -36,9 +37,41 @@ public class NocturneRemoteStateSpanMirrorTests
 
         result.Errors.Should().BeEmpty();
         var stored = fixture.StoredSpans().Should().ContainSingle().Subject;
-        stored.OriginalId.Should().Be(Id);
+        stored.OriginalId.Should().Be(Mirrored);
         stored.StartTimestamp.Should().Be(Start);
         stored.EndTimestamp.Should().Be(End);
+    }
+
+    [Fact]
+    public async Task An_open_copy_whose_start_differs_below_the_millisecond_leaves_the_stored_span_ended()
+    {
+        var fixture = await Fixture.StoringAsync(Stored(Start, End));
+
+        await fixture.SyncAsync(Remote(Start.AddTicks(4321), end: null));
+
+        fixture.StoredSpans().Should().ContainSingle().Which.EndTimestamp.Should().Be(End);
+    }
+
+    [Fact]
+    public async Task An_open_copy_whose_uuid_id_differs_in_case_leaves_the_stored_span_ended()
+    {
+        var uuid = Guid.CreateVersion7().ToString();
+        var fixture = await Fixture.StoringAsync(Stored(Start, End, "nocturneremote_" + uuid));
+
+        await fixture.SyncAsync(Remote(Start, end: null, id: uuid.ToUpperInvariant()));
+
+        fixture.StoredSpans().Should().ContainSingle().Which.EndTimestamp.Should().Be(End);
+    }
+
+    [Fact]
+    public async Task A_span_keyed_as_a_local_connectors_row_is_stored_under_the_mirrors_key()
+    {
+        var fixture = await Fixture.StoringAsync(Stored(Start, End, Id), "tconnectsync-connector");
+
+        await fixture.SyncAsync(Remote(Start, LaterEnd));
+
+        fixture.StoredSpans().Select(span => (span.OriginalId, span.EndTimestamp))
+            .Should().BeEquivalentTo([(Id, (DateTime?)End), (Mirrored, (DateTime?)LaterEnd)]);
     }
 
     [Fact]
@@ -78,17 +111,17 @@ public class NocturneRemoteStateSpanMirrorTests
         stored.EndTimestamp.Should().BeNull();
     }
 
-    private static StateSpan Stored(DateTime start, DateTime? end) => new()
+    private static StateSpan Stored(DateTime start, DateTime? end, string id = Mirrored) => new()
     {
-        OriginalId = Id,
+        OriginalId = id,
         Category = StateSpanCategory.Exercise,
         State = "Exercise",
         StartTimestamp = start,
         EndTimestamp = end,
     };
 
-    private static string Remote(DateTime start, DateTime? end, string state = "Exercise") =>
-        $$"""{"id":"{{Guid.CreateVersion7()}}","originalId":"{{Id}}","category":"Exercise","state":"{{state}}","startTimestamp":"{{Iso(start)}}"{{(end is { } e ? $",\"endTimestamp\":\"{Iso(e)}\"" : "")}}}""";
+    private static string Remote(DateTime start, DateTime? end, string state = "Exercise", string id = Id) =>
+        $$"""{"id":"{{Guid.CreateVersion7()}}","originalId":"{{id}}","category":"Exercise","state":"{{state}}","startTimestamp":"{{Iso(start)}}"{{(end is { } e ? $",\"endTimestamp\":\"{Iso(e)}\"" : "")}}}""";
 
     private static string Iso(DateTime at) => at.ToString("o", CultureInfo.InvariantCulture);
 
@@ -104,10 +137,10 @@ public class NocturneRemoteStateSpanMirrorTests
             MaxRetryAttempts = 1,
         };
 
-        internal static async Task<Fixture> StoringAsync(StateSpan span)
+        internal static async Task<Fixture> StoringAsync(StateSpan span, string source = "nocturne-remote-connector")
         {
             var fixture = new Fixture();
-            await fixture._publisher.PublishStateSpansAsync([span], "tconnectsync-connector", WriteOrigin.Live);
+            await fixture._publisher.PublishStateSpansAsync([span], source, WriteOrigin.Live);
             return fixture;
         }
 

@@ -3069,13 +3069,13 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task UpsertStateSpanAsync_ASpanMovedToAnotherCategory_NamesItsOldFormAmongTheDeleted()
+    public async Task BulkUpsertAsync_AFoldMovingASpanToAnotherCategory_NamesItsOldFormAmongTheDeleted()
     {
         var (repository, changes) = AnnouncingRepository();
         var first = await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-move"), WriteOrigin.Live);
         changes.Announced.Clear();
 
-        await repository.UpsertStateSpanAsync(Span(StateSpanCategory.TemporaryTarget, "Custom", 8, "ov-move"), WriteOrigin.Live);
+        await repository.BulkUpsertAsync([Span(StateSpanCategory.TemporaryTarget, "Custom", 8, "ov-move")], WriteOrigin.Live);
 
         var change = changes.Announced.Should().ContainSingle().Subject;
         change.Updated.Cast<StateSpan>().Should().ContainSingle().Which.Category.Should().Be(StateSpanCategory.TemporaryTarget);
