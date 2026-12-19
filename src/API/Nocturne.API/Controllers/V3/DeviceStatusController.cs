@@ -209,17 +209,17 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
                 );
                 // A create with isValid: false is not a duplicate of the status its id names: it
                 // deletes it, when the write names it (InvalidUploads in Services/V4).
-                if (existing != null && single.IsValid != false)
+                if (existing is { Id: { } existingId } && single.IsValid != false)
                 {
                     var sent = deviceStatusData.ValueKind == JsonValueKind.Array
                         ? deviceStatusData[0]
                         : deviceStatusData;
                     if (UnwrittenUpdateAnswer(
-                            V3Collection.DeviceStatus, sent, ToDocument(existing), existing.Id,
+                            V3Collection.DeviceStatus, sent, ToDocument(existing), existingId,
                             replace: true, deduplication: true) is { } refused)
                         return refused;
 
-                    return V3Deduplicated(existing.Id, existing.SrvModified);
+                    return V3Deduplicated(existingId, existing.SrvModified);
                 }
             }
         }

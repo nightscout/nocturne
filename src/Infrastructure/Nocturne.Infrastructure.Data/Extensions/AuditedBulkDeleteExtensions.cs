@@ -29,8 +29,13 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// The ids of the live primaries that kept their place in a group the delete moved the served identity
 /// of (<see cref="GroupRepoint.Reidentified"/>).
 /// </param>
+/// <param name="StreamPromoted">
+/// The ids of the glucose readings the delete made canonical in a bucket, and stamped
+/// (<see cref="GlucoseStreamFlags"/>); empty for any other type.
+/// </param>
 public readonly record struct AuditedSoftDeleteResult<T>(
-    int Count, List<T> Entities, IReadOnlyList<Guid> Promoted, IReadOnlyList<Guid> Reidentified)
+    int Count, List<T> Entities, IReadOnlyList<Guid> Promoted, IReadOnlyList<Guid> Reidentified,
+    IReadOnlyList<Guid> StreamPromoted)
 {
     /// <summary>
     /// True when the match set was too large to materialize: <see cref="Entities"/> is empty and the
@@ -185,7 +190,8 @@ public static class AuditedBulkDeleteExtensions
     {
         var result = await context.AuditedSoftDeleteWithEntitiesAsync(query, auditContext, scope, duplicates, ct);
         return new AuditedSoftDeleteResult<Guid>(
-            result.Count, result.Entities.Select(IdOf).ToList(), result.Promoted, result.Reidentified);
+            result.Count, result.Entities.Select(IdOf).ToList(), result.Promoted, result.Reidentified,
+            result.StreamPromoted);
     }
 
     /// <summary>
@@ -241,7 +247,7 @@ public static class AuditedBulkDeleteExtensions
                 await WriteBulkDeleteSummaryAsync<T>(context, deleted.Count + deleted.Hidden, scope, auditContext, token);
 
             return new AuditedSoftDeleteResult<T>(
-                deleted.Count, records, deleted.Repoint.Promoted, deleted.Repoint.Reidentified);
+                deleted.Count, records, deleted.Repoint.Promoted, deleted.Repoint.Reidentified, deleted.StreamPromoted);
         },
         standsWithoutCheck: _ => false,
         ct: ct);
@@ -266,7 +272,7 @@ public static class AuditedBulkDeleteExtensions
     /// clamp lifted (<see cref="HistoryClampLiftExtensions"/>) and counted apart in <c>Hidden</c>: the
     /// count a caller is given is what its clamp shows it, and the audit records every row written.
     /// </remarks>
-    private static async Task<(int Count, int Hidden, GroupRepoint Repoint)> SoftDeleteRowsAsync<T>(
+    private static async Task<(int Count, int Hidden, GroupRepoint Repoint, IReadOnlyList<Guid> StreamPromoted)> SoftDeleteRowsAsync<T>(
         NocturneDbContext context,
         IQueryable<T> query,
         IReadOnlyList<Guid> hidden,
@@ -289,7 +295,7 @@ public static class AuditedBulkDeleteExtensions
                 s => s
                     .SetProperty(e => e.DeletedAt, deletedAt)
                     .SetProperty(e => EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), isUserDelete), ct);
-            return (updated, 0, GroupRepoint.None);
+            return (updated, 0, GroupRepoint.None, []);
         }
 
         // The match set is read once and each group is then stamped by its ids alone. An update that
@@ -327,9 +333,11 @@ public static class AuditedBulkDeleteExtensions
             ? await DuplicateGroupPrimaries.RepointAwayFromAsync(
                 context, type, ids, deletedAt.AddMilliseconds(groupCount), ct)
             : GroupRepoint.None;
-        if (typeof(T) == typeof(SensorGlucoseEntity))
-            await GlucoseStreamFlags.AfterRowsChangedAsync(context, written, ct);
-        return (total, hiddenTotal, repoint);
+        // Stryker disable once Conditional : the true variant runs the call for another type, which finds no reading among its ids and returns none, and on PostgreSQL differs only in the walk a wide delete or restore requests, which no SQLite test sees; the false variant is killed by the glucose delete and restore tests
+        var streamPromoted = typeof(T) == typeof(SensorGlucoseEntity)
+            ? await GlucoseStreamFlags.AfterRowsChangedAsync(context, written, ct)
+            : [];
+        return (total, hiddenTotal, repoint, streamPromoted);
 
         async Task<int> StampAsync(IQueryable<T> source, IEnumerable<Guid> toStamp, int firstGroup, CancellationToken token)
         {

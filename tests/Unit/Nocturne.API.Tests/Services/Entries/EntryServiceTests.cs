@@ -36,6 +36,7 @@ public class EntryServiceTests
             _decomposer.Object,
             _cache.Object,
             new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            TimeProvider.System,
             Mock.Of<ILogger<EntryService>>());
     }
 
@@ -574,6 +575,31 @@ public class EntryServiceTests
         decomposedAs().Should().Be(primary.ToString());
         result!.Id.Should().Be(identity);
         result.Sgv.Should().Be(125);
+    }
+
+    /// <summary>
+    /// An edit naming a group's identity that changes the type moves the named reading alone, so the
+    /// decomposer is given the id the request named, and the group's other copies keep their type.
+    /// </summary>
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("put")]
+    [InlineData("patch")]
+    public async Task An_edit_naming_a_groups_identity_that_changes_the_type_moves_the_named_reading(string edit)
+    {
+        const string identity = "60a1b2c3d4e5f6789012345a";
+        _store.Setup(x => x.GetForEditAsync(identity, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EditedEntry(new Entry { Id = identity, Type = "sgv", Sgv = 120, Mills = 1234567890 }, Guid.CreateVersion7()));
+        var decomposedAs = CaptureDecomposedId();
+
+        var result = edit == "put"
+            ? await _sut.UpdateEntryAsync(identity, new Entry { Id = identity, Type = "mbg", Mbg = 125, Mills = 1234567890 }, CancellationToken.None)
+            : await _sut.PatchEntryAsync(
+                identity, System.Text.Json.JsonDocument.Parse("""{"type":"mbg","mbg":125}""").RootElement, CancellationToken.None);
+
+        decomposedAs().Should().Be(identity);
+        result!.Id.Should().Be(identity);
+        result.Type.Should().Be("mbg");
     }
 
     /// <summary>A PATCH sanitizes the text fields it sets as the v1 write sanitizes them, and only those.</summary>

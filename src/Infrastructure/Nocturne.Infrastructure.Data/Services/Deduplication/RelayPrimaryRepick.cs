@@ -56,7 +56,8 @@ internal static class RelayPrimaryRepick
         NocturneDbContext db, JobCursor? from, TimeSpan sliceLength, Dictionary<RecordType, int> moved, CancellationToken ct)
     {
         if (from is null)
-            await db.ExecuteInTransactionAsync(token => GlucoseStreamFlags.RequestHistoryAsync(db, token), ct: ct);
+            // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
+            await db.ExecuteInTransactionAsync(token => GlucoseStreamFlags.RequestHistoryAsync(db, stamp: false, token), ct: ct);
 
         var slice = Stopwatch.StartNew();
         try
@@ -70,6 +71,7 @@ internal static class RelayPrimaryRepick
                     var promoted = await LinkedRecordTypes.UnderWriteLockAsync(db, async token =>
                     {
                         await db.PlanForEachArrayAsync(batch.Length, token);
+                        using var unstamped = GlucoseStreamFlags.WithoutStamping();
                         return (await DuplicateGroupPrimaries.RepickAsync(db, recordType, batch, token)).Count;
                     }, ct);
                     if (promoted > 0)

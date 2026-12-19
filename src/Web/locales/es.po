@@ -61716,9 +61716,8 @@ msgstr "Minutos sin datos nuevos antes de que el estado pase de desactualizado a
 msgid "Enable write-back"
 msgstr "Activar escritura en el origen"
 
-#: src/lib/config/connector-property-labels.svelte.ts
-msgid "Allow writing data back to the source service"
-msgstr "Permitir la escritura de datos en el servicio de origen"
+#~ msgid "Allow writing data back to the source service"
+#~ msgstr "Permitir la escritura de datos en el servicio de origen"
 
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Write-back batch size"
@@ -65031,1105 +65030,1109 @@ msgstr "Tu acceso a este sitio ha caducado, por lo que no puedes crear una invit
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The service did not accept the sign-in. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account."
-msgstr ""
+msgstr "El servicio no ha aceptado el inicio de sesión. Comprueba los datos de acceso en la configuración del conector y vuelve a guardarlos. Si son correctos, inicia sesión en la web del servicio para revisar la cuenta."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The service did not accept the API secret or token. Enter the correct value in the connector settings."
-msgstr ""
+msgstr "El servicio no ha aceptado el secreto de API o el token. Introduce el valor correcto en la configuración del conector."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The service locked the account after too many failed sign-ins. Wait, then sign in on the website of the service to unlock the account."
-msgstr ""
+msgstr "El servicio ha bloqueado la cuenta tras demasiados intentos fallidos de inicio de sesión. Espera y, después, inicia sesión en la web del servicio para desbloquear la cuenta."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The saved sign-in is not valid now. Sign in again in the connector settings."
-msgstr ""
+msgstr "Los datos de acceso guardados ya no son válidos. Vuelve a iniciar sesión en la configuración del conector."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The account needs your action before Nocturne can sign in. Sign in on the app or website of the service and do the steps that it shows."
-msgstr ""
+msgstr "La cuenta necesita que intervengas antes de que Nocturne pueda iniciar sesión. Accede a la aplicación o a la web del servicio y sigue los pasos que se indiquen."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The service did not accept the sign-in on the selected server. Set the server to Automatic, or check the sign-in details."
-msgstr ""
+msgstr "El servicio no ha aceptado el inicio de sesión en el servidor seleccionado. Configura el servidor como Automático o comprueba los datos de acceso."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The service, or a firewall in front of it, blocked Nocturne. Make sure that it accepts connections from Nocturne."
-msgstr ""
+msgstr "El servicio, o un cortafuegos situado delante de él, ha bloqueado Nocturne. Asegúrate de que acepta conexiones de Nocturne."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The service did not answer at the saved address. Check the address in the connector settings."
-msgstr ""
+msgstr "El servicio no ha respondido en la dirección guardada. Comprueba la dirección en la configuración del conector."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nocturne cannot use the saved account. Remove the connector and configure it again."
-msgstr ""
+msgstr "Nocturne no puede utilizar la cuenta guardada. Elimina el conector y configúralo de nuevo."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nocturne could not sign in to the service. This problem is usually temporary. The next sync will try again."
-msgstr ""
+msgstr "Nocturne no ha podido iniciar sesión en el servicio. Este problema suele ser temporal. Se volverá a intentar en la próxima sincronización."
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "Nocturne did not send the request to the service. Check the connector settings."
-msgstr ""
+msgstr "Nocturne no envió la solicitud al servicio. Comprueba la configuración del conector."
 
 #: src/lib/components/patient/InsulinFormFields.svelte
 msgid "Keep as my own"
-msgstr ""
+msgstr "Conservar como propio"
 
 #. 0: offered.name
 #: src/lib/components/patient/InsulinFormFields.svelte
 msgid "This name is in the catalog as {0}."
-msgstr ""
+msgstr "Este nombre aparece en el catálogo como {0}."
 
 #: src/lib/components/reports/ExcludedTimeNotice.svelte
 msgid "See data quality"
-msgstr ""
+msgstr "Ver la calidad de los datos"
 
 #. 0: plural(excluded.periods ?? 0, [ "One part of the period has readings that a person or the sensor marked as not accurate.", "# parts of the period have readings that a person or the sensor marked as not accurate.", ])
 #: src/lib/components/reports/ExcludedTimeNotice.svelte
 msgid "{0} The figures in this report do not use these readings. Nocturne keeps them. <0/>"
-msgstr ""
+msgstr "{0} Las cifras de este informe no utilizan estas lecturas. Nocturne las conserva. <0/>"
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "The sign-in request is not valid or has expired."
-msgstr ""
+msgstr "La solicitud de inicio de sesión no es válida o ha caducado."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "This provider account is linked to another Nocturne user."
-msgstr ""
+msgstr "Esta cuenta del proveedor ya está vinculada a otro usuario de Nocturne."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "The sign-in was not allowed."
-msgstr ""
+msgstr "No se ha permitido el inicio de sesión."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "The sign-in request is not valid."
-msgstr ""
+msgstr "La solicitud de inicio de sesión no es válida."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "The sign-in request is not allowed."
-msgstr ""
+msgstr "No se permite la solicitud de inicio de sesión."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "The sign-in provider is not configured correctly."
-msgstr ""
+msgstr "El proveedor de inicio de sesión no está configurado correctamente."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "The sign-in requested a permission that is not valid."
-msgstr ""
+msgstr "El inicio de sesión ha solicitado un permiso que no es válido."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "The server could not finish the sign-in."
-msgstr ""
+msgstr "El servidor no ha podido completar el inicio de sesión."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "The sign-in service is not available now."
-msgstr ""
+msgstr "El servicio de inicio de sesión no está disponible en este momento."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "The sign-in did not finish."
-msgstr ""
+msgstr "El inicio de sesión no se ha completado."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "The sign-in provider returned an error."
-msgstr ""
+msgstr "El proveedor de inicio de sesión ha devuelto un error."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "Sign-in with a provider is turned off."
-msgstr ""
+msgstr "El inicio de sesión con un proveedor está desactivado."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "The sign-in through Nocturne Relay was stopped on the consent page."
-msgstr ""
+msgstr "Se ha detenido el inicio de sesión a través de Nocturne Relay en la página de consentimiento."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "This server does not accept new Nocturne Relay sign-ins now."
-msgstr ""
+msgstr "Este servidor no acepta nuevos inicios de sesión mediante Nocturne Relay en este momento."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "Nocturne Relay cannot sign you in now."
-msgstr ""
+msgstr "Nocturne Relay no puede iniciar tu sesión en este momento."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "The account provider refused the sign-in."
-msgstr ""
+msgstr "El proveedor de la cuenta ha rechazado el inicio de sesión."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "An owner must add a passkey before they link Nocturne Relay sign-in."
-msgstr ""
+msgstr "Un propietario debe añadir una clave de acceso antes de vincular el inicio de sesión mediante Nocturne Relay."
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "Nocturne Relay refused the sign-in."
-msgstr ""
+msgstr "Nocturne Relay ha rechazado el inicio de sesión."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "The connection test failed. Check the details and try again."
-msgstr ""
+msgstr "Ha fallado la prueba de conexión. Comprueba los detalles e inténtalo de nuevo."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Enter the Nightscout URL."
-msgstr ""
+msgstr "Introduce la URL de Nightscout."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 #: src/lib/utils/compatibility-failure.svelte.ts
 msgid "The Nightscout URL must start with http:// or https://."
-msgstr ""
+msgstr "La URL de Nightscout debe comenzar por http:// o https://."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Enter the MongoDB connection string."
-msgstr ""
+msgstr "Introduce la cadena de conexión de MongoDB."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Enter the MongoDB database name."
-msgstr ""
+msgstr "Introduce el nombre de la base de datos de MongoDB."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Nightscout did not accept the API secret. Check the secret and try again."
-msgstr ""
+msgstr "Nightscout no ha aceptado el secreto de API. Comprueba el secreto e inténtalo de nuevo."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Enter the API secret."
-msgstr ""
+msgstr "Introduce el secreto de API."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Nightscout refused the request. A firewall, a proxy or the API secret can cause this."
-msgstr ""
+msgstr "Nightscout ha rechazado la solicitud. Esto puede deberse a un cortafuegos, un proxy o al secreto de API."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Nocturne could not reach Nightscout. Check the URL and that the site is online."
-msgstr ""
+msgstr "Nocturne no ha podido acceder a Nightscout. Comprueba la URL y que el sitio esté en línea."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Nocturne did not send the request because the address is not allowed. Check the URL."
-msgstr ""
+msgstr "Nocturne no ha enviado la solicitud porque la dirección no está permitida. Comprueba la URL."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Nightscout answered with an error. Check that the URL is a Nightscout site."
-msgstr ""
+msgstr "Nightscout ha respondido con un error. Comprueba que la URL corresponda a un sitio Nightscout."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Nightscout refused access to this data. Check the API secret and start the import again."
-msgstr ""
+msgstr "Nightscout ha denegado el acceso a estos datos. Comprueba el secreto de API e inicia de nuevo la importación."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Nocturne could not reach Nightscout. Start the import again later."
-msgstr ""
+msgstr "Nocturne no ha podido acceder a Nightscout. Vuelve a iniciar la importación más tarde."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Nightscout answered with an error for this data. Start the import again later."
-msgstr ""
+msgstr "Nightscout ha respondido con un error para estos datos. Vuelve a iniciar la importación más tarde."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Nocturne could not save this data. Start the import again."
-msgstr ""
+msgstr "Nocturne no ha podido guardar estos datos. Inicia de nuevo la importación."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Nightscout did not allow this API secret to read this data."
-msgstr ""
+msgstr "Nightscout no ha permitido que este secreto de API lea estos datos."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "This data was not imported. Start the import again."
-msgstr ""
+msgstr "Estos datos no se han importado. Inicia de nuevo la importación."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "This data was skipped."
-msgstr ""
+msgstr "Se han omitido estos datos."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Skipped. To import access tokens, use an admin API secret."
-msgstr ""
+msgstr "Omitido. Para importar tokens de acceso, utiliza un secreto de API de administrador."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Skipped. This Nightscout has no profile to import."
-msgstr ""
+msgstr "Omitido. Este Nightscout no tiene ningún perfil que importar."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Skipped. This data cannot be imported from MongoDB."
-msgstr ""
+msgstr "Omitido. Estos datos no se pueden importar desde MongoDB."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Your Nightscout connection has no URL. Enter it in the connection settings."
-msgstr ""
+msgstr "Tu conexión con Nightscout no tiene ninguna URL. Introdúcela en la configuración de la conexión."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "An import is already running. Wait for it to finish."
-msgstr ""
+msgstr "Ya hay una importación en curso. Espera a que termine."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "The import failed. Check the source details, then start it again."
-msgstr ""
+msgstr "La importación ha fallado. Comprueba los detalles del origen y vuelve a iniciarla."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "The import stopped because the server restarted. Start it again."
-msgstr ""
+msgstr "La importación se ha detenido porque el servidor se ha reiniciado. Iníciala de nuevo."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Some collections were not imported. Start the import again to retry them."
-msgstr ""
+msgstr "No se han importado algunas colecciones. Vuelve a iniciar la importación para intentarlo de nuevo."
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Some collections were skipped."
-msgstr ""
+msgstr "Se han omitido algunas colecciones."
 
 #: src/lib/utils/compatibility-failure.svelte.ts
 msgid "The request to Nightscout failed. Check the Nightscout URL and try again."
-msgstr ""
+msgstr "Ha fallado la solicitud a Nightscout. Comprueba la URL de Nightscout e inténtalo de nuevo."
 
 #: src/lib/utils/compatibility-failure.svelte.ts
 msgid "No Nightscout URL is set. Enter the URL."
-msgstr ""
+msgstr "No se ha configurado ninguna URL de Nightscout. Introduce la URL."
 
 #: src/lib/utils/compatibility-failure.svelte.ts
 msgid "This path holds a Nocturne credential. Nocturne never sends it to another host."
-msgstr ""
+msgstr "Esta ruta contiene una credencial de Nocturne. Nocturne nunca la envía a otro host."
 
 #: src/lib/utils/compatibility-failure.svelte.ts
 msgid "The path must stay under the Nightscout URL."
-msgstr ""
+msgstr "La ruta debe permanecer dentro de la URL de Nightscout."
 
 #: src/lib/utils/compatibility-failure.svelte.ts
 msgid "Nightscout did not answer in time. Try again later."
-msgstr ""
+msgstr "Nightscout no ha respondido a tiempo. Inténtalo de nuevo más tarde."
 
 #: src/lib/utils/compatibility-failure.svelte.ts
 msgid "Enter the path to test."
-msgstr ""
+msgstr "Introduce la ruta que quieres probar."
 
 #: src/lib/utils/compatibility-failure.svelte.ts
 msgid "The request to Nocturne failed. Try again."
-msgstr ""
+msgstr "Ha fallado la solicitud a Nocturne. Inténtalo de nuevo."
 
 #: src/lib/utils/compatibility-failure.svelte.ts
 msgid "The comparison failed."
-msgstr ""
+msgstr "La comparación ha fallado."
 
 #: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
 msgid "The import failed. Check the source details, then start it again from Settings."
-msgstr ""
+msgstr "La importación ha fallado. Comprueba los detalles del origen y vuelve a iniciarla desde Configuración."
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "Sign in with Apple"
-msgstr ""
+msgstr "Iniciar sesión con Apple"
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "On the Services ID, the Return URL: <0/>"
-msgstr ""
+msgstr "En el identificador de servicios (Services ID), la URL de retorno: <0/>"
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "On the primary App ID, the server-to-server notification endpoint: <0/>"
-msgstr ""
+msgstr "En el identificador de la app principal (Primary App ID), el punto de conexión de notificaciones entre servidores: <0/>"
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "In your Apple Developer account, add these URLs:"
-msgstr ""
+msgstr "En tu cuenta de Apple Developer, añade estas URL:"
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "Apple accepts only HTTPS domains. It does not accept localhost."
-msgstr ""
+msgstr "Apple solo acepta dominios HTTPS. No acepta localhost."
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "Services ID"
-msgstr ""
+msgstr "Identificador de servicios (Services ID)"
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "Team ID"
-msgstr ""
+msgstr "Identificador de equipo (Team ID)"
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "Key ID"
-msgstr ""
+msgstr "Identificador de clave (Key ID)"
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "The ID of the Sign in with Apple private key."
-msgstr ""
+msgstr "El identificador de la clave privada de Iniciar sesión con Apple."
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "Primary App ID"
-msgstr ""
+msgstr "Identificador de la app principal (Primary App ID)"
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "The bundle ID of the App ID that has the notification endpoint. Apple sends notifications to this ID."
-msgstr ""
+msgstr "El identificador del paquete de la App ID que tiene el punto de conexión de notificaciones. Apple envía las notificaciones a este identificador."
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "Private key"
-msgstr ""
+msgstr "Clave privada"
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "Paste all of the .p8 file that you downloaded from Apple."
-msgstr ""
+msgstr "Pega todo el contenido del archivo .p8 que has descargado de Apple."
 
 #: ../portal/src/lib/components/docs/EnvFileGenerator.svelte
 msgid "WARNING: Keep <0/> in a different location from your database backups. Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and its server signing key. If you lose it, Nocturne does not start until you set the original value again. A person who has this file and a database backup can read those secrets."
-msgstr ""
+msgstr "ADVERTENCIA: Guarda <0/> en una ubicación distinta de las copias de seguridad de la base de datos. Nocturne lo utiliza para cifrar las claves que protegen los secretos de las aplicaciones de autenticación, los secretos de cliente de los proveedores de inicio de sesión (OIDC) y la clave de firma del servidor. Si lo pierdes, Nocturne no se iniciará hasta que vuelvas a establecer el valor original. Cualquier persona que tenga este archivo y una copia de seguridad de la base de datos podrá leer esos secretos."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Server keys not encrypted"
-msgstr ""
+msgstr "Claves del servidor sin cifrar"
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "The keys that protect secrets on this server are not encrypted in the database."
-msgstr ""
+msgstr "Las claves que protegen los secretos de este servidor no están cifradas en la base de datos."
 
 #: ../portal/src/routes/docs/installation/install-script/+page.svelte
 msgid "If you installed before <0/> was added, run <1/> one time. It adds the key to <2/>. When Nocturne starts, it uses the key to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Data that these keys protect stays readable. Until you run it, Nocturne writes a warning to the log, and each platform administrator gets a notification."
-msgstr ""
+msgstr "Si instalaste Nocturne antes de que se añadiera <0/>, ejecuta <1/> una sola vez. Esto añade la clave a <2/>. Cuando se inicia, Nocturne utiliza la clave para cifrar las claves que protegen los secretos de las aplicaciones de autenticación, los secretos de cliente de los proveedores de inicio de sesión (OIDC) y la clave de firma del servidor. Los datos protegidos por estas claves siguen siendo legibles. Hasta que lo ejecutes, Nocturne escribirá una advertencia en el registro y cada administrador de la plataforma recibirá una notificación."
 
 #: ../portal/src/routes/docs/installation/install-script/+page.svelte
 msgid "Everything is in <0/>. The keys and passwords are in <1/> there. Keep a copy of that file in a location that is not this server, and not with your database backups. A person who has a database backup and the <2/> value from that file can read authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. If you lose the value, Nocturne does not start until you set the original value again. As a last resort only, you can delete the encrypted keys. That loses every authenticator app setup, the stored client secrets of sign-in providers, the identity of this server to other servers, and guest-link sessions. Sign-in through a provider with a stored client secret fails until the secret is entered again. The steps are in <3>\"If you lose DATA_PROTECTION_KEY\"</3> in the Docker Compose guide. Run them in <4/>, and put <5/> in front of each <6/> command. Nocturne starts again by itself when the server restarts. To see the logs:"
-msgstr ""
+msgstr "Todo está en <0/>. Las claves y las contraseñas están allí, en <1/>. Guarda una copia de ese archivo en una ubicación que no esté en este servidor ni junto a las copias de seguridad de la base de datos. Cualquier persona que tenga una copia de seguridad de la base de datos y el valor de <2/> de ese archivo podrá leer los secretos de las aplicaciones de autenticación, los secretos de cliente de los proveedores de inicio de sesión (OIDC) y la clave de firma del servidor. Si pierdes el valor, Nocturne no se iniciará hasta que vuelvas a establecer el valor original. Solo como último recurso, puedes eliminar las claves cifradas. Esto hará que se pierdan todas las configuraciones de las aplicaciones de autenticación, los secretos de cliente almacenados de los proveedores de inicio de sesión, la identidad de este servidor ante otros servidores y las sesiones de enlaces de invitado. El inicio de sesión mediante un proveedor con un secreto de cliente almacenado fallará hasta que vuelvas a introducir el secreto. Los pasos se encuentran en <3>«Si pierdes DATA_PROTECTION_KEY»</3>, en la guía de Docker Compose. Ejecútalos en <4/> y añade <5/> delante de cada comando <6/>. Nocturne se iniciará de nuevo automáticamente cuando se reinicie el servidor. Para consultar los registros:"
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 #: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Authenticator app setups. Each person who used an authenticator app signs in without a code until they set it up again. Trusted devices are removed."
-msgstr ""
+msgstr "Configuraciones de las aplicaciones de autenticación. Cada persona que utilizaba una aplicación de autenticación podrá iniciar sesión sin código hasta que vuelva a configurarla. Se eliminarán los dispositivos de confianza."
 
 #: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 msgid "The client secrets of sign-in providers (OIDC) that Nocturne stores. Sign-in through such a provider fails until its client secret is entered again."
-msgstr ""
+msgstr "Los secretos de cliente de los proveedores de inicio de sesión (OIDC) que almacena Nocturne. El inicio de sesión mediante esos proveedores fallará hasta que se vuelva a introducir su secreto de cliente."
 
 #: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 msgid "The identity of this server to other servers that link to it. Each of those servers must approve the new identity."
-msgstr ""
+msgstr "La identidad de este servidor ante los demás servidores que están vinculados a él. Cada uno de esos servidores tendrá que aprobar la nueva identidad."
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 #: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Guest-link sessions. Each guest needs a new guest link."
-msgstr ""
+msgstr "Sesiones de enlaces de invitado. Cada invitado necesitará un nuevo enlace de invitado."
 
 #: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 msgid "Delete the keys that the old <0/> encrypted, and the data that only they can read: <1/>"
-msgstr ""
+msgstr "Elimina las claves que cifró el antiguo <0/> y los datos que solo esas claves pueden leer: <1/>"
 
 #: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 msgid "<0>Sign-in providers.</0> A platform administrator enters the client secret of each sign-in provider (OIDC) again. In Nocturne, go to Settings, Administration, Identity providers, and edit each provider."
-msgstr ""
+msgstr "<0>Proveedores de inicio de sesión.</0> Un administrador de la plataforma debe volver a introducir el secreto de cliente de cada proveedor de inicio de sesión (OIDC). En Nocturne, ve a Configuración, Administración, Proveedores de identidad y edita cada proveedor."
 
 #: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 msgid "The <0/> file holds the instance key, the data protection key and the database passwords of your server. The database does not hold them, so a database backup cannot give them back. This guide makes new values and sets them in your database."
-msgstr ""
+msgstr "El archivo <0/> contiene la clave de instancia, la clave de protección de datos y las contraseñas de las bases de datos del servidor. La base de datos no las almacena, por lo que no se pueden recuperar a partir de una copia de seguridad de la base de datos. Esta guía genera nuevos valores y los establece en la base de datos."
 
 #: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 msgid "You cannot recover <0/>. Nocturne does not start with a new value until you delete the keys that the old value encrypted. This guide does that. This loses:"
-msgstr ""
+msgstr "No puedes recuperar <0/>. Nocturne no se iniciará con un valor nuevo hasta que elimines las claves cifradas con el valor anterior. Esta guía realiza ese proceso. Se perderán:"
 
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "In Portainer on the old server, go to your <0>nocturne</0> stack and select <1>Editor</1>. Copy the <2>Environment variables</2> to a file and keep it safe. They include <3/>, <4/> and the database passwords. The database does not hold them. Also note the name of the stack. If you edited the stack file, copy it too."
-msgstr ""
+msgstr "En Portainer, en el servidor antiguo, ve a tu stack <0>nocturne</0> y selecciona <1>Editor</1>. Copia las <2>Variables de entorno</2> en un archivo y guárdalo en un lugar seguro. Incluyen <3/>, <4/> y las contraseñas de las bases de datos. La base de datos no las almacena. Anota también el nombre del stack. Si modificaste el archivo del stack, copia también ese archivo."
 
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "<0/>. It holds <1/>, <2/> and the database passwords. The database does not hold them. If you lost it, see <3>Lost the .env file</3>."
-msgstr ""
+msgstr "<0/>. Contiene <1/>, <2/> y las contraseñas de las bases de datos. La base de datos no las almacena. Si lo has perdido, consulta <3>Has perdido el archivo .env</3>."
 
 #: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
 msgid "The script writes <0/> to <1/>. Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Keep a copy of that file in a different location from your database backups. If you lose the value, Nocturne does not start until you set the original value again. As a last resort only, you can delete the encrypted keys. That loses every authenticator app setup, the stored client secrets of sign-in providers, the identity of this server to other servers, and guest-link sessions. Sign-in through a provider with a stored client secret fails until the secret is entered again. The steps are in <2>\"If you lose DATA_PROTECTION_KEY\"</2> in the Docker Compose guide. Run them on the server in <3/>, and put <4/> in front of each <5/> command. A boot volume backup holds the database and the file together, so keep each boot volume backup as safe as the server."
-msgstr ""
+msgstr "El script escribe <0/> en <1/>. Nocturne lo utiliza para cifrar las claves que protegen los secretos de las aplicaciones de autenticación, los secretos de cliente de los proveedores de inicio de sesión (OIDC) y la clave de firma del servidor. Guarda una copia de ese archivo en una ubicación distinta de las copias de seguridad de la base de datos. Si pierdes el valor, Nocturne no se iniciará hasta que vuelvas a establecer el valor original. Solo como último recurso, puedes eliminar las claves cifradas. Esto hará que se pierdan todas las configuraciones de las aplicaciones de autenticación, los secretos de cliente almacenados de los proveedores de inicio de sesión, la identidad de este servidor ante otros servidores y las sesiones de enlaces de invitado. El inicio de sesión mediante un proveedor con un secreto de cliente almacenado fallará hasta que vuelvas a introducir el secreto. Los pasos se encuentran en <2>«Si pierdes DATA_PROTECTION_KEY»</2>, en la guía de Docker Compose. Ejecútalos en el servidor, dentro de <3/>, y añade <4/> delante de cada comando <5/>. Una copia de seguridad del volumen de arranque contiene conjuntamente la base de datos y el archivo, por lo que debes proteger cada copia de seguridad del volumen de arranque tanto como el propio servidor."
 
 #: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
 msgid "If you installed before <0/> was added, run <1/> on the server one time. It adds the key, and Nocturne then encrypts the stored keys. Data that these keys protect stays readable."
-msgstr ""
+msgstr "Si instalaste Nocturne antes de que se añadiera <0/>, ejecuta <1/> una sola vez en el servidor. Esto añade la clave y, a continuación, Nocturne cifra las claves almacenadas. Los datos protegidos por estas claves siguen siendo legibles."
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Data protection key"
-msgstr ""
+msgstr "Clave de protección de datos"
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Copy the <0/> value from the file in Step 1. Do not change the other variables of your stack."
-msgstr ""
+msgstr "Copia el valor de <0/> del archivo del paso 1. No cambies las demás variables de tu stack."
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "In your <0>nocturne</0> stack, add the variable <1/> with that value."
-msgstr ""
+msgstr "En tu stack <0>nocturne</0>, añade la variable <1/> con ese valor."
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "If you used the stack editor, paste the <0/> of this release into the editor."
-msgstr ""
+msgstr "Si utilizaste el editor del stack, pega en el editor el <0/> de esta versión."
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Update the stack."
-msgstr ""
+msgstr "Actualiza el stack."
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Add DATA_PROTECTION_KEY to an existing installation"
-msgstr ""
+msgstr "Añadir DATA_PROTECTION_KEY a una instalación existente"
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Nocturne encrypts the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and its server signing key with <0/>. If your stack does not have this variable, these keys are not encrypted in the database. Nocturne then writes a warning to the log, and each platform administrator gets a notification."
-msgstr ""
+msgstr "Nocturne cifra con <0/> las claves que protegen los secretos de las aplicaciones de autenticación, los secretos de cliente de los proveedores de inicio de sesión (OIDC) y su clave de firma del servidor. Si tu stack no tiene esta variable, estas claves no están cifradas en la base de datos. Nocturne escribirá entonces una advertencia en el registro y cada administrador de la plataforma recibirá una notificación."
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "When Nocturne starts, it encrypts the stored keys. Data that these keys protect stays readable. Keep a copy of the value in a different location from your database backups. If you lose it, see \"If you lose DATA_PROTECTION_KEY\"."
-msgstr ""
+msgstr "Cuando se inicia Nocturne, cifra las claves almacenadas. Los datos protegidos por estas claves siguen siendo legibles. Guarda una copia del valor en una ubicación distinta de las copias de seguridad de la base de datos. Si lo pierdes, consulta «Si pierdes DATA_PROTECTION_KEY»."
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "In Portainer, open <0>Containers</0>. Stop the container of the <1/> service. Do not stop the stack: the next step needs the PostgreSQL container."
-msgstr ""
+msgstr "En Portainer, abre <0>Contenedores</0>. Detén el contenedor del servicio <1/>. No detengas el stack: el siguiente paso necesita el contenedor de PostgreSQL."
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Open the console of the container of the <0/> service, and run this command. It deletes the encrypted keys and the data that only they can read. <1/> needs a password: type the value of <2/> from the variables of your stack. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
-msgstr ""
+msgstr "Abre la consola del contenedor del servicio <0/> y ejecuta este comando. Elimina las claves cifradas y los datos que solo ellas pueden leer. <1/> necesita una contraseña: escribe el valor de <2/> de las variables de tu stack. Si has cambiado <3/>, utiliza ese nombre en lugar de <4/> después de <5/>. <6/>"
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "In your <0>nocturne</0> stack, put a new value in <1/>. Use a value from <2/>. Then update the stack. This starts the API again."
-msgstr ""
+msgstr "En tu stack <0>nocturne</0>, introduce un nuevo valor en <1/>. Utiliza un valor de <2/>. Después, actualiza el stack. Esto volverá a iniciar la API."
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "The client secrets of sign-in providers (OIDC) that Nocturne stores. The providers stay on, but sign-in through such a provider fails until its client secret is entered again. A platform administrator who can still sign in, for example with a passkey, enters each secret again. In Nocturne, go to Settings, Administration, Identity providers, and edit each provider. If no platform administrator can sign in, use the instance key. The steps are in \"Sign in again after a key reset\" in the <0>operator guide</0>. Providers that you set in the configuration are not changed."
-msgstr ""
+msgstr "Los secretos de cliente de los proveedores de inicio de sesión (OIDC) que almacena Nocturne. Los proveedores siguen activos, pero el inicio de sesión mediante ellos falla hasta que se vuelve a introducir su secreto de cliente. Un administrador de la plataforma que aún pueda iniciar sesión, por ejemplo con una clave de acceso, debe introducir de nuevo cada secreto. En Nocturne, ve a Ajustes, Administración, Proveedores de identidad y edita cada proveedor. Si ningún administrador de la plataforma puede iniciar sesión, utiliza la clave de la instancia. Los pasos se describen en «Volver a iniciar sesión después de restablecer una clave», en la <0>guía del operador</0>. Los proveedores configurados mediante la configuración del servidor no se modifican."
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "The identity of this server to other servers that link to it. Nocturne makes a new identity, and each of those servers must approve it again."
-msgstr ""
+msgstr "La identidad de este servidor ante los demás servidores que se conectan a él. Nocturne crea una identidad nueva y cada uno de esos servidores debe volver a aprobarla."
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "If you lose DATA_PROTECTION_KEY"
-msgstr ""
+msgstr "Si pierdes DATA_PROTECTION_KEY"
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Nocturne does not start until you set the original value of <0/> again. You cannot recover it from the database. If you cannot find the original value, you can delete the encrypted keys as a last resort:"
-msgstr ""
+msgstr "Nocturne no se inicia hasta que vuelvas a establecer el valor original de <0/>. No puedes recuperarlo de la base de datos. Si no encuentras el valor original, puedes eliminar las claves cifradas como último recurso:"
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Nocturne makes new keys and encrypts them with the new value. This loses:"
-msgstr ""
+msgstr "Nocturne crea claves nuevas y las cifra con el nuevo valor. Esto provoca la pérdida de:"
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 msgid "If your <0/> file does not have <1/>, Nocturne does not encrypt some keys in the database. These keys protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Nocturne then writes a warning to the log, and each platform administrator gets a notification. To encrypt them, download the new bundle. Then add <2/> to <3/>. Use a value from <4/>. Then run <5/>. When Nocturne starts, it encrypts the stored keys. Data that these keys protect stays readable. Keep a copy of the value in a different location from your database backups."
-msgstr ""
+msgstr "Si tu archivo <0/> no contiene <1/>, Nocturne no cifra algunas claves de la base de datos. Estas claves protegen los secretos de las aplicaciones de autenticación, los secretos de cliente de los proveedores de inicio de sesión (OIDC) y la clave de firma del servidor. En ese caso, Nocturne escribe una advertencia en el registro y cada administrador de la plataforma recibe una notificación. Para cifrarlas, descarga el nuevo paquete. Después, añade <2/> a <3/>. Utiliza un valor de <4/>. A continuación, ejecuta <5/>. Cuando Nocturne se inicie, cifrará las claves almacenadas. Los datos protegidos por estas claves seguirán siendo legibles. Guarda una copia del valor en una ubicación distinta de la de las copias de seguridad de la base de datos."
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 msgid "Put a new value in <0/> in <1/>. Use a value from <2/>."
-msgstr ""
+msgstr "Introduce un valor nuevo en <0/> dentro de <1/>. Utiliza un valor de <2/>."
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 msgid "Stop the API, delete the encrypted keys and the data that only they can read, and start Nocturne again. <0/> needs a password: type the value of <1/> from <2/>. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
-msgstr ""
+msgstr "Detén la API, elimina las claves cifradas y los datos que solo pueden leerse con ellas, y vuelve a iniciar Nocturne. <0/> necesita una contraseña: escribe el valor de <1/> de <2/>. Si has cambiado <3/>, utiliza ese nombre en lugar de <4/> después de <5/>. <6/>"
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 msgid "Nocturne does not start until you set the original value of <0/> again. You cannot recover it from the database."
-msgstr ""
+msgstr "Nocturne no se inicia hasta que vuelvas a establecer el valor original de <0/>. No puedes recuperarlo de la base de datos."
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 msgid "If you cannot find the original value, you can delete the encrypted keys as a last resort. Do these steps in the directory with the Compose files and <0/>."
-msgstr ""
+msgstr "Si no encuentras el valor original, puedes eliminar las claves cifradas como último recurso. Sigue estos pasos en el directorio que contiene los archivos de Compose y <0/>."
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
 msgid "App builds"
-msgstr ""
+msgstr "Compilaciones de aplicaciones"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Build an app in your own GitHub repository."
-msgstr ""
+msgstr "Compila una aplicación en tu propio repositorio de GitHub."
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "build"
-msgstr ""
+msgstr "compilar"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "APK"
-msgstr ""
+msgstr "APK"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "keystore"
-msgstr ""
+msgstr "almacén de claves"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "signing key"
-msgstr ""
+msgstr "clave de firma"
 
 #: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 msgid "Nocturne does not use the repository now. The Nocturne GitHub app stays installed on GitHub until you remove it there."
-msgstr ""
+msgstr "Nocturne ya no utiliza el repositorio. La aplicación de GitHub de Nocturne seguirá instalada en GitHub hasta que la elimines allí."
 
 #: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 msgid "<0/> Open the GitHub app settings"
-msgstr ""
+msgstr "<0/> Abrir los ajustes de la aplicación de GitHub"
 
 #: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 msgid "Repository: <0/>"
-msgstr ""
+msgstr "Repositorio: <0/>"
 
 #: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 msgid "GitHub account: <0/>"
-msgstr ""
+msgstr "Cuenta de GitHub: <0/>"
 
 #. 0: formatDateTime(link.linkedAt)
 #: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 msgid "Connected on {0}"
-msgstr ""
+msgstr "Conectado el {0}"
 
 #: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 msgid "Only the person who connected this repository can change it or start a build. You can connect your own repository instead."
-msgstr ""
+msgstr "Solo la persona que conectó este repositorio puede modificarlo o iniciar una compilación. Puedes conectar tu propio repositorio."
 
 #: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 msgid "The repository did not pass the checks. Nocturne does not write to it or start builds."
-msgstr ""
+msgstr "El repositorio no ha superado las comprobaciones. Nocturne no escribe en él ni inicia compilaciones."
 
 #: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 msgid "Nocturne could not read the repository on GitHub."
-msgstr ""
+msgstr "Nocturne no ha podido leer el repositorio en GitHub."
 
 #: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 msgid "The signing key is not saved in the repository."
-msgstr ""
+msgstr "La clave de firma no está guardada en el repositorio."
 
 #: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 msgid "This page cannot save the signing key for this app."
-msgstr ""
+msgstr "Esta página no puede guardar la clave de firma de esta aplicación."
 
 #: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 #: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 msgid "Replace the signing key"
-msgstr ""
+msgstr "Sustituir la clave de firma"
 
 #: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 msgid "The new signing key is saved. The next build uses it."
-msgstr ""
+msgstr "La nueva clave de firma está guardada. Se utilizará en la próxima compilación."
 
 #: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 msgid "Connect my own repository"
-msgstr ""
+msgstr "Conectar mi propio repositorio"
 
 #: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 msgid "<0/> Disconnect the repository"
-msgstr ""
+msgstr "<0/> Desconectar el repositorio"
 
 #: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 msgid "Disconnect the repository?"
-msgstr ""
+msgstr "¿Desconectar el repositorio?"
 
 #: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 msgid "Nocturne stops using the repository. The repository, its signing key and its builds stay on GitHub."
-msgstr ""
+msgstr "Nocturne dejará de utilizar el repositorio. El repositorio, su clave de firma y sus compilaciones seguirán en GitHub."
 
 #. 0: templateName(targetId)
 #: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
 msgid "The Nocturne GitHub app cannot get access to a repository that you are an admin of. Give the app access to your {0} repository on GitHub, then connect again."
-msgstr ""
+msgstr "La aplicación de GitHub de Nocturne no puede acceder a un repositorio del que eres administrador. Dale acceso a la aplicación a tu repositorio {0} en GitHub y vuelve a conectarlo."
 
 #: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Select a repository"
-msgstr ""
+msgstr "Seleccionar un repositorio"
 
 #: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
 msgid "(public)"
-msgstr ""
+msgstr "(público)"
 
 #: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
 msgid "Repository"
-msgstr ""
+msgstr "Repositorio"
 
 #. 0: templateName( targetId )
 #: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
 msgid "The Nocturne GitHub app can get access to more than one repository. Select your {0} repository."
-msgstr ""
+msgstr "La aplicación de GitHub de Nocturne puede acceder a más de un repositorio. Selecciona tu repositorio {0}."
 
 #: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
 msgid "<0/> Use this repository"
-msgstr ""
+msgstr "<0/> Utilizar este repositorio"
 
 #: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
 msgid "This is the last list that Nocturne got from GitHub."
-msgstr ""
+msgstr "Esta es la última lista que Nocturne ha recibido de GitHub."
 
 #: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
 msgid "No builds yet."
-msgstr ""
+msgstr "Todavía no hay compilaciones."
 
 #: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
 #: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
 msgid "Recent builds"
-msgstr ""
+msgstr "Compilaciones recientes"
 
 #: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
 msgid "<0/> Details"
-msgstr ""
+msgstr "<0/> Detalles"
 
 #: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
 msgid "Select Details on a build to see its steps and its files. When a build succeeds, download the APK file from the files of the build."
-msgstr ""
+msgstr "Selecciona «Detalles» en una compilación para ver sus pasos y archivos. Cuando la compilación termine correctamente, descarga el archivo APK desde los archivos de esa compilación."
 
 #: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
 msgid "The build runs in a private GitHub repository that you own, and the app is signed with your own key. Nocturne starts the build and shows its progress."
-msgstr ""
+msgstr "La compilación se ejecuta en un repositorio privado de GitHub de tu propiedad y la aplicación se firma con tu propia clave. Nocturne inicia la compilación y muestra su progreso."
 
 #: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
 msgid "Your browser locks the signing key before it sends it. The Nocturne server does not receive the key or its passwords. The Nocturne GitHub app has no permission to change the code in your repository."
-msgstr ""
+msgstr "Tu navegador protege la clave de firma antes de enviarla. El servidor de Nocturne no recibe la clave ni sus contraseñas. La aplicación de GitHub de Nocturne no tiene permiso para modificar el código de tu repositorio."
 
 #: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
 msgid "<0/> Connect a repository"
-msgstr ""
+msgstr "<0/> Conectar un repositorio"
 
 #: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
 msgid "Nocturne received a GitHub address that is not secure. Reload the page and try again."
-msgstr ""
+msgstr "Nocturne ha recibido una dirección de GitHub que no es segura. Vuelve a cargar la página e inténtalo de nuevo."
 
 #. 0: template; 1: template
 #: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
 msgid "Make your private copy of the {0} template on GitHub. If you already have a {1} repository, go to step 2."
-msgstr ""
+msgstr "Crea en GitHub tu propia copia privada de la plantilla {0}. Si ya tienes un repositorio {1}, ve al paso 2."
 
 #: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
 msgid "<0/> Make the repository"
-msgstr ""
+msgstr "<0/> Crear el repositorio"
 
 #: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
 msgid "Install the Nocturne GitHub app on that repository only, and approve the request. GitHub then sends you back to this page."
-msgstr ""
+msgstr "Instala la aplicación de GitHub de Nocturne únicamente en ese repositorio y aprueba la solicitud. Después, GitHub te devolverá a esta página."
 
 #: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
 msgid "Connect the repository"
-msgstr ""
+msgstr "Conectar el repositorio"
 
 #: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
 msgid "These are the last details that Nocturne got from GitHub."
-msgstr ""
+msgstr "Estos son los últimos datos que Nocturne ha recibido de GitHub."
 
 #: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
 msgid "Nocturne is getting the build details from GitHub."
-msgstr ""
+msgstr "Nocturne está obteniendo los detalles de la compilación de GitHub."
 
 #. 1.0: job.name
 #: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
 msgid "<0/> Open the log <1>of {0}</1> on GitHub"
-msgstr ""
+msgstr "<0/> Abrir el registro <1>de {0}</1> en GitHub"
 
 #. 0: job.name
 #: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
 msgid "Steps of {0}"
-msgstr ""
+msgstr "Pasos de {0}"
 
 #: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
 msgid "Files of this build"
-msgstr ""
+msgstr "Archivos de esta compilación"
 
 #: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
 msgid "<0/> Download <1/>"
-msgstr ""
+msgstr "<0/> Descargar <1/>"
 
 #: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
 msgid "Each Download link goes to GitHub. To download a file, you must be signed in to GitHub in this browser, with an account that can see the repository."
-msgstr ""
+msgstr "Cada enlace de descarga lleva a GitHub. Para descargar un archivo, debes haber iniciado sesión en GitHub desde este navegador con una cuenta que pueda ver el repositorio."
 
 #: src/routes/(authenticated)/settings/app-builds/StartBuild.svelte
 msgid "The build started. It shows in the list below in about one minute."
-msgstr ""
+msgstr "La compilación ha comenzado. Aparecerá en la lista de abajo en aproximadamente un minuto."
 
 #: src/routes/(authenticated)/settings/app-builds/StartBuild.svelte
 msgid "<0/> Start build"
-msgstr ""
+msgstr "<0/> Iniciar compilación"
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "App builds are not configured on this Nocturne server."
-msgstr ""
+msgstr "Las compilaciones de aplicaciones no están configuradas en este servidor de Nocturne."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Nocturne does not know this app."
-msgstr ""
+msgstr "Nocturne no conoce esta aplicación."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "No repository is connected. Connect a repository first."
-msgstr ""
+msgstr "No hay ningún repositorio conectado. Conecta primero un repositorio."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Select a repository first."
-msgstr ""
+msgstr "Selecciona primero un repositorio."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "You cannot use this repository. Select a repository that you are an admin of and that the Nocturne GitHub app can get access to."
-msgstr ""
+msgstr "No puedes utilizar este repositorio. Selecciona uno del que seas administrador y al que pueda acceder la aplicación de GitHub de Nocturne."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The repository did not pass the checks. It must be private and made from the template of the app."
-msgstr ""
+msgstr "El repositorio no ha superado las comprobaciones. Debe ser privado y haberse creado a partir de la plantilla de la aplicación."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "GitHub could not find the repository. Connect the repository again."
-msgstr ""
+msgstr "GitHub no ha encontrado el repositorio. Vuelve a conectar el repositorio."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Nocturne could not find this build on GitHub. Reload the page."
-msgstr ""
+msgstr "Nocturne no ha encontrado esta compilación en GitHub. Vuelve a cargar la página."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Nocturne cannot write this secret to the repository."
-msgstr ""
+msgstr "Nocturne no puede guardar este secreto en el repositorio."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Nocturne did not accept a value. Check the values and try again."
-msgstr ""
+msgstr "Nocturne no ha aceptado un valor. Comprueba los valores e inténtalo de nuevo."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The connection attempt is not valid or it expired. Start again from this page."
-msgstr ""
+msgstr "El intento de conexión no es válido o ha caducado. Vuelve a empezar desde esta página."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Your GitHub account cannot get access to this installation. Connect again with the GitHub account that has the repository."
-msgstr ""
+msgstr "Tu cuenta de GitHub no puede acceder a esta instalación. Vuelve a conectar con la cuenta de GitHub que tiene acceso al repositorio."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "You are not an admin of a repository that the Nocturne GitHub app can get access to. Give the app access to your build repository, then connect again."
-msgstr ""
+msgstr "No eres administrador de ningún repositorio al que pueda acceder la aplicación de GitHub de Nocturne. Dale acceso a la aplicación a tu repositorio de compilación y vuelve a conectarlo."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Only the person who connected this repository can do this."
-msgstr ""
+msgstr "Solo la persona que conectó este repositorio puede hacer esto."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The person who connected this repository is not an admin of it now. Connect the repository again with an admin account."
-msgstr ""
+msgstr "La persona que conectó este repositorio ya no es administradora del mismo. Vuelve a conectar el repositorio con una cuenta de administrador."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "You were not signed in to Nocturne when GitHub sent you back. Sign in, then connect again."
-msgstr ""
+msgstr "No habías iniciado sesión en Nocturne cuando GitHub te devolvió a esta página. Inicia sesión y vuelve a conectar."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Your Nocturne account cannot use app builds now. Sign in again. If the problem continues, ask a site owner."
-msgstr ""
+msgstr "Tu cuenta de Nocturne no puede utilizar las compilaciones de aplicaciones en este momento. Vuelve a iniciar sesión. Si el problema continúa, consulta al propietario del sitio."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The Nocturne GitHub app is not installed on the repository now. Connect the repository again."
-msgstr ""
+msgstr "La aplicación de GitHub de Nocturne ya no está instalada en el repositorio. Vuelve a conectar el repositorio."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "GitHub did not give access. Connect again, and approve the request on GitHub."
-msgstr ""
+msgstr "GitHub no ha concedido el acceso. Vuelve a conectar y aprueba la solicitud en GitHub."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "GitHub refused the request. Try again. If the problem continues, connect the repository again."
-msgstr ""
+msgstr "GitHub ha rechazado la solicitud. Inténtalo de nuevo. Si el problema continúa, vuelve a conectar el repositorio."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "GitHub did not accept the request. Check the values and try again."
-msgstr ""
+msgstr "GitHub no ha aceptado la solicitud. Comprueba los valores e inténtalo de nuevo."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "GitHub received too many requests. Wait some minutes, then try again."
-msgstr ""
+msgstr "GitHub ha recibido demasiadas solicitudes. Espera unos minutos y vuelve a intentarlo."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "GitHub did not respond. Try again later."
-msgstr ""
+msgstr "GitHub no ha respondido. Inténtalo más tarde."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Nocturne could not connect the repository. Try again."
-msgstr ""
+msgstr "Nocturne no ha podido conectar el repositorio. Vuelve a intentarlo."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Nocturne could not complete the request. Try again."
-msgstr ""
+msgstr "Nocturne no ha podido completar la solicitud. Vuelve a intentarlo."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The app build connection changed. Reload the page."
-msgstr ""
+msgstr "La conexión de compilación de la aplicación ha cambiado. Vuelve a cargar la página."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Nocturne could not get the details of this build. Reload the page."
-msgstr ""
+msgstr "Nocturne no ha podido obtener los detalles de esta compilación. Vuelve a cargar la página."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The repository is connected to Nocturne."
-msgstr ""
+msgstr "El repositorio está conectado a Nocturne."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "AndroidAPS, built by the AAPS Builder workflow in your GitHub repository."
-msgstr ""
+msgstr "AndroidAPS, compilado mediante el flujo de trabajo AAPS Builder en tu repositorio de GitHub."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "AAPS Builder"
-msgstr ""
+msgstr "AAPS Builder"
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "GitHub not available"
-msgstr ""
+msgstr "GitHub no disponible"
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Repository not correct"
-msgstr ""
+msgstr "Repositorio incorrecto"
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Admin role missing"
-msgstr ""
+msgstr "Falta el rol de administrador"
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Signing key missing"
-msgstr ""
+msgstr "Falta la clave de firma"
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Ready"
-msgstr ""
+msgstr "Listo"
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The repository is public. Make it private on GitHub."
-msgstr ""
+msgstr "El repositorio es público. Hazlo privado en GitHub."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The repository is a template repository. Disable the template setting on GitHub."
-msgstr ""
+msgstr "El repositorio es un repositorio de plantilla. Desactiva la opción de plantilla en GitHub."
 
 #. 0: templateName(targetId)
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The repository was not made from the {0} template. Make a new repository from the template."
-msgstr ""
+msgstr "El repositorio no se ha creado a partir de la plantilla {0}. Crea un repositorio nuevo a partir de esa plantilla."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The repository did not pass a check."
-msgstr ""
+msgstr "El repositorio no ha superado una comprobación."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Skipped"
-msgstr ""
+msgstr "Omitido"
 
 #. 0: started
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Started {0}."
-msgstr ""
+msgstr "Se ha iniciado {0}."
 
 #. 0: started; 1: completed
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Started {0}. Completed {1}."
-msgstr ""
+msgstr "Iniciados: {0}. Completados: {1}."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The build did not start yet."
-msgstr ""
+msgstr "La compilación todavía no ha comenzado."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "GitHub has no steps for this build."
-msgstr ""
+msgstr "GitHub no muestra pasos para esta compilación."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "No files yet. The files show here when the build is complete."
-msgstr ""
+msgstr "Todavía no hay archivos. Aparecerán aquí cuando termine la compilación."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "This build made no files."
-msgstr ""
+msgstr "Esta compilación no ha generado ningún archivo."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "GitHub has no files for this build."
-msgstr ""
+msgstr "GitHub no tiene archivos para esta compilación."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "This build made no files. Start a new build."
-msgstr ""
+msgstr "Esta compilación no ha generado ningún archivo. Inicia una nueva compilación."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "GitHub keeps this file for a limited time."
-msgstr ""
+msgstr "GitHub conserva este archivo durante un tiempo limitado."
 
 #. 0: until
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "GitHub keeps this file until {0}."
-msgstr ""
+msgstr "GitHub conserva este archivo hasta {0}."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "This file was made before the build was run again on GitHub."
-msgstr ""
+msgstr "Este archivo se generó antes de volver a ejecutar la compilación en GitHub."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "GitHub deleted this file. Start a new build to make the file again."
-msgstr ""
+msgstr "GitHub ha eliminado este archivo. Inicia una nueva compilación para volver a generarlo."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "AAPS version"
-msgstr ""
+msgstr "Versión de AAPS"
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Variant"
-msgstr ""
+msgstr "Variante"
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Type latest, or the tag of an AAPS release."
-msgstr ""
+msgstr "Escribe «latest» o la etiqueta de una versión de AAPS."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Use fullRelease for the usual AAPS app."
-msgstr ""
+msgstr "Usa «fullRelease» para la aplicación habitual de AAPS."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The password must have 8 or more characters."
-msgstr ""
+msgstr "La contraseña debe tener al menos 8 caracteres."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The passwords are not the same."
-msgstr ""
+msgstr "Las contraseñas no coinciden."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Use only the letters a to z and A to Z, the digits 0 to 9, and symbols such as ! ? #. Do not use spaces, accented letters or the | character."
-msgstr ""
+msgstr "Usa únicamente letras de la a a la z (mayúsculas o minúsculas), números del 0 al 9 y símbolos como ! ? #. No uses espacios, letras acentuadas ni el carácter |."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "This file is not a keystore file."
-msgstr ""
+msgstr "Este archivo no es un archivo de almacén de claves."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "This file is too large to be a signing keystore."
-msgstr ""
+msgstr "Este archivo es demasiado grande para ser un almacén de claves de firma."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Type the keystore password, the alias and the key password."
-msgstr ""
+msgstr "Introduce la contraseña del almacén de claves, el alias y la contraseña de la clave."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The passwords and the alias cannot contain the | character."
-msgstr ""
+msgstr "Las contraseñas y el alias no pueden contener el carácter |."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The keystore password is not correct."
-msgstr ""
+msgstr "La contraseña del almacén de claves no es correcta."
 
 #. 0: aliases.join(", ")
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The keystore has no key with this alias. Aliases in the file: {0}."
-msgstr ""
+msgstr "El almacén de claves no contiene ninguna clave con este alias. Alias del archivo: {0}."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The keystore has no key with this alias."
-msgstr ""
+msgstr "El almacén de claves no contiene ninguna clave con este alias."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The key password is not correct."
-msgstr ""
+msgstr "La contraseña de la clave no es correcta."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Select Import my key, and import the backup file that you downloaded."
-msgstr ""
+msgstr "Selecciona «Importar mi clave» e importa el archivo de copia de seguridad que has descargado."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Select Import my key, and choose the keystore file again."
-msgstr ""
+msgstr "Selecciona «Importar mi clave» y vuelve a elegir el archivo del almacén de claves."
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "Nocturne could not read the keystore in this browser. Try again."
-msgstr ""
+msgstr "Nocturne no ha podido leer el almacén de claves en este navegador. Inténtalo de nuevo."
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "Nocturne could not make the key in this browser. Try again."
-msgstr ""
+msgstr "Nocturne no ha podido crear la clave en este navegador. Inténtalo de nuevo."
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "The build signs the app with your key. Your browser locks the key with the public key of your repository before it sends it. The Nocturne server does not receive the key or its passwords."
-msgstr ""
+msgstr "La compilación firma la aplicación con tu clave. Antes de enviarla, el navegador la cifra con la clave pública de tu repositorio. El servidor de Nocturne no recibe la clave ni sus contraseñas."
 
 #. 0: appName
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "If {0} is already installed on your phone, import the key that you use now. Only an app signed with the same key can update the installed app."
-msgstr ""
+msgstr "Si ya tienes {0} instalado en el teléfono, importa la clave que utilizas actualmente. Solo una aplicación firmada con esa misma clave puede actualizar la aplicación instalada."
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "<0/> Import my key"
-msgstr ""
+msgstr "<0/> Importar mi clave"
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "<0/> Make a new key"
-msgstr ""
+msgstr "<0/> Crear una clave nueva"
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "Keystore file (.jks, .keystore, .p12 or .pfx)"
-msgstr ""
+msgstr "Archivo del almacén de claves (.jks, .keystore, .p12 o .pfx)"
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "Keystore password"
-msgstr ""
+msgstr "Contraseña del almacén de claves"
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "Key alias"
-msgstr ""
+msgstr "Alias de la clave"
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "The key password is the same as the keystore password"
-msgstr ""
+msgstr "La contraseña de la clave es la misma que la del almacén de claves"
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "Key password"
-msgstr ""
+msgstr "Contraseña de la clave"
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "<0/> Check the key"
-msgstr ""
+msgstr "<0/> Comprobar la clave"
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "The keystore and the passwords are correct."
-msgstr ""
+msgstr "El almacén de claves y las contraseñas son correctos."
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "Nocturne could not fully read this keystore. The build checks the passwords."
-msgstr ""
+msgstr "Nocturne no ha podido leer completamente este almacén de claves. La compilación comprobará las contraseñas."
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "Password for the new key"
-msgstr ""
+msgstr "Contraseña de la clave nueva"
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "Type the password again"
-msgstr ""
+msgstr "Vuelve a introducir la contraseña"
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "<0/> Make the key"
-msgstr ""
+msgstr "<0/> Crear la clave"
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "Download the backup file and keep it with the password in a safe place. Nocturne cannot recover the key or its password."
-msgstr ""
+msgstr "Descarga el archivo de copia de seguridad y guárdalo junto con la contraseña en un lugar seguro. Nocturne no puede recuperar la clave ni su contraseña."
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "The alias of the key is key0. Write it down with the password."
-msgstr ""
+msgstr "El alias de la clave es «key0». Anótalo junto con la contraseña."
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "Each later update of the app must be signed with this key. An app signed with a different key cannot update the installed app."
-msgstr ""
+msgstr "Todas las actualizaciones posteriores de la aplicación deben firmarse con esta clave. Una aplicación firmada con otra clave no podrá actualizar la que ya está instalada."
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "CAUTION"
-msgstr ""
+msgstr "PRECAUCIÓN"
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "Download the backup file before you save the key."
-msgstr ""
+msgstr "Descarga el archivo de copia de seguridad antes de guardar la clave."
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "<0/> Download the backup file"
-msgstr ""
+msgstr "<0/> Descargar el archivo de copia de seguridad"
 
 #: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
 msgid "<0/> Save the key to GitHub"
-msgstr ""
+msgstr "<0/> Guardar la clave en GitHub"
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
 msgid "App builds - Settings - Nocturne"
-msgstr ""
+msgstr "Compilaciones de aplicaciones - Ajustes - Nocturne"
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
 msgid "Build an app in your own GitHub repository, signed with your own key."
-msgstr ""
+msgstr "Compila una aplicación en tu propio repositorio de GitHub y fírmala con tu propia clave."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
 msgid "You must have permission to change the site settings to use app builds."
-msgstr ""
+msgstr "Debes tener permiso para modificar los ajustes del sitio para poder usar las compilaciones de aplicaciones."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
 msgid "This Nocturne server has no GitHub app for app builds."
-msgstr ""
+msgstr "Este servidor de Nocturne no tiene configurada una aplicación de GitHub para compilar aplicaciones."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
 msgid "How the server operator configures app builds"
-msgstr ""
+msgstr "Cómo configura el operador del servidor las compilaciones de aplicaciones"
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Send the records you add or change in Nocturne to the source"
+msgstr "Enviar al origen los registros que añadas o modifiques en Nocturne"

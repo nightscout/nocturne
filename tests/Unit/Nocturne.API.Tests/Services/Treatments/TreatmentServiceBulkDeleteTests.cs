@@ -128,7 +128,7 @@ public class TreatmentServiceBulkDeleteTests
             new Mock<ITreatmentDecomposer>().Object,
             TestLegacyRepositories.Of(),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
         _store
             .Setup(s => s.QueryAsync(It.IsAny<TreatmentQuery>(), It.IsAny<CancellationToken>()))
@@ -161,7 +161,7 @@ public class TreatmentServiceBulkDeleteTests
             new Mock<ITreatmentDecomposer>().Object,
             TestLegacyRepositories.Of(),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
         _store
             .Setup(s => s.QueryAsync(It.IsAny<TreatmentQuery>(), It.IsAny<CancellationToken>()))

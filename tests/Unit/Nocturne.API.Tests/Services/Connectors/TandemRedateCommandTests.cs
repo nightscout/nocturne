@@ -138,7 +138,7 @@ public class TandemRedateCommandTests
         lines.Single(line => line.StartsWith("table", StringComparison.Ordinal))
             .Split(' ', StringSplitOptions.RemoveEmptyEntries).Should().Equal(
                 "table", "mapped", "stored", "clock", "zone", "restorable", "zone-restorable", "user-deleted", "unattributed",
-                "not-stored", "unmatched", "ahead-before", "ahead-after", "written", "skipped");
+                "not-stored", "held-elsewhere", "unmatched", "ahead-before", "ahead-after", "written", "skipped");
     }
 
     [Fact]

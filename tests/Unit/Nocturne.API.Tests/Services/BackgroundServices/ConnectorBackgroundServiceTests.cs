@@ -51,7 +51,6 @@ public class ConnectorBackgroundServiceTests
     /// </summary>
     private class TestConnectorBackgroundService : ConnectorBackgroundService<TestConnectorConfig>
     {
-        private readonly SyncResult _syncResult;
         private readonly Action? _onSync;
         private readonly Action<IServiceProvider>? _onSyncScope;
         private readonly Action? _onSyncCompleted;
@@ -79,7 +78,7 @@ public class ConnectorBackgroundServiceTests
             TimeProvider? timeProvider = null)
             : base(budget ?? new ConnectorSyncBudget(), ledger ?? Mock.Of<IJobLedger>(), logger, timeProvider ?? TimeProvider.System, nudge, metrics, runGuard)
         {
-            _syncResult = syncResult;
+            Result = syncResult;
             _onSync = onSync;
             _onSyncScope = onSyncScope;
             _perTenantTimeout = perTenantTimeout;
@@ -102,6 +101,8 @@ public class ConnectorBackgroundServiceTests
                 ? base.GetAlignedSyncTimeAsync(scopeProvider, config, now, cancellationToken)
                 : Task.FromResult(_alignedSync(now));
 
+        public SyncResult Result { get; set; }
+
         /// <summary>Number of times PerformSyncAsync has been entered (across all tenants).</summary>
         public int CallCount => _callCount;
 
@@ -121,7 +122,7 @@ public class ConnectorBackgroundServiceTests
 
             cancellationToken.ThrowIfCancellationRequested();
             _onSyncCompleted?.Invoke();
-            return _syncResult;
+            return Result;
         }
 
         public new void RequestImmediateSync(Guid tenantId) => base.RequestImmediateSync(tenantId);
@@ -360,21 +361,165 @@ public class ConnectorBackgroundServiceTests
         VerifyHealth(configServiceMock, "Sync failed", healthy: false, reason: ConnectorSyncReason.Failed);
     }
 
+    private static TestConnectorBackgroundService FailingSync(Guid tenant, SyncResult? result = null, IJobLedger? ledger = null) =>
+        new(
+            result ?? new SyncResult { Success = false, Message = "down" },
+            NullLogger.Instance,
+            ledger: ledger,
+            timeProvider: new FakeTimeProvider(Start + PhaseOf(tenant)));
+
     /// <summary>
-    /// A sync that ran and reported failure is not a failed run: the tenant's health says what went
-    /// wrong and its interval stands, rather than the ledger's backoff.
+    /// A sync that ran and reported failure is not a failed run: its health says what went wrong, and
+    /// while the backoff is shorter than the interval the interval stands.
     /// </summary>
     [Fact]
-    public async Task FailedSync_ComesDueAgainAfterItsInterval()
+    public async Task FirstFailedSync_ComesDueAgainAfterItsInterval()
     {
         var (tenant, db) = Tenant();
         using var _ = db;
-        var sut = new TestConnectorBackgroundService(
-            new SyncResult { Success = false, Message = "down" }, NullLogger.Instance);
+        var sut = FailingSync(tenant);
 
         var outcome = await RunAsync(sut, BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled()), tenant);
 
         DueAt(outcome).Should().Be(Start + TimeSpan.FromMinutes(5) + PhaseOf(tenant));
+    }
+
+    /// <summary>
+    /// Failures in a row back off as a thrown sync does, from the scheduler's first backoff and up to
+    /// <see cref="ConnectorBackgroundService{TConfig}.ConnectorMaxBackoff"/>.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 2)]
+    [InlineData(3, 4)]
+    [InlineData(4, 8)]
+    [InlineData(5, 15)]
+    [InlineData(9, 15)]
+    public async Task FailedSyncsInARow_ComeDueAfterTheSchedulersBackoff(int failures, int minutes)
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var sut = FailingSync(tenant);
+        var root = BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(1));
+
+        JobOutcome? outcome = null;
+        for (var i = 0; i < failures; i++)
+            outcome = await RunAsync(sut, root, tenant);
+
+        DueAt(outcome!).Should().Be(Start + PhaseOf(tenant) + TimeSpan.FromMinutes(minutes));
+    }
+
+    [Fact]
+    public async Task ABackoffShorterThanTheInterval_LeavesTheIntervalInCharge()
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var sut = FailingSync(tenant);
+        var root = BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(60));
+
+        JobOutcome? outcome = null;
+        for (var i = 0; i < 4; i++)
+            outcome = await RunAsync(sut, root, tenant);
+
+        DueAt(outcome!).Should().Be(Start + TimeSpan.FromHours(1) + PhaseOf(tenant));
+    }
+
+    [Fact]
+    public async Task AFailedSignIn_CountsAsAFailureInARow()
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var tokenCache = new ConnectorTokenCache(TimeProvider.System);
+        tokenCache.SetSignInFailure("TestConnector", tenant, ConnectorSyncReason.SignInAccountLocked);
+        var sut = FailingSync(tenant, new SyncResult { Success = true });
+        var root = BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(1), tokenCache: tokenCache);
+
+        await RunAsync(sut, root, tenant);
+        var outcome = await RunAsync(sut, root, tenant);
+
+        DueAt(outcome).Should().Be(Start + PhaseOf(tenant) + TimeSpan.FromMinutes(2));
+    }
+
+    [Fact]
+    public async Task ASuccessfulSync_ClearsTheFailuresInARow()
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var sut = FailingSync(tenant);
+        var root = BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(1));
+        await RunAsync(sut, root, tenant);
+        await RunAsync(sut, root, tenant);
+        sut.Result = new SyncResult { Success = true };
+        await RunAsync(sut, root, tenant);
+        sut.Result = new SyncResult { Success = false, Message = "down" };
+
+        var outcome = await RunAsync(sut, root, tenant);
+
+        DueAt(outcome).Should().Be(Start + PhaseOf(tenant) + TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
+    public async Task AFailureCount_BelongsToOneTenant()
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var other = Guid.NewGuid();
+        var clock = new FakeTimeProvider(Start + TimeSpan.FromMinutes(1));
+        var sut = new TestConnectorBackgroundService(
+            new SyncResult { Success = false, Message = "down" }, NullLogger.Instance, timeProvider: clock);
+        var root = BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(1));
+        await RunAsync(sut, root, tenant);
+        await RunAsync(sut, root, tenant);
+
+        var outcome = await RunAsync(sut, root, other, slug: "other-tenant");
+
+        DueAt(outcome).Should().Be(Start + TimeSpan.FromMinutes(2));
+    }
+
+    [Fact]
+    public async Task ASkippedSync_KeepsItsIntervalAndDoesNotCountAsAFailure()
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var guard = new TenantRunGuard();
+        var sut = new TestConnectorBackgroundService(
+            new SyncResult { Success = false, Message = "down" }, NullLogger.Instance,
+            runGuard: guard, timeProvider: new FakeTimeProvider(Start + PhaseOf(tenant)));
+        var root = BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(1));
+        await RunAsync(sut, root, tenant);
+        await RunAsync(sut, root, tenant);
+
+        JobOutcome skipped;
+        using (guard.TryAcquire(tenant, "testconnector"))
+            skipped = await RunAsync(sut, root, tenant);
+        var next = await RunAsync(sut, root, tenant);
+
+        DueAt(skipped).Should().Be(Start + TimeSpan.FromMinutes(1) + PhaseOf(tenant));
+        DueAt(next).Should().Be(Start + PhaseOf(tenant) + TimeSpan.FromMinutes(4));
+    }
+
+    /// <summary>
+    /// The write that fixes what made the sync fail starts the count again, so the next failure
+    /// after it is not made to wait out the backoff the old settings earned.
+    /// </summary>
+    [Fact]
+    public async Task AConfigurationWrite_ClearsTheFailuresInARow()
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var nudge = new ConnectorPollerNudge();
+        var ledger = new Mock<IJobLedger>();
+        var sut = new TestConnectorBackgroundService(
+            new SyncResult { Success = false, Message = "down" }, NullLogger.Instance,
+            nudge: nudge, ledger: ledger.Object, timeProvider: new FakeTimeProvider(Start + PhaseOf(tenant)));
+        var root = BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(1));
+        await RunAsync(sut, root, tenant);
+        await RunAsync(sut, root, tenant);
+
+        nudge.Invalidate("testconnector", tenant);
+        var outcome = await RunAsync(sut, root, tenant);
+
+        DueAt(outcome).Should().Be(Start + PhaseOf(tenant) + TimeSpan.FromMinutes(1));
     }
 
     [Fact]
@@ -1058,7 +1203,8 @@ public class ConnectorBackgroundServiceTests
         var sut = AlignedPoller(
             now => { asked++; return now; },
             syncResult: new SyncResult { Success = false, Message = "down" },
-            minAlignedSpacing: TimeSpan.Zero);
+            minAlignedSpacing: TimeSpan.Zero,
+            timeProvider: new FakeTimeProvider(Start + PhaseOf(tenant)));
 
         var outcome = await RunAsync(sut, BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(60)), tenant);
 

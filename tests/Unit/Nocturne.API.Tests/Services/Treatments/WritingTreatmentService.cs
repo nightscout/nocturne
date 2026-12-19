@@ -62,7 +62,7 @@ internal static class WritingTreatmentService
                 bolusCalculations: calculations,
                 profileActivations: new Mock<IProfileActivationRepository>().AnswersServedIdsPerKey<IProfileActivationRepository, ProfileActivation>().Object),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
 
         return new TreatmentService(

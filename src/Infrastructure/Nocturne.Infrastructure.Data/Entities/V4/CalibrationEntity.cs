@@ -6,9 +6,12 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// PostgreSQL entity for CGM sensor calibration records
 /// Maps to Nocturne.Core.Models.V4.Calibration
 /// </summary>
-[Table("calibrations")]
+[Table(TableName)]
 public class CalibrationEntity : V4TimeSeriesEntityBase, IWriteBackSent, IUpstreamFingerprinted
 {
+    /// <summary>The table's name, as a <see cref="Nocturne.Core.Models.StoredTombstone"/> names it.</summary>
+    public const string TableName = "calibrations";
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("upstream_fingerprint")]

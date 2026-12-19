@@ -26,6 +26,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Services.Demo.Configuration;
 using Nocturne.Services.Demo.Services;
 using Nocturne.Infrastructure.Data.Services;
@@ -1032,7 +1033,8 @@ internal sealed class SampleDataSeeder
     /// the current insulin — the /settings/patient page and device attribution
     /// context. Only unset fields are filled. A report read during seeding
     /// creates an empty record through the API's get-or-create, and a re-seed
-    /// must not overwrite the user's own edits.
+    /// must not overwrite the user's own edits. A CGM given a rank by a re-seed
+    /// requests the glucose stream's history walk.
     /// </summary>
     private async Task SeedPatientProfileAsync(
         NocturneDbContext db, SeedingClock clock, DemoArchetype? archetype, CancellationToken ct)
@@ -1049,14 +1051,23 @@ internal sealed class SampleDataSeeder
         record.DateOfBirth ??= new DateOnly(1992, 4, 17);
         record.Timezone ??= clock.ZoneId;
 
+        var cgmReranked = false;
         foreach (var seed in DevicesFor(archetype))
         {
             var existing = await db.PatientDevices
                 .FirstOrDefaultAsync(d => d.Manufacturer == seed.Manufacturer && d.Model == seed.Model, ct);
             if (existing is null)
                 db.PatientDevices.Add(BuildDevice(seed, db.TenantId, DateOnly.FromDateTime(clock.LocalToday)));
-            else if (existing.SerialNumber is null && seed.Serial is not null)
-                existing.SerialNumber = seed.Serial;
+            else
+            {
+                if (existing.SerialNumber is null && seed.Serial is not null)
+                    existing.SerialNumber = seed.Serial;
+                if (existing.Rank is null && seed.Rank is not null)
+                {
+                    existing.Rank = seed.Rank;
+                    cgmReranked |= seed.Category == Nocturne.Core.Models.V4.DeviceCategory.CGM;
+                }
+            }
         }
 
         if (!await db.PatientInsulins.AnyAsync(ct))
@@ -1077,7 +1088,13 @@ internal sealed class SampleDataSeeder
             });
         }
 
-        await db.SaveChangesAsync(ct);
+        await db.ExecuteInTransactionAsync(async token =>
+        {
+            // Stryker disable once Statement : a later save of this context writes the same rows, so no test can tell this save apart
+            await db.SaveChangesAsync(token);
+            if (cgmReranked)
+                await JobLedgerRepository.RequestInTransactionAsync(db, ISensorGlucoseRepository.RecomputeStreamsJob, token);
+        }, ct);
     }
 
     /// <summary>

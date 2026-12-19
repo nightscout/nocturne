@@ -10,7 +10,7 @@ namespace Nocturne.API.Services.Notifications;
 /// <remarks>
 /// <see cref="IOwnerNoticeLedger"/> claims it once per person under <c>Kind</c> and <c>SourceId</c>.
 /// <c>SourceId</c> names the occurrence of the condition, and a notice of an earlier occurrence is
-/// superseded.
+/// superseded unless <see cref="Supersedes"/> names the notices it replaces instead.
 /// </remarks>
 public sealed record OwnerNotice(
     string Source,
@@ -25,6 +25,15 @@ public sealed record OwnerNotice(
     public List<NotificationActionDto>? Actions { get; init; }
 
     public Dictionary<string, object>? Metadata { get; init; }
+
+    /// <summary>
+    /// Whether an active notice of the same <c>Source</c> is replaced by this one. Without it, a notice
+    /// of this <c>Type</c> with another <c>SourceId</c> is.
+    /// </summary>
+    public Func<InAppNotification, bool>? Supersedes { get; init; }
+
+    /// <summary>Claims the notice for the person without sending it.</summary>
+    public bool RecordOnly { get; init; }
 }
 
 /// <summary>
@@ -53,14 +62,13 @@ public class OwnerNotices(
         CancellationToken cancellationToken)
     {
         var notifications = services.GetRequiredService<IInAppNotificationService>();
-        var active = (await services.GetRequiredService<IInAppNotificationRepository>()
-                .GetActiveBySourceAsync(ownerId, notice.Source, cancellationToken))
-            .Where(n => n.Type == notice.Type.ToWireString())
-            .ToList();
+        var repository = services.GetRequiredService<IInAppNotificationRepository>();
+        var type = notice.Type.ToWireString();
 
         if (clear)
         {
-            foreach (var standing in active)
+            var standingNotices = await repository.GetActiveBySourceAsync(ownerId, notice.Source, cancellationToken);
+            foreach (var standing in standingNotices.Where(n => n.Type == type))
                 await notifications.ArchiveNotificationAsync(
                     standing.Id, NotificationArchiveReason.Completed, ownerId, cancellationToken);
             return;
@@ -70,9 +78,14 @@ public class OwnerNotices(
             || !await ledger.TryClaimAsync(notice.Kind, notice.SourceId, tenantId, subjectId, cancellationToken))
             return;
 
+        if (notice.RecordOnly)
+            return;
+
+        var supersedes = notice.Supersedes ?? (n => n.Type == type && n.SourceId != notice.SourceId);
         try
         {
-            foreach (var older in active.Where(n => n.SourceId != notice.SourceId))
+            var active = await repository.GetActiveBySourceAsync(ownerId, notice.Source, cancellationToken);
+            foreach (var older in active.Where(supersedes))
                 await notifications.ArchiveNotificationAsync(
                     older.Id, NotificationArchiveReason.Superseded, ownerId, cancellationToken);
 
@@ -86,7 +99,9 @@ public class OwnerNotices(
                 actions: notice.Actions,
                 metadata: notice.Metadata,
                 cancellationToken: cancellationToken);
-            logger.LogInformation("Sent the {Type} notice to an owner of tenant {TenantId}", notice.Type, tenantId);
+            // Stryker disable once Statement,String : an operator log line, which no test reads
+            logger.LogInformation(
+                "Sent the {Type} notice for {SourceId} to an owner of tenant {TenantId}", type, notice.SourceId, tenantId);
         }
         catch
         {

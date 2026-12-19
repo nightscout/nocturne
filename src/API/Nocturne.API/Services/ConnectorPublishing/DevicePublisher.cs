@@ -11,6 +11,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Logging;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.ConnectorPublishing;
 
@@ -95,6 +96,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     {
         try
         {
+            using var publish = UpstreamFingerprintScope.OpenUnfingerprinted();
             var skippedDeleted = (await _deviceStatuses.CreateDeviceStatusesAsync(
                 [.. deviceStatuses], source, origin, cancellationToken)).SkippedDeleted;
 

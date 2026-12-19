@@ -869,6 +869,7 @@ public class CareLinkConnectorServiceTests
         public IConnectorStateStore State => Store;
         public int SkippedDeleted => 0;
         public int Refused => 0;
+        public int HeldByAnotherSource => 0;
     }
 
     /// <summary>A state store whose vendor reads or writes can be made to fail as an unreachable store does.</summary>

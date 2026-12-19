@@ -1254,12 +1254,15 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             V4RecordTables.CutRecordTimes(entry);
     }
 
-    /// <summary>Stores the legacy id of a row a save inserts or modifies under <see cref="LegacyIdCase.Stored"/>.</summary>
+    /// <summary>
+    /// Stores the legacy id of a row a save inserts or modifies under <see cref="LegacyIdCase.Stored"/>, a profile row's
+    /// under <see cref="LegacyIdCase.StoredDocumentKey"/>.
+    /// </summary>
     private static void ApplyLegacyIdCase(EntityEntry entry)
     {
         if (entry.State is EntityState.Added or EntityState.Modified
             && entry.Entity is ILegacyIdentified { LegacyId: { } legacyId }
-            && LegacyIdCase.Stored(legacyId) is { } stored
+            && LegacyKeyCase.Stored(entry.Entity.GetType(), legacyId) is { } stored
             && stored != legacyId)
             entry.Property(nameof(ILegacyIdentified.LegacyId)).CurrentValue = stored;
     }

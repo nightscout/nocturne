@@ -41,7 +41,7 @@ const FAMILY_OF_CATEGORY: Record<string, LegacyFamily> = {
 
 const V1_COLLECTIONS: Record<string, true> = { entries: true, treatments: true, devicestatus: true, profiles: true, food: true };
 
-const DEFAULT_KEY: Record<LegacyFamily, DeltaKey> = {
+export const DEFAULT_KEY: Readonly<Record<LegacyFamily, DeltaKey>> = {
   entries: 'sgvs',
   treatments: 'treatments',
   devicestatus: 'devicestatus',

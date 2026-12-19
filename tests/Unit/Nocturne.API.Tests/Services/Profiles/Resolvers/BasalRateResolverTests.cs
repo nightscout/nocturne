@@ -11,20 +11,19 @@ using Nocturne.API.Tests.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Profiles.Resolvers;
 
-public class BasalRateResolverTests : IDisposable
+public abstract class BasalRateResolverTestBase : IDisposable
 {
-    private readonly Mock<IBasalScheduleRepository> _repo = new();
-    private readonly Mock<ITherapySettingsRepository> _therapyRepo = new();
-    private readonly Mock<IPatientRecordRepository> _patientRecordRepo = new();
-    private readonly Mock<IActiveProfileResolver> _activeProfileResolver = ActiveProfileResolverMock.WithDefault();
-    private readonly MemoryCache _cache = new(new MemoryCacheOptions());
-    private readonly BasalRateResolver _sut;
-
+    private protected readonly Mock<IBasalScheduleRepository> _repo = new();
+    private protected readonly Mock<ITherapySettingsRepository> _therapyRepo = new();
+    private protected readonly Mock<IPatientRecordRepository> _patientRecordRepo = new();
+    private protected readonly Mock<IActiveProfileResolver> _activeProfileResolver = ActiveProfileResolverMock.WithDefault();
+    private protected readonly MemoryCache _cache = new(new MemoryCacheOptions());
+    private protected readonly BasalRateResolver _sut;
 
     // 2024-01-15 12:00:00 UTC
-    private const long NoonMills = 1705320000000;
+    private protected const long NoonMills = 1705320000000;
 
-    public BasalRateResolverTests()
+    public BasalRateResolverTestBase()
     {
 
         _sut = new BasalRateResolver(
@@ -38,7 +37,7 @@ public class BasalRateResolverTests : IDisposable
 
     public void Dispose() => _cache.Dispose();
 
-    private static BasalSchedule MakeSchedule(params (int seconds, double value)[] entries) => new()
+    private protected static BasalSchedule MakeSchedule(params (int seconds, double value)[] entries) => new()
     {
         Id = Guid.NewGuid(),
         ProfileName = "Default",
@@ -49,6 +48,12 @@ public class BasalRateResolverTests : IDisposable
         }).ToList(),
     };
 
+    private protected static CircadianAdjustment Stored(int percentage) =>
+        CircadianAdjustment.Of(new ProfileActivation { Percentage = percentage });
+}
+
+public class BasalRateResolverTests : BasalRateResolverTestBase
+{
     [Fact]
     public async Task ReturnsCorrectValueFromSchedule()
     {
@@ -74,9 +79,6 @@ public class BasalRateResolverTests : IDisposable
 
         result.Should().Be(1.5);
     }
-
-    private static CircadianAdjustment Stored(int percentage) =>
-        CircadianAdjustment.Of(new ProfileActivation { Percentage = percentage });
 
     [Theory]
     [InlineData(0)]
@@ -149,7 +151,7 @@ public class BasalRateResolverTests : IDisposable
         _activeProfileResolver.Verify(r => r.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    public class BuildResolverAsync : BasalRateResolverTests
+    public class BuildResolverAsync : BasalRateResolverTestBase
     {
         // 2024-01-15 00:00:00 UTC (midnight)
         private const long MidnightMills = 1705276800000;

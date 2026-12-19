@@ -594,16 +594,19 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     }
 
     [Fact]
-    public async Task WasSentUpstream_IsAnsweredForARecordWriteBackSent()
+    public async Task GetSentRowsAsync_NamesTheBolusRowOfAMealWriteBackSent_AndNotOneItRefused()
     {
         var sent = MongoObjectId.NewObjectId();
         var local = MongoObjectId.NewObjectId();
         await CreateAsync(new FakeNightscoutTreatments("15.0.8"), Meal(sent, UniqueSlot()));
         await CreateAsync(new Refusing(), Meal(local, UniqueSlot()));
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var sentRow = await db.Boluses.AsNoTracking().Where(b => b.LegacyId == sent).Select(b => b.Id).SingleAsync();
+        var localRow = await db.Boluses.AsNoTracking().Where(b => b.LegacyId == local).Select(b => b.Id).SingleAsync();
 
         await using var scope = OpenTenantScope();
-        (await scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>().GetSentUpstreamAsync([sent, local]))
-            .Should().BeEquivalentTo([sent]);
+        (await scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>().GetSentRowsAsync([sentRow, localRow]))
+            .Should().BeEquivalentTo([sentRow]);
     }
 
     /// <summary>
@@ -682,12 +685,6 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         var sentEdit = Meal(sentBefore, sentSlot, preBolus: 15);
         sentEdit.Insulin = 5;
         await UpdateAsync(new Refusing(), sentBefore, sentEdit);
-
-        await using (var scope = OpenTenantScope())
-        {
-            (await scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>().GetSentUpstreamAsync([neverSent, sentBefore]))
-                .Should().BeEquivalentTo([sentBefore]);
-        }
 
         (await BolusesAsync(neverSent)).Should().ContainSingle().Which.SentFingerprint.Should().BeNull();
         (await CarbIntakesAsync(neverSent)).Should().ContainSingle().Which.SentFingerprint.Should().BeNull();
@@ -846,12 +843,11 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         var held = new FakeNightscoutTreatments("15.0.8");
         var upstream = new Interposed(held);
         Raised? between = null;
-        IReadOnlySet<string>? sentBetween = null;
+        StoredRow? stampBetween = null;
         upstream.OnAccepted = async () =>
         {
             between = await PullAsync(upstream, Held(held));
-            await using var scope = OpenTenantScope();
-            sentBetween = await scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>().GetSentUpstreamAsync([legacyId]);
+            stampBetween = (await BolusesAsync(legacyId)).Single();
         };
 
         await CreateAsync(upstream, Meal(legacyId, UniqueSlot()));
@@ -859,11 +855,10 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         between.Should().NotBeNull();
         between!.Created.Should().BeEmpty();
         between.Updated.Should().BeEmpty();
-        sentBetween.Should().BeEmpty();
-        (await BolusesAsync(legacyId)).Should().ContainSingle().Which.Amount.Should().Be(2);
-        await using var after = OpenTenantScope();
-        (await after.ServiceProvider.GetRequiredService<IWriteBackSentRecords>().GetSentUpstreamAsync([legacyId]))
-            .Should().BeEquivalentTo([legacyId]);
+        stampBetween!.SentFingerprint.Should().BeNull();
+        var stored = (await BolusesAsync(legacyId)).Should().ContainSingle().Subject;
+        stored.Amount.Should().Be(2);
+        stored.SentFingerprint.Should().Be(FingerprintOf(Held(held).Single()));
     }
 
     /// <summary>

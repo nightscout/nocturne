@@ -154,6 +154,20 @@ public class DeviceStatusAndProfileSocketCollectionTests
     }
 
     [Fact]
+    public async Task A_profile_add_of_a_new_one_with_nothing_to_write_answers_nothing_written()
+    {
+        var (collection, writes) = Profiles();
+        writes
+            .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkWrite<Profile>([], 0));
+
+        var answer = await collection.AddAsync(Doc("""{"defaultProfile":"Default","store":{}}"""), CancellationToken.None);
+
+        answer.Should().BeEmpty();
+        writes.Verify(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task A_profile_add_of_a_stored_one_with_nothing_to_write_answers_nothing_written()
     {
         var (collection, writes) = Profiles(Profile(StoredId, "2026-12-03T00:00:00.000Z"));

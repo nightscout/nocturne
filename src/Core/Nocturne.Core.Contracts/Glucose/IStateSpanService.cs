@@ -74,10 +74,7 @@ public interface IStateSpanService
         string id,
         CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Create or update a state span (upsert by originalId)
-    /// </summary>
-    /// <returns>Created or updated state span</returns>
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.UpsertStateSpanAsync"/>
     Task<StateSpan> UpsertStateSpanAsync(
         StateSpan stateSpan,
         WriteOrigin origin,

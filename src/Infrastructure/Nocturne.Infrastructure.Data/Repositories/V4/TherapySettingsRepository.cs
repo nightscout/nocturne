@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
@@ -64,11 +65,12 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     public async Task<IReadOnlyList<ProfileStoreRow>> GetStoreIndexAsync(CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await DocumentRows(ctx)
+        var rows = await DocumentRows(ctx)
             .Select(d => new ProfileStoreRow(
                 d.DocumentId, d.Row.LegacyId != null, d.Row.ProfileName, d.Row.Timestamp, d.Row.IsDefault,
                 d.Row.DocumentDefaultProfile))
             .ToListAsync(ct);
+        return [.. rows.Select(row => row with { DocumentId = LegacyIdCase.Stored(row.DocumentId)! })];
     }
 
     /// <inheritdoc />
@@ -101,7 +103,7 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     public async Task<long> CountDocumentsAsync(CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await DocumentRows(ctx).Select(d => d.DocumentId).Distinct().LongCountAsync(ct);
+        return await StoredDocuments(DocumentRows(ctx)).Select(d => d.Key).Distinct().LongCountAsync(ct);
     }
 
     /// <inheritdoc />
@@ -111,8 +113,8 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var page = await RankedDocumentIds(ctx, descending).Skip(offset).Take(limit).ToListAsync(ct);
 
-        var rows = (await DocumentRows(ctx).Where(d => page.Contains(d.DocumentId)).ToListAsync(ct))
-            .ToLookup(d => d.DocumentId, d => TherapySettingsMapper.ToDomainModel(d.Row), StringComparer.Ordinal);
+        var rows = (await StoredDocuments(DocumentRows(ctx)).Where(d => page.Contains(d.Key)).ToListAsync(ct))
+            .ToLookup(d => d.Key, d => TherapySettingsMapper.ToDomainModel(d.Row), StringComparer.Ordinal);
 
         return page
             .Where(rows.Contains)
@@ -122,7 +124,8 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
 
     /// <summary>
     /// The rows decomposed from profile documents, each with the id of its document computed in SQL
-    /// as <see cref="TherapySettings.DocumentIdOf"/> computes it.
+    /// as <see cref="TherapySettings.DocumentIdOf"/> computes it, before the case rule a row not yet
+    /// lower-cased by the legacy id backfill needs (<see cref="Core.Models.LegacyIdCase.Stored"/>).
     /// </summary>
     private static IQueryable<DocumentRow> DocumentRows(NocturneDbContext ctx) => DocumentRows(ctx.TherapySettings);
 
@@ -139,14 +142,27 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
             });
 
     /// <summary>
-    /// The document ids, newest first as Nightscout sorts them: by the document's newest row, then by
-    /// id descending, compared bytewise as <see cref="StringComparer.Ordinal"/> compares them. When
-    /// <paramref name="descending"/> is <c>false</c>, the reverse of that order.
+    /// <paramref name="rows"/> each with its document id under <see cref="Core.Models.LegacyIdCase.Stored"/>, computed in
+    /// SQL, so an upper-case or mixed-case document the legacy id backfill has not reached is one document with its
+    /// lower-case copy. A uuid-shaped id is the one <see cref="Core.Models.LegacyIdCase.UuidShapedPattern"/> matches;
+    /// <c>StoredDocumentIdTests</c> pins this expression to <see cref="Core.Models.LegacyIdCase.Stored"/>.
+    /// </summary>
+    private static IQueryable<StoredDocument> StoredDocuments(IQueryable<DocumentRow> rows) =>
+        rows.Select(d => new StoredDocument
+        {
+            Key = Regex.IsMatch(d.DocumentId, Core.Models.LegacyIdCase.UuidShapedPattern) ? d.DocumentId.ToLower() : d.DocumentId,
+            Row = d.Row,
+        });
+
+    /// <summary>
+    /// The document ids under <see cref="Core.Models.LegacyIdCase.Stored"/>, newest first as Nightscout sorts them: by the
+    /// document's newest row, then by id descending, compared bytewise as <see cref="StringComparer.Ordinal"/> compares
+    /// them. When <paramref name="descending"/> is <c>false</c>, the reverse of that order.
     /// </summary>
     private static IQueryable<string> RankedDocumentIds(NocturneDbContext ctx, bool descending = true)
     {
-        var documents = DocumentRows(ctx)
-            .GroupBy(d => d.DocumentId)
+        var documents = StoredDocuments(DocumentRows(ctx))
+            .GroupBy(d => d.Key)
             .Select(g => new { DocumentId = g.Key, Newest = g.Max(d => d.Row.Timestamp) });
 
         var ordered = descending
@@ -158,6 +174,13 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
                 .ThenBy(d => EF.Functions.Collate(d.DocumentId, "C"));
 
         return ordered.Select(d => d.DocumentId);
+    }
+
+    private sealed class StoredDocument
+    {
+        public required string Key { get; init; }
+
+        public required TherapySettingsEntity Row { get; init; }
     }
 
     private sealed class DocumentRow
@@ -212,7 +235,7 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     /// </summary>
     private sealed class NameMatch
     {
-        private readonly string _prefix;
+        private readonly IReadOnlyList<string> _prefixes;
         private readonly IReadOnlyList<string> _forms;
         private readonly Guid? _rowId;
 
@@ -221,7 +244,7 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
         {
             Id = id;
             // Stryker disable once String : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
-            _prefix = id + ":";
+            _prefixes = Core.Models.LegacyIdCase.DerivedLookupForms(id, form => form + ":");
             _forms = Core.Models.LegacyIdCase.LookupForms(id);
             _rowId = Guid.TryParse(id, out var parsed) ? parsed : null;
         }
@@ -233,19 +256,19 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
             get
             // Stryker disable once Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
             {
-                var prefix = _prefix;
+                var (prefix, upperPrefix) = (_prefixes[0], _prefixes[^1]);
                 var forms = _forms;
                 var rowId = _rowId;
                 // Stryker disable once Conditional,Equality,Logical : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
                 return e => e.LegacyId != null
-                    ? e.LegacyId.StartsWith(prefix) || forms.Contains(e.LegacyId)
+                    ? e.LegacyId.StartsWith(prefix) || e.LegacyId.StartsWith(upperPrefix) || forms.Contains(e.LegacyId)
                     : e.Id == rowId;
             }
         }
 
         // Stryker disable once Conditional,Equality,Logical : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
         public bool Matches(TherapySettingsEntity e) => e.LegacyId != null
-            ? e.LegacyId.StartsWith(_prefix, StringComparison.Ordinal) || _forms.Contains(e.LegacyId)
+            ? e.LegacyId.StartsWith(_prefixes[0], StringComparison.Ordinal) || _forms.Contains(e.LegacyId)
             : e.Id == _rowId;
     }
 
@@ -288,10 +311,11 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
                 .Select(d => d.DocumentId)
                 .Distinct()
                 .ToListAsync(ct))
+            .Select(Core.Models.LegacyIdCase.Stored)
             .Concat(await ctx.BlockedDocumentIdsAsync<TherapySettingsEntity>(ct: ct))
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
-            .ToList();
+            .ToList()!;
         var byServedForm = new Dictionary<string, string>(StringComparer.Ordinal);
         // Stryker disable once Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
         foreach (var documentId in deletedDocuments)
@@ -325,14 +349,17 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
             return new HashSet<string>(StringComparer.Ordinal);
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        var forms = Core.Models.LegacyIdCase.LookupForms(ids);
         var tombstoned = await DocumentRows(ctx.TherapySettings.UserTombstones())
-            .Where(d => ids.Contains(d.DocumentId))
+            .Where(d => forms.Contains(d.DocumentId))
             .Select(d => d.DocumentId)
             .Distinct()
             .ToListAsync(ct);
         var blocked = await ctx.BlockedDocumentIdsAsync<TherapySettingsEntity>(ids, ct);
         // Stryker disable once Linq : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
-        return tombstoned.Concat(blocked).ToHashSet(StringComparer.Ordinal);
+        var held = tombstoned.Select(Core.Models.LegacyIdCase.Stored).Concat(blocked).ToHashSet(StringComparer.Ordinal);
+        // Stryker disable once Linq : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        return ids.Where(id => held.Contains(Core.Models.LegacyIdCase.Stored(id)!)).ToHashSet(StringComparer.Ordinal);
     }
 
     private async Task<IReadOnlyList<Core.Models.StoredTombstone>> DocumentTombstonesAsync(
@@ -360,12 +387,16 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
             return new Dictionary<string, IReadOnlyList<TherapySettings>>();
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var rows = await DocumentRows(ctx).Where(d => ids.Contains(d.DocumentId)).ToListAsync(ct);
-        return rows
-            .GroupBy(d => d.DocumentId, StringComparer.Ordinal)
+        var forms = Core.Models.LegacyIdCase.LookupForms(ids);
+        var rows = await DocumentRows(ctx).Where(d => forms.Contains(d.DocumentId)).ToListAsync(ct);
+        var byStored = rows.ToLookup(d => Core.Models.LegacyIdCase.Stored(d.DocumentId)!, StringComparer.Ordinal);
+        return ids
+            .Select(id => Core.Models.LegacyIdCase.Stored(id)!)
+            .Distinct(StringComparer.Ordinal)
+            .Where(byStored.Contains)
             .ToDictionary(
-                g => g.Key,
-                g => (IReadOnlyList<TherapySettings>)g.Select(d => TherapySettingsMapper.ToDomainModel(d.Row)).ToList(),
+                id => id,
+                id => (IReadOnlyList<TherapySettings>)byStored[id].Select(d => TherapySettingsMapper.ToDomainModel(d.Row)).ToList(),
                 StringComparer.Ordinal);
     }
 

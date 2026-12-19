@@ -66,6 +66,7 @@ public sealed class RelayConnectionState(TimeProvider time)
     private DateTimeOffset? _lastHeartbeatAt;
     private int? _lastRoundTrip;
     private List<RelayTransportStatus> _transports = [];
+    private TaskCompletionSource _opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public void Held(bool held)
     {
@@ -105,6 +106,33 @@ public sealed class RelayConnectionState(TimeProvider time)
             _lastHeartbeatAt = null;
             _lastRoundTrip = null;
             _transports = [];
+            _opened.TrySetResult();
+            _opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+    }
+
+    /// <summary>
+    /// Completes when this process has the socket open, or after <paramref name="timeout"/>, whichever
+    /// comes first. Returns whether it is open.
+    /// </summary>
+    public async Task<bool> WaitOpenAsync(TimeSpan timeout, CancellationToken ct)
+    {
+        Task opened;
+        lock (_lock)
+        {
+            if (_connected)
+                return true;
+            opened = _opened.Task;
+        }
+
+        try
+        {
+            await opened.WaitAsync(timeout, time, ct);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
         }
     }
 

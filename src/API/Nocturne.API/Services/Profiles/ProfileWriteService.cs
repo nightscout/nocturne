@@ -99,13 +99,16 @@ public class ProfileWriteService : IProfileWriteService
             }
         }
 
-        var named = await ReadNamedAsync(
-            profileList.Where(p => p.IsValid == false).Select(p => p.Id!), cancellationToken);
+        var named = await ReadNamedAsync(profileList, cancellationToken);
 
         var result = await _decomposer.ReplaceBatchAsync(profileList, WriteOrigin.Live, stamp, cancellationToken);
         var (_, invalidated) = await SettleAsync(profileList, result, named, update: false, cancellationToken);
 
-        return new BulkWrite<Profile>(profileList, result.Refused.Count)
+        // NIGHTSCOUT-COMPAT: Nightscout 15.0.9 stores a document whatever its stores. Here one with none to write
+        // is left out of what a create answers, since the client would be told its document was stored when nothing
+        // was; a caller sending a single document answers 400 for the empty echo, as a PUT of it does. A document
+        // refused as a deleted one stays in it, which a caller answers as a deduplication.
+        return new BulkWrite<Profile>(profileList.Where(p => !IsUnwritten(p) || result.Refused.Contains(p)).ToList(), result.Refused.Count)
         {
             Invalidated = invalidated,
         };
@@ -129,7 +132,7 @@ public class ProfileWriteService : IProfileWriteService
         profile.Id = id;
         await ResolveIdsAsync([profile], cancellationToken);
 
-        var named = await ReadNamedAsync(profile.IsValid == false ? [profile.Id!] : [], cancellationToken);
+        var named = await ReadNamedAsync([profile], cancellationToken);
 
         var result = await _decomposer.ReplaceBatchAsync([profile], WriteOrigin.Live, RemoteControlStamp.Received, cancellationToken);
         if (result.Refused.Contains(profile))
@@ -149,14 +152,14 @@ public class ProfileWriteService : IProfileWriteService
     private async Task<(IReadOnlyList<Profile> ReadBack, List<Profile> Invalidated)> SettleAsync(
         List<Profile> profiles,
         InvalidatingDecomposition<Profile> result,
-        IReadOnlyDictionary<string, Profile> named,
+        IReadOnlyDictionary<Profile, Profile> named,
         bool update,
         CancellationToken cancellationToken)
     {
-        var written = profiles.Where(p => p.IsValid != false && !result.Refused.Contains(p) && !result.Superseded.Contains(p)).ToList();
+        var written = profiles.Where(p => p.IsValid != false && ProfileDecomposer.CarriesWritableStore(p) && !result.Refused.Contains(p) && !result.Superseded.Contains(p)).ToList();
         var invalidated = profiles.Where(result.Invalidated.Contains).ToList();
         var readBack = await ReadBackAsync(written);
-        var deleted = invalidated.Select(p => named.GetValueOrDefault(p.Id!)).OfType<Profile>().ToList();
+        var deleted = invalidated.Select(p => named.GetValueOrDefault(p)).OfType<Profile>().ToList();
 
         await PublishAsync(
             created: update ? null : readBack,
@@ -210,16 +213,17 @@ public class ProfileWriteService : IProfileWriteService
     {
         var documentIds = await _therapySettings.GetDocumentIdsAsync(cancellationToken);
 
+        var pruned = documentIds.Skip(keep).ToList();
+        var stored = await ReadStoredAsync(pruned);
         var deleted = new List<Profile>();
         var count = 0;
-        foreach (var id in documentIds.Skip(keep))
+        foreach (var id in pruned)
         {
-            var stored = await ReadStoredAsync(id);
             if (await _decomposer.DeleteDocumentAsync(id, WriteOrigin.Live, CancellationToken.None) > 0)
             {
                 count++;
-                if (stored is not null)
-                    deleted.Add(stored);
+                if (stored.TryGetValue(id, out var profile))
+                    deleted.Add(profile);
             }
         }
 
@@ -251,15 +255,31 @@ public class ProfileWriteService : IProfileWriteService
         }
     }
 
-    /// <summary>The stored documents <paramref name="ids"/> name, read before a write deletes them.</summary>
-    private async Task<Dictionary<string, Profile>> ReadNamedAsync(
-        IEnumerable<string> ids, CancellationToken cancellationToken)
+    /// <summary>
+    /// Whether <paramref name="profile"/> has no store to write and is not sent to delete one
+    /// (<see cref="ProfileDecomposer.CarriesWritableStore"/>), so a write of it stores nothing.
+    /// </summary>
+    private static bool IsUnwritten(Profile profile) =>
+        profile.IsValid != false && !ProfileDecomposer.CarriesWritableStore(profile);
+
+    /// <summary>
+    /// The stored document each of <paramref name="profiles"/> sent with <c>isValid: false</c> names, read before a
+    /// write deletes it, under every profile sent under that id. Keyed by the profile, since the write
+    /// moves a profile's id to the document it resolves to.
+    /// </summary>
+    private async Task<Dictionary<Profile, Profile>> ReadNamedAsync(
+        IReadOnlyList<Profile> profiles, CancellationToken cancellationToken)
     {
-        var named = new Dictionary<string, Profile>(StringComparer.Ordinal);
-        foreach (var id in ids.Distinct(StringComparer.Ordinal))
+        var asked = profiles.Where(p => p.IsValid == false).Select(p => p.Id!).Distinct(StringComparer.Ordinal).ToList();
+        var named = new Dictionary<Profile, Profile>(ReferenceEqualityComparer.Instance);
+        if (asked.Count == 0)
+            return named;
+
+        var stored = await _projection.GetStoredProfilesByIdAsync(asked, cancellationToken);
+        foreach (var profile in profiles.Where(p => p.IsValid == false))
         {
-            if (await _projection.GetStoredProfileByIdAsync(id, cancellationToken) is { } stored)
-                named[id] = stored;
+            if (stored.TryGetValue(profile.Id!, out var document))
+                named[profile] = document;
         }
 
         return named;
@@ -301,19 +321,23 @@ public class ProfileWriteService : IProfileWriteService
     }
 
     /// <summary>
-    /// The stored document, read before a write that commits whatever the read does, or
-    /// <see langword="null"/> when the store fails: the write is not to fail for an announcement.
+    /// The stored documents, read in one batch before a write that commits whatever the read does, or
+    /// none when the store fails: the write is not to fail for an announcement.
     /// </summary>
-    private async Task<Profile?> ReadStoredAsync(string id)
+    private async Task<IReadOnlyDictionary<string, Profile>> ReadStoredAsync(IReadOnlyCollection<string> ids)
     {
+        if (ids.Count == 0)
+            return new Dictionary<string, Profile>(StringComparer.Ordinal);
+
         try
         {
-            return await _projection.GetStoredProfileByIdAsync(id, CancellationToken.None);
+            return await _projection.GetStoredProfilesByIdAsync(ids, CancellationToken.None);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
-            _logger.LogWarning(ex, "Profile {Id} could not be read to announce its write", id);
-            return null;
+            // Stryker disable once Statement,String : a log line no behaviour depends on
+            _logger.LogWarning(ex, "Profiles {Ids} could not be read to announce their write", string.Join(", ", ids));
+            return new Dictionary<string, Profile>(StringComparer.Ordinal);
         }
     }
 

@@ -245,7 +245,7 @@ public class RelaySignInTests : IAsyncLifetime
     public async Task TheAdministratorsSwitchWritesTheRelayRowAtOnce()
     {
         var clientId = Guid.Parse(await _rig.ConnectAsync()).ToString("D");
-        var controller = new RelayAdminController(_rig.Status, _rig.Connector, _rig.SignInSwitch, _rig.SignIn, _rig.Store);
+        var controller = new RelayAdminController(_rig.Status, _rig.Connector, _rig.SignInSwitch, _rig.SignIn, _rig.PlanCheck, _rig.Store);
 
         (await controller.SetRelaySignIn(new RelaySignInSwitchRequest { On = false }, CancellationToken.None))
             .Should().BeOfType<NoContentResult>();

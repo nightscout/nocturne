@@ -159,6 +159,26 @@ internal static class V4RecordTables
     internal static bool IsTallied(V4RecordTable table) => table.Kind != V4RecordKind.Placement;
 
     /// <summary>
+    /// How many records <paramref name="selector"/> names in each data type whose tables are parts of one
+    /// record (<see cref="V4RecordTable.RecordKeys"/>): the distinct keys of its rows across those tables.
+    /// </summary>
+    internal static async Task<Dictionary<string, long>> CountRecordsAsync(
+        NocturneDbContext db, IEnumerable<V4RecordTable> tables, RecordSelector selector, CancellationToken ct)
+    {
+        var counts = new Dictionary<string, long>();
+        foreach (var type in tables.Where(t => t.RecordKeys is not null).GroupBy(t => t.DataType))
+        {
+            counts[type.Key] = await type
+                .Select(t => t.RecordKeys!(db, selector))
+                .Aggregate(Queryable.Concat)
+                .Distinct()
+                .LongCountAsync(ct);
+        }
+
+        return counts;
+    }
+
+    /// <summary>
     /// The tables a source's stats list, in the order the stats are listed, which reaches the
     /// source's type breakdown as an ordered map.
     /// </summary>
@@ -358,10 +378,12 @@ internal static class V4RecordTables
         new(dataType, model, kind, set, SourceFilter.For<T>, SourceFilter.Parts<T>, e => e.DataSource, e => e.Timestamp,
             NewestStamp, discovered ? TimeSeriesBuckets : null, byWriter ?? discovered ? TimeSeriesWriterBuckets : null);
 
+    // Stryker disable once String : a correlation's text is empty or 36 characters, so without the separator no two keys a real store gives would meet
     private static V4RecordTable<T> Profile<T>(Type model, Expression<Func<NocturneDbContext, DbSet<T>>> set)
         where T : class, IProfileScopedEntity, ISystemTimestamped, IWriterStamped =>
-        new(SourceDataTypes.Profiles, model, V4RecordKind.Profile, set, SourceFilter.For<T>, SourceFilter.Parts<T>,
-            e => e.DataSource, e => e.Timestamp, NewestStamp, buckets: null, writerBuckets: null);
+        new V4RecordTable<T>(SourceDataTypes.Profiles, model, V4RecordKind.Profile, set, SourceFilter.For<T>, SourceFilter.Parts<T>,
+            e => e.DataSource, e => e.Timestamp, NewestStamp, buckets: null, writerBuckets: null)
+            .CountedBy(e => e.LegacyId ?? e.CorrelationId.ToString() + ":" + e.ProfileName);
 
     private static V4RecordTable<T> LinkedAs<T>(
         this V4RecordTable<T> table, RecordType recordType, Func<T, MatchCriteria> criteria,
@@ -586,6 +608,17 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
 
     public abstract Task<long> CountAsync(NocturneDbContext db, string source, CancellationToken ct);
 
+    /// <summary>
+    /// The key of the record each row <paramref name="selector"/> names is a part of, for a table whose
+    /// rows are parts of a record that other tables of its <see cref="DataType"/> hold parts of, or null
+    /// for a table counted by its rows. A profile store becomes five rows that share a legacy id, or, when
+    /// written natively, a correlation and a store name.
+    /// </summary>
+    public Func<NocturneDbContext, RecordSelector, IQueryable<string>>? RecordKeys { get; protected set; }
+
+    /// <summary>Whether any row the source owns is live, read as a source's rows are read.</summary>
+    public abstract Task<bool> HoldsOwnedRowAsync(NocturneDbContext db, string source, CancellationToken ct);
+
     /// <summary>Soft-deletes the rows <paramref name="selector"/> names, under its <see cref="RecordSelector.Scope"/>.</summary>
     public abstract Task<int> SoftDeleteAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct);
@@ -640,6 +673,16 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     }
 
     public Func<NocturneDbContext, DbSet<T>> Set { get; }
+
+    /// <summary>
+    /// Counts the table's rows by the record <paramref name="recordKey"/> names, together with the other
+    /// tables of its <see cref="V4RecordTable.DataType"/> that do.
+    /// </summary>
+    public V4RecordTable<T> CountedBy(Expression<Func<T, string>> recordKey)
+    {
+        RecordKeys = (db, selector) => Selected(db, selector).Select(recordKey);
+        return this;
+    }
 
     public Expression<Func<T, string?>> Source { get; }
 
@@ -736,6 +779,9 @@ internal sealed class V4RecordTable<T> : V4RecordTable
 
     public override Task<long> CountAsync(NocturneDbContext db, string by, CancellationToken ct) =>
         ReadOwned(db, by).LongCountAsync(ct);
+
+    public override Task<bool> HoldsOwnedRowAsync(NocturneDbContext db, string by, CancellationToken ct) =>
+        ReadOwned(db, by).AnyAsync(ct);
 
     public override Task<int> SoftDeleteAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct) =>

@@ -255,6 +255,23 @@ public class MetadataPublisherTests
         );
     }
 
+    [Fact]
+    public async Task PublishStateSpansAsync_WritesTheRestOfTheSpans_WhenARowOfAnotherSourceHoldsOne()
+    {
+        var held = new StateSpan { OriginalId = "held" };
+        _mockStateSpanService
+            .Setup(s => s.UpsertStateSpanAsync(held, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new RecreationBlockedException(nameof(StateSpan), RecreationBlockedException.LegacyIdIdentity("held")));
+        var publisher = CreatePublisher();
+
+        var result = await publisher.PublishStateSpansAsync([held, new StateSpan()], "test-source", WriteOrigin.Live);
+
+        result.Should().BeTrue();
+        _mockStateSpanService.Verify(
+            s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(2));
+    }
+
     [Theory]
     [MemberData(nameof(StoreFailureTests.StoreFailures), MemberType = typeof(StoreFailureTests))]
     public async Task PublishStateSpansAsync_ReturnsFalse_OnAStoreFailure(Exception failure)

@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Connectors.Tandem;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
@@ -178,7 +179,10 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         var store = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>();
         var publisher = new Mock<IConnectorPublisher>();
         publisher.Setup(p => p.IsAvailable).Returns(true);
-        publisher.Setup(p => p.Glucose).Returns(store.Glucose);
+        // The server reads the sync's clock too, as it refuses a reading dated a day past its own (FutureDatedReadings).
+        publisher.Setup(p => p.Glucose).Returns(clock is null
+            ? store.Glucose
+            : ActivatorUtilities.CreateInstance<GlucosePublisher>(scope.ServiceProvider, clock));
         publisher.Setup(p => p.Treatments).Returns(store.Treatments);
         publisher.Setup(p => p.Device).Returns(statuses is null ? store.Device : new StatusCopies(store.Device, statuses));
         publisher.Setup(p => p.Metadata).Returns(store.Metadata);
@@ -439,6 +443,34 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         await using var reader = await command.ExecuteReaderAsync();
         (await reader.ReadAsync()).Should().BeTrue();
         (reader.GetDateTime(0), reader.GetDateTime(1)).Should().Be((Utc(10, 30), Utc(endHour, endMinute)));
+    }
+
+    [Theory]
+    [InlineData("glooko-connector", "Exercise")]
+    [InlineData(null, "Override")]
+    public async Task A_redate_leaves_an_exercise_another_source_or_category_holds_and_counts_it(
+        string? source, string category)
+    {
+        await ExecuteAsync(
+            """
+            INSERT INTO state_spans (id, tenant_id, category, state, source, original_id, start_timestamp, end_timestamp)
+            VALUES (@id, @tenant, @category, 'Exercise', @source, 'tandem_usermode_7-97', @start, @end)
+            """,
+            ("id", Guid.CreateVersion7()), ("tenant", Fixture.TenantId), ("source", source ?? Source),
+            ("category", category), ("start", Utc(11, 30)), ("end", Utc(12, 45)));
+        var log = TandemPumpLogJson.PumpLogs([ExerciseMode(97, "2026-11-03T06:30:00", 3), .. Events], [ClockChange]);
+
+        var outcome = await RunRedateAsync(new TandemRedateOptions(null, From, To, Apply: true), log);
+
+        outcome.Problem.Should().BeNull();
+        Table(outcome.Report!, "state_spans").Should().Match<TandemRedateTable>(
+            t => t.HeldElsewhere == 1 && t.Stored == 0 && t.NotStored == 0 && t.Written == 0);
+        await using var connection = await OpenPostgresAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT start_timestamp FROM state_spans WHERE tenant_id = @tenant AND original_id = 'tandem_usermode_7-97'";
+        command.Parameters.AddWithValue("tenant", Fixture.TenantId);
+        ((DateTime)(await command.ExecuteScalarAsync())!).Should().Be(Utc(11, 30));
     }
 
     [Fact]

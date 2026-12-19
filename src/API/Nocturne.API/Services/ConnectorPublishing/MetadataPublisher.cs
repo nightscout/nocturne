@@ -342,7 +342,14 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
                 }
 
                 span.Source = source;
-                await _stateSpanService.UpsertStateSpanAsync(span, origin, cancellationToken);
+                try
+                {
+                    await _stateSpanService.UpsertStateSpanAsync(span, origin, cancellationToken);
+                }
+                catch (RecreationBlockedException)
+                {
+                    // A row of another source holds the span's id: the store logged and counted it.
+                }
             }
             return true;
         }

@@ -3,6 +3,7 @@ using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Profiles.Resolvers;
@@ -67,6 +68,16 @@ internal sealed class TargetRangeResolver : ITargetRangeResolver
         return schedule is null
             ? null
             : ScheduleResolution.FindRangeEntryAtTime(schedule.Entries, schedule.SecondsFromMidnight);
+    }
+
+    public async Task<TargetRangeSchedule?> FindPermanentScheduleAsync(long timeMills, CancellationToken ct = default)
+    {
+        var (profileName, active) = await _activeProfileResolver.GetPermanentActiveAtAsync(timeMills, ct);
+        var entries = await ActiveSchedule.EntriesAsync(
+            timeMills.ToUtcDateTime(), profileName, active?.Schedules, _repo, _versions, s => s.Entries, s => s.Targets, ct);
+        return entries is { Count: > 0 }
+            ? new TargetRangeSchedule { ProfileName = profileName, Entries = ActiveSchedule.Shifted(entries, active?.Scaling) }
+            : null;
     }
 
     private async Task<(double Low, double High)> ResolveRangeAsync(

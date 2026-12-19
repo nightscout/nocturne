@@ -21,37 +21,51 @@ public class HistoryClampLiftAllowlistTests
     private static readonly string[] Allowed =
     [
         "src/Infrastructure/Nocturne.Infrastructure.Data/NocturneDbContext.cs: NocturneDbContext.SaveChangesAsync",
+        // A user's delete reaches every copy of the record's duplicate group, hidden copies included, by statement.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/AuditedBulkDeleteExtensions.cs: AuditedBulkDeleteExtensions.SoftDeleteRowsAsync",
+        // Sets each row's duplicate flag from its links, which reach rows the clamp hides, and returns only a count.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.DeriveFlagsAsync",
+        // The copies the clamp hides, of a record the caller named, are read and written by id: tracked here and saved by SaveHiddenAsync.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.HiddenRowsAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.SaveHiddenAsync",
+        // The repick's reads (this and LiveSpanEndsAsync) feed only its choice of primary and never reach the caller.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.LiveIdsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.LiveSpanEndsAsync",
         // When a group's members arrived and which are live only decide whether its primary is stamped and sent
         // again; no row read reaches the caller, which reads the primaries back through its own clamp.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.ReidentifiedAsync",
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.SaveHiddenAsync",
+        // The stamp of a promoted copy reaches the copy whether or not the clamp shows it, and returns only a count.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.TouchAsync",
         // The hidden mark of the inferred sensor starts is the tenant's, set by its settings write: a clamped writer
         // marks the starts its clamp hides from it too. It returns only a count.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/InferredSensorSessionVisibility.cs: InferredSensorSessionVisibility.SetInferredSensorSessionsHiddenAsync",
+        // The stream flag reads the whole of each bucket it decides, and returns only a count.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/GlucoseStreamFlags.cs: GlucoseStreamFlags.AfterRowsChangedAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/GlucoseStreamFlags.cs: GlucoseStreamFlags.RecomputeAsync",
+        // The restore's check of the unique keys a restored row would take: the index enforces them over the whole tenant, so the check reads hidden rows too.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/SoftDeleteRestoreExtensions.cs: SoftDeleteRestoreExtensions.FindLiveKeyClashesAsync",
         // The copies of a reopened span's group the clamp hides only decide whether the reopen is held; they are
         // read untracked and never written or answered.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/StateSpanSupersessionExtensions.cs: StateSpanSupersessionExtensions.HiddenMembersAsync",
+        // The supersession a removed or arrived span leaves (this and SupersedeByArrivedAsync) sets the end and pointer of the spans it ends from a lifted read of their successors. It answers them only to a restore and an upload, which take them onto the rows they give back.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/StateSpanSupersessionExtensions.cs: StateSpanSupersessionExtensions.ReopenSupersededAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/StateSpanSupersessionExtensions.cs: StateSpanSupersessionExtensions.SupersedeByArrivedAsync",
+        // A retried clear of a do-not-disturb window the caller names by id, cleared before the clamp's window, answers with that window as the first clear did. It is the one lifted read that returns a row the clamp hides.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/DndWindowRepository.cs: DndWindowRepository.ClearedBeforeTheClampAsync",
+        // A new window ends the overlapping windows read under the clamp, and may end one before the clamp's
+        // window, which leaves that row outside what the clamp shows.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/DndWindowRepository.cs: DndWindowRepository.CreateAsync",
         // Deleting an account erases the notices that name it, which the clamp hides once old or archived. The
         // erased notices go back only to be broadcast to the person who held each.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SubjectRepository.cs: SubjectRepository.ScrubTenantRowsAsync",
+        // A run completed at a time before the clamp's window: it targets only running instances, which the clamp
+        // shows, and reads back only the one it completed.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.CompleteInstanceAsync",
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetSentUpstreamAsync",
+        // The stamp of what write-back is sending and sent reaches rows the clamp hides, and returns only a count.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSentStamp.RunAsync",
         // A keyed upsert finds the row its key holds even when the clamp hides it, since the unique index spans
-        // the tenant, and overwrites it with the writer's record. The answer carries only what the writer sent.
+        // the tenant, and overwrites it with the writer's record. The answer carries only what the writer sent, and
+        // a V4 row the clamp hides keeps its correlation id (KeptCorrelationIds).
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/ActivityRecordRepository.cs: ActivityRecordRepository.WriteHealthSeriesAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/ActivityRecordRepository.cs: ActivityRecordRepository.ResolveAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/Health/HealthSeriesRepository.cs: HealthSeriesRepository.UpsertAsync",
@@ -103,6 +117,7 @@ public class HistoryClampLiftAllowlistTests
         // The meal endpoint writes its carbs into the group of the bolus its sync key holds; a hidden bolus's id
         // is written, never answered.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/BolusRepository.cs: BolusRepository.GetCorrelationIdBySyncKeyAsync",
+        // Matching's reads feed only its choice of group; no row read reaches the caller.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/LinkedRecordTypes.cs: LinkedRecordTypes.LoadRecordInfoAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/LinkedRecordTypes.cs: LinkedRecordTypes.UnlinkedAsync",
     ];

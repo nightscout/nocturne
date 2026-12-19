@@ -1,9 +1,12 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Controllers.V4.Devices;
 using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Devices;
+using Nocturne.API.Services.Profiles.Resolvers;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
@@ -47,7 +50,8 @@ public class ReservoirEstimationServiceTests
             Mock.Of<IStatisticsService>(), TimeProvider.System);
         _sut = new ReservoirEstimationService(
             _pumpSnapshots.Object, _boluses.Object, _tempBasals.Object, insulinDelivery,
-            new FakeTimeProvider(new DateTimeOffset(Now)), _activeProfiles.Object, _therapySettings.Object, _logger);
+            new FakeTimeProvider(new DateTimeOffset(Now)), _activeProfiles.Object, _therapySettings.Object,
+            new ProfileVersionCache(TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions()))), _logger);
     }
 
     [Fact]
@@ -473,6 +477,23 @@ public class ReservoirEstimationServiceTests
     }
 
     [Fact]
+    public async Task UpperBound_BeforeTheProfilesFirstVersion_FloorUsesTheNewestMaxBasalSetting()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
+        _therapySettings
+            .Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new TherapySettings { Timestamp = Now.AddDays(2), LoopSettings = new LoopProfileSettings { MaximumBasalRatePerHour = 3.0 } },
+                new TherapySettings { Timestamp = Now.AddDays(1), LoopSettings = new LoopProfileSettings { MaximumBasalRatePerHour = 1.0 } },
+            ]);
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        estimate!.Floor.Should().Be(70m, "10 h uncounted at the newest version's 3 U/hr");
+    }
+
+    [Fact]
     public async Task UpperBound_AMaxBasalSettingOfZeroGivesNoFloor()
     {
         SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
@@ -512,11 +533,14 @@ public class ReservoirEstimationServiceTests
 
     private void SetupMaxBasalSettings(Func<DateTime, double> inForceAt) =>
         _therapySettings
-            .Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, DateTime at, CancellationToken _) => new TherapySettings
-            {
-                LoopSettings = new LoopProfileSettings { MaximumBasalRatePerHour = inForceAt(at) },
-            });
+            .Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Enumerable.Range(0, 14)
+                .Select(h => new TherapySettings
+                {
+                    Timestamp = Now.AddHours(-h * 6),
+                    LoopSettings = new LoopProfileSettings { MaximumBasalRatePerHour = inForceAt(Now.AddHours(-h * 6)) },
+                })
+                .ToArray());
 
     private static long Mills(DateTime at) => new DateTimeOffset(at, TimeSpan.Zero).ToUnixTimeMilliseconds();
 

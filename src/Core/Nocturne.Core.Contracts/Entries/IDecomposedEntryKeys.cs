@@ -19,8 +19,16 @@ public interface IDecomposedEntryKeys : IFingerprintedLegacyKeys, IWriteBackSend
         string source, DateTime from, DateTime to, CancellationToken ct = default);
 
     /// <summary>
-    /// The ids among <paramref name="entries"/> a live reading of another type is stored under: those of
-    /// readings whose type was changed, which are stored anew in the table of their new type.
+    /// The ids among <paramref name="entries"/> a reading of another type is stored under, live or deleted by
+    /// the system (as an edit that changes its type deletes it): those of readings whose type was changed,
+    /// which are stored anew in the table of their new type.
     /// </summary>
     Task<IReadOnlySet<string>> GetRetypedAsync(IReadOnlyCollection<Entry> entries, CancellationToken ct = default);
+
+    /// <summary>
+    /// The entry types (<c>sgv</c>, <c>mbg</c>, <c>cal</c>) whose live readings hold each of
+    /// <paramref name="correlationIds"/> that any live reading holds.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, IReadOnlySet<string>>> GetLiveTypesByCorrelationIdAsync(
+        IReadOnlyCollection<Guid> correlationIds, CancellationToken ct = default);
 }

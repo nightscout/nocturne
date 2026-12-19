@@ -62,10 +62,12 @@ public class ConnectorProfileDeleteTests : ApiIntegrationTestBase
 
         var summary = await AuthenticatedClient.GetFromJsonAsync<JsonElement>($"/api/v4/services/connectors/{connector}/data-summary");
         var counts = summary.GetProperty("recordCounts");
-        counts.GetProperty(SourceDataTypes.Profiles).GetInt64().Should().Be(Tables.Length, $"the summary counts the five rows under {connector}");
+        counts.GetProperty(SourceDataTypes.Profiles).GetInt64().Should().Be(1, $"the summary counts the one store {connector} published once, not each of its five rows");
 
         var deleted = await AuthenticatedClient.DeleteAsync($"/api/v4/services/connectors/{connector}/data?allowReimport={allowReimport.ToString().ToLowerInvariant()}");
         deleted.IsSuccessStatusCode.Should().BeTrue(await deleted.Content.ReadAsStringAsync());
+        (await deleted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deletedCounts").GetProperty(SourceDataTypes.Profiles)
+            .GetInt64().Should().Be(1, "the result counts the store once, as the summary did");
 
         var after = await RowsAsync();
         foreach (var table in Tables)
