@@ -25,6 +25,7 @@ public class MemberInviteService : IMemberInviteService
 {
     /// <summary>Longest lifetime an invite token may be minted with.</summary>
     private const int MaxExpiresInDays = 90;
+    private const string RoleGrantRefused = "The roles cannot be granted.";
 
     private static readonly AcceptMemberInviteResult Revoked =
         new(false, "revoked", "This invite has been revoked.");
@@ -125,7 +126,7 @@ public class MemberInviteService : IMemberInviteService
 
         var roleGrant = await _tenantRoleService.ValidateRoleGrantAsync(tenantId, roleIds, granter);
         if (!roleGrant.Ok)
-            throw new InputRefusedException(roleGrant.ErrorDescription);
+            throw new InputRefusedException(roleGrant.ErrorDescription ?? RoleGrantRefused);
 
         // Generate token
         var token = _jwtService.GenerateRefreshToken();
