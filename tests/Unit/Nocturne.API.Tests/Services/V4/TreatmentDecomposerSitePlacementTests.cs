@@ -77,7 +77,7 @@ public class TreatmentDecomposerSitePlacementTests : IDisposable
         var projection = new V4ToLegacyProjectionService(
             repositories, foods.Object, _context.AsFactory(), NullLogger<V4ToLegacyProjectionService>.Instance);
         var store = new TreatmentReadService(
-            projection, _decomposer, repositories, Mock.Of<IStateSpanService>(), new NeverSentUpstream(),
+            projection, _decomposer, repositories, Mock.Of<IStateSpanService>(), new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
         _service = new TreatmentService(
             store, _decomposer, Mock.Of<ITreatmentCache>(), _events.Object,
