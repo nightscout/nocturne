@@ -1,4 +1,5 @@
 import { PredictionDisplayMode } from "./enums.js";
+import type { PredictionOptions } from "./options.js";
 
 /** Prediction point with timestamp for charting */
 export interface PredictionPoint {
@@ -97,4 +98,20 @@ export function drawnForecast(
       .filter((point) => point.timestamp <= until)
       .map((point) => ({ time: new Date(point.timestamp), sgv: point.value }))
   );
+}
+
+/**
+ * The forecast a chart draws, in `displayMode`: null when the options do not ask for one (shown
+ * and enabled) or there is no prediction data. The one place that decides whether a forecast
+ * exists, for the plot and the overview strip alike.
+ */
+export function forecastFor(
+  options: PredictionOptions | undefined,
+  data: PredictionData | null,
+  displayMode: PredictionDisplayMode,
+  until = Infinity
+): ForecastLinePoint[][] | null {
+  return options?.show && options.enabled && data
+    ? drawnForecast(data.curves, displayMode, until)
+    : null;
 }
