@@ -64,6 +64,35 @@ public class EntryServiceFutureDatedTests
         upload.Response.Should().Equal(backfilled, current);
     }
 
+    /// <summary>
+    /// The shape of a Trio G6 backfill as production received it: two current readings and 400 mg/dL
+    /// readings dated 2027 to 2149, in one batch with no ids or device.
+    /// </summary>
+    [Fact]
+    public async Task ATrioBackfillBatchStoresItsCurrentReadings_AndEchoesTheWholeBatchInOrder()
+    {
+        static Entry Trio(long mills, double sgv, string direction) => new()
+        {
+            Type = "sgv", Sgv = sgv, Mills = mills, Direction = direction,
+            Filtered = sgv, Unfiltered = sgv, UtcOffset = 0,
+        };
+        static long At(string iso) => DateTimeOffset.Parse(iso, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeMilliseconds();
+        var batch = new[]
+        {
+            Trio(Now - 320_000, 69, "FortyFiveDown"),
+            Trio(At("2027-01-24T08:13:39.714Z"), 400, "Flat"),
+            Trio(Now - 20_000, 64, "FortyFiveDown"),
+            Trio(At("2029-01-26T18:44:07.968Z"), 400, "DoubleDown"),
+            Trio(5119372808101, 400, "SingleDown"),
+            Trio(5678634083101, 400, "NONE"),
+        };
+
+        var upload = await _sut.UpsertUploadAsync(batch, "Trio");
+
+        _written.Should().Equal(batch[0], batch[2]);
+        upload.Response.Should().Equal(batch);
+    }
+
     [Fact]
     public async Task ACreateStoresAndReturnsOnlyTheReadingsItAccepts()
     {
