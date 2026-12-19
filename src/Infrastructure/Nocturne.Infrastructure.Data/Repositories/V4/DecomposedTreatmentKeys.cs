@@ -324,31 +324,6 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
     /// <inheritdoc />
     /// <remarks>
-    /// Reads with the member history clamp lifted, so a clamped caller's record dated before the window
-    /// does not read as never sent. It returns only ids the caller named, and its answer only feeds a
-    /// decision made inside Nocturne: returned to a request, it would tell a clamped member of a record
-    /// dated before the window.
-    /// </remarks>
-    public async Task<IReadOnlySet<string>> GetSentUpstreamAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
-    {
-        var sent = new HashSet<string>(StringComparer.Ordinal);
-        if (legacyIds.Count == 0)
-            return sent;
-
-        await using var db = await contexts.CreateAsync(ct);
-        string[] ids = [.. legacyIds];
-        return await db.WriteWithHistoryClampLiftedAsync(
-            async token =>
-            {
-                foreach (var table in DecomposedTreatmentTables.All)
-                    sent.UnionWith(await table.SentUpstreamAsync(db, ids, token));
-                return sent;
-            },
-            ct);
-    }
-
-    /// <inheritdoc />
-    /// <remarks>
     /// Reads under the caller's history clamp: the rows it is asked about are ones the caller has just
     /// read.
     /// </remarks>

@@ -66,7 +66,7 @@ public class TreatmentCreateBroadcastTests
                 bolusCalculations: new Mock<IBolusCalculationRepository>().AnswersServedIdsPerKey<IBolusCalculationRepository, BolusCalculation>().Object,
                 profileActivations: _activations.Object),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
 
         _service = new TreatmentService(
