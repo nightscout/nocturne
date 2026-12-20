@@ -7,7 +7,9 @@ namespace Nocturne.Connectors.Tandem.Models;
 /// <param name="Done">Whether every one of them was read.</param>
 /// <param name="After">The last one read; it and those before it are not read again.</param>
 /// <param name="On">The one a sync ran out of windows in, read on by the next sync from the day after.</param>
-public sealed record TandemExerciseReadAgain(bool Done, TandemExerciseReadAfter? After, TandemExerciseReadOn? On = null)
+/// <param name="Failed">The exercise the last syncs left a window unanswered for, which is given up after enough of them in a row.</param>
+public sealed record TandemExerciseReadAgain(
+    bool Done, TandemExerciseReadAfter? After, TandemExerciseReadOn? On = null, TandemExerciseReadFailed? Failed = null)
 {
     /// <summary>The vendor-state key it is kept under for a pump.</summary>
     public static string StateKey(string deviceAssignmentId) => $"exercise-read-again:{deviceAssignmentId}";
@@ -32,3 +34,8 @@ public sealed record TandemExerciseReadAfter(DateTime Start, string Id)
 /// <param name="Id">The exercise's id.</param>
 /// <param name="Through">The last day read.</param>
 public sealed record TandemExerciseReadOn(string Id, DateTime Through);
+
+/// <summary>The syncs in a row that left a window asked for an exercise unanswered.</summary>
+/// <param name="Id">The exercise's id.</param>
+/// <param name="Count">How many syncs.</param>
+public sealed record TandemExerciseReadFailed(string Id, int Count);

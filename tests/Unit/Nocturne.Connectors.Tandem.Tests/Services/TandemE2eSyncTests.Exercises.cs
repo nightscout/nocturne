@@ -54,6 +54,14 @@ public partial class TandemE2eSyncTests
     private static List<string> PumpLogReads(Fixture fixture) =>
         [.. fixture.Requests.Where(r => r.Path.Contains("/pump-logs/")).Select(r => r.Path)];
 
+    /// <summary>
+    /// The position a run that read an exercise's start and not up to the pump's newest event stores:
+    /// it holds the exercise running and publishes no row of it.
+    /// </summary>
+    private static void SeedRunningExercisePosition(StoringConnectorPublisher store) =>
+        VendorOf(store)[PositionKey] = JsonSerializer.SerializeToNode(new TandemPosition(
+            0, 1150, Utc(2026, 5, 16, 4, 30, 0), [new TandemRunningExercise("tandem_usermode_1100", Utc(2026, 5, 16, 0, 0, 0))]))!;
+
     private static TandemExerciseReadAfter ReadAfter(DateTime start, int sequenceNumber) =>
         new(start, $"tandem_usermode_{sequenceNumber}");
 
@@ -422,27 +430,15 @@ public partial class TandemE2eSyncTests
             .Should().Be(new TandemExerciseReadAgain(true, ReadAfter(UtcOn("2026-05-15", 14), 1100)));
     }
 
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public async Task The_read_again_is_not_recorded_when_a_window_or_the_publish_fails(bool windowUnanswered, bool publishFails)
+    [Fact]
+    public async Task The_read_again_is_not_recorded_when_the_publish_fails()
     {
-        var fixture = new Fixture(
-            PumperUpTo("2026-05-20T10:00:00"),
-            PumpLogsOf(
-                StartExercise(1100, "2026-05-15T10:00:00"),
-                StopExercise(1200, "2026-05-15T11:00:00"),
-                Logs.Basal(2000, "2026-05-20T09:00:00")),
-            latestEntry: Utc(2026, 5, 20, 12, 0, 0),
-            latestTreatment: Utc(2026, 5, 20, 12, 0, 0),
-            clock: At(5, 20, 15),
-            leavesUnanswered: windowUnanswered ? "startDate=2026-05-14" : null);
-        fixture.Publisher.OpenStateSpans["tandem_usermode_1100"] = Utc(2026, 5, 15, 14, 0, 0);
-        fixture.Publisher.FailStateSpans = publishFails;
+        var fixture = ReadAgainFixture(leavesUnanswered: null);
+        fixture.Publisher.FailStateSpans = true;
 
         var result = await fixture.RunAsync();
 
-        result.Success.Should().Be(!publishFails);
+        result.Success.Should().BeFalse();
         fixture.Publisher.StateSpans.Should().BeEmpty();
         fixture.State.Vendor.Should().NotContainKey(ReadAgainKey);
     }
@@ -764,9 +760,7 @@ public partial class TandemE2eSyncTests
         ];
         string[] after = [StopExercise(1300, "2026-05-16T09:00:00"), Logs.Basal(1350, "2026-05-16T10:00:00")];
 
-        await new Fixture(
-            PumperUpTo("2026-05-16T00:30:00", first: "2026-04-01T00:00:00"), PumpLogsOf(before), clock: At(5, 16, 5),
-            publisher: store, leavesUnanswered: "startDate=2026-04-01").RunAsync();
+        SeedRunningExercisePosition(store);
 
         StoredExercises(store).Should().BeEmpty();
 
@@ -800,9 +794,7 @@ public partial class TandemE2eSyncTests
         string[] after = [StopExercise(1300, "2026-05-16T09:00:00"), Logs.Basal(1350, "2026-05-16T10:00:00")];
         var running = new TandemRunningExercise("tandem_usermode_1100", Utc(2026, 5, 16, 0, 0, 0));
 
-        await new Fixture(
-            PumperUpTo("2026-05-16T00:30:00", first: "2026-04-01T00:00:00"), PumpLogsOf(before), clock: At(5, 16, 5),
-            publisher: store, leavesUnanswered: "startDate=2026-04-01").RunAsync();
+        SeedRunningExercisePosition(store);
 
         store.Watermark = Utc(2026, 5, 16, 4, 30, 0);
         (await new Fixture(
@@ -844,9 +836,7 @@ public partial class TandemE2eSyncTests
         string[] after = [StopExercise(1300, "2026-05-16T01:00:00"), Logs.Basal(1350, "2026-05-16T01:30:00")];
         string[] later = [Logs.Basal(1400, "2026-05-16T03:00:00")];
 
-        await new Fixture(
-            PumperUpTo("2026-05-16T00:30:00", first: "2026-04-01T00:00:00"), PumpLogsOf(before), clock: At(5, 16, 5),
-            publisher: store, leavesUnanswered: "startDate=2026-04-01").RunAsync();
+        SeedRunningExercisePosition(store);
 
         store.Watermark = Utc(2026, 5, 16, 4, 30, 0);
         (await new Fixture(
@@ -890,9 +880,7 @@ public partial class TandemE2eSyncTests
         var first = new TandemRunningExercise("tandem_usermode_1100", Utc(2026, 5, 16, 0, 0, 0));
         var second = new TandemRunningExercise("tandem_usermode_1180", Utc(2026, 5, 16, 6, 0, 0));
 
-        await new Fixture(
-            PumperUpTo("2026-05-16T00:30:00", first: "2026-04-01T00:00:00"), PumpLogsOf(before), clock: At(5, 16, 5),
-            publisher: store, leavesUnanswered: "startDate=2026-04-01").RunAsync();
+        SeedRunningExercisePosition(store);
 
         store.Watermark = Utc(2026, 5, 16, 4, 30, 0);
         (await new Fixture(
@@ -998,9 +986,7 @@ public partial class TandemE2eSyncTests
         var pumpNewest = newest.AddHours(TimezoneOffsetHours).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
         string[] later = [Logs.Basal(1200, pumpNewest)];
 
-        await new Fixture(
-            PumperUpTo("2026-05-16T00:30:00", first: "2026-04-01T00:00:00"), PumpLogsOf(before), clock: At(5, 16, 5),
-            publisher: store, leavesUnanswered: "startDate=2026-04-01").RunAsync();
+        SeedRunningExercisePosition(store);
 
         store.Watermark = Utc(2026, 5, 16, 4, 30, 0);
         (await new Fixture(

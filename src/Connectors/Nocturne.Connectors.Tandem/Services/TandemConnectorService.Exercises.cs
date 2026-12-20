@@ -26,6 +26,9 @@ public partial class TandemConnectorService
     /// <summary>The most pump-log windows the one read of the exercises stored open asks for in one sync.</summary>
     internal const int ReadAgainWindowsPerSync = 4;
 
+    /// <summary>How many syncs in a row may leave a window of one open exercise unanswered before the read again gives that exercise up.</summary>
+    internal const int ReadAgainFailedSyncsLimit = 5;
+
     /// <summary>The events the reads of exercises alone ask the pump log for.</summary>
     private static readonly int[] UserModeEventIds = TandemEventClasses.IdsOf(TandemEventClass.UserMode);
 
@@ -78,14 +81,14 @@ public partial class TandemConnectorService
         var from = PumpDate(held.Values.Min(), time);
         if (FirstEvent(device, time) is { } first)
             from = TimeBounds.Later(from, PumpDate(first, time));
-        var (events, _, answered) = await FetchEventsAsync(
+        var read = await FetchEventsAsync(
             region, pumperId, device.AssignmentId, Chunk(from, fetchFrom.Date.AddDays(-1)), UserModeEventIds, config,
-            session, cancellationToken);
-        if (events.Count == 0 || !answered)
+            session, cancellationToken, filterOnClient: true);
+        if (read.Events.Count == 0 || !read.Answered)
             return null;
 
         return new HeldExercises(
-            held.Keys.ToHashSet(StringComparer.Ordinal), open, events, carried.Count > 0 ? carried.Min(c => c.Start) : null);
+            held.Keys.ToHashSet(StringComparer.Ordinal), open, read.Events, carried.Count > 0 ? carried.Min(c => c.Start) : null);
     }
 
     /// <summary>
@@ -154,8 +157,11 @@ public partial class TandemConnectorService
     /// <remarks>
     /// A sync asks for <see cref="ReadAgainWindowsPerSync"/> windows at most, and the next sync goes on
     /// where it stopped. Starts on neighbouring days are read as one stretch, and a gap starts a new one, so
-    /// no stop is paired across days that were not read. Where it got to is kept only when every window was
-    /// answered and the publish was taken; once every exercise was read, it is never done again. An exercise a
+    /// no stop is paired across days that were not read. Where it got to is kept when the publish was taken; once
+    /// every exercise was read, it is never done again. A window that was not answered counts as a failed sync
+    /// for the exercise it was asked for (<see cref="TandemExerciseReadAgain.Failed"/>), kept even when the
+    /// publish was not taken; after <see cref="ReadAgainFailedSyncsLimit"/> of them in a row the exercise is
+    /// given up, logged, and the read moves past it as if it had been read. An exercise a
     /// sync runs out of windows in is kept (<see cref="TandemExerciseReadAgain.On"/>), and the next sync reads its
     /// start's days again and goes on from the day after the last one read, so no window is asked for twice
     /// past them. A window that reached the newest event but held an event dated ahead of now
@@ -191,6 +197,7 @@ public partial class TandemConnectorService
 
         var after = state?.After;
         var on = state?.On;
+        TandemExerciseReadFailed? failed = null;
         var closed = new List<StateSpan>();
         var windows = 0;
         var i = 0;
@@ -215,19 +222,23 @@ public partial class TandemConnectorService
             List<TandemPumpEvent> events = [];
             List<TandemPumpEvent> clockChanges = [];
             var settled = false;
+            var unanswered = false;
             while (windows < ReadAgainWindowsPerSync)
             {
                 var (from, through) = startDays
                     ?? (cursor, TimeBounds.Earlier(last, cursor.AddDays(TandemConstants.PumpLogsWindowDays - 1)));
-                var (read, readChanges, answered) = await FetchEventsAsync(
+                var read = await FetchEventsAsync(
                     region, pumperId, device.AssignmentId, [(from, through)], UserModeEventIds, config, session,
-                    cancellationToken);
+                    cancellationToken, filterOnClient: true);
                 windows++;
-                if (!answered)
-                    return;
+                if (!read.Answered)
+                {
+                    unanswered = true;
+                    break;
+                }
 
-                events = [.. events.Concat(read).DistinctBy(e => (e.SequenceGroup, e.SeqNum))];
-                clockChanges = [.. clockChanges.Concat(readChanges).DistinctBy(e => (e.SequenceGroup, e.SeqNum))];
+                events = [.. events.Concat(read.Events).DistinctBy(e => (e.SequenceGroup, e.SeqNum))];
+                clockChanges = [.. clockChanges.Concat(read.ClockChanges).DistinctBy(e => (e.SequenceGroup, e.SeqNum))];
                 if (startDays is not null)
                 {
                     startDays = null;
@@ -263,6 +274,26 @@ public partial class TandemConnectorService
                 cursor = through.AddDays(1);
             }
 
+            if (unanswered)
+            {
+                var count = (state?.Failed is { } earlier && earlier.Id == rows[i].Key ? earlier.Count : 0) + 1;
+                if (count < ReadAgainFailedSyncsLimit)
+                {
+                    failed = new TandemExerciseReadFailed(rows[i].Key, count);
+                    break;
+                }
+
+                _logger.LogWarning(
+                    "[{Source}] Gave up reading open exercise {Exercise}, started {Start:yyyy-MM-dd HH:mm} UTC, of device {Device} again after {Syncs} failed syncs",
+                    ConnectorSource, rows[i].Key, rows[i].Value, device.AssignmentId, ReadAgainFailedSyncsLimit);
+                after = new TandemExerciseReadAfter(rows[i].Value, rows[i].Key);
+                if (on?.Id == rows[i].Key)
+                    on = null;
+                failed = null;
+                i++;
+                continue;
+            }
+
             if (!settled)
             {
                 on = new TandemExerciseReadOn(rows[i].Key, cursor.AddDays(-1));
@@ -278,14 +309,18 @@ public partial class TandemConnectorService
             ConnectorSource, i, rows.Count, device.AssignmentId, windows, closed.Count);
 
         // Stryker disable once String : the text only names the publish in a log line
-        if (closed.Count > 0
-            && !await PublishRecordTypeAsync(result, activeTypes, closed, config, cancellationToken, context: "read again"))
+        var published = closed.Count == 0
+            || await PublishRecordTypeAsync(result, activeTypes, closed, config, cancellationToken, context: "read again");
+        if (!published && failed is null)
             return;
 
+        var recorded = published
+            ? new TandemExerciseReadAgain(i >= rows.Count, after, on, failed)
+            : (state ?? new TandemExerciseReadAgain(false, null)) with { Failed = failed };
         // Stryker disable once String : the text only names the write in a log line
         await WriteStateBestEffortAsync(
             "record how far the open exercises were read again",
-            () => SetVendorStateAsync(key, new TandemExerciseReadAgain(i >= rows.Count, after, on), cancellationToken),
+            () => SetVendorStateAsync(key, recorded, cancellationToken),
             cancellationToken);
     }
 
