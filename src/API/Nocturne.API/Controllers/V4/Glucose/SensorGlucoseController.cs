@@ -97,7 +97,8 @@ public class SensorGlucoseController(
     /// The invalid readings are left out before <paramref name="limit"/>, so a page is full while
     /// enough trusted readings exist. Never cached, as <see cref="GetAll"/>. It reads every source of
     /// the canonical stream, as the realtime feed delivers it, so demo readings beside real ones are
-    /// listed here though the People overview leaves them out.
+    /// listed here though the People overview leaves them out. With no <paramref name="to"/> the list ends
+    /// at <see cref="DeviceClockSkew.LatestCredible"/>; a <paramref name="to"/> is read as given.
     /// </remarks>
     [HttpGet("trusted")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -111,9 +112,10 @@ public class SensorGlucoseController(
         if (PrepareListQuery(from, to, sort, ref limit, ref offset, out var descending) is { } error)
             return error;
 
-        var data = (await Repository.GetTrustedAsync(from, to, limit, offset, descending, ct)).ToList();
+        var upper = to ?? DeviceClockSkew.LatestCredible(time.GetUtcNow().UtcDateTime);
+        var data = (await Repository.GetTrustedAsync(from, upper, limit, offset, descending, ct)).ToList();
         var pagination = await PaginationInfo.ForPageAsync(limit, offset, data.Count, includeTotal,
-            () => Repository.CountTrustedAsync(from, to, ct));
+            () => Repository.CountTrustedAsync(from, upper, ct));
         return Ok(new PaginatedResponse<SensorGlucose> { Data = data, Pagination = pagination });
     }
 

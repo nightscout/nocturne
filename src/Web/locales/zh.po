@@ -3827,7 +3827,6 @@ msgstr ""
 #~ msgid "Pump Resume"
 #~ msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Priming"
 msgstr ""
@@ -3838,7 +3837,6 @@ msgstr ""
 #~ msgid "Needle Priming"
 #~ msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Rewind"
 msgstr ""
@@ -18173,7 +18171,6 @@ msgstr ""
 msgid "Carbs 52g · oatmeal"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
@@ -19675,7 +19672,6 @@ msgid "84% in range overnight · no lows"
 msgstr ""
 
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/components/reports/SiteChangeImpactChart.svelte
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
@@ -28122,7 +28118,6 @@ msgstr ""
 msgid "Correction bolus"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Sensor start"
@@ -33281,95 +33276,78 @@ msgstr ""
 msgid "<0/> Carb intake"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Sensor stop"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Insulin change"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pump battery change"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pod change"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Reservoir change"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Cannula change"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
+#: src/lib/constants/device-event-types.svelte.ts
 msgid "Transmitter/sensor insert"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pod activated"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pod deactivated"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pump suspend"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pump resume"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Tube priming"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Needle priming"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Date changed"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Time changed"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Bolus max changed"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Basal max changed"
 msgstr ""
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/components/therapy-timeline/ChangeDetail.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/VersionRibbon.svelte
@@ -39225,9 +39203,8 @@ msgstr ""
 msgid "Edit an entry"
 msgstr ""
 
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Transmitter / Sensor Insert"
-msgstr ""
+#~ msgid "Transmitter / Sensor Insert"
+#~ msgstr ""
 
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/constants/entry-category-labels.svelte.ts
@@ -65253,3 +65230,45 @@ msgstr ""
 #: src/routes/(unauthenticated)/auth/login/+page.svelte
 msgid "Nocturne has no member with this sign-in. If this is your site, sign in another way and add this sign-in under Account, Linked sign-in methods. Otherwise ask the site owner for an invite link."
 msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Unknown device event"
+msgstr ""
+
+#: src/lib/components/entries/DeviceEventSection.svelte
+#: src/lib/components/treatments/edit-dialog/DeviceEventFormFields.svelte
+msgid "This device event has a type that this version does not know. You cannot change it."
+msgstr ""
+
+#: src/routes/(authenticated)/notifications/+page.svelte
+msgid "Could not load the notifications and tracker alerts. Reload the page to try again."
+msgstr ""
+
+#: src/lib/components/layout/SidebarNotifications.svelte
+#: src/routes/(authenticated)/notifications/+page.svelte
+#: src/routes/(authenticated)/notifications/+page.svelte
+msgid "Could not load the notifications. Reload the page to try again."
+msgstr ""
+
+#: src/routes/(authenticated)/notifications/+page.svelte
+#: src/routes/(authenticated)/notifications/+page.svelte
+msgid "Could not load the tracker alerts. Reload the page to try again."
+msgstr ""
+
+#: src/lib/components/dashboard/RecentTreatmentsCard.svelte
+msgid "Could not load the recent entries. Reload the page to try again."
+msgstr ""
+
+#: src/lib/components/dashboard/widgets/MealsWidget.svelte
+msgid "Could not load the recent meals. Reload the page to try again."
+msgstr ""
+
+#: src/lib/components/dashboard/widgets/TrackersWidget.svelte
+msgid "Could not load the trackers. Reload the page to try again."
+msgstr ""
+
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "# record was not added because a record from another source has the same ID. Nocturne keeps the record from the other source."
+msgid_plural "# records were not added because records from another source have the same IDs. Nocturne keeps the records from the other source."
+msgstr[0] ""
+msgstr[1] ""

@@ -178,7 +178,8 @@ public class ClockFacesController : ControllerBase
 
         // Latest two canonical readings: the newest drives the value/trend; the previous is a delta fallback.
         var readings = (await _sensorGlucoseRepository.GetAsync(
-            from: null, to: null, device: null, source: null,
+            from: null, to: DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime),
+            device: null, source: null,
             limit: 2, offset: 0, descending: true, ct: HttpContext.RequestAborted,
             streams: GlucoseStreams.Canonical)).ToArray();
 

@@ -248,7 +248,7 @@ public class EntryServiceTests
                 It.IsAny<Func<Task<Entry?>>>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
-        _store.Verify(x => x.GetCurrentAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _store.Verify(x => x.GetCurrentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -262,12 +262,33 @@ public class EntryServiceTests
                 It.IsAny<Func<Task<Entry?>>>(),
                 It.IsAny<CancellationToken>()))
             .Returns<Func<Task<Entry?>>, CancellationToken>((compute, _) => compute());
-        _store.Setup(x => x.GetCurrentAsync(It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _store.Setup(x => x.GetCurrentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(stored);
 
         var result = await _sut.GetCurrentEntryAsync(CancellationToken.None);
 
         result.Should().BeSameAs(stored);
-        _store.Verify(x => x.GetCurrentAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _store.Verify(x => x.GetCurrentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetCurrentEntryAsync_ReadsUnderTheClockSkewBound()
+    {
+        var now = new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+        var sut = new EntryService(
+            _store.Object,
+            _decomposer.Object,
+            _cache.Object,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            new Microsoft.Extensions.Time.Testing.FakeTimeProvider(now),
+            Mock.Of<ILogger<EntryService>>());
+        _cache
+            .Setup(x => x.GetOrComputeCurrentAsync(It.IsAny<Func<Task<Entry?>>>(), It.IsAny<CancellationToken>()))
+            .Returns<Func<Task<Entry?>>, CancellationToken>((compute, _) => compute());
+
+        await sut.GetCurrentEntryAsync(CancellationToken.None);
+
+        _store.Verify(x => x.GetCurrentAsync(now.UtcDateTime.AddMinutes(5), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

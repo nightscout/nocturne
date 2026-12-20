@@ -25,6 +25,9 @@ public class SensorGlucoseControllerTests
     private readonly Mock<IPatientDeviceRepository> _patientDevicesMock = new();
     private readonly Mock<IPatientDeviceStamper> _deviceStamperMock = new();
 
+    private readonly Microsoft.Extensions.Time.Testing.FakeTimeProvider _time =
+        new(new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
+
     private SensorGlucoseController CreateController(IQueryCollection? query = null)
     {
         var controller = new SensorGlucoseController(
@@ -32,7 +35,7 @@ public class SensorGlucoseControllerTests
             _glucoseResolverMock.Object,
             _patientDevicesMock.Object,
             _deviceStamperMock.Object,
-            TimeProvider.System);
+            _time);
 
         var httpContext = new DefaultHttpContext();
         if (query is not null)
@@ -596,13 +599,52 @@ public class SensorGlucoseControllerTests
     }
 
     [Fact]
+    public async Task GetTrusted_WithNoTo_LeavesOutAReadingDatedHoursAhead_AndKeepsOneInsideTheSkew()
+    {
+        var now = _time.GetUtcNow().UtcDateTime;
+        var stored = new[]
+        {
+            new SensorGlucose { Mgdl = 300, Timestamp = now.AddHours(3) },
+            new SensorGlucose { Mgdl = 110, Timestamp = now.AddMinutes(4) },
+            new SensorGlucose { Mgdl = 100, Timestamp = now.AddMinutes(-5) },
+        };
+        _repoMock
+            .Setup(r => r.GetTrustedAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), 0, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? _, DateTime? to, int _, int _, bool _, CancellationToken _, string? _, GlucoseStreams _) =>
+                stored.Where(r => r.Timestamp <= to).ToList());
+
+        var result = await CreateController().GetTrusted(from: null, to: null);
+
+        var response = ((OkObjectResult)result.Result!).Value.Should().BeOfType<PaginatedResponse<SensorGlucose>>().Subject;
+        response.Data.Select(r => r.Mgdl).Should().Equal(110, 100);
+    }
+
+    [Fact]
+    public async Task GetTrusted_WithAToNamingTheReadingsTime_ReturnsIt()
+    {
+        var now = _time.GetUtcNow().UtcDateTime;
+        var ahead = new SensorGlucose { Mgdl = 300, Timestamp = now.AddHours(3) };
+        var to = now.AddHours(4);
+        _repoMock
+            .Setup(r => r.GetTrustedAsync(It.IsAny<DateTime?>(), to, It.IsAny<int>(), 0, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([ahead]);
+
+        var result = await CreateController().GetTrusted(from: null, to: to);
+
+        var response = ((OkObjectResult)result.Result!).Value.Should().BeOfType<PaginatedResponse<SensorGlucose>>().Subject;
+        response.Data.Should().ContainSingle().Which.Should().BeSameAs(ahead);
+    }
+
+    [Fact]
     public async Task GetTrusted_ReadsAndCountsOnlyTheTrustedReadings()
     {
         var from = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        var bound = _time.GetUtcNow().UtcDateTime.AddMinutes(5);
         _repoMock
-            .Setup(r => r.GetTrustedAsync(from, null, 50, 0, true, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetTrustedAsync(from, bound, 50, 0, true, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new SensorGlucose { Mgdl = 120 }]);
-        _repoMock.Setup(r => r.CountTrustedAsync(from, null, It.IsAny<CancellationToken>())).ReturnsAsync(7);
+        _repoMock.Setup(r => r.CountTrustedAsync(from, bound, It.IsAny<CancellationToken>())).ReturnsAsync(7);
 
         var result = await CreateController().GetTrusted(from, to: null, limit: 50, includeTotal: true);
 

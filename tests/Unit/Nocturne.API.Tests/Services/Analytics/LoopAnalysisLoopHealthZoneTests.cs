@@ -117,6 +117,7 @@ public class LoopAnalysisLoopHealthZoneTests
             iobCalculator: Mock.Of<IIobCalculator>(),
             cobCalculator: Mock.Of<ICobCalculator>(),
             therapySettingsRepository: Mock.Of<ITherapySettingsRepository>(),
+            patientRecordRepository: Mock.Of<IPatientRecordRepository>(),
             aidSystemMetrics: reader,
             deviceDates: deviceDates,
             deviceEventRepository: Mock.Of<IDeviceEventRepository>(),

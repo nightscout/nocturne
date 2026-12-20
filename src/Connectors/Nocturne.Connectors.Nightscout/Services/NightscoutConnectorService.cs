@@ -484,14 +484,14 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
 
     /// <param name="recent">
     ///     Collects every page the read returns. Entries are read on their own time with no margin, so
-    ///     the read reaches down to <see cref="RecentRecords{T}.ReadFrom"/> when that lies below
-    ///     <paramref name="from"/>; only entries from <paramref name="from"/> on are yielded to publish,
-    ///     less the <see cref="IdentifierCopies"/> of the read so far.
+    ///     the read may reach below <paramref name="from"/> (<see cref="RecentRecords{T}.ExtendsReadFrom"/>);
+    ///     only entries from <paramref name="from"/> on are yielded to publish, less the
+    ///     <see cref="IdentifierCopies"/> of the read so far.
     /// </param>
     private IAsyncEnumerable<Entry[]> FetchGlucosePagesAsync(
         DateTime? from, DateTime? to, RecentRecords<Entry>? recent, CancellationToken cancellationToken)
     {
-        var readFrom = recent is not null && from > recent.ReadFrom ? recent.ReadFrom : from;
+        var readFrom = recent is not null && recent.ExtendsReadFrom(from) ? recent.ReadFrom : from;
         var copies = new IdentifierCopies();
 
         return FetchPagesAsync<Entry>(
@@ -531,8 +531,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// <summary>
     ///     A created_at collection's pages for <see cref="CrawlAndReconcileAsync{T}"/>, each record passed to
     ///     <paramref name="stamp"/> as it arrives. <paramref name="recent"/> collects every page the read
-    ///     returns, before the crawl's window is applied. A full reconcile reaches back to
-    ///     <see cref="RecentRecords{T}.ReadFrom"/> when that lies below <paramref name="from"/>; only records
+    ///     returns, before the crawl's window is applied. A full reconcile may reach below
+    ///     <paramref name="from"/> (<see cref="RecentRecords{T}.ExtendsReadFrom"/>); only records
     ///     from <paramref name="from"/> on are yielded to publish, less the <see cref="IdentifierCopies"/> of
     ///     the read so far.
     /// </summary>
@@ -541,7 +541,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         string operationName, Action<T> stamp, [EnumeratorCancellation] CancellationToken cancellationToken)
         where T : ProcessableDocumentBase
     {
-        var readFrom = recent is { Full: true } && from > recent.ReadFrom ? recent.ReadFrom : from;
+        var readFrom = recent is { Full: true } && recent.ExtendsReadFrom(from) ? recent.ReadFrom : from;
         var copies = new IdentifierCopies();
 
         await foreach (var page in FetchCreatedAtPagesAsync<T>(
@@ -650,6 +650,21 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         where T : ProcessableDocumentBase
     {
         public DateTime ReadFrom => WindowStart - ReconcileReadMargin;
+
+        private bool _windowRead;
+
+        /// <summary>
+        ///     Whether a read from <paramref name="from"/> reaches down to <see cref="ReadFrom"/>. Only the first read
+        ///     of the window does, and only when it starts above it: that read, the sync's catch-up, takes the whole
+        ///     window, so a gap read after it starts where the gap does, and nothing is downloaded and held twice.
+        /// </summary>
+        public bool ExtendsReadFrom(DateTime? from)
+        {
+            // Stryker disable once Equality : a read from exactly ReadFrom reads the same bound whether or not it extends
+            var extends = !_windowRead && from > ReadFrom;
+            _windowRead = true;
+            return extends;
+        }
 
         public List<T> Records { get; } = [];
 
@@ -761,7 +776,10 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// </param>
     /// <returns>
     ///     How many records were written, not how many were compared. It publishes in pages of
-    ///     <c>MaxCount</c>, as the crawl does, and stops at the first the store refuses.
+    ///     <c>MaxCount</c>, as the crawl does. A page the store refuses is published again one record at a time, so
+    ///     one record it always refuses takes no other with it. The outcome is a failure when any record was
+    ///     refused, and the publish ends at a page of which the store accepted no record; a record it already
+    ///     holds counts as accepted.
     /// </returns>
     private async Task<PagedCrawlOutcome> PublishUncrawledAsync<T>(
         RecentRecords<T> recent,
@@ -776,14 +794,36 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             return new PagedCrawlOutcome(0, true);
 
         var written = 0;
+        var refused = false;
         foreach (var page in recent.Uncrawled(crawledFrom, held).Chunk(config.MaxCount))
         {
-            if (await PublishRecentByRouteAsync(page, config, cancellationToken) is not { } count)
+            if (await PublishRecentByRouteAsync(page, config, cancellationToken) is { } count)
+            {
+                written += count;
+                continue;
+            }
+
+            var accepted = false;
+            foreach (var record in page)
+            {
+                if (await PublishRecentByRouteAsync([record], config, cancellationToken) is { } one)
+                {
+                    accepted = true;
+                    written += one;
+                }
+                else
+                {
+                    refused = true;
+                    // Stryker disable once Statement,String : a log line
+                    _logger.LogWarning("The store refused {RecordType} {RecordId}", typeof(T).Name, record.Id);
+                }
+            }
+
+            if (!accepted)
                 return new PagedCrawlOutcome(written, false);
-            written += count;
         }
 
-        return new PagedCrawlOutcome(written, true);
+        return new PagedCrawlOutcome(written, !refused);
     }
 
     /// <summary>
@@ -842,7 +882,17 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         }
         catch (Exception ex) when (recent is not null && CallerCancellation.IsNot(ex, cancellationToken))
         {
-            await PublishUncrawledAsync(recent, crawled.Held, null, config, cancellationToken);
+            try
+            {
+                await PublishUncrawledAsync(recent, crawled.Held, null, config, cancellationToken);
+            }
+            // Stryker disable once Block : the block only logs
+            catch (Exception publishEx) when (CallerCancellation.IsNot(publishEx, cancellationToken))
+            {
+                // Stryker disable once Statement,String : a log line
+                _logger.LogError(publishEx, "Publishing what the crawl held back failed after the crawl did");
+            }
+
             throw;
         }
 

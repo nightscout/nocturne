@@ -63,7 +63,8 @@ public class DeviceAttributionCategoriesTests
 
         DeviceAttributionCategories.SensorEventTypes
             .Concat(DeviceAttributionCategories.PumpEventTypes)
-            .Should().BeEquivalentTo(all, "every event type must be classified exactly once");
+            .Append(DeviceEventType.Unknown)
+            .Should().BeEquivalentTo(all, "every event type must be classified exactly once, and no device explains Unknown");
         DeviceAttributionCategories.PumpEventTypes
             .Should().NotIntersectWith(DeviceAttributionCategories.SensorEventTypes);
     }

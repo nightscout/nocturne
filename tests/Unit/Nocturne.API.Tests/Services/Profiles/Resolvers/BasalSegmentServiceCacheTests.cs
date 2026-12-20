@@ -23,6 +23,7 @@ public sealed class BasalSegmentServiceCacheTests : IDisposable
     private readonly Mock<IActiveProfileResolver> _activeProfile = ActiveProfileResolverMock.WithDefault();
     private readonly Mock<IBasalScheduleRepository> _schedules = new();
     private readonly Mock<ITherapySettingsRepository> _settings = new();
+    private readonly Mock<IPatientRecordRepository> _patients = new();
     private readonly MemoryCache _memory = new(new MemoryCacheOptions());
     private readonly ITenantCache _cache;
 
@@ -36,6 +37,8 @@ public sealed class BasalSegmentServiceCacheTests : IDisposable
             .ReturnsAsync([Version(0.7)]);
         _settings.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
+        _patients.Setup(r => r.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PatientRecord { Timezone = "Australia/Sydney" });
     }
 
     public void Dispose() => _memory.Dispose();
@@ -51,7 +54,7 @@ public sealed class BasalSegmentServiceCacheTests : IDisposable
         _activeProfile.Object,
         _schedules.Object,
         _settings.Object,
-        Mock.Of<IPatientRecordRepository>(),
+        _patients.Object,
         versions);
 
     private BasalSegmentService Service() => Service(new ProfileVersionCache(_cache));
@@ -81,6 +84,58 @@ public sealed class BasalSegmentServiceCacheTests : IDisposable
         await Service(versions).GetSegmentsAsync(From, To).ToListAsync();
 
         VerifyVersionReads(2);
+    }
+
+    private void VerifyPatientRecordReads(int times) =>
+        _patients.Verify(r => r.GetAsync(It.IsAny<CancellationToken>()), Times.Exactly(times));
+
+    [Fact]
+    public async Task TheTwoWindowsOfAChartLoad_ReadThePatientRecordOnce()
+    {
+        await Service().GetSegmentsAsync(From - 6 * Hour, To).ToListAsync();
+        await Service().GetSegmentsAsync(From, To).ToListAsync();
+
+        VerifyPatientRecordReads(1);
+    }
+
+    [Fact]
+    public async Task AScopeThatReadsUncached_ReadsThePatientRecordAgain()
+    {
+        await Service().GetSegmentsAsync(From, To).ToListAsync();
+        var versions = new ProfileVersionCache(_cache);
+        versions.ReadUncached();
+
+        await Service(versions).GetSegmentsAsync(From, To).ToListAsync();
+        await Service(versions).GetSegmentsAsync(From, To).ToListAsync();
+
+        VerifyPatientRecordReads(2);
+    }
+
+    [Fact]
+    public async Task APatientRecordWrite_IsSeenByTheNextRead()
+    {
+        var versions = new ProfileVersionCache(_cache);
+        (await versions.GetPatientTimezoneAsync(_patients.Object, default)).Should().Be("Australia/Sydney");
+        _patients.Setup(r => r.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PatientRecord { Timezone = "Europe/London" });
+
+        (await versions.GetPatientTimezoneAsync(_patients.Object, default)).Should().Be("Australia/Sydney");
+        await new LegacyReadCacheInvalidation(_cache, NullLogger<LegacyReadCacheInvalidation>.Instance)
+            .WrittenAsync([typeof(PatientRecord)]);
+
+        (await versions.GetPatientTimezoneAsync(_patients.Object, default)).Should().Be("Europe/London");
+    }
+
+    [Fact]
+    public async Task APatientWithNoRecord_IsReadOnceAndHasNoTimezone()
+    {
+        _patients.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync((PatientRecord?)null);
+        var versions = new ProfileVersionCache(_cache);
+
+        (await versions.GetPatientTimezoneAsync(_patients.Object, default)).Should().BeNull();
+        (await versions.GetPatientTimezoneAsync(_patients.Object, default)).Should().BeNull();
+
+        VerifyPatientRecordReads(1);
     }
 
     [Theory]

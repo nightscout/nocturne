@@ -20,6 +20,7 @@ const { store } = vi.hoisted(() => {
       carbIntakes: [],
       trackerInstances: [],
       trackerDefinitions: [],
+      readFailed: () => false,
     },
   };
 });

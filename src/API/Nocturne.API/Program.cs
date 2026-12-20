@@ -652,6 +652,9 @@ app.MapGet(
 
 app.MapDefaultEndpoints();
 
+// Stryker disable once Statement : the binding is observable only in a running host, which no unit test starts
+Nocturne.Infrastructure.Data.Mappers.V4.UnknownDeviceEventKinds.LogTo(app.Services.GetRequiredService<ILoggerFactory>());
+
 app.Services.GetRequiredService<CredentialPathRedactor>()
     .Load(((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints));
 

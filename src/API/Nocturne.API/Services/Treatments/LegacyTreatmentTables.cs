@@ -1688,7 +1688,7 @@ internal static class LegacyTreatmentTables
             RecordId = deviceEvent.Id,
             AdditionalProperties = TreatmentClientId.ToTreatment(deviceEvent.AdditionalProperties),
             RawTimestamp = TreatmentUploadedTimestamp.Of(deviceEvent.AdditionalProperties),
-            EventType = eventTypeString ?? deviceEvent.EventType.ToString(),
+            EventType = eventTypeString ?? deviceEvent.StoredEventType ?? deviceEvent.EventType.ToString(),
             Mills = deviceEvent.Mills,
             Notes = deviceEvent.Notes,
             DataSource = deviceEvent.DataSource,

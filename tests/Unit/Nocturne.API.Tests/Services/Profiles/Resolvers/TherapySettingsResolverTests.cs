@@ -54,6 +54,17 @@ public class TherapySettingsResolverTests : IDisposable
     };
 
     [Fact]
+    public async Task GetTimezoneAt_ReadsThePatientRecordThroughTheCache()
+    {
+        _patientRecordRepo.Setup(r => r.GetAsync(default)).ReturnsAsync(new PatientRecord { Timezone = "Australia/Sydney" });
+
+        (await _sut.GetTimezoneAtAsync(NoonMills)).Should().Be("Australia/Sydney");
+        (await _sut.GetTimezoneAtAsync(NoonMills + 60_000)).Should().Be("Australia/Sydney");
+
+        _patientRecordRepo.Verify(r => r.GetAsync(default), Times.Once);
+    }
+
+    [Fact]
     public async Task GetDIA_ReturnsPatientInsulinDia_WhenNotExternallyManaged()
     {
         var settings = MakeSettings(dia: 5.0);
