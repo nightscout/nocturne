@@ -1,6 +1,9 @@
+import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  // Compiles the runes in .svelte.ts modules.
+  plugins: [svelte()],
   test: {
     include: ['src/**/*.test.ts'],
     // Off unless asked for (`--coverage`); CI collects it for the PR coverage report.

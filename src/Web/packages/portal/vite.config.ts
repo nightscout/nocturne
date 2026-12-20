@@ -6,7 +6,9 @@ import rehypeSlug from 'rehype-slug';
 import { remarkVars } from '@nocturne/cms/remark/vars';
 import { rehypeInstallSteps } from './src/lib/markdown/rehype-install-steps.js';
 import { remarkCodeBlocks } from './src/lib/markdown/remark-code-blocks.js';
-import { rehypeReaderSite } from './src/lib/markdown/rehype-reader-site.js';
+import { rehypeReaderSite } from '@nocturne/cms/site/rehype';
+import { SITE_PLACEHOLDER } from './src/lib/components/docs/site/site-address.js';
+import { docsSlug } from './src/lib/markdown/docs-slug.js';
 import tailwindcss from '@tailwindcss/vite';
 import { wuchale } from 'wuchale/vite';
 import { privateDevCatalogue, WUCHALE_CONFIG_PATH } from '../app/wuchale.dev.js';
@@ -169,7 +171,7 @@ export default defineConfig({
     sveltekit({
       preprocess: [
         vitePreprocess(),
-        mdsvex({ extensions: ['.svx'], remarkPlugins: [remarkVars, remarkCodeBlocks], rehypePlugins: [rehypeSlug, rehypeInstallSteps, rehypeReaderSite] }),
+        mdsvex({ extensions: ['.svx'], remarkPlugins: [remarkVars, remarkCodeBlocks], rehypePlugins: [rehypeSlug, rehypeInstallSteps, rehypeReaderSite({ placeholder: SITE_PLACEHOLDER, site: { from: '#lib/components/docs/site/site.svelte.js', name: 'docsSite' }, contentDir: '/content/docs/', slugFor: docsSlug })] }),
       ],
       extensions: ['.svelte', '.svx'],
       compilerOptions: { experimental: { async: true } },

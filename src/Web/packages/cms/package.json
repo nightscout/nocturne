@@ -8,6 +8,8 @@
     "./components/*.svelte": "./src/components/*.svelte",
     "./components/*": "./src/components/*.svelte",
     "./remark/vars": "./src/remark/vars.ts",
+    "./site": "./src/site/index.ts",
+    "./site/rehype": "./src/site/rehype-reader-site.ts",
     "./blog/vite-plugin": "./src/blog/vite-plugin.ts",
     "./blog/loader": "./src/blog/loader.ts",
     "./blog/rss": "./src/blog/rss.ts",
