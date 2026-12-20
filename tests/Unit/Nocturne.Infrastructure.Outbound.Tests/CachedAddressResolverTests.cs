@@ -254,17 +254,17 @@ public class CachedAddressResolverTests
     }
 
     [Fact]
-    public async Task ManyHostsOverTime_DoNotAllStayCached()
+    public async Task ExpiredHosts_AreDroppedWhenANewHostIsLookedUp()
     {
-        var resolve = CachedOver(Counting());
+        var cache = new CachedAddressResolver(Counting(), _time);
         for (var i = 0; i < 50; i++)
-            await resolve($"host{i}.example", default);
+            await cache.Resolver($"host{i}.example", default);
+        cache.Count.Should().Be(50);
 
         _time.Advance(Lifetime);
-        await resolve("fresh.example", default);
+        await cache.Resolver("fresh.example", default);
 
-        await resolve("host0.example", default);
-        _lookups["host0.example"].Should().Be(2);
+        cache.Count.Should().Be(1);
     }
 
     private static TimeSpan Lifetime => CachedAddressResolver.Lifetime;

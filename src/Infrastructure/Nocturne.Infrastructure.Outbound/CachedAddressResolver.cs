@@ -24,6 +24,15 @@ public sealed class CachedAddressResolver(
 
     public OutboundDestination.AddressResolver Resolver => ResolveAsync;
 
+    internal int Count
+    {
+        get
+        {
+            lock (_gate)
+                return _entries.Count;
+        }
+    }
+
     private async ValueTask<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken ct)
     {
         Task<IReadOnlyList<IPAddress>> lookup;
@@ -36,7 +45,6 @@ public sealed class CachedAddressResolver(
             }
             else
             {
-                // Stryker disable once Statement : pruning only bounds memory, since an expired entry is looked up again either way
                 foreach (var expired in _entries.Where(pair => pair.Value.IsExpiredAt(now)).ToList())
                     _entries.Remove(expired.Key);
 
@@ -51,8 +59,7 @@ public sealed class CachedAddressResolver(
 
     private async Task<IReadOnlyList<IPAddress>> LookUpAsync(string host, Entry entry)
     {
-        // Entry.Lookup is assigned after this method returns its task, and Forget removes an entry
-        // that has to be in the map by then, so the lookup must not finish on the caller's stack.
+        // Keeps inner from running while the caller still holds _gate.
         await Task.Yield();
 
         IReadOnlyList<IPAddress> addresses;
