@@ -119,6 +119,15 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     /// <summary>Publishes <paramref name="served"/> as the Nightscout connector's pull does, writing back to <paramref name="upstream"/>.</summary>
     private async Task<Raised> PullAsync(HttpMessageHandler upstream, IEnumerable<JsonObject> served)
     {
+        await using var scope = OpenTenantScope();
+        var raised = new Raised(WriteBack(upstream, scope.ServiceProvider));
+        await PublishPulledAsync(
+            served, ActivatorUtilities.CreateInstance<TreatmentService>(scope.ServiceProvider, (IDataEventSink<Treatment>)raised), scope);
+        return raised;
+    }
+
+    private static async Task PublishPulledAsync(IEnumerable<JsonObject> served, TreatmentService service, AsyncServiceScope scope)
+    {
         var pulled = served.Select(document =>
         {
             var treatment = JsonSerializer.Deserialize<Treatment>(document.ToJsonString(), UpstreamIdentityJson.ReadOptions)!;
@@ -127,13 +136,9 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
             return treatment;
         }).ToList();
 
-        await using var scope = OpenTenantScope();
-        var raised = new Raised(WriteBack(upstream, scope.ServiceProvider));
-        var service = ActivatorUtilities.CreateInstance<TreatmentService>(scope.ServiceProvider, (IDataEventSink<Treatment>)raised);
         var publisher = ConnectorStoreFailures<ITreatmentPublisher>.Over(
             ActivatorUtilities.CreateInstance<TreatmentPublisher>(scope.ServiceProvider, (ITreatmentService)service));
         (await publisher.PublishTreatmentsAsync(pulled, DataSources.NightscoutConnector, WriteOrigin.Live)).Should().BeTrue();
-        return raised;
     }
 
     /// <param name="SentFingerprint">The sends upstream may hold (<see cref="WriteBackFingerprint.Sends"/>), without the earlier ones.</param>
@@ -591,6 +596,43 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
 
         (await BolusesAsync(legacyId)).Should().ContainSingle().Which.Should().Be(new StoredRow(2, Uploader, true, null));
         raised.Updated.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// An upstream edit that removes a sent bolus's insulin leaves the record nothing, so the pull deletes it as the
+    /// system. The delete raises no write-back event and asks for no upstream delete, so nothing goes upstream.
+    /// </summary>
+    [Fact]
+    public async Task AnUpstreamEditThatRemovesTheInsulin_DeletesTheBolus_AndSendsNothingUpstream()
+    {
+        var legacyId = MongoObjectId.NewObjectId();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        await CreateAsync(upstream, new Treatment
+        {
+            Id = legacyId,
+            EventType = "Correction Bolus",
+            Insulin = 1.5,
+            CreatedAt = At(UniqueSlot()),
+            DataSource = Uploader,
+        });
+        var copy = Held(upstream).Single();
+        copy.Remove("insulin");
+        var writes = upstream.Writes.Count;
+        var sink = new Mock<IDataEventSink<Treatment>>();
+        var upstreamDeletion = new Mock<ITreatmentUpstreamDeletion>();
+
+        await using (var scope = OpenTenantScope())
+        {
+            await PublishPulledAsync(
+                [copy],
+                ActivatorUtilities.CreateInstance<TreatmentService>(scope.ServiceProvider, sink.Object, upstreamDeletion.Object),
+                scope);
+        }
+
+        (await BolusesAsync(legacyId)).Should().BeEmpty();
+        sink.VerifyNoOtherCalls();
+        upstreamDeletion.VerifyNoOtherCalls();
+        upstream.Writes.Count.Should().Be(writes);
     }
 
     [Fact]

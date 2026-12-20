@@ -279,5 +279,59 @@ public class UpstreamIdentityJsonTests
         json.GetProperty("_id").GetString().Should().Be(MongoObjectId.Coerce("loop_status_42"));
         json.GetProperty("identifier").GetString().Should().Be("loop_status_42");
     }
-}
 
+    /// <summary>
+    /// A treatment goes upstream with its insulin as <c>insulin</c> alone: an <c>amount</c> beside it would keep
+    /// the dose there when an edit upstream removes <c>insulin</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("Correction Bolus")]
+    [InlineData("Meal Bolus")]
+    [InlineData("Temp Basal")]
+    public void A_written_back_treatment_carries_no_amount_and_no_preBolus(string eventType)
+    {
+        var json = JsonSerializer.SerializeToElement(
+            new Treatment { Id = "65a1b2c3d4e5f60718293a4b", EventType = eventType, Insulin = 2, Amount = 2, PreBolus = 15, Carbs = 30 },
+            UpstreamIdentityJson.Options);
+
+        json.TryGetProperty("amount", out _).Should().BeFalse();
+        json.TryGetProperty("preBolus", out _).Should().BeFalse();
+        json.GetProperty("insulin").GetDouble().Should().Be(2);
+        json.GetProperty("carbs").GetDouble().Should().Be(30);
+    }
+
+    /// <summary>
+    /// A pulled treatment's insulin is its <c>insulin</c>. Its <c>amount</c> is read only for a temp basal, where an
+    /// uploader such as Loop sends it.
+    /// </summary>
+    [Theory]
+    [InlineData("""{"eventType":"Correction Bolus","amount":2}""", null, null)]
+    [InlineData("""{"eventType":"Correction Bolus","insulin":1.5,"amount":2}""", 1.5, 1.5)]
+    [InlineData("""{"amount":2}""", null, null)]
+    [InlineData("""{"eventType":"Temp Basal","rate":1.2,"duration":30,"amount":0.4}""", 0.4, 0.4)]
+    [InlineData("""{"eventType":"TempBasal","rate":1.2,"duration":30,"insulin":0.5,"amount":0.4}""", 0.5, 0.4)]
+    public void A_pulled_treatment_reads_amount_as_its_insulin_only_for_a_temp_basal(string document, double? insulin, double? amount)
+    {
+        var treatment = JsonSerializer.Deserialize<Treatment>(document, UpstreamIdentityJson.ReadOptions)!;
+
+        treatment.Insulin.Should().Be(insulin);
+        treatment.Amount.Should().Be(amount);
+    }
+
+    /// <summary>
+    /// The read applies to treatments alone. The options are resolved here, not shared, so the modifier runs for
+    /// this test's reads.
+    /// </summary>
+    [Fact]
+    public void The_strict_read_clears_a_boluss_amount_and_leaves_other_records_alone()
+    {
+        var options = new JsonSerializerOptions
+        {
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { TreatmentWriteBackJson.ReadInsulinAsSent } },
+        };
+
+        JsonSerializer.Deserialize<Treatment>("""{"eventType":"Correction Bolus","amount":2}""", options)!
+            .Insulin.Should().BeNull();
+        JsonSerializer.Deserialize<Entry>("""{"type":"sgv","sgv":120}""", options)!.Sgv.Should().Be(120);
+    }
+}

@@ -32,8 +32,8 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// is an ObjectId, since any <c>_id</c> other than the stored reading's breaks the entries
 /// upsert;</item>
 /// <item>an activity: the same, its key being <see cref="ActivityKey"/>;</item>
-/// <item>a treatment: both carry <see cref="TreatmentWireKey"/>, below, and <c>preBolus</c> is left
-/// out (<see cref="TreatmentWriteBackJson"/>).</item>
+/// <item>a treatment: both carry <see cref="TreatmentWireKey"/>, below, and <c>preBolus</c> and
+/// <c>amount</c> are left out (<see cref="TreatmentWriteBackJson"/>).</item>
 /// </list>
 /// The pull-back resolves <c>identifier</c> first and <c>_id</c> after
 /// (<c>DecomposerBase.PlanStoredIdentitiesAsync</c>).
@@ -53,7 +53,7 @@ internal static class UpstreamIdentityJson
 
     public static JsonSerializerOptions Options { get; } = new(JsonSerializerDefaults.Web)
     {
-        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { WriteIdentifier, TreatmentWriteBackJson.OmitPreBolus } },
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { WriteIdentifier, TreatmentWriteBackJson.OmitUnsent } },
     };
 
     /// <summary>
@@ -119,13 +119,14 @@ internal static class UpstreamIdentityJson
     /// <summary>
     /// <see cref="JsonDefaults.CaseInsensitive"/>, plus an upstream document's <c>identifier</c>
     /// read into <see cref="ProcessableDocumentBase.UpstreamIdentifier"/>, where the models would
-    /// otherwise drop it as a read-only alias of their id.
+    /// otherwise drop it as a read-only alias of their id, and a treatment's insulin read as
+    /// <see cref="TreatmentWriteBackJson.ReadInsulinAsSent"/> reads it.
     /// </summary>
     public static JsonSerializerOptions ReadOptions { get; } = new(JsonDefaults.CaseInsensitive)
     {
         TypeInfoResolver = new DefaultJsonTypeInfoResolver
         {
-            Modifiers = { IgnoredBasePropertyModifier.RemoveIgnoredBaseProperties, ReadIdentifier },
+            Modifiers = { IgnoredBasePropertyModifier.RemoveIgnoredBaseProperties, ReadIdentifier, TreatmentWriteBackJson.ReadInsulinAsSent },
         },
     };
 
