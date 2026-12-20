@@ -41,8 +41,9 @@ public partial class FinalRefusalCatchRuleTests
             + "throws; the rest of these catches send no vendor request"),
         new("GoogleHealthSessionStore.cs", 1,
             "a revocation is best effort and answers that it failed; no run carries its message"),
-        new("NightscoutConnectorService.cs", 1,
-            "the try holds only reads sent through ExecuteWithRetryAsync, which records a final refusal and returns null"),
+        new("NightscoutConnectorService.cs", 2,
+            "the try holds only reads sent through ExecuteWithRetryAsync, which records a final refusal and returns null; "
+            + "CrawlHoldingBackAsync publishes what the crawl held back to the store and rethrows the exception as it came"),
         new("NightscoutConnectorService.OpenSpans.cs", 1,
             "the try holds only reads sent through ExecuteWithRetryAsync, which records a final refusal and returns null"),
         new("NightscoutWriteBackSink.cs", 1,
