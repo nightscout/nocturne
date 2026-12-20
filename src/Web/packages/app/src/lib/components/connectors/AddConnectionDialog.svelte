@@ -309,7 +309,11 @@
                 </Item>
               </li>
               <li>
-                <Item variant="row" href={resolve("oauth/device")} data-testid="add-connection-device-code">
+                <Item
+                  variant="row"
+                  href={resolve("oauth/device")}
+                  data-testid="add-connection-device-code"
+                >
                   <TabletSmartphone
                     class="size-5 shrink-0 text-muted-foreground"
                     aria-hidden="true"

@@ -90,7 +90,10 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="sm:max-w-2xl max-h-[80vh] overflow-y-auto" data-testid="uploader-setup-dialog">
+  <Dialog.Content
+    class="sm:max-w-2xl max-h-[80vh] overflow-y-auto"
+    data-testid="uploader-setup-dialog"
+  >
     {#if selectedUploader}
       {@const PlatformIcon = getPlatformIcon(selectedUploader.platform)}
       <Dialog.Header>
