@@ -50,6 +50,18 @@ public static class StoredDataSourceExtensions
         string.IsNullOrEmpty(stored)
         || (!DataSources.NamesOneUploader(stored) && DataSources.NamesOneUploader(uploaded));
 
+    /// <summary>
+    /// The data source a part added to a stored record takes: the one its stored siblings end with after an
+    /// upsert of <paramref name="uploaded"/>, claim included, so one record never holds two sources.
+    /// <paramref name="stored"/> lists the siblings' sources in a fixed order, and the first that names a source
+    /// is the record's.
+    /// </summary>
+    public static string? SourceOfAddedPart(IEnumerable<string?> stored, string? uploaded)
+    {
+        var source = stored.FirstOrDefault(s => !string.IsNullOrEmpty(s));
+        return UpsertClaims(source, uploaded) ? uploaded : source;
+    }
+
     private static void Keep(ISourcedEntity entity, bool claimable, Action edit)
     {
         var syncIdentifier = (entity as ISyncDedupable)?.SyncIdentifier;

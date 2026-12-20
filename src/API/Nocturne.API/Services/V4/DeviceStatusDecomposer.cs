@@ -784,7 +784,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         var (ds, legacyId, correlationId, _) = status;
         var statusSource = group is null
             ? source
-            : group.Pump?.DataSource ?? group.Uploader?.DataSource ?? group.Aps?.DataSource;
+            : StoredDataSourceExtensions.SourceOfAddedPart(
+                [group.Pump?.DataSource, group.Uploader?.DataSource, group.Aps?.DataSource], source);
 
         V4Models.PumpSnapshot? pump = null;
         if (ds.Pump != null)
