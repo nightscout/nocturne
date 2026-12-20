@@ -30,7 +30,8 @@ Run only the tests near your change. The full suites and e2e run in CI.
         Every guard: the .NET tests tagged [Trait("Category", "Guard")] (rules checked over the
         repository's files or compiled types, see GuardTraitTests), and the app's node tests that
         scan its sources. Builds only the test projects holding guards, and skips the build when
-        nothing under src or tests changed since this mode's last build. Run it before every push;
+        nothing under src or tests changed since this mode's last build and the test projects' binaries
+        did not change after it (after a mutate run, for example). Run it before every push;
         the opt-in pre-push hook (.githooks/pre-push) runs it for you.
   full-dotnet
         Every project under tests/Unit and tests/Integration. Usually leave this to CI.
@@ -329,7 +330,7 @@ vitest_run() {
   mkdir -p "$LOG_DIR"
   rm -f "$JSON"
   # As CI: the workspace packages the app imports built, and .svelte-kit (its tsconfig) generated.
-  run_logged "$kind" "vitest $config $*" \
+  run_logged "$kind" "${VITEST_RUN_DESCRIPTION:-vitest $config $*}" \
     bash -c 'cd "$1" && browser=$2 && shift 2 && node tools/ensure-check-deps.mjs && pnpm exec svelte-kit sync \
       && if [ -n "$browser" ] && [ -z "${VITEST_BROWSER_API_PORT:-}" ]; then
         VITEST_BROWSER_API_PORT=$(free_browser_port) && export VITEST_BROWSER_API_PORT \
@@ -373,11 +374,12 @@ guard_projects() {
 # directory there (a deleted file changes its directory). The stamp carries the start, so every
 # assembly the build wrote is newer than it; the built stamp, touched when the build finished,
 # tells the assemblies something else rewrote (a mutation run, a single-project build, a rebase's
-# build) from the build's own. Those, and any assembly whose time differs from the one its own
-# project last built (a build's copy keeps it, and comparing the bytes of every assembly takes
-# tens of seconds), mean the binaries are not the build's.
+# build) from the build's own. Those, and an assembly named after one project under src or tests
+# whose bin/Debug/net11.0 holds a different time for it (a build's copy keeps the time, and
+# comparing the bytes of every assembly takes tens of seconds), mean the binaries are not the
+# build's. A name two projects share has no producer to compare with.
 guards_build_current() {
-  local project newer dll name producer
+  local project newer dll name own producer
   declare -A project_dir=()
   [ -f "$GUARDS_STAMP" ] && [ -f "$GUARDS_BUILT" ] || return 1
   for project in "$@"; do
@@ -398,15 +400,18 @@ guards_build_current() {
   done
   while read -r project; do
     name=${project##*/}
-    project_dir[${name%.csproj}]=${project%/*}
-  done < <(cd "$REPO_ROOT" && find src tests -name '*.csproj' -not -path '*/node_modules/*' -not -path '*/obj/*' -not -path 'src/Web/*' \
-    | sed "s|^|$REPO_ROOT/|")
+    name=${name%.csproj}
+    if [ -v "project_dir[$name]" ]; then project_dir[$name]=; else project_dir[$name]=$REPO_ROOT/${project%/*}; fi
+  done < <(cd "$REPO_ROOT" && find src tests \( -path src/Web -o -name bin -o -name obj -o -name node_modules \) -prune -o \
+    -name '*.csproj' -print)
   for project in "$@"; do
+    own=${project##*/}
+    own=${own%.csproj}
     for dll in "${project%/*}"/bin/Debug/net11.0/*.dll; do
       name=${dll##*/}
       name=${name%.dll}
       producer=${project_dir[$name]:-}
-      [ -n "$producer" ] && [ "$producer" != "${project%/*}" ] && [ -f "$producer/bin/Debug/net11.0/$name.dll" ] || continue
+      [ -n "$producer" ] && [ "$name" != "$own" ] && [ -f "$producer/bin/Debug/net11.0/$name.dll" ] || continue
       ! [ "$dll" -nt "$producer/bin/Debug/net11.0/$name.dll" ] && ! [ "$dll" -ot "$producer/bin/Debug/net11.0/$name.dll" ] || return 1
     done
   done
@@ -456,13 +461,8 @@ run_guards() {
     say "web guards skipped: src/Web has no node_modules (pnpm install in src/Web)"
   else
     mapfile -t files < <(web_guard_files)
-    JSON="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-$(basename "$REPO_ROOT")-guards-web-$$.json"
-    rm -f "$JSON"
-    run_logged guards-web "vitest guards (${#files[@]} files)" \
-      bash -c 'cd "$1" && shift && node tools/ensure-check-deps.mjs && pnpm exec svelte-kit sync \
-        && exec pnpm exec vitest run "$@"' _ "$APP_DIR" \
-        --config vitest.config.ts --reporter=default --reporter=json --outputFile.json="$(display_path "$JSON")" \
-        "${files[@]}" || status=1
+    VITEST_RUN_DESCRIPTION="vitest guards (${#files[@]} files)" \
+      vitest_run guards-web vitest.config.ts "${files[@]}" || status=1
   fi
 
   if [ "$status" -eq 0 ]; then
