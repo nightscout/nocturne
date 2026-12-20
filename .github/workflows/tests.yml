@@ -149,6 +149,7 @@ jobs:
               - 'src/Web/packages/bridge/**'
               - 'src/Web/packages/app/server.js'
               - 'src/Web/packages/app/server-origin-warning.js'
+              - 'src/Web/packages/app/server-imports.js'
               - 'src/Web/packages/app/entrypoint.sh'
               - 'src/Web/packages/app/vite.report-image-worker.config.ts'
               - 'src/Web/packages/app/src/lib/server/report-image/**'

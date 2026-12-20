@@ -38,6 +38,7 @@
     "layerchart": "2.15.0",
     "mode-watcher": "^1.1.0",
     "paneforge": "^1.0.2",
+    "runed": "^0.38.0",
     "svelte": "^5.61.1",
     "svelte-check": "^4.7.7",
     "svelte-sonner": "^1.1.1",
