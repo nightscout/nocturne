@@ -286,7 +286,7 @@ public class DevAdminController : ControllerBase
                         TenantId = c.TenantId,
                         ConnectorName = c.ConnectorName,
                         ConfigurationJson = ConnectorAddressStore
-                            .Reveal(_encryption, c.ConfigurationJson, c.EncryptedAddressesJson, out _).RootElement.GetRawText(),
+                            .Reveal(_encryption, ConnectorAddresses.Of(c.ConnectorName), c.ConfigurationJson, c.EncryptedAddressesJson, out _).RootElement.GetRawText(),
                         SecretsPlaintext = plaintext,
                         SchemaVersion = c.SchemaVersion,
                         LastModified = c.LastModified,
@@ -549,12 +549,16 @@ public class DevAdminController : ControllerBase
                         }
                     }
 
+                    using var configuration = JsonDocument.Parse(c.ConfigurationJson);
+                    var (configurationJson, encryptedAddressesJson) = ConnectorAddressStore.Seal(
+                        _encryption, ConnectorAddresses.Of(c.ConnectorName), configuration);
                     db.ConnectorConfigurations.Add(new()
                     {
                         Id = c.Id,
                         TenantId = c.TenantId,
                         ConnectorName = c.ConnectorName,
-                        ConfigurationJson = c.ConfigurationJson,
+                        ConfigurationJson = configurationJson,
+                        EncryptedAddressesJson = encryptedAddressesJson,
                         SecretsJson = secretsJson,
                         SchemaVersion = c.SchemaVersion,
                         ModifiedBy = c.ModifiedBy,
@@ -966,10 +970,14 @@ public class DevAdminController : ControllerBase
                     }
                 }
 
+                using var configuration = JsonDocument.Parse(c.ConfigurationJson);
+                var (configurationJson, encryptedAddressesJson) = ConnectorAddressStore.Seal(
+                    _encryption, ConnectorAddresses.Of(c.ConnectorName), configuration);
                 db.ConnectorConfigurations.Add(new()
                 {
                     Id = Guid.CreateVersion7(), TenantId = id, ConnectorName = c.ConnectorName,
-                    ConfigurationJson = c.ConfigurationJson, SecretsJson = secretsJson,
+                    ConfigurationJson = configurationJson, EncryptedAddressesJson = encryptedAddressesJson,
+                    SecretsJson = secretsJson,
                     SchemaVersion = c.SchemaVersion, ModifiedBy = c.ModifiedBy,
                     LastSyncAttempt = c.LastSyncAttempt, LastSuccessfulSync = c.LastSuccessfulSync,
                     LastErrorMessage = c.LastErrorMessage,
