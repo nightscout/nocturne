@@ -165,8 +165,9 @@ export function mergeChartData(
  * `mergeChartData`, rows inside the window that the server no longer returns (a deleted or moved
  * treatment) do not survive. Markers keyed by id also drop an older copy of an id the fresh set
  * holds, so a treatment moved from before `startTime` into the window is not drawn twice. One moved
- * out of the window disappears until the next full load: fresh rows before `startTime` are
- * ignored.
+ * out of the window disappears until the next full load: fresh rows before `startTime` are ignored.
+ * A span is kept only when it ended at or before `startTime`; one that reaches into the window
+ * comes from the fresh load alone.
  */
 export function replaceWindow(
   current: TransformedChartData,
@@ -227,28 +228,28 @@ export function replaceWindow(
       ...keptFresh,
     ];
   };
-  // A span that began before the window and is still running comes back in the
-  // fresh fetch under the same id, so ids in the fresh set replace the old row too.
-  const swapSpans = <T extends { id?: unknown; startTime: Date }>(older: T[], fresh: T[]): T[] => {
+  // The server sends every span that reaches into the window, so an older span that does is
+  // dropped: it was deleted, moved, or came back under another key. One that ended at `startTime`
+  // is also sent again, so it is drawn once only because the fresh copy replaces it by id; the
+  // rule relies on every span having an id. A list the server cuts at the window's start
+  // (`clippedAtStart`: profile segments) never sends the part before `startTime`, so an older
+  // span that starts before it is kept, cut to end there, unless the fresh load names its id.
+  const swapSpans = <T extends { id?: unknown; startTime: Date; endTime?: Date | null }>(
+    older: T[],
+    fresh: T[],
+    { clippedAtStart = false } = {}
+  ): T[] => {
     const freshIds = new Set(fresh.map((s) => s.id).filter(hasId));
-    return [
-      ...older.filter(
-        (s) => s.startTime.getTime() < startTime && !(hasId(s.id) && freshIds.has(s.id))
-      ),
-      ...[...fresh].sort((a, b) => a.startTime.getTime() - b.startTime.getTime()),
-    ];
+    const kept = older
+      .filter((s) => !(hasId(s.id) && freshIds.has(s.id)))
+      .flatMap((s): T[] => {
+        if (s.endTime != null && s.endTime.getTime() <= startTime) return [s];
+        return clippedAtStart && s.startTime.getTime() < startTime
+          ? [{ ...s, endTime: new Date(startTime) }]
+          : [];
+      });
+    return [...kept, ...[...fresh].sort((a, b) => a.startTime.getTime() - b.startTime.getTime())];
   };
-  // The server returns every marked period that reaches into the window, so an older copy that
-  // reaches into it goes: the period was removed, or it ended and, without an id of its own, came
-  // back under another key.
-  const swapDataExclusions = (
-    older: TransformedChartData["dataExclusionSpans"],
-    fresh: TransformedChartData["dataExclusionSpans"]
-  ) =>
-    swapSpans(
-      older.filter((s) => s.endTime != null && s.endTime.getTime() <= startTime),
-      fresh
-    );
   const peak = (floor: number, values: Iterable<number | null | undefined>) =>
     Math.max(floor, ...Array.from(values, (v) => v ?? 0));
   const trough = (ceiling: number, values: Iterable<number | null | undefined>) =>
@@ -317,11 +318,11 @@ export function replaceWindow(
       (p) => p.id
     ),
     pumpModeSpans: swapSpans(current.pumpModeSpans, recent.pumpModeSpans),
-    profileSpans: swapSpans(current.profileSpans, recent.profileSpans),
+    profileSpans: swapSpans(current.profileSpans, recent.profileSpans, { clippedAtStart: true }),
     overrideSpans: swapSpans(current.overrideSpans, recent.overrideSpans),
     temporaryTargetSpans: swapSpans(current.temporaryTargetSpans, recent.temporaryTargetSpans),
     activitySpans: swapSpans(current.activitySpans, recent.activitySpans),
-    dataExclusionSpans: swapDataExclusions(current.dataExclusionSpans, recent.dataExclusionSpans),
+    dataExclusionSpans: swapSpans(current.dataExclusionSpans, recent.dataExclusionSpans),
     tempBasalSpans: swapSpans(current.tempBasalSpans, recent.tempBasalSpans),
     basalDeliverySpans: swapSpans(current.basalDeliverySpans, recent.basalDeliverySpans),
     lastPumpSyncMills: highestOf(current.lastPumpSyncMills, recent.lastPumpSyncMills),
