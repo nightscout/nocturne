@@ -7,6 +7,7 @@ const inline = appHtml.match(/<script nonce="%sveltekit\.nonce%">([\s\S]*?)<\/sc
 
 interface Device {
   dark?: boolean;
+  surface?: string;
   stored?: string | null;
   storageBlocked?: boolean;
   saveData?: boolean;
@@ -15,7 +16,7 @@ interface Device {
 /** Runs app.html's inline script as a browser with this device's settings would. */
 function run(device: Device = {}): Record<string, string> {
   const root = {
-    dataset: {} as Record<string, string>,
+    dataset: (device.surface ? { nwcSurface: device.surface } : {}) as Record<string, string>,
     classList: { contains: (name: string) => name === "dark" && device.dark === true },
   };
   const localStorage = {
@@ -52,6 +53,14 @@ describe("app.html's watercolour script", () => {
   it("names the surface the page's theme class gives", () => {
     expect(run({ dark: true }).nwcSurface).toBe("dark");
     expect(run({ dark: false }).nwcSurface).toBe("light");
+  });
+
+  it("keeps the dark surface the server named for a theme that is dark by itself", () => {
+    expect(run({ dark: false, surface: "dark" }).nwcSurface).toBe("dark");
+  });
+
+  it("replaces the light surface the server named where the page turned out dark", () => {
+    expect(run({ dark: true, surface: "light" }).nwcSurface).toBe("dark");
   });
 
   it.each(["still", "off"])("writes the stored %s presentation", (stored) => {

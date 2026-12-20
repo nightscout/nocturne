@@ -133,7 +133,6 @@ describe("colour theme class", () => {
   it.each([
     ["trio", "trio-theme"],
     ["aaps", "aaps-theme"],
-    ["nightscout", "nightscout-theme"],
   ])("adds the %s theme's class from the device cookie", (colorTheme, className) => {
     expect(html({ colorTheme })).toBe(
       `<!doctype html><html lang="en" class="dark ${className}"><head></head><body></body></html>`
@@ -194,6 +193,47 @@ describe("colour theme class", () => {
   it("keeps a guest's own theme over the tenant's", () => {
     expect(html({ colorTheme: "aaps" }, guestOf({ colorTheme: "trio" }))).toContain(
       'class="dark aaps-theme"'
+    );
+  });
+});
+
+describe("surface of a theme that is dark by itself", () => {
+  const html = (cookie: object) =>
+    renderRootClasses(PAGE, cookiesOf(prefsCookie(cookie)), anonymous);
+
+  it("names the dark surface for nightscout beside a stored light scheme", () => {
+    const rendered = html({ colorTheme: "nightscout", colorScheme: "light" });
+    expect(rendered).toContain('<html lang="en" class="nightscout-theme" data-nwc-surface="dark">');
+    expect(rendered).not.toContain('data-nwc-surface="light"');
+  });
+
+  it.each(["dark", "system"])(
+    "names the dark surface for nightscout beside a %s scheme",
+    (colorScheme) => {
+      expect(html({ colorTheme: "nightscout", colorScheme })).toContain(
+        '<html lang="en" class="dark nightscout-theme" data-nwc-surface="dark">'
+      );
+    }
+  );
+
+  it("names the dark surface for nightscout with no stored scheme", () => {
+    expect(html({ colorTheme: "nightscout" })).toContain(
+      '<html lang="en" class="dark nightscout-theme" data-nwc-surface="dark">'
+    );
+  });
+
+  it.each(["dark", "system"])(
+    "names no surface for a theme with a light block beside a %s scheme",
+    (colorScheme) => {
+      expect(html({ colorTheme: "trio", colorScheme })).toContain(
+        '<html lang="en" class="dark trio-theme"><head>'
+      );
+    }
+  );
+
+  it("keeps the light surface for a theme with a light block", () => {
+    expect(html({ colorTheme: "trio", colorScheme: "light" })).toContain(
+      '<html lang="en" class="trio-theme" data-nwc-surface="light">'
     );
   });
 });

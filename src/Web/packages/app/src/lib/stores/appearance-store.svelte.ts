@@ -563,6 +563,13 @@ export const THEME_ROOT_CLASS: Record<ColorTheme, string | null> = {
 };
 
 /**
+ * The themes that are dark whatever the colour scheme, because their stylesheet has no light block.
+ * They carry no `.dark` class when the stored scheme is light, so a reader of the page's surface
+ * has to ask this set. `dark-only-themes.test.ts` pins it to the theme stylesheets.
+ */
+export const DARK_ONLY_COLOR_THEMES: readonly ColorTheme[] = ["nightscout"];
+
+/**
  * Apply color theme class to document. A class already right is left alone, so hydrating over
  * server-rendered markup changes nothing.
  */
