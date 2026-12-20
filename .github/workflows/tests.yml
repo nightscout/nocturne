@@ -41,6 +41,7 @@ jobs:
       dotnet: ${{ steps.filter.outputs.dotnet == 'true' || github.event_name != 'pull_request' }}
       guards: ${{ steps.filter.outputs.guards == 'true' || github.event_name != 'pull_request' }}
       web: ${{ steps.filter.outputs.web == 'true' || github.event_name != 'pull_request' }}
+      video: ${{ steps.filter.outputs.video == 'true' || github.event_name != 'pull_request' }}
       e2e: ${{ steps.filter.outputs.e2e == 'true' || github.event_name != 'pull_request' }}
       migrations: ${{ steps.filter.outputs.migrations == 'true' || github.event_name != 'pull_request' }}
       crates: ${{ steps.filter.outputs.crates == 'true' || github.event_name != 'pull_request' }}
@@ -91,6 +92,17 @@ jobs:
               - 'skills/**'
               - '.vale.ini'
               - '.vale/**'
+            # The report films bundle the app's pages and every package they import, so a change to any can break a build.
+            video:
+              - *shared
+              - 'src/Web/packages/video/**'
+              - 'src/Web/packages/charts/**'
+              - 'src/Web/packages/app/**'
+              - 'src/Web/packages/ui/**'
+              - 'src/Web/packages/coach/**'
+              - 'src/Web/packages/cms/**'
+              - 'src/Web/vendor/water-ui/**'
+              - 'src/Web/pnpm-lock.yaml'
             e2e:
               - *shared
               - 'src/**'
@@ -646,6 +658,26 @@ jobs:
           path: src/Web/packages/*/coverage/cobertura-coverage.xml
           if-no-files-found: ignore
           retention-days: 7
+
+  # The report films' bundles. No other job builds the package, and a render needs a browser and a
+  # running stack, so this only bundles every film, which is where an alias or an import breaks.
+  video-build:
+    needs: [changes, build]
+    if: needs.changes.outputs.video == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: src/Web
+      - uses: actions/download-artifact@v5
+        with:
+          name: api-client
+          path: src/Web/packages
+      - name: Build the films
+        working-directory: src/Web
+        run: pnpm --filter @nocturne/video run build
 
   # The docs alert simulator runs the alert engine compiled to WebAssembly from crates/. This builds
   # it as the portal build does and runs the simulator's condition trees through it
@@ -1551,6 +1583,7 @@ jobs:
       - alerts-swift
       - desktop-rust
       - web-static
+      - video-build
       - portal-alerts-engine
       - web-app-unit
       - web-app-browser
