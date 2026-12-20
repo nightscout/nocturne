@@ -84,10 +84,10 @@ public class AccessRequestController(
                 return Ok();
             case ApproveAccessRequestOutcome.NothingGranted:
                 return this.BadRequestProblem("At least one role or direct permission is required");
-            case ApproveAccessRequestOutcome.RoleGrantRefused:
-                var foreignRole = result.RoleGrant!.Code == RoleGrantValidation.ForeignRole;
+            case ApproveAccessRequestOutcome.RoleGrantRefused when result.Refusal is { } refusal:
+                var foreignRole = refusal.Code == RoleGrantValidation.ForeignRole;
                 return Problem(
-                    detail: result.RoleGrant.Description,
+                    detail: refusal.Description,
                     statusCode: foreignRole ? 400 : 403,
                     title: foreignRole ? "Bad Request" : "Forbidden");
             case ApproveAccessRequestOutcome.AlreadyMember:

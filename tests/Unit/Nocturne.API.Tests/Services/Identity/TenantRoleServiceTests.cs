@@ -114,9 +114,8 @@ public class TenantRoleServiceTests : IDisposable
 
         var validation = await _service.ValidateRoleGrantAsync(_tenantId, [owner.Id], [Scope.GlucoseRead]);
 
-        validation.Ok.Should().BeFalse();
-        validation.Refusal.Code.Should().Be(RoleGrantValidation.ExceedsGranter);
-        validation.Refusal.Description.Should().NotBeNullOrWhiteSpace();
+        validation.Refusal.Should().Be(new RoleGrantRefusal(
+            RoleGrantValidation.ExceedsGranter, "Cannot grant '*' because the caller does not hold it."));
     }
 
     [Fact]

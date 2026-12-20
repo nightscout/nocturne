@@ -92,9 +92,9 @@ public sealed class AccessRequestControllerTests : IDisposable
     }
 
     [Theory]
-    [InlineData(RoleGrantValidation.ForeignRole, 400)]
-    [InlineData(RoleGrantValidation.ExceedsGranter, 403)]
-    public async Task Approve_answersARefusedRoleGrantByItsCode(string code, int status)
+    [InlineData(RoleGrantValidation.ForeignRole, 400, "Bad Request")]
+    [InlineData(RoleGrantValidation.ExceedsGranter, 403, "Forbidden")]
+    public async Task Approve_answersARefusedRoleGrantByItsCode(string code, int status, string title)
     {
         SetupApprove(new ApproveAccessRequestResult(
             ApproveAccessRequestOutcome.RoleGrantRefused, new RoleGrantRefusal(code, "refused")));
@@ -102,7 +102,10 @@ public sealed class AccessRequestControllerTests : IDisposable
         var result = await _controller.Approve(
             Guid.CreateVersion7(), new ApproveAccessRequestRequest(), CancellationToken.None);
 
-        result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(status);
+        var problem = result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(status);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Should().BeEquivalentTo(
+            new { Detail = "refused", Title = title, Status = status });
     }
 
     [Theory]

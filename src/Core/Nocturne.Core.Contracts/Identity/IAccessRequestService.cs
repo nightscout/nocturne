@@ -13,8 +13,8 @@ public enum ApproveAccessRequestOutcome
 }
 
 /// <param name="Outcome">What happened; only <see cref="ApproveAccessRequestOutcome.Approved"/> wrote anything.</param>
-/// <param name="RoleGrant">The validation that refused the roles, set with <see cref="ApproveAccessRequestOutcome.RoleGrantRefused"/>.</param>
-public record ApproveAccessRequestResult(ApproveAccessRequestOutcome Outcome, RoleGrantRefusal? RoleGrant = null);
+/// <param name="Refusal">Why the roles were refused, set with <see cref="ApproveAccessRequestOutcome.RoleGrantRefused"/>.</param>
+public record ApproveAccessRequestResult(ApproveAccessRequestOutcome Outcome, RoleGrantRefusal? Refusal = null);
 
 /// <summary>
 /// Actions the access requests a person leaves by signing up on a tenant host: a subject held

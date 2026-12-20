@@ -118,15 +118,15 @@ public interface ITenantRoleService
 
 /// <summary>
 /// Outcome of <see cref="ITenantRoleService.ValidateRoleGrantAsync"/>. A refusal always carries a
-/// <see cref="RoleGrantRefusal"/>, so a caller that has tested <see cref="Ok"/> reads it without a null check.
+/// <see cref="RoleGrantRefusal"/>.
 /// </summary>
-public record RoleGrantValidation
+public sealed record RoleGrantValidation
 {
     /// <summary>A role id does not belong to the tenant.</summary>
     public const string ForeignRole = "role_not_in_tenant";
 
     /// <summary>The roles confer a permission the caller does not hold.</summary>
-    public const string ExceedsGranter = "grant_exceeds_granter";
+    public const string ExceedsGranter = GrantCeilingViolation.ExceedsGranter;
 
     private RoleGrantValidation(RoleGrantRefusal? refusal) => Refusal = refusal;
 
@@ -143,8 +143,7 @@ public record RoleGrantValidation
 }
 
 /// <summary>
-/// Why a role grant was refused. <paramref name="Code"/> is stable for the frontend to branch and
-/// localise on; <paramref name="Description"/> is diagnostic only.
+/// Why a role grant was refused. Its fields mean what they mean on <see cref="GrantCeilingViolation"/>.
 /// </summary>
 public sealed record RoleGrantRefusal(string Code, string Description);
 
