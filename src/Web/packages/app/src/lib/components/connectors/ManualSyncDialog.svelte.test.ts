@@ -190,6 +190,35 @@ describe("ManualSyncDialog", () => {
       .toBeVisible();
   });
 
+  it("says how many records another source holds", async () => {
+    renderDialog({
+      dexcom: {
+        success: true,
+        itemsSynced: { StateSpans: 10 },
+        itemsHeldByAnotherSource: 2,
+      },
+    });
+
+    await expect
+      .element(
+        page.getByText(/2 records were not added because records from another source use their IDs/)
+      )
+      .toBeVisible();
+  });
+
+  it("mentions no other source when no record is held", async () => {
+    renderDialog({
+      dexcom: {
+        success: true,
+        itemsSynced: { StateSpans: 10 },
+        itemsHeldByAnotherSource: 0,
+      },
+    });
+
+    await expect.element(page.getByText("10 items synced")).toBeVisible();
+    await expect.element(page.getByText(/another source/)).not.toBeInTheDocument();
+  });
+
   it("mentions no skipped records when nothing was skipped", async () => {
     renderDialog({
       dexcom: {

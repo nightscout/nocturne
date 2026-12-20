@@ -11,6 +11,8 @@
     refused?: number;
     /** Records the source holds in a form Nocturne could not read. */
     unreadable?: number;
+    /** Records not added because a record from another source uses their ID. */
+    heldByAnotherSource?: number;
     class?: string;
   }
 
@@ -19,6 +21,7 @@
     unsupported = 0,
     refused = 0,
     unreadable = 0,
+    heldByAnotherSource = 0,
     class: className = "",
   }: Props = $props();
 </script>
@@ -44,6 +47,14 @@
     {plural(unreadable, [
       "# record was not added because Nocturne could not read it. A copy from an earlier sync stays.",
       "# records were not added because Nocturne could not read them. Copies from earlier syncs stay.",
+    ])}
+  </p>
+{/if}
+{#if heldByAnotherSource > 0}
+  <p class={className}>
+    {plural(heldByAnotherSource, [
+      "# record was not added because a record from another source uses its ID. That record stays.",
+      "# records were not added because records from another source use their IDs. Those records stay.",
     ])}
   </p>
 {/if}

@@ -39,4 +39,35 @@ describe("SkippedRecordsNote", () => {
       .element(page.getByText("12 records could not be stored.", { exact: false }))
       .toBeVisible();
   });
+
+  it("writes one record held by another source in the singular", async () => {
+    render(SkippedRecordsNote, { heldByAnotherSource: 1 });
+
+    await expect
+      .element(
+        page.getByText(
+          "1 record was not added because a record from another source uses its ID. That record stays."
+        )
+      )
+      .toBeVisible();
+  });
+
+  it("writes several records held by another source in the plural", async () => {
+    render(SkippedRecordsNote, { heldByAnotherSource: 2 });
+
+    await expect
+      .element(
+        page.getByText(
+          "2 records were not added because records from another source use their IDs. Those records stay."
+        )
+      )
+      .toBeVisible();
+  });
+
+  it("writes nothing about another source when no record is held", async () => {
+    render(SkippedRecordsNote, { deleted: 1, heldByAnotherSource: 0 });
+
+    await expect.element(page.getByText(/had deleted it/)).toBeVisible();
+    await expect.element(page.getByText(/another source/)).not.toBeInTheDocument();
+  });
 });
