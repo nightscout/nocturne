@@ -4,44 +4,38 @@ using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Extensions;
 
-/// <summary>A part added to a stored record ends with the sync key its stored siblings end with after an upsert.</summary>
+/// <summary>A part added to a stored record takes the sync key its stored siblings end with after an upsert, or keeps the upload's.</summary>
 [Trait("Category", "Unit")]
 public class StoredDataSourceExtensionsTests
 {
-    private static readonly SyncKey Upload = new("loop", "loop-id");
+    [Fact]
+    public void ASiblingTheUploadCannotClaim_GivesItsWholeKey() =>
+        StoredDataSourceExtensions.SyncKeyOfAddedPart([("aaps", "stored-id")], "loop").Should().Be(("aaps", "stored-id"));
 
     [Theory]
-    [InlineData("aaps", "aaps")]
-    [InlineData(null, "loop")]
-    [InlineData("", "loop")]
-    [InlineData("nightscout-api-import", "loop")]
-    [InlineData("mongodb-import", "loop")]
-    public void TheAddedPart_EndsWithTheKeyItsOneSiblingEndsWith(string? stored, string expected)
-    {
-        var key = StoredDataSourceExtensions.SyncKeyOfAddedPart([new(stored, "stored-id")], Upload);
-
-        key.DataSource.Should().Be(expected);
-        key.SyncIdentifier.Should().Be(expected == "loop" ? "loop-id" : "stored-id");
-    }
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("nightscout-api-import")]
+    [InlineData("mongodb-import")]
+    public void ASiblingTheUploadClaims_LeavesThePartWithTheUploadsKey(string? stored) =>
+        StoredDataSourceExtensions.SyncKeyOfAddedPart([(stored, "stored-id")], "loop").Should().BeNull();
 
     [Theory]
     [InlineData("nightscout-api-import")]
     [InlineData("aaps")]
     public void AnUploadThatNamesNoSource_ClaimsNothing(string stored) =>
-        StoredDataSourceExtensions.SyncKeyOfAddedPart([new(stored, "stored-id")], new SyncKey(null, "loop-id"))
-            .Should().Be(new SyncKey(stored, "stored-id"));
+        StoredDataSourceExtensions.SyncKeyOfAddedPart([(stored, "stored-id")], null).Should().Be((stored, "stored-id"));
 
     [Fact]
     public void TheSameUploader_KeepsTheStoredKey() =>
-        StoredDataSourceExtensions.SyncKeyOfAddedPart([new("aaps", "stored-id")], new SyncKey("aaps", "aaps-id"))
-            .Should().Be(new SyncKey("aaps", "stored-id"));
+        StoredDataSourceExtensions.SyncKeyOfAddedPart([("aaps", "stored-id")], "aaps").Should().Be(("aaps", "stored-id"));
 
     [Fact]
     public void TheFirstSiblingThatNamesASource_IsTheRecordsOne() =>
-        StoredDataSourceExtensions.SyncKeyOfAddedPart([new(null, "a"), new("", "b"), new("aaps", "c"), new("xdrip", "d")], Upload)
-            .Should().Be(new SyncKey("aaps", "c"));
+        StoredDataSourceExtensions.SyncKeyOfAddedPart([(null, "a"), ("", "b"), ("aaps", "c"), ("xdrip", "d")], "loop")
+            .Should().Be(("aaps", "c"));
 
     [Fact]
-    public void NoSiblings_TakeTheUpload() =>
-        StoredDataSourceExtensions.SyncKeyOfAddedPart([], Upload).Should().Be(Upload);
+    public void NoSiblings_LeaveThePartWithTheUploadsKey() =>
+        StoredDataSourceExtensions.SyncKeyOfAddedPart([], "loop").Should().BeNull();
 }

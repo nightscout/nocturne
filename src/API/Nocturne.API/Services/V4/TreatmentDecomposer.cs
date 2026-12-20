@@ -2111,17 +2111,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         /// correlation id, then its state span, so which sibling decides does not depend on the
         /// order a read returned the tables' rows in. Rows the caller's history clamp hides are not read.
         /// </summary>
-        public SyncKey SyncKeyOfAddedPart(string? legacyId, SyncKey uploaded)
+        public (string? DataSource, string? SyncIdentifier)? SyncKeyOfAddedPart(string? legacyId, string? uploadedSource)
         {
             if (legacyId is null)
-                return uploaded;
+                return null;
 
             var tables = LegacyTreatmentTables.ByCorrelationPrecedence
                 .SelectMany(table => Records[table.Model])
                 .Where(r => r.LegacyId == legacyId)
-                .Select(r => new SyncKey(r.DataSource, (r as V4Models.ISyncIdentified)?.SyncIdentifier));
-            var spans = SpanRows.GetValueOrDefault(legacyId, []).Select(r => new SyncKey(r.Source, null));
-            return StoredDataSourceExtensions.SyncKeyOfAddedPart([.. tables, .. spans], uploaded);
+                .Select(r => (r.DataSource, (r as V4Models.ISyncIdentified)?.SyncIdentifier));
+            var spans = SpanRows.GetValueOrDefault(legacyId, []).Select(r => (r.Source, (string?)null));
+            return StoredDataSourceExtensions.SyncKeyOfAddedPart([.. tables, .. spans], uploadedSource);
         }
 
         /// <summary>The live rows read from the table of <typeparamref name="TRecord"/>.</summary>
@@ -2169,6 +2169,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         Dictionary<string, List<(string Category, string? Source)>> spanRows;
         await using (var db = await _contexts.CreateAsync(ct))
         {
+            // Live rows only: SyncKeyOfAddedPart reads one span per legacy id, which the live-row partial unique
+            // index on legacy id guarantees. Reading deleted spans too would break that.
             spanRows = (await StoredTreatmentSpans(db, ids).AsNoTracking()
                     .Select(s => new { s.LegacyId, s.Category, s.Source })
                     .ToListAsync(ct))
@@ -2498,14 +2500,19 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var isStored = id is not null && storedCorrelations.ContainsKey(id);
         var deviceId = devices.GetValueOrDefault(batched.Index);
         var patientDeviceId = links.Resolve(deviceId, treatment.Mills);
-        var added = stored.SyncKeyOfAddedPart(id, new SyncKey(treatment.DataSource, treatment.SyncIdentifier));
-        var addedSpanSource = batched.AddedSpanSource = stored.SyncKeyOfAddedPart(id, new SyncKey(SpanSource(treatment), null)).DataSource;
+        var added = stored.SyncKeyOfAddedPart(id, treatment.DataSource);
+        var uploadedSpanSource = SpanSource(treatment);
+        var addedSpanSource = batched.AddedSpanSource =
+            stored.SyncKeyOfAddedPart(id, uploadedSpanSource)?.DataSource ?? uploadedSpanSource;
 
         void TakeAddedKey(V4Models.IV4Record model)
         {
-            model.DataSource = added.DataSource;
+            if (added is not { } key)
+                return;
+
+            model.DataSource = key.DataSource;
             if (model is V4Models.ISyncIdentified keyed)
-                keyed.SyncIdentifier = added.SyncIdentifier;
+                keyed.SyncIdentifier = key.SyncIdentifier;
         }
 
         // A re-resolution that has since become ambiguous cannot displace the stored link.

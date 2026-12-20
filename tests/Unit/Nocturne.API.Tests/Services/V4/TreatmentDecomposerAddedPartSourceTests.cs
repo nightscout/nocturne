@@ -353,4 +353,91 @@ public class TreatmentDecomposerAddedPartSourceTests : IDisposable
 
         (await _context.StateSpans.AsNoTracking().CountAsync()).Should().Be(0);
     }
+
+    [Fact]
+    public async Task ANewTempBasalAndProfileSwitch_LeaveTheSyncIdentifierColumnNull()
+    {
+        await SendAsync(new Treatment
+        {
+            Id = "tb-1",
+            EventType = "Temp Basal",
+            Mills = At,
+            Duration = 30,
+            Absolute = 0.5,
+            DataSource = Sender,
+            SyncIdentifier = "tb-id",
+        });
+        await SendAsync(new Treatment
+        {
+            Id = "ps-1",
+            EventType = "Profile Switch",
+            Mills = At,
+            Profile = "P",
+            EnteredBy = "careportal",
+            DataSource = Sender,
+            SyncIdentifier = "ps-id",
+        });
+
+        (await _context.TempBasals.AsNoTracking().Select(t => new { t.DataSource, t.SyncIdentifier }).ToListAsync())
+            .Should().BeEquivalentTo([new { DataSource = (string?)Sender, SyncIdentifier = (string?)null }]);
+        (await _context.ProfileActivations.AsNoTracking().Select(a => new { a.DataSource, a.SyncIdentifier }).ToListAsync())
+            .Should().BeEquivalentTo([new { DataSource = (string?)Sender, SyncIdentifier = (string?)null }]);
+    }
+
+    [Fact]
+    public async Task ATempBasalAddedToAStoredTreatment_TakesTheStoredSiblingsWholeSyncKey()
+    {
+        var stored = Bolus("xdrip");
+        stored.SyncIdentifier = "xdrip-id";
+        await SendAsync(stored);
+
+        await SendAsync(new Treatment
+        {
+            Id = "t-1",
+            EventType = "Temp Basal",
+            Mills = At,
+            Duration = 30,
+            Absolute = 0.5,
+            DataSource = Sender,
+            SyncIdentifier = "loop-id",
+        });
+
+        var tempBasal = await _context.TempBasals.AsNoTracking().SingleAsync();
+        (tempBasal.DataSource, tempBasal.SyncIdentifier).Should().Be(("xdrip", "xdrip-id"));
+    }
+
+    [Fact]
+    public async Task ACarbsPartWhoseInheritedKeyNamesAnotherRowOfItsTable_UpdatesThatRow()
+    {
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime;
+        _context.Boluses.Add(new BolusEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "t-1",
+            DataSource = "xdrip",
+            SyncIdentifier = "xdrip-id",
+            Insulin = 2,
+            Timestamp = at,
+        });
+        _context.CarbIntakes.Add(new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "t-1-carbs",
+            DataSource = "xdrip",
+            SyncIdentifier = "xdrip-id",
+            Carbs = 20,
+            Timestamp = at,
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        var resend = Bolus(Sender, carbs: 30);
+        resend.SyncIdentifier = "loop-id";
+
+        await SendAsync(resend);
+
+        (await _context.CarbIntakes.AsNoTracking().Select(c => new { c.LegacyId, c.DataSource, c.SyncIdentifier, c.Carbs }).ToListAsync())
+            .Should().BeEquivalentTo([new { LegacyId = (string?)"t-1-carbs", DataSource = (string?)"xdrip", SyncIdentifier = (string?)"xdrip-id", Carbs = (double?)30 }]);
+    }
 }
