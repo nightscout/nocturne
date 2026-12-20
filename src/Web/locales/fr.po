@@ -1558,10 +1558,8 @@ msgstr "Ou créez un compte avec une clé d'accès"
 msgid "<0/> Redirecting..."
 msgstr "<0/> Redirection..."
 
-#. 0: provider.name
-#: src/lib/components/auth/OidcProviderButtons.svelte
-msgid "<0/> Continue with {0}"
-msgstr "<0/> Continuer avec {0}"
+#~ msgid "<0/> Continue with {0}"
+#~ msgstr "<0/> Continuer avec {0}"
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "Authentication failed"
@@ -6573,6 +6571,7 @@ msgstr "<0/> Méthodes de connexion associées"
 msgid "<0/> Link an account"
 msgstr "<0/> Associer un compte"
 
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 msgid "Unknown provider"
 msgstr "Fournisseur inconnu"
@@ -12236,7 +12235,6 @@ msgstr "<0/> Intégrations"
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
-#: src/lib/components/settings/LinkedOidcIdentities.svelte
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/alerts/+page.svelte
 msgid "Discord"
@@ -15631,7 +15629,6 @@ msgstr "Laissez vide pour conserver la valeur actuelle"
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
-#: src/lib/components/settings/LinkedOidcIdentities.svelte
 msgid "GitHub"
 msgstr "GitHub"
 
@@ -19970,10 +19967,8 @@ msgstr "la session de sommeil est"
 msgid "Last used"
 msgstr "Dernière utilisation"
 
-#. 0: provider.name
-#: src/lib/components/auth/LoginForm.svelte
-msgid "<0/> Sign in with {0} <1/>"
-msgstr "<0/> Se connecter avec {0} <1/>"
+#~ msgid "<0/> Sign in with {0} <1/>"
+#~ msgstr "<0/> Se connecter avec {0} <1/>"
 
 #: src/lib/components/auth/LoginForm.svelte
 msgid "Open your tenant's address to sign in."
@@ -20479,7 +20474,6 @@ msgstr "Toutes les sources"
 msgid "Apple"
 msgstr "Apple"
 
-#: src/lib/components/settings/LinkedOidcIdentities.svelte
 #: src/routes/(authenticated)/reports/sleep/+page.svelte
 msgid "Google"
 msgstr "Google"
@@ -21978,6 +21972,7 @@ msgstr "Protéines <0>facultatif</0>"
 #. 0: food.current?.name ?? 'food'
 #. 0: layer.name
 #. 0: signalPhrase(id)
+#. 0: methodName(identity)
 #. 0: manager.displayName
 #. 0: member.displayName
 #. 0: itemText(item)
@@ -21987,6 +21982,7 @@ msgstr "Protéines <0>facultatif</0>"
 #: src/lib/components/reports/custom/workspace/FoodPicker.svelte
 #: src/lib/components/reports/custom/workspace/GivenChartAdvanced.svelte
 #: src/lib/components/reports/custom/workspace/SignalRail.svelte
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
 #: src/lib/components/teams/TeamManagersSection.svelte
 #: src/lib/components/teams/TeamStaffSection.svelte
 #: src/routes/(authenticated)/tools/packing/list/+page.svelte
@@ -46100,10 +46096,8 @@ msgstr "avec un aliment"
 
 #. 0: foods
 #. 0: moment.foodCategory.trim()
-#. 0: upstreamName(identity.upstreamProvider)
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
-#: src/lib/components/settings/LinkedOidcIdentities.svelte
 msgid "with {0}"
 msgstr "avec {0}"
 
@@ -48689,9 +48683,8 @@ msgstr "Votre clé d'accès est prête."
 msgid "Nocturne has no account for that sign-in. To get an account, use an invite link."
 msgstr "Nocturne n'a aucun compte associé à cette connexion. Pour obtenir un compte, utilisez un lien d'invitation."
 
-#: src/routes/(unauthenticated)/auth/login/+page.svelte
-msgid "You are not a member of this site. Ask the site owner for access."
-msgstr "Vous n'êtes pas membre de ce site. Demandez l'accès au propriétaire du site."
+#~ msgid "You are not a member of this site. Ask the site owner for access."
+#~ msgstr "Vous n'êtes pas membre de ce site. Demandez l'accès au propriétaire du site."
 
 #: src/lib/components/dashboard/CurrentBGDisplay.svelte
 msgid "Hours:"
@@ -63338,19 +63331,18 @@ msgstr ""
 msgid "Name: <0/>"
 msgstr ""
 
-#. 0: removeTarget?.providerName ?? "linked"
+#. 0: removeTarget ? methodName(removeTarget) \\: "linked"
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 msgid "Are you sure you want to remove the {0} sign-in method for <0/>?"
 msgstr ""
 
-#. 0: removeTarget?.providerName ?? "linked"
+#. 0: removeTarget ? methodName(removeTarget) \\: "linked"
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 msgid "Are you sure you want to remove the {0} sign-in method?"
 msgstr ""
 
-#: src/lib/components/settings/LinkedOidcIdentities.svelte
-msgid "<0/> You will no longer be able to sign in with this provider."
-msgstr ""
+#~ msgid "<0/> You will no longer be able to sign in with this provider."
+#~ msgstr ""
 
 #: src/routes/(unauthenticated)/auth/login/+page.svelte
 msgid "You already have an account"
@@ -63927,9 +63919,8 @@ msgstr ""
 msgid "Nocturne Relay has no link for your Discord account, so your Discord alerts go to the fallback channels. <0/>"
 msgstr ""
 
-#: src/lib/components/settings/LinkedOidcIdentities.svelte
-msgid "Microsoft"
-msgstr ""
+#~ msgid "Microsoft"
+#~ msgstr ""
 
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 msgid "You own a site. Add a passkey before you remove this sign-in method."
@@ -63951,9 +63942,8 @@ msgstr ""
 msgid "Add a passkey before you remove this sign-in method."
 msgstr ""
 
-#: src/lib/components/settings/LinkedOidcIdentities.svelte
-msgid "You own a site. Add a passkey before you link Nocturne Relay sign-in."
-msgstr ""
+#~ msgid "You own a site. Add a passkey before you link Nocturne Relay sign-in."
+#~ msgstr ""
 
 #: src/routes/(authenticated)/settings/account/+page.svelte
 msgid "You own a site and sign in through Nocturne Relay. Keep at least one passkey, so that you can sign in when Nocturne Relay is not available."
@@ -65227,4 +65217,42 @@ msgstr ""
 
 #: src/lib/components/admin/RelayCard.svelte
 msgid "You can check again after one minute."
+msgstr ""
+
+#: src/lib/components/auth/LoginForm.svelte
+#: src/lib/components/auth/OidcProviderButtons.svelte
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "via Nocturne Relay"
+msgstr ""
+
+#. 0: provider.name
+#: src/lib/components/auth/OidcProviderButtons.svelte
+msgid "<0/> Continue with {0} <1/>"
+msgstr ""
+
+#. 0: provider.name
+#: src/lib/components/auth/LoginForm.svelte
+msgid "<0/> Sign in with {0} <1/> <2/>"
+msgstr ""
+
+#. 0: name
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "{0} via Nocturne Relay"
+msgstr ""
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "<0/> You will no longer be able to sign in with this sign-in method."
+msgstr ""
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "The Nocturne Relay plan of this server is in its grace period. You cannot link a sign-in through Nocturne Relay until the plan is paid."
+msgstr ""
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "You own a site. Add a passkey before you link a sign-in through Nocturne Relay."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/login/+page.svelte
+msgid "Nocturne has no member with this sign-in. If this is your site, sign in another way and add this sign-in under Account, Linked sign-in methods. Otherwise ask the site owner for an invite link."
 msgstr ""
