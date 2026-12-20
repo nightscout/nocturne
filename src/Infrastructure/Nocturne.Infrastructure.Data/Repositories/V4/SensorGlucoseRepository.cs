@@ -254,12 +254,18 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         }
     }
 
-    /// <summary>Saves the write and recomputes the buckets it left and reached, in one transaction.</summary>
+    /// <summary>
+    /// Saves the write and recomputes the buckets it left and reached, in one transaction. A commit that
+    /// reported failure is judged by its transaction, as for the bulk write
+    /// (<see cref="V4RepositoryBase{TModel,TEntity}.BulkWriteAsync"/>), so a committed attempt keeps the
+    /// ids it promoted. A single save has no compare-and-set, so no result stands without the check; like the
+    /// bulk write's updates, it is last writer wins.
+    /// </summary>
     protected override Task<int> SaveWriteAsync(
         NocturneDbContext ctx, SensorGlucoseEntity written, DateTime? vacatedAt, List<Guid> promoted, CancellationToken ct) =>
-        ctx.ExecuteInTransactionAsync(async token =>
+        ctx.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
-            // Stryker disable once Statement : a retry after a rolled-back attempt promotes the same ids again and AnnouncePromotedAsync drops repeats; a lost commit acknowledgement is #6163
+            // Stryker disable once Statement : a retry after a rolled-back attempt promotes the same ids again and AnnouncePromotedAsync drops repeats; a lost commit acknowledgement is judged committed on PostgreSQL and not retried
             promoted.Clear();
             await GlucoseStreamFlags.LockAsync(ctx, token);
             var saved = await ctx.SaveChangesAsync(token);
@@ -267,7 +273,10 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 ctx, vacatedAt is { } before ? [written.Timestamp, before] : [written.Timestamp], stamp: true, token);
             promoted.AddRange(flipped.Promoted);
             return saved;
-        }, ct: ct);
+        },
+        // Stryker disable once Boolean : true differs from false only when the commit did not land, which only LostCommitAcknowledgementPostgresTests (BeforeCommit), outside the mutation run, exercises for a single write
+        standsWithoutCheck: _ => false,
+        ct: ct);
 
     /// <inheritdoc />
     protected override Task BeginBulkWriteAsync(NocturneDbContext ctx, CancellationToken ct) =>
