@@ -1372,6 +1372,55 @@ public class NightscoutRealtimeListenerTests
     }
 
     [Fact]
+    public async Task ConnectorClientWebSocket_SiteEchoesOnlyAfterTheCloseWasSent_IsReturnedNotThrown()
+    {
+        var closeSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var peer = await StartWebSocketPeerAsync(async socket =>
+        {
+            var closing = await socket.ReceiveAsync(new byte[16], CancellationToken.None);
+            await closeSent.Task;
+            await socket.CloseAsync(closing.CloseStatus!.Value, closing.CloseStatusDescription, CancellationToken.None);
+        });
+        using var connected = await ConnectedSocketAsync(peer);
+        var receive = connected.Socket.ReceiveAsync(new byte[16], CancellationToken.None);
+
+        var close = connected.Socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
+        await Eventually.UntilAsync(
+            "the close frame to be sent", () => connected.Socket.State == WebSocketState.CloseSent);
+        closeSent.SetResult();
+
+        (await receive.WaitAsync(Eventually.DefaultPatience)).MessageType.Should().Be(WebSocketMessageType.Close);
+        await close.WaitAsync(Eventually.DefaultPatience);
+    }
+
+    [Fact]
+    public async Task ConnectorClientWebSocket_SiteClosesBeforeOurCloseFrameIsWritten_IsReturnedNotThrown()
+    {
+        var siteMayClose = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var peer = await StartWebSocketPeerAsync(async socket =>
+        {
+            await siteMayClose.Task;
+            await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
+            var buffer = new byte[16];
+            while ((await socket.ReceiveAsync(buffer, CancellationToken.None)).MessageType != WebSocketMessageType.Close)
+            {
+            }
+        });
+        var closeFrame = new CloseFrameHold();
+        using var connected = await ConnectedSocketAsync(peer, handler: closeFrame);
+        var receive = connected.Socket.ReceiveAsync(new byte[16], CancellationToken.None);
+
+        var close = connected.Socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
+        await closeFrame.Held.WaitAsync(Eventually.DefaultPatience);
+        siteMayClose.SetResult();
+
+        (await receive.WaitAsync(Eventually.DefaultPatience)).MessageType.Should().Be(WebSocketMessageType.Close);
+        connected.Socket.State.Should().Be(WebSocketState.CloseReceived);
+        closeFrame.Release();
+        await close.WaitAsync(Eventually.DefaultPatience);
+    }
+
+    [Fact]
     public void ConnectorClientWebSocket_WithNoKeepAliveGiven_PingsWellWithinASupervisionPass()
     {
         using var http = BuildHttpClients();
@@ -1457,9 +1506,9 @@ public class NightscoutRealtimeListenerTests
     }
 
     private static async Task<ConnectedSocket> ConnectedSocketAsync(
-        WebApplication peer, WebSocketKeepAlive? keepAlive = null)
+        WebApplication peer, WebSocketKeepAlive? keepAlive = null, DelegatingHandler? handler = null)
     {
-        var http = BuildHttpClients();
+        var http = BuildHttpClients(handler: handler);
         var request = new HttpRequestMessage();
         var socket = new ConnectorClientWebSocket(
             http.GetRequiredService<IHttpMessageHandlerFactory>(),
@@ -1738,10 +1787,11 @@ public class NightscoutRealtimeListenerTests
     }
 
     /// <summary>A provider of the HTTP clients of <see cref="AddHttpClients"/> alone.</summary>
-    private static ServiceProvider BuildHttpClients(ConcurrentQueue<string>? sent = null, bool connectorClient = true)
+    private static ServiceProvider BuildHttpClients(
+        ConcurrentQueue<string>? sent = null, bool connectorClient = true, DelegatingHandler? handler = null)
     {
         var services = new ServiceCollection();
-        AddHttpClients(services, sent, connectorClient);
+        AddHttpClients(services, sent, connectorClient, handler);
         return services.BuildServiceProvider();
     }
 
@@ -1757,7 +1807,8 @@ public class NightscoutRealtimeListenerTests
     private static void AddHttpClients(
         IServiceCollection services,
         ConcurrentQueue<string>? sent,
-        bool connectorClient)
+        bool connectorClient,
+        DelegatingHandler? handler = null)
     {
         services.AddLogging();
 
@@ -1781,6 +1832,101 @@ public class NightscoutRealtimeListenerTests
         {
             services.AddHttpClient(NightscoutConnectorInstaller.RealtimeHttpClientName)
                 .AddHttpMessageHandler(() => new RecordingHandler(sent));
+        }
+
+        if (handler != null)
+        {
+            services.AddHttpClient(NightscoutConnectorInstaller.RealtimeHttpClientName)
+                .AddHttpMessageHandler(() => handler);
+        }
+    }
+
+    /// <summary>
+    /// Holds the Close frame the client writes on an upgraded connection until <see cref="Release"/>, so the
+    /// site can close first while the client's own close is still waiting to be sent.
+    /// </summary>
+    private sealed class CloseFrameHold : DelegatingHandler
+    {
+        private readonly TaskCompletionSource _held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Held => _held.Task;
+
+        public void Release() => _release.SetResult();
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var response = await base.SendAsync(request, cancellationToken);
+            if (response.StatusCode == System.Net.HttpStatusCode.SwitchingProtocols)
+            {
+                var upgraded = await response.Content.ReadAsStreamAsync(cancellationToken);
+                response.Content = new UpgradedContent(new CloseHoldingStream(upgraded, _held, _release.Task));
+            }
+
+            return response;
+        }
+
+        private sealed class UpgradedContent(Stream stream) : HttpContent
+        {
+            protected override Stream CreateContentReadStream(CancellationToken cancellationToken) => stream;
+
+            protected override Task<Stream> CreateContentReadStreamAsync() => Task.FromResult(stream);
+
+            protected override Task SerializeToStreamAsync(Stream target, System.Net.TransportContext? context) =>
+                throw new NotSupportedException();
+
+            protected override bool TryComputeLength(out long length)
+            {
+                length = 0;
+                return false;
+            }
+        }
+
+        private sealed class CloseHoldingStream(Stream inner, TaskCompletionSource held, Task release) : Stream
+        {
+            public override bool CanRead => true;
+            public override bool CanWrite => true;
+            public override bool CanSeek => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position
+            {
+                get => throw new NotSupportedException();
+                set => throw new NotSupportedException();
+            }
+
+            public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                if (!buffer.IsEmpty && (buffer.Span[0] & 0x0F) == 0x8)
+                {
+                    held.TrySetResult();
+                    await release.WaitAsync(cancellationToken);
+                }
+
+                await inner.WriteAsync(buffer, cancellationToken);
+            }
+
+            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+                inner.ReadAsync(buffer, cancellationToken);
+
+            public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
+
+            public override void Flush() => inner.Flush();
+
+            public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+
+            public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
+
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+            public override void SetLength(long value) => throw new NotSupportedException();
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing)
+                    inner.Dispose();
+                base.Dispose(disposing);
+            }
         }
     }
 
