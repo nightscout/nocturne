@@ -18,4 +18,20 @@ describe("device event type labels", () => {
   it("shows a Nightscout event named Unknown as received", () => {
     expect(getNightscoutEventTypeLabel("Unknown")).toBe("Unknown");
   });
+
+  it("writes the transmitter and sensor insert in sentence case", () => {
+    expect(getDeviceEventTypeLabel(DeviceEventType.TransmitterSensorInsert)).toBe(
+      "Transmitter/sensor insert"
+    );
+  });
+
+  it("reads the same label for a Nightscout event name", () => {
+    expect(getNightscoutEventTypeLabel("Transmitter Sensor Insert")).toBe(
+      "Transmitter/sensor insert"
+    );
+  });
+
+  it("returns a type it does not know as received", () => {
+    expect(getDeviceEventTypeLabel("Unknown Kind")).toBe("Unknown Kind");
+  });
 });

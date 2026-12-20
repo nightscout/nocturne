@@ -8,7 +8,10 @@
   import * as Select from "#lib/components/ui/select/index.js";
   import Smartphone from "@lucide/svelte/icons/smartphone";
   import X from "@lucide/svelte/icons/x";
-  import { DEVICE_EVENT_TYPES } from "#lib/constants/device-event-types.svelte.js";
+  import {
+    DEVICE_EVENT_TYPES,
+    getDeviceEventTypeLabel,
+  } from "#lib/constants/device-event-types.svelte.js";
 
   interface Props {
     deviceEvent: Partial<DeviceEvent>;
@@ -18,33 +21,6 @@
   let { deviceEvent = $bindable(), onRemove }: Props = $props();
 
   const readOnly = $derived(deviceEvent.eventType === DeviceEventType.Unknown);
-
-  const deviceEventTypeLabels: Record<DeviceEventType, string> = {
-    [DeviceEventType.SensorStart]: "Sensor start",
-    [DeviceEventType.SensorChange]: "Sensor change",
-    [DeviceEventType.SensorStop]: "Sensor stop",
-    [DeviceEventType.SiteChange]: "Site change",
-    [DeviceEventType.InsulinChange]: "Insulin change",
-    [DeviceEventType.PumpBatteryChange]: "Pump battery change",
-    [DeviceEventType.PodChange]: "Pod change",
-    [DeviceEventType.ReservoirChange]: "Reservoir change",
-    [DeviceEventType.CannulaChange]: "Cannula change",
-    [DeviceEventType.TransmitterSensorInsert]: "Transmitter/sensor insert",
-    [DeviceEventType.PodActivated]: "Pod activated",
-    [DeviceEventType.PodDeactivated]: "Pod deactivated",
-    [DeviceEventType.PumpSuspend]: "Pump suspend",
-    [DeviceEventType.PumpResume]: "Pump resume",
-    [DeviceEventType.Priming]: "Priming",
-    [DeviceEventType.TubePriming]: "Tube priming",
-    [DeviceEventType.NeedlePriming]: "Needle priming",
-    [DeviceEventType.Rewind]: "Rewind",
-    [DeviceEventType.DateChanged]: "Date changed",
-    [DeviceEventType.TimeChanged]: "Time changed",
-    [DeviceEventType.BolusMaxChanged]: "Bolus max changed",
-    [DeviceEventType.BasalMaxChanged]: "Basal max changed",
-    [DeviceEventType.ProfileSwitch]: "Profile switch",
-    [DeviceEventType.Unknown]: "Unknown device event",
-  };
 </script>
 
 <div class="space-y-3">
@@ -71,11 +47,11 @@
       }}
     >
       <Select.Trigger id="device-event-type">
-        {deviceEventTypeLabels[deviceEvent.eventType ?? DeviceEventType.SiteChange]}
+        {getDeviceEventTypeLabel(deviceEvent.eventType ?? DeviceEventType.SiteChange)}
       </Select.Trigger>
       <Select.Content>
         {#each DEVICE_EVENT_TYPES as det (det)}
-          <Select.Item value={det} label={deviceEventTypeLabels[det]} />
+          <Select.Item value={det} label={getDeviceEventTypeLabel(det)} />
         {/each}
       </Select.Content>
     </Select.Root>
