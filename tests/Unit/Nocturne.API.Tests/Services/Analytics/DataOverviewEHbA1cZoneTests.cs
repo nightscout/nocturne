@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Analytics;
@@ -9,6 +10,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -26,6 +28,7 @@ public class DataOverviewEHbA1cZoneTests : IDisposable
     private readonly string _dbName = $"ehba1c_zone_{Guid.NewGuid()}";
     private readonly Mock<ITherapySettingsResolver> _settings = new();
     private readonly Mock<IPatientRecordRepository> _patients = new();
+    private readonly MemoryCache _local = new(new MemoryCacheOptions());
     private readonly DataOverviewService _service;
 
     public DataOverviewEHbA1cZoneTests()
@@ -49,14 +52,12 @@ public class DataOverviewEHbA1cZoneTests : IDisposable
             new Mock<IStatisticsService>().WithRealTimeInRange().Object,
             _patients.Object,
             InsulinDeliveryReaders.OverFactory(factory.Object),
-            TestTenantCache.Create(),
+            TestTenantCache.Create(_local),
             TimeProvider.System,
             NullLogger<DataOverviewService>.Instance);
     }
 
-    public void Dispose()
-    {
-    }
+    public void Dispose() => _local.Dispose();
 
     [Fact]
     public async Task AStoredPatientZone_IsUsedWithoutAskingTheCachedResolver()
@@ -85,7 +86,7 @@ public class DataOverviewEHbA1cZoneTests : IDisposable
     }
 
     [Fact]
-    public async Task ACacheHit_ReadsNoPatientRecord()
+    public async Task EachRead_ResolvesTheZoneOnceBeforeTheCacheLookup()
     {
         _patients.Setup(r => r.GetAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PatientRecord { Timezone = "Australia/Sydney" });
@@ -93,7 +94,7 @@ public class DataOverviewEHbA1cZoneTests : IDisposable
         await _service.GetEHbA1cTimelineAsync(2025);
         await _service.GetEHbA1cTimelineAsync(2025);
 
-        _patients.Verify(r => r.GetAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _patients.Verify(r => r.GetAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [Fact]
@@ -120,6 +121,82 @@ public class DataOverviewEHbA1cZoneTests : IDisposable
         await _service.GetEHbA1cTimelineAsync(2025);
 
         first.TimeZoneUnavailableReason.Should().Be(TimeZoneUnavailableReason.NotConfigured);
+        _local.Count.Should().Be(0);
         _patients.Verify(r => r.GetAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    private const string Sydney = "Australia/Sydney";
+    private const string LosAngeles = "America/Los_Angeles";
+
+    private void ProfileZoneIs(string zone) =>
+        _settings.Setup(p => p.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(zone);
+
+    private async Task SeedReadingsAtUtcAsync(DateTime utc)
+    {
+        await using var context = TestDbContextFactory.CreateInMemoryContext(_dbName);
+        for (var i = 0; i < 30; i++)
+        {
+            context.SensorGlucose.Add(new SensorGlucoseEntity
+            {
+                Id = Guid.NewGuid(),
+                TenantId = TenantId,
+                Timestamp = utc.AddSeconds(i),
+                Mgdl = 120,
+                SysCreatedAt = DateTime.UtcNow,
+                SysUpdatedAt = DateTime.UtcNow,
+            });
+        }
+
+        await context.SaveChangesAsync();
+    }
+
+    private async Task<string?> FirstPointDateAsync() =>
+        (await _service.GetEHbA1cTimelineAsync(2024)).Points.FirstOrDefault()?.Date;
+
+    [Fact]
+    public async Task AProfileZoneChange_IsReadAfterTheCachedYear()
+    {
+        _patients.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new PatientRecord());
+        await SeedReadingsAtUtcAsync(new DateTime(2024, 3, 10, 14, 30, 0, DateTimeKind.Utc));
+
+        ProfileZoneIs(LosAngeles);
+        var before = await FirstPointDateAsync();
+        ProfileZoneIs(Sydney);
+        var after = await FirstPointDateAsync();
+
+        before.Should().Be("2024-03-10");
+        after.Should().Be("2024-03-11");
+    }
+
+    [Fact]
+    public async Task APatientRecordZoneChange_IsReadAfterTheCachedYear()
+    {
+        var record = new PatientRecord { Timezone = LosAngeles };
+        _patients.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => record);
+        await SeedReadingsAtUtcAsync(new DateTime(2024, 3, 10, 14, 30, 0, DateTimeKind.Utc));
+
+        var before = await FirstPointDateAsync();
+        record = new PatientRecord { Timezone = Sydney };
+        var after = await FirstPointDateAsync();
+
+        before.Should().Be("2024-03-10");
+        after.Should().Be("2024-03-11");
+    }
+
+    [Fact]
+    public async Task AProfileZoneChange_LeavesAStoredPatientZoneReadingTheSameCachedYear()
+    {
+        _patients.Setup(r => r.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PatientRecord { Timezone = Sydney });
+        await SeedReadingsAtUtcAsync(new DateTime(2024, 3, 10, 14, 30, 0, DateTimeKind.Utc));
+
+        ProfileZoneIs(LosAngeles);
+        var before = await FirstPointDateAsync();
+        ProfileZoneIs("UTC");
+        var after = await FirstPointDateAsync();
+
+        before.Should().Be("2024-03-11");
+        after.Should().Be("2024-03-11");
     }
 }

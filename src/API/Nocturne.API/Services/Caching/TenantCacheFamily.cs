@@ -16,7 +16,8 @@ public static class TenantCacheFamily
     public const string Statistics = "statistics";
 
     /// <summary>
-    /// The eHbA1c timeline, keyed by year below this segment; see
+    /// The eHbA1c timeline, keyed below this segment by year, then the zone its days are cut in, then the sources;
+    /// the zone in the key is why no zone change clears it. See
     /// <see cref="Analytics.DataOverviewService.EHbA1cCacheFamilies"/>.
     /// </summary>
     public const string EHbA1c = "ehba1c";
