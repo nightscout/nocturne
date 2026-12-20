@@ -129,7 +129,6 @@ public sealed record ChartDataContext
     public double MaxBasalRate { get; init; }
     public List<GlucosePointDto> GlucoseData { get; init; } = [];
     public List<GlucosePointDto> InvalidGlucoseData { get; init; } = [];
-    public double GlucoseYMax { get; init; }
     public double GlucoseGapLimitMinutes { get; init; }
 
     // === Markers (set by DtoMappingStage) ===

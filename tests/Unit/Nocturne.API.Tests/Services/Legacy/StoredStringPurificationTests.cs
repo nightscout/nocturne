@@ -282,7 +282,7 @@ public class StoredStringPurificationTests(ITestOutputHelper output)
         var writer = new Mock<IProfileWriteService>();
         writer
             .Setup(w => w.UpdateProfileAsync(id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, Profile profile, CancellationToken _) => profile);
+            .ReturnsAsync((string _, Profile profile, CancellationToken _) => new ProfileUpdate(profile, null));
         var controller = new V3.ProfileController(
             projection.Object, writer.Object, Processing,
             NullLogger<V3.ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>());
@@ -401,7 +401,7 @@ public class StoredStringPurificationTests(ITestOutputHelper output)
         writer
             .Setup(w => w.UpdateProfileAsync(It.IsAny<string>(), It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
             .Callback<string, Profile, CancellationToken>((_, profile, _) => saved.Add(profile))
-            .ReturnsAsync((string _, Profile profile, CancellationToken _) => profile);
+            .ReturnsAsync((string _, Profile profile, CancellationToken _) => new ProfileUpdate(profile, null));
         var controller = new V1.ProfileController(
             Mock.Of<IProfileProjectionService>(), writer.Object, Processing, NullLogger<V1.ProfileController>.Instance,
             Mock.Of<ICollectionLastModifiedReader>(), TimeProvider.System);
@@ -420,7 +420,7 @@ public class StoredStringPurificationTests(ITestOutputHelper output)
         writer
             .Setup(w => w.UpdateProfileAsync(It.IsAny<string>(), It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
             .Callback<string, Profile, CancellationToken>((_, profile, _) => saved.Add(profile))
-            .ReturnsAsync((string _, Profile profile, CancellationToken _) => profile);
+            .ReturnsAsync((string _, Profile profile, CancellationToken _) => new ProfileUpdate(profile, null));
         var controller = new V3.ProfileController(
             ProfileProjectionDoubles.Empty(), writer.Object, Processing,
             NullLogger<V3.ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>());

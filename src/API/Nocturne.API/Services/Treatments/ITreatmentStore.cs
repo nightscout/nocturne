@@ -150,11 +150,8 @@ internal abstract record StoredTreatment(Treatment Created)
     /// </summary>
     public bool Updated { get; init; }
 
-    /// <summary>
-    /// Whether the create applied a pulled treatment as an upstream edit of a record write-back sent,
-    /// which keeps the record's data source.
-    /// </summary>
-    public bool UpstreamEdit { get; init; }
+    /// <summary>The data source of the record that names the treatment.</summary>
+    public string? Source { get; init; }
 
     /// <summary>
     /// A temp basal, mapped from the record <paramref name="RecordId"/> as written. A later write of

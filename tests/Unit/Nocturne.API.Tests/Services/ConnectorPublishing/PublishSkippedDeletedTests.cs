@@ -5,6 +5,7 @@ using Moq;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Services.Entries;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Audit;
@@ -131,12 +132,16 @@ public class PublishSkippedDeletedTests : IDisposable
             .ReturnsAsync(new HashSet<Treatment>());
         return new(
             service.Object,
-            Mock.Of<IBolusRepository>(), Mock.Of<ICarbIntakeRepository>(), Mock.Of<IBGCheckRepository>(),
-            Mock.Of<IBolusCalculationRepository>(), Mock.Of<ITempBasalRepository>(),
-            Mock.Of<IBasalInjectionRepository>(), Mock.Of<INoteRepository>(), Mock.Of<IDeviceEventRepository>(),
-            Mock.Of<IPatientInsulinRepository>(), Mock.Of<IBasalRateResolver>(),
-            Mock.Of<IPatientDeviceStamper>(), new TestAuditActor(), _tally,
-            new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<TreatmentPublisher>.Instance);
+            TestLegacyRepositories.Of(),
+            Mock.Of<IBasalInjectionRepository>(),
+            Mock.Of<IPatientInsulinRepository>(),
+            Mock.Of<IBasalRateResolver>(),
+            Mock.Of<IPatientDeviceStamper>(),
+            new TestAuditActor(),
+            _tally,
+            new SettableTenantAccessor(),
+            Mock.Of<IDocumentProcessingService>(),
+            NullLogger<TreatmentPublisher>.Instance);
     }
 
     [Fact]
@@ -173,7 +178,7 @@ public class PublishSkippedDeletedTests : IDisposable
         var entryService = WritingEntryService.Over(sensorGlucose, meterGlucose, calibration, audit);
 
         return new GlucosePublisher(
-            entryService, new DecomposedEntryKeys(ctxFactory), sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
-            audit, _tally, new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<GlucosePublisher>.Instance);
+            entryService, new DecomposedEntryKeys(ctxFactory, TimeProvider.System), sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
+            audit, _tally, new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, NullLogger<GlucosePublisher>.Instance);
     }
 }

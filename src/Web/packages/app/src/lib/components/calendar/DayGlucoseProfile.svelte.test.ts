@@ -4,14 +4,8 @@ import { describe, it, expect, vi } from "vitest";
 import DayGlucoseProfile from "./DayGlucoseProfile.svelte";
 
 vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
-  const { resolveChartThresholds } = await import("@nocturne/charts/core");
-  return {
-    tenantChartThresholds: () => ({
-      get current() {
-        return resolveChartThresholds({ glucoseYMax: 400 });
-      },
-    }),
-  };
+  const { tenantThresholds } = await import("#lib/test-stubs/tenant-thresholds.js");
+  return { tenantChartThresholds: tenantThresholds() };
 });
 
 const hour = 3_600_000;
@@ -86,5 +80,23 @@ describe("DayGlucoseProfile summary", () => {
     );
     expect(texts).toContain("Open the report for Tuesday, Jun 10.");
     expect(texts).toContain("Glucose trace of 2 readings.");
+  });
+});
+
+describe("DayGlucoseProfile ceiling", () => {
+  async function lineHeight(ceiling: number) {
+    const { container } = render(DayGlucoseProfile, {
+      props: { entries: readings, day: longDay, date: "Tuesday, Jun 10", ceiling },
+    });
+    await expect.poll(() => container.querySelector("svg path.lc-area-line")).not.toBeNull();
+    return (container.querySelector("svg path.lc-area-line") as SVGGraphicsElement).getBBox()
+      .height;
+  }
+
+  it("draws against the ceiling its month shares", async () => {
+    const tall = await lineHeight(300);
+    const short = await lineHeight(600);
+
+    expect(tall / short).toBeCloseTo(2, 1);
   });
 });

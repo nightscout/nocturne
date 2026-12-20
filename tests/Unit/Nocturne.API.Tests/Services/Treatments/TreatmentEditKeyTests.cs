@@ -80,18 +80,33 @@ public class TreatmentEditKeyTests : IDisposable
             .ReturnsAsync([]);
 
         var projection = new V4ToLegacyProjectionService(
-            _boluses, _carbIntakes, bgCheckRepo, _notes, deviceEventRepo, _tempBasals, bolusCalcRepo,
-            ProfileActivationTestDeps.Repository(_context),
+            TestLegacyRepositories.Of(
+                boluses: _boluses,
+                carbIntakes: _carbIntakes,
+                bgChecks: bgCheckRepo,
+                notes: _notes,
+                deviceEvents: deviceEventRepo,
+                tempBasals: _tempBasals,
+                bolusCalculations: bolusCalcRepo,
+                profileActivations: ProfileActivationTestDeps.Repository(_context)),
             foods.Object,
             _context.AsFactory(),
             NullLogger<V4ToLegacyProjectionService>.Instance);
 
         var store = new TreatmentReadService(
-            projection, _decomposer.Object,
-            _tempBasals, _boluses, _carbIntakes, bgCheckRepo, _notes, deviceEventRepo, bolusCalcRepo,
-            ProfileActivationTestDeps.Repository(_context),
+            projection,
+            _decomposer.Object,
+            TestLegacyRepositories.Of(
+                tempBasals: _tempBasals,
+                boluses: _boluses,
+                carbIntakes: _carbIntakes,
+                bgChecks: bgCheckRepo,
+                notes: _notes,
+                deviceEvents: deviceEventRepo,
+                bolusCalculations: bolusCalcRepo,
+                profileActivations: ProfileActivationTestDeps.Repository(_context)),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
 
         _service = new TreatmentService(

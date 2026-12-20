@@ -47,27 +47,29 @@ public class PatientDeviceRepository : IPatientDeviceRepository
     public async Task<IEnumerable<PatientDevice>> GetAllAsync(CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        // Rank leads the sort so the management list's order IS the priority order — otherwise
-        // drag/arrow reordering (which persists rank = list index) would snap back on refresh.
-        // Unranked devices fall back to the previous current-then-recent ordering.
         var entities = await ctx.PatientDevices
             .AsNoTracking()
-            .OrderBy(e => e.Rank == null)
-            .ThenBy(e => e.Rank)
-            .ThenByDescending(e => e.IsCurrent)
-            .ThenByDescending(e => e.StartDate)
+            .InPriorityOrder(EntityPriorityKeys)
             .ToListAsync(ct);
 
         return entities.Select(PatientDeviceMapper.ToDomainModel);
     }
 
-    /// <summary>The current devices of <paramref name="devices"/>, ranked first by rank, then the newest started.</summary>
+    /// <summary>
+    /// <see cref="PatientDevicePriority"/>'s keys on the stored device. The management list's order is the
+    /// priority order, so a reorder, which persists rank = list index, does not snap back on refresh.
+    /// </summary>
+    private static readonly PatientDevicePriorityKeys<PatientDeviceEntity> EntityPriorityKeys = new(
+        e => e.Rank,
+        e => e.StartDate,
+        e => e.SysCreatedAt,
+        e => e.Id);
+
+    /// <summary>The current devices of <paramref name="devices"/>, in priority order.</summary>
     internal static IQueryable<PatientDeviceEntity> InCurrentOrder(IQueryable<PatientDeviceEntity> devices) =>
         devices
             .Where(e => e.IsCurrent)
-            .OrderBy(e => e.Rank == null)
-            .ThenBy(e => e.Rank)
-            .ThenByDescending(e => e.StartDate);
+            .InPriorityOrder(EntityPriorityKeys);
 
     /// <summary>
     /// Gets all currently used patient devices.
@@ -104,9 +106,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
             .Where(e =>
                 (e.StartDate == null || e.StartDate <= toDate) &&
                 (e.EndDate == null || e.EndDate >= fromDate))
-            .OrderBy(e => e.Rank == null)
-            .ThenBy(e => e.Rank)
-            .ThenByDescending(e => e.StartDate)
+            .InPriorityOrder(EntityPriorityKeys)
             .ToListAsync(ct);
 
         return entities.Select(PatientDeviceMapper.ToDomainModel);
@@ -165,10 +165,12 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         var entity = await ctx.PatientDevices.FindAsync([id], ct)
             ?? throw new KeyNotFoundException($"PatientDevice {id} not found");
 
-        var before = (entity.DeviceCategory, entity.Rank, entity.StartDate);
+        var category = entity.DeviceCategory;
+        var before = EntityPriorityKeys.Snapshot(entity);
         PatientDeviceMapper.UpdateEntity(entity, model);
-        var reranked = (IsCgm(before.DeviceCategory) || IsCgm(entity.DeviceCategory))
-            && before != (entity.DeviceCategory, entity.Rank, entity.StartDate);
+        // Stryker disable once Logical,Equality,Boolean : the job-ledger request is a no-op on any provider but Npgsql, so only GlucoseStreamFlagEquivalenceTests on Postgres, which Stryker.NET does not run, sees whether it was made
+        var reranked = (IsCgm(category) || IsCgm(entity.DeviceCategory))
+            && (category != entity.DeviceCategory || !before.SequenceEqual(EntityPriorityKeys.Snapshot(entity)));
         await SaveAsync(ctx, reranked, ct);
         return PatientDeviceMapper.ToDomainModel(entity);
     }
@@ -221,7 +223,8 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         {
             var restored = await ctx.RestoreDeletedAsync<PatientDeviceEntity>(id, nameof(PatientDevice), token);
             if (IsCgm(restored.DeviceCategory))
-                await GlucoseStreamFlags.RequestHistoryAsync(ctx, token);
+                // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
+                await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, token);
             return PatientDeviceMapper.ToDomainModel(restored);
         }, ct: ct);
     }
@@ -234,7 +237,8 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         {
             var restored = await ctx.RestoreDeletedAsync<PatientDeviceEntity>(ids, nameof(PatientDevice), token);
             if (restored.Restored.Any(d => IsCgm(d.DeviceCategory)))
-                await GlucoseStreamFlags.RequestHistoryAsync(ctx, token);
+                // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
+                await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, token);
             return restored.Map(PatientDeviceMapper.ToDomainModel);
         }, ct: ct);
     }
@@ -245,7 +249,8 @@ public class PatientDeviceRepository : IPatientDeviceRepository
             ? ctx.ExecuteInTransactionAsync(async token =>
             {
                 await ctx.SaveChangesAsync(token);
-                await GlucoseStreamFlags.RequestHistoryAsync(ctx, token);
+                // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
+                await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, token);
             }, ct)
             : ctx.SaveChangesAsync(ct);
 

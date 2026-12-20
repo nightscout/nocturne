@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Attributes;
 using Nocturne.Core.Models.Serializers;
 using Nocturne.Core.Models.V4;
@@ -106,6 +107,16 @@ public class Treatment : ProcessableDocumentBase
     [JsonPropertyName("reason")]
     public string? Reason { get; set; }
 
+    /// <summary>Where a "Site Change" or "Sensor Change" was placed; see <see cref="V4.SiteWire"/>.</summary>
+    [JsonPropertyName("location")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
+    public string? Location { get; set; }
+
+    /// <summary>Which way a "Site Change" or "Sensor Change" points; see <see cref="V4.SiteWire"/>.</summary>
+    [JsonPropertyName("arrow")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
+    public string? Arrow { get; set; }
+
     [JsonPropertyName("glucose")]
     public double? Glucose { get; set; }
 
@@ -201,6 +212,11 @@ public class Treatment : ProcessableDocumentBase
 
         return 0;
     }
+
+    /// <summary>Trio uploads overrides as Exercise treatments with the preset name in notes.</summary>
+    public bool IsTrioExercise() =>
+        string.Equals(EventType?.Trim(), TreatmentTypes.Exercise, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(EnteredBy, "Trio", StringComparison.OrdinalIgnoreCase);
 
     private static bool TryParseIsoMills(string? iso, out long mills)
     {
@@ -750,7 +766,7 @@ public class Treatment : ProcessableDocumentBase
     /// Use constants from <see cref="Core.Constants.DataSources"/> for consistent values.
     /// </summary>
     /// <example>
-    /// Common values: "demo-service", "dexcom-connector", "manual", "mongodb-import"
+    /// Common values: "demo-service", "dexcom-connector", "manual", "mongodb-import", "nightscout-api-import"
     /// </example>
     [JsonPropertyName("data_source")]
     [NocturneOnly]

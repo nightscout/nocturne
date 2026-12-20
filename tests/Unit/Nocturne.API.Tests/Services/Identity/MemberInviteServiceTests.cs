@@ -10,7 +10,9 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -26,6 +28,7 @@ public class MemberInviteServiceTests : IDisposable
     private readonly Mock<IJwtService> _jwtService;
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 10, 29, 12, 0, 0, TimeSpan.Zero));
     private readonly Mock<Nocturne.Core.Contracts.Identity.ITeamRepository> _teams = new();
+    private readonly Mock<ILogger<MemberInviteService>> _logger = new();
     private readonly MemberInviteService _service;
 
     private readonly Guid _tenantId = Guid.CreateVersion7();
@@ -53,15 +56,13 @@ public class MemberInviteServiceTests : IDisposable
         _jwtService = new Mock<IJwtService>();
         _jwtService.Setup(j => j.GenerateRefreshToken()).Returns(FakeToken);
 
-        var logger = new Mock<ILogger<MemberInviteService>>();
-
         _service = new MemberInviteService(
             new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), new MemberInviteRepository(_dbContext.AsFactory()), new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             _dbContext.AsFactory(),
             _jwtService.Object,
             new TenantRoleService(new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), _time, Moq.Mock.Of<Nocturne.Core.Contracts.Identity.IMemberInviteRepository>(), new Nocturne.Infrastructure.Data.Repositories.TeamRepository(_dbContext.AsFactory()), _dbContext.AsFactory(), new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())), new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))),
             _time,
-            logger.Object, AccountLinkRoutes.Off,
+            _logger.Object, AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer(_teams));
 
         // Seed tenant and subjects
@@ -195,17 +196,28 @@ public class MemberInviteServiceTests : IDisposable
         var act = () => _service.CreateInviteAsync(
             _tenantId, _creatorSubjectId, OwnerPermissions, [ownerRole], accessEndsAt: _time.GetUtcNow().UtcDateTime.AddDays(1), baseUrl: BaseUrl);
 
-        (await act.Should().ThrowAsync<ArgumentException>()).Which.Message.Should().Be(AccessEndRequest.OwnerDetail);
+        (await act.Should().ThrowAsync<InputRefusedException>()).Which.Message.Should().Be(AccessEndRequest.OwnerDetail);
+    }
+
+    [Fact]
+    public async Task CreateInviteAsync_byAMakerWhoIsNoMember_givesNoInviteAndAuditsNone()
+    {
+        (await _service.CreateInviteAsync(
+            _tenantId, _acceptorSubjectId, OwnerPermissions, [_followerRoleId], null, baseUrl: BaseUrl))
+            .Should().Be(new MemberInviteOutcome(null, MemberInviteCreationRefusal.MakerNotInForce));
+
+        (await _service.GetInvitesForTenantAsync(_tenantId)).Should().BeEmpty();
+        _logger.VerifyNoOtherCalls();
     }
 
     [Fact]
     public async Task CreateInviteAsync_ReturnsTokenAndUrl()
     {
-        var result = await _service.CreateInviteAsync(
+        var result = (await _service.CreateInviteAsync(
             _tenantId,
             _creatorSubjectId,
             OwnerPermissions,
-            [_followerRoleId], null, baseUrl: BaseUrl);
+            [_followerRoleId], null, baseUrl: BaseUrl)).Invite!;
 
         result.Token.Should().Be(FakeToken);
         result.InviteUrl.Should().Be($"{BaseUrl}/join?token={FakeToken}");
@@ -230,20 +242,20 @@ public class MemberInviteServiceTests : IDisposable
             OwnerPermissions,
             [], null, baseUrl: BaseUrl);
 
-        await act.Should().ThrowAsync<ArgumentException>()
+        await act.Should().ThrowAsync<InputRefusedException>()
             .WithMessage("*At least one role or direct permission*");
     }
 
     [Fact]
     public async Task CreateInviteAsync_WithDirectPermissions_Succeeds()
     {
-        var result = await _service.CreateInviteAsync(
+        var result = (await _service.CreateInviteAsync(
             _tenantId,
             _creatorSubjectId,
             OwnerPermissions,
             [],
             null,
-            directPermissions: [Scope.GlucoseRead], baseUrl: BaseUrl);
+            directPermissions: [Scope.GlucoseRead], baseUrl: BaseUrl)).Invite!;
 
         result.Token.Should().Be(FakeToken);
 
@@ -263,7 +275,7 @@ public class MemberInviteServiceTests : IDisposable
             null,
             directPermissions: [Scope.FullAccess], baseUrl: BaseUrl);
 
-        await act.Should().ThrowAsync<ArgumentException>()
+        await act.Should().ThrowAsync<InputRefusedException>()
             .WithMessage("*Cannot grant '*'*");
 
         (await _dbContext.MemberInvites.AnyAsync()).Should().BeFalse();
@@ -280,7 +292,7 @@ public class MemberInviteServiceTests : IDisposable
             null,
             directPermissions: [Scope.TreatmentsReadWrite], baseUrl: BaseUrl);
 
-        await act.Should().ThrowAsync<ArgumentException>()
+        await act.Should().ThrowAsync<InputRefusedException>()
             .WithMessage("*treatments.readwrite*");
     }
 
@@ -295,7 +307,7 @@ public class MemberInviteServiceTests : IDisposable
             null,
             directPermissions: ["glucose.destroy"], baseUrl: BaseUrl);
 
-        await act.Should().ThrowAsync<ArgumentException>()
+        await act.Should().ThrowAsync<InputRefusedException>()
             .WithMessage("*not a known permission*");
     }
 
@@ -310,7 +322,7 @@ public class MemberInviteServiceTests : IDisposable
             [Scope.MembersInvite],
             [_followerRoleId], null, baseUrl: BaseUrl);
 
-        await act.Should().ThrowAsync<ArgumentException>()
+        await act.Should().ThrowAsync<InputRefusedException>()
             .WithMessage("*Cannot grant*");
     }
 
@@ -424,7 +436,7 @@ public class MemberInviteServiceTests : IDisposable
             null,
             expiresInDays: expiresInDays, baseUrl: BaseUrl);
 
-        await act.Should().ThrowAsync<ArgumentException>();
+        await act.Should().ThrowAsync<InputRefusedException>();
     }
 
     [Fact]
@@ -452,13 +464,13 @@ public class MemberInviteServiceTests : IDisposable
     [InlineData(1, true)]
     public async Task AcceptInviteAsync_IsRefusedFromTheExpiryInstantOnward(int secondsFromExpiry, bool expired)
     {
-        var created = await _service.CreateInviteAsync(
+        var created = (await _service.CreateInviteAsync(
             _tenantId,
             _creatorSubjectId,
             OwnerPermissions,
             [_followerRoleId],
             null,
-            expiresInDays: 7, baseUrl: BaseUrl);
+            expiresInDays: 7, baseUrl: BaseUrl)).Invite!;
         _time.SetUtcNow(new DateTimeOffset(created.ExpiresAt, TimeSpan.Zero).AddSeconds(secondsFromExpiry));
 
         var result = await _service.AcceptInviteAsync(FakeToken, _acceptorSubjectId, _tenantId);
@@ -471,8 +483,8 @@ public class MemberInviteServiceTests : IDisposable
     [Fact]
     public async Task GetInviteByTokenAsync_ReportsExpiryFromTheClock()
     {
-        var created = await _service.CreateInviteAsync(
-            _tenantId, _creatorSubjectId, OwnerPermissions, [_followerRoleId], null, expiresInDays: 7, baseUrl: BaseUrl);
+        var created = (await _service.CreateInviteAsync(
+            _tenantId, _creatorSubjectId, OwnerPermissions, [_followerRoleId], null, expiresInDays: 7, baseUrl: BaseUrl)).Invite!;
 
         (await _service.GetInviteByTokenAsync(FakeToken, _tenantId))!.IsValid.Should().BeTrue();
 
@@ -754,11 +766,11 @@ public class MemberInviteServiceTests : IDisposable
     [Fact]
     public async Task RevokeInviteAsync_SetsRevokedAt()
     {
-        var createResult = await _service.CreateInviteAsync(
+        var createResult = (await _service.CreateInviteAsync(
             _tenantId,
             _creatorSubjectId,
             OwnerPermissions,
-            [_followerRoleId], null, baseUrl: BaseUrl);
+            [_followerRoleId], null, baseUrl: BaseUrl)).Invite!;
 
         var result = await _service.RevokeInviteAsync(createResult.Id, _tenantId);
 

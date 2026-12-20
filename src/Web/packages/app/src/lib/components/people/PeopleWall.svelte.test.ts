@@ -72,7 +72,10 @@ const navigation = vi.hoisted(() => ({
 
 const namedFor = vi.hoisted(() => [] as (string | undefined)[]);
 
-vi.mock("$app/navigation", () => navigation);
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  ...navigation,
+}));
 vi.mock("./person.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./person.js")>();
   return {

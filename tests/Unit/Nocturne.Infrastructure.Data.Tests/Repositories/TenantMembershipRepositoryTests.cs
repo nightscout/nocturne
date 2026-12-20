@@ -76,6 +76,19 @@ public class TenantMembershipRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task AMemberIsADirectMemberUntilTheirOwnReasonEnds()
+    {
+        var subject = await SubjectAsync("Ending");
+        (await Members().AddMemberAsync(
+            new NewTenantMember(_tenant, subject, [_caretakerRole], AccessEndsAt: Now) { How = MembershipJoinHow.Direct, By = null },
+            CancellationToken.None)).Should().BeTrue();
+
+        (await Members().IsDirectMemberAsync(_tenant, subject, Now.AddTicks(-1), CancellationToken.None)).Should().BeTrue();
+        (await Members().IsDirectMemberAsync(_tenant, subject, Now, CancellationToken.None)).Should().BeFalse();
+        (await Members().IsDirectMemberAsync(_tenant, Guid.CreateVersion7(), Now, CancellationToken.None)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task TheSeedRolesAreStoredOnceAndReadBackWithTheirMemberCounts()
     {
         await Members().SeedRolesAsync(_tenant, CancellationToken.None);
@@ -324,6 +337,29 @@ public class TenantMembershipRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ASubjectsMembershipsAreListedOwnedFirstThenByJoinThenBySlug()
+    {
+        var subject = await SubjectAsync("Carer");
+        var tenants = new[] { ("zeta", false, 0), ("beta", false, 1), ("alpha", false, 1), ("owned-late", true, 2) };
+        foreach (var (slug, owned, day) in tenants)
+        {
+            var id = Guid.CreateVersion7();
+            _db.SeedTenant(id, slug);
+            await Members(id).SeedRolesAsync(id, CancellationToken.None);
+            var role = (await Members(id).FindRoleIdBySlugAsync(id, owned ? RoleSeeds.Owner : RoleSeeds.Caretaker, CancellationToken.None))!.Value;
+            (await Members(id).AddMemberAsync(new NewTenantMember(id, subject, [role]) { How = MembershipJoinHow.Direct, By = null }, CancellationToken.None)).Should().BeTrue();
+            var member = (await Members(id).FindMemberAsync(id, subject, CancellationToken.None))!;
+            SetJoinedAt(member.Id, Now.AddDays(-10 + day));
+        }
+
+        var expected = new[] { "owned-late", "zeta", "alpha", "beta" };
+        (await Members().ListTenantsOfSubjectAsync(subject, activeOnly: false, Now, CancellationToken.None))
+            .Select(t => t.Slug).Should().Equal(expected);
+        (await Members().ListMembershipsOfSubjectAsync(subject, Now, CancellationToken.None))
+            .Select(m => m.Tenant.Slug).Should().Equal(expected);
+    }
+
+    [Fact]
     public async Task ASubjectsMembershipsSpanTenantsOwnedFirst()
     {
         var subject = await SubjectAsync("Carer");
@@ -336,7 +372,7 @@ public class TenantMembershipRepositoryTests : IDisposable
         (await Members().ListTenantsOfSubjectAsync(subject, activeOnly: false, Now, CancellationToken.None)).Select(t => t.Slug).Should().Equal("other", "home");
 
         var memberships = await Members().ListMembershipsOfSubjectAsync(subject, Now, CancellationToken.None);
-        memberships.Select(m => m.Tenant.Slug).Should().BeEquivalentTo("home", "other");
+        memberships.Select(m => m.Tenant.Slug).Should().Equal("other", "home");
         memberships.Single(m => m.Tenant.Slug == "other").Membership.IsOwner.Should().BeTrue();
 
         await new TenantRepository(new TestNocturneDbContextFactory(_db.CreateContext(Guid.Empty)))

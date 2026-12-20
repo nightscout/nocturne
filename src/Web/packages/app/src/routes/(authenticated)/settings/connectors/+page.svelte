@@ -63,6 +63,8 @@
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { page } from "$app/state";
+  import { replaceState } from "$app/navigation";
+  import { withoutQueryParam } from "#lib/navigation/query-param.js";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { resolve } from "$app/paths";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
@@ -333,6 +335,20 @@
     selectedUploader = uploader;
     showSetupDialog = true;
   }
+
+  // A link to /settings/connectors?connect=<app id>, as the docs and guides give, opens that
+  // app's setup. The parameter is dropped, so a reload or Back does not open it again.
+  $effect(() => {
+    const wanted = page.url.searchParams.get("connect");
+    const apps = servicesOverview?.uploaderApps;
+    if (!wanted || !apps) return;
+    const url = withoutQueryParam(page.url, "connect");
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL minus one param, already resolved
+    if (url) replaceState(url, {});
+    const app = apps.find((candidate) => candidate.id === wanted);
+    if (app && !handedOff) openUploaderSetup(app);
+    else showAddDialog = true;
+  });
 
   async function runManualSync(connectorIds: string[], request: SyncRequestInput) {
     if (isManualSyncing) return;

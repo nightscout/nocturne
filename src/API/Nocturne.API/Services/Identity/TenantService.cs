@@ -584,7 +584,7 @@ public partial class TenantService : ITenantService
                 if (await subjects.GetAsync(ownerSubjectId, token) is not null)
                 {
                     throw new ProvisionConflictException(
-                        $"Subject {ownerSubjectId} already exists; a provisioned owner is always a new subject.");
+                        "That owner account already exists; a provisioned owner is always a new subject.");
                 }
 
                 await subjects.CreateAsync(
@@ -636,7 +636,7 @@ public partial class TenantService : ITenantService
                 {
                     // The identity already links to the owner subject resolved above; record the reuse.
                     await subjects.TouchOidcIdentityAsync(
-                        existingIdentity.Identity.Id, _time.GetUtcNow().UtcDateTime, email: null, token);
+                        existingIdentity.Identity.Id, _time.GetUtcNow().UtcDateTime, email: null, accountName: null, token);
                 }
             }
             await context.SaveChangesAsync(token);

@@ -175,13 +175,13 @@ internal sealed class LegacyTreatmentStore(
     /// Keys each created treatment whose id Nocturne served for a stored record or state span to its
     /// upsert key, so a client re-sending a document it read back (AAPS's nightscoutId, Loop's
     /// objectIdCache) replaces it, as Nightscout's upsert on <c>_id</c> does, and runs
-    /// <paramref name="write"/> on them (<see cref="KeyedAsync{T}"/>). Only ids shaped like a served one
+    /// <paramref name="write"/> (<see cref="KeyedAsync{T}"/>). Only ids shaped like a served one
     /// are looked up, and never by <see cref="LegacyRecordKey.LegacyIdHash"/>, which scans every legacy
     /// id. Each table is read once for all of them, the meal halves of what they name once per meal
     /// table, and the state spans once for those no record holds.
     /// </summary>
     /// <param name="treatments">The treatments of the create, in the order they were sent.</param>
-    /// <param name="write">Writes the treatments, handed those it keyed.</param>
+    /// <param name="write">Writes the treatments, once they are keyed.</param>
     /// <param name="storedUnderKey">
     /// Whether the treatment at a batch index was stored under its key, asked once the write has ended,
     /// however it ended. A row whose treatment was not is left without the key again.
@@ -189,14 +189,14 @@ internal sealed class LegacyTreatmentStore(
     /// <param name="ct">Cancels the operation.</param>
     internal async Task<T> KeyToServedAsync<T>(
         IReadOnlyList<Treatment> treatments,
-        Func<IReadOnlyList<Treatment>, Task<T>> write,
+        Func<Task<T>> write,
         Func<int, bool> storedUnderKey,
         CancellationToken ct)
     {
         var ids = treatments.Select(t => t.Id).Where(MongoObjectId.IsGuidPrefixShaped).OfType<string>()
             .Distinct(StringComparer.Ordinal).ToList();
         if (ids.Count == 0)
-            return await write([]);
+            return await write();
 
         var found = new Dictionary<ILegacyKeyedTreatmentTable, IReadOnlyList<IV4Record>>();
         foreach (var table in LegacyTreatmentTables.ByServedPrecedence)
@@ -230,7 +230,6 @@ internal sealed class LegacyTreatmentStore(
         }
 
         var spanKeys = await _projection.GetStateSpanTreatmentIdsAsync([.. ids.Where(id => !named.ContainsKey(id))], ct);
-        List<Treatment> keyed = [];
         var rowKeys = new Dictionary<int, string>();
         for (var index = 0; index < treatments.Count; index++)
         {
@@ -241,12 +240,10 @@ internal sealed class LegacyTreatmentStore(
             {
                 treatment.Id = rows.Key;
                 rowKeys[index] = rows.Key;
-                keyed.Add(treatment);
             }
             else if (!named.ContainsKey(id) && spanKeys.TryGetValue(id, out var spanKey))
             {
                 treatment.Id = spanKey;
-                keyed.Add(treatment);
             }
         }
 
@@ -254,13 +251,13 @@ internal sealed class LegacyTreatmentStore(
         {
             try
             {
-                return await write(keyed);
+                return await write();
             }
             finally
             {
                 applied.UnionWith(rowKeys.Where(row => storedUnderKey(row.Key)).Select(row => row.Value));
             }
-        }, ct);
+        }, spanKeys.Values.ToHashSet(StringComparer.Ordinal), ct);
     }
 
     /// <summary>
@@ -274,9 +271,9 @@ internal sealed class LegacyTreatmentStore(
     internal async Task<IReadOnlyList<StoredTreatment>> ToCreatedAsync(
         IReadOnlyList<(Treatment Treatment, DecompositionResult Result)> created, CancellationToken ct)
     {
-        var named = created.Select(c => NamedBy(c.Result.StoredRecords.ToList())).ToList();
+        var named = created.Select(c => NamedBy(c.Result)).ToList();
 
-        List<string> spanKeys = [.. named.Select(n => n.SpanKey).OfType<string>().Distinct(StringComparer.Ordinal)];
+        List<string> spanKeys = [.. named.Select(n => n.Span?.OriginalId).OfType<string>().Distinct(StringComparer.Ordinal)];
         var spans = spanKeys.Count == 0
             ? new Dictionary<string, Treatment>()
             : await _projection.GetProjectedStateSpanTreatmentsAsync(spanKeys, ct);
@@ -287,12 +284,12 @@ internal sealed class LegacyTreatmentStore(
         for (var i = 0; i < created.Count; i++)
         {
             var treatment = created[i].Treatment;
-            var (tempBasal, spanKey, record) = named[i];
+            var (tempBasal, storedSpan, record) = named[i];
             if (tempBasal is not null)
             {
                 results.Add(new StoredTreatment.Served(TempBasalToTreatmentMapper.ToTreatment(tempBasal), tempBasal.Id));
             }
-            else if (spanKey is not null)
+            else if (storedSpan is { OriginalId: { } spanKey })
             {
                 if (spans.GetValueOrDefault(spanKey) is not { Id: { } spanId } span)
                 {
@@ -324,21 +321,33 @@ internal sealed class LegacyTreatmentStore(
     /// </summary>
     internal static bool NeedsRead(DecompositionResult result)
     {
-        var (_, spanKey, served) = NamedBy(result.StoredRecords.ToList());
-        return spanKey is not null || (served is not null && MealKey(served) is not null);
+        var (_, span, served) = NamedBy(result);
+        return span is not null || (served is not null && MealKey(served) is not null);
     }
+
+    /// <summary>
+    /// The data source of the record that names a treatment decomposed as <paramref name="result"/>, which a
+    /// resend by another uploader leaves as it was.
+    /// </summary>
+    internal static string? SourceOf(DecompositionResult result) => NamedBy(result) switch
+    {
+        ({ } tempBasal, _, _) => tempBasal.DataSource,
+        (_, { } span, _) => span.Source,
+        (_, _, var served) => served?.DataSource,
+    };
 
     /// <summary>
     /// What names a created treatment, by precedence: its temp basal, else the state span it is served
     /// as, else the first of its records in <see cref="LegacyTreatmentTables.ByServedPrecedence"/>.
     /// </summary>
-    private static (TempBasal? TempBasal, string? SpanKey, IV4Record? Served) NamedBy(IReadOnlyList<object> records)
+    private static (TempBasal? TempBasal, StateSpan? Span, IV4Record? Served) NamedBy(DecompositionResult result)
     {
+        var records = result.StoredRecords.ToList();
         if (records.OfType<TempBasal>().FirstOrDefault() is { } tempBasal)
             return (tempBasal, null, null);
 
-        if (records.OfType<StateSpan>().FirstOrDefault(LegacyTreatmentTables.ServesStateSpan) is { OriginalId: { } spanKey })
-            return (null, spanKey, null);
+        if (records.OfType<StateSpan>().FirstOrDefault(LegacyTreatmentTables.ServesStateSpan) is { OriginalId: not null } span)
+            return (null, span, null);
 
         var served = LegacyTreatmentTables.ByServedPrecedence
             .Select(table => records.OfType<IV4Record>().FirstOrDefault(table.Model.IsInstanceOfType))
@@ -558,10 +567,12 @@ internal sealed class LegacyTreatmentStore(
     /// a row is keyed, for an edit and for a create. A key the write did not apply, because it threw or
     /// stored nothing under it, or a key that failed part-way, leaves the records it keyed without a
     /// legacy id again: a row with none is how a V4 client's is told from a connector's. The write names
-    /// the records it keys (<see cref="NamedRecordScope"/>).
+    /// the records it keys, and the state spans of <paramref name="spanKeys"/>, which hold no record to
+    /// key (<see cref="NamedRecordScope"/>).
     /// </summary>
     private async Task<T> KeyedAsync<T>(
-        IReadOnlyList<KeyedRecords> keyed, Func<ISet<string>, Task<T>> write, CancellationToken ct)
+        IReadOnlyList<KeyedRecords> keyed, Func<ISet<string>, Task<T>> write, IReadOnlySet<string> spanKeys,
+        CancellationToken ct)
     {
         var applied = new HashSet<string>(StringComparer.Ordinal);
         try
@@ -571,6 +582,7 @@ internal sealed class LegacyTreatmentStore(
             using var named = NamedRecordScope.Open(keyed
                 .SelectMany(k => k.Records.Select(r => r.Record.LegacyId).Append(k.Key))
                 .OfType<string>()
+                .Concat(spanKeys)
                 .ToHashSet(StringComparer.Ordinal));
             return await write(applied);
         }
@@ -595,7 +607,7 @@ internal sealed class LegacyTreatmentStore(
             if (await write(key))
                 applied.Add(key);
             return key;
-        }, ct);
+        }, new HashSet<string>(StringComparer.Ordinal), ct);
     }
 
     /// <summary>
@@ -730,7 +742,8 @@ internal sealed class LegacyTreatmentStore(
     /// The legacy ids among <paramref name="records"/> whose upstream copy a delete may remove, the one
     /// rule every upstream delete is gated on: those of a record whose own live row holds what upstream
     /// accepted of a send (<see cref="IWriteBackSentRecords.GetSentRowsAsync"/>). A record written while
-    /// write-back was off, or whose every send failed, holds no copy Nocturne wrote, so it names none.
+    /// write-back was off, or whose every send failed, holds no copy Nocturne wrote, so it names none, even
+    /// when an edit upstream refused left it holding the copy it was to replace.
     /// Neither does a tombstone or another table's row under the same legacy id, which may be an earlier
     /// record's, nor a row the Nightscout connector pulled. Each legacy id is judged on its own, so of a
     /// meal whose halves hold different ones only the halves sent qualify. Asked before the delete.

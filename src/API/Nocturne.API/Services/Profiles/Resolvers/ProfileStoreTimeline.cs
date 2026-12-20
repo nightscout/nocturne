@@ -50,6 +50,12 @@ internal sealed class ProfileStoreTimeline
     }
 
     /// <summary>The time from <paramref name="StartMills"/> on, until the next epoch starts.</summary>
+    /// <param name="StartMills">The Unix millisecond the epoch takes over.</param>
+    /// <param name="Stores">
+    /// The stores served from <paramref name="StartMills"/> on, <paramref name="Default"/> among them; for a
+    /// row written on its own through the V4 API, also each store served before it (see <paramref name="Sources"/>).
+    /// </param>
+    /// <param name="Default">The store read when none is named.</param>
     /// <param name="DocumentId">The document that takes over at <paramref name="StartMills"/>.</param>
     /// <param name="Sources">
     /// For a row written on its own through the V4 API, each store it serves without holding it and

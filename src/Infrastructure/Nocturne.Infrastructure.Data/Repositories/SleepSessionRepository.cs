@@ -9,6 +9,7 @@ using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
@@ -175,7 +176,8 @@ public class SleepSessionRepository : ISleepSessionRepository
             // that row and keeps its primary key, so the session id (and any reference to it)
             // does not churn. Otherwise dedup by the primary key, which the mapper derives from
             // an incoming session Id, so an upsert carrying an existing session's Id (with a null
-            // or different OriginalId) replaces that row rather than inserting a duplicate key.
+            // or different OriginalId) replaces that row rather than inserting a duplicate key, and
+            // a live row keeps the source record it was stored under (StoredDataSourceExtensions).
             // Both lookups read soft-deleted rows: a user tombstone forbids re-creating the
             // session, and a system-swept one is replaced like a live row. The unique
             // (tenant, source, original_id) index counts soft-deleted rows, so inserting beside
@@ -194,6 +196,7 @@ public class SleepSessionRepository : ISleepSessionRepository
             }
 
             await LockIdAsync(ctx, entity.Id, token);
+            await WriteBackSentStamp.LockAsync(ctx, token);
             var existing = await WithSoftDeleted(ctx).FirstOrDefaultAsync(s => s.Id == entity.Id, token);
             if (existing is null && ctx.HistoryClamped)
             {
@@ -213,6 +216,10 @@ public class SleepSessionRepository : ISleepSessionRepository
             if (existing is not null)
             {
                 entity.CreatedAt = existing.CreatedAt;
+                if (existing.DeletedAt is null)
+                    entity.WriteBackSentFingerprint = existing.WriteBackSentFingerprint;
+                if (existing.DeletedAt is null && !StoredDataSourceExtensions.UpsertClaims(existing.Source, entity.Source))
+                    (entity.Source, entity.OriginalId) = (existing.Source, existing.OriginalId);
                 ctx.SleepSessions.Remove(existing);
                 await SaveAsync(ctx, hidden, token);
             }
@@ -266,7 +273,11 @@ public class SleepSessionRepository : ISleepSessionRepository
          && (await ctx.HeldKeysFromAsync<SleepSessionEntity>(RecreationBlockKind.OriginalId, [entity.OriginalId], entity.Source, ct)).Count > 0)
         || (await ctx.HeldKeysFromAsync<SleepSessionEntity>(RecreationBlockKind.Id, [entity.Id.ToString()], entity.Source, ct)).Count > 0;
 
-    /// <summary>The primary-key half of the sleep-session key lock, taken last.</summary>
+    /// <summary>
+    /// The primary-key half of the sleep-session key lock, taken after the source-record half. A writer that
+    /// re-inserts a session then takes <see cref="WriteBackSentStamp.LockAsync"/>, so the value write-back
+    /// stored it carries over is not one a stamp is about to replace.
+    /// </summary>
     private static Task LockIdAsync(NocturneDbContext ctx, Guid id, CancellationToken ct) =>
         ctx.LockForTransactionAsync(IdLockClass, $"{ctx.TenantId}|{id}", ct);
 
@@ -290,12 +301,14 @@ public class SleepSessionRepository : ISleepSessionRepository
             if (!string.IsNullOrEmpty(entity.OriginalId))
                 await LockSourceRecordAsync(ctx, entity, token);
             await LockIdAsync(ctx, id, token);
+            await WriteBackSentStamp.LockAsync(ctx, token);
             var existing = await ctx.SleepSessions.FirstOrDefaultAsync(s => s.Id == id, token);
 
             if (existing is null)
                 return null;
 
             entity.CreatedAt = existing.CreatedAt;
+            entity.WriteBackSentFingerprint = existing.WriteBackSentFingerprint;
             ctx.SleepSessions.Remove(existing);
             await ctx.SaveChangesAsync(token);
 

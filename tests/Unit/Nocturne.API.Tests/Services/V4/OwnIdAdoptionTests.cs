@@ -2,7 +2,9 @@ using Moq;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
@@ -53,7 +55,7 @@ public class OwnIdAdoptionTests : IDisposable
         repo.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyCollection<string> ids, CancellationToken _) =>
                 _calls.Add($"{name}.held({string.Join(",", ids.Order())})"))
-            .ReturnsAsync(new HashSet<string>());
+            .ReturnsAsync(HeldLegacyIds.None);
         repo.Setup(r => r.ResolveUuidLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyCollection<string> ids, CancellationToken _) =>
                 _calls.Add($"{name}.resolve({string.Join(",", ids.Order())})"))
@@ -92,7 +94,7 @@ public class OwnIdAdoptionTests : IDisposable
     }
 
     [Fact]
-    public async Task EntryBatch_OffersEachTableTheOwnIdsOfItsTypeBeforeUpserting()
+    public async Task EntryBatch_OffersEachTableTheUploadedIdsThatNameARecordOfItsTypeBeforeUpserting()
     {
         var sg = LegacyKeyed<ISensorGlucoseRepository, SensorGlucose>("sg", Uuid);
         var mg = LegacyKeyed<IMeterGlucoseRepository, MeterGlucose>("mg");
@@ -100,16 +102,33 @@ public class OwnIdAdoptionTests : IDisposable
 
         await DecomposeEntriesAsync(sg, mg, cal,
         [
-            new Entry { Id = Uuid, Type = "sgv", Mills = 1_700_000_000_000, Sgv = 120, DataSource = DataSources.NightscoutConnector },
             new Entry { Id = "dexcom_7f3c2a91", Type = "sgv", Mills = 1_700_000_300_000, Sgv = 125 },
             new Entry { Id = UuidPrefix, Type = "mbg", Mills = 1_700_000_600_000, Mbg = 140 },
             new Entry { Id = "cal-1", Type = "cal", Mills = 1_700_000_900_000, Slope = 850 },
         ]);
 
         Lookups.Should().Equal(
-            $"sg.held({Uuid})", $"sg.find({Uuid})", $"sg.adopt({Uuid})",
             $"mg.held({UuidPrefix})", $"mg.resolve({UuidPrefix})", $"mg.find({UuidPrefix})",
             "sg.upsert", "mg.upsert", "cal.upsert");
+    }
+
+    /// <summary>A pulled copy may carry any id write-back sends, its record's whole uuid among them.</summary>
+    [Fact]
+    public async Task EntryBatch_OffersEachTableEveryPulledIdOfItsTypeBeforeUpserting()
+    {
+        using var pull = NightscoutPull.Begin();
+        var sg = LegacyKeyed<ISensorGlucoseRepository, SensorGlucose>("sg", Uuid);
+        var mg = LegacyKeyed<IMeterGlucoseRepository, MeterGlucose>("mg");
+        var cal = LegacyKeyed<ICalibrationRepository, Calibration>("cal");
+
+        await DecomposeEntriesAsync(sg, mg, cal,
+        [
+            Pulled(new Entry { Id = Uuid, Type = "sgv", Mills = 1_700_000_000_000, Sgv = 120 }),
+            Pulled(new Entry { Id = "cal-1", Type = "cal", Mills = 1_700_000_900_000, Slope = 850 }),
+        ]);
+
+        Lookups.Should().Equal(
+            $"sg.held({Uuid})", $"sg.find({Uuid})", $"sg.adopt({Uuid})", "cal.held(cal-1)", "sg.upsert", "cal.upsert");
     }
 
     [Fact]
@@ -253,11 +272,12 @@ public class OwnIdAdoptionTests : IDisposable
     [Fact]
     public async Task EntryBatch_MatchesAPulledCopyByItsIdentifierBeforeItsId()
     {
+        using var pull = NightscoutPull.Begin();
         var sg = LegacyKeyed<ISensorGlucoseRepository, SensorGlucose>("sg", Uuid);
         var mg = LegacyKeyed<IMeterGlucoseRepository, MeterGlucose>("mg");
         var cal = LegacyKeyed<ICalibrationRepository, Calibration>("cal");
         sg.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string> { "dexcom_7f3c2a91" });
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { "dexcom_7f3c2a91" }, new HashSet<string>()));
         List<SensorGlucose>? written = null;
         sg.Setup(r => r.BulkUpsertAsync(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback((IEnumerable<SensorGlucose> records, WriteOrigin _, CancellationToken _) => written = [.. records])
@@ -276,9 +296,10 @@ public class OwnIdAdoptionTests : IDisposable
     [Fact]
     public async Task DeviceStatus_MatchesAPulledCopyByAnIdentifierTheUsersDeletionHolds()
     {
+        using var pull = NightscoutPull.Begin();
         var (_, _, uploader, decompose) = DeviceStatuses();
         uploader.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string> { "loop_status_42" });
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { "loop_status_42" }, new HashSet<string>()));
         var status = Status("66f0a1b2c3d4e0f6a7b8c9d0");
         status.UpstreamIdentifier = "loop_status_42";
 
@@ -297,11 +318,12 @@ public class OwnIdAdoptionTests : IDisposable
     [Fact]
     public async Task EntryBatch_WritesNothingForAnEchoOfAReadingAnotherSourceStores()
     {
+        using var pull = NightscoutPull.Begin();
         var sg = LegacyKeyed<ISensorGlucoseRepository, SensorGlucose>("sg");
         var mg = LegacyKeyed<IMeterGlucoseRepository, MeterGlucose>("mg");
         var cal = LegacyKeyed<ICalibrationRepository, Calibration>("cal");
         sg.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string> { "dexcom_7f3c2a91" });
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { "dexcom_7f3c2a91" }, new HashSet<string>()));
         sg.Setup(r => r.GetLegacyIdsWriteBackMaySendAsync(
                 It.IsAny<IReadOnlyCollection<string>>(), DataSources.NightscoutConnector, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new WriteBackSendable("dexcom_7f3c2a91", null, null)]);
@@ -347,9 +369,10 @@ public class OwnIdAdoptionTests : IDisposable
     [Fact]
     public async Task DeviceStatus_WritesNothingForAnEchoOfAStatusAnotherSourceStores()
     {
+        using var pull = NightscoutPull.Begin();
         var (aps, _, _, decompose) = DeviceStatuses();
         aps.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string> { "loop_status_42" });
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { "loop_status_42" }, new HashSet<string>()));
         aps.Setup(r => r.GetLegacyIdsWriteBackMaySendAsync(
                 It.IsAny<IReadOnlyCollection<string>>(), DataSources.NightscoutConnector, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new WriteBackSendable("loop_status_42", null, null)]);
@@ -378,11 +401,12 @@ public class OwnIdAdoptionTests : IDisposable
     [Fact]
     public async Task EntryBatch_UpdatesAReadingWriteBackNeverSent()
     {
+        using var pull = NightscoutPull.Begin();
         var sg = LegacyKeyed<ISensorGlucoseRepository, SensorGlucose>("sg");
         var mg = LegacyKeyed<IMeterGlucoseRepository, MeterGlucose>("mg");
         var cal = LegacyKeyed<ICalibrationRepository, Calibration>("cal");
         sg.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string> { "5f1a2b3c4d5e6f7a8b9c0d1e" });
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { "5f1a2b3c4d5e6f7a8b9c0d1e" }, new HashSet<string>()));
         sg.Setup(r => r.GetLegacyIdsWriteBackMaySendAsync(
                 It.IsAny<IReadOnlyCollection<string>>(), DataSources.NightscoutConnector, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
@@ -400,9 +424,10 @@ public class OwnIdAdoptionTests : IDisposable
     [Fact]
     public async Task DeviceStatus_UpdatesAStatusWriteBackNeverSent()
     {
+        using var pull = NightscoutPull.Begin();
         var (aps, _, _, decompose) = DeviceStatuses();
         aps.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string> { "loop_status_42" });
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { "loop_status_42" }, new HashSet<string>()));
         aps.Setup(r => r.GetLegacyIdsWriteBackMaySendAsync(
                 It.IsAny<IReadOnlyCollection<string>>(), DataSources.NightscoutConnector, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);

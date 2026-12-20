@@ -17,7 +17,7 @@ public static class PatientDeviceMapper
     {
         return new PatientDeviceEntity
         {
-            Id = model.Id == Guid.Empty ? Guid.CreateVersion7() : model.Id,
+            Id = model.Id == Guid.Empty ? PatientDeviceIds.Next() : model.Id,
             DeviceCategory = model.DeviceCategory.ToString(),
             Manufacturer = model.Manufacturer,
             Model = model.Model,

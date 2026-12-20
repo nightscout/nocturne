@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using FluentAssertions;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Models;
@@ -29,6 +30,103 @@ public class UpstreamIdentityJsonTests
 
         json.TryGetProperty("_id", out _).Should().BeFalse();
         json.GetProperty("identifier").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    /// <summary>
+    /// The options under a resolver of their own, so how an activity is written is worked out again rather than read
+    /// from the type information an earlier test cached: options with the same resolver share one cache.
+    /// </summary>
+    private static JsonSerializerOptions Built() => new(UpstreamIdentityJson.Options)
+    {
+        TypeInfoResolver = new OwnResolver(UpstreamIdentityJson.Options.TypeInfoResolver!),
+    };
+
+    private sealed class OwnResolver(IJsonTypeInfoResolver resolver) : IJsonTypeInfoResolver
+    {
+        public JsonTypeInfo? GetTypeInfo(Type type, JsonSerializerOptions options) => resolver.GetTypeInfo(type, options);
+    }
+
+    [Theory]
+    [InlineData("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f", null, false)]
+    [InlineData("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f", "5f1a2b3c4d5e6f7a8b9c0d1e", true)]
+    [InlineData("5f1a2b3c4d5e6f7a8b9c0d1e", null, true)]
+    public void An_activity_goes_under_the_id_it_was_uploaded_as_and_has_an_id_only_when_that_is_an_ObjectId(
+        string id, string? uploadedAs, bool hasId)
+    {
+        var json = JsonSerializer.SerializeToElement(
+            new Activity { Id = id, UpstreamIdentifier = uploadedAs, Type = "running" }, Built());
+
+        json.GetProperty("identifier").GetString().Should().Be(uploadedAs ?? id);
+        json.TryGetProperty("_id", out var written).Should().Be(hasId);
+        if (hasId)
+            written.GetString().Should().Be(uploadedAs ?? id);
+    }
+
+    [Fact]
+    public void A_device_status_goes_under_its_own_id_as_its_identifier()
+    {
+        const string id = "5f1a2b3c4d5e6f7a8b9c0d1e";
+
+        var json = JsonSerializer.SerializeToElement(
+            new DeviceStatus { Id = id, CreatedAt = "2026-12-01T08:00:00.000Z", Device = "phone" }, Built());
+
+        json.GetProperty("identifier").GetString().Should().Be(id);
+        json.GetProperty("created_at").GetString().Should().Be("2026-12-01T08:00:00.000Z");
+    }
+
+    [Fact]
+    public void An_activity_keeps_what_else_its_uploader_sent_less_the_ids_it_is_written_with()
+    {
+        var activity = new Activity
+        {
+            Id = "health-1",
+            Type = "running",
+            AdditionalProperties = new()
+            {
+                ["identifier"] = "stale",
+                ["_id"] = "stale",
+                ["heartRate"] = 140,
+            },
+        };
+
+        var json = JsonSerializer.SerializeToElement(activity, Built());
+
+        json.EnumerateObject().Count(p => p.Name == "identifier").Should().Be(1);
+        json.GetProperty("identifier").GetString().Should().Be("health-1");
+        json.TryGetProperty("_id", out _).Should().BeFalse();
+        json.GetProperty("heartRate").GetInt32().Should().Be(140);
+    }
+
+    [Fact]
+    public void An_activity_with_no_created_at_goes_with_its_time()
+    {
+        var at = new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
+
+        var json = JsonSerializer.SerializeToElement(
+            new Activity { Id = "health-1", Mills = at.ToUnixTimeMilliseconds() }, Built());
+
+        json.GetProperty("created_at").GetString().Should().Be("2026-12-01T08:00:00.000Z");
+    }
+
+    [Fact]
+    public void An_activity_with_a_created_at_keeps_it()
+    {
+        var json = JsonSerializer.SerializeToElement(
+            new Activity { Id = "health-1", CreatedAt = "2026-12-01T09:30:00+02:00", Mills = 1 }, Built());
+
+        json.GetProperty("created_at").GetString().Should().Be("2026-12-01T09:30:00+02:00");
+    }
+
+    [Theory]
+    [InlineData(Nocturne.Core.Constants.DataSources.NightscoutConnector, null)]
+    [InlineData("phone", "phone")]
+    public void An_activity_names_who_entered_it_unless_that_is_the_connector_it_was_pulled_by(string enteredBy, string? written)
+    {
+        var json = JsonSerializer.SerializeToElement(
+            new Activity { Id = "health-1", EnteredBy = enteredBy }, Built());
+
+        (json.TryGetProperty("enteredBy", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null)
+            .Should().Be(written);
     }
 
     [Theory]
@@ -139,8 +237,8 @@ public class UpstreamIdentityJsonTests
     {
         var treatment = new Treatment { Id = "65a1b2c3d4e5f60718293a4b", EventType = "Note", Notes = "kept" };
 
-        var idOnly = UpstreamIdentityJson.TreatmentPayload(treatment, "66b000000000000000000001", null);
-        var identifierOnly = UpstreamIdentityJson.TreatmentPayload(treatment, null, "syn-3a7c");
+        var idOnly = UpstreamIdentityJson.Payload(treatment, "66b000000000000000000001", null);
+        var identifierOnly = UpstreamIdentityJson.Payload(treatment, null, "syn-3a7c");
 
         ((string?)idOnly["_id"], idOnly.ContainsKey("identifier"), (string?)idOnly["notes"])
             .Should().Be(("66b000000000000000000001", false, "kept"));

@@ -101,6 +101,13 @@ internal sealed class ActiveProfileResolver : IActiveProfileResolver
     }
 
     /// <inheritdoc />
+    public async Task<ActiveProfileAt> GetPermanentActiveAtAsync(long timeMills, CancellationToken ct = default)
+    {
+        var active = await _activations.GetPermanentAtAsync(timeMills, ct);
+        return new ActiveProfileAt((await _stores.GetAsync(ct)).StoreFor(active?.ProfileName, timeMills), active);
+    }
+
+    /// <inheritdoc />
     /// <remarks>
     /// An effective activation uploaded without the insulin falls back to the requested activation
     /// it confirms, which an uploader may have sent it on instead.

@@ -7,6 +7,7 @@
   import { Rect, Text } from "layerchart";
   import { paint, staticText, type StaticTheme } from "../../theme/static-theme.js";
   import type { StackedBarSegment } from "../StackedBar.svelte";
+  import { wholePercent } from "../../format.js";
 
   interface Props {
     theme: StaticTheme;
@@ -16,10 +17,11 @@
     width: number;
     height: number;
     max?: number;
+    locale: string;
     formatValue?: (value: number) => string;
   }
 
-  let { theme, segments, x, y, width, height, max = 100, formatValue = (v: number) => `${Math.round(v)}%` }: Props = $props();
+  let { theme, segments, x, y, width, height, max = 100, locale, formatValue = (v: number) => wholePercent(v, locale) }: Props = $props();
 
   const text = $derived(staticText(theme));
   const total = $derived(Math.max(max, segments.reduce((sum, s) => sum + Math.max(0, s.value), 0)));

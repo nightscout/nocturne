@@ -10,5 +10,5 @@ src/lib/api/api-client.generated.ts
 coverage/
 .impeccable/hook.cache.json
 
-# Rewritten by their tests with JSON.stringify
+# Rewritten by their tests
 src/**/*.fixture.json

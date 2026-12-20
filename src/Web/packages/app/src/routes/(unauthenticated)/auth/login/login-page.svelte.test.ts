@@ -159,18 +159,41 @@ describe("Login page", () => {
       .toHaveTextContent(
         "Nocturne has no account for that sign-in. To get an account, use an invite link."
       );
-    await expect.element(notice).not.toHaveTextContent("You are not a member of this site.");
+    await expect.element(notice).not.toHaveTextContent("Nocturne has no member with this sign-in.");
   });
 
-  it("says the person is not a member when a provider sign-in is refused on a host with a tenant", async () => {
+  it("says the site has no member with the sign-in, and how to add it, when a provider sign-in is refused on a host with a tenant", async () => {
     refusedWith("not_a_member");
 
     const notice = page.getByTestId("sign-in-refused");
     await expect
       .element(notice)
-      .toHaveTextContent("You are not a member of this site. Ask the site owner for access.");
+      .toHaveTextContent(
+        "Nocturne has no member with this sign-in. If this is your site, sign in another way and add this sign-in under Account, Linked sign-in methods. Otherwise ask the site owner for an invite link."
+      );
     await expect.element(notice).not.toHaveTextContent("Nocturne has no account for that sign-in");
     await expect.element(page.getByTestId("request-membership-link")).toBeInTheDocument();
+  });
+
+  it("tells a person whose provider email is an account's to sign in the usual way one time", async () => {
+    state.url = new URL("http://sam.localhost/auth/login?returnUrl=%2Fcalendar");
+    render(LoginPage, { data: { identityOffer: { providerName: "GitHub" } } } as never);
+
+    const notice = page.getByTestId("sign-in-account-match");
+    await expect.element(notice).toHaveTextContent("You already have an account");
+    await expect
+      .element(notice)
+      .toHaveTextContent(
+        "Sign in one time with your usual method. Then Nocturne asks if you want to add GitHub as a sign-in method."
+      );
+    await expect.element(page.getByTestId("sign-in-refused")).not.toBeInTheDocument();
+  });
+
+  it("shows no account notice from the address alone", async () => {
+    refusedWith("account_match");
+
+    await expect.element(page.getByTestId("sign-in-card")).toBeVisible();
+    await expect.element(page.getByTestId("sign-in-account-match")).not.toBeInTheDocument();
   });
 
   it("shows no refusal for a reason it does not know, and never prints the reason", async () => {

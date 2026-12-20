@@ -317,7 +317,7 @@ function propertyLabels(): Record<ConnectorPropertyKeyName, PropertyLabels> {
     },
     WriteBackEnabled: {
       label: "Enable write-back",
-      description: "Allow writing data back to the source service",
+      description: "Send the records you add or change in Nocturne to the source",
     },
     WriteBackBatchSize: {
       label: "Write-back batch size",

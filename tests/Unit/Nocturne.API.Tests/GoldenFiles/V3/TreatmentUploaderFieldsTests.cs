@@ -137,6 +137,57 @@ public class TreatmentUploaderFieldsTests : GoldenFileTestBase
         }
     }
 
+    /// <summary>The fields an uploader finds its own record by when it reads it back, as Loop, Trio, AAPS and xDrip send them.</summary>
+    private static readonly Dictionary<string, object?> OwnIds = new()
+    {
+        ["syncIdentifier"] = "sync-1",
+        ["pumpId"] = 4102L,
+        ["pumpType"] = "OMNIPOD_DASH",
+        ["pumpSerial"] = "serial-1",
+        ["endId"] = 4103L,
+        ["NSCLIENT_ID"] = "client-1",
+        ["uuid"] = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f",
+    };
+
+    [Theory]
+    [MemberData(nameof(Records))]
+    public async Task UploadedWithTheIdsItsUploaderKnowsItBy_ServesEach(string record, string version)
+    {
+        var served = await UploadAndReadAsync(record, version, OwnIds);
+
+        ServesOwnIds(served);
+    }
+
+    /// <summary>A record sent back by its id carries the ids its uploader knows it by, so they reach Nightscout too.</summary>
+    public static TheoryData<string> Kinds() => [.. Payloads.Keys];
+
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public async Task PutWithTheIdsItsUploaderKnowsItBy_KeepsEach(string record)
+    {
+        var uploaded = await UploadAndReadAsync(record, "v1", OwnIds);
+        var edited = JsonSerializer.Deserialize<Dictionary<string, object?>>(uploaded.GetRawText())!;
+        edited["notes"] = "edited";
+
+        var put = await PutJsonAsync("/api/v1/treatments", edited);
+        await put.ShouldSucceedAsync();
+
+        var list = await Client.GetAsync($"/api/v1/treatments?find[date]={Date}&count=10");
+        var served = JsonDocument.Parse(await list.ShouldSucceedAsync()).RootElement.EnumerateArray()
+            .Single(t => t.GetProperty("_id").GetString() == uploaded.GetProperty("_id").GetString());
+        Served(served, "notes").Should().Be("edited");
+        ServesOwnIds(served);
+    }
+
+    private static void ServesOwnIds(JsonElement served)
+    {
+        foreach (var (field, value) in OwnIds)
+        {
+            served.TryGetProperty(field, out var kept).Should().BeTrue(field);
+            kept.GetRawText().Should().Be(JsonSerializer.Serialize(value), field);
+        }
+    }
+
     public static TheoryData<string> DeviceEventTypes()
     {
         var data = new TheoryData<string>();

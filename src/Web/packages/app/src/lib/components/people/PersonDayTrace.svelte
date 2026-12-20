@@ -13,7 +13,7 @@
   const DAY_MS = 24 * 60 * 60 * 1000;
 
   const points = $derived(tracePoints(detail.readings));
-  const thresholds = $derived(traceThresholds(detail.person?.thresholds, points));
+  const thresholds = $derived(traceThresholds(detail.person?.thresholds));
   const day = $derived.by(() => {
     const endMills = detail.to ? new Date(detail.to).getTime() : Date.now();
     const startMills = detail.from ? new Date(detail.from).getTime() : endMills - DAY_MS;

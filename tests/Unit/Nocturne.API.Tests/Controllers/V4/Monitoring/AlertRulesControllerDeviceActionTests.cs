@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Models.Requests.V4;
@@ -40,6 +41,7 @@ public class AlertRulesControllerDeviceActionTests
         var factory = new TestNocturneDbContextFactory(ctx);
 
         return new AlertRulesController(
+            TestRelayGate.Off,
             factory,
             new TenantMembershipRepository(factory, AccountLinkRoutes.Off),
             new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System),

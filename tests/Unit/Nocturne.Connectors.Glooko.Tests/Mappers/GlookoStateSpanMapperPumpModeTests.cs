@@ -4,6 +4,7 @@ using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -16,7 +17,7 @@ public class GlookoStateSpanMapperPumpModeTests
     public GlookoStateSpanMapperPumpModeTests()
     {
         var config = new GlookoConnectorConfiguration { TimezoneOffset = 0 };
-        var timeMapper = new GlookoTimeMapper(config, NullLogger.Instance);
+        var timeMapper = OneZoneGlookoTime.Unzoned(config);
         _mapper = new GlookoStateSpanMapper(ConnectorSource, timeMapper, NullLogger.Instance);
     }
 

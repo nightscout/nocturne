@@ -31,8 +31,60 @@ public enum ConnectorSyncReason
     /// <summary>A setting holds a character that cannot go in a request header.</summary>
     SettingsNotSendable,
 
-    /// <summary>The vendor refused the sign-in.</summary>
+    /// <summary>A sign-in failed, with no word on why.</summary>
+    /// <remarks>
+    /// Nothing records it: a sign-in failure names one of the <c>SignIn</c> members below. It stays
+    /// so a health row that holds it still reads back.
+    /// </remarks>
     SignInFailed,
+
+    /// <summary>
+    /// The source refused the user name or password: it answered 401 or 403, or a body its provider
+    /// reads as a refusal.
+    /// </summary>
+    SignInCredentialsRefused,
+
+    /// <summary>The source refused the API secret or token that a sign-in sends in place of a password.</summary>
+    SignInSecretRefused,
+
+    /// <summary>The source said the account is locked after too many refused sign-ins.</summary>
+    SignInAccountLocked,
+
+    /// <summary>
+    /// The saved sign-in expired or was revoked, and nothing saved can replace it, so only the person
+    /// can, by connecting again.
+    /// </summary>
+    SignInReconnectRequired,
+
+    /// <summary>
+    /// The source accepted the credentials but asks the person to act on its own app or site first,
+    /// such as accepting new terms or setting a new password.
+    /// </summary>
+    SignInAccountActionRequired,
+
+    /// <summary>
+    /// The source refused the sign-in on the configured server, and its own lookup names another
+    /// server for the account.
+    /// </summary>
+    SignInWrongServer,
+
+    /// <summary>
+    /// The source or something in front of it refused the request for a reason other than the
+    /// credentials, such as a firewall or an IP rule.
+    /// </summary>
+    SignInBlocked,
+
+    /// <summary>Nothing at the configured address answered as the source.</summary>
+    SignInWrongAddress,
+
+    /// <summary>The saved account the source signed in to cannot be used, and only setting the connector up again replaces it.</summary>
+    SignInSavedAccountUnusable,
+
+    /// <summary>
+    /// The source could not be signed in to. Says nothing about the credentials, so its text never
+    /// sends a person to their password.
+    /// </summary>
+    SignInUnavailable,
 
     /// <summary>A fetch from the vendor failed.</summary>
     FetchFailed,

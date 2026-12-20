@@ -707,12 +707,12 @@ public static class Scope
         {
             if (!IsValid(scope))
             {
-                throw new ArgumentException($"Scope '{scope}' is not a recognised scope.");
+                throw new InputRefusedException($"Scope '{scope}' is not a recognised scope.");
             }
 
             if (grantType == OAuthGrantTypes.Guest && !AllowedGuestScopes.Contains(scope))
             {
-                throw new ArgumentException(
+                throw new InputRefusedException(
                     $"Scope '{scope}' is not allowed for guest links. Only read scopes are permitted.");
             }
         }

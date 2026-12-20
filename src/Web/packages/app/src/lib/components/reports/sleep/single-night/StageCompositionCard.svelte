@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { wholePercent, wholePercentRange } from "#lib/utils/formatting.js";
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import ChartPie from "@lucide/svelte/icons/chart-pie";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
@@ -95,7 +96,7 @@
           <span class="ml-auto tabular-nums text-muted-foreground">
             {formatMinutesDuration(row.minutes)}
           </span>
-          <span class="w-12 text-right tabular-nums font-medium">{Math.round(row.pct)}%</span>
+          <span class="w-12 text-right tabular-nums font-medium">{wholePercent(row.pct)}</span>
         </div>
         {#if row.band}
           <div class="relative h-1.5 w-full rounded-full bg-muted">
@@ -115,7 +116,7 @@
           </div>
           <p class="text-xs text-muted-foreground">
             Typical range{referenceLabel ? ` (${referenceLabel})` : ""}
-            {Math.round(row.band.min)}–{Math.round(row.band.max)}%
+            {wholePercentRange(row.band.min, row.band.max)}
           </p>
         {/if}
       </div>

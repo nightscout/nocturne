@@ -1,18 +1,12 @@
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Moq;
-using Nocturne.API.Configuration;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Infrastructure.Data.Repositories;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -28,19 +22,7 @@ public sealed class TenantServiceProvisionOwnerTests : IDisposable
 
     /// <param name="units">The factory the provision commits through, the database's own by default.</param>
     /// <param name="configured">What the provider sync left, nothing by default.</param>
-    private TenantService Provisioner(INocturneDbContextFactory? units = null, ConfiguredOidcProviderIds? configured = null) => new(
-        units ?? _db.ContextFactory.AsNocturneFactory(),
-        new TenantRepository(_db.ContextFactory.AsNocturneFactory()),
-        new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off),
-        new SubjectRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
-        new MemoryCache(new MemoryCacheOptions()),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(
-            new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-        TimeProvider.System,
-        NullLogger<TenantService>.Instance, AccountLinkRoutes.Off, InertTeamStaff.Announcer(), configured ?? new ConfiguredOidcProviderIds());
+    private TenantService Provisioner(INocturneDbContextFactory? units = null, ConfiguredOidcProviderIds? configured = null) => TestTenantService.Build(units ?? _db.ContextFactory.AsNocturneFactory(), _db.ContextFactory.AsNocturneFactory(), configuredProviders: configured);
 
     private async Task<Guid> SeedSubjectAsync(string email)
     {
@@ -142,7 +124,7 @@ public sealed class TenantServiceProvisionOwnerTests : IDisposable
             "alpha", "Alpha", "alpha-owner", "owner@example.com",
             Passkey(existing), oidcIdentity: null);
 
-        await act.Should().ThrowAsync<ProvisionConflictException>();
+        (await act.Should().ThrowAsync<ProvisionConflictException>()).Which.Message.Should().NotContain(existing.ToString());
         await using var db = _db.CreateContext();
         (await db.Tenants.AnyAsync(t => t.Slug == "alpha")).Should().BeFalse();
         (await db.PasskeyCredentials.AnyAsync()).Should().BeFalse();

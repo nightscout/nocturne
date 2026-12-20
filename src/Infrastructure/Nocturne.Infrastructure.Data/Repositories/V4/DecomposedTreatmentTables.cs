@@ -83,9 +83,6 @@ public static class DecomposedTreatmentTables
 /// <summary>A legacy id one of <see cref="DecomposedTreatmentTables"/> stores, and its row's event time.</summary>
 public sealed record StoredLegacyId(string LegacyId, DateTime At);
 
-/// <summary>A live row of a record write-back sends, the documents of that send, and what the row stores of earlier ones.</summary>
-internal sealed record SentRow(Guid Id, IReadOnlyList<string> Documents, string? Stored);
-
 /// <summary>One of <see cref="DecomposedTreatmentTables"/>.</summary>
 public abstract class DecomposedTreatmentTable(Type model)
 {
@@ -156,24 +153,16 @@ public abstract class DecomposedTreatmentTable(Type model)
     internal abstract Task<List<(Guid Id, Guid CorrelationId)>> CorrelationsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct);
 
     /// <summary>
-    /// The live rows of a record of <paramref name="byRow"/>, <paramref name="byLegacyId"/> or, unkeyed,
-    /// <paramref name="byCorrelation"/>, matched in that order, each with its record's documents and
-    /// what it stores (<see cref="WriteBackFingerprint"/>).
+    /// Stamps the live rows of a record of <paramref name="stamp"/>, matched by their own id, their legacy id
+    /// or, unkeyed, <paramref name="byCorrelation"/>, in that order.
     /// </summary>
-    internal abstract Task<List<SentRow>> SentRowsAsync(
+    internal abstract Task StampSentAsync(
         NocturneDbContext db,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> byLegacyId,
-        IReadOnlyDictionary<Guid, IReadOnlyList<string>> byRow,
-        IReadOnlyDictionary<Guid, IReadOnlyList<string>> byCorrelation,
+        WriteBackSentStamp stamp,
+        IReadOnlyDictionary<Guid, WriteBackSentRecord> byCorrelation,
         CancellationToken ct);
 
-    /// <summary>Sets what each row of <paramref name="stored"/> stores of write-back, in one statement.</summary>
-    internal abstract Task StampSentAsync(NocturneDbContext db, IReadOnlyDictionary<Guid, string> stored, CancellationToken ct);
-
-    /// <summary>The ids of <paramref name="legacyIds"/> a row of this table holds a sent fingerprint under.</summary>
-    internal abstract Task<List<string>> SentUpstreamAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
-
-    /// <summary>The ids of this table's live rows among <paramref name="rowIds"/> that hold a sent fingerprint.</summary>
+    /// <summary>The ids of this table's live rows among <paramref name="rowIds"/> that hold a send upstream accepted.</summary>
     internal abstract Task<List<Guid>> SentLiveRowsAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct);
 
     /// <summary>This source's live rows and user tombstones under <paramref name="legacyIds"/>.</summary>
@@ -280,15 +269,14 @@ internal sealed class DecomposedTreatmentTable<T>(
             .Select(e => (e.Id, e.CorrelationId))
             .ToList();
 
-    internal override async Task<List<SentRow>> SentRowsAsync(
+    internal override async Task StampSentAsync(
         NocturneDbContext db,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> byLegacyId,
-        IReadOnlyDictionary<Guid, IReadOnlyList<string>> byRow,
-        IReadOnlyDictionary<Guid, IReadOnlyList<string>> byCorrelation,
+        WriteBackSentStamp stamp,
+        IReadOnlyDictionary<Guid, WriteBackSentRecord> byCorrelation,
         CancellationToken ct)
     {
-        var ids = LegacyIdCase.LookupForms(byLegacyId.Keys);
-        Guid[] rowIds = [.. byRow.Keys];
+        var ids = LegacyIdCase.LookupForms(stamp.ByLegacyId.Keys);
+        Guid[] rowIds = [.. stamp.ByRow.Keys];
         Guid[] groups = [.. byCorrelation.Keys];
         var rows = await rowsOf(db).AsNoTracking()
             .Where(e => (e.LegacyId != null && ids.Contains(e.LegacyId))
@@ -300,41 +288,18 @@ internal sealed class DecomposedTreatmentTable<T>(
         var sent = new List<SentRow>(rows.Count);
         foreach (var row in rows)
         {
-            if (byRow.TryGetValue(row.Id, out var documents)
-                || (row.LegacyId is { } legacyId && byLegacyId.TryGetValue(legacyId, out documents))
-                || (row.LegacyId is null && row.CorrelationId is { } group && byCorrelation.TryGetValue(group, out documents)))
-                sent.Add(new SentRow(row.Id, documents, row.WriteBackSentFingerprint));
+            var record = stamp.ByRow.GetValueOrDefault(row.Id) ?? stamp.NamedBy(row.LegacyId)
+                ?? (row.LegacyId is null && row.CorrelationId is { } group ? byCorrelation.GetValueOrDefault(group) : null);
+            if (record is not null)
+                sent.Add(new SentRow(row.Id, record, row.WriteBackSentFingerprint));
         }
 
-        return sent;
-    }
-
-    internal override async Task StampSentAsync(NocturneDbContext db, IReadOnlyDictionary<Guid, string> stored, CancellationToken ct)
-    {
-        if (stored.Count == 0)
-            return;
-
-        Guid[] rowIds = [.. stored.Keys];
-        string[] values = [.. stored.Values];
-        await rowsOf(db)
-            .Where(e => rowIds.Contains(e.Id))
-            .ExecuteUpdateAsync(u => u.SetProperty(
-                e => e.WriteBackSentFingerprint, e => values[Array.IndexOf(rowIds, e.Id)]), ct);
-    }
-
-    internal override Task<List<string>> SentUpstreamAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
-    {
-        var forms = LegacyIdCase.LookupForms(legacyIds);
-        return rowsOf(db).IncludingDeleted().AsNoTracking()
-            .Where(e => e.LegacyId != null && forms.Contains(e.LegacyId) && e.WriteBackSentFingerprint != null)
-            .Select(e => e.LegacyId!)
-            .Distinct()
-            .ToListAsync(ct);
+        await stamp.WriteAsync(rowsOf(db), sent, ct);
     }
 
     internal override Task<List<Guid>> SentLiveRowsAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct)
-        => rowsOf(db).AsNoTracking()
-            .Where(e => rowIds.Contains(e.Id) && e.DeletedAt == null && e.WriteBackSentFingerprint != null)
+        => rowsOf(db).AsNoTracking().WhereSendAccepted()
+            .Where(e => rowIds.Contains(e.Id) && e.DeletedAt == null)
             .Select(e => e.Id)
             .ToListAsync(ct);
 

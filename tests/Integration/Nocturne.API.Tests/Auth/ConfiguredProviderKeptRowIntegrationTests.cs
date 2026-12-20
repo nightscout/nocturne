@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Relay;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
@@ -95,7 +96,7 @@ public class ConfiguredProviderKeptRowIntegrationTests : ApiIntegrationTestBase
 
         var service = new OidcProviderService(
             repository, Mock.Of<IHttpClientFactory>(), NullLogger<OidcProviderService>.Instance,
-            new EphemeralDataProtectionProvider(), options, ids);
+            new EphemeralDataProtectionProvider(), options, ids, Mock.Of<IRelaySignIn>());
         var served = (await service.GetEnabledProvidersAsync()).Single();
         return (service, served);
     }

@@ -369,7 +369,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         {
             var result = await CreateService(ctx).DeleteConnectorDataAsync(ConnectorId);
             result.Success.Should().BeTrue();
-            result.DeletedCounts["Profiles"].Should().Be(5);
+            result.DeletedCounts["Profiles"].Should().Be(1);
         }
 
         await using var db = NewContext();
@@ -379,7 +379,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
     }
 
     [Fact]
-    public async Task Summary_CountsTheSourcesTherapySettingsAndSchedulesUnderProfiles()
+    public async Task Summary_CountsEachOfTheSourcesProfileStoresOnceUnderProfiles()
     {
         SeedProfileRows(_deviceId, "Imported");
         SeedProfileRows("loop", "Loop");
@@ -387,7 +387,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         await using var ctx = NewContext();
         var summary = await CreateService(ctx).GetConnectorDataSummaryAsync(ConnectorId);
 
-        summary.RecordCounts.Should().BeEquivalentTo(new Dictionary<string, long> { ["Profiles"] = 5 });
+        summary.RecordCounts.Should().BeEquivalentTo(new Dictionary<string, long> { ["Profiles"] = 1 });
     }
 
     [Fact]
@@ -1219,6 +1219,26 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
 
         await using var db = NewContext();
         (await db.RemoteControlRegistrations.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task DeleteDataSourceData_FindsASourceWhoseOnlyLiveRowsAreSchedulesItsSettingsRowLeftBehind()
+    {
+        SeedProfileRows("orphan-source", "Imported");
+        await using (var seed = NewContext())
+            await seed.TherapySettings.Where(e => e.DataSource == "orphan-source")
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.DeletedAt, DateTime.UtcNow));
+
+        await using (var ctx = NewContext())
+        {
+            var result = await CreateService(ctx).DeleteDataSourceDataAsync("orphan-source");
+
+            result.Success.Should().BeTrue();
+            result.DeletedCounts.Should().Equal(new Dictionary<string, long> { ["Profiles"] = 1 });
+        }
+
+        await using var db = NewContext();
+        (await LiveProfileRowsAsync(db, "orphan-source")).Should().Equal(0, 0, 0, 0, 0);
     }
 
     private static Nocturne.Core.Models.V4.RemoteControlRegistration Registered(string dataSource) => new()

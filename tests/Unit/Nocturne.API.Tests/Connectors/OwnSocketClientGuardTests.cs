@@ -58,6 +58,10 @@ public class OwnSocketClientGuardTests
         [Listeners + "NocturneRemoteConnectorBackgroundService.cs"] =
             "SendThroughConnectorClient takes over the hub connection's requests and its WebSocket " +
             "(NocturneRemoteRealtimeListenerTests)",
+        ["src/API/Nocturne.API/Services/Relay/RelaySocket.cs"] =
+            "the Nocturne Relay socket, not a connector's: it connects only to Nocturne Relay's address " +
+            "(RelayOptions.BaseUrl), which no member can set, with the headers RelayClient " +
+            "signs (RelayWorkerTests)",
     };
 
     [Fact]

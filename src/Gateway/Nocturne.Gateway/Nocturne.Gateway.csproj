@@ -11,11 +11,6 @@
     <!-- The Web SDK defaults to Server GC; the prebuilt image ran Workstation GC, and the gateway
          shares a small box with Postgres and the web app. -->
     <ServerGarbageCollection>false</ServerGarbageCollection>
-    <!-- Nothing in the published layer names the commit, so a merge that leaves the gateway alone
-         publishes the same image. -->
-    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <EnableSourceLink>false</EnableSourceLink>
-    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <EnableSdkContainerSupport>true</EnableSdkContainerSupport>
     <RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
     <ContainerRepository>nocturne-gateway</ContainerRepository>

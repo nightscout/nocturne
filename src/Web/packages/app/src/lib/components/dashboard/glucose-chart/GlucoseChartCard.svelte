@@ -25,7 +25,9 @@
   } from "#lib/stores/appearance-store.svelte.js";
   import {
     GlucoseChartView,
+    PredictionDisplayMode as ForecastMode,
     createLegendState,
+    forecastFor,
     plotPadding,
     type TransformedChartData,
   } from "@nocturne/charts";
@@ -227,6 +229,11 @@
   const effectiveShowPredictions = $derived(
     showPredictions && engine.effectiveShowPredictions && !print.active
   );
+  const predictionOptions = $derived({
+    show: effectiveShowPredictions,
+    displayMode: predictionDisplayMode.current,
+    enabled: predictionEnabled.current,
+  });
 
   // The controls' line is held until the prediction status says nothing will fill it.
   const reservePredictionControls = $derived(
@@ -272,16 +279,10 @@
   }
 
   // ===== MINI OVERVIEW DATA =====
-  const miniPredictionData = $derived.by(() => {
-    if (!effectiveShowPredictions || !engine.predictionData?.curves?.main) {
-      return null;
-    }
-    return engine.predictionData.curves.main.map((p) => ({
-      time: new Date(p.timestamp),
-      value: p.value,
-    }));
-  });
-
+  const miniForecast = $derived(
+    forecastFor(predictionOptions, engine.predictionData, ForecastMode.Main) ?? []
+  );
+  const miniAxisMax = $derived(engine.glucoseAxisMaxOver(engine.fullXDomain, miniForecast));
   const miniSelectedDomain = $derived<[Date, Date]>(
     brushDomain ?? [
       engine.displayDateRangeWithPredictions.from,
@@ -371,11 +372,7 @@
         areaMode: chartAreaMode.current,
         areaOpacity: chartAreaOpacity.current,
       }}
-      predictions={{
-        show: effectiveShowPredictions,
-        displayMode: predictionDisplayMode.current,
-        enabled: predictionEnabled.current,
-      }}
+      predictions={predictionOptions}
       onMarkerClick={handleMarkerClick}
       onTimeClick={openDayInReview}
     >
@@ -388,17 +385,16 @@
         {/if}
       {/snippet}
       {#snippet belowPlot()}
-        {#if engine.glucoseData.length > 0 && engine.thresholds.glucoseYMax !== null}
+        {#if engine.glucoseData.length > 0}
           <MiniOverviewChart
             variant={nightscout ? "nightscout" : "default"}
             data={engine.glucoseData}
             fullXDomain={[engine.fullXDomain.from, engine.fullXDomain.to]}
             selectedXDomain={miniSelectedDomain}
-            yDomain={[0, engine.thresholds.glucoseYMax]}
+            yDomain={[0, miniAxisMax]}
             expanded={true}
             onSelectionChange={(domain) => handleMiniChartBrush(domain)}
-            predictionData={miniPredictionData}
-            showPredictions={effectiveShowPredictions && predictionEnabled.current}
+            forecast={miniForecast}
             {isZoomed}
             thresholds={engine.thresholds}
             lineColorMode={chartLineColorMode.current}

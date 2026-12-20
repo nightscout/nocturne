@@ -78,10 +78,10 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     private Task SaveAsync(NocturneDbContext db, CancellationToken ct) =>
         _unit is null ? db.SaveChangesAsync(ct) : Task.CompletedTask;
 
-    private IQueryable<TenantMemberEntity> Members(NocturneDbContext db) =>
+    private static IQueryable<TenantMemberEntity> Members(NocturneDbContext db) =>
         db.TenantMembers.AsNoTracking();
 
-    private IQueryable<TenantMemberEntity> MembersWithDetails(NocturneDbContext db) =>
+    private static IQueryable<TenantMemberEntity> MembersWithDetails(NocturneDbContext db) =>
         WithReasons(Members(db)
             .Include(m => m.Subject).ThenInclude(s => s!.RemoteAccount).ThenInclude(a => a!.Peer)
             .Include(m => m.MemberRoles).ThenInclude(mr => mr.TenantRole));
@@ -403,8 +403,21 @@ public class TenantMembershipRepository : ITenantMembershipRepository
 
     /// <inheritdoc/>
     public virtual async Task<bool> IsDirectMemberAsync(Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct) =>
-        await FindMemberAsync(tenantId, subjectId, ct) is { DirectReason: { } direct }
-        && !MembershipLiveness.HasEnded(direct.AccessEndsAt, now);
+        await FindMemberAsync(tenantId, subjectId, ct) is { } member && DirectInForce(member, now) is not null;
+
+    /// <summary>
+    /// The direct reason <paramref name="subjectId"/> holds on <paramref name="tenantId"/>, read on
+    /// <paramref name="db"/>; null when they hold none or it has ended at <paramref name="now"/>.
+    /// </summary>
+    internal static async Task<TenantMemberReasonRecord?> DirectReasonInForceAsync(
+        NocturneDbContext db, Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct) =>
+        ToMember(await MembersWithDetails(db)
+            .FirstOrDefaultAsync(m => m.TenantId == tenantId && m.SubjectId == subjectId, ct)) is { } member
+            ? DirectInForce(member, now)
+            : null;
+
+    private static TenantMemberReasonRecord? DirectInForce(TenantMemberRecord member, DateTime now) =>
+        member.DirectReason is { } direct && !MembershipLiveness.HasEnded(direct.AccessEndsAt, now) ? direct : null;
 
     /// <inheritdoc/>
     public virtual Task<bool> IsMemberAsync(Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct) =>
@@ -740,7 +753,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             return OwnerGuardedChange.Changed;
         }, ct);
 
-    private static Task<bool> GivesOwnerAsync(NocturneDbContext db, Guid tenantId, IReadOnlyCollection<Guid> roleIds, CancellationToken ct) =>
+    internal static Task<bool> GivesOwnerAsync(NocturneDbContext db, Guid tenantId, IReadOnlyCollection<Guid> roleIds, CancellationToken ct) =>
         db.TenantRoles.AsNoTracking().AnyAsync(r => r.TenantId == tenantId && r.Slug == RoleSeeds.Owner && roleIds.Contains(r.Id), ct);
 
     /// <summary>Stages the replacement of the roles <paramref name="direct"/>, the member's direct reason, gives.</summary>
@@ -869,9 +882,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         var rows = await db.TenantMembers.AsNoTracking()
             .LiveAt(now)
             .Where(m => m.SubjectId == subjectId && (!activeOnly || m.Tenant!.IsActive))
-            .OrderByDescending(TenantOwnerFilter.Owns)
-            .ThenBy(m => m.SysCreatedAt)
-            .ThenBy(m => m.Tenant!.Slug)
+            .InSubjectListOrder()
             .Select(m => new { Tenant = m.Tenant!, m.Tenant!.DemoConfig })
             .ToListAsync(ct);
         return rows.Select(r =>
@@ -892,6 +903,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             .Include(m => m.Subject)
             .Include(m => m.MemberRoles).ThenInclude(mr => mr.TenantRole)
             .Where(m => m.SubjectId == subjectId)
+            .InSubjectListOrder()
             .ToListAsync(ct);
         return memberships
             .Where(m => m.Tenant is not null)

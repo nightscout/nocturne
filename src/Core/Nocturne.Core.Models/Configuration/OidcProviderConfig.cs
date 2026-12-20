@@ -31,6 +31,12 @@ public class OidcProviderConfig
     public OAuth2ProviderSettings? OAuth2 { get; set; }
 
     /// <summary>
+    /// Team and key IDs for Sign in with Apple. Required when <see cref="ProviderType"/> is
+    /// <see cref="OidcProviderType.Apple"/>; <see cref="ClientSecret"/> then holds the <c>.p8</c> key.
+    /// </summary>
+    public AppleProviderSettings? Apple { get; set; }
+
+    /// <summary>
     /// Issuer URL. OIDC discovery base; for OAuth2 the stable identity namespace (e.g. <c>https://github.com</c>).
     /// </summary>
     public string IssuerUrl { get; set; } = string.Empty;
@@ -55,6 +61,12 @@ public class OidcProviderConfig
 
     /// <summary>Whether this provider is enabled for login.</summary>
     public bool IsEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Whether this provider's verified email may find an existing account for an identity no
+    /// account holds yet. Unset, it follows <see cref="OidcEmailTrust.IsTrustedByDefault"/>.
+    /// </summary>
+    public bool? TrustEmailForAccountMatching { get; set; }
 
     /// <summary>Display order in the login UI (lower numbers appear first).</summary>
     public int DisplayOrder { get; set; } = 0;

@@ -1,30 +1,36 @@
+import {
+  deferredQuery,
+  remoteQuery,
+  type RemoteQueryStub,
+} from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, describe, it, expect, vi } from "vitest";
 
-const predictionStatus = vi.hoisted(() => ({
-  next: Promise.resolve({ available: false }),
-}));
-const unavailable = predictionStatus.next;
+type Status = { available: boolean };
 
-vi.mock("#lib/api/chart-data.remote.js", () => ({
-  getChartData: vi.fn(async () =>
-    (await import("@nocturne/charts/core")).transformChartData({
-      maxBasalRate: 0,
-      maxIob: 0,
-      minIob: 0,
-      maxCob: 0,
-    })
-  ),
-}));
+const predictionStatus = vi.hoisted(() => ({ held: null as RemoteQueryStub<Status> | null }));
+
+function holdStatus() {
+  const { query, settle } = deferredQuery<Status>();
+  predictionStatus.held = query;
+  return settle;
+}
+
+vi.mock("#lib/api/chart-data.remote.js", async () => {
+  const { emptyChartDataQuery } = await import("#lib/test-stubs/empty-chart-data.js");
+  return { getChartData: vi.fn(() => emptyChartDataQuery()) };
+});
 vi.mock("#lib/api/predictions.remote.js", () => ({
-  getPredictions: vi.fn(async () => null),
-  getPredictionStatus: vi.fn(() => predictionStatus.next),
+  getPredictions: vi.fn(() => remoteQuery(() => null)),
+  getPredictionStatus: vi.fn(
+    () => predictionStatus.held ?? remoteQuery(() => ({ available: false }))
+  ),
 }));
 
 vi.mock("#lib/api/generated/metadatas.generated.remote.js", async () => {
   const { servedChartOptions } = await import("#lib/test-fixtures/served-chart-options.js");
-  return { getChartOptions: () => ({ current: servedChartOptions }) };
+  return { getChartOptions: () => remoteQuery(() => servedChartOptions) };
 });
 
 import Harness from "./DeferredPlotHarness.test.svelte";
@@ -54,7 +60,7 @@ describe("GlucoseChartCard deferred drawing", () => {
   });
 
   afterEach(() => {
-    predictionStatus.next = unavailable;
+    predictionStatus.held = null;
   });
 
   it.each([
@@ -64,8 +70,7 @@ describe("GlucoseChartCard deferred drawing", () => {
     "keeps the plot where it was reserved on %s when the plot and the prediction controls arrive",
     async (_name, width, narrow) => {
       await page.viewport(width, 900);
-      let reportStatus!: (status: { available: boolean }) => void;
-      predictionStatus.next = new Promise((resolve) => (reportStatus = resolve));
+      const reportStatus = holdStatus();
       let setDeferred!: (deferred: boolean) => void;
       render(Harness, {
         props: {
@@ -94,8 +99,7 @@ describe("GlucoseChartCard deferred drawing", () => {
     const controlsSlot = () => page.getByTestId("prediction-controls").element();
 
     function renderNarrow() {
-      let reportStatus!: (status: { available: boolean }) => void;
-      predictionStatus.next = new Promise((resolve) => (reportStatus = resolve));
+      const reportStatus = holdStatus();
       render(Harness, {
         props: { initiallyDeferred: false, showPredictions: true, narrow: true, onready: () => {} },
       });

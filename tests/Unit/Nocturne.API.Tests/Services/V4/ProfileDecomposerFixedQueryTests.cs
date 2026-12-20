@@ -5,6 +5,7 @@ using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -52,6 +53,24 @@ public class ProfileDecomposerFixedQueryTests
         await Decomposer().DecomposeBatchAsync(batch, WriteOrigin.Live);
 
         DocumentRowReads().Should().Be(1, "the moves, the saved-back check and the write share one read");
+    }
+
+    [Fact]
+    public async Task ABatchAsksWhichOfItsStoresAUserDeletedOnce()
+    {
+        await Decomposer().DecomposeBatchAsync(Batch(5, 2), WriteOrigin.Live);
+
+        _therapy.Verify(r => r.GetHeldLegacyIdsAsync(
+            It.Is<IReadOnlyCollection<string>>(ids => ids.Count == 10), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ABatchOfStoredDocumentsAsksNoRepositoryWhichAUserDeleted()
+    {
+        await Decomposer().DecomposeBatchAsync(StoredBatch(3), WriteOrigin.Live);
+
+        _therapy.Verify(r => r.GetHeldLegacyIdsAsync(
+            It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -137,6 +156,14 @@ public class ProfileDecomposerFixedQueryTests
         return _doubles.Sum(d => d.Invocations.Count);
     }
 
+    private static IProfileProjectionService NoDocumentIds(Mock<IProfileProjectionService> projection)
+    {
+        projection
+            .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string>());
+        return projection.Object;
+    }
+
     private Mock<T> Double<T>() where T : class
     {
         var mock = new Mock<T>();
@@ -149,6 +176,7 @@ public class ProfileDecomposerFixedQueryTests
         where TRecord : class, IV4Record
     {
         var mock = Double<TRepository>();
+        mock.HoldingNothing<TRepository, TRecord>();
         mock.As<ILegacyKeyedRepository<TRecord>>()
             .Setup(r => r.BulkUpsertByLegacyIdAsync(
                 It.IsAny<IReadOnlyList<TRecord>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
@@ -166,6 +194,7 @@ public class ProfileDecomposerFixedQueryTests
         therapy.Setup(r => r.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
                 _stored.Where(document => ids.Contains(document.Key)).ToDictionary(document => document.Key, document => document.Value));
+        therapy.Setup(r => r.GetUserDeletedDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<string>());
         therapy.Setup(r => r.GetDocumentRowsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         therapy.Setup(r => r.DeleteByLegacyIdPrefixAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
@@ -180,7 +209,7 @@ public class ProfileDecomposerFixedQueryTests
             Double<ITempBasalRateReresolver>().Object,
             Double<ILoopClosedLoopStamper>().Object,
             _moves.Object,
-            Double<IProfileProjectionService>().Object,
+            NoDocumentIds(Double<IProfileProjectionService>()),
             new AuditContext(),
             NullLogger<ProfileDecomposer>.Instance,
             registrations.Object,

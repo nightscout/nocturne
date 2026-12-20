@@ -62,6 +62,45 @@ describe("Authentication error page", () => {
     }
   );
 
+  it("words the description itself and shows no text a link carries", async () => {
+    state.url = new URL(
+      "https://acme.nocturne.example/auth/error?error=provider_error&description=INJECTED"
+    );
+    render(ErrorPage);
+
+    await expect
+      .element(page.getByText("The sign-in provider returned an error."))
+      .toBeInTheDocument();
+    await expect.element(page.getByText("INJECTED")).not.toBeInTheDocument();
+  });
+
+  it("words a Nocturne Relay error itself", async () => {
+    visit("relay_plan_ended");
+
+    await expect
+      .element(page.getByText("The Nocturne Relay plan of this server has ended.", { exact: true }))
+      .toBeInTheDocument();
+  });
+
+  it("answers a code it does not know with a generic sentence", async () => {
+    visit("a_code_only_the_provider_knows");
+
+    await expect.element(page.getByText("The sign-in did not finish.")).toBeInTheDocument();
+  });
+
+  it("shows the code of a known error and no text a link carries as a code", async () => {
+    visit("access_denied");
+    await expect.element(page.getByText("access_denied")).toBeInTheDocument();
+  });
+
+  it("hides a code it does not know, so a link cannot put its own text on the page", async () => {
+    visit("INJECTED TEXT");
+
+    await expect.element(page.getByText("The sign-in did not finish.")).toBeInTheDocument();
+    await expect.element(page.getByText("INJECTED TEXT")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Error code:")).not.toBeInTheDocument();
+  });
+
   it("explains an ended recovery session and points to an administrator when email recovery is not offered", async () => {
     visit("recovery_session_required");
 
@@ -78,5 +117,15 @@ describe("Authentication error page", () => {
     await expect
       .element(page.getByRole("link", { name: "Request a new link" }))
       .toHaveAttribute("href", "/auth/recovery/email");
+  });
+
+  it("says that new relay links wait for the plan to be paid, not to link the relay", async () => {
+    visit("relay_not_linked");
+
+    await expect.element(page.getByText("New sign-ins paused")).toBeVisible();
+    await expect.element(page.getByText(/grace period/)).toBeVisible();
+    await expect
+      .element(page.getByText(/You cannot link it until the plan is paid again/))
+      .toBeVisible();
   });
 });

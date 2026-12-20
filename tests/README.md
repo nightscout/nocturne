@@ -75,7 +75,7 @@ build context holding only `src/Web/packages`, so a member outside it breaks the
 
 | Service | Image | Limits | Notes |
 |---|---|---|---|
-| `postgres` | `postgres:17.6-alpine` | 1 GB, 1 CPU | the production role bootstrap (`docs/postgres/container-init/00-init.sh`); tmpfs data directory, fsync, synchronous commit and full-page writes off |
+| `postgres` | `postgres:17.12-alpine` | 1 GB, 1 CPU | the production role bootstrap (`docs/postgres/container-init/00-init.sh`); tmpfs data directory, fsync, synchronous commit and full-page writes off |
 | `mocks` | `node:24-alpine` + `e2e/mocks` | 96 MB | fake third-party vendors |
 | `api` | `nocturne-api:e2e` | 512 MB, 2 CPUs | the SDK container build, as released; `NOCTURNE_ENABLE_DEV_ONLY_ENDPOINTS=true` |
 | `web` | `nocturne-web:e2e` | 320 MB, 1 CPU | `Dockerfile.web`, as released |
@@ -166,7 +166,7 @@ pending migration overlap-safe; otherwise it is printed. It runs on ports 1650 t
 ## Integration test infrastructure
 
 **`SharedPostgres`** (`tests/Shared/Nocturne.Tests.Shared/Infrastructure`) starts one
-`postgres:17.6` container per test process with the production role bootstrap, durability off on
+`postgres:17.12` container per test process with the production role bootstrap, durability off on
 tmpfs. It migrates a template database once (with the share-RLS and storage-parameter
 reconcilers the API runs at startup) and hands each fixture a `CREATE DATABASE … TEMPLATE` clone,
 reachable as `nocturne_migrator`, `nocturne_app` or the bootstrap superuser.
@@ -329,14 +329,16 @@ pull request does not touch; pushes to main and manual runs test everything. Req
 `web-app-browser` read its generated client. `sdk-tolerant-models` (Java) and `sdk-rust` generate
 an SDK from its OpenAPI document and build it, so a spec a generator cannot build fails the pull
 request instead of `sdk-publish.yml` on a release tag. `images` builds the API and web images once and `e2e`,
-`migration-upgrade` and `migration-overlap` load them from artifacts. It runs beside `build` to keep the e2e path short, so it generates its
+`migration-upgrade`, `migration-overlap` and `home-assistant-image` (the Home Assistant app image, pull requests only) load
+them from artifacts. It runs beside `build` to keep the e2e path short, so it generates its
 own client for the web image. The repeated setup lives in composite actions under
 `.github/actions/`: .NET and the NuGet cache, Node and pnpm with the store cache, Playwright's
 chromium shell, and unpacking the build's assemblies.
 
 Container images are published by `docker-publish.yml`: `:develop` and `:main-<sha7>` on every
 push to main, the version tag and `:latest` on a `v*` release tag (a pre-release tag does not move
-`:latest`). Pull requests publish no images; the `images` job builds them on the runner.
+`:latest`). Pull requests publish no images: `images` and `home-assistant-image` build them on the runner, and
+`image-digests` builds the gateway and the demo service twice, at two commits, and fails when a digest differs.
 
 ## Adding tests
 

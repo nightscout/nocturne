@@ -20,7 +20,7 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
     private IQueryable<StateSpanEntity> Rows(NocturneDbContext db) =>
         db.StateSpans.IncludingDeleted().AsNoTracking().Where(s => _categories.Contains(s.Category));
 
-    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetHeldLegacyIdsAsync" />
+    /// <summary>The ids a re-upload would find held, by a live span or by one the user deleted.</summary>
     /// <remarks>
     /// Reads with the history clamp lifted, as <see cref="V4RepositoryBase{TModel,TEntity}.GetHeldLegacyIdsAsync"/> does.
     /// </remarks>
@@ -50,14 +50,21 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
             return [];
 
         await using var db = await contexts.CreateAsync(ct);
+        return await WriteBackMaySendAsync(Rows(db), legacyIds, skippedSource, ct);
+    }
+
+    /// <summary><see cref="GetLegacyIdsWriteBackMaySendAsync"/> over <paramref name="spans"/>, deleted ones included.</summary>
+    internal static async Task<IEnumerable<WriteBackSendable>> WriteBackMaySendAsync(
+        IQueryable<StateSpanEntity> spans, IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct)
+    {
         var ids = LegacyIdCase.LookupForms(legacyIds);
-        var rows = await Rows(db)
+        var rows = await spans
             .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
             .WhereBlocksSpanRecreation()
-            .Select(s => new LegacyWireIdLookups.WriteBackCandidate(s.LegacyId!, s.Id, s.Source, s.DeletedAt, s.WrittenLive))
+            .Select(s => new LegacyWireIdLookups.WriteBackCandidate(s.LegacyId!, s.Id, s.Source, s.DeletedAt, s.WrittenLive, s.WriteBackSentFingerprint))
             .ToListAsync(ct);
         return LegacyWireIdLookups.WriteBackMaySend(rows, skippedSource)
-            .Select(r => new WriteBackSendable(r.LegacyId, r.Source, null, r.DeletedAt == null))
+            .Select(r => new WriteBackSendable(r.LegacyId, r.Source, r.SentFingerprint, r.DeletedAt == null))
             .ToList();
     }
 

@@ -602,7 +602,7 @@ public class V3ImmutableFieldTests
         var projection = new Mock<IProfileProjectionService>();
         projection.Setup(p => p.GetProfileByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _profileWrites.Setup(w => w.UpdateProfileAsync(Id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(stored);
+            .ReturnsAsync(new ProfileUpdate(stored, null));
         return WithRequest(new ProfileController(
             projection.Object, _profileWrites.Object, Mock.Of<IDocumentProcessingService>(),
             NullLogger<ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>()), body);
@@ -617,6 +617,22 @@ public class V3ImmutableFieldTests
 
         result.Should().BeOfType<OkObjectResult>();
         _profileWrites.Verify(w => w.UpdateProfileAsync(Id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_profile_put_with_nothing_to_write_answers_400_with_the_message_of_one_with_no_stores()
+    {
+        var body = $$"""{"defaultProfile":"Default","date":{{At}},"utcOffset":600}""";
+        var controller = Profiles(body);
+        _profileWrites.Setup(w => w.UpdateProfileAsync(Id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProfileUpdate(new Profile { Id = Id }, null, NothingToWrite: true));
+
+        var result = await controller.UpdateProfile(Id, new Profile { DefaultProfile = "Default" });
+
+        var refused = result.Should().BeOfType<ObjectResult>().Subject;
+        refused.StatusCode.Should().Be(400);
+        JsonSerializer.Serialize(refused.Value).Should()
+            .Be($"{{\"status\":400,\"message\":\"Invalid request body\",\"description\":\"{ProfileUpdate.NothingToWriteMessage}\"}}");
     }
 
     [Fact]
@@ -1085,7 +1101,7 @@ public class V3ImmutableFieldTests
         var projection = new Mock<IProfileProjectionService>();
         projection.Setup(p => p.GetProfileByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync((Profile?)null);
         _profileWrites.Setup(w => w.UpdateProfileAsync(Id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Profile { Id = Id });
+            .ReturnsAsync(new ProfileUpdate(new Profile { Id = Id }, null));
         var controller = WithRequest(
             new ProfileController(
                 projection.Object, _profileWrites.Object, Mock.Of<IDocumentProcessingService>(),

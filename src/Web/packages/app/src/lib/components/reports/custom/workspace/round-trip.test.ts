@@ -246,48 +246,19 @@ describe("a layer's axis in the builder", () => {
 
 describe("a goals layer of one fact drawn as another mark", () => {
   const fact = { dataset: "glucose_statistics", field: "cv" };
-  const slot = (key: string, fields: string[]) => ({
-    key,
-    label: "",
-    input: "fields",
-    fields,
-    counts: [],
-    required: true,
-    choices: [],
-  });
-  const goals = {
-    ...liveCatalogue.datasets[0],
-    name: "goals",
-    marks: [
-      {
-        name: "steps",
-        defaultBindings: { start: "start", end: "end", y: ["timeInRangePercent"] },
-        bindings: [slot("y", ["timeInRangePercent", "cv"])],
-      },
-      {
-        name: "points",
-        defaultBindings: { x: "due", y: ["timeInRangePercent"] },
-        bindings: [slot("y", ["timeInRangePercent", "cv"])],
-      },
-    ],
-  };
-  const catalogue = {
-    ...liveCatalogue,
-    datasets: [...liveCatalogue.datasets, goals],
-  } as typeof liveCatalogue;
   const panel = (bindings: unknown) => ({
     kind: "chart",
     tracks: [{ layers: [{ dataset: { name: "goals", fact }, mark: "steps", bindings }] }],
   });
 
   it("keeps no bindings, so the API draws the fact the layer reads", () => {
-    const layer = allLayers(setLayerMark(catalogue, panel(null), 0, 0, "points"))[0];
+    const layer = allLayers(setLayerMark(liveCatalogue, panel(null), 0, 0, "points"))[0];
     expect(layer.mark).toBe("points");
-    expect(asObject(layer.bindings)?.y).toBeUndefined();
+    expect(layer.bindings).toBeNull();
   });
 
   it("keeps the fields it was given", () => {
-    const layer = allLayers(setLayerMark(catalogue, panel({ y: ["cv"] }), 0, 0, "points"))[0];
+    const layer = allLayers(setLayerMark(liveCatalogue, panel({ y: ["cv"] }), 0, 0, "points"))[0];
     expect(asObject(layer.bindings)?.y).toEqual(["cv"]);
   });
 });

@@ -44,7 +44,8 @@ public class TenantControllerAttachOidcTests
     private void VerifyNothingAttached() =>
         _subjectService.Verify(
             s => s.AttachOidcIdentityAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()),
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>()),
             Times.Never);
 
     private static void AssertBadRequest(IActionResult result, string code, string detail)
@@ -65,6 +66,29 @@ public class TenantControllerAttachOidcTests
             Guid.NewGuid(),
             local,
             new AdminAttachOidcRequest(Guid.NewGuid(), "oidc-sub", "https://issuer.example", null),
+            _subjectService.Object,
+            LocalSubject(local).Object,
+            _providers.Object,
+            CancellationToken.None);
+
+        AssertBadRequest(result, AdminOidcAttachProblemCodes.UnknownProvider, "No sign-in provider has this id.");
+        VerifyNothingAttached();
+    }
+
+    [Fact]
+    public async Task AttachOidcIdentity_to_the_relay_is_a_bad_request_and_attaches_nothing()
+    {
+        var local = Guid.NewGuid();
+        var relayId = Guid.NewGuid();
+        _providers.Setup(p => p.GetProviderByIdAsync(relayId)).ReturnsAsync(new OidcProvider
+        {
+            Id = relayId, IssuerUrl = "https://relay.example/api/v1/signin", IsNocturneRelay = true,
+        });
+
+        var result = await _controller.AttachOidcIdentity(
+            Guid.NewGuid(),
+            local,
+            new AdminAttachOidcRequest(relayId, "pairwise-sub", "https://relay.example/api/v1/signin", null),
             _subjectService.Object,
             LocalSubject(local).Object,
             _providers.Object,
@@ -162,7 +186,8 @@ public class TenantControllerAttachOidcTests
         result.Should().BeOfType<NotFoundResult>();
         _subjectService.Verify(
             s => s.AttachOidcIdentityAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()),
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>()),
             Times.Never);
     }
 
@@ -181,7 +206,8 @@ public class TenantControllerAttachOidcTests
         result.Should().BeOfType<NotFoundResult>();
         _subjectService.Verify(
             s => s.AttachOidcIdentityAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()),
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>()),
             Times.Never);
     }
 

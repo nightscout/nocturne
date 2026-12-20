@@ -3,7 +3,13 @@ import { flushSync } from "svelte";
 import type { DashboardChartData } from "@nocturne/api-client";
 import { transformChartData } from "@nocturne/charts/core";
 import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
-import { createStaticChartView, type ChartDataView } from "@nocturne/charts";
+import {
+  createChartDataView,
+  createStaticChartView,
+  profileSpanName,
+  type ChartDataView,
+} from "@nocturne/charts";
+import type { TransformedChartData } from "@nocturne/charts/core";
 
 const MINUTE = 60_000;
 const FROM = Date.UTC(2026, 0, 6, 0, 0);
@@ -13,7 +19,7 @@ const date = (minutes: number) => new Date(at(minutes));
 
 const roots: Array<() => void> = [];
 
-function engineFor(dto: Partial<DashboardChartData>, onDataReady?: () => void): ChartDataView {
+function engineFor(dto: Partial<DashboardChartData>, onSettled?: () => void): ChartDataView {
   let engine!: ChartDataView;
   roots.push(
     $effect.root(() => {
@@ -26,7 +32,7 @@ function engineFor(dto: Partial<DashboardChartData>, onDataReady?: () => void): 
           ...dto,
         }),
         range: { from: new Date(FROM), to: new Date(TO) },
-        onDataReady,
+        onSettled,
       });
     })
   );
@@ -39,18 +45,17 @@ afterEach(() => {
 });
 
 describe("createStaticChartView", () => {
-  it("names the window it was given and reports ready once", () => {
-    const onDataReady = vi.fn();
-    const engine = engineFor({ glucoseData: [{ time: at(0), sgv: 100 }] }, onDataReady);
+  it("names the window it was given and settles once", () => {
+    const onSettled = vi.fn();
+    const engine = engineFor({ glucoseData: [{ time: at(0), sgv: 100 }] }, onSettled);
 
-    expect(onDataReady).toHaveBeenCalledTimes(1);
+    expect(onSettled).toHaveBeenCalledTimes(1);
     expect(engine.lookbackHours).toBe(6);
     expect(engine.nowMinute).toBe(TO);
     expect(engine.fullXDomain.from.getTime()).toBe(FROM);
     expect(engine.displayDateRangeWithPredictions.to.getTime()).toBe(TO);
     expect(engine.predictionData).toBeNull();
     expect(engine.effectiveShowPredictions).toBe(false);
-    expect(engine.predictionServiceAvailable).toBe(false);
     expect(engine.predictionError).toBeNull();
     expect(engine.chartDataError).toBeNull();
   });
@@ -88,9 +93,10 @@ describe("createStaticChartView", () => {
 
     const [weekday, weekend] = engine.displayProfileSpans;
     expect(engine.displayProfileSpans).toHaveLength(2);
-    expect(weekday).toMatchObject({ profileName: "Weekday 110% +1h" });
+    expect(profileSpanName(weekday, "en")).toBe("Weekday 110% +1h");
+    expect(profileSpanName(weekday, "de-DE")).toBe("Weekday 110 % +1h");
     expect(weekday.displayStart.getTime()).toBe(FROM);
-    expect(weekend).toMatchObject({ profileName: "Weekend" });
+    expect(profileSpanName(weekend, "en")).toBe("Weekend");
     expect(weekend.displayEnd.getTime()).toBe(TO);
 
     expect(engine.displayTempBasalSpans.map((s) => [s.rate, s.percent])).toEqual([
@@ -275,5 +281,84 @@ describe("createStaticChartView", () => {
       trackerMarkers: [{ time: at(90) }, { time: at(30) }, { time: at(-30) }],
     });
     expect(engine.displayTrackerMarkers.map((m) => m.time.getTime())).toEqual([at(30), at(90)]);
+  });
+});
+
+describe("createChartDataView onSettled", () => {
+  function read() {
+    const range = { from: new Date(FROM), to: new Date(TO) };
+    const source = $state<{ data: TransformedChartData | null; error: string | null }>({
+      data: null,
+      error: null,
+    });
+    const onSettled = vi.fn();
+    roots.push(
+      $effect.root(() => {
+        createChartDataView(
+          {
+            get serverChartData() {
+              return source.data;
+            },
+            glucoseData: [],
+            predictionData: null,
+            predictionError: null,
+            get chartDataError() {
+              return source.error;
+            },
+            predictionAvailability: "unavailable",
+            effectiveShowPredictions: false,
+            nowMinute: TO,
+            lookbackHours: 6,
+            fullDataRange: range,
+            displayDateRange: range,
+            displayDateRangeWithPredictions: range,
+            fullXDomain: range,
+          },
+          onSettled
+        );
+      })
+    );
+    flushSync();
+    return { source, onSettled };
+  }
+
+  const answer = () => transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0 });
+
+  it("waits while the read is pending", () => {
+    expect(read().onSettled).not.toHaveBeenCalled();
+  });
+
+  it("fires once when the read fails, and not again for data that follows", () => {
+    const { source, onSettled } = read();
+
+    source.error = "offline";
+    flushSync();
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    source.error = null;
+    source.data = answer();
+    flushSync();
+
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it("fires once for data, and not again when the data changes", () => {
+    const { source, onSettled } = read();
+
+    source.data = answer();
+    flushSync();
+    source.data = answer();
+    flushSync();
+
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it("fires once when data and an error arrive together", () => {
+    const { source, onSettled } = read();
+
+    source.data = answer();
+    source.error = "offline";
+    flushSync();
+
+    expect(onSettled).toHaveBeenCalledTimes(1);
   });
 });

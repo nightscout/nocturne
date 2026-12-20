@@ -110,6 +110,31 @@ describe("FirstReadingChartArea", () => {
     await expect.element(page.getByTestId("coach-eligible")).toHaveTextContent("no");
   });
 
+  it("does not mark the chart coach-eligible while the first-reading check is loading", async () => {
+    state.connectors = [];
+
+    render(CoachHarness, {
+      bypass: false,
+      recentHistoryReady: false,
+      hasRecentHistory: false,
+    });
+
+    await expect.element(page.getByText("CHART SHOWN")).toBeVisible();
+    await expect.element(page.getByTestId("coach-eligible")).toHaveTextContent("no");
+  });
+
+  it("marks the chart coach-eligible once the first-reading check finds a reading", async () => {
+    state.connectors = [];
+
+    render(CoachHarness, {
+      bypass: false,
+      recentHistoryReady: true,
+      hasRecentHistory: true,
+    });
+
+    await expect.element(page.getByTestId("coach-eligible")).toHaveTextContent("yes");
+  });
+
   it("marks the chart coach-eligible when the chart is shown", async () => {
     state.connectors = [];
 

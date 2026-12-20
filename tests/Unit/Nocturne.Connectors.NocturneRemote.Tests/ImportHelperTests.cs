@@ -217,4 +217,107 @@ public class ImportHelperTests
         prepared.Carbs.Should().Be(30);
         prepared.LegacyId.Should().Be(RemoteId.ToString());
     }
+
+    [Fact]
+    public void AStateSpanIsKeyedUnderTheConnectorsPrefixAndItsRemoteOriginalId()
+    {
+        var span = new StateSpan { Id = RemoteId.ToString(), OriginalId = "tandem_usermode_1300", Category = StateSpanCategory.Exercise };
+
+        var prepared = ImportHelper.PrepareStateSpansForImport([span]).Single();
+
+        prepared.OriginalId.Should().Be("nocturneremote_tandem_usermode_1300");
+        prepared.Id.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(240, true)]
+    [InlineData(241, false)]
+    public void AStateSpanAndItsActivityTakeThePrefixOnlyWhenTheKeyFitsTheOriginalIdColumn(int length, bool prefixed)
+    {
+        var id = "tandem_long_" + new string('a', length - "tandem_long_".Length);
+        var expected = prefixed ? "nocturneremote_" + id : id;
+        var span = new StateSpan { Id = RemoteId.ToString(), OriginalId = id, Category = StateSpanCategory.Exercise };
+        var activity = new Activity { Id = id, Type = "Exercise" };
+
+        ImportHelper.PrepareStateSpansForImport([span]).Single().OriginalId.Should().Be(expected);
+        ImportHelper.PrepareActivitiesForImport([activity]).Single().Id.Should().Be(expected);
+    }
+
+    [Fact]
+    public void AStateSpanWithNoOriginalIdIsKeyedByItsRemoteRowIdInItsStoredCase()
+    {
+        var span = new StateSpan { Id = RemoteId.ToString().ToUpperInvariant(), Category = StateSpanCategory.PumpMode };
+
+        var prepared = ImportHelper.PrepareStateSpansForImport([span]).Single();
+
+        prepared.OriginalId.Should().Be($"nocturneremote_{RemoteId}");
+    }
+
+    [Fact]
+    public void AProfileSpanKeepsTheIdItsActivationIsKeyedBy()
+    {
+        var span = new StateSpan { Id = RemoteId.ToString(), OriginalId = "aaps_profile_1", Category = StateSpanCategory.Profile };
+
+        var prepared = ImportHelper.PrepareStateSpansForImport([span]).Single();
+
+        prepared.OriginalId.Should().Be("aaps_profile_1");
+        prepared.Id.Should().Be(RemoteId.ToString());
+    }
+
+    [Theory]
+    [InlineData(StateSpanCategory.Exercise, "Exercise", "tandem_usermode_1300")]
+    [InlineData(StateSpanCategory.Illness, "Sick", "tandem_usermode_1301")]
+    [InlineData(StateSpanCategory.Travel, "Travel", "0196A0B2-7C3D-7E4F-8A9B-0C1D2E3F4A5B")]
+    [InlineData(StateSpanCategory.Motion, "walking", null)]
+    public void AnActivityStoredAsASpanTakesTheKeyTheStateSpanCrawlGivesTheSpanItWasProjectedFrom(
+        StateSpanCategory category, string state, string? originalId)
+    {
+        var remote = new StateSpan
+        {
+            Id = RemoteId.ToString(),
+            OriginalId = originalId,
+            Category = category,
+            State = state,
+            StartTimestamp = new DateTime(2026, 6, 10, 10, 0, 0, DateTimeKind.Utc),
+        };
+        var asActivity = ActivityStateSpanMapper.ToActivity(remote)!;
+
+        var activity = ImportHelper.PrepareActivitiesForImport([asActivity]).Single();
+        var span = ImportHelper.PrepareStateSpansForImport([remote]).Single();
+
+        activity.Id.Should().StartWith("nocturneremote_").And.Be(span.OriginalId);
+    }
+
+    [Fact]
+    public void AnActivityStoredAsASpanIsKeyedAsTheRekeyMigrationKeysTheRowAnEarlierCrawlStored()
+    {
+        var activity = new Activity { Id = "0196A0B2-7C3D-7E4F-8A9B-0C1D2E3F4A5B", Type = "Exercise" };
+
+        ImportHelper.PrepareActivitiesForImport([activity]).Single().Id
+            .Should().Be("nocturneremote_0196a0b2-7c3d-7e4f-8a9b-0c1d2e3f4a5b");
+    }
+
+    [Theory]
+    [InlineData("heart rate", "bpm")]
+    [InlineData("steps", "metric")]
+    [InlineData("sleep", null)]
+    public void AnActivityStoredOutsideTheStateSpansKeepsTheRemotesId(string type, string? property)
+    {
+        var activity = new Activity
+        {
+            Id = "remote-activity-1",
+            Type = type,
+            AdditionalProperties = property is null ? null : new Dictionary<string, object> { [property] = 1 },
+        };
+
+        ImportHelper.PrepareActivitiesForImport([activity]).Single().Id.Should().Be("remote-activity-1");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void AnActivityWithNoIdIsLeftWithout(string? id)
+    {
+        ImportHelper.PrepareActivitiesForImport([new Activity { Id = id, Type = "Exercise" }]).Single().Id.Should().Be(id);
+    }
 }

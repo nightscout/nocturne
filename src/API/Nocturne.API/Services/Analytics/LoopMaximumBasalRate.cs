@@ -40,11 +40,10 @@ internal static class LoopMaximumBasalRate
     /// first version, its newest, as <see cref="ProfileVersionCache.ActiveAt{TRecord}"/> reads it.
     /// </summary>
     internal static async Task<double?> AtAsync(
-        IActiveProfileResolver profiles, ITherapySettingsRepository settings, DateTime at, CancellationToken ct)
-    {
-        var profileName = await profiles.GetProfileNameAsync(at.ToMills(), ct);
-        var version = await settings.GetActiveAtAsync(profileName, at, ct)
-            ?? (await settings.GetByProfileNameAsync(profileName, ct)).MaxBy(v => v.Timestamp);
-        return Of(version);
-    }
+        IActiveProfileResolver profiles,
+        ITherapySettingsRepository settings,
+        ProfileVersionCache versions,
+        DateTime at,
+        CancellationToken ct) =>
+        Of(await versions.GetActiveAtAsync(settings, await profiles.GetProfileNameAsync(at.ToMills(), ct), at, ct));
 }

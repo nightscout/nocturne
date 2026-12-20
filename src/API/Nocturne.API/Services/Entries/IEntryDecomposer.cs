@@ -1,3 +1,5 @@
+using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -70,6 +72,10 @@ internal interface IEntryDecomposer
     /// </returns>
     Task<InvalidatingDecomposition<Entry>> DecomposeBatchAsync(
         IReadOnlyList<Entry> entries, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <inheritdoc cref="IEntryService.ReadPulledCopiesAsync"/>
+    Task<IReadOnlyDictionary<Entry, PulledCopy>> ReadPulledCopiesAsync(
+        IReadOnlyList<Entry> entries, CancellationToken ct = default);
 
     /// <summary>
     /// Inserts the rows <paramref name="entries"/> decompose into when none of them is stored yet, mapped and

@@ -30,6 +30,8 @@
   } from "#lib/components/auth/passkey-errors.js";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
   import OidcProviderButtons from "#lib/components/auth/OidcProviderButtons.svelte";
+  import { choiceKey } from "#lib/components/auth/provider-choice.js";
+  import type { OidcProviderInfo } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
 
@@ -45,7 +47,9 @@
 
   const isAuthenticated = $derived(authStateQuery.current?.isAuthenticated ?? false);
   const oidc = $derived(oidcQuery.current);
-  const hasOidc = $derived(oidc?.enabled && (oidc?.providers?.length ?? 0) > 0);
+  // Nocturne Relay cannot make a site's owner: an owner signs in with a passkey first.
+  const ownerProviders = $derived((oidc?.providers ?? []).filter((p) => !p.isNocturneRelay));
+  const hasOidc = $derived(oidc?.enabled && ownerProviders.length > 0);
 
   // ── Auto-advance if already authenticated ─────────────────────────
   $effect(() => {
@@ -74,10 +78,11 @@
   let selectedProvider = $state<string | null>(null);
   let oidcError = $state<string | null>(null);
 
-  async function loginWithProvider(providerId: string) {
-    if (!canSubmit) return;
+  async function loginWithProvider(provider: OidcProviderInfo) {
+    const providerId = provider.id;
+    if (!canSubmit || !providerId) return;
     isRedirecting = true;
-    selectedProvider = providerId;
+    selectedProvider = choiceKey(provider);
     oidcError = null;
 
     try {
@@ -290,7 +295,7 @@
         <!-- Auth method buttons -->
         {#if hasOidc && oidc}
           <OidcProviderButtons
-            providers={oidc.providers}
+            providers={ownerProviders}
             disabled={!canSubmit || isRedirecting || isRegistering}
             onLogin={loginWithProvider}
             {isRedirecting}

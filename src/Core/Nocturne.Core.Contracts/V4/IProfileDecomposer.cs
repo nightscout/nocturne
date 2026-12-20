@@ -36,13 +36,6 @@ public interface IProfileDecomposer
         IReadOnlyList<Profile> profiles, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
-    /// <see cref="DecomposeBatchAsync(IReadOnlyList{Profile}, WriteOrigin, CancellationToken)"/>, stamping the
-    /// documents' remote-control fields as <paramref name="stamp"/> says.
-    /// </summary>
-    Task<InvalidatingDecomposition<Profile>> DecomposeBatchAsync(
-        IReadOnlyList<Profile> profiles, WriteOrigin origin, Profiles.RemoteControlStamp stamp, CancellationToken ct = default);
-
-    /// <summary>
     /// Deletes all V4 records that were decomposed from a legacy Profile with the given ID.
     /// Uses prefix matching since one legacy Profile fans out to multiple composite LegacyIds.
     /// </summary>
@@ -51,21 +44,14 @@ public interface IProfileDecomposer
     Task<int> DeleteByLegacyIdAsync(string legacyId, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
-    /// Replaces the stored profile document <paramref name="profile"/> names by its <c>_id</c> with
-    /// the stores it carries, inserting it when none is stored, and deletes the stored stores it no
-    /// longer carries.
-    /// </summary>
-    /// <returns>
-    /// <c>false</c>, deleting nothing, when the document carries no store or a store was not written
-    /// because a user deleted that identity.
-    /// </returns>
-    Task<bool> ReplaceDocumentAsync(Profile profile, WriteOrigin origin, CancellationToken ct = default);
-
-    /// <summary>
-    /// <see cref="DecomposeBatchAsync(IReadOnlyList{Profile}, WriteOrigin, Profiles.RemoteControlStamp, CancellationToken)"/>
-    /// under the rule <see cref="ReplaceDocumentAsync"/> applies to each document: the stored stores a
-    /// document no longer carries are deleted, and a store whose rows did not change is not rewritten.
-    /// A document that carries no store, or one of whose stores was refused, deletes nothing.
+    /// <see cref="DecomposeBatchAsync"/> replacing each stored document by its <c>_id</c>: the stores it carries
+    /// are written, the stored stores it no longer carries are deleted, and a store whose rows did not change is not rewritten.
+    /// A document that carries no store, or one of whose stores was refused, deletes nothing. The default is
+    /// claimed as <see cref="DecomposeBatchAsync"/> claims it, so a document whose default store was refused
+    /// leaves the stored default as it was. Documents sent more than once under an id are versions of one:
+    /// only the last that carries a store is written, as when they are sent one at a time, and the earlier ones
+    /// share its outcome (<see cref="InvalidatingDecomposition{TRecord}.Refused"/>). A caller leaves out of what it announces the
+    /// versions in <see cref="InvalidatingDecomposition{TRecord}.Superseded"/>.
     /// </summary>
     Task<InvalidatingDecomposition<Profile>> ReplaceBatchAsync(
         IReadOnlyList<Profile> profiles, WriteOrigin origin, Profiles.RemoteControlStamp stamp, CancellationToken ct = default);

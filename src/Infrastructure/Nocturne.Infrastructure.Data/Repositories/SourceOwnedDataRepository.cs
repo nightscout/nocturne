@@ -149,6 +149,19 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
+    public virtual async Task<bool> HoldsRowsAsync(string source, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        foreach (var table in V4RecordTables.All)
+        {
+            if (await table.HoldsOwnedRowAsync(db, source, ct))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<IReadOnlyDictionary<string, long>> CountsBySourceAsync(
         string source, CancellationToken ct)
     {
@@ -159,8 +172,15 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
             if (count > 0) counts[type] = counts.GetValueOrDefault(type) + count;
         }
 
-        foreach (var table in V4RecordTables.All)
-            Add(table.DataType, await table.CountAsync(db, source, ct));
+        var records = await V4RecordTables.CountRecordsAsync(db, V4RecordTables.All, RecordSelector.ForSource(source), ct);
+        foreach (var table in V4RecordTables.All.Where(V4RecordTables.IsTallied))
+        {
+            if (table.RecordKeys is null)
+                Add(table.DataType, await table.CountAsync(db, source, ct));
+            else if (records.Remove(table.DataType, out var count))
+                Add(table.DataType, count);
+        }
+
         return counts;
     }
 
@@ -207,12 +227,19 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         var written = new HashSet<Type>();
         try
         {
+            var records = await V4RecordTables.CountRecordsAsync(db, PurgedTables, selector, ct);
             foreach (var table in PurgedTables)
             {
                 var count = await table.SoftDeleteAsync(db, selector, _audit, ct);
                 if (count <= 0) continue;
 
-                deleted[table.DataType] = deleted.GetValueOrDefault(table.DataType) + count;
+                if (V4RecordTables.IsTallied(table))
+                {
+                    deleted[table.DataType] = table.RecordKeys is null
+                        ? deleted.GetValueOrDefault(table.DataType) + count
+                        : records[table.DataType];
+                }
+
                 written.Add(table.Model);
             }
 

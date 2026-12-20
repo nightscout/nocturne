@@ -179,6 +179,8 @@ export function signalPhrases(): Record<string, string> {
     // @wc-include
     glucoseEpisodes: "lows and highs",
     // @wc-include
+    eHbA1c: "estimated HbA1c",
+    // @wc-include
     labHbA1c: "lab HbA1c",
     // @wc-include
     sensorChanges: "sensor changes",
@@ -1025,6 +1027,7 @@ export function sourceLabels(): Record<string, string> {
     glucose_distribution_by_hour: "Each hour of the day",
     daily_profile: "Each 5 minutes of a typical day",
     settings_evidence: "Settings against the data",
+    period_comparison: "Two periods compared",
   };
 }
 

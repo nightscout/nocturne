@@ -29,14 +29,13 @@
     high: 180,
     veryLow: 54,
     veryHigh: 250,
-    glucoseYMax: 300,
     targetLow,
     targetHigh,
   });
 </script>
 
 <div class="w-150">
-  <Actogram {data} {bgData} days={[day]} {thresholds} rowHeight={64}>
+  <Actogram {data} {bgData} days={[day]} {thresholds} glucoseMax={120} rowHeight={64}>
     {#snippet row(ctx)}
       {#each ctx.data as { point, hoursFromStart }, index (index)}
         {@const x = ctx.xScale(new Date(ctx.day.startMills + hoursFromStart * MS_PER_HOUR))}

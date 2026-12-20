@@ -375,8 +375,8 @@
       {editingTree}
       onSelectionChange={handleBrushSelection}
       onTimeClick={openDayInReview}
-      chartEngine={({ range, onDataReady }) =>
-        createChartDataEngine({ dateRange: range, enablePredictions: false, onDataReady })}
+      chartEngine={({ range, onSettled }) =>
+        createChartDataEngine({ dateRange: range, enablePredictions: false, onSettled })}
     />
 
     <div

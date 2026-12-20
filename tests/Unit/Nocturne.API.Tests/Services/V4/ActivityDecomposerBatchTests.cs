@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.V4;
+using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4;
@@ -35,7 +37,7 @@ public class ActivityDecomposerBatchTests : IDisposable
         _stateSpanRepoMock
             .Setup(x => x.CreateActivitiesAsStateSpansAsync(
                 It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => spans);
+            .ReturnsAsync((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => [.. spans]);
 
         _sleepServiceMock = new Mock<ISleepService>();
         _sleepServiceMock
@@ -46,10 +48,10 @@ public class ActivityDecomposerBatchTests : IDisposable
                 return session;
             });
 
-        _decomposer = new ActivityDecomposer(
+        _decomposer = ActivityDecomposerDoubles.Build(
             new ActivityRecordRepository(_context.AsFactory(), TimeProvider.System),
             _stateSpanRepoMock.Object,
-            _sleepServiceMock.Object, new FakeTimeProvider(ReceivedAt), NullLogger<ActivityDecomposer>.Instance);
+            _sleepServiceMock.Object, time: new FakeTimeProvider(ReceivedAt));
     }
 
     public void Dispose()
@@ -191,7 +193,7 @@ public class ActivityDecomposerBatchTests : IDisposable
             .Setup(x => x.CreateActivitiesAsStateSpansAsync(
                 It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => written = spans.ToList())
-            .ReturnsAsync((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => spans);
+            .ReturnsAsync((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => [.. spans]);
 
         await _decomposer.DecomposeBatchAsync(activities, WriteOrigin.Backfill);
 
@@ -299,6 +301,36 @@ public class ActivityDecomposerBatchTests : IDisposable
         stored.Type.Should().Be(type);
         stored.Mills.Should().Be(activity.Mills);
         result.Wrote.Should().Equal(true);
+    }
+
+    private const string SessionUuid = "0190f3a2-1b2c-7d3e-8f40-5a6b7c8d9e0f";
+
+    /// <summary>
+    /// Write-back sends a session no source record names under its uuid, as its <c>identifier</c> and, where
+    /// Nightscout keeps it, its <c>_id</c>. Only a pull's copy names the session that way.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "6650f3a2b1c4d5e6f7a8b9c0", SessionUuid, SessionUuid)]
+    [InlineData(true, SessionUuid, null, SessionUuid)]
+    [InlineData(true, "6650f3a2b1c4d5e6f7a8b9c0", null, null)]
+    [InlineData(false, SessionUuid, null, null)]
+    [InlineData(false, "6650f3a2b1c4d5e6f7a8b9c0", SessionUuid, null)]
+    public async Task APulledSleepCopy_IsWrittenOntoTheSessionItsUuidNames(
+        bool pull, string id, string? identifier, string? session)
+    {
+        var activity = CreateRegularActivity(id, "sleep");
+        activity.Duration = 420;
+        activity.UpstreamIdentifier = identifier;
+        var written = new List<string?>();
+        _sleepServiceMock
+            .Setup(x => x.UpsertSessionAsync(It.IsAny<SleepSession>(), It.IsAny<CancellationToken>()))
+            .Callback((SleepSession s, CancellationToken _) => written.Add(s.Id))
+            .ReturnsAsync((SleepSession s, CancellationToken _) => s);
+
+        using (pull ? NightscoutPull.Begin() : null)
+            await _decomposer.DecomposeBatchAsync([activity], WriteOrigin.Live);
+
+        written.Should().Equal(session);
     }
 
     [Fact]

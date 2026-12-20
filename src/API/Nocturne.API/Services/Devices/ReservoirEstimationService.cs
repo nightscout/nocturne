@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -74,6 +75,7 @@ internal sealed class ReservoirEstimationService(
     TimeProvider timeProvider,
     IActiveProfileResolver activeProfiles,
     ITherapySettingsRepository therapySettings,
+    ProfileVersionCache versions,
     ILogger<ReservoirEstimationService> logger) : IReservoirEstimationService
 {
     private static readonly TimeSpan HighestRateWindow = TimeSpan.FromDays(7);
@@ -162,7 +164,7 @@ internal sealed class ReservoirEstimationService(
     /// it records one, else the highest temp basal rate over <see cref="HighestRateWindow"/>. Null when neither is known.</summary>
     private async Task<decimal?> MostBasalPerHourAsync(DateTime now, CancellationToken ct)
     {
-        var setting = await LoopMaximumBasalRate.AtAsync(activeProfiles, therapySettings, now, ct);
+        var setting = await LoopMaximumBasalRate.AtAsync(activeProfiles, therapySettings, versions, now, ct);
         if (setting is > 0)
             return setting.Value.ToDecimal();
 

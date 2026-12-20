@@ -57,9 +57,9 @@ public class GlookoLegacyIdTests
         };
 
         SensorGlucose().TransformBatchDataToSensorGlucose(batch).Select(r => r.LegacyId)
-            .Should().Equal("glooko_cgm_cgm-1", "glooko_639129675000000000");
+            .Should().Equal("glooko_cgm_cgm-1", "glooko_cgm_raw_2026-04-28T10:05:00Z");
         SensorGlucose().TransformBatchDataToBGChecks(batch).Select(r => r.LegacyId)
-            .Should().Equal("glooko_meter_meter-1", "glooko_meter_639129675000000000");
+            .Should().Equal("glooko_meter_meter-1", "glooko_meter_raw_639129675000000000");
     }
 
     [Fact]
@@ -465,7 +465,7 @@ public class GlookoLegacyIdTests
         var entries = Treatments().MapV3HistoryMealsToConnectorEntries(histories);
 
         entries.Select(e => e.CarbIntakeLegacyId).Should().Equal(
-            "glooko_v3meal_meal-1", "glooko_dda59db23bd51c84d4fc4a402324d79507f71dca");
+            "glooko_v3meal_meal-1", "glooko_d574efb6735ca27aef596a1f16f7698b3f7acdd9");
         entries.Select(e => e.CarbIntakeLegacyId).Should().Equal(
             Treatments().MapV3HistoryMealsToCarbIntakes(histories).Select(c => c.LegacyId));
     }
@@ -520,7 +520,7 @@ public class GlookoLegacyIdTests
         };
 
         Treatments().MapV3HistoryMealsToCarbIntakes(histories).Select(c => c.LegacyId)
-            .Should().Equal("glooko_v3meal_meal-1", "glooko_dda59db23bd51c84d4fc4a402324d79507f71dca");
+            .Should().Equal("glooko_v3meal_meal-1", "glooko_d574efb6735ca27aef596a1f16f7698b3f7acdd9");
     }
 
     [Fact]
@@ -594,10 +594,10 @@ public class GlookoLegacyIdTests
             SuspendBasals = [new GlookoSuspendBasal { Timestamp = "2026-04-28T12:00:00Z", Duration = 600 }],
         };
 
-        TempBasals().TransformV3ToTempBasals(graph).Select(t => t.LegacyId).Should().Equal(
+        TempBasals().TransformV3ToTempBasals(graph).Spans.Select(t => t.LegacyId).Should().Equal(
             "glooko_suspend_basal_1779230416", "glooko_lgsplgs_basal_1779230417",
             "glooko_tempbasal_1779230418", "glooko_scheduledbasal_1779230419");
-        TempBasals().TransformV2ToTempBasals(batch).Select(t => t.LegacyId).Should().Equal(
+        TempBasals().TransformV2ToTempBasals(batch).Spans.Select(t => t.LegacyId).Should().Equal(
             "glooko_v2_tempbasal_639129672000000000", "glooko_v2_scheduledbasal_639129708000000000",
             "glooko_v2_suspend_basal_639129744000000000");
     }

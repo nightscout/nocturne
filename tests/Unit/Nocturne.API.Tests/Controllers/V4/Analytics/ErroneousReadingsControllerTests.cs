@@ -1,4 +1,5 @@
 using System.Reflection;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Time.Testing;
@@ -41,6 +42,14 @@ public class ErroneousReadingsControllerTests
         var result = await _controller.GetErroneousReadings(Start, End);
 
         result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(report);
+    }
+
+    [Fact]
+    public void TheWholeReport_RefusesAShare()
+    {
+        typeof(ErroneousReadingsController).GetCustomAttribute<AuthorizeAttribute>().Should().NotBeNull();
+        typeof(ErroneousReadingsController).GetMethods()
+            .Where(m => m.GetCustomAttribute<AllowAnonymousAttribute>() is not null).Should().BeEmpty();
     }
 
     [Theory]

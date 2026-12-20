@@ -16,7 +16,13 @@
   import { daysText } from "#lib/utils/count-phrases.svelte.js";
   import { plural } from "#lib/utils/plural.js";
   import { startOfDay } from "#lib/utils/date-range.js";
-  import { formatMediumDate, formatWeekdayDate, hourLabel, time } from "#lib/utils/formatting.js";
+  import {
+    formatMediumDate,
+    formatWeekdayDate,
+    hourLabel,
+    time,
+    onePlacePercent,
+  } from "#lib/utils/formatting.js";
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import TimeOfDayPanel from "./TimeOfDayPanel.svelte";
@@ -99,7 +105,7 @@
   }
   const unknown = (key: keyof LoopHealthUnknown) => reasonText(primary?.unknown?.[key]);
 
-  const pct = (v: number) => `${v.toFixed(1)}%`;
+  const pct = (v: number) => onePlacePercent(v);
   const maybePct = (v: number | null | undefined) => (v == null ? "–" : pct(v));
   const u1 = (v: number) => v.toFixed(1);
   const u2 = (v: number) => v.toFixed(2);

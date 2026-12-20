@@ -173,6 +173,18 @@ public sealed class ProfileActivationResolverTests : IDisposable
     }
 
     [Fact]
+    public async Task ThePermanentReadSkipsATemporaryActivationAndReadsTheOneItRunsOver()
+    {
+        var permanent = Store(0, "Weekday");
+        var temporary = Store(Hour, "Sick", durationMs: Hour);
+        var resolver = Resolver();
+
+        (await resolver.GetAtAsync(T0 + Hour + Hour / 2))!.Activation.Id.Should().Be(temporary.Id);
+        (await resolver.GetPermanentAtAsync(T0 + Hour + Hour / 2))!.Activation.Id.Should().Be(permanent.Id);
+        (await resolver.GetPermanentAtAsync(T0 - Hour)).Should().BeNull("no permanent activation has started");
+    }
+
+    [Fact]
     public async Task APermanentActivationStartedDuringATemporaryOneWins()
     {
         Store(0, "Sick", durationMs: 3 * Hour);

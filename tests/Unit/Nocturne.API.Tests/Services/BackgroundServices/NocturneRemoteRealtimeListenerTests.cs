@@ -1054,6 +1054,7 @@ public class NocturneRemoteRealtimeListenerTests
         const string name = "pinned-client";
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddSingleton(new CachedAddressResolver(OutboundDestination.SystemResolver, TimeProvider.System));
         services.AddTransient<Nocturne.Connectors.Core.Services.LinkLocalGuardHandler>();
         var client = services.AddHttpClient(name);
         if (headerGuard && headerGuardAbove)

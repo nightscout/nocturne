@@ -21,6 +21,7 @@ public class SubjectService : ISubjectService
     private readonly ISubjectRepository _subjects;
     private readonly IAuthAuditService _auditService;
     private readonly IRecoveryCodeService _recoveryCodeService;
+    private readonly IOidcProviderGrantService _providerGrants;
     private readonly ILogger<SubjectService> _logger;
     private readonly TimeProvider _time;
     private readonly IEmailConfirmedNotifier _emailConfirmed;
@@ -28,6 +29,7 @@ public class SubjectService : ISubjectService
     /// <param name="subjects">Repository for the stored subjects, their roles and their OIDC identities.</param>
     /// <param name="auditService">Service for recording audit events on authentication actions.</param>
     /// <param name="recoveryCodeService">Service for counting the subject's unused recovery codes.</param>
+    /// <param name="providerGrants">Revokes the grants a provider holds for an identity that is removed.</param>
     /// <param name="logger">Logger for subject and role changes.</param>
     /// <param name="time">Clock for every timestamp the service stamps.</param>
     /// <param name="emailConfirmed">Tells the operator when a provider assertion confirms the member's address.</param>
@@ -35,6 +37,7 @@ public class SubjectService : ISubjectService
         ISubjectRepository subjects,
         IAuthAuditService auditService,
         IRecoveryCodeService recoveryCodeService,
+        IOidcProviderGrantService providerGrants,
         ILogger<SubjectService> logger,
         TimeProvider time,
         IEmailConfirmedNotifier emailConfirmed
@@ -43,6 +46,7 @@ public class SubjectService : ISubjectService
         _subjects = subjects ?? throw new ArgumentNullException(nameof(subjects));
         _auditService = auditService;
         _recoveryCodeService = recoveryCodeService;
+        _providerGrants = providerGrants;
         _logger = logger;
         _time = time;
         _emailConfirmed = emailConfirmed;
@@ -70,7 +74,9 @@ public class SubjectService : ISubjectService
         string? email = null,
         bool emailVerified = false,
         string? name = null,
-        IEnumerable<string>? defaultRoles = null
+        IEnumerable<string>? defaultRoles = null,
+        OidcAccountName? accountName = null,
+        string? upstreamProvider = null
     )
     {
         var verifiedEmail = emailVerified && !string.IsNullOrEmpty(email) ? email : null;
@@ -80,7 +86,7 @@ public class SubjectService : ISubjectService
         if (match is not null)
         {
             var existing = match.Subject;
-            await _subjects.TouchOidcIdentityAsync(match.Identity.Id, now, email: null, CancellationToken.None);
+            await _subjects.TouchOidcIdentityAsync(match.Identity.Id, now, email: null, accountName, CancellationToken.None);
 
             if (!string.IsNullOrEmpty(name) && existing.Name != name)
             {
@@ -100,7 +106,7 @@ public class SubjectService : ISubjectService
                     Name: name ?? email ?? oidcSubjectId,
                     Email: verifiedEmail,
                     RoleNames: defaultRoles?.ToList(),
-                    OidcIdentity: new NewOidcLink(providerId, oidcSubjectId, issuer, email, now),
+                    OidcIdentity: new NewOidcLink(providerId, oidcSubjectId, issuer, email, now, accountName, upstreamProvider),
                     EmailConfirmedAt: verifiedEmail is null ? null : now),
                 CancellationToken.None));
         if (winner is not null)
@@ -307,7 +313,7 @@ public class SubjectService : ISubjectService
     /// <inheritdoc />
     public async Task<(OidcLinkOutcome Outcome, Guid? IdentityId)> AttachOidcIdentityAsync(
         Guid subjectId, Guid providerId, string oidcSubjectId, string issuer, string? email,
-        bool emailVerified)
+        bool emailVerified, OidcAccountName? accountName = null, string? upstreamProvider = null)
     {
         issuer = OidcIssuer.Stored(issuer);
         var existing = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
@@ -317,7 +323,8 @@ public class SubjectService : ISubjectService
                 oidcSubjectId,
                 issuer,
                 () => _subjects.AddOidcIdentityAsync(
-                    new NewSubjectOidcIdentity(subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime),
+                    new NewSubjectOidcIdentity(
+                        subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime, accountName, upstreamProvider),
                     CancellationToken.None));
             if (winner is null)
             {
@@ -330,7 +337,7 @@ public class SubjectService : ISubjectService
         if (existing.Identity.SubjectId != subjectId)
             return (OidcLinkOutcome.AlreadyLinkedToOther, null);
 
-        await _subjects.TouchOidcIdentityAsync(existing.Identity.Id, _time.GetUtcNow().UtcDateTime, email, CancellationToken.None);
+        await _subjects.TouchOidcIdentityAsync(existing.Identity.Id, _time.GetUtcNow().UtcDateTime, email, accountName, CancellationToken.None);
         await ConfirmAssertedEmailAsync(subjectId, email, emailVerified);
         return (OidcLinkOutcome.AlreadyLinkedToSelf, existing.Identity.Id);
     }
@@ -338,7 +345,7 @@ public class SubjectService : ISubjectService
     /// <inheritdoc />
     public async Task<OidcLinkOutcome?> AttachSetupOwnerOidcIdentityAsync(
         Guid tenantId, Guid subjectId, Guid providerId, string oidcSubjectId, string issuer, string? email,
-        bool emailVerified)
+        bool emailVerified, OidcAccountName? accountName = null)
     {
         var existing = await _subjects.FindByOidcIdentityAsync(oidcSubjectId, issuer, CancellationToken.None);
         if (existing is null)
@@ -348,7 +355,7 @@ public class SubjectService : ISubjectService
                 issuer,
                 () => _subjects.AddSetupOwnerOidcIdentityAsync(
                     tenantId,
-                    new NewSubjectOidcIdentity(subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime),
+                    new NewSubjectOidcIdentity(subjectId, providerId, oidcSubjectId, issuer, email, _time.GetUtcNow().UtcDateTime, accountName),
                     CancellationToken.None));
             if (winner is null)
             {
@@ -469,12 +476,30 @@ public class SubjectService : ISubjectService
             .FirstOrDefault();
 
     /// <inheritdoc />
-    public Task<FactorRemovalResult> TryRemoveOidcIdentityAsync(Guid subjectId, Guid identityId) =>
-        _subjects.TryRemoveFactorAsync(subjectId, new SignInFactor.OidcIdentity(identityId), CancellationToken.None);
+    public async Task<FactorRemovalResult> TryRemoveOidcIdentityAsync(Guid subjectId, Guid identityId)
+    {
+        var providerGrants = await _providerGrants.CaptureAsync(subjectId, identityId);
+
+        var result = await _subjects.TryRemoveFactorAsync(
+            subjectId, new SignInFactor.OidcIdentity(identityId), CancellationToken.None);
+
+        if (result == FactorRemovalResult.Removed)
+            await _providerGrants.RevokeAsync(providerGrants);
+
+        return result;
+    }
 
     /// <inheritdoc />
     public Task<FactorRemovalResult> TryRemovePasskeyCredentialAsync(Guid subjectId, Guid credentialId) =>
         _subjects.TryRemoveFactorAsync(subjectId, new SignInFactor.Passkey(credentialId), CancellationToken.None);
+
+    /// <inheritdoc />
+    public Task<RelayPasskeyStanding> GetRelayPasskeyStandingAsync(Guid subjectId) =>
+        _subjects.GetRelayPasskeyStandingAsync(subjectId, CancellationToken.None);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<string?>> ListWorkingRelayUpstreamsAsync() =>
+        _subjects.ListWorkingRelayUpstreamsAsync(CancellationToken.None);
 
     /// <inheritdoc />
     public Task<int> CountPrimaryAuthFactorsAsync(Guid subjectId) =>
@@ -493,7 +518,7 @@ public class SubjectService : ISubjectService
 
     /// <inheritdoc />
     public Task UpdateOidcIdentityLastUsedAsync(Guid identityId) =>
-        _subjects.TouchOidcIdentityAsync(identityId, _time.GetUtcNow().UtcDateTime, email: null, CancellationToken.None);
+        _subjects.TouchOidcIdentityAsync(identityId, _time.GetUtcNow().UtcDateTime, email: null, accountName: null, CancellationToken.None);
 
     private static Subject MapToModel(SubjectRecord record)
     {
