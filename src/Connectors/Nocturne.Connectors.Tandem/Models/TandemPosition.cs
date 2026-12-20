@@ -10,10 +10,14 @@ namespace Nocturne.Connectors.Tandem.Models;
 /// A run never starts after <see cref="At"/>, so a record stored with a clock that ran ahead cannot
 /// carry the start past the pump's real history. <see cref="Running"/> holds the exercises still running in the
 /// events the runs read, so the next run reads their starts again whether or not a row of them was stored.
+/// <see cref="Unanswered"/> counts the runs in a row that left the window the position is held before
+/// unanswered, and <see cref="NotBefore"/> is the day after a window given up: a run never starts before it.
 /// </summary>
 public sealed record TandemPosition(
     long SequenceGroup, uint SequenceNumber, DateTime At,
-    [property: JsonConverter(typeof(TandemRunningExercisesConverter))] IReadOnlyList<TandemRunningExercise>? Running = null)
+    [property: JsonConverter(typeof(TandemRunningExercisesConverter))] IReadOnlyList<TandemRunningExercise>? Running = null,
+    TandemFailedSyncs? Unanswered = null,
+    DateTime? NotBefore = null)
 {
     /// <summary>The vendor-state key a pump's position is kept under.</summary>
     public static string StateKey(string deviceAssignmentId) => $"position:{deviceAssignmentId}";
@@ -42,7 +46,9 @@ public sealed record TandemPosition(
         && SequenceGroup == other.SequenceGroup
         && SequenceNumber == other.SequenceNumber
         && At == other.At
-        && (Running ?? []).SequenceEqual(other.Running ?? []);
+        && (Running ?? []).SequenceEqual(other.Running ?? [])
+        && Unanswered == other.Unanswered
+        && NotBefore == other.NotBefore;
 
     /// <summary>Leaves <c>Running</c> out, so it agrees with <see cref="Equals(TandemPosition?)"/>.</summary>
     public override int GetHashCode() => HashCode.Combine(SequenceGroup, SequenceNumber, At);
