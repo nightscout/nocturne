@@ -18,10 +18,16 @@ namespace Nocturne.Core.Models;
 public class Profile
 {
     /// <summary>
-    /// MongoDB ObjectId
+    /// MongoDB ObjectId, or a uuid in lower case (<see cref="LegacyIdCase.Stored"/>).
     /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 keeps the <c>_id</c> as sent, so it holds one profile document for each
+    /// case of one uuid. This is one document, as every other record type's uuid id is.
+    /// </remarks>
     [JsonPropertyName("_id")]
-    public string? Id { get; set; }
+    public string? Id { get => _id; set => _id = LegacyIdCase.Stored(value); }
+
+    private string? _id;
 
     /// <summary>
     /// Name of the default profile in the store
@@ -118,13 +124,21 @@ public class Profile
     public string? EnteredBy { get; set; }
 
     /// <summary>
-    /// The connector that published this profile, one of <see cref="Core.Constants.DataSources"/>.
-    /// Not stored: it is set only on a record a connector publishes, for the events that follow its write.
+    /// The connector that published this profile, one of <see cref="Core.Constants.DataSources"/>, stored on the
+    /// rows it decomposes into and read by the events that follow its write.
     /// </summary>
+    /// <remarks>
+    /// Never read from a body: the setter is not public, so the member matches its key and skips the value, and
+    /// only <see cref="PublishedBy"/> sets it. An uploader or an imported document cannot name the connector its
+    /// rows belong to.
+    /// </remarks>
     [JsonPropertyName("data_source")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [NocturneOnly]
-    public string? DataSource { get; set; }
+    public string? DataSource { get; private set; }
+
+    /// <summary>Sets <see cref="DataSource"/> on a profile a connector publishes in-process.</summary>
+    public void PublishedBy(string? source) => DataSource = source;
 
     /// <summary>
     /// Loop-specific settings for this profile.

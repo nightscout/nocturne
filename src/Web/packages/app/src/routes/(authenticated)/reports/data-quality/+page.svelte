@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import {
@@ -128,23 +129,25 @@
             />
           </a>
         </li>
-        <li>
-          <a
-            href={resolve("reports/data-quality/erroneous-readings")}
-            class="group/link -mx-2 flex items-center gap-3 rounded-md px-2 py-3 transition-colors hover:bg-accent/50"
-          >
-            <div class="min-w-0 flex-1">
-              <div class="font-medium text-foreground">Erroneous readings</div>
-              <div class="text-sm text-muted-foreground">
-                {reportDescription("/reports/data-quality/erroneous-readings")}
+        {#if !page.data.isShareHost}
+          <li>
+            <a
+              href={resolve("reports/data-quality/erroneous-readings")}
+              class="group/link -mx-2 flex items-center gap-3 rounded-md px-2 py-3 transition-colors hover:bg-accent/50"
+            >
+              <div class="min-w-0 flex-1">
+                <div class="font-medium text-foreground">Erroneous readings</div>
+                <div class="text-sm text-muted-foreground">
+                  {reportDescription("/reports/data-quality/erroneous-readings")}
+                </div>
               </div>
-            </div>
-            <ChevronRight
-              class="size-4 shrink-0 text-muted-foreground transition-transform group-hover/link:translate-x-0.5"
-              aria-hidden="true"
-            />
-          </a>
-        </li>
+              <ChevronRight
+                class="size-4 shrink-0 text-muted-foreground transition-transform group-hover/link:translate-x-0.5"
+                aria-hidden="true"
+              />
+            </a>
+          </li>
+        {/if}
         <li>
           <a
             href={resolve("reports/data-quality/sensor-integrity")}

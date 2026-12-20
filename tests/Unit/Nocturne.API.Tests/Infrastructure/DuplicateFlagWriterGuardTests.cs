@@ -63,6 +63,8 @@ public partial class DuplicateFlagWriterGuardTests
             "deletes an aged-out row's own link in the row's statement",
         [$"{Data}/Repositories/TombstoneStore.cs: TombstoneStore.EraseSql ({Delete})"] =
             "deletes an erased tombstone's own link in the row's statement",
+        [$"{Data}/Repositories/StateSpanRepository.cs: StateSpanRepository.Readable ({Flag})"] =
+            "copies the stored flag into an untracked projection of the spans a share may read, which is never saved",
     };
 
     /// <summary>The deduplication module, whose members may query the links freely.</summary>
@@ -102,6 +104,41 @@ public partial class DuplicateFlagWriterGuardTests
 
     private const string Members = "NocturneDbContext db = null!; ";
 
+    /// <summary>The write each EF method name makes to a link, read by both the bound and the unbound check.</summary>
+    private static readonly Dictionary<string, string> WriteKinds = new()
+    {
+        ["ExecuteDelete"] = Delete,
+        ["ExecuteDeleteAsync"] = Delete,
+        ["ExecuteUpdate"] = Primary,
+        ["ExecuteUpdateAsync"] = Primary,
+        ["Add"] = Add,
+        ["AddRange"] = Add,
+        ["AddAsync"] = Add,
+        ["AddRangeAsync"] = Add,
+        ["Attach"] = Add,
+        ["AttachRange"] = Add,
+        ["Remove"] = Delete,
+        ["RemoveRange"] = Delete,
+        ["Update"] = Primary,
+        ["UpdateRange"] = Primary,
+    };
+
+    private const string Tray = "src/Desktop/Nocturne.Desktop.Tray";
+
+    private const string UnbindableReason = "calls a write method name on a WinUI or XAML-generated type, which does not bind in the shared src compilation";
+
+    /// <summary>Members whose write-method call cannot bind in the shared compilation, and cannot reach the links.</summary>
+    private static readonly Dictionary<string, string> Unbindable = new()
+    {
+        ["src/Aspire/Nocturne.Aspire.Host/Program.cs: Program.Main"] =
+            "calls a write method name on an AppHost type generated at build, which does not bind in the shared src compilation",
+        [$"{Tray}/TrayIcon/TrayIconManager.cs: TrayIconManager.TrayIconManager"] = UnbindableReason,
+        [$"{Tray}/Views/FlyoutWindow.xaml.cs: FlyoutWindow.RefreshContent"] = UnbindableReason,
+        [$"{Tray}/Views/MiniChart.xaml.cs: MiniChart.DrawRangeBands"] = UnbindableReason,
+        [$"{Tray}/Views/MiniChart.xaml.cs: MiniChart.DrawXAxis"] = UnbindableReason,
+        [$"{Tray}/Views/MiniChart.xaml.cs: MiniChart.DrawReadings"] = UnbindableReason,
+    };
+
     private static readonly IReadOnlyList<SourceFile> Sources = RepoSources.Src
         .Where(s => !s.Path.StartsWith("src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/", StringComparison.Ordinal))
         .ToList();
@@ -137,8 +174,26 @@ public partial class DuplicateFlagWriterGuardTests
     [Fact]
     public void NoLinkOrFlagNameIsLeftUnbound()
     {
-        Scan.Value.Unbound.Should().BeEmpty("a name the scan cannot bind proves nothing about what it writes or reads");
+        Unreported(Scan.Value.Unbound).Should().BeEmpty("a name the scan cannot bind proves nothing about what it writes or reads");
     }
+
+    [Fact]
+    public void EveryUnbindableMemberStillHasAnUnboundCall()
+    {
+        Unbindable.Keys.Except(Scan.Value.Unbound).Should().BeEmpty("a stale entry would silently cover a future unbound call in that member");
+    }
+
+    [Fact]
+    public void AnUnboundCallOfAWriteMethodInAnUnlistedMemberIsStillReported()
+    {
+        var compilation = RepoCompilation.OfSnippet(Usings + "class C { void M(Missing db, object l) => db.Add(l); }", Support);
+        var unbound = Writes(compilation, RepoCompilation.SnippetTree(compilation)).Unbound
+            .Select(node => $"C.cs: {EnclosingMember.Of(node)}");
+
+        Unreported(unbound).Should().Equal("C.cs: C.M");
+    }
+
+    private static IReadOnlyList<string> Unreported(IEnumerable<string> unbound) => unbound.Except(Unbindable.Keys).ToList();
 
     [Fact]
     public void OnlyTheListedMembersWriteLinksOrDuplicateFlags()
@@ -204,6 +259,29 @@ public partial class DuplicateFlagWriterGuardTests
         var write = RepoCompilation.OfSnippet("class C { void M(Missing l) => l.IsPrimary = true; }");
 
         Writes(write, RepoCompilation.SnippetTree(write)).Unbound.Should().NotBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("class C { void M(Missing db, LinkedRecordEntity l) => db.Add(l); }")]
+    [InlineData("class C { Missing links = null!; void M(object l) => links.Remove(l); }")]
+    [InlineData("class C { void M(Missing db) { var links = db.Links; links.AddRange(null!); } }")]
+    [InlineData("using Links = Missing;\nclass C { Links links = null!; void M(object l) => links.Add(l); }")]
+    [InlineData("class C { void M(Missing db) => db.Set<LinkedRecordEntity>().AddRange(null!); }")]
+    [InlineData("class C { Task M(Missing links) => links.ExecuteDeleteAsync(); }")]
+    [InlineData("class C { void M(Missing? db, object l) => db?.Update(l); }")]
+    public void TheGuardReportsAnUnboundCallOfAWriteMethod(string source)
+    {
+        var compilation = RepoCompilation.OfSnippet(Usings + source, Support);
+
+        Writes(compilation, RepoCompilation.SnippetTree(compilation)).Unbound.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void TheGuardLeavesAnUnboundCallOfAnotherMethodAlone()
+    {
+        var compilation = RepoCompilation.OfSnippet(Usings + "class C { void M(Missing db) => db.Count(); }", Support);
+
+        Writes(compilation, RepoCompilation.SnippetTree(compilation)).Unbound.Should().BeEmpty();
     }
 
     private static string Wrap(string source) =>
@@ -351,7 +429,8 @@ public partial class DuplicateFlagWriterGuardTests
                         if (LinkSetWrite(model, method, invocation.ArgumentList) is { } write)
                             writes.Add((node, write));
                     }
-                    else if (invocation.ToString().Contains("LinkedRecord", StringComparison.Ordinal))
+                    else if ((InvokedName(invocation) is { } called && WriteKinds.ContainsKey(called))
+                        || invocation.ToString().Contains("LinkedRecord", StringComparison.Ordinal))
                     {
                         unbound.Add(invocation);
                     }
@@ -389,22 +468,14 @@ public partial class DuplicateFlagWriterGuardTests
     /// </summary>
     private static string? LinkSetWrite(SemanticModel model, IMethodSymbol method, ArgumentListSyntax arguments)
     {
-        if (method.Name is "ExecuteDelete" or "ExecuteDeleteAsync")
-            return method.TypeArguments is [var deleted] && IsLinkType(deleted) ? Delete : null;
+        if (!WriteKinds.TryGetValue(method.Name, out var kind))
+            return null;
 
-        if (method.Name is "ExecuteUpdate" or "ExecuteUpdateAsync")
-            return method.TypeArguments is [var updated] && IsLinkType(updated) ? Primary : null;
-
-        var kind = method.Name switch
-        {
-            "Add" or "AddRange" or "AddAsync" or "AddRangeAsync" or "Attach" or "AttachRange" => Add,
-            "Remove" or "RemoveRange" => Delete,
-            "Update" or "UpdateRange" => Primary,
-            _ => null,
-        };
+        if (method.Name.StartsWith("Execute", StringComparison.Ordinal))
+            return method.TypeArguments is [var queried] && IsLinkType(queried) ? kind : null;
 
         var owner = method.ContainingType.OriginalDefinition.ToDisplayString();
-        if (kind is null || owner is not ("Microsoft.EntityFrameworkCore.DbSet<TEntity>" or "Microsoft.EntityFrameworkCore.DbContext"))
+        if (owner is not ("Microsoft.EntityFrameworkCore.DbSet<TEntity>" or "Microsoft.EntityFrameworkCore.DbContext"))
             return null;
 
         return IsLinkType(method.ContainingType) || arguments.Arguments.Any(a => IsLinkType(model.GetTypeInfo(a.Expression).Type)) ? kind : null;

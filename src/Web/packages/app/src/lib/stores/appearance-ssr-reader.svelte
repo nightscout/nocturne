@@ -8,6 +8,7 @@
     formatLocale,
     formatWeekdayDate,
     relativeAge,
+    bgText,
   } from "#lib/utils/formatting.js";
   import {
     getEnergyUnit,
@@ -22,7 +23,7 @@
   const SAMPLE_DATE = new Date(2026, 11, 31, 15, 30);
 </script>
 
-<span id="value">{bg(100)}</span>
+<span id="value">{bgText(100)}</span>
 <span id="derived">{derivedValue}</span>
 <span id="label">{bgLabel()}</span>
 <span id="range">{bgRange(70, 180)}</span>

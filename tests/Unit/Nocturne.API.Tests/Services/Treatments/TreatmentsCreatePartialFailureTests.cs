@@ -1,4 +1,3 @@
-using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -6,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Tests.TestDoubles;
 using Npgsql;
 using Nocturne.API.Controllers.V1;
 using Nocturne.API.Helpers;
@@ -40,16 +40,9 @@ public class TreatmentsCreatePartialFailureTests
         var store = new TreatmentReadService(
             Mock.Of<IV4ToLegacyProjectionService>(),
             _decomposer.Object,
-            Mock.Of<ITempBasalRepository>(),
-            Mock.Of<IBolusRepository>(),
-            Mock.Of<ICarbIntakeRepository>(),
-            Mock.Of<IBGCheckRepository>(),
-            Mock.Of<INoteRepository>(),
-            Mock.Of<IDeviceEventRepository>(),
-            Mock.Of<IBolusCalculationRepository>(),
-            Mock.Of<IProfileActivationRepository>(),
+            TestLegacyRepositories.Of(),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
 
         var service = new TreatmentService(

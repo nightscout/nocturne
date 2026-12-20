@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatMediumDateTime, formatNumber } from "#lib/utils/formatting.js";
+  import { formatMediumDateTime, formatNumber, wholePercent } from "#lib/utils/formatting.js";
   import {
     Card,
     CardContent,
@@ -35,10 +35,19 @@
   import { databaseArtwork } from "#lib/watercolour-icons.js";
   import { watchImport } from "#lib/migration/background-import.svelte.js";
   import * as migrationRemote from "#lib/api/generated/migrations.generated.remote.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import {
+    CODED_READ_SURFACE,
+    CODED_WRITE_SURFACE,
+    describeRemoteError,
+  } from "#lib/forms/submit-error.js";
   import MigrationCompleteMoment from "./MigrationCompleteMoment.svelte";
   import NightscoutTransitionStatus from "./NightscoutTransitionStatus.svelte";
+  import {
+    connectionFailureText,
+    migrationProblemMessages,
+    migrationRunNote,
+    migrationRunNoteIsFault,
+  } from "#lib/migration/migration-failure-copy.svelte.js";
   import { completedCleanly } from "./migration-outcome";
   import {
     type MigrationJobInfo,
@@ -144,7 +153,7 @@
       }
     } catch (err) {
       console.error("Failed to load migration data:", err);
-      error = remoteErrorMessage(err, "Failed to load migration data");
+      error = describeRemoteError(err, "Failed to load migration data", CODED_READ_SURFACE);
     } finally {
       loading = false;
     }
@@ -161,7 +170,7 @@
       sources = sourcesResult || [];
       history = historyResult || [];
     } catch (err) {
-      error = remoteErrorMessage(err, "Failed to load migration data");
+      error = describeRemoteError(err, "Failed to load migration data", CODED_READ_SURFACE);
     }
   }
 
@@ -203,7 +212,7 @@
           console.error("Failed to poll migration status:", err);
           activePoll = null;
           activeMigration = null;
-          error = remoteErrorMessage(err, "Failed to read migration status");
+          error = describeRemoteError(err, "Failed to read migration status", CODED_READ_SURFACE);
           return;
         }
       }
@@ -233,7 +242,7 @@
       }));
       await refreshLists();
     } catch (err) {
-      error = describeSubmitError(err, "Failed to cancel migration");
+      error = describeRemoteError(err, "Failed to cancel migration", CODED_WRITE_SURFACE);
     } finally {
       cancellingMigration = false;
     }
@@ -515,7 +524,12 @@
                   } catch (err) {
                     connectionTestResult = {
                       success: false,
-                      message: describeSubmitError(err, "Connection test failed"),
+                      message: describeRemoteError(
+                        err,
+                        "Connection test failed",
+                        CODED_WRITE_SURFACE,
+                        migrationProblemMessages()
+                      ),
                       source,
                     };
                     return;
@@ -528,9 +542,7 @@
                       : "Connected.";
                   connectionTestResult = {
                     success: result?.isSuccess || false,
-                    message: result?.isSuccess
-                      ? counted
-                      : result?.errorMessage || "Connection test failed",
+                    message: result?.isSuccess ? counted : connectionFailureText(result?.failure),
                     source,
                   };
                 })}
@@ -580,7 +592,12 @@
                   try {
                     await submit();
                   } catch (err) {
-                    error = describeSubmitError(err, "Failed to start migration");
+                    error = describeRemoteError(
+                      err,
+                      "Failed to start migration",
+                      CODED_WRITE_SURFACE,
+                      migrationProblemMessages()
+                    );
                     return;
                   }
                   const jobInfo = startMigrationForm.result;
@@ -677,7 +694,7 @@
                       {/if}
                     </span>
                     <span class="font-medium">
-                      {Math.round(activeMigration.progressPercentage ?? 0)}%
+                      {wholePercent(activeMigration.progressPercentage ?? 0)}
                     </span>
                   </div>
                   <Progress value={activeMigration.progressPercentage ?? 0} />
@@ -706,19 +723,20 @@
               </div>
             {:else if activeMigration}
               {@const badge = getStateBadge(activeMigration.state)}
+              {@const note = migrationRunNote(activeMigration)}
               <!-- The run this page watched, after it ended -->
               <div class="space-y-4">
                 <div class="flex items-center gap-2">
                   <span class="font-medium">Last migration</span>
                   <Badge variant={badge.variant}>{badge.label}</Badge>
                 </div>
-                {#if activeMigration.errorMessage}
+                {#if note}
                   <p
-                    class="text-sm {activeMigration.hasFailures
+                    class="text-sm {migrationRunNoteIsFault(activeMigration)
                       ? 'text-destructive'
                       : 'text-muted-foreground'}"
                   >
-                    {activeMigration.errorMessage}
+                    {note}
                   </p>
                 {/if}
                 {#if activeMigration.collectionProgress && Object.keys(activeMigration.collectionProgress).length > 0}
@@ -753,6 +771,7 @@
               <ul class="-my-3 divide-y">
                 {#each history as job (job.id)}
                   {@const badge = getStateBadge(job.state)}
+                  {@const note = migrationRunNote(job)}
                   <li class="flex items-start gap-3 py-3">
                     {#if job.mode === MigrationMode.MongoDb}
                       <Database
@@ -786,16 +805,13 @@
                           {/if}
                         </p>
                       {/if}
-                      {#if job.errorMessage}
+                      {#if note}
                         <p
-                          class="text-sm {job.hasFailures ||
-                          job.state === MigrationJobState.Failed ||
-                          job.state === MigrationJobState.Interrupted ||
-                          job.state === MigrationJobState.Cancelled
+                          class="text-sm {migrationRunNoteIsFault(job)
                             ? 'text-destructive'
                             : 'text-muted-foreground'}"
                         >
-                          {job.errorMessage}
+                          {note}
                         </p>
                       {/if}
                     </div>

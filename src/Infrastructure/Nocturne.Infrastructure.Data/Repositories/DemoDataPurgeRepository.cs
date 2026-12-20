@@ -37,15 +37,18 @@ public class DemoDataPurgeRepository(
 
     private static readonly IReadOnlyList<V4RecordTable> DeviceStatusTables = V4RecordTables.OfKind(V4RecordKind.DeviceStatus);
 
+    /// <summary>Purged with the treatments, and not counted with them: a placement is a part of the treatment that placed it.</summary>
+    private static readonly IReadOnlyList<V4RecordTable> PlacementTables = V4RecordTables.OfKind(V4RecordKind.Placement);
+
     private static readonly IReadOnlyList<V4RecordTable> PurgedTables =
-        [.. GlucoseTables, .. TreatmentTables, .. DeviceStatusTables];
+        [.. GlucoseTables, .. TreatmentTables, .. PlacementTables, .. DeviceStatusTables];
 
     private const string DemoLabResultNote = "Demo lab result";
 
     private static readonly Type[] GlucoseModels = [.. GlucoseTables.Select(t => t.Model)];
 
     private static readonly Type[] TreatmentModels =
-        [.. TreatmentTables.Select(t => t.Model), typeof(CompressionLowSuggestion), typeof(LabHbA1cResult)];
+        [.. TreatmentTables.Select(t => t.Model), .. PlacementTables.Select(t => t.Model), typeof(CompressionLowSuggestion), typeof(LabHbA1cResult)];
 
     private static readonly Type[] DeviceStatusModels = [.. DeviceStatusTables.Select(t => t.Model)];
 
@@ -128,6 +131,7 @@ public class DemoDataPurgeRepository(
     private async Task<long> DeleteTreatmentsAsync(NocturneDbContext db, CancellationToken ct)
     {
         var deleted = await DeleteAsync(db, TreatmentTables, ct);
+        await DeleteAsync(db, PlacementTables, ct);
         var demoAcceptedSpanIds = (await db.StateSpans
                 .Where(s => s.Source == "compression-low-detection" && s.MetadataJson != null)
                 .Select(s => new { s.Id, s.MetadataJson })

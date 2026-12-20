@@ -1,15 +1,10 @@
-using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
-using Nocturne.API.Configuration;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
@@ -19,7 +14,6 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -37,19 +31,10 @@ public partial class TeamAccessEndPostgresTests
         Request,
     }
 
-    private TenantService Tenants(Site site, Guid actor) => new(
+    private TenantService Tenants(Site site, Guid actor) => TestTenantService.Build(
         Contexts(site.Tenant, actor),
-        new TenantRepository(Contexts(site.Tenant, actor)),
-        new TenantMembershipRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off),
-        new SubjectRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off, time: TimeProvider.System),
-        new MemoryCache(new MemoryCacheOptions()),
-        Options.Create(new OperatorConfiguration()),
-        Mock.Of<IHttpClientFactory>(),
-        Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
-        new FakeTimeProvider(new DateTimeOffset(Now)),
-        Mock.Of<ILogger<TenantService>>(),
-        AccountLinkRoutes.Off, InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
+        revocation: new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
+        time: new FakeTimeProvider(new DateTimeOffset(Now)));
 
     private MemberInviteService Invites(Site site, Guid actor) => new(
         new TenantMembershipRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off),
@@ -106,7 +91,7 @@ public partial class TeamAccessEndPostgresTests
     private async Task<string> InviteAsync(Site site, Guid role)
     {
         var token = Guid.NewGuid().ToString("N");
-        await new MemberInviteRepository(Contexts(site.Tenant)).CreateAsync(
+        await Contexts(site.Tenant).StoreMemberInviteAsync(
             new NewMemberInvite(site.Tenant, site.Owner, HashUtils.Sha256Hex(token), [role], null, "Family", false, Now.AddDays(7), null, Now, null),
             Ct);
         return token;

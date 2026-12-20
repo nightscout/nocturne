@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page as browserPage, userEvent } from "vitest/browser";
 import { error } from "@sveltejs/kit";
@@ -39,16 +40,13 @@ vi.mock("#lib/api/generated/googleHealths.generated.remote.js", () => ({
   getGoogleHealth: mocks.googleHealth,
 }));
 vi.mock("#lib/api/generated/connectorStatus.generated.remote.js", () => ({
-  getStatus: () => ({
-    current: mocks.statuses(),
-    refresh: mocks.refreshStatuses,
-  }),
+  getStatus: () => remoteQuery(() => mocks.statuses(), { refresh: mocks.refreshStatuses }),
 }));
 vi.mock("#lib/api/generated/services.generated.remote.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("#lib/api/generated/services.generated.remote.js")>()),
   getConnections: mocks.connections,
   getServicesOverview: mocks.overview,
-  getConnectorCapabilities: () => ({ current: null }),
+  getConnectorCapabilities: () => remoteQuery(() => null),
   triggerConnectorSync: mocks.triggerSync,
   deleteDataSourceData: vi.fn(),
 }));
@@ -59,16 +57,15 @@ vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
   create: mocks.createToken,
   revoke: mocks.revokeToken,
   keep: vi.fn(),
-  getScopeOptions: () => ({
-    current: {
+  getScopeOptions: () =>
+    remoteQuery(() => ({
       delegableScopes: ["health.read", "health.readwrite"],
       coverage: [],
-    },
-  }),
+    })),
 }));
 vi.mock("#lib/api/generated/clientDevices.generated.remote.js", () => ({
-  getDevices: () => ({ current: [] }),
-  getCapabilityCatalog: () => ({ current: { kinds: [], capabilities: [] } }),
+  getDevices: () => remoteQuery(() => []),
+  getCapabilityCatalog: () => remoteQuery(() => ({ kinds: [], capabilities: [] })),
   rename: vi.fn(),
   revoke: vi.fn(),
 }));
@@ -194,11 +191,10 @@ const newToken: Connection = {
 };
 
 function loaded(overview: ConnectionsOverview) {
-  mocks.connections.mockReturnValue({
-    current: { windowDays: 30, activeWithinMinutes: 15, ...overview },
-    error: undefined,
-    refresh: mocks.refreshConnections,
-  });
+  const answer = { windowDays: 30, activeWithinMinutes: 15, ...overview };
+  mocks.connections.mockReturnValue(
+    remoteQuery(() => answer, { refresh: mocks.refreshConnections })
+  );
 }
 
 function asManager() {
@@ -212,37 +208,34 @@ beforeEach(() => {
   asManager();
   page.data.isHandedOffSession = false;
   mocks.statuses.mockReturnValue([]);
-  mocks.overview.mockReturnValue({
-    current: {
-      uploaderApps: [{ id: "xdrip", name: "xDrip+", icon: "xdrip" }],
-      availableConnectors: [
-        { id: "dexcom", name: "Dexcom", isConfigured: true },
-        {
-          id: "glooko",
-          name: "Glooko",
-          description: "Glooko cloud",
-          documentationUrl: "https://docs.example/glooko",
-        },
-        { id: "googlehealth", name: "Google Health" },
-      ],
-      apiEndpoint: { baseUrl: "https://example.test" },
-    },
-    refresh: mocks.refreshOverview,
-  });
-  mocks.googleHealth.mockReturnValue({
-    current: null,
-    refresh: mocks.refreshGoogleHealth,
-  });
+  const overviewAnswer = {
+    uploaderApps: [{ id: "xdrip", name: "xDrip+", icon: "xdrip" }],
+    availableConnectors: [
+      { id: "dexcom", name: "Dexcom", isConfigured: true },
+      {
+        id: "glooko",
+        name: "Glooko",
+        description: "Glooko cloud",
+        documentationUrl: "https://docs.example/glooko",
+      },
+      { id: "googlehealth", name: "Google Health" },
+    ],
+    apiEndpoint: { baseUrl: "https://example.test" },
+  };
+  mocks.overview.mockReturnValue(
+    remoteQuery(() => overviewAnswer, { refresh: mocks.refreshOverview })
+  );
+  mocks.googleHealth.mockReturnValue(
+    remoteQuery(() => null, { refresh: mocks.refreshGoogleHealth })
+  );
   loaded({ connections: [xdrip, dexcom, loop, newToken, unnamedToken] });
 });
 
 describe("connections page states", () => {
   it("shows neither a list nor an empty state while the connections load", async () => {
-    mocks.connections.mockReturnValue({
-      current: undefined,
-      error: undefined,
-      refresh: mocks.refreshConnections,
-    });
+    mocks.connections.mockReturnValue(
+      remoteQuery(() => undefined, { refresh: mocks.refreshConnections })
+    );
     render(ConnectorsPage);
 
     await expect
@@ -257,11 +250,12 @@ describe("connections page states", () => {
   });
 
   it("reports a failed load once, with a retry", async () => {
-    mocks.connections.mockReturnValue({
-      current: undefined,
-      error: new Error("boom"),
-      refresh: mocks.refreshConnections,
-    });
+    mocks.connections.mockReturnValue(
+      remoteQuery(() => undefined, {
+        error: () => new Error("boom"),
+        refresh: mocks.refreshConnections,
+      })
+    );
     render(ConnectorsPage);
 
     await expect.element(browserPage.getByRole("alert")).toBeVisible();
@@ -1037,12 +1031,11 @@ describe("add a connection", () => {
   });
 
   it("shows an unavailable Google Health as a reason, not a link", async () => {
-    mocks.googleHealth.mockReturnValue({
-      current: { available: false, configured: false, connected: false },
-      loading: false,
-      error: undefined,
-      refresh: mocks.refreshGoogleHealth,
-    });
+    mocks.googleHealth.mockReturnValue(
+      remoteQuery(() => ({ available: false, configured: false, connected: false }), {
+        refresh: mocks.refreshGoogleHealth,
+      })
+    );
     render(ConnectorsPage);
     await browserPage.getByRole("button", { name: "Add a connection" }).click();
 
@@ -1062,12 +1055,13 @@ describe("add a connection", () => {
     },
     { loading: false, error: undefined, label: "Not connected" },
   ])("offers Google Health with its status as $label", async ({ loading, error, label }) => {
-    mocks.googleHealth.mockReturnValue({
-      current: undefined,
-      loading,
-      error,
-      refresh: mocks.refreshGoogleHealth,
-    });
+    mocks.googleHealth.mockReturnValue(
+      remoteQuery(() => undefined, {
+        loading: () => loading,
+        error: () => error,
+        refresh: mocks.refreshGoogleHealth,
+      })
+    );
     render(ConnectorsPage);
     await browserPage.getByRole("button", { name: "Add a connection" }).click();
 
@@ -1084,17 +1078,17 @@ describe("add a connection", () => {
 
 describe("Google Health status", () => {
   it("lists a configured Google Health import with the connections", async () => {
-    mocks.googleHealth.mockReturnValue({
-      current: {
-        available: true,
-        connectionState: GoogleHealthConnectionState.Active,
-        configured: true,
-        connected: true,
-      },
-      loading: false,
-      error: undefined,
-      refresh: mocks.refreshGoogleHealth,
-    });
+    mocks.googleHealth.mockReturnValue(
+      remoteQuery(
+        () => ({
+          available: true,
+          connectionState: GoogleHealthConnectionState.Active,
+          configured: true,
+          connected: true,
+        }),
+        { refresh: mocks.refreshGoogleHealth }
+      )
+    );
     render(ConnectorsPage);
 
     await expect
@@ -1103,17 +1097,17 @@ describe("Google Health status", () => {
   });
 
   it("keeps a disconnected Google Health import listed, with its next step", async () => {
-    mocks.googleHealth.mockReturnValue({
-      current: {
-        available: true,
-        connectionState: GoogleHealthConnectionState.Disconnected,
-        configured: true,
-        connected: false,
-      },
-      loading: false,
-      error: undefined,
-      refresh: mocks.refreshGoogleHealth,
-    });
+    mocks.googleHealth.mockReturnValue(
+      remoteQuery(
+        () => ({
+          available: true,
+          connectionState: GoogleHealthConnectionState.Disconnected,
+          configured: true,
+          connected: false,
+        }),
+        { refresh: mocks.refreshGoogleHealth }
+      )
+    );
     render(ConnectorsPage);
 
     await expect
@@ -1236,5 +1230,31 @@ describe("a session opened from a sign-in link", () => {
       .element(dialog.getByRole("link", { name: /Enter a device code/ }))
       .not.toBeInTheDocument();
     await expect.element(dialog.getByRole("button", { name: "Copy base URL" })).toBeVisible();
+  });
+});
+
+describe("a link that names an app", () => {
+  afterEach(() => {
+    page.url = new URL("http://localhost/settings/connectors");
+  });
+
+  it("opens that app's setup and drops the parameter", async () => {
+    page.url = new URL("http://localhost/settings/connectors?connect=xdrip");
+    render(ConnectorsPage);
+
+    await expect
+      .element(browserPage.getByRole("dialog", { name: "Configure xDrip+" }))
+      .toBeVisible();
+    expect(page.url.searchParams.has("connect")).toBe(false);
+  });
+
+  it("opens Add a connection for an app it does not know", async () => {
+    page.url = new URL("http://localhost/settings/connectors?connect=nonesuch");
+    render(ConnectorsPage);
+
+    await expect
+      .element(browserPage.getByRole("dialog", { name: "Add a connection" }))
+      .toBeVisible();
+    expect(page.url.searchParams.has("connect")).toBe(false);
   });
 });

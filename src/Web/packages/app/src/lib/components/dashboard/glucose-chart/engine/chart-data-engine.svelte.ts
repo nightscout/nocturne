@@ -2,6 +2,7 @@ import { untrack } from "svelte";
 import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { getChartData } from "#lib/api/chart-data.remote.js";
 import { remoteErrorMessage } from "#lib/api/remote-error.js";
+import { chartReadError } from "./chart-read-error.svelte.js";
 import { predictionsUnavailable } from "#lib/api/predictions-messages.svelte.js";
 import {
   getPredictions,
@@ -69,8 +70,8 @@ export interface ChartDataEngineOptions {
    * Defaults to `"chart-data"`.
    */
   glucoseSource?: "chart-data" | "realtime";
-  /** Fired once when `serverChartData` first becomes non-null. */
-  onDataReady?: () => void;
+  /** Fired once when the read first finishes, with data or with an error. */
+  onSettled?: () => void;
 }
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
@@ -327,7 +328,7 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
         if (!cancelled) {
           console.error("Failed to fetch chart data:", err);
           serverChartData = null;
-          chartDataError = remoteErrorMessage(err, "The chart data could not be loaded.");
+          chartDataError = chartReadError(err);
         }
       });
 
@@ -507,6 +508,11 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
       get glucoseData() {
         return glucoseData;
       },
+      // Stryker disable next-line BlockStatement: only browser tests mount the engine
+      get dataLoaded() {
+        // Stryker disable next-line ConditionalExpression,LogicalOperator: only browser tests mount the engine
+        return realtimeOnly && realtimeStore.currentReadingLoaded;
+      },
       get thresholdsOverride() {
         return realtimeThresholds;
       },
@@ -518,9 +524,6 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
       },
       get chartDataError() {
         return chartDataError;
-      },
-      get predictionServiceAvailable() {
-        return predictionServiceAvailable;
       },
       get predictionAvailability() {
         return predictionAvailability;
@@ -547,6 +550,6 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
         return fullXDomain;
       },
     },
-    options.onDataReady
+    options.onSettled
   );
 }

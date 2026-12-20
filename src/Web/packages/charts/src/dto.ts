@@ -21,7 +21,6 @@ export interface ChartThresholdsDto {
 	high?: number;
 	veryLow?: number;
 	veryHigh?: number;
-	glucoseYMax?: number;
 	targetLow?: number | undefined;
 	targetHigh?: number | undefined;
 }

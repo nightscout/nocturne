@@ -5,6 +5,7 @@ import { getRequestStatus } from "#lib/server/request-status.js";
 import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
 import { SHARE_UNAVAILABLE_PATH } from "#lib/share-host.js";
 import { toIsoString } from "#lib/utils/api-date.js";
+import type { RelayAlertStatusResponse, RelayNoticeResponse } from "#lib/api/index.js";
 import { toTenantSwitcherTargets, type TenantSwitcherTarget } from "#lib/utils/tenant-host.js";
 import { autoLoginEndpoint, autoLoginRedirect } from "#lib/server/auto-login.js";
 import { refuseExpiredGuestLink } from "#lib/navigation/guest-link-expired.js";
@@ -34,6 +35,28 @@ async function readShowBackupSignInPrompt(apiClient: App.Locals["apiClient"]): P
   } catch (error) {
     console.error("Failed to read the backup sign-in prompt:", error);
     return false;
+  }
+}
+
+/** A failed read hides the relay-down banner, for the same reason. */
+async function readRelayAlertStatus(
+  apiClient: App.Locals["apiClient"]
+): Promise<RelayAlertStatusResponse> {
+  try {
+    return await apiClient.relayAlertStatus.getRelayAlertStatus();
+  } catch (error) {
+    console.error("Failed to read the relay alert status:", error);
+    return { show: false };
+  }
+}
+
+/** A failed read hides the relay banner, for the same reason. */
+async function readRelayNotice(apiClient: App.Locals["apiClient"]): Promise<RelayNoticeResponse> {
+  try {
+    return await apiClient.relayNotice.getRelayNotice();
+  } catch (error) {
+    console.error("Failed to read the relay notice:", error);
+    return { show: false };
   }
 }
 
@@ -94,6 +117,14 @@ export const load: LayoutServerLoad = async ({
     locals.user && !locals.isGuestSession
       ? readShowBackupSignInPrompt(locals.apiClient)
       : Promise.resolve(false);
+  const relayNotice: Promise<RelayNoticeResponse> =
+    locals.user && !locals.isGuestSession
+      ? readRelayNotice(locals.apiClient)
+      : Promise.resolve({ show: false });
+  const relayAlertStatus: Promise<RelayAlertStatusResponse> =
+    locals.user && !locals.isGuestSession
+      ? readRelayAlertStatus(locals.apiClient)
+      : Promise.resolve({ show: false });
   const recoveryEmailPrompt =
     locals.user && !locals.isGuestSession
       ? readRecoveryEmailPrompt(locals.apiClient)
@@ -203,6 +234,8 @@ export const load: LayoutServerLoad = async ({
     showBackupSignInPrompt,
     showRecoveryEmailPrompt,
     recoveryEmailHasAddress: recoveryEmail.hasAddress,
+    relayNotice: !tenantless && !isDemo ? await relayNotice : { show: false },
+    relayAlertStatus: !tenantless && !isDemo ? await relayAlertStatus : { show: false },
     tenantTargets: resolvedTenantTargets,
     isDemo,
     nextResetAt,

@@ -1,0 +1,80 @@
+import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
+import { describe, expect, it, vi } from "vitest";
+import { AlertReplayEventKind, AlertRuleSeverity } from "@nocturne/api-client";
+import { transformChartData } from "@nocturne/charts/core";
+import { deferredQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
+
+vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: vi.fn() }));
+
+import { getChartData } from "#lib/api/chart-data.remote.js";
+import Harness from "./FiringChartHarness.test.svelte";
+
+const HOUR = 60 * 60 * 1000;
+const condition = { type: "glucose" } as never;
+
+const answer = () =>
+  transformChartData({
+    maxBasalRate: 0,
+    maxIob: 0,
+    minIob: 0,
+    maxCob: 0,
+    glucoseData: [{ time: Date.now() - HOUR, sgv: 120 }],
+  });
+
+function props(at: Date) {
+  return { at, kind: AlertReplayEventKind.Fired, severity: AlertRuleSeverity.Warning, condition };
+}
+
+const skeleton = () =>
+  document.querySelector('[data-testid="alert-firing-chart"] [data-slot="skeleton"]');
+
+describe("FiringChart", () => {
+  it("shows the chart's error with no skeleton over it when the read fails", async () => {
+    vi.mocked(getChartData).mockReturnValue(remoteQueryError(new Error("offline")) as never);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    render(Harness, props(new Date(Date.now() - 6 * HOUR)));
+
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("The chart data could not be loaded.");
+    expect(skeleton()).toBeNull();
+  });
+
+  it("keeps the skeleton until the read for a new time settles", async () => {
+    const first = deferredQuery<ReturnType<typeof answer>>();
+    vi.mocked(getChartData).mockReturnValue(first.query as never);
+
+    const screen = render(Harness, props(new Date(Date.now() - 6 * HOUR)));
+    await vi.waitFor(() => expect(skeleton()).not.toBeNull());
+
+    first.settle(answer());
+    await vi.waitFor(() => expect(skeleton()).toBeNull());
+
+    const next = deferredQuery<ReturnType<typeof answer>>();
+    vi.mocked(getChartData).mockReturnValue(next.query as never);
+    await screen.rerender(props(new Date(Date.now() - 5 * HOUR)));
+
+    await vi.waitFor(() => expect(skeleton()).not.toBeNull());
+    next.settle(answer());
+    await vi.waitFor(() => expect(skeleton()).toBeNull());
+  });
+
+  it("shows the skeleton when the selected time goes back to one that already drew, while its new read is pending", async () => {
+    const a = new Date(Date.now() - 6 * HOUR);
+    const b = new Date(Date.now() - 5 * HOUR);
+    const first = deferredQuery<ReturnType<typeof answer>>();
+    vi.mocked(getChartData).mockReturnValue(first.query as never);
+    const screen = render(Harness, props(a));
+    first.settle(answer());
+    await vi.waitFor(() => expect(skeleton()).toBeNull());
+
+    vi.mocked(getChartData).mockReturnValue(deferredQuery().query as never);
+    await screen.rerender(props(b));
+    vi.mocked(getChartData).mockReturnValue(deferredQuery().query as never);
+    await screen.rerender(props(a));
+
+    await vi.waitFor(() => expect(skeleton()).not.toBeNull());
+  });
+});

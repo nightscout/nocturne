@@ -3,7 +3,7 @@
   the legend. Everything it shows comes in as props; what a click opens is the host's.
 -->
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import type { ComponentProps, Snippet } from "svelte";
   import GlucoseChartShell from "./GlucoseChartShell.svelte";
   import ChartLegend from "./ChartLegend.svelte";
   import ChartTooltip from "./ChartTooltip.svelte";
@@ -72,6 +72,9 @@
      * variants, sized by its rules, and no legend.
      */
     variant?: "default" | "nightscout";
+    /** False leaves the legend out, for a chart shown as a picture of one. */
+    showLegend?: boolean;
+    onGlucosePlot?: ComponentProps<typeof GlucoseChartShell>["onGlucosePlot"];
   }
 
   let {
@@ -98,6 +101,8 @@
     belowPlot,
     tooltipExtras,
     variant = "default",
+    showLegend = true,
+    onGlucosePlot,
   }: Props = $props();
 
   const ownLegend = createLegendState();
@@ -113,6 +118,13 @@
     const to = brushDomain?.[1] ?? view.displayDateRange.to;
     return new Date(to).getTime() - new Date(from).getTime();
   });
+
+  // Nightscout has no cone: that mode draws the main forecast's dots.
+  const drawnPredictions = $derived(
+    variant === "nightscout" && predictions?.displayMode === PredictionDisplayMode.Cone
+      ? { ...predictions, displayMode: PredictionDisplayMode.Main }
+      : predictions,
+  );
 
   const hasUnreportedBasal = $derived(
     legend.basal &&
@@ -142,7 +154,9 @@
       {printing}
       {brushDomain}
       {padding}
+      predictions={drawnPredictions}
       layoutMode={variant}
+      {onGlucosePlot}
       timeAxisClass={variant === "nightscout" ? "fill-foreground" : undefined}
     >
       {#snippet tracks()}
@@ -160,17 +174,7 @@
             axisPlacement="inside-right"
             axisTicks={nightscoutTicks(glucoseUnits, view.thresholds)}
           />
-          {#if predictions?.show}
-            <!-- Nightscout has no cone: that mode draws the main forecast's dots. -->
-            <PredictionTrack
-              displayMode={predictions.displayMode === PredictionDisplayMode.Cone
-                  ? PredictionDisplayMode.Main
-                  : predictions.displayMode}
-              enabled={predictions.enabled}
-              markStyle="dots"
-              dotRadius={forecastDotRadius(plotWidth, focusMs)}
-            />
-          {/if}
+          <PredictionTrack markStyle="dots" dotRadius={forecastDotRadius(plotWidth, focusMs)} />
           <IobCobTrack variant="nightscout" {onMarkerClick} />
           <DeviceEventMarkers {onMarkerClick} />
           <BgCheckMarkers />
@@ -182,9 +186,7 @@
         <ThresholdRules />
         <TemporaryTargetTrack />
         <GlucoseTrack {...appearance} />
-        {#if predictions?.show}
-          <PredictionTrack displayMode={predictions.displayMode} enabled={predictions.enabled} />
-        {/if}
+        <PredictionTrack />
         <IobCobTrack {onMarkerClick} />
         <DeviceEventMarkers {onMarkerClick} />
         <SystemEventMarkers />
@@ -206,7 +208,7 @@
 
 {@render belowPlot?.()}
 
-{#if variant === "default"}
+{#if variant === "default" && showLegend}
 <ChartLegend
   omitted={omittedTracks}
   {glucoseUnits}

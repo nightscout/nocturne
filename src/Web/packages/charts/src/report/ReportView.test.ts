@@ -189,7 +189,7 @@ describe("a report view", () => {
     });
 
     expect(seen).toEqual(["icr g/U 10 12.5 2.5", "mean mg/dL 150.25 140 -10.25", "inRange % 60 65.5 5.5"]);
-    for (const text of ["1:10", "1:12.5", "+0.2 U/10g", "150.25 mg/dL", "140 mg/dL", "−10.25 mg/dL", "65.5%", "+5.5 pp", "Before", "After"])
+    for (const text of ["1:10", "1:12.5", "+0.2 U/10g", "150 mg/dL", "140 mg/dL", "−10 mg/dL", "65.5%", "+5.5 pp", "Before", "After"])
       expect(body).toContain(text);
     expect(body).not.toContain("10 g/U");
   });

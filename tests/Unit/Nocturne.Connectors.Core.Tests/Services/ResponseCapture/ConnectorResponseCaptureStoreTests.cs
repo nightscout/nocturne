@@ -16,6 +16,17 @@ public class ConnectorResponseCaptureStoreTests
     public ConnectorResponseCaptureStoreTests() => _store = new ConnectorResponseCaptureStore(_clock);
 
     [Fact]
+    public void A_body_cut_at_the_limit_never_ends_on_half_a_surrogate_pair()
+    {
+        var body = new string('a', ConnectorResponseCaptureStore.MaxBodyLength - 1) + "\U0001F600tail";
+
+        var capture = _store.Add(Tenant, Connector, "GET", "https://example.invalid/", 200, "text/plain", body);
+
+        capture.Body.Should().Be(new string('a', ConnectorResponseCaptureStore.MaxBodyLength - 1));
+        capture.Truncated.Should().BeTrue();
+    }
+
+    [Fact]
     public void Nothing_is_claimed_for_a_connector_that_was_never_armed()
     {
         _store.TryClaim(Tenant, Connector).Should().BeFalse();

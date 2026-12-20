@@ -1,3 +1,5 @@
+using System.Globalization;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Tandem.Mappers;
 
 namespace Nocturne.Connectors.Tandem.Models;
@@ -35,4 +37,25 @@ public sealed record TandemPumpKey(string AssignmentId, string? Qualifier)
         Qualifier is null
             ? TandemMapHelpers.EventKey(group, number)
             : $"{Qualifier}.{TandemMapHelpers.EventKey(group, number)}";
+
+    /// <summary>
+    /// The position a key of <see cref="KeyOf"/> names, or null for any other key. The number is what follows
+    /// the last dot or dash, and what leads it names the pump and the sequence group.
+    /// </summary>
+    public static SourcePosition? PositionOf(string key)
+    {
+        var number = key.LastIndexOfAny(['.', '-']) + 1;
+        return long.TryParse(key.AsSpan(number), NumberStyles.None, CultureInfo.InvariantCulture, out var at)
+            ? new SourcePosition(key[..number], at)
+            : null;
+    }
+
+    /// <summary>Whether <paramref name="key"/> is a key <see cref="KeyOf"/> gives for this pump.</summary>
+    public bool Names(string key) =>
+        Qualifier is null
+            ? IsBare(key)
+            : key.StartsWith($"{Qualifier}.", StringComparison.Ordinal) && IsBare(key[(Qualifier.Length + 1)..]);
+
+    private static bool IsBare(string key) =>
+        key.Split('-') is { Length: 1 or 2 } parts && parts.All(part => part.Length > 0 && part.All(char.IsAsciiDigit));
 }

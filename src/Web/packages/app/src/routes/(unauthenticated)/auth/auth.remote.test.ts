@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { isRedirect, isValidationError } from "@sveltejs/kit";
 
-let login: (body: unknown) => Promise<{ success?: boolean }>;
+let login: (body: unknown) => Promise<{ success?: boolean; recoveryCodes?: string[] | null }>;
 let recoveryVerify: (body: unknown) => Promise<{ success?: boolean }>;
 let isRemoteRequest = true;
 const oidcLogout = vi.fn();
@@ -80,7 +80,7 @@ describe("signing in with an authenticator code", () => {
     login = () => Promise.resolve({ success: true });
   });
 
-  it("sends the step-up token, the code and the trust choice to the API", async () => {
+  it("sends the step-up token, the code, the trust choice and that it shows recovery codes to the API", async () => {
     const sent: unknown[] = [];
     login = (body) => {
       sent.push(body);
@@ -89,7 +89,9 @@ describe("signing in with an authenticator code", () => {
 
     await submit({ trustDevice: true });
 
-    expect(sent).toEqual([{ stepUpToken: "step-up", code: "123456", trustDevice: true }]);
+    expect(sent).toEqual([
+      { stepUpToken: "step-up", code: "123456", trustDevice: true, showsRecoveryCodes: true },
+    ]);
   });
 
   it("tells the person a limit turned the attempt away on a 429", async () => {
@@ -114,8 +116,26 @@ describe("signing in with an authenticator code", () => {
     expect(issues[0].message).toBe(NOT_ACCEPTED);
   });
 
+  it("treats an empty answer as a code that was not accepted, not as a failed request", async () => {
+    login = () => Promise.resolve(undefined as never);
+    vi.mocked(console.error).mockClear();
+
+    const thrown = await submit();
+
+    expect(isValidationError(thrown)).toBe(true);
+    const { issues } = thrown as unknown as { issues: { message: string }[] };
+    expect(issues[0].message).toBe(NOT_ACCEPTED);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
   it("answers without redirecting once the API accepts the code, so a closed form starts no navigation", async () => {
-    expect(await submit()).toBeUndefined();
+    expect(await submit()).toEqual({ recoveryCodes: [] });
+  });
+
+  it("answers with the first recovery codes the API issued", async () => {
+    login = () => Promise.resolve({ success: true, recoveryCodes: ["AAAAA-BBBBB"] });
+
+    expect(await submit()).toEqual({ recoveryCodes: ["AAAAA-BBBBB"] });
   });
 });
 

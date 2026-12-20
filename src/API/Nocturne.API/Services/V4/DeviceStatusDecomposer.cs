@@ -287,8 +287,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
 
     /// <summary>
     /// The live snapshots of one stored device status, and the legacy id and correlation id a
-    /// replacement writes them under. A replacement keeps each snapshot's stored sync identity, so a
-    /// connector's later re-sync still matches the row rather than inserting beside it.
+    /// replacement writes them under. A replacement writes each snapshot onto its stored row, which keeps its
+    /// sync identity (<c>StoredDataSourceExtensions</c>), so a connector's later re-sync still matches the row
+    /// rather than inserting beside it.
     /// </summary>
     private sealed record StoredGroup(
         string LegacyId,
@@ -450,18 +451,22 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         foreach (var ds in statuses)
             NormalizeMills(ds);
 
-        var echoes = await PointAtStoredStatusesAsync(statuses, source, ct);
+        var echoes = await PointAtStoredStatusesAsync(statuses, ct);
         if (echoes.Count > 0)
             statuses = [.. statuses.Where(s => !echoes.Contains(s))];
         if (statuses.Count == 0)
             return into ?? new DeviceStatusDecomposition();
 
         var correlationIds = await GetStoredCorrelationIdsAsync(statuses.Select(s => s.Id), SnapshotTables, ct);
+        var stored = statuses
+            .Where(s => s.Id is { } id && correlationIds.ContainsKey(id))
+            .ToHashSet<DeviceStatus>(ReferenceEqualityComparer.Instance);
         var batch = statuses
             .Select(ds => new BatchStatus(ds, ds.Id, CorrelationIdFor(ds.Id, correlationIds), ResolveTimestamp(ds)))
             .ToList();
         var result = into ?? new DeviceStatusDecomposition();
         result.CorrelationId = batch[0].CorrelationId;
+        result.Stored = stored;
         result.Begin([.. batch.Select(s => s.CorrelationId)]);
 
         var writing = await SettleInvalidAsync(batch, source, origin, result, ct);
@@ -602,7 +607,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     /// </remarks>
     /// <returns>The write-back echoes, which store nothing.</returns>
     private Task<IReadOnlySet<DeviceStatus>> PointAtStoredStatusesAsync(
-        IEnumerable<DeviceStatus> statuses, string? source, CancellationToken ct)
+        IEnumerable<DeviceStatus> statuses, CancellationToken ct)
         => PointAtStoredRecordsAsync(
             statuses,
             [
@@ -610,7 +615,6 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
                 Table(_pumpRepo, WireForms.UuidPrefix),
                 Table(_uploaderRepo, WireForms.UuidPrefix),
             ],
-            _ => DataSources.IsNightscoutConnector(source),
             ct);
 
     /// <summary>
@@ -778,6 +782,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         IPatientDeviceLinks links, StoredGroup? group)
     {
         var (ds, legacyId, correlationId, _) = status;
+        var statusSource = group is null
+            ? source
+            : group.Pump?.DataSource ?? group.Uploader?.DataSource ?? group.Aps?.DataSource;
 
         V4Models.PumpSnapshot? pump = null;
         if (ds.Pump != null)
@@ -785,8 +792,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
             pump = MapToPumpSnapshot(ds, legacyId, source, correlationId);
             pump.DeviceId = pumpDeviceId;
             pump.PatientDeviceId = links.Resolve(pumpDeviceId, status.Mills);
-            if (group is not null)
-                (pump.DataSource, pump.SyncIdentifier) = (group.Pump?.DataSource, group.Pump?.SyncIdentifier);
+            if (group is { Pump: null })
+                pump.DataSource = statusSource;
         }
 
         var aps = MapToApsSnapshot(ds, legacyId, source, correlationId);
@@ -794,8 +801,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         {
             aps.DeviceId = pumpDeviceId;
             aps.PatientDeviceId = links.Resolve(pumpDeviceId, status.Mills);
-            if (group is not null)
-                (aps.DataSource, aps.SyncIdentifier) = (group.Aps?.DataSource, group.Aps?.SyncIdentifier);
+            if (group is { Aps: null })
+                aps.DataSource = statusSource;
             // The edited document holds the read's span rebuild, not an override Loop sent.
             if (group is { OverrideRebuilt: true })
                 aps.OverrideJson = null;
@@ -806,14 +813,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         {
             uploader = MapToUploaderSnapshot(ds, legacyId, source, correlationId);
             uploader.DeviceId = uploaderDeviceId;
-            if (group is not null)
-                (uploader.DataSource, uploader.SyncIdentifier) = (group.Uploader?.DataSource, group.Uploader?.SyncIdentifier);
+            if (group is { Uploader: null })
+                uploader.DataSource = statusSource;
         }
 
         var extras = BuildExtras(ds, correlationId);
-        var statusSource = group is null
-            ? source
-            : group.Pump?.DataSource ?? group.Uploader?.DataSource ?? group.Aps?.DataSource;
         return new BatchModels(
             aps, pump, uploader, extras, extras is null ? null : ReportedSensorStates.Of(ds, extras, statusSource));
     }

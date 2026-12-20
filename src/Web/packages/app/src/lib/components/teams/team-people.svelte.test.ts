@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { createQueryResource, type RemoteQueryStub } from "#lib/test-stubs/remote-resource.js";
+import { settlingQuery, type RemoteQueryStub } from "#lib/test-stubs/remote-resource.js";
 import type { TeamPersonStaffList, TeamSiteAccess } from "@nocturne/api-client";
 
 const mocks = vi.hoisted(() => ({
@@ -17,17 +17,7 @@ vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
     const key = JSON.stringify(arg);
     if (!mocks.cache.has(key)) {
       // Each answer re-reads mocks.staff, and the reads re-render when it lands, as a remote query does.
-      const query = createQueryResource(
-        async () => mocks.staff
-      ) as RemoteQueryStub<TeamPersonStaffList> & {
-        changed(): void;
-      };
-      const refresh = query.refresh.bind(query);
-      query.refresh = () => {
-        mocks.refresh();
-        return refresh().then(() => query.changed());
-      };
-      void query.then(() => query.changed());
+      const query = settlingQuery(() => mocks.staff, { refresh: () => mocks.refresh() });
       mocks.cache.set(key, query);
     }
     return mocks.cache.get(key) as RemoteQueryStub<TeamPersonStaffList>;

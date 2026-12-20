@@ -76,7 +76,7 @@ public class MongoMigrationStorageTests : ApiIntegrationTestBase, IClassFixture<
         var status = await RunToCompletionAsync(database, []);
 
         status.State.Should().Be(MigrationJobState.Completed);
-        status.ErrorMessage.Should().BeNull();
+        status.HasUnimportedCollections.Should().BeFalse();
 
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.SensorGlucose.CountAsync()).Should().Be(2);
@@ -153,8 +153,8 @@ public class MongoMigrationStorageTests : ApiIntegrationTestBase, IClassFixture<
 
         var settings = status.CollectionProgress["settings"];
         settings.DocumentsMigrated.Should().Be(0);
-        settings.SkippedReason.Should().NotBeNullOrEmpty();
-        status.ErrorMessage.Should().Contain("settings");
+        settings.SkipCause.Should().Be(MigrationSkipCause.NotInMongoMode);
+        status.HasUnimportedCollections.Should().BeTrue();
     }
 
     private async Task<MigrationJobStatus> RunToCompletionAsync(string database, List<string> collections)

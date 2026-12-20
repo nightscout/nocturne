@@ -41,6 +41,8 @@
   import InitialReadsPrefetch from "#lib/components/layout/InitialReadsPrefetch.svelte";
   import GuestBanner from "#lib/components/layout/GuestBanner.svelte";
   import BackupSignInPrompt from "#lib/components/layout/BackupSignInPrompt.svelte";
+  import RelayDownBanner from "#lib/components/layout/RelayDownBanner.svelte";
+  import RelayEndingBanner from "#lib/components/layout/RelayEndingBanner.svelte";
   import WrappedAnnouncement from "#lib/components/wrapped/entry/WrappedAnnouncement.svelte";
   import RecoveryEmailPrompt from "#lib/components/layout/RecoveryEmailPrompt.svelte";
   import ImportInBackgroundBanner from "#lib/components/migration/ImportInBackgroundBanner.svelte";
@@ -76,7 +78,7 @@
   // svelte-ignore state_referenced_locally
   const config = {
     url: typeof window !== "undefined" ? window.location.origin : "",
-    disabled: data.isShareHost === true,
+    shareHost: data.isShareHost === true,
     ...BROWSER_SOCKET_TIMING,
   };
 
@@ -278,7 +280,7 @@
   });
 </script>
 
-<InitialReadsPrefetch enabled={data.canViewRealtimeData} />
+<InitialReadsPrefetch enabled={data.canViewRealtimeData} shareHost={data.isShareHost === true} />
 
 <CoachMarkProvider
   adapter={coachMarkAdapter}
@@ -340,6 +342,8 @@
           </div>
         {/if}
         {#if !tenantless && data.user && !data.isGuestSession && !data.isDemo}
+          <RelayDownBanner status={data.relayAlertStatus} />
+          <RelayEndingBanner notice={data.relayNotice} />
           <BackupSignInPrompt show={data.showBackupSignInPrompt} />
           <RecoveryEmailPrompt
             show={data.showRecoveryEmailPrompt}

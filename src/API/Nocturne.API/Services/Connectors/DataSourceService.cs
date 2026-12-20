@@ -917,7 +917,7 @@ public class DataSourceService : IDataSourceService
     /// source whose only data is its remote-control registration is found too, so it can be deleted.
     /// </summary>
     private async Task<DataSourceInfo?> FindStoredSourceAsync(string key, CancellationToken ct) =>
-        (await _sourceData.CountsBySourceAsync(key, ct)).Count > 0 || await _remoteControl.HoldsAsync(key, ct)
+        await _sourceData.HoldsRowsAsync(key, ct) || await _remoteControl.HoldsAsync(key, ct)
             ? CreateDataSourceInfo(key, key, SourceHandle.Unknown)
             : null;
 

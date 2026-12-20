@@ -90,7 +90,10 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="sm:max-w-2xl max-h-[80vh] overflow-y-auto">
+  <Dialog.Content
+    class="sm:max-w-2xl max-h-[80vh] overflow-y-auto"
+    data-testid="uploader-setup-dialog"
+  >
     {#if selectedUploader}
       {@const PlatformIcon = getPlatformIcon(selectedUploader.platform)}
       <Dialog.Header>
@@ -133,7 +136,10 @@
           <div class="space-y-2">
             <span class="text-sm text-muted-foreground">Nocturne URL</span>
             <div class="flex gap-2">
-              <code class="flex-1 px-3 py-2 rounded-md bg-muted text-sm font-mono break-all">
+              <code
+                class="flex-1 px-3 py-2 rounded-md bg-muted text-sm font-mono break-all"
+                data-testid="uploader-setup-url"
+              >
                 {typeof window !== "undefined" ? window.location.origin : ""}
               </code>
               <Button
@@ -181,6 +187,7 @@
                   <Button
                     variant="outline"
                     size="sm"
+                    data-testid="uploader-setup-create-token"
                     onclick={generateApiToken}
                     disabled={apiTokenLoading}
                   >

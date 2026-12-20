@@ -14,6 +14,7 @@ import {
 } from "@nocturne/api-client";
 import { applyPreferences } from "#lib/stores/appearance-store.svelte.js";
 import {
+  contextQuery,
   deferredQuery,
   pendingQuery,
   remoteQuery,
@@ -92,13 +93,8 @@ vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
   useResourceContext: () => {},
   contextResource: (read: () => unknown) => {
     analysis.read = read;
-    return {
-      date: {
-        from: new Date(2026, 10, 17),
-        to: new Date(2026, 10, 30, 23, 59, 59, 999),
-        dayCount: 14,
-      },
-      current: {
+    return contextQuery(
+      () => ({
         analysis: {
           basicStats: {
             mean: 154,
@@ -142,16 +138,19 @@ vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
             },
           },
         },
-      },
-    };
+      }),
+      {
+        date: {
+          from: new Date(2026, 10, 17),
+          to: new Date(2026, 10, 30, 23, 59, 59, 999),
+          dayCount: 14,
+        },
+      }
+    );
   },
 }));
 
 import Agp from "./+page.svelte";
-
-vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
-  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(await importOriginal())
-);
 
 const USER = {
   subjectId: "0193b6a0-0000-7000-8000-0000000000c1",
@@ -608,7 +607,7 @@ describe("the AGP page's glucose metrics", () => {
 
     const metrics = page.getByTestId("agp-section").nth(2);
     await expect.element(metrics).toHaveTextContent("Average glucose – mg/dL");
-    await expect.element(metrics).toHaveTextContent("Glucose management indicator (GMI) – %");
+    await expect.element(metrics).toHaveTextContent("Glucose management indicator (GMI) –");
   });
 });
 
@@ -652,6 +651,39 @@ describe("the AGP page's daily glucose profiles", () => {
     await expect.poll(() => page.getByTestId("sparkline-range-band").elements().length).toBe(13);
     const second = page.getByTestId("agp-day").nth(1);
     await expect.element(second).toHaveTextContent("No data");
+  });
+
+  it("draws every day against the one ceiling of the period, with no therapy state in the store", async () => {
+    const DAY_MS = 24 * 3_600_000;
+    const start = Date.UTC(2026, 10, 17);
+    const dayOf = (n: number, readings: number[]) => ({
+      date: `2026-11-${17 + n}`,
+      timestamp: start + n * DAY_MS,
+      endTimestamp: start + (n + 1) * DAY_MS,
+      entries: readings.map((mgdl, i) => ({
+        mills: start + n * DAY_MS + (i + 1) * 3_600_000,
+        mgdl,
+      })),
+    });
+    answerDays(() =>
+      remoteQuery(() => ({
+        months: [{ year: 2026, month: 10, days: [dayOf(0, [100, 150]), dayOf(1, [100, 380])] }],
+      }))
+    );
+    render(Agp);
+
+    await expect.poll(() => page.getByTestId("agp-day").elements().length).toBe(2);
+    await expect
+      .poll(
+        () =>
+          page.getByTestId("agp-days").element().querySelectorAll("svg path.lc-area-line").length
+      )
+      .toBe(2);
+    const [first, second] = [
+      ...page.getByTestId("agp-days").element().querySelectorAll("svg path.lc-area-line"),
+    ].map((line) => (line as SVGGraphicsElement).getBBox().height);
+
+    expect(second / first).toBeCloseTo((380 - 100) / (150 - 100), 1);
   });
 
   it("says why there are no days when the person has no time zone", async () => {

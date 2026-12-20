@@ -55,7 +55,8 @@ public class TreatmentsPostUpsertTests : IDisposable
         var bolusCalcRepo = new BolusCalculationRepository(ctxFactory, dedup, audit, NullLogger<BolusCalculationRepository>.Instance);
 
         var tempBasalRepo = new Mock<ITempBasalRepository>().AnswersBatchFormsPerRecord()
-            .HoldingNothing<ITempBasalRepository, Nocturne.Core.Models.V4.TempBasal>();
+            .HoldingNothing<ITempBasalRepository, Nocturne.Core.Models.V4.TempBasal>()
+            .AnswersServedIdsPerKey<ITempBasalRepository, Nocturne.Core.Models.V4.TempBasal>();
         tempBasalRepo.As<IV4Repository<Nocturne.Core.Models.V4.TempBasal>>()
             .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
@@ -380,6 +381,37 @@ public class TreatmentsPostUpsertTests : IDisposable
         });
 
         (await StoredAsync()).Select(t => t.Carbs).Should().Equal(30d, 30d);
+    }
+
+    [Theory]
+    [InlineData(Route.Put)]
+    [InlineData(Route.Post)]
+    [InlineData(Route.PostInBatch)]
+    public async Task An_invalid_upload_under_the_served_id_of_a_synthetically_keyed_treatment_deletes_it(Route route)
+    {
+        await SendAsync(Route.Post, Fields(null, null, carbs: 20, notes: "first"));
+        var served = MongoObjectId.FromGuid(Guid.Parse((await StoredAsync()).Single().Id!));
+
+        var invalid = Fields(null, null, carbs: 20, notes: "second");
+        invalid["_id"] = served;
+        invalid["isValid"] = false;
+        await SendAsync(route, invalid);
+
+        (await StoredAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(Route.Post)]
+    [InlineData(Route.PostInBatch)]
+    public async Task An_invalid_upload_that_names_no_treatment_leaves_the_stored_one_with_its_content(Route route)
+    {
+        await SendAsync(Route.Post, Fields(null, null, carbs: 20));
+
+        var invalid = Fields(null, null, carbs: 20);
+        invalid["isValid"] = false;
+        await SendAsync(route, invalid);
+
+        (await StoredAsync()).Should().ContainSingle().Which.Carbs.Should().Be(20);
     }
 
     private static object Carbs(string eventType, double carbs, string? notes = null) =>

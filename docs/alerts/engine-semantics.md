@@ -947,11 +947,16 @@ in §3 plus:
 - **`TargetLow` and `TargetHigh`** (wire `target_low`, `target_high`, mg/dL decimals) are the ends of
   the profile's target range in effect at `now`, which a limit can name (§3, a limit from a fact). The
   backend fills them only for a rule that names one, from the same lookup that places
-  `GlucoseBucket`: the active profile's target-range schedule version at `now` (its newest before
-  its first), and the entry in force at the tenant's local time of day. With no schedule or no
-  entries the bucket falls back to its clinical defaults and the targets stay absent, so a bucket rule
-  still reads while a target rule waits. Replay fills them per tick, from the profile and schedule in
-  effect at the tick.
+  `GlucoseBucket`: the target range the profile gives at `now`, which is the same entry the
+  backend's target-range resolver returns for any other reader. That is the schedule the
+  activation resolver gives: the active activation's snapshot when the resolver reads it, else the
+  active profile's stored version at `now` (its newest before its first). A snapshot that is read and
+  carries no targets gives no entry, whatever the store holds. The entry in force is read at the local
+  time of day shifted by the activation's timeshift, in the patient's timezone, else the snapshot's,
+  else the profile settings', else UTC. With no entry the bucket falls back to its clinical defaults
+  and the targets stay absent, so a bucket rule still reads while a target rule waits. When the read
+  fails, both are absent and both rules wait. Replay fills them per tick, from the profile and
+  schedule in effect at the tick.
 - **`ApsDetermination`** (wire `aps_determination`: `{at, eventual_mgdl?, carbs_required_grams?}`)
   is the newest determination of the loop at or before `now`, or absent with none. The backend
   reads the newest APS snapshot at or before `now`, at any age (the engine judges the age, §3):
@@ -1156,8 +1161,9 @@ The containers `composite`, `not` and `sustained` read no fact; a `sustained` ti
 evaluation state, not context. `pump_suspended` reads two facts: its guard is the pump
 snapshot and its anchor the suspension span. No field carries a therapy profile or
 schedule as such; the target range reaches the context through `GlucoseBucket`, which a
-host derives from the reading and the schedule at the tenant's local time, so
-`glucose_bucket` reads `time_zone` as well as `glucose`, and through `TargetLow` and `TargetHigh`.
+host derives from the reading and the entry the target range resolver gives (§4, `TargetLow`
+and `TargetHigh`), so `glucose_bucket` reads `time_zone` as well as `glucose` for its wake cadence
+(§5.1), and through `TargetLow` and `TargetHigh`.
 A leaf reads the facts of its kind and of the fact its limit names (`facts::leaf_reads`):
 `target_range` for a target, `glucose` and `sensor_state` for `latest_glucose`. So
 `facts::rule_reads` counts the limits of a rule's leaves as well as its kinds. The judged glucose leaves read
@@ -1389,17 +1395,21 @@ Every other wall-clock rule keeps the 30 s cadence:
 - `insulin`, `carbs`, `pump`, `predictions` and `time_zone` move with the clock whatever
   announces: insulin and carbs on board decay, the reservoir estimate depletes by the basal
   delivered, a forecast ages, and the calendar and the target-range schedule entry follow the
-  tenant's local time. A `glucose_bucket` rule reads `time_zone`, so it never waits.
-- `target_range` is moved by a target-range schedule, a profile activation or a therapy settings
-  write, each of which announces itself, and with the clock at each schedule boundary. The engine
-  knows no boundary and reports none, so a rule whose limit names `target_low` or `target_high`
-  never waits; only such rules lose the wait, and a rule whose limit is a number or names
+  tenant's local time. A `glucose_bucket` rule reads `time_zone`, so it never waits. A profile
+  activation, a therapy settings write and a change of the patient's timezone (a patient record save
+  that leaves it as it was announces nothing) each announce a move of `time_zone`.
+- `target_range` is moved by a target-range schedule, a profile activation, a therapy settings
+  write or a change of the patient's timezone, each of which announces itself, and with the clock at
+  each schedule boundary. The engine knows no boundary and reports none, so a rule whose limit
+  names `target_low` or `target_high` never waits; only such rules lose the wait, and a rule whose limit is a number or names
   `latest_glucose` reads only `glucose` and `sensor_state` for it. A target rule that is not
   wall-clock is, like a `glucose_bucket` rule, evaluated at the next reading after a boundary
   (§5.1).
 - `state_spans`, `trackers`, `sleep` and `do_not_disturb` announce every write (§5.2) and move with
   the clock: a span, a run, a session or a window ends, and one recorded ahead starts, at an instant
   the context does not carry, so the engine reports no next change for it.
+  A window's schedule is read in the tenant's zone, so a profile activation, a therapy settings write
+  and a change of the patient's timezone announce a move of `do_not_disturb` too.
 - `active_alerts` has writes that do not announce, and the ones that do evaluate nothing (§5.2).
 
 A held evaluation (§6.4) records its next change like any other: the value is read from the

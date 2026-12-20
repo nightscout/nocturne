@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.SetupHub;
 using Nocturne.Core.Models.V4;
@@ -26,12 +27,21 @@ using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4;
 
-public class SetupDevicesControllerTests
+public class SetupDevicesControllerTests : IDisposable
 {
-    private static SetupDevicesController Build(params string[] grantedScopes)
+    private readonly List<IDisposable> _owned = [];
+
+    public void Dispose()
     {
-        var db = TestDbContextFactory.CreateInMemoryContext($"setup_devices_{Guid.NewGuid()}");
-        db.TenantId = Guid.CreateVersion7();
+        foreach (var owned in Enumerable.Reverse(_owned))
+            owned.Dispose();
+    }
+
+    private SetupDevicesController Build(params string[] grantedScopes)
+    {
+        var database = TestDbContextFactory.CreateSqlite();
+        var db = database.CreateContext(Guid.CreateVersion7());
+        _owned.AddRange([database, db]);
         db.Tenants.Add(new TenantEntity { Id = db.TenantId, Slug = "own", DisplayName = "Own" });
         db.SaveChanges();
         var factory = new TestNocturneDbContextFactory(db);
@@ -116,10 +126,10 @@ public class SetupDevicesControllerTests
         var controller = Build(Scope.FullAccess);
 
         var badId = () => controller.ConfirmSetupDevice(new() { CatalogId = "not-a-device" }, CancellationToken.None);
-        await badId.Should().ThrowAsync<SetupInputException>();
+        await badId.Should().ThrowAsync<InputRefusedException>();
 
         await controller.AddSetupInsulin(new() { FormulationId = "humalog" }, CancellationToken.None);
         var none = () => controller.SetTakesNoInsulin(new() { TakesNoInsulin = true }, CancellationToken.None);
-        await none.Should().ThrowAsync<SetupConflictException>();
+        await none.Should().ThrowAsync<ConflictRefusedException>();
     }
 }

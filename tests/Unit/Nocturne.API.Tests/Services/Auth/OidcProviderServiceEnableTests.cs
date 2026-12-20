@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Relay;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -25,7 +26,8 @@ public class OidcProviderServiceEnableTests
         NullLogger<OidcProviderService>.Instance,
         new EphemeralDataProtectionProvider(),
         Options.Create(new OidcOptions()),
-        new ConfiguredOidcProviderIds());
+        new ConfiguredOidcProviderIds(),
+        Mock.Of<IRelaySignIn>());
 
     [Theory]
     [Trait("Category", "Unit")]

@@ -7,6 +7,7 @@ using Moq;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Middleware;
 using Nocturne.API.Services.Chat;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -169,13 +170,6 @@ public class ChatIdentityControllerTests : IDisposable
         return await db.ChatIdentityDirectory.AsNoTracking()
             .Where(d => d.PlatformUserId == platformUserId)
             .ToListAsync();
-    }
-
-    private static void AssertProblem(ActionResult<ChatIdentityLinkResponse> result, int status)
-    {
-        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
-        problem.StatusCode.Should().Be(status);
-        problem.Value.Should().BeOfType<ProblemDetails>();
     }
 
     private static ChatIdentityLinkResponse OkLink(ActionResult<ChatIdentityLinkResponse> result)
@@ -341,36 +335,36 @@ public class ChatIdentityControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task ClaimLink_answers_conflict_when_the_chat_account_is_linked_to_a_co_member()
+    public async Task ClaimLink_leaves_a_chat_account_linked_to_a_co_member_to_the_refusal_filter()
     {
         var coMemberLink = InsertLink(_tenantId, _coMemberSubjectId, "oliver", isDefault: true);
         var token = InsertPendingToken(CallerChatUser);
 
-        var result = await CreateController().ClaimLink(
+        var claim = () => CreateController().ClaimLink(
             new ClaimChatIdentityLinkRequest { Token = token }, CancellationToken.None);
 
-        AssertProblem(result, StatusCodes.Status409Conflict);
+        await claim.Should().ThrowAsync<ConflictRefusedException>();
         (await Reload(coMemberLink)).NocturneUserId.Should().Be(_coMemberSubjectId);
     }
 
     [Fact]
-    public async Task ClaimLink_answers_bad_request_for_a_token_that_was_never_issued()
+    public async Task ClaimLink_leaves_a_token_that_was_never_issued_to_the_refusal_filter()
     {
-        var result = await CreateController().ClaimLink(
+        var claim = () => CreateController().ClaimLink(
             new ClaimChatIdentityLinkRequest { Token = "never-issued" }, CancellationToken.None);
 
-        AssertProblem(result, StatusCodes.Status400BadRequest);
+        await claim.Should().ThrowAsync<InputRefusedException>();
     }
 
     [Fact]
-    public async Task ClaimLink_answers_bad_request_for_a_token_issued_for_another_tenant()
+    public async Task ClaimLink_leaves_a_token_issued_for_another_tenant_to_the_refusal_filter()
     {
         var token = InsertPendingToken(CallerChatUser, tenantSlug: "someone-else");
 
-        var result = await CreateController().ClaimLink(
+        var claim = () => CreateController().ClaimLink(
             new ClaimChatIdentityLinkRequest { Token = token }, CancellationToken.None);
 
-        AssertProblem(result, StatusCodes.Status400BadRequest);
+        await claim.Should().ThrowAsync<InputRefusedException>();
         (await LinksFor(CallerChatUser)).Should().BeEmpty();
     }
 

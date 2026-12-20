@@ -34,13 +34,13 @@
     "vite-plugin-lingo": "^0.1.0",
     "zod": "^4.3.6"
   },
+  "packageManager": "pnpm@11.5.0",
   "engines": {
     "node": "^24.22.1 || >=26.12.1",
     "pnpm": ">=9"
   },
   "dependencies": {
     "@wuchale/svelte": "^0.20.7",
-    "runed": "^0.38.0",
     "wuchale": "^0.25.8"
   }
 }

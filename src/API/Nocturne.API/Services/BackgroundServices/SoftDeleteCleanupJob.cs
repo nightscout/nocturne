@@ -15,6 +15,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// purged: a v3 history read sends a deleted document whole for as long as it is kept. A purged row the
 /// user deleted leaves its re-creation blocks, so its delete still holds against a resync.
 /// </summary>
+[WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Hard-deletes the soft-deleted rows past retention of every tenant-scoped soft-deletable table except the V3 collection tables, which holds three sendable ones: heart_rates, step_counts and sleep_sessions. Deletes of these tables are not sent upstream, so upstream keeps its copy of a purged row (#6199). The echo match of these tables reads live rows only, so after the soft delete it no longer reads the row or its write_back_sent_fingerprint, and the purge removes nothing write-back reads. A user's delete leaves its re-creation block, which still holds the delete against a resync. No insulin, carbs, time, duration or rate of a live row changes.")]
 public class SoftDeleteCleanupJob(
     IConfiguration configuration,
     ILogger<SoftDeleteCleanupJob> logger) : IScheduledJob

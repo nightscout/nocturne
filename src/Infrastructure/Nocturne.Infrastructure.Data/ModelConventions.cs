@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using static Nocturne.Infrastructure.Data.NocturneDbContext;
 
 namespace Nocturne.Infrastructure.Data;
@@ -268,16 +269,23 @@ internal static class ModelConventions
     /// Reads every <see cref="ILegacyIdentified.LegacyId"/> under <see cref="LegacyIdCase.Stored"/>, so a row
     /// compares with an incoming id in memory whichever case it is stored in. Values sent to the database
     /// pass unchanged, or a query could not ask for <see cref="LegacyIdCase.LookupForms(string)"/>; a save
-    /// stores that case through <see cref="NocturneDbContext.StampForSave"/>.
+    /// stores that case through <see cref="NocturneDbContext.StampForSave"/>. A profile table's key is
+    /// <c>"{documentId}:{store}"</c>, which it reads under <see cref="LegacyIdCase.StoredDocumentKey"/>.
     /// </summary>
     internal static void ConfigureLegacyIdCase(ModelBuilder modelBuilder)
     {
-        foreach (var entity in LegacyIdKeyedEntities.Select(t => modelBuilder.Entity(t)))
-            entity.Property(nameof(ILegacyIdentified.LegacyId)).HasConversion(LegacyIdCaseConverter);
+        foreach (var type in LegacyIdKeyedEntities)
+        {
+            modelBuilder.Entity(type).Property(nameof(ILegacyIdentified.LegacyId))
+                .HasConversion(LegacyKeyCase.IsProfileTable(type) ? DocumentKeyCaseConverter : LegacyIdCaseConverter);
+        }
     }
 
     private static readonly ValueConverter<string, string> LegacyIdCaseConverter =
         new(id => id, id => LegacyIdCase.Stored(id)!);
+
+    private static readonly ValueConverter<string, string> DocumentKeyCaseConverter =
+        new(id => id, id => LegacyIdCase.StoredDocumentKey(id)!);
 
     /// <summary>Keeps <see cref="IDuplicateFlagged.IsDuplicate"/> out of every save; see <see cref="IDuplicateFlagged"/>.</summary>
     internal static void ConfigureDuplicateFlags(ModelBuilder modelBuilder)

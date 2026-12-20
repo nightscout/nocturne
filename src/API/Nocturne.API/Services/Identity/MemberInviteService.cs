@@ -5,6 +5,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -95,7 +96,7 @@ public class MemberInviteService : IMemberInviteService
     }
 
     /// <inheritdoc cref="IMemberInviteService.CreateInviteAsync"/>
-    public async Task<MemberInviteResult> CreateInviteAsync(
+    public async Task<MemberInviteOutcome> CreateInviteAsync(
         Guid tenantId,
         Guid createdBySubjectId,
         IEnumerable<string> granterPermissions,
@@ -109,27 +110,22 @@ public class MemberInviteService : IMemberInviteService
         bool limitTo24Hours = false)
     {
         if (roleIds.Count == 0 && (directPermissions == null || directPermissions.Count == 0))
-            throw new ArgumentException("At least one role or direct permission is required.");
+            throw new InputRefusedException("At least one role or direct permission is required.");
 
         // The token is a bearer credential for tenant membership, so its lifetime is bounded
         // rather than taken from the caller.
         if (expiresInDays is < 1 or > MaxExpiresInDays)
-            throw new ArgumentException($"Expiry must be between 1 and {MaxExpiresInDays} days.");
+            throw new InputRefusedException($"Expiry must be between 1 and {MaxExpiresInDays} days.");
 
         var granter = granterPermissions as IReadOnlyCollection<string> ?? granterPermissions.ToList();
 
         var directViolation = Scope.ValidateGrant(directPermissions, granter);
         if (directViolation != null)
-            throw new ArgumentException(directViolation.Description);
+            throw new InputRefusedException(directViolation.Description);
 
         var roleGrant = await _tenantRoleService.ValidateRoleGrantAsync(tenantId, roleIds, granter);
         if (!roleGrant.Ok)
-            throw new ArgumentException(roleGrant.ErrorDescription);
-
-        if (accessEndsAt is not null
-            && await _members.FindRoleIdBySlugAsync(tenantId, RoleSeeds.Owner, CancellationToken.None) is { } ownerRole
-            && roleIds.Contains(ownerRole))
-            throw new ArgumentException(AccessEndRequest.OwnerDetail);
+            throw new InputRefusedException(roleGrant.ErrorDescription);
 
         // Generate token
         var token = _jwtService.GenerateRefreshToken();
@@ -137,7 +133,7 @@ public class MemberInviteService : IMemberInviteService
 
         var now = _time.GetUtcNow().UtcDateTime;
         var expiresAt = now.AddDays(expiresInDays);
-        var inviteId = await _invites.CreateAsync(
+        var created = await _invites.CreateAsync(
             new NewMemberInvite(
                 tenantId,
                 createdBySubjectId,
@@ -151,6 +147,10 @@ public class MemberInviteService : IMemberInviteService
                 now,
                 accessEndsAt),
             CancellationToken.None);
+        if (created.Refusal == MemberInviteCreationRefusal.OwnerAccessEnds)
+            throw new InputRefusedException(AccessEndRequest.OwnerDetail);
+        if (created.Id is not { } inviteId)
+            return new MemberInviteOutcome(null, created.Refusal);
 
         _logger.LogInformation(
             "MemberInviteAudit: {Event} invite_id={InviteId} tenant_id={TenantId} role_count={RoleCount} expires_at={ExpiresAt}",
@@ -161,12 +161,13 @@ public class MemberInviteService : IMemberInviteService
 
         var createdBy = (await _subjects.GetManyAsync([createdBySubjectId], CancellationToken.None)).SingleOrDefault();
 
-        return new MemberInviteResult(
+        var made = new MemberInviteResult(
             inviteId,
             token,
             inviteUrl,
             expiresAt,
             createdBy?.Name ?? "");
+        return new MemberInviteOutcome(made, Refusal: null);
     }
 
     /// <inheritdoc />

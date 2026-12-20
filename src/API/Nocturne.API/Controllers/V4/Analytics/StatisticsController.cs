@@ -384,10 +384,9 @@ public class StatisticsController : ControllerBase
         if (this.RejectDateSpan(startDateB, endDateB) is { } overlongB)
             return overlongB;
 
-        var scheduleAt = _timeProvider.GetUtcNow();
         var population = await _patientRecords.GetTargetPopulationAsync(cancellationToken);
-        var periodA = _rangeAnalytics.ReadWithInsulinDeliveryAsync(startDateA, endDateA, population, scheduleAt, cancellationToken);
-        var periodB = _rangeAnalytics.ReadWithInsulinDeliveryAsync(startDateB, endDateB, population, scheduleAt, cancellationToken);
+        var periodA = _rangeAnalytics.ReadWithInsulinDeliveryAsync(startDateA, endDateA, population, cancellationToken);
+        var periodB = _rangeAnalytics.ReadWithInsulinDeliveryAsync(startDateB, endDateB, population, cancellationToken);
         var resolvedUnits = units is { } requested
             ? Task.FromResult(requested)
             : TenantGlucoseUnitAsync(cancellationToken);

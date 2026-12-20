@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Outbound;
@@ -868,6 +869,7 @@ public class CareLinkConnectorServiceTests
         public IConnectorStateStore State => Store;
         public int SkippedDeleted => 0;
         public int Refused => 0;
+        public int HeldByAnotherSource => 0;
     }
 
     /// <summary>A state store whose vendor reads or writes can be made to fail as an unreachable store does.</summary>
@@ -961,7 +963,7 @@ public class CareLinkConnectorServiceTests
             new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Be(fixture.TokenProvider.SignInFailureReason);
+        result.Reason.Should().Be(fixture.TokenProvider.SignInFailureReason);
         result.Errors.Should().ContainSingle().Which.Should().Be(result.Message);
     }
 

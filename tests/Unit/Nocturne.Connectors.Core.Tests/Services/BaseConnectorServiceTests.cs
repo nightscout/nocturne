@@ -539,13 +539,66 @@ public class BaseConnectorServiceTests
         probe.Points[ResumeFamily.Activity].Should().BeNull();
     }
 
-    /// <summary>A connector whose run is <paramref name="run"/>, so a test can script what the run does.</summary>
-    private sealed class ScriptedConnectorService(
-        IConnectorPublisher publisher, Func<SyncResult> run)
+    [Fact]
+    public async Task ScheduledSync_WithARecordStored_StartsFiveMinutesBelowIt()
+    {
+        var newest = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+        var device = new Mock<IDevicePublisher>();
+        device.Setup(d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(newest);
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.SetupGet(p => p.IsAvailable).Returns(true);
+        publisher.SetupGet(p => p.Glucose).Returns(Mock.Of<IGlucosePublisher>());
+        publisher.SetupGet(p => p.Treatments).Returns(Mock.Of<ITreatmentPublisher>());
+        publisher.SetupGet(p => p.Device).Returns(device.Object);
+        publisher.SetupGet(p => p.Metadata).Returns(Mock.Of<IMetadataPublisher>());
+        var probe = new FirstSyncProbe(FirstSyncFloorDate, FirstSyncHistoryStart, publisher.Object);
+
+        await probe.SyncDataAsync(new SyncRequest(), new TestConfig(), CancellationToken.None);
+
+        probe.Points[ResumeFamily.DeviceStatus].Should().Be(newest.AddMinutes(-5));
+    }
+
+    private sealed class ReachMarkProbe(IConnectorPublisher publisher)
         : BaseConnectorService<TestConfig>(
             new HttpClient(),
             new ConnectorServerResolver<TestConfig>(null, null, null),
-            NullLogger<ScriptedConnectorService>.Instance,
+            NullLogger<ReachMarkProbe>.Instance,
+            new RecordingRetryDelayStrategy(),
+            TimeProvider.System,
+            publisher)
+    {
+        protected override string ConnectorSource => "test";
+        public override string ServiceName => "Test";
+
+        public Task<bool> HasMarkAsync(string collection) => HasReachMarkAsync(collection, CancellationToken.None);
+
+        protected override Task<SyncResult> PerformSyncInternalAsync(
+            SyncRequest request, TestConfig config, CancellationToken cancellationToken) =>
+            Task.FromResult(new SyncResult { Success = true });
+    }
+
+    [Theory]
+    [InlineData("Glucose.Through", true)]
+    [InlineData("Glucose", false)]
+    [InlineData("Treatments.Through", false)]
+    public async Task HasReachMarkAsync_IsTrueOnlyForAFamilyWithAReachMark(string stored, bool expected)
+    {
+        var store = new InMemoryConnectorStateStore();
+        store.Resume[stored] = DateTime.UtcNow.AddDays(-1);
+
+        var hasMark = await new ReachMarkProbe(new StoringConnectorPublisher(store)).HasMarkAsync("Glucose");
+
+        hasMark.Should().Be(expected);
+    }
+
+    /// <summary>A connector whose run is <paramref name="run"/>, so a test can script what the run does.</summary>
+    private sealed class ScriptedConnectorService(
+        IConnectorPublisher publisher, Func<SyncResult> run, ILogger<ScriptedConnectorService>? logger = null)
+        : BaseConnectorService<TestConfig>(
+            new HttpClient(),
+            new ConnectorServerResolver<TestConfig>(null, null, null),
+            logger ?? NullLogger<ScriptedConnectorService>.Instance,
             new RecordingRetryDelayStrategy(),
             TimeProvider.System,
             publisher)
@@ -579,6 +632,63 @@ public class BaseConnectorServiceTests
 
         result.ItemsSkipped.Should().Be(4, "only what this run skipped counts, not the scope's earlier runs");
         result.ItemsSynced[SyncDataType.Glucose].Should().Be(10);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ReportsWhatARowOfAnotherSourceHeldDuringTheRun()
+    {
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.SetupGet(p => p.IsAvailable).Returns(true);
+        var heldSoFar = 2;
+        publisher.SetupGet(p => p.HeldByAnotherSource).Returns(() => heldSoFar);
+        var service = new ScriptedConnectorService(publisher.Object, () =>
+        {
+            heldSoFar += 3;
+            return new SyncResult { Success = true };
+        });
+
+        var result = await service.SyncDataAsync(new SyncRequest(), new TestConfig(), CancellationToken.None);
+
+        result.ItemsHeldByAnotherSource.Should().Be(3, "only what this run was refused counts, not the scope's earlier runs");
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(3, 1)]
+    public async Task SyncDataAsync_LogsARunThatARowOfAnotherSourceHeldRecordsOf(int held, int warnings)
+    {
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.SetupGet(p => p.IsAvailable).Returns(true);
+        var heldSoFar = 2;
+        publisher.SetupGet(p => p.HeldByAnotherSource).Returns(() => heldSoFar);
+        var log = new WarningLog();
+        var service = new ScriptedConnectorService(publisher.Object, () =>
+        {
+            heldSoFar += held;
+            return new SyncResult { Success = true };
+        }, log);
+
+        await service.SyncDataAsync(new SyncRequest(), new TestConfig(), CancellationToken.None);
+
+        log.Messages.Should().HaveCount(warnings);
+        log.Messages.Should().AllSatisfy(message =>
+            message.Should().Be("[test] 3 records were not written: a stored row of another source holds their legacy id"));
+    }
+
+    private sealed class WarningLog : ILogger<ScriptedConnectorService>
+    {
+        public List<string> Messages { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning && formatter(state, exception).Contains("not written"))
+                Messages.Add(formatter(state, exception));
+        }
     }
 
     [Fact]

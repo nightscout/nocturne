@@ -1,7 +1,7 @@
 <script lang="ts">
   import StatusPill from "./StatusPill.svelte";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
-  import { bg, bgLabel, relativeAge, time } from "#lib/utils/formatting.js";
+  import { bgLabel, relativeAge, time, bgText } from "#lib/utils/formatting.js";
   import {
     LoopStatus,
     type LoopPillData,
@@ -48,7 +48,8 @@
       if (enacted.reason) items.push({ label: "Reason", value: enacted.reason });
       if (data.iob != null) items.push({ label: "IOB", value: `${data.iob.toFixed(2)}U` });
       if (data.cob != null) items.push({ label: "COB", value: `${Math.round(data.cob)}g` });
-      if (data.eventualBG != null) items.push({ label: "Eventual BG", value: bg(data.eventualBG) });
+      if (data.eventualBG != null)
+        items.push({ label: "Eventual BG", value: bgText(data.eventualBG) });
     }
 
     // Error information
@@ -118,13 +119,13 @@
 
     if (variant === "nightscout") {
       const age = relativeAge(data.lastLoopTime);
-      return data.eventualBG != null ? `${age} ↝ ${bg(data.eventualBG)}` : age;
+      return data.eventualBG != null ? `${age} ↝ ${bgText(data.eventualBG)}` : age;
     }
 
     const at = time(data.lastLoopTime);
 
     if (data.eventualBG != null) {
-      return `${at} · eventual ${bg(data.eventualBG)} ${bgLabel()}`;
+      return `${at} · eventual ${bgText(data.eventualBG)} ${bgLabel()}`;
     }
 
     return at;

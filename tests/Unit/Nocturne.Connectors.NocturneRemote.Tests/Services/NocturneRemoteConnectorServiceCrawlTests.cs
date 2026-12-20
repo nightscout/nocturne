@@ -12,6 +12,7 @@ using Nocturne.Connectors.NocturneRemote.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -1459,10 +1460,13 @@ public class NocturneRemoteConnectorServiceCrawlTests
         private readonly bool _honoursWindow;
         private readonly bool _capped;
 
-        internal IReadOnlyList<string> Ids => _records.Select(r => r.Id).ToList();
+        /// <summary>The records' ids as the mirror publishes them: under its prefix, since each is an exercise span.</summary>
+        internal IReadOnlyList<string> Ids => _records.Select(r => Mirrored(r.Id)).ToList();
 
         internal IReadOnlyList<string> IdsFrom(DateTime from) =>
-            _records.Where(r => r.At >= from).Select(r => r.Id).ToList();
+            _records.Where(r => r.At >= from).Select(r => Mirrored(r.Id)).ToList();
+
+        private static string Mirrored(string id) => $"nocturneremote_{id}";
 
         /// <summary>The time of the record at <paramref name="index"/>, one second below the one above it.</summary>
         internal static DateTime At(int index) => Newest.AddSeconds(-index);
@@ -1767,10 +1771,10 @@ public class NocturneRemoteConnectorServiceCrawlTests
             CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Be("Authentication failed");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInSecretRefused, "a 401 proves the remote refused the token");
         handler.Requests.Should().ContainSingle("the auth probe has one attempt and a 401 ends the run");
         result.Errors.Should().ContainSingle()
-            .Which.Should().Be($"Authentication failed for {DataSources.NocturneRemoteConnector}");
+            .Which.Should().Be($"Sign-in failed: {ConnectorSyncReason.SignInSecretRefused}");
         handler.Requests.Should().NotContain(url => url.Contains(NocturneRemoteConstants.Boluses),
             "a rejected credential fails the run before the enabled types are reached");
     }
@@ -2087,9 +2091,10 @@ public class NocturneRemoteConnectorServiceCrawlTests
             treatments
                 .Setup(p => p.PublishTempBasalsAsync(
                     It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(),
-                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>()))
-                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?>(
-                    (batch, _, _, _, _) => PublishedTempBasals.AddRange(batch))
+                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(),
+                    It.IsAny<Func<string, SourcePosition?>?>()))
+                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?, bool, Func<string, SourcePosition?>?>(
+                    (batch, _, _, _, _, _, _) => PublishedTempBasals.AddRange(batch))
                 .ReturnsAsync(true);
             treatments
                 .Setup(p => p.PublishBasalInjectionsAsync(

@@ -38,6 +38,18 @@ public class OidcProviderRepositoryTests : IDisposable
         ClientSecretEncrypted: [1, 2, 3], Scopes: ["openid", "email"], ClaimMappingsJson: "{\"a\":\"b\"}", DefaultRoles: ["readable"]);
 
     [Fact]
+    public async Task OnlyTheRelayRowIsFoundAsTheRelay()
+    {
+        await Providers().CreateAsync(Keycloak(), CancellationToken.None);
+        await Providers().SaveNocturneRelayAsync("https://relay.example/api/v1/signin", "instance-1", enabled: true, Now, CancellationToken.None);
+
+        (await Providers().FindNocturneRelayAsync("https://relay.example/api/v1/signin/", CancellationToken.None))
+            .Should().BeEquivalentTo(new { ProviderType = OidcProvider.NocturneRelayType, ClientId = "instance-1" });
+        (await Providers().FindNocturneRelayAsync("https://issuer.example", CancellationToken.None))
+            .Should().BeNull("another provider's row is not the relay's");
+    }
+
+    [Fact]
     public async Task ACreatedProviderReadsBackAsStored()
     {
         var wanted = Guid.CreateVersion7();

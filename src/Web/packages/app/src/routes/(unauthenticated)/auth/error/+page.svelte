@@ -25,9 +25,6 @@
   const offerEnrolScreen = $derived(page.url.searchParams.get("flow") === RECOVERY_FLOW);
   const authStatusQuery = getAuthStatus();
   const emailRecoveryOffered = $derived(authStatusQuery.current?.emailRecoveryOffered ?? false);
-  const description = $derived(
-    page.url.searchParams.get("description") || "An authentication error occurred"
-  );
 
   /** Get a user-friendly error title based on error code */
   function getErrorTitle(code: AuthErrorCode | undefined): string {
@@ -45,9 +42,48 @@
       [AuthErrorCode.CallbackFailed]: "Authentication failed",
       [AuthErrorCode.ProviderError]: "Provider error",
       [AuthErrorCode.OidcDisabled]: "Authentication disabled",
+      [AuthErrorCode.RelayConsentDeclined]: "Sign-in stopped",
+      [AuthErrorCode.RelayNotLinked]: "New sign-ins paused",
+      [AuthErrorCode.RelayPlanEnded]: "Nocturne Relay sign-in is not available",
+      [AuthErrorCode.RelayUnavailable]: "Nocturne Relay sign-in is not available",
+      [AuthErrorCode.RelayDenied]: "Access denied",
+      [AuthErrorCode.RelayPasskeyRequired]: "Passkey necessary",
+      [AuthErrorCode.RelayError]: "Nocturne Relay sign-in failed",
     };
     if (sessionRequired) return "Recovery ended";
     return (code && titles[code]) || "Authentication error";
+  }
+
+  /** The sentence under the title. The page words it, so a link cannot carry its own text here. */
+  function getDescription(code: AuthErrorCode | undefined): string {
+    const descriptions: Partial<Record<AuthErrorCode, string>> = {
+      [AuthErrorCode.InvalidState]: "The sign-in request is not valid or has expired.",
+      [AuthErrorCode.InvalidIntent]: "The sign-in request is not valid or has expired.",
+      [AuthErrorCode.IdentityAlreadyLinked]:
+        "This provider account is linked to another Nocturne user.",
+      [AuthErrorCode.AccessDenied]: "The sign-in was not allowed.",
+      [AuthErrorCode.InvalidRequest]: "The sign-in request is not valid.",
+      [AuthErrorCode.UnauthorizedClient]: "The sign-in request is not allowed.",
+      [AuthErrorCode.UnsupportedResponseType]: "The sign-in provider is not configured correctly.",
+      [AuthErrorCode.InvalidScope]: "The sign-in requested a permission that is not valid.",
+      [AuthErrorCode.ServerError]: "The server could not finish the sign-in.",
+      [AuthErrorCode.TemporarilyUnavailable]: "The sign-in service is not available now.",
+      [AuthErrorCode.CallbackFailed]: "The sign-in did not finish.",
+      [AuthErrorCode.ProviderError]: "The sign-in provider returned an error.",
+      [AuthErrorCode.OidcDisabled]: "Sign-in with a provider is turned off.",
+      [AuthErrorCode.RelayConsentDeclined]:
+        "The sign-in through Nocturne Relay was stopped on the consent page.",
+      [AuthErrorCode.RelayNotLinked]:
+        "This server does not accept new Nocturne Relay sign-ins now.",
+      [AuthErrorCode.RelayPlanEnded]: "The Nocturne Relay plan of this server has ended.",
+      [AuthErrorCode.RelayUnavailable]: "Nocturne Relay cannot sign you in now.",
+      [AuthErrorCode.RelayDenied]: "The account provider refused the sign-in.",
+      [AuthErrorCode.RelayPasskeyRequired]:
+        "An owner must add a passkey before they link Nocturne Relay sign-in.",
+      [AuthErrorCode.RelayError]: "Nocturne Relay refused the sign-in.",
+    };
+    if (sessionRequired) return "The recovery session has ended.";
+    return (code && descriptions[code]) || "The sign-in did not finish.";
   }
 
   /** Get a user-friendly suggestion based on error code */
@@ -69,6 +105,20 @@
         "There was an issue with the authentication provider. Try again later.",
       [AuthErrorCode.OidcDisabled]:
         "Authentication is not currently enabled. Contact your administrator.",
+      [AuthErrorCode.RelayConsentDeclined]:
+        "You stopped the sign-in on the Nocturne Relay consent page. To sign in through Nocturne Relay, try again and accept. You can also sign in with a passkey.",
+      [AuthErrorCode.RelayNotLinked]:
+        "The Nocturne Relay plan of this server is in its grace period. During this period, only people who signed in through Nocturne Relay before can sign in with it. You cannot link it until the plan is paid again. Sign in with a passkey or with a different sign-in method.",
+      [AuthErrorCode.RelayPlanEnded]:
+        "The Nocturne Relay plan of this server has ended. Sign in with a passkey or with a different sign-in method.",
+      [AuthErrorCode.RelayUnavailable]:
+        "Nocturne Relay cannot sign you in now. Sign in with a passkey, or try again later.",
+      [AuthErrorCode.RelayDenied]:
+        "The account provider refused the sign-in. Make sure that you use the correct account, then try again.",
+      [AuthErrorCode.RelayPasskeyRequired]:
+        "You own a site. Add a passkey to your account before you link Nocturne Relay sign-in, then try again.",
+      [AuthErrorCode.RelayError]:
+        "Nocturne Relay refused the sign-in. Sign in with a passkey, or try again later.",
     };
     return (
       (code && suggestions[code]) ||
@@ -93,7 +143,7 @@
         {getErrorTitle(error)}
       </Card.Title>
       <Card.Description>
-        {description}
+        {getDescription(error)}
       </Card.Description>
     </Card.Header>
 
@@ -130,11 +180,13 @@
 
     <Card.Footer class="flex flex-col space-y-2">
       <div class="text-center text-xs text-muted-foreground">
-        <p>
-          Error code: <code class="bg-muted px-1 py-0.5 rounded break-all">
-            {rawError}
-          </code>
-        </p>
+        {#if error || sessionRequired}
+          <p>
+            Error code: <code class="bg-muted px-1 py-0.5 rounded break-all">
+              {rawError}
+            </code>
+          </p>
+        {/if}
       </div>
     </Card.Footer>
   </Card.Root>

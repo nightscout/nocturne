@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { wholePercent } from "#lib/utils/formatting.js";
   import { AreaChart, Spline, Tooltip } from "layerchart";
   import { curveStep } from "d3";
   import type {
@@ -233,7 +234,7 @@
               >
               <span class="text-xs text-muted-foreground">U</span>
               <span class="ml-1 text-xs text-muted-foreground tabular-nums">
-                {(block.percent ?? 0).toFixed(0)}%
+                {wholePercent(block.percent ?? 0)}
               </span>
             </dd>
           </div>

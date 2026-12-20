@@ -1,4 +1,5 @@
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
@@ -6,7 +7,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
-using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Contracts.Audit;
@@ -18,6 +18,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -72,21 +73,23 @@ public class TreatmentPublisherTests
     {
         return new TreatmentPublisher(
             _mockTreatmentService.Object,
-            _mockBolusRepository.Object,
-            _mockCarbIntakeRepository.Object,
-            _mockBGCheckRepository.Object,
-            _mockBolusCalculationRepository.Object,
-            _mockTempBasalRepository.Object,
+            TestLegacyRepositories.Of(
+                boluses: _mockBolusRepository.Object,
+                carbIntakes: _mockCarbIntakeRepository.Object,
+                bgChecks: _mockBGCheckRepository.Object,
+                bolusCalculations: _mockBolusCalculationRepository.Object,
+                tempBasals: _mockTempBasalRepository.Object,
+                notes: _mockNoteRepository.Object,
+                deviceEvents: _mockDeviceEventRepository.Object),
             _mockBasalInjectionRepository.Object,
-            _mockNoteRepository.Object,
-            _mockDeviceEventRepository.Object,
             _mockPatientInsulinRepository.Object,
             _mockBasalRateResolver.Object,
             Mock.Of<IPatientDeviceStamper>(),
             auditContext,
             new PublishSkipTally(),
-            new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<TreatmentPublisher>.Instance
-        );
+            new SettableTenantAccessor(),
+            Mock.Of<IDocumentProcessingService>(),
+            NullLogger<TreatmentPublisher>.Instance);
     }
 
     [Fact]
@@ -1423,6 +1426,28 @@ public class TreatmentPublisherTests
     }
 
     [Fact]
+    public async Task PublishBolusesAsync_AnInsulinSavedWithAnAcceptedCatalogueMatchIsReusedBySync()
+    {
+        var accepted = Insulin("Humalog (Insulin Lispro)", formulationId: "humalog");
+
+        var bolus = await PublishGlookoBolusAsync("Humalog®", accepted);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(accepted.Id);
+        VerifyNoInsulinCreated();
+    }
+
+    [Fact]
+    public async Task PublishBolusesAsync_TheAcceptedFormulationAloneCarriesTheMatchWhenTheNameHoldsNone()
+    {
+        var accepted = Insulin("Pink pen", formulationId: "humalog");
+
+        var bolus = await PublishGlookoBolusAsync("Humalog®", accepted);
+
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(accepted.Id);
+        VerifyNoInsulinCreated();
+    }
+
+    [Fact]
     public async Task PublishBolusesAsync_AnInsulinWithNoFormulationAndNoFlagIsReusedByItsName()
     {
         var created = Insulin("Fiasp (diluted U10)", dia: 2.0, peak: 40);
@@ -1482,7 +1507,7 @@ public class TreatmentPublisherTests
     {
         var logger = Mock.Of<ILogger>();
         var mapper = new GlookoV4TreatmentMapper(
-            "glooko-connector", new GlookoTimeMapper(new GlookoConnectorConfiguration(), logger), logger);
+            "glooko-connector", OneZoneGlookoTime.Unzoned(logger: logger), logger);
         var (_, boluses) = mapper.MapV3ManualInsulin(new GlookoV3GraphResponse
         {
             Series = new GlookoV3Series

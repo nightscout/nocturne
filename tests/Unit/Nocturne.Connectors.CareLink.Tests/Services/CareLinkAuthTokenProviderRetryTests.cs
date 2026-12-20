@@ -9,6 +9,7 @@ using Nocturne.Connectors.CareLink.Services;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -33,8 +34,13 @@ public class CareLinkAuthTokenProviderRetryTests
 
         run.Token.Should().BeNull();
         handler.LoginPosts.Should().Be(1, "retrying a rejected credential cannot help and risks lockout");
+        run.Cache.GetSignInFailure("CareLink", run.TenantId).Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
+    /// <summary>
+    ///     A CAPTCHA says nothing about the password, and only a refresh token from the connect flow
+    ///     gets past it, so the member is sent to connect again rather than to their password.
+    /// </summary>
     [Fact]
     public async Task GetValidTokenAsync_DoesNotRetry_WhenAuth0DemandsACaptcha()
     {
@@ -44,6 +50,7 @@ public class CareLinkAuthTokenProviderRetryTests
 
         run.Token.Should().BeNull();
         handler.LoginPosts.Should().Be(1, "a CAPTCHA cannot be cleared by repeating the request");
+        run.Cache.GetSignInFailure("CareLink", run.TenantId).Should().Be(ConnectorSyncReason.SignInReconnectRequired);
     }
 
     /// <summary>
@@ -129,9 +136,7 @@ public class CareLinkAuthTokenProviderRetryTests
 
         run.Token.Should().BeNull();
         handler.Discoveries.Should().Be(1, "a WAF block cannot be cleared by rebuilding the login");
-        var failure = run.Cache.GetSignInFailure("CareLink", run.TenantId);
-        failure.Should().Contain("Could not sign in to");
-        failure.Should().NotContain("did not accept this sign-in");
+        run.Cache.GetSignInFailure("CareLink", run.TenantId).Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     /// <summary>
@@ -167,7 +172,7 @@ public class CareLinkAuthTokenProviderRetryTests
 
         run.Token.Should().BeNull();
         handler.Requests.Should().ContainSingle();
-        run.Cache.GetSignInFailure("CareLink", run.TenantId).Should().Be(refusal);
+        run.Cache.GetSignInFailure("CareLink", run.TenantId).Should().Be(ConnectorSyncReason.RequestRefused);
     }
 
     private sealed record AuthRun(string? Token, ConnectorTokenCache Cache, Guid TenantId);

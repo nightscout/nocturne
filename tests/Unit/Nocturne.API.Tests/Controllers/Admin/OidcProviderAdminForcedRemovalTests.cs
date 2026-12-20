@@ -13,6 +13,8 @@ using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.API.Services.Relay;
+using Moq;
 
 namespace Nocturne.API.Tests.Controllers.Admin;
 
@@ -44,8 +46,8 @@ public sealed class OidcProviderAdminForcedRemovalTests : IDisposable
             NullLogger<OidcProviderService>.Instance,
             new EphemeralDataProtectionProvider(),
             Options.Create(new OidcOptions()),
-            new ConfiguredOidcProviderIds());
-        _controller = new OidcProviderAdminController(providers, subjects, Mock.Of<IHttpClientFactory>())
+            new ConfiguredOidcProviderIds(), Mock.Of<IRelaySignIn>());
+        _controller = new OidcProviderAdminController(providers, subjects, Mock.Of<IHttpClientFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.API.Controllers.V4.TenantAdmin.OidcProviderAdminController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

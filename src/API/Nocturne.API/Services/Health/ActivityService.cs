@@ -278,11 +278,15 @@ public class ActivityService : IActivityService
             var processedList = PrepareForStorage(activities);
             _logger.LogDebug("Creating {Count} activity records", processedList.Count);
 
+            var copies = await _activityDecomposer.PointAtStoredAsync(processedList, cancellationToken);
+            var echoes = processedList.Where(a => copies.GetValueOrDefault(a) == PulledCopy.Echo).ToList();
+            var upstreamEdits = processedList.Where(a => copies.GetValueOrDefault(a) == PulledCopy.UpstreamEdit).ToList();
+
             var regularActivities = new List<Activity>();
             var sensorDataActivities = new List<Activity>();
             var sleepActivities = new List<Activity>();
 
-            foreach (var activity in processedList)
+            foreach (var activity in processedList.Except(echoes, ReferenceEqualityComparer.Instance).Cast<Activity>())
             {
                 switch (_activityDecomposer.Classify(activity))
                 {
@@ -298,14 +302,16 @@ public class ActivityService : IActivityService
                 }
             }
 
-            var results = new List<Activity>();
+            var results = new List<Activity>(echoes);
 
             // Only a user tombstone is skipped here. Any other failure of the sensor and sleep writes
             // reaches the outer handler, which logs and rethrows it, so the uploader gets an error and
             // does not advance its sync marker past a record never stored. A re-send that changed
             // nothing is answered as stored but not announced. A sleep activity is answered and
-            // announced as the session it was stored as, and always counts as written.
-            var announced = new List<Activity>();
+            // announced as the session it was stored as. Its store does not say whether it was new, so
+            // it is announced as an update, which a sink answers by looking for the copy it holds.
+            var created = new List<Activity>();
+            var updated = new List<Activity>();
             if (sensorDataActivities.Count + sleepActivities.Count > 0)
             {
                 // Sensor activities come first, so their indexes in the batch are their own.
@@ -318,31 +324,30 @@ public class ActivityService : IActivityService
                     .Where(r => decomposed.GroupOf(r) is { } group && sleepGroups.Contains(group))
                     .Cast<Activity>()
                     .ToList();
-                // The write-back sink tells a connector's own activities by the data source, which a
-                // stored session keeps none of.
-                var inputOf = new Dictionary<Guid, int>();
-                for (var index = 0; index < decomposed.Groups.Count; index++)
-                    inputOf.TryAdd(decomposed.Groups[index], index);
-                foreach (var session in storedSleep)
-                    session.DataSource = batch[inputOf[decomposed.GroupOf(session)!.Value]].DataSource;
                 results.AddRange(sensorDataActivities.Where((_, index) => !decomposed.IsDeletedByUser(index)));
                 results.AddRange(storedSleep);
-                announced.AddRange(sensorDataActivities.Where((_, index) => wrote[index]));
-                announced.AddRange(storedSleep);
+                var inserted = decomposed.CreatedRecords.Select(decomposed.GroupOf).OfType<Guid>().ToHashSet();
+                created.AddRange(sensorDataActivities.Where((_, index) => inserted.Contains(decomposed.Groups[index])));
+                updated.AddRange(sensorDataActivities.Where((_, index) => wrote[index] && !inserted.Contains(decomposed.Groups[index])));
+                updated.AddRange(storedSleep);
             }
 
             // Process regular activities through existing StateSpan path
             if (regularActivities.Count > 0)
             {
-                var createdActivities = await _stateSpanService.CreateActivitiesAsync(
+                var stored = await _stateSpanService.CreateActivitiesAsync(
                     regularActivities,
                     origin,
                     cancellationToken
                 );
-                results.AddRange(createdActivities);
-                announced.AddRange(createdActivities);
+                results.AddRange(stored);
+                created.AddRange(stored.Created);
+                updated.AddRange(stored.Updated);
             }
 
+            await _activityDecomposer.RecordAppliedAsync(upstreamEdits, cancellationToken);
+
+            List<Activity> announced = [.. created, .. updated];
             if (origin == WriteOrigin.Live && announced.Count > 0)
             {
                 await _signalRBroadcastService.BroadcastStorageCreateAsync(
@@ -350,7 +355,10 @@ public class ActivityService : IActivityService
                     new { collection = "activity", data = announced, count = announced.Count }
                 );
 
-                await _events.OnCreatedAsync(announced, cancellationToken);
+                if (created.Count > 0)
+                    await _events.OnCreatedAsync(created, cancellationToken);
+                foreach (var activity in updated)
+                    await _events.OnUpdatedAsync(activity, cancellationToken);
             }
 
             _logger.LogDebug(

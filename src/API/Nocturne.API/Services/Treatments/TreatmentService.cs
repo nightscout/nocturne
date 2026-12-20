@@ -2,7 +2,6 @@ using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Helpers;
-using Nocturne.Core.Constants;
 using Nocturne.API.Services.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Core.Clinical.Treatments;
@@ -284,7 +283,9 @@ internal class TreatmentService : ITreatmentService
         _processing.PurifyDocuments(treatments);
         var written = await _decomposer.RepublishSpansAsync(source, treatments, origin, cancellationToken);
         if (origin == WriteOrigin.Live)
-            await AnnounceCreatedAsync([.. written.Select(t => new StoredTreatment.Unnamed(t) { Updated = true })]);
+            await AnnounceCreatedAsync([.. written.Select(t =>
+                new StoredTreatment.Unnamed(t) { Updated = true, Source = source })]);
+
         return written.Count;
     }
 
@@ -346,13 +347,10 @@ internal class TreatmentService : ITreatmentService
             if (readBack is not null && readBack[i] is null)
                 _logger.LogWarning("Created treatment {Id} did not read back", created.Id);
 
-            var announced = readBack?[i] ?? created;
-            // The write-back sink tells a connector's own treatments by the data source. A state span
-            // keeps none, and an upstream edit keeps its record's, so it is announced as the pull's.
-            if (stored[i].UpstreamEdit)
-                announced.DataSource = DataSources.NightscoutConnector;
-            else
-                announced.DataSource ??= created.DataSource;
+            var read = readBack?[i];
+            var announced = read ?? created;
+            // A state span reads back with no data source, and a treatment not read back has the upload's.
+            announced.DataSource = read?.DataSource ?? stored[i].Source;
             served.Add(announced);
             if (stored[i].Updated)
                 updated.Add(announced);

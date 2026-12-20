@@ -27,12 +27,7 @@ const stored: FeatureSettings = {
 };
 
 vi.mock("#lib/api/ui-settings.remote.js", () => ({
-  getUiSettings: () => ({
-    current: { features: stored },
-    loading: false,
-    error: undefined,
-    refresh,
-  }),
+  getUiSettings: () => remoteQuery(() => ({ features: stored }), { refresh: () => refresh() }),
 }));
 
 vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({

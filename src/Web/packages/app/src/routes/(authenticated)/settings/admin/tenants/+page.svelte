@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { formatFileSize, formatNumber, formatNumericDate } from "#lib/utils/formatting.js";
+  import {
+    formatFileSize,
+    formatNumber,
+    formatNumericDate,
+    typedPercent,
+  } from "#lib/utils/formatting.js";
   import {
     Card,
     CardContent,
@@ -528,7 +533,9 @@
             </dd>
             <dt class="text-muted-foreground">Used</dt>
             <dd class="text-right">
-              {formatNumber(capacity.usedPercent)}% of {formatFileSize(capacity.budgetBytes ?? 0)}
+              {typedPercent(capacity.usedPercent ?? 0)} of {formatFileSize(
+                capacity.budgetBytes ?? 0
+              )}
             </dd>
           </dl>
         </div>

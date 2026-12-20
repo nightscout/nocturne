@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -13,7 +14,7 @@ const deleteRecoveryEmail = vi.fn();
 const send = vi.fn();
 
 vi.mock("#lib/api/generated/recoveryEmails.generated.remote.js", () => ({
-  getRecoveryEmail: () => ({ current }),
+  getRecoveryEmail: () => remoteQuery(() => current),
   setRecoveryEmail: (arg: unknown) => setRecoveryEmail(arg),
   deleteRecoveryEmail: () => deleteRecoveryEmail(),
 }));

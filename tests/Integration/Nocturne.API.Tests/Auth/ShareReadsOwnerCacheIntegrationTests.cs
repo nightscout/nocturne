@@ -14,7 +14,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// <summary>
 /// A full-history public share is not history-clamped, so it reads and writes the tenant-keyed
 /// caches. Row level security hides from a share every category it was not granted, and
-/// <c>notes</c>, <c>state_spans</c> and the therapy tables from every share, so whatever an owner's
+/// <c>notes</c>, every state span but a marked period and the therapy tables from every share, so whatever an owner's
 /// request leaves in those caches must not reach a share. The tenant's timezone is the exception: a
 /// share reads it by design, through <c>ShareClockReader</c>.
 /// </summary>

@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.V4;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
@@ -373,6 +374,7 @@ public class RecentActivityPublishTests : IDisposable
         Mock.Of<IFoodService>(),
         Mock.Of<IConnectorFoodEntryService>(),
         _activities.Object,
+        ActivityDecomposerDoubles.Build(),
         Mock.Of<IStateSpanService>(),
         Mock.Of<ISystemEventRepository>(),
         Mock.Of<INoteRepository>(),
@@ -382,7 +384,7 @@ public class RecentActivityPublishTests : IDisposable
         Mock.Of<ISleepService>(),
         Mock.Of<ITenantOwnerResolver>(),
         new SettableTenantAccessor(),
-        keys ?? new DecomposedActivityKeys(_context.AsFactory()),
+        keys ?? new DecomposedActivityKeys(_context.AsFactory(), TimeProvider.System),
         Mock.Of<IProfileActivationRepository>(),
         new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
         new TestAuditActor(),

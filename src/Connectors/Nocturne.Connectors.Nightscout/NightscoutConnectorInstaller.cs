@@ -25,12 +25,21 @@ public class NightscoutConnectorInstaller()
     ///     RequestForwardingService, CompatibilityController,
     ///     CompatibilityProxyHealthCheck — still injects
     ///     <see cref="NightscoutConnectorConfiguration"/> directly. Migrating those to the loader
-    ///     pattern is what would let this registration go.
+    ///     pattern is what would let the config registration go.
+    ///     The write-back breaker is registered here too: the compatibility proxy and the transition
+    ///     status endpoint read it on an instance that turns the connector off.
     /// </summary>
     protected override void InstallUnconditional(
         IServiceCollection services,
-        NightscoutConnectorConfiguration config) =>
+        NightscoutConnectorConfiguration config)
+    {
         services.AddSingleton(config);
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<NightscoutCircuitBreaker>();
+        services.AddSingleton<IConnectorWriteBackPauses>(sp => sp.GetRequiredService<NightscoutCircuitBreaker>());
+        services.AddSingleton<IConnectorWriteBackBreaker>(sp => sp.GetRequiredService<NightscoutCircuitBreaker>());
+        services.AddConnectorCacheInvalidator<NightscoutCircuitBreaker>();
+    }
 
     /// <summary>
     ///     Every client of this connector keeps the site's path out of its telemetry
@@ -45,9 +54,6 @@ public class NightscoutConnectorInstaller()
         IServiceCollection services,
         NightscoutConnectorConfiguration config)
     {
-        services.AddSingleton<NightscoutCircuitBreaker>();
-        services.AddSingleton<IConnectorWriteBackPauses>(sp => sp.GetRequiredService<NightscoutCircuitBreaker>());
-        services.AddConnectorCacheInvalidator<NightscoutCircuitBreaker>();
         services.TryAddSingleton<NightscoutLookups>();
 
         void RegisterWriteBackClient<TSink>() where TSink : class =>

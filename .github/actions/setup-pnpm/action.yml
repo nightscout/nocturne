@@ -12,10 +12,10 @@ inputs:
 runs:
   using: composite
   steps:
-    # src/Web's lockfile is v11 format; the same pin as the image build in docker-publish.yml.
+    # src/Web's packageManager is the one declaration of the pnpm version.
     - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
       with:
-        version: "11.5.0"
+        package_json_file: src/Web/package.json
     - id: lockfiles
       shell: bash
       env:

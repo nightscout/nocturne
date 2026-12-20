@@ -27,10 +27,6 @@ import { resetWatercolour } from "#lib/test-stubs/watercolour-deferral.svelte.js
 import { contextQuery, pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import Harness from "./LoopAnalysisTourHarness.test.svelte";
 
-vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
-  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(await importOriginal())
-);
-
 // The exercise picker reads its list only when opened; these tests never open it.
 vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
   getExerciseAdjustments: () => pendingQuery(),
@@ -60,11 +56,6 @@ vi.mock("#lib/api/generated/loopAnalysis.generated.remote.js", () => ({
   getSettingsEvidence: () =>
     remoteQuery(served.get("settings-evidence") ?? settingsEvidenceResponse),
   getRecurringEvents: () => remoteQuery(served.get("recurring-events") ?? recurringEventsResponse),
-}));
-
-vi.mock("$app/navigation", async () => ({
-  ...(await vi.importActual<typeof import("$app/navigation")>("$app/navigation")),
-  goto: () => Promise.resolve(),
 }));
 
 vi.mock("#lib/hooks/date-params.svelte.js", async (importOriginal) => ({

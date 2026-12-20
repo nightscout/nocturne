@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillEnvTemplate, InstallGuide, isDomain, type InstallGuideOptions } from './guide.svelte.js';
-import { DocsMenu, DocsSite } from '../site/site.svelte.js';
+import { createDocsSite, DocsMenu } from '../site/site.svelte.js';
 
 const TEMPLATE = [
   '# Required',
@@ -14,7 +14,7 @@ const TEMPLATE = [
 
 /** Each guide gets its own site, which reads the shared storage as a page load would. */
 function guideFor(options: InstallGuideOptions): InstallGuide {
-  return new InstallGuide({ site: new DocsSite(new DocsMenu()), ...options });
+  return new InstallGuide({ site: createDocsSite(new DocsMenu()), ...options });
 }
 
 function memoryStorage(): Storage {

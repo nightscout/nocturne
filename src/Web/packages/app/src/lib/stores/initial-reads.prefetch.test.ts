@@ -34,9 +34,14 @@ function emptyResponse(): Promise<Response> {
   return Promise.resolve(new Response(JSON.stringify({ data: [] }), { status: 200 }));
 }
 
-function runScript(): { calls: Call[]; window: { __nocturneInitialReads?: InitialReads } } {
+interface ScriptWindow {
+  __nocturneInitialReads?: InitialReads;
+  __nocturneShareHost?: boolean;
+}
+
+function runScript(shareHost = false): { calls: Call[]; window: ScriptWindow } {
   const calls: Call[] = [];
-  const window: { __nocturneInitialReads?: InitialReads } = {};
+  const window: ScriptWindow = shareHost ? { __nocturneShareHost: true } : {};
   const fetchStub = (url: string, init?: RequestInit) => {
     calls.push({
       url,
@@ -63,9 +68,8 @@ describe("initial reads prefetch script", () => {
     vi.unstubAllGlobals();
   });
 
-  it("requests the URLs the realtime store requests, in the same shape", async () => {
-    const { calls: prefetched, window: scriptWindow } = runScript();
-
+  /** The URLs a store reads while it initializes, from the clock the script stashed. */
+  async function storeRequests(clock: number, shareHost: boolean): Promise<Call[]> {
     const storeCalls: Call[] = [];
     const liveFetch = (url: string, init?: RequestInit) => {
       storeCalls.push({ url, headers: init?.headers, credentials: init?.credentials });
@@ -81,13 +85,11 @@ describe("initial reads prefetch script", () => {
       removeEventListener: vi.fn(),
       fetch: liveFetch,
       // Same clock as the script, nothing parked: every read goes to the live fetch.
-      __nocturneInitialReads: {
-        now: scriptWindow.__nocturneInitialReads!.now,
-        responses: new Map(),
-      },
+      __nocturneInitialReads: { now: clock, responses: new Map() },
     });
     const store = new RealtimeStore({
       url: "http://localhost",
+      shareHost,
       reconnectAttempts: 0,
       reconnectDelay: 0,
       maxReconnectDelay: 0,
@@ -107,6 +109,12 @@ describe("initial reads prefetch script", () => {
     expect(initialized).toBe(true);
     await initializing;
     store.destroy();
+    return storeCalls;
+  }
+
+  it("requests the URLs the realtime store requests, in the same shape", async () => {
+    const { calls: prefetched, window: scriptWindow } = runScript();
+    const storeCalls = await storeRequests(scriptWindow.__nocturneInitialReads!.now, false);
 
     expect(prefetched).toHaveLength(13);
     // The store also falls back to the latest readings when the window holds few; that read is conditional.
@@ -127,6 +135,21 @@ describe("initial reads prefetch script", () => {
     }
   });
 
+  it("asks for the current therapy state off a share host, and on one neither the script nor the store does", async () => {
+    const THERAPY_STATE = "/api/v4/current-therapy-state";
+    const member = runScript();
+    const share = runScript(true);
+    const memberStore = await storeRequests(member.window.__nocturneInitialReads!.now, false);
+    const shareStore = await storeRequests(share.window.__nocturneInitialReads!.now, true);
+
+    expect(member.calls.map((c) => c.url)).toContain(THERAPY_STATE);
+    expect(memberStore.map((c) => c.url)).toContain(THERAPY_STATE);
+    expect(share.calls.map((c) => c.url)).not.toContain(THERAPY_STATE);
+    expect(share.calls).toHaveLength(member.calls.length - 1);
+    expect(shareStore.map((c) => c.url)).not.toContain(THERAPY_STATE);
+    expect(shareStore).toHaveLength(memberStore.length - 1);
+  });
+
   it("stashes the clock and one pending response per URL", () => {
     const { calls, window } = runScript();
     const stash = window.__nocturneInitialReads!;
@@ -135,13 +158,13 @@ describe("initial reads prefetch script", () => {
   });
 
   it("does nothing when fetch is unavailable", () => {
-    const window: { __nocturneInitialReads?: InitialReads } = {};
+    const window: ScriptWindow = {};
     new Function("window", "fetch", SCRIPT)(window, undefined);
     expect(window.__nocturneInitialReads).toBeUndefined();
   });
 
   it("does not throw when fetch throws", () => {
-    const window: { __nocturneInitialReads?: InitialReads } = {};
+    const window: ScriptWindow = {};
     const run = () =>
       new Function("window", "fetch", SCRIPT)(window, () => {
         throw new Error("blocked");

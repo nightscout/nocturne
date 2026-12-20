@@ -6,6 +6,7 @@ import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import {
   bgText,
   convertToDisplayUnits,
+  displayGlucoseText,
   formatLocale,
   getUnitLabel,
   prefersHour12,
@@ -28,11 +29,7 @@ export const shownOf = (mgdl: number, unit: WrappedUnit | undefined) =>
 
 /** A value the API sent already in the story's unit (a "displayed" value), as text. */
 export function shownText(value: number, unit: WrappedUnit | undefined): string {
-  const digits = isMgdl(unit) ? 0 : 1;
-  return value.toLocaleString(formatLocale(), {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
+  return displayGlucoseText(value, appUnits(unit));
 }
 
 /** A displayed value back on the mg/dL scale the formations use. */
