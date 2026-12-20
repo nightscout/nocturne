@@ -34,6 +34,14 @@ public class AlertReadingsSelectionTests
     }
 
     [Fact]
+    public void TheAlertBound_IsTheBoundTheRecentReadEndsAt()
+    {
+        // A selected reading looks back through ICanonicalGlucoseService.GetRecentAsync, which ends at
+        // DeviceClockSkew.LatestCredible; a wider alert bound would select a reading its own look-back leaves out.
+        AlertReadings.Bound(Now).Should().Be(Nocturne.Core.Models.DeviceClockSkew.LatestCredible(Now));
+    }
+
+    [Fact]
     public async Task SelectAsync_WithAReadingInsideTheSkew_SelectsIt()
     {
         var inside = new SensorGlucose { Id = Guid.NewGuid(), Mgdl = 110, Timestamp = Now.AddMinutes(4) };

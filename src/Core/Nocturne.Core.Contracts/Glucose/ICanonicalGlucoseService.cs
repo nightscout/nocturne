@@ -38,7 +38,8 @@ public interface ICanonicalGlucoseService
     Task<SensorGlucose?> GetLatestAsync(DateTime notAfter, CancellationToken ct = default);
 
     /// <summary>
-    /// Canonical readings timestamped at or after <paramref name="since"/>, newest first, under the
+    /// Canonical readings timestamped at or after <paramref name="since"/> and no later than
+    /// <see cref="Nocturne.Core.Models.DeviceClockSkew.LatestCredible"/>, newest first, under the
     /// same source filtering as <see cref="GetLatestAsync"/>.
     /// </summary>
     Task<IReadOnlyList<SensorGlucose>> GetRecentAsync(DateTime since, CancellationToken ct = default);

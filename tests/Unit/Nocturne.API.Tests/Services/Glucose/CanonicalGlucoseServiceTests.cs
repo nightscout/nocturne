@@ -128,15 +128,37 @@ public class CanonicalGlucoseServiceTests
     }
 
     [Fact]
+    public async Task GetRecentAsync_LeavesOutAReadingDatedHoursAhead_AndKeepsOneInsideTheSkew()
+    {
+        var ahead = Reading(-180, mgdl: 300);
+        var inside = Reading(-4, mgdl: 110);
+        var earlier = Reading(5, mgdl: 100);
+        _sgRepo.Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
+                It.IsAny<int>(), 0, true, null, null, It.IsAny<CancellationToken>(), null,
+                GlucoseStreams.CanonicalExcludingEphemeral))
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _,
+                    DateTime? _, Guid? _, CancellationToken _, Guid? _, GlucoseStreams _) =>
+                new[] { ahead, inside, earlier }
+                    .Where(r => r.Timestamp >= from && r.Timestamp <= to)
+                    .OrderByDescending(r => r.Timestamp).Take(limit).ToList());
+
+        (await CreateSut().GetRecentAsync(Now.AddMinutes(-25))).Should().Equal(inside, earlier);
+    }
+
+    [Fact]
     public async Task GetRecentAsync_ReadsTheCanonicalRealReadingsFromSince()
     {
         var since = Now.AddMinutes(-25);
         var recent = new[] { Reading(1, mgdl: 90), Reading(6, mgdl: 95) };
-        Serve(null, GlucoseStreams.CanonicalExcludingEphemeral, recent);
+        _sgRepo.Setup(r => r.GetAsync(
+                since, Now.AddMinutes(5), null, null, It.IsAny<int>(), 0, true, null, null,
+                It.IsAny<CancellationToken>(), null, GlucoseStreams.CanonicalExcludingEphemeral))
+            .ReturnsAsync(recent);
 
         (await CreateSut().GetRecentAsync(since)).Should().Equal(recent);
         _sgRepo.Verify(r => r.GetAsync(
-            since, null, null, null, It.IsAny<int>(), 0, true, null, null, It.IsAny<CancellationToken>(), null,
+            since, Now.AddMinutes(5), null, null, It.IsAny<int>(), 0, true, null, null, It.IsAny<CancellationToken>(), null,
             GlucoseStreams.CanonicalExcludingEphemeral), Times.Once);
     }
 

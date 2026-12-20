@@ -113,8 +113,8 @@ export const RECENT_READINGS = 5;
 /**
  * The readings the store starts from: those since `from`, which the caller sets to the sidebar
  * sparkline's window ({@link GLUCOSE_WINDOW_HOURS}), the only reader of the store's history. The
- * window names no upper end: the server ends it at the clock-skew bound, so a reading stamped a few
- * minutes ahead of the browser's clock is still the current one and one stamped hours ahead is not.
+ * read names no upper end and the server ends it at the clock-skew bound, so it returns a reading
+ * stamped a few minutes ahead of the browser's clock and leaves out one stamped hours ahead.
  * An uploader that has been quiet for most of the window still has a current reading, delta
  * and recent list to show, so a sparse window is topped up with the newest readings.
  */

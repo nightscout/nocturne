@@ -66,7 +66,8 @@ internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
 
     /// <inheritdoc />
     public Task<IReadOnlyList<SensorGlucose>> GetRecentAsync(DateTime since, CancellationToken ct = default)
-        => ReadAsync(since, to: null, RecentFetchLimit, after: null, ct);
+        => ReadAsync(
+            since, to: DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime), RecentFetchLimit, after: null, ct);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<SensorGlucose>> GetWindowAsync(

@@ -36,7 +36,8 @@ public static class LegacyFindDateWindow
 
     /// <summary>
     /// Returns <paramref name="find"/> with <c>$gte now - 4 days</c> on <paramref name="dateField"/>
-    /// added in the same wire form, or unchanged when the window does not apply.
+    /// added in the same wire form, and with <paramref name="boundNewest"/> <c>$lte</c>
+    /// <see cref="DeviceClockSkew.LatestCredible"/> too, or unchanged when the window does not apply.
     /// </summary>
     /// <param name="find">The resolved find, or <see langword="null"/> when the request carries none.</param>
     /// <param name="now">The instant the window is measured back from.</param>

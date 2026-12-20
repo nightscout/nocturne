@@ -719,7 +719,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         var canonical = services.GetRequiredService<ICanonicalGlucoseService>();
         // The overview's trace and latest reading cannot mark a reading invalid, so they leave invalid ones out.
         var recent = (await canonical.GetRecentAsync(nowUtc - TraceWindow, ct)).Where(r => r.IsTrusted()).ToList();
-        // The recent read is newest first with no upper bound, so its first reading is the latest whenever it has one.
+        // The recent read is newest first and bounded as GetLatestTrustedAsync is, so its first reading is the latest whenever it has one.
         var latest = recent.Count > 0 ? recent[0] : await canonical.GetLatestTrustedAsync(ct);
 
         await using var db = await services
