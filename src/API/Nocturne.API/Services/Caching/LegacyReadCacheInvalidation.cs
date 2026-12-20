@@ -14,7 +14,8 @@ namespace Nocturne.API.Services.Caching;
 /// span category clears treatments, though only the categories of
 /// <see cref="LegacyTreatmentTables.StateSpanTables"/> are served as one.
 /// The five profile-scoped schedule models clear <see cref="TenantCacheFamily.ProfileVersions"/>, and
-/// <see cref="ProfileActivation"/> clears <see cref="TenantCacheFamily.ProfileActivations"/>.
+/// <see cref="ProfileActivation"/> clears <see cref="TenantCacheFamily.ProfileActivations"/>, and a
+/// <see cref="PatientRecord"/> whose timezone changed clears <see cref="TenantCacheFamily.PatientRecord"/>.
 /// </summary>
 internal sealed class LegacyReadCacheInvalidation(
     ITenantCache cache, ILogger<LegacyReadCacheInvalidation> logger) : ILegacyReadCacheInvalidation
@@ -34,6 +35,7 @@ internal sealed class LegacyReadCacheInvalidation(
                 }
                 .Select(model => (Model: model, Family: TenantCacheFamily.ProfileVersions)))
             .Append((Model: typeof(ProfileActivation), Family: TenantCacheFamily.ProfileActivations))
+            .Append((Model: typeof(PatientRecord), Family: TenantCacheFamily.PatientRecord))
             .GroupBy(pair => pair.Model)
             .ToDictionary(g => g.Key, g => g.Select(pair => pair.Family).Distinct().ToArray());
 

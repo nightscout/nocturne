@@ -124,9 +124,9 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
     /// <remarks>The order is <see cref="ScheduleTimeHelper.TimezoneOf"/>'s.</remarks>
     public async Task<string?> GetTimezoneAtAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
     {
-        var patient = await _patientRecordRepo.GetAsync(ct);
-        if (!string.IsNullOrEmpty(patient?.Timezone))
-            return patient.Timezone;
+        var patientTimezone = await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct);
+        if (!string.IsNullOrEmpty(patientTimezone))
+            return patientTimezone;
 
         var snapshot = specProfile is null ? await _activeProfileResolver.GetActiveSchedulesAsync(timeMills, ct) : null;
         var profileName = specProfile ?? await _activeProfileResolver.GetProfileNameAsync(timeMills, ct);

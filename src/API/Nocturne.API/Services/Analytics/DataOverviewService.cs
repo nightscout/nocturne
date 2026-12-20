@@ -578,10 +578,6 @@ public class DataOverviewService : IDataOverviewService
             dataSources != null ? string.Join(",", dataSources.Select(LogText.Sanitize)) : "(all)"
         );
 
-        var clock = await _tenantClock.ResolveAsync(cancellationToken);
-        if (clock.Zone is not { } tz)
-            return new EHbA1cTimelineResponse { Year = year, TimeZoneUnavailableReason = clock.Reason };
-
         var sourceKey = dataSources is { Length: > 0 }
             ? string.Join(",", dataSources.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))
             : "all";
@@ -589,7 +585,14 @@ public class DataOverviewService : IDataOverviewService
 
         return await _cache.GetOrSetAsync(
             cacheKey,
-            () => BuildEHbA1cTimelineAsync(year, dataSources, tz, cancellationToken),
+            async () =>
+            {
+                var clock = await _tenantClock.ResolveAsync(_patientRecords, cancellationToken);
+                return clock.Zone is { } tz
+                    ? await BuildEHbA1cTimelineAsync(year, dataSources, tz, cancellationToken)
+                    : new CacheResult<EHbA1cTimelineResponse>(
+                        new EHbA1cTimelineResponse { Year = year, TimeZoneUnavailableReason = clock.Reason }, null);
+            },
             cancellationToken
         );
     }

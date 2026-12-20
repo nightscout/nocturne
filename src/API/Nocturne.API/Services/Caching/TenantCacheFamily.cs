@@ -27,6 +27,13 @@ public static class TenantCacheFamily
     /// <summary>Every stored version of a profile's schedules, as the profile resolvers read them.</summary>
     public const string ProfileVersions = "profile-versions";
 
+    /// <summary>
+    /// The patient's own timezone, as the profile resolvers read it. A change of it clears the family
+    /// (<see cref="LegacyReadCacheInvalidation"/>); the patient record announces a write only when its
+    /// timezone changed, so nothing else of the record may be cached under it.
+    /// </summary>
+    public const string PatientRecord = "patient-record";
+
     /// <summary>The span and data sources of everything the tenant holds, for the data overview.</summary>
     public const string DataOverview = "data-overview";
 

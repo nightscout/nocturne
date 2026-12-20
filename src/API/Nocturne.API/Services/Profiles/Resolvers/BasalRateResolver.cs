@@ -48,7 +48,7 @@ internal sealed class BasalRateResolver : IBasalRateResolver
             return [];
 
         var active = await _activeProfileResolver.GetActiveAtAsync(timesMills, ct);
-        var patientTimezone = (await _patientRecordRepo.GetAsync(ct))?.Timezone;
+        var patientTimezone = await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct);
         var rates = new List<double?>(timesMills.Count);
         foreach (var (timeMills, (profileName, activation)) in timesMills.Zip(active))
         {
@@ -80,7 +80,7 @@ internal sealed class BasalRateResolver : IBasalRateResolver
     {
         var spans = await _activeProfileResolver.GetProfileSpansForRangeAsync(fromMs, toMs, ct);
 
-        var patientTimezone = (await _patientRecordRepo.GetAsync(ct))?.Timezone;
+        var patientTimezone = await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct);
         var stores = new Dictionary<string, StoreVersions>(StringComparer.Ordinal);
         foreach (var name in spans.Select(s => s.ProfileName).Distinct(StringComparer.Ordinal))
         {

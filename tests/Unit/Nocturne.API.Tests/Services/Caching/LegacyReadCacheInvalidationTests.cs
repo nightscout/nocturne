@@ -90,10 +90,17 @@ public class LegacyReadCacheInvalidationTests : IDisposable
     }
 
     [Fact]
+    public void A_patient_record_maps_to_the_patient_record_family_only()
+    {
+        LegacyReadCacheInvalidation.FamiliesByModel[typeof(PatientRecord)].Should().Equal([TenantCacheFamily.PatientRecord]);
+    }
+
+    [Fact]
     public void Nothing_else_maps_to_a_family()
     {
         LegacyReadCacheInvalidation.FamiliesByModel.Keys
-            .Should().BeEquivalentTo(TreatmentModels.Concat(GlucoseModels).Concat(ProfileScopedModels));
+            .Should().BeEquivalentTo(
+                TreatmentModels.Concat(GlucoseModels).Concat(ProfileScopedModels).Append(typeof(PatientRecord)));
     }
 
     /// <summary>
