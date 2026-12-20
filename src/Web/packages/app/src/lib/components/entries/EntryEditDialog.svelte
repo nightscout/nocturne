@@ -169,6 +169,9 @@
 
   let activeSectionCount = $derived(Object.values(sections).filter((s) => s != null).length);
 
+  const deviceEventLocked = $derived(sections.deviceEvent?.eventType === DeviceEventType.Unknown);
+  const nothingToSave = $derived(deviceEventLocked && activeSectionCount === 1);
+
   let activeSectionKeys = $derived(
     Object.keys(sections)
       .filter(isEntryCategoryId)
@@ -361,7 +364,7 @@
     carbsFormDone = sections.carbs == null;
     bgCheckFormDone = sections.bgCheck == null;
     noteFormDone = sections.note == null;
-    deviceEventFormDone = sections.deviceEvent == null;
+    deviceEventFormDone = sections.deviceEvent == null || deviceEventLocked;
     basalInjectionFormDone = sections.basalInjection == null;
 
     // Submit all active forms
@@ -377,7 +380,7 @@
     if (sections.note != null && noteFormRef) {
       noteFormRef.requestSubmit();
     }
-    if (sections.deviceEvent != null && deviceEventFormRef) {
+    if (sections.deviceEvent != null && !deviceEventLocked && deviceEventFormRef) {
       deviceEventFormRef.requestSubmit();
     }
     if (sections.basalInjection != null && basalInjectionFormRef) {
@@ -878,7 +881,7 @@
       <Button
         type="button"
         onclick={handleSave}
-        disabled={isSaving || deletion.busy || formsPending}
+        disabled={isSaving || deletion.busy || formsPending || nothingToSave}
       >
         {#if isSaving || formsPending}
           <Loader2 class="mr-2 h-4 w-4 animate-spin" />

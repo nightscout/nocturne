@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DeviceEventType } from "#lib/api/index.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 
 const toastError = vi.hoisted(() => vi.fn());
@@ -236,5 +237,33 @@ describe("EntryEditDialog saves", () => {
     expect(received("basalInjection")).toMatchObject({
       request: { notes: "Evening", patientInsulinId: id(7) },
     });
+  });
+
+  it("saves the other records and leaves a device event of an unknown type as stored", async () => {
+    const entry: EntryRecord = { kind: "bolus", data: { id: id(1), mills: at, insulin: 2 } };
+    const correlatedRecords: EntryRecord[] = [
+      { kind: "deviceEvent", data: { id: id(5), mills: at, eventType: DeviceEventType.Unknown } },
+    ];
+    const onClose = vi.fn();
+    render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose });
+
+    const save = page.getByRole("button", { name: "Save changes" });
+    await expect.element(save).toBeEnabled();
+    await save.click();
+
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(handlers["bolus.update"]).toHaveBeenCalledOnce();
+    expect(handlers["deviceEvent.update"]).not.toHaveBeenCalled();
+    expect(handlers["deviceEvent.create"]).not.toHaveBeenCalled();
+  });
+
+  it("has nothing to save when the only record is a device event of an unknown type", async () => {
+    const entry: EntryRecord = {
+      kind: "deviceEvent",
+      data: { id: id(5), mills: at, eventType: DeviceEventType.Unknown },
+    };
+    render(EntryEditDialog, { open: true, entry, onClose: () => {} });
+
+    await expect.element(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
   });
 });
