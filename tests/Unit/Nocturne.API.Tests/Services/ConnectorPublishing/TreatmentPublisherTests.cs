@@ -7,7 +7,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
-using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Contracts.Audit;
@@ -19,6 +18,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -1507,7 +1507,7 @@ public class TreatmentPublisherTests
     {
         var logger = Mock.Of<ILogger>();
         var mapper = new GlookoV4TreatmentMapper(
-            "glooko-connector", new GlookoTimeMapper(new GlookoConnectorConfiguration(), logger), logger);
+            "glooko-connector", OneZoneGlookoTime.Unzoned(logger: logger), logger);
         var (_, boluses) = mapper.MapV3ManualInsulin(new GlookoV3GraphResponse
         {
             Series = new GlookoV3Series
