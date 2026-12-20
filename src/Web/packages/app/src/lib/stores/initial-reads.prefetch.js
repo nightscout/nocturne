@@ -24,8 +24,9 @@
       range("/api/v4/observations/notes", 500),
       range("/api/v4/observations/device-events", 500),
       range("/api/v4/device-status/aps", 50),
-      "/api/v4/current-therapy-state",
     ];
+    // Stryker disable next-line ConditionalExpression,BooleanLiteral,StringLiteral,CallExpression: the test runs this file as source text, which mutation cannot reach
+    if (!window.__nocturneShareHost) urls.push("/api/v4/current-therapy-state");
     var responses = new Map();
     window.__nocturneInitialReads = { now: now, responses: responses };
     urls.forEach(function (url) {

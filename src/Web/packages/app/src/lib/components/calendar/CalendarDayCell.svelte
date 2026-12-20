@@ -19,7 +19,7 @@
     eventType: "start" | "due" | "completed";
     date: string;
   }
-  import { formatGlucoseValue, formatLocale } from "#lib/utils/formatting.js";
+  import { formatLocale, bgText, onePlacePercent, wholePercent } from "#lib/utils/formatting.js";
   import type { GlucoseUnits } from "#lib/utils/formatting.js";
   import {
     formatCalendarDate,
@@ -37,6 +37,7 @@
     openPopoverId = $bindable(),
     units,
     unitLabel,
+    glucoseCeiling,
     handleDayClick,
     getDefinition,
     getTrackerLevel,
@@ -54,6 +55,8 @@
     openPopoverId: string | null;
     units: GlucoseUnits;
     unitLabel: string;
+    /** The glucose ceiling every cell of the month's glucose view shares. */
+    glucoseCeiling?: number | null;
     handleDayClick: (day: PunchCardDay) => void;
     getDefinition: (
       instance: TrackerInstanceDto,
@@ -125,7 +128,7 @@
     };
   });
   const lowCoverageText = (percent: number) =>
-    `Not much data: the readings cover ${Math.floor(percent)}% of the day, so the figures for this day are less certain.`;
+    `Not much data: the readings cover ${wholePercent(Math.floor(percent))} of the day, so the figures for this day are less certain.`;
 
   const dateLabel = $derived(
     stats
@@ -146,7 +149,7 @@
 
 {#snippet daySummary(figures: NonNullable<typeof stats>)}
   <ChartSummary
-    text={`${dateLabel}: very high ${figures.veryHighPercent.toFixed(1)}%, high ${figures.highPercent.toFixed(1)}%, in range ${figures.inRangePercent.toFixed(1)}%, low ${figures.lowPercent.toFixed(1)}%, very low ${figures.veryLowPercent.toFixed(1)}% of readings. Average glucose ${formatGlucoseValue(figures.averageGlucose, units)} ${unitLabel}.${figures.lowCoverage ? ` ${lowCoverageText(figures.coveragePercent)}` : ""}`}
+    text={`${dateLabel}: very high ${onePlacePercent(figures.veryHighPercent)}, high ${onePlacePercent(figures.highPercent)}, in range ${onePlacePercent(figures.inRangePercent)}, low ${onePlacePercent(figures.lowPercent)}, very low ${onePlacePercent(figures.veryLowPercent)} of readings. Average glucose ${bgText(figures.averageGlucose, units)} ${unitLabel}.${figures.lowCoverage ? ` ${lowCoverageText(figures.coveragePercent)}` : ""}`}
   />
 {/snippet}
 
@@ -245,7 +248,7 @@
                   data-testid="tir-percent"
                   class="pointer-events-none absolute inset-x-0 top-1/2 mx-auto w-fit -translate-y-1/2 rounded bg-background/80 px-1 text-xs font-semibold text-foreground tabular-nums"
                 >
-                  {Math.round(stats.inRangePercent)}%
+                  {wholePercent(stats.inRangePercent)}
                 </span>
               {/if}
             </div>
@@ -259,6 +262,7 @@
                 entries={stats.entries}
                 day={stats.day}
                 date={dateLabel}
+                ceiling={glucoseCeiling}
                 onclick={() => handleDayClick(stats.source)}
               />
             </div>
@@ -278,27 +282,27 @@
               <span class="w-2 h-2 rounded-full bg-glucose-very-high"></span>
               <span class="text-muted-foreground">Very high:</span>
             </div>
-            <span class="font-medium">{stats.veryHighPercent.toFixed(1)}%</span>
+            <span class="font-medium">{onePlacePercent(stats.veryHighPercent)}</span>
             <div class="flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-glucose-high"></span>
               <span class="text-muted-foreground">High:</span>
             </div>
-            <span class="font-medium">{stats.highPercent.toFixed(1)}%</span>
+            <span class="font-medium">{onePlacePercent(stats.highPercent)}</span>
             <div class="flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-glucose-in-range"></span>
               <span class="text-muted-foreground">In range:</span>
             </div>
-            <span class="font-medium">{stats.inRangePercent.toFixed(1)}%</span>
+            <span class="font-medium">{onePlacePercent(stats.inRangePercent)}</span>
             <div class="flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-glucose-low"></span>
               <span class="text-muted-foreground">Low:</span>
             </div>
-            <span class="font-medium">{stats.lowPercent.toFixed(1)}%</span>
+            <span class="font-medium">{onePlacePercent(stats.lowPercent)}</span>
             <div class="flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-glucose-very-low"></span>
               <span class="text-muted-foreground">Very low:</span>
             </div>
-            <span class="font-medium">{stats.veryLowPercent.toFixed(1)}%</span>
+            <span class="font-medium">{onePlacePercent(stats.veryLowPercent)}</span>
           </div>
           <div class="border-t pt-1.5 mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
             <span class="text-muted-foreground">Carbs:</span>
@@ -309,7 +313,7 @@
             <span class="font-medium">{stats.totalBasal.toFixed(1)}U</span>
             <span class="text-muted-foreground">Avg glucose:</span>
             <span class="font-medium">
-              {formatGlucoseValue(stats.averageGlucose, units)}
+              {bgText(stats.averageGlucose, units)}
               {unitLabel}
             </span>
           </div>

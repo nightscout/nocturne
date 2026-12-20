@@ -4,8 +4,11 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <RootNamespace>Nocturne.Infrastructure.Data</RootNamespace>
+        <!-- The XML doc file is generated so the compiler checks the docs: a member that documents
+             some of its parameters documents all of them (CS1573). -->
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <NoWarn>$(NoWarn);1591</NoWarn>
+        <WarningsAsErrors>$(WarningsAsErrors);CS1573</WarningsAsErrors>
     </PropertyGroup>
     <ItemGroup>
         <InternalsVisibleTo Include="Nocturne.Infrastructure.Data.Tests" />
@@ -26,5 +29,6 @@
     <ItemGroup>
         <ProjectReference Include="..\..\Core\Nocturne.Core.Models\Nocturne.Core.Models.csproj" />
         <ProjectReference Include="..\..\Core\Nocturne.Core.Contracts\Nocturne.Core.Contracts.csproj" />
+        <ProjectReference Include="..\Nocturne.Infrastructure.Shared\Nocturne.Infrastructure.Shared.csproj" />
     </ItemGroup>
 </Project>

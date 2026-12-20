@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Nocturne.Core.Constants;
 
@@ -210,7 +211,11 @@ public static class DataSources
     /// uploader's records arrive under one value.
     /// </summary>
     public static readonly IReadOnlySet<string> NamesNoSingleUploader =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { MongoDbImport, NightscoutApiImport };
+        new[] { MongoDbImport, NightscoutApiImport }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether a source is present and is not one of <see cref="NamesNoSingleUploader"/>.</summary>
+    public static bool NamesOneUploader([NotNullWhen(true)] string? dataSource) =>
+        !string.IsNullOrEmpty(dataSource) && !NamesNoSingleUploader.Contains(dataSource);
 
     /// <summary>
     /// Data imported from an unknown or unspecified source.

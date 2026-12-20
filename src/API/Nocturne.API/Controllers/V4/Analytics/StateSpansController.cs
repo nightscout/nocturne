@@ -40,8 +40,9 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 public class StateSpansController : ControllerBase
 {
     // Writes are gated per record by StateSpanWriteScopeGuard rather than by a single declared
-    // controller scope. state_spans is not in ShareDataCategories.GovernedTables and holds four
-    // different data categories behind one table: the caller picks which by setting
+    // controller scope. state_spans holds four different data categories behind one table, so no
+    // scope governs it in ShareDataCategories (a share reads only its DataExclusion rows, and the
+    // class-level [Authorize] keeps it off these endpoints): the caller picks which by setting
     // StateSpan.Category in the body, so the required scope is not known until the body is read.
     // A flat treatments.readwrite would let a treatments-only credential write PumpMode and
     // PumpConnectivity spans (devices), Profile switches (therapy), and DataExclusion windows —
@@ -333,6 +334,11 @@ public class StateSpansController : ControllerBase
     /// <summary>
     /// Create a new state span (manual entry)
     /// </summary>
+    /// <remarks>
+    /// A span carrying an `originalId` that a stored span already holds updates it. Over a span of the same
+    /// `source` that a person moved to another category, only the start, end and state are written. Over a span
+    /// of another source, nothing is written and the request is refused with `409 Conflict`.
+    /// </remarks>
     [HttpPost]
     [RemoteCommand(Invalidates = [
         nameof(GetStateSpans),
@@ -342,6 +348,7 @@ public class StateSpansController : ControllerBase
     [ProducesResponseType(typeof(StateSpan), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<StateSpan>> CreateStateSpan(
         [FromBody] CreateStateSpanRequest request,
         CancellationToken cancellationToken = default)

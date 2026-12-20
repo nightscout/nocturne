@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("$app/env", () => ({ browser: false, dev: false }));
-vi.mock("$app/navigation", () => ({}));
 vi.mock("$app/state", () => ({}));
 vi.mock("mode-watcher", () => ({
   setMode: vi.fn(),
@@ -58,10 +57,10 @@ describe("renderRootClasses", () => {
     expect(html).not.toContain('class="dark"');
   });
 
-  it("renders a light scheme without the dark class", () => {
+  it("renders a light scheme without the dark class, naming the surface the watercolour stills show", () => {
     const html = render(prefsCookie({ glucoseUnits: "mmol", colorScheme: "light" }));
     expect(html).not.toContain("dark");
-    expect(html).toContain('<html lang="en">');
+    expect(html).toContain('<html lang="en" data-nwc-surface="light">');
   });
 
   it.each([
@@ -91,7 +90,7 @@ describe("range palette class", () => {
 
   it("keeps it beside a light scheme", () => {
     expect(html({ colorScheme: "light", glucoseRangePalette: "clarity" })).toContain(
-      '<html lang="en" class="range-palette-clarity">'
+      '<html lang="en" class="range-palette-clarity" data-nwc-surface="light">'
     );
   });
 
@@ -134,7 +133,6 @@ describe("colour theme class", () => {
   it.each([
     ["trio", "trio-theme"],
     ["aaps", "aaps-theme"],
-    ["nightscout", "nightscout-theme"],
   ])("adds the %s theme's class from the device cookie", (colorTheme, className) => {
     expect(html({ colorTheme })).toBe(
       `<!doctype html><html lang="en" class="dark ${className}"><head></head><body></body></html>`
@@ -166,7 +164,9 @@ describe("colour theme class", () => {
         colorScheme: "light",
         glucoseRangePalette: "clarity",
       })
-    ).toContain('<html lang="en" class="trio-theme range-palette-clarity">');
+    ).toContain(
+      '<html lang="en" class="trio-theme range-palette-clarity" data-nwc-surface="light">'
+    );
   });
 
   it("adds it from the member's saved preference, which wins over the cookie", () => {
@@ -193,6 +193,47 @@ describe("colour theme class", () => {
   it("keeps a guest's own theme over the tenant's", () => {
     expect(html({ colorTheme: "aaps" }, guestOf({ colorTheme: "trio" }))).toContain(
       'class="dark aaps-theme"'
+    );
+  });
+});
+
+describe("surface of a theme that is dark by itself", () => {
+  const html = (cookie: object) =>
+    renderRootClasses(PAGE, cookiesOf(prefsCookie(cookie)), anonymous);
+
+  it("names the dark surface for nightscout beside a stored light scheme", () => {
+    const rendered = html({ colorTheme: "nightscout", colorScheme: "light" });
+    expect(rendered).toContain('<html lang="en" class="nightscout-theme" data-nwc-surface="dark">');
+    expect(rendered).not.toContain('data-nwc-surface="light"');
+  });
+
+  it.each(["dark", "system"])(
+    "names the dark surface for nightscout beside a %s scheme",
+    (colorScheme) => {
+      expect(html({ colorTheme: "nightscout", colorScheme })).toContain(
+        '<html lang="en" class="dark nightscout-theme" data-nwc-surface="dark">'
+      );
+    }
+  );
+
+  it("names the dark surface for nightscout with no stored scheme", () => {
+    expect(html({ colorTheme: "nightscout" })).toContain(
+      '<html lang="en" class="dark nightscout-theme" data-nwc-surface="dark">'
+    );
+  });
+
+  it.each(["dark", "system"])(
+    "names no surface for a theme with a light block beside a %s scheme",
+    (colorScheme) => {
+      expect(html({ colorTheme: "trio", colorScheme })).toContain(
+        '<html lang="en" class="dark trio-theme"><head>'
+      );
+    }
+  );
+
+  it("keeps the light surface for a theme with a light block", () => {
+    expect(html({ colorTheme: "trio", colorScheme: "light" })).toContain(
+      '<html lang="en" class="trio-theme" data-nwc-surface="light">'
     );
   });
 });

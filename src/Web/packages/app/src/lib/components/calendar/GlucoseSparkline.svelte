@@ -12,7 +12,7 @@
   import { Axis, Chart, Rect, Svg } from "layerchart";
   import { scaleTime } from "d3-scale";
   import { partialView, setGlucoseChartContext } from "@nocturne/charts";
-  import { computeTrackLayout } from "@nocturne/charts/core";
+  import { computeTrackLayout, glucoseAxisMax, highestGlucose } from "@nocturne/charts/core";
   import { GlucoseTrack, ThresholdRules } from "@nocturne/charts";
   import { ChartAreaMode, ChartColorMode, type ChartThresholdsDto } from "@nocturne/api-client";
   import { resolveChartThresholds } from "@nocturne/charts/core";
@@ -29,10 +29,14 @@
     day?: { startMills: number; endMills: number };
     /**
      * Overrides the realtime store's tenant thresholds; the glucose cut-points fall back to the
-     * shared set when neither is present. A ceiling it lacks is the tenant's, and no curve is drawn
-     * until there is one.
+     * shared set when neither is present.
      */
     thresholds?: ChartThresholdsDto | null;
+    /**
+     * The top of the glucose axis in mg/dL, for a parent that draws several of these on one scale.
+     * Absent, it is `glucoseAxisMax` over `entries` and the very-high cut.
+     */
+    ceiling?: number | null;
     /**
      * Adds the glucose axis, the time axis and the threshold lines, for a trace read on its own
      * rather than as a thumbnail.
@@ -42,16 +46,18 @@
     rangeBand?: boolean;
   }
 
-  let { entries, day, thresholds: supplied, detailed = false, rangeBand = false }: Props = $props();
+  let {
+    entries,
+    day,
+    thresholds: supplied,
+    ceiling,
+    detailed = false,
+    rangeBand = false,
+  }: Props = $props();
 
   const tenantThresholds = tenantChartThresholds();
   const thresholds = $derived(
-    supplied
-      ? {
-          ...resolveChartThresholds(supplied),
-          glucoseYMax: supplied.glucoseYMax || tenantThresholds.current.glucoseYMax,
-        }
-      : tenantThresholds.current
+    supplied ? resolveChartThresholds(supplied) : tenantThresholds.current
   );
 
   const glucoseData = $derived(
@@ -88,7 +94,11 @@
     },
   });
 
-  const glucoseYMax = $derived(thresholds.glucoseYMax);
+  const glucoseYMax = $derived(
+    ceiling !== undefined
+      ? ceiling
+      : glucoseAxisMax(highestGlucose(glucoseData.map((p) => p.sgv)), thresholds.veryHigh)
+  );
 
   const layout = $derived(
     glucoseYMax === null
@@ -111,7 +121,7 @@
       },
       get layout() {
         if (layout === null) {
-          throw new Error("The sparkline has no layout until the glucose ceiling arrives");
+          throw new Error("The sparkline has no layout without readings");
         }
         return layout;
       },

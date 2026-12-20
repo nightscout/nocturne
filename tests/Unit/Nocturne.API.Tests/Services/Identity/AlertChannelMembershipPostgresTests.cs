@@ -16,6 +16,7 @@ using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Chat;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -28,6 +29,7 @@ using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
+using Nocturne.API.Tests.Services.Auth;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -461,7 +463,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
                 enabled,
                 await RuleChannelStates.LoadAsync(
                     [.. ruleIds], new AlertRuleRepository(site.Contexts, site.Clock), site.Tenant, site.UtcNow,
-                    site.Members, site.Contexts, CancellationToken.None),
+                    site.Members, site.Contexts, TestRelayGate.Off, CancellationToken.None),
                 CancellationToken.None);
         return raised;
     }
@@ -474,6 +476,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
             new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
+            new NoProviderGrants(),
             Mock.Of<IAuthAuditService>(),
             site.Clock,
             InertTeamStaff.Announcer(),

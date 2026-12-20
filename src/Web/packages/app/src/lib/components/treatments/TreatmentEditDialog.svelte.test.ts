@@ -7,6 +7,7 @@ const { createInsulin } = vi.hoisted(() => ({ createInsulin: vi.fn() }));
 
 let insulinsCurrent: unknown[] = [];
 let catalogCurrent: unknown[] = [];
+let nameMatches: Record<string, unknown> = {};
 
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
   getInsulins: () => remoteQuery(() => insulinsCurrent),
@@ -15,6 +16,8 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
 
 vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
   getCatalog: () => remoteQuery(() => catalogCurrent),
+  getNameMatch: (params: { name: string }) =>
+    remoteQuery(() => ({ formulation: nameMatches[params.name] })),
 }));
 
 import TreatmentEditDialog from "./TreatmentEditDialog.svelte";
@@ -34,6 +37,7 @@ describe("TreatmentEditDialog", () => {
   beforeEach(() => {
     insulinsCurrent = [];
     catalogCurrent = [];
+    nameMatches = {};
   });
 
   it("titles an existing record as an edit and shows its carbs fields", async () => {
@@ -199,6 +203,29 @@ describe("TreatmentEditDialog", () => {
       expect(sent.dia).toBeUndefined();
       expect(sent.peak).toBeUndefined();
       expect(sent.curve).toBeUndefined();
+    });
+
+    it("sets the role of the category an accepted catalog match belongs to", async () => {
+      const lantus = {
+        id: "lantus",
+        name: "Lantus (Insulin Glargine)",
+        category: "LongActing",
+        defaultDia: 24,
+        concentration: 100,
+      };
+      catalogCurrent = [lantus];
+      nameMatches = { Lantus: lantus };
+      createInsulin.mockClear();
+      await openAddInsulin();
+
+      await page.getByLabelText("Brand / name").fill("Lantus");
+      await page.getByRole("button", { name: "Use Lantus (Insulin Glargine)" }).click();
+      await page.getByRole("button", { name: "Add insulin" }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      const sent = createInsulin.mock.calls[0][0];
+      expect(sent.formulationId).toBe("lantus");
+      expect(sent.role).toBe("Basal");
     });
 
     it("sends the own-insulin flag for a typed insulin with no formulation", async () => {

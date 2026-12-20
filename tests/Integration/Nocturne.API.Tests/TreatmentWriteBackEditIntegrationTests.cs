@@ -725,4 +725,34 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
 
         return (slot, upstreamId, upstream, MongoObjectId.FromGuid((relayFirst ? relay : device).Id));
     }
+
+    /// <summary>
+    /// AAPS re-sends a site change with only a new <c>location</c>. Its event row holds what it held, but
+    /// the placement moved, so the treatment is announced as an update and its copy upstream moves too.
+    /// </summary>
+    [Fact]
+    public async Task A_resent_site_change_with_only_a_new_location_moves_its_copy_upstream()
+    {
+        var slot = UniqueSlot();
+        var legacyId = MongoObjectId.NewObjectId();
+        Treatment SiteChange(string location) => new()
+        {
+            Id = legacyId,
+            EventType = "Site Change",
+            CreatedAt = At(slot),
+            EnteredBy = "openaps://AAPS",
+            Location = location,
+            Arrow = "Up Left",
+        };
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+
+        await WithWriteBackAsync(upstream, service => service.CreateTreatmentsAsync([SiteChange("Front Left Lower Abdomen")]));
+        upstream.Documents.Should().ContainSingle().Which.Document["location"]!.GetValue<string>()
+            .Should().Be("Front Left Lower Abdomen");
+
+        await WithWriteBackAsync(upstream, service => service.CreateTreatmentsAsync([SiteChange("Side Right Upper Thigh")]));
+
+        var copy = upstream.Documents.Should().ContainSingle().Subject.Document;
+        ((string?)copy["location"], (string?)copy["arrow"]).Should().Be(("Side Right Upper Thigh", "Up Left"));
+    }
 }

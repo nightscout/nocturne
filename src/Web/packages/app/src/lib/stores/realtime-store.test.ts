@@ -40,6 +40,7 @@ vi.mock("svelte-sonner", () => ({
 
 import { toast } from "svelte-sonner";
 import {
+  READ_LISTS,
   RECENT_READINGS,
   RealtimeStore,
   loadInitialGlucose,
@@ -54,6 +55,7 @@ import type {
   TrackerUpdateEvent,
   WebSocketConnectionStatus,
 } from "#lib/websocket/types.js";
+import { ApiException } from "@nocturne/api-client";
 import {
   SyncPhase,
   LegacyConsumableKind,
@@ -118,6 +120,8 @@ type TestStore = StoreInternals &
     | "legacyCoverage"
     | "apsSnapshots"
     | "carbIntakes"
+    | "bgChecks"
+    | "deviceEvents"
     | "treatmentRevision"
     | "profile"
     | "isReady"
@@ -129,12 +133,14 @@ type TestStore = StoreInternals &
     | "removeNotification"
     | "markNotificationsRead"
     | "setShownInBell"
+    | "readFailed"
   >;
 
 /** Store instance with an empty socket URL, so nothing connects. */
-function makeStore(url = ""): TestStore {
+function makeStore(url = "", shareHost = false): TestStore {
   const store = new RealtimeStore({
     url,
+    shareHost,
     reconnectAttempts: 0,
     reconnectDelay: 0,
     maxReconnectDelay: 0,
@@ -507,6 +513,34 @@ describe("RealtimeStore reservoir freshness", () => {
     await store.performBackfillIfNeeded(true);
 
     expect(store.currentReservoir).toBe(30);
+
+    store.destroy();
+  });
+});
+
+describe("RealtimeStore on a share host", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    api.getCurrentTherapyState.mockResolvedValue({ reservoir: 42 });
+    api.apsGetAll.mockResolvedValue({ data: [] });
+    api.emptyPage.mockResolvedValue({ data: [] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  it("reads no therapy state when a devicestatus arrives or on a backfill", async () => {
+    const store = makeStore("", true);
+
+    store.handleCreate(deviceStatus("ds-1"));
+    await vi.advanceTimersByTimeAsync(5_000);
+    await store.performBackfillIfNeeded(true);
+
+    expect(api.getCurrentTherapyState).not.toHaveBeenCalled();
+    expect(store.currentReservoir).toBeNull();
+    expect(store.chartThresholds).toBeNull();
 
     store.destroy();
   });
@@ -2225,6 +2259,22 @@ describe("RealtimeStore starting reads", () => {
     store.destroy();
   });
 
+  it("starts without therapy state when its read fails, and says so", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    api.getCurrentTherapyState.mockRejectedValue(new Error("down"));
+    api.getProfileSummary.mockResolvedValue(null);
+    const { store } = connectingStore();
+
+    const initialized = store.initialize();
+    await vi.advanceTimersByTimeAsync(0);
+    await initialized;
+
+    expect(store.chartThresholds).toBeNull();
+    expect(error).toHaveBeenCalledWith("Failed to load currentTherapyState:", expect.any(Error));
+    error.mockRestore();
+    store.destroy();
+  });
+
   it("does not request a socket ticket without a socket URL", async () => {
     const store = makeStore();
     const prefetchTicket = vi.fn();
@@ -2369,6 +2419,514 @@ describe("RealtimeStore starting reads", () => {
     expect(store.boluses).toEqual([record]);
     expect(connect).toHaveBeenCalledTimes(1);
     store.destroy();
+  });
+
+  describe("what a list's first read answered", () => {
+    const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
+    const offline = () => new Error("offline");
+    const refusal = (status: number) => new ApiException("Refused", status, "", {}, null);
+    const failedLists = (store: TestStore) => READ_LISTS.filter((list) => store.readFailed(list));
+    /** The day-record lists in the order the first load reads them. */
+    const RECORD_LISTS = ["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const;
+    const ROW_LISTS = [...RECORD_LISTS, "apsSnapshots"] as const;
+
+    async function start(): Promise<TestStore> {
+      api.getProfileSummary.mockResolvedValue(null);
+      const { store } = connectingStore();
+      const initialized = store.initialize();
+      await vi.advanceTimersByTimeAsync(0);
+      await initialized;
+      return store;
+    }
+
+    /** Rejects the nth day-record read of the first load with `error`. */
+    function failRecordRead(nth: number, error: unknown = offline()): void {
+      let recordReads = 0;
+      api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) => {
+        if (limit === 1000) return Promise.resolve({ data: [reading] });
+        return recordReads++ === nth ? Promise.reject(error) : Promise.resolve({ data: [] });
+      });
+    }
+
+    /** Fails the first load of every day-record list and of the APS snapshots. */
+    function failRowReads(): void {
+      api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
+        limit === 1000 ? Promise.resolve({ data: [reading] }) : Promise.reject(offline())
+      );
+      api.apsGetAll.mockRejectedValue(offline());
+    }
+
+    /** A store on a page whose return to view the test drives. */
+    async function startOnPage(): Promise<{ store: TestStore; show(): Promise<void> }> {
+      vi.stubGlobal("document", {
+        visibilityState: "visible",
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      });
+      vi.stubGlobal("window", { addEventListener: vi.fn(), removeEventListener: vi.fn() });
+      const store = await start();
+      store.websocketClient.ensureConnected = vi.fn();
+      return {
+        store,
+        show: async () => {
+          store.handleVisibilityChange?.();
+          await vi.advanceTimersByTimeAsync(0);
+        },
+      };
+    }
+
+    const pushed = (id: string) =>
+      ({ id, shownInBell: true, raisedOnDevice: false }) as InAppNotificationDto;
+
+    it("reads every list as loaded when each read answers, empty or not", async () => {
+      const store = await start();
+
+      expect(failedLists(store)).toEqual([]);
+      store.destroy();
+    });
+
+    it.each(RECORD_LISTS.map((list, nth) => [list, nth] as const))(
+      "reads only %s as failed when its read failed",
+      async (list, nth) => {
+        const error = quiet();
+        failRecordRead(nth);
+        const store = await start();
+
+        expect(failedLists(store)).toEqual([list]);
+        expect(store.readFailed("notifications", list)).toBe(true);
+        expect(store[list]).toEqual([]);
+        expect(store.isReady).toBe(true);
+        expect(error).toHaveBeenCalledWith(`Failed to load ${list}:`, expect.any(Error));
+        error.mockRestore();
+        store.destroy();
+      }
+    );
+
+    it.each([
+      ["notifications", "notifications", () => api.emptyList.mockRejectedValue(offline())],
+      [
+        "trackers",
+        "active trackers",
+        () => api.getActiveTrackerInstances.mockRejectedValueOnce(offline()),
+      ],
+      [
+        "trackers",
+        "tracker definitions",
+        () => api.getTrackerDefinitions.mockRejectedValueOnce(offline()),
+      ],
+      ["apsSnapshots", "apsSnapshots", () => api.apsGetAll.mockRejectedValue(offline())],
+    ])("reads %s as failed when its read of %s failed", async (list, read, fail) => {
+      const error = quiet();
+      fail();
+      const store = await start();
+
+      expect(failedLists(store)).toEqual([list]);
+      expect(error).toHaveBeenCalledWith(`Failed to load ${read}:`, expect.any(Error));
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("holds each list's first read in that list", async () => {
+      const store = await start();
+
+      for (const list of RECORD_LISTS) expect(store[list]).toEqual([record]);
+      expect(store.apsSnapshots).toEqual([snapshot]);
+      store.destroy();
+    });
+
+    it("reads a page without rows as an empty list, on the first read and in a backfill", async () => {
+      api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
+        Promise.resolve(limit === 1000 ? { data: [reading] } : {})
+      );
+      api.apsGetAll.mockResolvedValue({});
+      const store = await start();
+      expect(failedLists(store)).toEqual([]);
+
+      await store.performBackfillIfNeeded(true);
+
+      for (const list of RECORD_LISTS) expect(store[list]).toEqual([]);
+      expect(store.apsSnapshots).toEqual([]);
+      store.destroy();
+    });
+
+    it.each([
+      ["boluses", 401, () => failRecordRead(0, refusal(401)), (s: TestStore) => s.boluses],
+      [
+        "deviceEvents",
+        403,
+        () => failRecordRead(4, refusal(403)),
+        (s: TestStore) => s.deviceEvents,
+      ],
+      [
+        "notifications",
+        401,
+        () => api.emptyList.mockRejectedValue(refusal(401)),
+        (s: TestStore) => s.inAppNotifications,
+      ],
+      [
+        "active trackers",
+        403,
+        () => api.getActiveTrackerInstances.mockRejectedValueOnce(refusal(403)),
+        (s: TestStore) => s.trackerInstances,
+      ],
+      [
+        "tracker definitions",
+        401,
+        () => api.getTrackerDefinitions.mockRejectedValueOnce(refusal(401)),
+        (s: TestStore) => s.trackerDefinitions,
+      ],
+      [
+        "apsSnapshots",
+        403,
+        () => api.apsGetAll.mockRejectedValue(refusal(403)),
+        (s: TestStore) => s.apsSnapshots,
+      ],
+    ])(
+      "reads %s as loaded and empty when its read was refused (%i)",
+      async (_list, _status, refuse, held) => {
+        const error = quiet();
+        refuse();
+        const store = await start();
+
+        expect(failedLists(store)).toEqual([]);
+        expect(held(store)).toEqual([]);
+        expect(error).not.toHaveBeenCalled();
+        error.mockRestore();
+        store.destroy();
+      }
+    );
+
+    it("clears a failed trackers read when a refresh succeeds", async () => {
+      const error = quiet();
+      api.getActiveTrackerInstances.mockRejectedValueOnce(offline());
+      const store = await start();
+      expect(store.readFailed("trackers")).toBe(true);
+
+      await store.refreshTrackers();
+
+      expect(store.readFailed("trackers")).toBe(false);
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("clears a failed trackers read, and logs nothing, when a refresh is refused", async () => {
+      const error = quiet();
+      api.getActiveTrackerInstances.mockRejectedValueOnce(offline());
+      const store = await start();
+      error.mockClear();
+      api.getActiveTrackerInstances.mockRejectedValueOnce(refusal(403));
+
+      await store.refreshTrackers();
+
+      expect(store.readFailed("trackers")).toBe(false);
+      expect(store.trackerDefinitions).toEqual([]);
+      expect(store.trackerInstances).toEqual([]);
+      expect(error).not.toHaveBeenCalled();
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("keeps a failed trackers read through a refresh that fails again", async () => {
+      const error = quiet();
+      api.getActiveTrackerInstances
+        .mockRejectedValueOnce(offline())
+        .mockRejectedValueOnce(offline());
+      const store = await start();
+
+      await store.refreshTrackers();
+
+      expect(store.readFailed("trackers")).toBe(true);
+      expect(error).toHaveBeenCalledWith("Failed to load trackers:", expect.any(Error));
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("keeps the trackers a refresh loaded when the first read fails after it", async () => {
+      const error = quiet();
+      const firstRead = deferred<unknown[]>();
+      api.getActiveTrackerInstances.mockReturnValueOnce(firstRead.promise);
+      api.getProfileSummary.mockResolvedValue(null);
+      const { store } = connectingStore();
+      const initialized = store.initialize();
+
+      await store.refreshTrackers();
+      expect(store.readFailed("trackers")).toBe(false);
+      firstRead.reject(offline());
+      await vi.advanceTimersByTimeAsync(0);
+      await initialized;
+
+      expect(store.readFailed("trackers")).toBe(false);
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("clears each failed record list when a backfill brings it rows", async () => {
+      const error = quiet();
+      failRowReads();
+      const store = await start();
+      expect([...failedLists(store)].sort()).toEqual([...ROW_LISTS].sort());
+      api.emptyPage.mockResolvedValue({ data: [record] });
+      api.apsGetAll.mockResolvedValue({ data: [snapshot] });
+
+      await store.performBackfillIfNeeded(true);
+
+      expect(failedLists(store)).toEqual([]);
+      expect(store.boluses).toEqual([record]);
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("keeps each failed record list through a backfill that brings no rows", async () => {
+      const error = quiet();
+      failRowReads();
+      const store = await start();
+      api.emptyPage.mockResolvedValue({ data: [] });
+      api.apsGetAll.mockResolvedValue({ data: [] });
+
+      await store.performBackfillIfNeeded(true);
+
+      expect([...failedLists(store)].sort()).toEqual([...ROW_LISTS].sort());
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("merges what the other backfill reads bring when the record reads fail", async () => {
+      const store = await start();
+      api.emptyPage.mockRejectedValue(offline());
+      const missed = { id: "aps-2", mills: 2_000 };
+      api.apsGetAll.mockResolvedValue({ data: [missed] });
+
+      await store.performBackfillIfNeeded(true);
+
+      expect(store.boluses).toEqual([record]);
+      expect(store.apsSnapshots).toContainEqual(missed);
+      store.destroy();
+    });
+
+    it("keeps a loaded list and its rows through a backfill that fails", async () => {
+      const store = await start();
+      expect(store.boluses).toEqual([record]);
+      api.emptyPage.mockRejectedValue(offline());
+
+      await store.performBackfillIfNeeded(true);
+
+      expect(failedLists(store)).toEqual([]);
+      expect(store.boluses).toEqual([record]);
+      store.destroy();
+    });
+
+    it.each([
+      ["bolus", "boluses"],
+      ["carbIntake", "carbIntakes"],
+      ["bgCheck", "bgChecks"],
+      ["note", "notes"],
+      ["deviceEvent", "deviceEvents"],
+      ["apsSnapshot", "apsSnapshots"],
+    ] as const)("clears only the failed list a %s event lands in", async (recordType, list) => {
+      const error = quiet();
+      failRowReads();
+      const store = await start();
+
+      store.handleCreate({ recordType, doc: { id: "r-1", mills: Date.now() } } as StorageEvent);
+
+      expect([...failedLists(store)].sort()).toEqual(
+        ROW_LISTS.filter((other) => other !== list).sort()
+      );
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it.each([
+      [
+        "a delete",
+        (store: TestStore) =>
+          store.handleDelete({ recordType: "bolus", id: "b-1" } as StorageEvent),
+      ],
+      [
+        "a record from before the day the store holds",
+        (store: TestStore) =>
+          store.handleCreate({
+            recordType: "bolus",
+            doc: { id: "b-1", mills: Date.now() - 2 * 24 * 60 * 60 * 1000 },
+          } as StorageEvent),
+      ],
+    ])("keeps a failed list failed after %s, which leaves it empty", async (_event, send) => {
+      const error = quiet();
+      failRecordRead(0);
+      const store = await start();
+
+      send(store);
+
+      expect(store.readFailed("boluses")).toBe(true);
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("keeps a failed notifications list failed when a pushed notification's read fails", async () => {
+      const error = quiet();
+      api.emptyList.mockRejectedValue(offline());
+      const store = await start();
+
+      store.websocketClient.eventHandlers.notificationUpdated?.(pushed("n-1"));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(store.readFailed("notifications")).toBe(true);
+      expect(store.inAppNotifications.map((n) => n.id)).toEqual(["n-1"]);
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("holds the full list a pushed notification reads when the first read failed", async () => {
+      const error = quiet();
+      api.emptyList.mockRejectedValueOnce(offline());
+      const store = await start();
+      const actions = [{ actionId: "ack", label: "mute_for_me" }];
+      api.emptyList.mockResolvedValue([{ ...pushed("n-1"), actions }, pushed("n-2")]);
+
+      store.websocketClient.eventHandlers.notificationUpdated?.(pushed("n-1"));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(store.readFailed("notifications")).toBe(false);
+      expect(store.inAppNotifications.map((n) => n.id)).toEqual(["n-1", "n-2"]);
+      expect(store.inAppNotifications[0].actions).toEqual(actions);
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("holds from that list no notification this session is dismissing or archived", async () => {
+      const error = quiet();
+      api.emptyList.mockRejectedValueOnce(offline());
+      const store = await start();
+      const served = deferred<InAppNotificationDto[]>();
+      api.emptyList.mockReturnValueOnce(served.promise);
+      store.websocketClient.eventHandlers.notificationArchived?.(pushed("n-3"));
+
+      store.websocketClient.eventHandlers.notificationUpdated?.(pushed("n-1"));
+      store.removeNotification("n-1");
+      served.resolve([pushed("n-1"), pushed("n-2"), pushed("n-3")]);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(store.inAppNotifications.map((n) => n.id)).toEqual(["n-2"]);
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("re-reads the failed lists when the page becomes visible again", async () => {
+      const error = quiet();
+      api.emptyList.mockRejectedValueOnce(offline());
+      api.apsGetAll.mockRejectedValueOnce(offline());
+      const { store, show } = await startOnPage();
+      api.emptyList.mockResolvedValue([pushed("n-1")]);
+      // The backfill reads the newest 20 snapshots; only the re-read asks for the day's 50.
+      api.apsGetAll.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
+        Promise.resolve({ data: limit === 50 ? [snapshot] : [] })
+      );
+
+      await show();
+
+      expect(failedLists(store)).toEqual([]);
+      expect(store.inAppNotifications.map((n) => n.id)).toEqual(["n-1"]);
+      expect(store.apsSnapshots).toEqual([snapshot]);
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("keeps a push and a mark-read when a newer read loaded the notifications before the re-read lands", async () => {
+      const error = quiet();
+      api.emptyList.mockRejectedValueOnce(offline());
+      const { store, show } = await startOnPage();
+      const reread = deferred<InAppNotificationDto[]>();
+      api.emptyList
+        .mockReturnValueOnce(reread.promise)
+        .mockResolvedValueOnce([pushed("n-0"), pushed("n-1")]);
+
+      await show();
+      store.websocketClient.eventHandlers.notificationUpdated?.(pushed("n-1"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.readFailed("notifications")).toBe(false);
+      store.markNotificationsRead((n) => n.id === "n-1");
+      reread.resolve([pushed("n-0")]);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(store.inAppNotifications.map((n) => [n.id, Boolean(n.readAt)])).toEqual([
+        ["n-0", false],
+        ["n-1", true],
+      ]);
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("does not re-read a list that loaded", async () => {
+      const { store, show } = await startOnPage();
+      expect(api.emptyList).toHaveBeenCalledTimes(1);
+
+      await show();
+
+      expect(api.emptyList).toHaveBeenCalledTimes(1);
+      store.destroy();
+    });
+
+    it("keeps a list failed when its re-read fails again", async () => {
+      const error = quiet();
+      api.emptyList.mockRejectedValue(offline());
+      const { store, show } = await startOnPage();
+
+      await show();
+
+      expect(store.readFailed("notifications")).toBe(true);
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("re-reads failed trackers through the tracker refresh", async () => {
+      const error = quiet();
+      api.getActiveTrackerInstances.mockRejectedValueOnce(offline());
+      const { store, show } = await startOnPage();
+
+      await show();
+
+      expect(store.readFailed("trackers")).toBe(false);
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("merges a re-read with what a live update brought while it was in flight", async () => {
+      const error = quiet();
+      api.apsGetAll.mockRejectedValueOnce(offline());
+      const { store, show } = await startOnPage();
+      const reread = deferred<{ data: unknown[] }>();
+      const live = { id: "aps-2", mills: Date.now() };
+      api.apsGetAll.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
+        limit === 50 ? reread.promise : Promise.resolve({ data: [] })
+      );
+
+      await show();
+      store.handleCreate({ recordType: "apsSnapshot", doc: live } as StorageEvent);
+      reread.resolve({ data: [snapshot, live] });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(store.apsSnapshots.map((s) => s.id)).toEqual(["aps-2", "aps-1"]);
+      error.mockRestore();
+      store.destroy();
+    });
+
+    it("marks every list that never answered as failed when the starting reads throw", async () => {
+      const error = quiet();
+      api.getProfileSummary.mockResolvedValue(null);
+      api.getCurrentTherapyState.mockResolvedValue(null);
+      api.apsGetAll.mockResolvedValue({ data: [] });
+      api.emptyPage.mockImplementation(() => {
+        throw new Error("synchronous");
+      });
+      const { store } = connectingStore();
+      const initialized = store.initialize();
+      await vi.advanceTimersByTimeAsync(0);
+      await initialized;
+
+      expect(failedLists(store)).toEqual([...READ_LISTS]);
+      error.mockRestore();
+      store.destroy();
+    });
   });
 });
 

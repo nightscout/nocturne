@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.Connectors.Tandem.Models;
 using Xunit;
@@ -19,4 +21,38 @@ public class TandemPositionTests
     [Fact]
     public void Any_position_is_after_none() =>
         new TandemPosition(0, 0, At).IsAfter(null).Should().BeTrue();
+
+    private static readonly TandemRunningExercise Running = new("tandem_usermode_1100", At);
+
+    [Fact]
+    public void Positions_are_equal_when_every_part_is_and_a_missing_list_is_an_empty_one()
+    {
+        new TandemPosition(0, 1, At, [Running]).Should().Be(new TandemPosition(0, 1, At, [Running]));
+        new TandemPosition(0, 1, At).Should().Be(new TandemPosition(0, 1, At, []));
+    }
+
+    [Fact]
+    public void Positions_differing_in_any_part_are_not_equal()
+    {
+        var position = new TandemPosition(0, 1, At, [Running]);
+
+        position.Equals(null).Should().BeFalse();
+        position.Equals(new TandemPosition(1, 1, At, [Running])).Should().BeFalse();
+        position.Equals(new TandemPosition(0, 2, At, [Running])).Should().BeFalse();
+        position.Equals(new TandemPosition(0, 1, At.AddSeconds(1), [Running])).Should().BeFalse();
+        position.Equals(new TandemPosition(0, 1, At)).Should().BeFalse();
+        position.Equals(new TandemPosition(0, 1, At, [Running, Running])).Should().BeFalse();
+        position.Equals(position with { Unanswered = new TandemFailedSyncs("2026-03-29", 1) }).Should().BeFalse();
+        position.Equals(position with { NotBefore = At }).Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_position_stored_with_no_count_and_no_floor_loads_with_neither() =>
+        JsonNode.Parse("""{"SequenceGroup":0,"SequenceNumber":1,"At":"2026-05-16T03:50:59Z"}""")!
+            .Deserialize<TandemPosition>().Should().Be(new TandemPosition(0, 1, At));
+
+    [Fact]
+    public void A_position_stored_with_a_count_and_no_first_failure_loads_the_count() =>
+        JsonNode.Parse("""{"SequenceGroup":0,"SequenceNumber":1,"At":"2026-05-16T03:50:59Z","Unanswered":{"Id":"2026-03-29","Count":2}}""")!
+            .Deserialize<TandemPosition>().Should().Be(new TandemPosition(0, 1, At, Unanswered: new TandemFailedSyncs("2026-03-29", 2)));
 }

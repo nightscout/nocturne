@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -13,9 +14,9 @@ const { addFavorite, toastError } = vi.hoisted(() => ({
 vi.mock("svelte-sonner", () => ({ toast: { error: toastError, success: vi.fn() } }));
 
 vi.mock("#lib/api/generated/foods.generated.remote.js", () => ({
-  getFoods: () => Promise.resolve(allFoods),
-  getFavorites: () => Promise.resolve(favoriteFoods),
-  getRecentFoods: () => Promise.resolve(recentFoods),
+  getFoods: () => remoteQuery(() => allFoods),
+  getFavorites: () => remoteQuery(() => favoriteFoods),
+  getRecentFoods: () => remoteQuery(() => recentFoods),
   createFood: vi.fn(),
   updateFood: vi.fn(),
   addFavorite,

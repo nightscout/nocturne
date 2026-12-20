@@ -366,6 +366,20 @@ public class ChatBotProviderTests
     }
 
     [Fact]
+    public async Task SendAsync_ARefusalReasonCutAtAPairKeepsNoHalfOfIt()
+    {
+        var reason = new string('r', 199) + "\U0001F600" + new string('x', 300);
+        var provider = CreateProvider(new Answers(
+            HttpStatusCode.BadRequest, JsonSerializer.Serialize(new { error = reason })));
+
+        var act = () => provider.SendAsync(
+            Guid.NewGuid(), ChannelType.DiscordDm, "u1", CreateTestPayload(), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<HttpRequestException>()).Which.Message
+            .Should().Be("400: " + new string('r', 199));
+    }
+
+    [Fact]
     public async Task SendAsync_AReasonOfExactly200CharactersIsKeptWhole()
     {
         var reason = new string('r', 200);

@@ -86,7 +86,11 @@
 </script>
 
 <Dialog.Root bind:open onOpenChange={(next) => !next && close()}>
-  <Dialog.Content class="max-w-lg max-h-[90vh] overflow-y-auto" {onCloseAutoFocus}>
+  <Dialog.Content
+    class="max-w-lg max-h-[90vh] overflow-y-auto"
+    {onCloseAutoFocus}
+    data-testid="api-token-dialog"
+  >
     {#if createdToken}
       <Dialog.Header>
         <Dialog.Title>Token created</Dialog.Title>
@@ -170,7 +174,7 @@
           />
         </div>
 
-        <div class="space-y-3">
+        <div class="space-y-3" data-testid="api-token-permissions">
           <Label>Permissions</Label>
           {#if scopeOptions?.current}
             <TokenScopeSelector bind:selected={scopes} options={scopeOptions.current} />

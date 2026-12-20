@@ -5,6 +5,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Connectors.MyLife.Services;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Outbound;
 using Xunit;
 
@@ -62,10 +63,8 @@ public class MyLifeConnectorServiceTests
         var result = await service.SyncDataAsync(request, config, CancellationToken.None);
 
         result.Success.Should().BeFalse("a failed login must surface as an unhealthy sync");
-        tokenProvider.SignInFailureReason.Should().Contain("did not accept this sign-in");
-        result.Message.Should().Be(tokenProvider.SignInFailureReason,
+        result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused,
             "the tenant is told what to fix, not to read the connector logs");
-        result.Errors.Should().ContainSingle().Which.Should().Be(tokenProvider.SignInFailureReason);
         sessionCache.Get(tenantId).Should().BeNull("no session must be cached when login fails");
     }
 

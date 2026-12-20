@@ -1,5 +1,10 @@
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Profiles.Resolvers;
+using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.Devices;
 using Nocturne.Core.Clinical.LoopAnalysis;
@@ -66,7 +71,10 @@ public class LoopAnalysisServiceReadTests
             .ReturnsAsync([]);
     }
 
-    private LoopAnalysisService Service(ITargetRangeScheduleRepository? targetSchedules = null)
+    private LoopAnalysisService Service(
+        ITargetRangeScheduleRepository? targetSchedules = null,
+        ITherapySettingsRepository? therapySettings = null,
+        IPatientRecordRepository? patientRecords = null)
     {
         var profiles = new Mock<IActiveProfileResolver>();
         profiles
@@ -114,7 +122,8 @@ public class LoopAnalysisServiceReadTests
                 Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), MockBasalSegments.None().Object,
                 Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(), MockStateSpans.Empty().Object),
             cobCalculator: Mock.Of<ICobCalculator>(),
-            therapySettingsRepository: Mock.Of<ITherapySettingsRepository>(),
+            therapySettingsRepository: therapySettings ?? Mock.Of<ITherapySettingsRepository>(),
+            patientRecordRepository: patientRecords ?? Mock.Of<IPatientRecordRepository>(),
             aidSystemMetrics: MetricsReader(),
             deviceDates: DeviceDateClockDoubles.Utc(),
             deviceEventRepository: Mock.Of<IDeviceEventRepository>(),
@@ -140,12 +149,11 @@ public class LoopAnalysisServiceReadTests
             Mock.Of<ITempBasalRepository>(),
             Mock.Of<IDeviceEventRepository>(),
             Mock.Of<ISensorGlucoseRepository>(),
-            Mock.Of<ITargetRangeScheduleRepository>(),
-            Mock.Of<IActiveProfileResolver>(),
+            Mock.Of<ITargetRangeResolver>(),
             _statistics.Object,
             aid.Object,
             DeviceDateClockDoubles.Utc(),
-            TimeProvider.System);
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AidSystemMetricsReader>.Instance);
     }
 
     [Fact]
@@ -405,22 +413,6 @@ public class LoopAnalysisServiceReadTests
             .Should().Equal(new ApsLoopState(at.ToMills(), closed));
     }
 
-    [Fact]
-    public async Task ActiveTargetRange_ReadsNowOnce_FromTheTimeProvider()
-    {
-        var now = new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.Zero);
-        var profiles = new Mock<IActiveProfileResolver>();
-        profiles.Setup(r => r.GetProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync("Default");
-        var schedules = new Mock<ITargetRangeScheduleRepository>();
-        var schedule = new TargetRangeSchedule();
-        schedules.Setup(r => r.GetActiveAtAsync("Default", now.UtcDateTime, It.IsAny<CancellationToken>())).ReturnsAsync(schedule);
-
-        var active = await ActiveTargetRange.ScheduleAsync(profiles.Object, schedules.Object, new FakeTimeProvider(now), null, CancellationToken.None);
-
-        active.Should().BeSameAs(schedule);
-        profiles.Verify(r => r.GetProfileNameAsync(now.ToUnixTimeMilliseconds(), It.IsAny<CancellationToken>()), Times.Once);
-    }
-
     [Theory]
     [InlineData(EventAnchorKind.SleepStart, true)]
     [InlineData(EventAnchorKind.Wake, true)]
@@ -452,7 +444,7 @@ public class LoopAnalysisServiceReadTests
             Targets = [new TargetRangeEntry { Time = "00:00", TimeAsSeconds = 0, Low = 90, High = 130 }],
         });
 
-        var targetAt = await Service().TargetRangesAsync([span], [], Utc, To.ToMills(), CancellationToken.None);
+        var targetAt = await Service().TargetRangesAsync([span], [], To.ToMills(), CancellationToken.None);
 
         targetAt(From.AddHours(3).ToMills()).Should().Be((90.0, 130.0));
     }
@@ -465,7 +457,7 @@ public class LoopAnalysisServiceReadTests
             .ReturnsAsync([StoredTargets(85, 120)]);
         var span = new ProfileSpan("Default", From.ToMills(), null, null);
 
-        var targetAt = await Service(schedules.Object).TargetRangesAsync([span], [], Utc, To.ToMills(), CancellationToken.None);
+        var targetAt = await Service(schedules.Object).TargetRangesAsync([span], [], To.ToMills(), CancellationToken.None);
 
         targetAt(From.AddHours(3).ToMills()).Should().Be((85.0, 120.0));
     }
@@ -477,9 +469,150 @@ public class LoopAnalysisServiceReadTests
         schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var span = new ProfileSpan("Default", From.ToMills(), null, null);
 
-        var targetAt = await Service(schedules.Object).TargetRangesAsync([span], [], Utc, To.ToMills(), CancellationToken.None);
+        var targetAt = await Service(schedules.Object).TargetRangesAsync([span], [], To.ToMills(), CancellationToken.None);
 
         targetAt(From.AddHours(3).ToMills()).Should().BeNull();
+    }
+
+    private static List<TargetRangeEntry> TwoTargets() =>
+    [
+        new() { Time = "00:00", TimeAsSeconds = 0, Low = 80, High = 120 },
+        new() { Time = "06:00", TimeAsSeconds = 6 * 3600, Low = 90, High = 130 },
+    ];
+
+    /// <summary>What the daily profile and <see cref="ITargetRangeResolver"/> each give for <paramref name="span"/> at <paramref name="at"/>.</summary>
+    private async Task<((double Low, double High)? Daily, (double Low, double High)? Resolved)> TargetBothWaysAsync(
+        ProfileSpan span, DateTime at, params TargetRangeSchedule[] stored) =>
+        await TargetBothWaysAsync(span, at, null, [], stored);
+
+    private async Task<((double Low, double High)? Daily, (double Low, double High)? Resolved)> TargetBothWaysAsync(
+        ProfileSpan span, DateTime at, string? patientTimezone, TherapySettings[] settings, params TargetRangeSchedule[] stored)
+    {
+        var therapy = new Mock<ITherapySettingsRepository>();
+        therapy.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync(settings);
+        var patient = new Mock<IPatientRecordRepository>();
+        patient.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new PatientRecord { Timezone = patientTimezone });
+
+        var schedules = new Mock<ITargetRangeScheduleRepository>();
+        schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        var targetAt = await Service(schedules.Object, therapy.Object, patient.Object)
+            .TargetRangesAsync([span], [], To.ToMills(), CancellationToken.None);
+
+        var active = ActiveProfileResolverMock.WithDefault();
+        active.Setup(r => r.GetActiveSchedulesAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(span.Schedules);
+        active.Setup(r => r.GetCircadianAdjustmentAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(span.Adjustment);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var resolver = new TargetRangeResolver(
+            schedules.Object, therapy.Object, patient.Object, active.Object,
+            new ProfileVersionCache(TestTenantCache.Create(cache)), NullLogger<TargetRangeResolver>.Instance);
+
+        return (targetAt(at.ToMills()), await resolver.FindBGTargetRangeAsync(at.ToMills()));
+    }
+
+    [Fact]
+    public async Task TargetRanges_ReadASnapshotsTargetsInPlaceOfTheStoredSchedule_AsTheResolverDoes()
+    {
+        var span = new ProfileSpan("Default", From.ToMills(), null, null, new ProfileActivationSnapshot { Targets = TwoTargets() });
+
+        var (daily, resolved) = await TargetBothWaysAsync(span, From.AddHours(7), StoredTargets(50, 60));
+
+        daily.Should().Be((90.0, 130.0));
+        resolved.Should().Be(daily);
+    }
+
+    [Fact]
+    public async Task TargetRanges_OfASnapshotWithoutTargets_AreNone_EvenWithAStoredSchedule()
+    {
+        var span = new ProfileSpan("Default", From.ToMills(), null, null,
+            new ProfileActivationSnapshot { Basal = [new ScheduleEntry { TimeAsSeconds = 0, Value = 1 }] });
+
+        var (daily, resolved) = await TargetBothWaysAsync(span, From.AddHours(7), StoredTargets(85, 120));
+
+        daily.Should().BeNull();
+        resolved.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TargetRanges_OfASpanWithoutASnapshot_ReadTheStoredVersion_AsTheResolverDoes()
+    {
+        var span = new ProfileSpan("Default", From.ToMills(), null, null);
+
+        var (daily, resolved) = await TargetBothWaysAsync(span, From.AddHours(7), StoredTargets(85, 120));
+
+        daily.Should().Be((85.0, 120.0));
+        resolved.Should().Be(daily);
+    }
+
+    [Fact]
+    public async Task TargetRanges_ShiftTheTimeOfDayByTheActivationsTimeshift_AsTheResolverDoes()
+    {
+        var span = new ProfileSpan("Default", From.ToMills(), null, new CircadianAdjustment(200, 4 * 3_600_000L),
+            new ProfileActivationSnapshot { Targets = TwoTargets() });
+
+        var (daily, resolved) = await TargetBothWaysAsync(span, From.AddHours(5), StoredTargets(50, 60));
+
+        daily.Should().Be((90.0, 130.0), "05:00 shifted by four hours is 09:00");
+        resolved.Should().Be(daily);
+    }
+
+    private static TargetRangeSchedule ZonedTargets() => new()
+    {
+        ProfileName = "Default",
+        Timestamp = From.AddDays(-30),
+        Entries =
+        [
+            new TargetRangeEntry { Time = "00:00", TimeAsSeconds = 0, Low = 110, High = 180 },
+            new TargetRangeEntry { Time = "07:00", TimeAsSeconds = 7 * 3600, Low = 80, High = 140 },
+        ],
+    };
+
+    [Fact]
+    public async Task TargetRanges_ReadTheZoneOfEachSwitch_AsTheResolverDoes_WhenThePatientHasNone()
+    {
+        var at = From.AddHours(3);
+        var span = new ProfileSpan("Default", From.AddDays(-5).ToMills(), From.AddHours(20).ToMills(), null,
+            new ProfileActivationSnapshot { Timezone = "Asia/Tokyo", Targets = ZonedTargets().Entries });
+        var later = new ProfileSpan("Default", From.AddHours(20).ToMills(), null, null,
+            new ProfileActivationSnapshot { Timezone = "Europe/London", Targets = ZonedTargets().Entries });
+        var schedules = new Mock<ITargetRangeScheduleRepository>();
+        schedules.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync([ZonedTargets()]);
+
+        var targetAt = await Service(schedules.Object)
+            .TargetRangesAsync([span, later], [], To.ToMills(), CancellationToken.None);
+        var (_, resolved) = await TargetBothWaysAsync(span, at);
+
+        targetAt(at.ToMills()).Should().Be((80.0, 140.0), "03:00 UTC is 12:00 in Tokyo, where the span's snapshot put it, not 03:00 UTC or 04:00 in the later London");
+        resolved.Should().Be(targetAt(at.ToMills()));
+    }
+
+    [Fact]
+    public async Task TargetRanges_ReadThePatientsZone_InPlaceOfTheSwitchs_AsTheResolverDoes()
+    {
+        var at = From.AddHours(3);
+        var span = new ProfileSpan("Default", From.AddDays(-5).ToMills(), null, null,
+            new ProfileActivationSnapshot { Timezone = "Europe/London", Targets = ZonedTargets().Entries });
+
+        var (daily, resolved) = await TargetBothWaysAsync(span, at, "Australia/Sydney", []);
+
+        daily.Should().Be((80.0, 140.0), "03:00 UTC is 13:00 in Sydney, and the patient's zone wins over London's 04:00");
+        resolved.Should().Be(daily);
+    }
+
+    [Fact]
+    public async Task TargetRanges_ReadTheSettingsZoneInForceAtTheMoment_AsTheResolverDoes()
+    {
+        var at = From.AddHours(3);
+        var span = new ProfileSpan("Default", From.AddDays(-5).ToMills(), null, null);
+        TherapySettings[] settings =
+        [
+            new() { ProfileName = "Default", Timestamp = From.AddHours(20), Timezone = "Europe/London" },
+            new() { ProfileName = "Default", Timestamp = From.AddDays(-30), Timezone = "Asia/Tokyo" },
+        ];
+
+        var (daily, resolved) = await TargetBothWaysAsync(span, at, null, settings, ZonedTargets());
+
+        daily.Should().Be((80.0, 140.0), "the settings in force then said Tokyo, where it was 12:00, not UTC 03:00 or the newest version's London 04:00");
+        resolved.Should().Be(daily);
     }
 
     [Fact]

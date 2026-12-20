@@ -5,9 +5,11 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.TenantAdmin;
+using Nocturne.API.Extensions;
 using Nocturne.API.Middleware;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Services.Migration;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -77,15 +79,6 @@ public class MigrationControllerUrlTests
                 Configuration = JsonDocument.Parse(JsonSerializer.Serialize(new { url })),
             });
 
-    [Fact]
-    public async Task StartFromConnector_quotes_a_long_unknown_connector_within_the_bound()
-    {
-        var result = await Controller().StartFromConnector(new string('c', 500), CancellationToken.None);
-
-        var problem = result.Result.Should().BeOfType<ObjectResult>().Which.Value.Should().BeAssignableTo<ProblemDetails>().Subject;
-        problem.Detail.Should().Be($"No saved configuration found for connector '{new string('c', 61)}...'");
-    }
-
     [Theory]
     [InlineData(30, true)]
     [InlineData(0, false)]
@@ -112,11 +105,97 @@ public class MigrationControllerUrlTests
             started!.StartDate.Should().BeNull();
     }
 
-    private static void ShouldBeRefused(IActionResult? result)
+    private static ProblemDetails ShouldBeRefused(IActionResult? result, string code)
     {
         var problem = result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(400);
-        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(NightscoutAddress.InvalidUrlMessage);
+        var details = problem.Value.Should().BeOfType<ProblemDetails>().Subject;
+        details.Extensions["code"].Should().Be(code);
+        return details;
+    }
+
+    private static void ShouldBeRefused(IActionResult? result) =>
+        ShouldBeRefused(result, MigrationProblemCodes.UrlInvalid).Detail.Should().Be(NightscoutAddress.InvalidUrlMessage);
+
+    [Fact]
+    public async Task StartMigration_refuses_a_missing_nightscout_url_with_its_code()
+    {
+        _migrations.Setup(m => m.ResolveNightscoutUrl(It.IsAny<string?>(), It.IsAny<bool>())).Returns((string?)null);
+
+        var http = new DefaultHttpContext();
+        http.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, IsPlatformAdmin = true };
+
+        var response = await Controller(http).StartMigration(
+            new StartMigrationRequest { Mode = MigrationMode.Api }, CancellationToken.None);
+
+        ShouldBeRefused(response.Result, MigrationProblemCodes.UrlMissing);
+    }
+
+    [Theory]
+    [InlineData(null, "ns", MigrationProblemCodes.MongoConnectionMissing)]
+    [InlineData("mongodb://owner:hunter2@db.example", null, MigrationProblemCodes.MongoDatabaseMissing)]
+    public async Task StartMigration_refuses_a_missing_mongo_setting_with_its_code(string? connection, string? database, string code)
+    {
+        var response = await Controller().StartMigration(
+            new StartMigrationRequest { Mode = MigrationMode.MongoDb, MongoConnectionString = connection, MongoDatabaseName = database },
+            CancellationToken.None);
+
+        ShouldBeRefused(response.Result, code);
+    }
+
+    [Fact]
+    public async Task StartFromConnector_refuses_a_connector_with_no_saved_configuration_without_naming_it()
+    {
+        var response = await Controller().StartFromConnector("hunter2-connector", CancellationToken.None);
+
+        var details = ShouldBeRefused(response.Result, MigrationProblemCodes.ConnectorNotSaved);
+        details.Detail.Should().NotContain("hunter2");
+    }
+
+    private void AlreadyRunning() =>
+        _migrations
+            .Setup(m => m.StartMigrationAsync(It.IsAny<StartMigrationRequest>(), It.IsAny<TenantContext?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new MigrationAlreadyRunningException(Guid.Parse("11111111-1111-1111-1111-111111111111")));
+
+    private static void ShouldBeConflict(IActionResult? result)
+    {
+        var problem = result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(409);
+        var details = problem.Value.Should().BeOfType<ProblemDetails>().Subject;
+        details.Extensions["code"].Should().Be(MigrationProblemCodes.AlreadyRunning);
+        details.Detail.Should().NotContain("11111111");
+    }
+
+    [Fact]
+    public async Task StartMigration_answers_a_run_already_going_with_its_code_and_no_job_id()
+    {
+        AlreadyRunning();
+
+        var response = await Controller().StartMigration(
+            new StartMigrationRequest { Mode = MigrationMode.Api, NightscoutUrl = "https://ns.example" }, CancellationToken.None);
+
+        ShouldBeConflict(response.Result);
+    }
+
+    [Fact]
+    public async Task StartFromConnector_answers_a_run_already_going_with_its_code_and_no_job_id()
+    {
+        ConnectorUrl("https://ns.example");
+        AlreadyRunning();
+
+        var response = await Controller().StartFromConnector("nightscout", CancellationToken.None);
+
+        ShouldBeConflict(response.Result);
+    }
+
+    [Fact]
+    public async Task StartFromConnector_refuses_a_saved_connector_with_no_url()
+    {
+        ConnectorUrl("");
+
+        var response = await Controller().StartFromConnector("nightscout", CancellationToken.None);
+
+        ShouldBeRefused(response.Result, MigrationProblemCodes.ConnectorNoUrl);
     }
 
     [Theory]
@@ -173,6 +252,30 @@ public class MigrationControllerUrlTests
     }
 
     [Fact]
+    public async Task A_start_by_a_session_whose_grant_was_revoked_after_it_was_read_is_refused_and_no_job_starts()
+    {
+        ConnectorUrl("https://ns.example");
+        var http = new DefaultHttpContext();
+        http.PresentRevokedGrant(Guid.CreateVersion7());
+        var controller = Controller(http);
+        controller.ProblemDetailsFactory = new EchoingProblemDetailsFactory();
+
+        var started = await controller.StartMigration(
+            new StartMigrationRequest { Mode = MigrationMode.Api, NightscoutUrl = "https://ns.example" }, CancellationToken.None);
+        var fromConnector = await controller.StartFromConnector("nightscout", CancellationToken.None);
+
+        foreach (var result in new[] { started.Result, fromConnector.Result })
+        {
+            var problem = result.Should().BeOfType<ObjectResult>().Subject;
+            problem.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+            problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(HttpContextExtensions.CallerAccessChangedDetail);
+        }
+        _migrations.Verify(
+            m => m.StartMigrationAsync(It.IsAny<StartMigrationRequest>(), It.IsAny<TenantContext?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
     public async Task Each_start_names_the_caller_and_their_access_end_as_the_starter()
     {
         ConnectorUrl("https://ns.example");
@@ -193,7 +296,7 @@ public class MigrationControllerUrlTests
             m => m.StartMigrationAsync(
                 It.IsAny<StartMigrationRequest>(),
                 It.IsAny<TenantContext?>(),
-                new CredentialMaker(subjectId, end),
+                new CredentialMaker(subjectId, end, ReadAsMember: true),
                 It.IsAny<CancellationToken>()),
             Times.Exactly(2));
     }

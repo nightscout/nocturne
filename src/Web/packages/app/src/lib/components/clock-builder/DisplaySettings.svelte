@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { bgLabel } from "#lib/utils/formatting.js";
+  import { bgLabel, typedPercent } from "#lib/utils/formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -198,7 +198,7 @@
         {#if hasBackgroundImage}
           <div class="space-y-2">
             <Label>
-              Image brightness: {settings.backgroundOpacity}%
+              Image brightness: {typedPercent(settings.backgroundOpacity ?? 0)}
             </Label>
             <Slider
               type="single"

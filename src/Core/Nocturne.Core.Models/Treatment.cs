@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Attributes;
 using Nocturne.Core.Models.Serializers;
 using Nocturne.Core.Models.V4;
@@ -101,10 +102,22 @@ public class Treatment : ProcessableDocumentBase
     /// Event type (e.g., "Meal Bolus", "Correction Bolus", "BG Check")
     /// </summary>
     [JsonPropertyName("eventType")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? EventType { get; set; }
 
     [JsonPropertyName("reason")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Reason { get; set; }
+
+    /// <summary>Where a "Site Change" or "Sensor Change" was placed; see <see cref="V4.SiteWire"/>.</summary>
+    [JsonPropertyName("location")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
+    public string? Location { get; set; }
+
+    /// <summary>Which way a "Site Change" or "Sensor Change" points; see <see cref="V4.SiteWire"/>.</summary>
+    [JsonPropertyName("arrow")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
+    public string? Arrow { get; set; }
 
     [JsonPropertyName("glucose")]
     public double? Glucose { get; set; }
@@ -113,6 +126,7 @@ public class Treatment : ProcessableDocumentBase
     /// Glucose type (e.g., "Finger", "Sensor")
     /// </summary>
     [JsonPropertyName("glucoseType")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? GlucoseType { get; set; }
 
     /// <summary>
@@ -158,12 +172,14 @@ public class Treatment : ProcessableDocumentBase
     public double? Fat { get; set; }
 
     [JsonPropertyName("foodType")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? FoodType { get; set; }
 
     /// <summary>
     /// Units (e.g., "mg/dl", "mmol")
     /// </summary>
     [JsonPropertyName("units")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Units { get; set; }
 
     /// <summary>
@@ -201,6 +217,11 @@ public class Treatment : ProcessableDocumentBase
 
         return 0;
     }
+
+    /// <summary>Trio uploads overrides as Exercise treatments with the preset name in notes.</summary>
+    public bool IsTrioExercise() =>
+        string.Equals(EventType?.Trim(), TreatmentTypes.Exercise, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(EnteredBy, "Trio", StringComparison.OrdinalIgnoreCase);
 
     private static bool TryParseIsoMills(string? iso, out long mills)
     {
@@ -354,6 +375,7 @@ public class Treatment : ProcessableDocumentBase
     public double? DeliveredRate { get; set; }
 
     [JsonPropertyName("notes")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Notes { get; set; }
 
     /// <summary>
@@ -362,6 +384,7 @@ public class Treatment : ProcessableDocumentBase
     /// </summary>
     [JsonPropertyName("enteredBy")]
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? EnteredBy { get; set; }
 
     [JsonPropertyName("targetTop")]
@@ -371,12 +394,14 @@ public class Treatment : ProcessableDocumentBase
     public double? TargetBottom { get; set; }
 
     [JsonPropertyName("profile")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Profile { get; set; }
 
     /// <summary>
     /// Whether this entry was split from another
     /// </summary>
     [JsonPropertyName("split")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Split { get; set; }
 
     private long? _date;
@@ -461,18 +486,21 @@ public class Treatment : ProcessableDocumentBase
     /// Profile name that cut this treatment (used by duration processing)
     /// </summary>
     [JsonPropertyName("cuttedby")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? CuttedBy { get; set; }
 
     /// <summary>
     /// Profile name that this treatment cut (used by duration processing)
     /// </summary>
     [JsonPropertyName("cutting")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Cutting { get; set; }
 
     /// <summary>
     /// Event time as ISO string (used by Glooko connector)
     /// </summary>
     [JsonPropertyName("eventTime")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? EventTime { get; set; }
 
     /// <summary>
@@ -533,6 +561,7 @@ public class Treatment : ProcessableDocumentBase
     /// Duration type (e.g., "indefinite")
     /// </summary>
     [JsonPropertyName("durationType")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? DurationType { get; set; }
 
     [JsonPropertyName("isAnnouncement")]
@@ -543,9 +572,11 @@ public class Treatment : ProcessableDocumentBase
     /// JSON string of profile data for profile switches
     /// </summary>
     [JsonPropertyName("profileJson")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? ProfileJson { get; set; }
 
     [JsonPropertyName("endprofile")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? EndProfile { get; set; }
 
     /// <summary>
@@ -583,6 +614,7 @@ public class Treatment : ProcessableDocumentBase
     public double? SplitExt { get; set; }
 
     [JsonPropertyName("status")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Status { get; set; }
 
     private double? _relative;
@@ -645,6 +677,7 @@ public class Treatment : ProcessableDocumentBase
     /// Transmitter ID (used by CGM devices)
     /// </summary>
     [JsonPropertyName("transmitterId")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? TransmitterId { get; set; }
 
     /// <summary>
@@ -666,12 +699,14 @@ public class Treatment : ProcessableDocumentBase
     public double? RemoteBolus { get; set; }
 
     [JsonPropertyName("reasonDisplay")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? ReasonDisplay { get; set; }
 
     /// <summary>
     /// One-time password for secure remote operations
     /// </summary>
     [JsonPropertyName("otp")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Otp { get; set; }
 
     /// <summary>
@@ -679,6 +714,7 @@ public class Treatment : ProcessableDocumentBase
     /// This is a unique identifier that Loop uses to prevent duplicate treatments.
     /// </summary>
     [JsonPropertyName("syncIdentifier")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? SyncIdentifier { get; set; }
 
     /// <summary>
@@ -686,6 +722,7 @@ public class Treatment : ProcessableDocumentBase
     /// Used by Loop and other AID systems.
     /// </summary>
     [JsonPropertyName("insulinType")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? InsulinType { get; set; }
 
     /// <summary>
@@ -700,6 +737,7 @@ public class Treatment : ProcessableDocumentBase
     /// Used by Loop for temp basal treatments.
     /// </summary>
     [JsonPropertyName("temp")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Temp { get; set; }
 
     private double? _amount;
@@ -736,6 +774,7 @@ public class Treatment : ProcessableDocumentBase
     /// Maps to the standard Nightscout "type" field.
     /// </summary>
     [JsonPropertyName("type")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? BolusType { get; set; }
 
     /// <summary>
@@ -743,6 +782,7 @@ public class Treatment : ProcessableDocumentBase
     /// Maps to the "bolusType" field sent by Loop.
     /// </summary>
     [JsonPropertyName("bolusType")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? LoopBolusType { get; set; }
 
     /// <summary>
@@ -750,10 +790,11 @@ public class Treatment : ProcessableDocumentBase
     /// Use constants from <see cref="Core.Constants.DataSources"/> for consistent values.
     /// </summary>
     /// <example>
-    /// Common values: "demo-service", "dexcom-connector", "manual", "mongodb-import"
+    /// Common values: "demo-service", "dexcom-connector", "manual", "mongodb-import", "nightscout-api-import"
     /// </example>
     [JsonPropertyName("data_source")]
     [NocturneOnly]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? DataSource { get; set; }
 
     // === APS/Bolus Calculator Fields ===
@@ -798,6 +839,7 @@ public class Treatment : ProcessableDocumentBase
     /// Source of blood glucose input (e.g., "Finger", "Sensor", "CGM")
     /// </summary>
     [JsonPropertyName("bloodGlucoseInputSource")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? BloodGlucoseInputSource { get; set; }
 
     /// <summary>
@@ -813,9 +855,11 @@ public class Treatment : ProcessableDocumentBase
     public long? PumpId { get; set; }
 
     [JsonPropertyName("pumpSerial")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? PumpSerial { get; set; }
 
     [JsonPropertyName("pumpType")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? PumpType { get; set; }
 
     [JsonPropertyName("endId")]
@@ -831,12 +875,14 @@ public class Treatment : ProcessableDocumentBase
     public bool? IsBasalInsulin { get; set; }
 
     [JsonPropertyName("bolusCalculatorResult")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? BolusCalculatorResult { get; set; }
 
     [JsonPropertyName("originalDuration")]
     public int? OriginalDuration { get; set; }
 
     [JsonPropertyName("originalProfileName")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? OriginalProfileName { get; set; }
 
     [JsonPropertyName("originalPercentage")]
@@ -846,6 +892,7 @@ public class Treatment : ProcessableDocumentBase
     public int? OriginalTimeshift { get; set; }
 
     [JsonPropertyName("originalCustomizedName")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? OriginalCustomizedName { get; set; }
 
     [JsonPropertyName("originalEnd")]

@@ -97,6 +97,34 @@ public class TreatmentsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task PostTreatments_NumberAndBooleanInFreeTextFields_StoresEveryTreatment()
+    {
+        var client = CreateAuthenticatedClient();
+        var at = DateTimeOffset.UtcNow.AddMinutes(-30);
+        var body = $$"""
+            [
+              {"eventType":"Note","notes":5,"created_at":"{{at:yyyy-MM-ddTHH:mm:ss.fffZ}}"},
+              {"eventType":"Note","notes":"after","reason":true,"created_at":"{{at.AddMinutes(1):yyyy-MM-ddTHH:mm:ss.fffZ}}"}
+            ]
+            """;
+
+        var response = await client.PostAsync(
+            "/api/v1/treatments",
+            new StringContent(body, System.Text.Encoding.UTF8, "application/json")
+        );
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var echoed = (await response.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().ToList();
+        echoed.Should().HaveCount(2);
+        echoed[0].GetProperty("notes").GetString().Should().Be("5");
+        echoed[1].GetProperty("reason").GetString().Should().Be("true");
+
+        var stored = await client.GetFromJsonAsync<JsonElement>("/api/v1/treatments?count=10");
+        stored.EnumerateArray().Select(t => t.GetProperty("notes").GetString())
+            .Should().Contain(["5", "after"]);
+    }
+
+    [Fact]
     public async Task PostTreatment_WithoutAuth_ShouldReturnUnauthorized()
     {
         // Arrange - use unauthenticated client

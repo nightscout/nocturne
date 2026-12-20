@@ -11,7 +11,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 [Table("step_counts")]
 public class StepCountEntity
     : ITenantScoped, ISoftDeletable, ISyncDedupable, ISystemTimestamped, IOriginalIdentified, IObservationTimestamped, IWriterStamped,
-        IUpstreamFingerprinted
+        IUpstreamFingerprinted, IWriteBackFingerprinted
 {
     /// <inheritdoc />
     [AuditIgnored]
@@ -28,6 +28,11 @@ public class StepCountEntity
 
     /// <summary>Row id, unique within its tenant: the primary key is <c>(TenantId, Id)</c>.</summary>
     public Guid Id { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("write_back_sent_fingerprint")]
+    public string? WriteBackSentFingerprint { get; set; }
 
     /// <summary>
     /// Original MongoDB ObjectId as string for reference/migration tracking

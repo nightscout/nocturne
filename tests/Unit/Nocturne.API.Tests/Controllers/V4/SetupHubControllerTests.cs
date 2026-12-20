@@ -6,6 +6,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.Core.Contracts.SetupHub;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.SetupHub;
 using Xunit;
@@ -77,12 +78,12 @@ public class SetupHubControllerTests
         service.Setup(s => s.SetStateAsync(It.IsAny<Guid?>(), SetupHubItemKey.ConnectData, SetupHubItemState.NotForMe, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new KeyNotFoundException());
         service.Setup(s => s.SetStateAsync(It.IsAny<Guid?>(), SetupHubItemKey.Devices, SetupHubItemState.NotForMe, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new SetupConflictException("A done item stays done."));
+            .ThrowsAsync(new ConflictRefusedException("A done item stays done."));
         var notForMe = new SetSetupHubItemStateRequest { State = SetupHubItemState.NotForMe };
 
         (await controller.SetSetupHubItemState(SetupHubItemKey.ConnectData, notForMe, CancellationToken.None))
             .Result.Should().BeOfType<NotFoundResult>();
         var done = () => controller.SetSetupHubItemState(SetupHubItemKey.Devices, notForMe, CancellationToken.None);
-        await done.Should().ThrowAsync<SetupConflictException>();
+        await done.Should().ThrowAsync<ConflictRefusedException>();
     }
 }

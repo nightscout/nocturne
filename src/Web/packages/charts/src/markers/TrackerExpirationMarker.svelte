@@ -12,9 +12,10 @@
     time: Date;
     category?: TrackerCategory;
     color: string;
+    showTime?: boolean;
   }
 
-  let { xPos, lineTop, lineBottom, basalTrackTop, time, category, color }: Props = $props();
+  let { xPos, lineTop, lineBottom, basalTrackTop, time, category, color, showTime = true }: Props = $props();
 
   const ctx = getGlucoseChartContext();
 </script>
@@ -50,13 +51,15 @@
       <TrackerCategoryIcon {category} size={10} {color} />
     </div>
   </foreignObject>
-  <!-- Time label -->
-  <text
-    x={3}
-    y={0}
-    text-anchor="start"
-    class="text-4xs fill-muted-foreground font-medium"
-  >
-    {formatClockTime(time, ctx.format)}
-  </text>
+  {#if showTime}
+    <!-- Time label -->
+    <text
+      x={3}
+      y={0}
+      text-anchor="start"
+      class="text-4xs fill-muted-foreground font-medium"
+    >
+      {formatClockTime(time, ctx.format)}
+    </text>
+  {/if}
 </g>

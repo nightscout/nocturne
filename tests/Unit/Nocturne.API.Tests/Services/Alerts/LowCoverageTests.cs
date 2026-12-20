@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Moq;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -79,6 +80,7 @@ public class LowCoverageTests
 
         return await AlertChannelStates.LoadAsync(
             rules.SelectMany(r => r.Channels), Tenant, Now, members.Object, new TestNocturneDbContextFactory(db),
+            TestRelayGate.Off,
             CancellationToken.None);
     }
 

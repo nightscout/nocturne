@@ -177,6 +177,19 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(512)")
                         .HasColumnName("destination");
 
+                    b.Property<DateTime?>("DispatchedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("dispatched_at");
+
+                    b.Property<Guid?>("FallbackForDeliveryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fallback_for_delivery_id");
+
+                    b.Property<string>("FallbackReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("fallback_reason");
+
                     b.Property<bool>("IsTest")
                         .HasColumnType("boolean")
                         .HasColumnName("is_test");
@@ -220,6 +233,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<bool>("ViaRelay")
+                        .HasColumnType("boolean")
+                        .HasColumnName("via_relay");
 
                     b.HasKey("Id");
 
@@ -927,6 +944,82 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("TenantId");
 
                     b.ToTable("alert_tracker_state", (string)null);
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AppBuildLinkEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("AccountIsOrganization")
+                        .HasColumnType("boolean")
+                        .HasColumnName("account_is_organization");
+
+                    b.Property<string>("AccountLogin")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("account_login");
+
+                    b.PrimitiveCollection<string[]>("AdminRepositories")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("admin_repositories");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<long>("InstallationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("installation_id");
+
+                    b.Property<Guid>("LinkedBySubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("linked_by_subject_id");
+
+                    b.Property<long>("LinkerGitHubId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("linker_github_id");
+
+                    b.Property<string>("LinkerGitHubLogin")
+                        .IsRequired()
+                        .HasMaxLength(39)
+                        .HasColumnType("character varying(39)")
+                        .HasColumnName("linker_github_login");
+
+                    b.Property<string>("RepositoryFullName")
+                        .HasMaxLength(201)
+                        .HasColumnType("character varying(201)")
+                        .HasColumnName("repository_full_name");
+
+                    b.Property<string>("TargetId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("target_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "TargetId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_app_build_links_tenant_target");
+
+                    b.ToTable("app_build_links");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AuthAuditLogEntity", b =>
@@ -3061,6 +3154,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
 
+                    b.Property<string>("WriteBackSentFingerprint")
+                        .HasColumnType("text")
+                        .HasColumnName("write_back_sent_fingerprint");
+
                     b.Property<Guid?>("WriterGrantId")
                         .HasColumnType("uuid")
                         .HasColumnName("writer_grant_id");
@@ -4460,6 +4557,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AppleSettingsJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("apple_settings");
+
                     b.Property<string>("ButtonColor")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
@@ -4544,6 +4645,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasColumnType("jsonb")
                         .HasColumnName("scopes");
+
+                    b.Property<bool?>("TrustEmailForAccountMatching")
+                        .HasColumnType("boolean")
+                        .HasColumnName("trust_email_for_account_matching");
 
                     b.Property<DateTime>("UpdatedAt")
                         .ValueGeneratedOnAdd()
@@ -4943,6 +5048,72 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDatabaseName("ux_peer_signing_keys_sequence");
 
                     b.ToTable("peer_signing_keys");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.PendingIdentityLinkEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("BoundTenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bound_tenant_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("display_name");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("email");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Issuer")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("issuer");
+
+                    b.Property<string>("LoginName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("login_name");
+
+                    b.Property<string>("OidcSubjectId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("oidc_subject_id");
+
+                    b.Property<Guid>("ProviderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("provider_id");
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("ProviderId");
+
+                    b.HasIndex("SubjectId");
+
+                    b.ToTable("pending_identity_links");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.PeopleViewEntity", b =>
@@ -5450,6 +5621,187 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDatabaseName("ux_rejected_uploads_tenant_record_identity");
 
                     b.ToTable("rejected_uploads");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RelayLinkProofEntity", b =>
+                {
+                    b.Property<string>("PlatformUserId")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("platform_user_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Proof")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("character varying(4096)")
+                        .HasColumnName("proof");
+
+                    b.HasKey("PlatformUserId");
+
+                    b.ToTable("relay_link_proofs");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RelayRegistrationEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ConnectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("connected_at");
+
+                    b.Property<string>("DiscordApplicationId")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("discord_application_id");
+
+                    b.Property<string>("DiscordConnectCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("discord_connect_code");
+
+                    b.Property<DateTime?>("EntitlementFetchedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("entitlement_fetched_at");
+
+                    b.Property<string>("EntitlementToken")
+                        .HasColumnType("text")
+                        .HasColumnName("entitlement_token");
+
+                    b.Property<string>("InstanceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("last_error");
+
+                    b.Property<string>("Origin")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("origin");
+
+                    b.Property<DateTime?>("OutageSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("outage_since");
+
+                    b.Property<string>("PendingDeviceCode")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("pending_device_code");
+
+                    b.Property<DateTime?>("PendingExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pending_expires_at");
+
+                    b.Property<int?>("PendingIntervalSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("pending_interval_seconds");
+
+                    b.Property<DateTime?>("PendingNextPollAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pending_next_poll_at");
+
+                    b.Property<string>("PendingOrigin")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("pending_origin");
+
+                    b.Property<byte[]>("PendingProtectedPrivateKey")
+                        .HasColumnType("bytea")
+                        .HasColumnName("pending_protected_private_key");
+
+                    b.Property<string>("PendingPublicJwk")
+                        .HasColumnType("text")
+                        .HasColumnName("pending_public_jwk");
+
+                    b.Property<string>("PendingUserCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("pending_user_code");
+
+                    b.Property<string>("PendingVerificationUri")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)")
+                        .HasColumnName("pending_verification_uri");
+
+                    b.Property<string>("PendingVerificationUriComplete")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)")
+                        .HasColumnName("pending_verification_uri_complete");
+
+                    b.Property<byte[]>("ProtectedPrivateKey")
+                        .HasColumnType("bytea")
+                        .HasColumnName("protected_private_key");
+
+                    b.Property<string>("PublicJwk")
+                        .HasColumnType("text")
+                        .HasColumnName("public_jwk");
+
+                    b.Property<string>("RelayPlatforms")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("relay_platforms");
+
+                    b.Property<DateTime?>("SendFailedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("send_failed_at");
+
+                    b.Property<int>("SendFailures")
+                        .HasColumnType("integer")
+                        .HasColumnName("send_failures");
+
+                    b.Property<DateTime?>("SocketChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("socket_changed_at");
+
+                    b.Property<DateTime?>("SocketHeartbeatAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("socket_heartbeat_at");
+
+                    b.Property<Guid?>("SocketHolder")
+                        .HasColumnType("uuid")
+                        .HasColumnName("socket_holder");
+
+                    b.Property<DateTime?>("SocketLeaseExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("socket_lease_expires_at");
+
+                    b.Property<bool>("SocketOpen")
+                        .HasColumnType("boolean")
+                        .HasColumnName("socket_open");
+
+                    b.Property<string>("SocketTransports")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("socket_transports");
+
+                    b.Property<DateTime>("SysCreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<DateTime>("SysUpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_updated_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("relay_registration");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.RemoteAccountEntity", b =>
@@ -6057,6 +6409,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
+                    b.Property<string>("WriteBackSentFingerprint")
+                        .HasColumnType("text")
+                        .HasColumnName("write_back_sent_fingerprint");
+
                     b.HasKey("TenantId", "Id");
 
                     b.HasIndex("TenantId", "StartTime")
@@ -6221,6 +6577,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("upstream_fingerprint");
 
+                    b.Property<string>("WriteBackSentFingerprint")
+                        .HasColumnType("text")
+                        .HasColumnName("write_back_sent_fingerprint");
+
                     b.Property<Guid?>("WriterGrantId")
                         .HasColumnType("uuid")
                         .HasColumnName("writer_grant_id");
@@ -6363,6 +6723,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
+
+                    b.Property<string>("WriteBackSentFingerprint")
+                        .HasColumnType("text")
+                        .HasColumnName("write_back_sent_fingerprint");
 
                     b.Property<Guid?>("WriterGrantId")
                         .HasColumnType("uuid")
@@ -6567,6 +6931,16 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("ClientId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("client_id");
+
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("display_name");
+
                     b.Property<string>("Email")
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
@@ -6586,6 +6960,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("linked_at");
 
+                    b.Property<string>("LoginName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("login_name");
+
                     b.Property<string>("OidcSubjectId")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -6596,9 +6975,18 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("provider_id");
 
+                    b.Property<byte[]>("ProviderRefreshTokenEncrypted")
+                        .HasColumnType("bytea")
+                        .HasColumnName("provider_refresh_token");
+
                     b.Property<Guid>("SubjectId")
                         .HasColumnType("uuid")
                         .HasColumnName("subject_id");
+
+                    b.Property<string>("UpstreamProvider")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("upstream_provider");
 
                     b.HasKey("Id");
 
@@ -7403,6 +7791,13 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<TimeOnly?>("DndScheduleStart")
                         .HasColumnType("time without time zone")
                         .HasColumnName("dnd_schedule_start");
+
+                    b.Property<string>("FallbackChannels")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("[]")
+                        .HasColumnName("fallback_channels");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -9935,6 +10330,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
 
+                    b.Property<string>("WriteBackSentFingerprint")
+                        .HasColumnType("text")
+                        .HasColumnName("write_back_sent_fingerprint");
+
                     b.Property<Guid?>("WriterGrantId")
                         .HasColumnType("uuid")
                         .HasColumnName("writer_grant_id");
@@ -10672,6 +11071,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
+
+                    b.Property<string>("WriteBackSentFingerprint")
+                        .HasColumnType("text")
+                        .HasColumnName("write_back_sent_fingerprint");
 
                     b.Property<Guid?>("WriterGrantId")
                         .HasColumnType("uuid")
@@ -12026,6 +12429,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
 
+                    b.Property<string>("WriteBackSentFingerprint")
+                        .HasColumnType("text")
+                        .HasColumnName("write_back_sent_fingerprint");
+
                     b.Property<Guid?>("WriterGrantId")
                         .HasColumnType("uuid")
                         .HasColumnName("writer_grant_id");
@@ -12224,6 +12631,209 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasFilter("legacy_id IS NOT NULL AND deleted_by_user");
 
                     b.ToTable("sensor_state_reports");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.V4.SitePlacementEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AdditionalPropertiesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("additional_properties");
+
+                    b.Property<string>("App")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("app");
+
+                    b.Property<Guid?>("BasalInjectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("basal_injection_id");
+
+                    b.Property<string>("BodySite")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("body_site");
+
+                    b.Property<Guid?>("BolusId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bolus_id");
+
+                    b.Property<Guid?>("ClosedByDeviceEventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by_device_event_id");
+
+                    b.Property<Guid?>("CorrelationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("correlation_id");
+
+                    b.Property<string>("DataSource")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("data_source");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<bool>("DeletedByUser")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("deleted_by_user");
+
+                    b.Property<string>("Device")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("device");
+
+                    b.Property<Guid?>("DeviceEventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("device_event_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("LegacyId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("legacy_id");
+
+                    b.Property<string>("Orientation")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("orientation");
+
+                    b.Property<Guid?>("PatientDeviceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_device_id");
+
+                    b.Property<bool>("PlacedAtSetByUser")
+                        .HasColumnType("boolean")
+                        .HasColumnName("placed_at_set_by_user");
+
+                    b.Property<string>("RawBodySite")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("raw_body_site");
+
+                    b.Property<string>("RawOrientation")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("raw_orientation");
+
+                    b.Property<DateTime?>("RemovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("removed_at");
+
+                    b.Property<bool>("RemovedAtSetByUser")
+                        .HasColumnType("boolean")
+                        .HasColumnName("removed_at_set_by_user");
+
+                    b.Property<DateTime>("SysCreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<DateTime>("SysUpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sys_updated_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTime>("Timestamp")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("placed_at");
+
+                    b.Property<Guid?>("TrackerInstanceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tracker_instance_id");
+
+                    b.Property<int?>("UtcOffset")
+                        .HasColumnType("integer")
+                        .HasColumnName("utc_offset");
+
+                    b.Property<Guid?>("WriterGrantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("writer_grant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BasalInjectionId");
+
+                    b.HasIndex("BolusId");
+
+                    b.HasIndex("ClosedByDeviceEventId");
+
+                    b.HasIndex("CorrelationId")
+                        .HasDatabaseName("ix_site_placements_correlation_id");
+
+                    b.HasIndex("DeviceEventId");
+
+                    b.HasIndex("PatientDeviceId");
+
+                    b.HasIndex("Timestamp")
+                        .IsDescending()
+                        .HasDatabaseName("ix_site_placements_timestamp");
+
+                    b.HasIndex("TrackerInstanceId");
+
+                    b.HasIndex("TenantId", "BasalInjectionId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_site_placements_live_basal_injection")
+                        .HasFilter("deleted_at IS NULL AND basal_injection_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "BolusId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_site_placements_live_bolus")
+                        .HasFilter("deleted_at IS NULL AND bolus_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "DeviceEventId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_site_placements_live_device_event")
+                        .HasFilter("deleted_at IS NULL AND device_event_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "LegacyId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_site_placements_tenant_legacy_id")
+                        .HasFilter("legacy_id IS NOT NULL AND deleted_at IS NULL");
+
+                    b.HasIndex("TenantId", "Timestamp")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_site_placements_tenant_placed_at");
+
+                    b.HasIndex("TenantId", "DataSource", "Timestamp")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_site_placements_tenant_source_timestamp")
+                        .HasFilter("deleted_at IS NULL");
+
+                    b.HasIndex("TenantId", "Device", "DataSource")
+                        .HasDatabaseName("ix_site_placements_tenant_device_source")
+                        .HasFilter("deleted_at IS NULL");
+
+                    b.HasIndex("TenantId", "SysUpdatedAt", "Id")
+                        .HasDatabaseName("ix_site_placements_tenant_history");
+
+                    b.HasIndex(new[] { "TenantId", "LegacyId" }, "ix_site_placements_tenant_legacy_id_user_deleted")
+                        .HasDatabaseName("ix_site_placements_tenant_legacy_id_user_deleted")
+                        .HasFilter("legacy_id IS NOT NULL AND deleted_by_user");
+
+                    b.ToTable("site_placements", t =>
+                        {
+                            t.HasCheckConstraint("ck_site_placements_one_source", "(CASE WHEN device_event_id IS NULL THEN 0 ELSE 1 END) + (CASE WHEN bolus_id IS NULL THEN 0 ELSE 1 END) + (CASE WHEN basal_injection_id IS NULL THEN 0 ELSE 1 END) <= 1");
+                        });
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.V4.TargetRangeScheduleEntity", b =>
@@ -13359,6 +13969,15 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Navigation("AlertRule");
                 });
 
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AppBuildLinkEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.AuthAuditLogEntity", b =>
                 {
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.RefreshTokenEntity", "RefreshToken")
@@ -13901,6 +14520,25 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Peer");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.PendingIdentityLinkEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.OidcProviderEntity", "Provider")
+                        .WithMany()
+                        .HasForeignKey("ProviderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.SubjectEntity", "Subject")
+                        .WithMany()
+                        .HasForeignKey("SubjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Provider");
+
+                    b.Navigation("Subject");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.PeopleViewEntity", b =>
@@ -15069,6 +15707,45 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.V4.SitePlacementEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.V4.BasalInjectionEntity", null)
+                        .WithMany()
+                        .HasForeignKey("BasalInjectionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.V4.BolusEntity", null)
+                        .WithMany()
+                        .HasForeignKey("BolusId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.V4.DeviceEventEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ClosedByDeviceEventId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.V4.DeviceEventEntity", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceEventId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.V4.PatientDeviceEntity", null)
+                        .WithMany()
+                        .HasForeignKey("PatientDeviceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TrackerInstanceEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TrackerInstanceId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.V4.TargetRangeScheduleEntity", b =>

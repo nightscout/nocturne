@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.Analytics;
@@ -38,10 +39,22 @@ public sealed class TenantClockResolver(
     IShareClockReader shareClockReader,
     ILogger<TenantClockResolver> logger)
 {
-    public async Task<TenantClock> ResolveAsync(CancellationToken ct)
+    public Task<TenantClock> ResolveAsync(CancellationToken ct) => ResolveAsync(null, ct);
+
+    /// <param name="storedPatientRecords">
+    /// When given, the patient's own zone is read from it first, uncached, for a report whose result outlives the
+    /// short profile cache. A reader that sees no patient record, such as a share, takes the resolver's order.
+    /// </param>
+    /// <param name="ct">Cancels the lookups; a cancellation is not a failed lookup.</param>
+    public async Task<TenantClock> ResolveAsync(IPatientRecordRepository? storedPatientRecords, CancellationToken ct)
     {
         try
         {
+            if (storedPatientRecords is not null
+                && TimeZoneHelper.TryGetTimeZoneInfoFromId(
+                    (await storedPatientRecords.GetAsync(ct))?.Timezone, out var stored))
+                return new TenantClock(stored, null);
+
             var id = categoryReadContext.IsShare
                 ? await shareClockReader.ReadTimezoneAsync(ct)
                 : await therapySettingsResolver.GetTimezoneAsync(ct: ct);

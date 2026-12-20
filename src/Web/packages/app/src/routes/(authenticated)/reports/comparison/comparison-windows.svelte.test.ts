@@ -8,7 +8,7 @@ const requested: Window[] = [];
 const urlParams: Record<string, unknown> = { update: vi.fn() };
 
 vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
-  getV4ApiLimits: () => ({ current: { maxDateSpanDays: 366 } }),
+  getV4ApiLimits: () => remoteQuery(() => ({ maxDateSpanDays: 366 })),
 }));
 
 vi.mock("#lib/api/reports.remote.js", () => ({

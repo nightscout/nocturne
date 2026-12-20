@@ -77,7 +77,11 @@ describe("ManualSyncDialog", () => {
 
     await expect.element(page.getByText("Sync finished with 1 failed")).toBeVisible();
     await expect
-      .element(page.getByText("The service refused the request. Try again later."))
+      .element(
+        page.getByText(
+          "Nocturne did not send the request to the service. Check the connector settings."
+        )
+      )
       .toBeVisible();
     await expect.element(page.getByText("40ms")).toBeVisible();
   });
@@ -184,6 +188,37 @@ describe("ManualSyncDialog", () => {
     await expect
       .element(page.getByText(/1 record was not added because Nocturne could not read it/))
       .toBeVisible();
+  });
+
+  it("says how many records another source holds", async () => {
+    renderDialog({
+      dexcom: {
+        success: true,
+        itemsSynced: { StateSpans: 10 },
+        itemsHeldByAnotherSource: 2,
+      },
+    });
+
+    await expect
+      .element(
+        page.getByText(
+          /2 records were not added because records from another source have the same IDs/
+        )
+      )
+      .toBeVisible();
+  });
+
+  it("mentions no other source when no record is held", async () => {
+    renderDialog({
+      dexcom: {
+        success: true,
+        itemsSynced: { StateSpans: 10 },
+        itemsHeldByAnotherSource: 0,
+      },
+    });
+
+    await expect.element(page.getByText("10 items synced")).toBeVisible();
+    await expect.element(page.getByText(/another source/)).not.toBeInTheDocument();
   });
 
   it("mentions no skipped records when nothing was skipped", async () => {

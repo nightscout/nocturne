@@ -9,6 +9,7 @@ import {
 } from "@nocturne/api-client";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
 
 const server = vi.hoisted(() => ({
   executed: [] as string[],
@@ -56,13 +57,17 @@ const urgentNotice: InAppNotificationDto = {
   raisedOnDevice: false,
 };
 
-function show(setup: (store: RealtimeStore) => void) {
+function show(setup: (store: RealtimeStore) => void, canViewRealtimeData = true) {
   return render(Harness, {
     Page: NotificationsPage,
+    pageData: { canViewRealtimeData },
     onstore: (store: RealtimeStore) => {
       store.inAppNotifications = [];
       store.trackerInstances = [];
       store.trackerHistoryRevision = 0;
+      store.isReady = true;
+      setListRead(store, "notifications", "loaded");
+      setListRead(store, "trackers", "loaded");
       setup(store);
     },
   });
@@ -152,6 +157,68 @@ describe("notifications page", () => {
     expect(page.getByText("No active notifications or tracker alerts").elements()).toHaveLength(0);
   });
 
+  describe("when a first read failed", () => {
+    const empty = () => page.getByText("No active notifications or tracker alerts");
+
+    it("shows the error, not the empty state, when both lists failed", async () => {
+      show((store) => {
+        setListRead(store, "notifications", "failed");
+        setListRead(store, "trackers", "failed");
+      });
+
+      await expect
+        .element(
+          page.getByText(
+            "Could not load the notifications and tracker alerts. Reload the page to try again."
+          )
+        )
+        .toBeVisible();
+      expect(empty().elements()).toHaveLength(0);
+    });
+
+    it.each([
+      ["notifications", "Could not load the notifications. Reload the page to try again."],
+      ["trackers", "Could not load the tracker alerts. Reload the page to try again."],
+    ] as const)("names the %s list when only it failed", async (list, message) => {
+      show((store) => setListRead(store, list, "failed"));
+
+      await expect.element(page.getByText(message)).toBeVisible();
+      expect(empty().elements()).toHaveLength(0);
+    });
+
+    it("shows the error in the section of the list that failed beside the other's rows", async () => {
+      show((store) => {
+        store.inAppNotifications = [infoNotice];
+        setListRead(store, "trackers", "failed");
+      });
+
+      await expect.element(page.getByText("Release notes ready")).toBeVisible();
+      await expect
+        .element(page.getByText("Could not load the tracker alerts. Reload the page to try again."))
+        .toBeVisible();
+      expect(page.getByText("No active tracker alerts").elements()).toHaveLength(0);
+    });
+
+    it("clears the error once the list loads", async () => {
+      let store!: RealtimeStore;
+      show((s) => {
+        store = s;
+        setListRead(s, "notifications", "failed");
+      });
+      await expect
+        .element(page.getByText("Could not load the notifications. Reload the page to try again."))
+        .toBeVisible();
+
+      setListRead(store, "notifications", "loaded");
+      flushSync();
+
+      await expect.element(empty()).toBeVisible();
+      expect(
+        page.getByText("Could not load the notifications. Reload the page to try again.").elements()
+      ).toHaveLength(0);
+    });
+  });
+
   it("re-reads the history when a tracker completes", async () => {
     let store!: RealtimeStore;
     show((s) => {
@@ -164,5 +231,58 @@ describe("notifications page", () => {
     flushSync();
 
     await vi.waitFor(() => expect(server.refresh).toHaveBeenCalledOnce());
+  });
+
+  describe("before the realtime store has its data", () => {
+    const empty = () => page.getByText("No active notifications or tracker alerts");
+
+    it("shows a placeholder, never the empty state", async () => {
+      show((store) => {
+        store.isReady = false;
+      });
+
+      await expect.element(page.getByTestId("notifications-loading")).toBeVisible();
+      expect(empty().elements()).toHaveLength(0);
+    });
+
+    it("lists the notifications the store then receives, with no empty state in between", async () => {
+      let store!: RealtimeStore;
+      show((s) => {
+        store = s;
+        s.isReady = false;
+      });
+      await expect.element(page.getByTestId("notifications-loading")).toBeVisible();
+
+      store.inAppNotifications = [infoNotice];
+      store.isReady = true;
+      flushSync();
+
+      await expect.element(page.getByText("Release notes ready")).toBeVisible();
+      expect(page.getByTestId("notifications-loading").elements()).toHaveLength(0);
+      expect(empty().elements()).toHaveLength(0);
+    });
+
+    it("shows the empty state when the store will never load for this member", async () => {
+      show((store) => {
+        store.isReady = false;
+      }, false);
+
+      await expect.element(empty()).toBeVisible();
+      expect(page.getByTestId("notifications-loading").elements()).toHaveLength(0);
+    });
+
+    it("shows the empty state once the store has loaded with nothing", async () => {
+      let store!: RealtimeStore;
+      show((s) => {
+        store = s;
+        s.isReady = false;
+      });
+
+      store.isReady = true;
+      flushSync();
+
+      await expect.element(empty()).toBeVisible();
+      expect(page.getByTestId("notifications-loading").elements()).toHaveLength(0);
+    });
   });
 });

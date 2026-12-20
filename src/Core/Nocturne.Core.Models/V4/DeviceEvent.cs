@@ -37,6 +37,13 @@ public class DeviceEvent : V4RecordBase, IDeviceAttributed
     public DeviceEventType EventType { get; set; }
 
     /// <summary>
+    /// The kind a stored row holds when <see cref="EventType"/> reads it as <see cref="DeviceEventType.Unknown"/>,
+    /// as stored; null for every other event. Never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public string? StoredEventType { get; set; }
+
+    /// <summary>
     /// Free-text notes about the device event
     /// </summary>
     public string? Notes { get; set; }

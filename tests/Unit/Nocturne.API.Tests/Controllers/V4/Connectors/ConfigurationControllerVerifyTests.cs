@@ -60,7 +60,7 @@ public class ConfigurationControllerVerifyTests
         var outcome = Assert.IsType<ConnectorCredentialVerificationResult>(okResult.Value);
         Assert.False(outcome.Supported);
         Assert.False(outcome.Success);
-        Assert.NotNull(outcome.Message);
+        Assert.Null(outcome.Reason);
     }
 
     [Fact]

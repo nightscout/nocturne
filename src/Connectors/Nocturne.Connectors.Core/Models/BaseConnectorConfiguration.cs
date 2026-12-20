@@ -199,6 +199,13 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
         ConnectorRegistrationAttribute.Find(GetType())?.HistoryReach ?? ConnectorHistoryReach.Whole;
 
     /// <summary>
+    ///     Where a re-correction of already-imported data starts when this configuration has the
+    ///     connector read local clock time through the tenant's time zone history, or null when it does
+    ///     not. A connector that reads the history overrides it.
+    /// </summary>
+    public virtual DateTime? TimelineReadFrom(DateTime now) => null;
+
+    /// <summary>
     ///     The display names of the required properties that have no value, so a caller can say which
     ///     ones are missing rather than only that something is.
     /// </summary>

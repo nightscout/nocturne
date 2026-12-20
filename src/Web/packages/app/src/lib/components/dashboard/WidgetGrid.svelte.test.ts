@@ -1,3 +1,4 @@
+import { pendingQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
@@ -19,27 +20,24 @@ const { store } = vi.hoisted(() => {
       carbIntakes: [],
       trackerInstances: [],
       trackerDefinitions: [],
+      readFailed: () => false,
     },
   };
 });
 
 vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
-  const { resolveChartThresholds } = await import("@nocturne/charts/core");
+  const { tenantThresholds } = await import("#lib/test-stubs/tenant-thresholds.js");
   return {
     getRealtimeStore: () => store,
     tryGetRealtimeStore: () => store,
-    tenantChartThresholds: () => ({
-      get current() {
-        return resolveChartThresholds();
-      },
-    }),
+    tenantChartThresholds: tenantThresholds(),
   };
 });
 vi.mock("#lib/api/generated/batteries.generated.remote.js", () => ({
-  getCurrentBatteryStatus: () => new Promise(() => {}),
+  getCurrentBatteryStatus: () => pendingQuery(),
 }));
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
-  getMultiPeriodStatistics: () => new Promise(() => {}),
+  getMultiPeriodStatistics: () => pendingQuery(),
 }));
 
 import WidgetGrid from "./WidgetGrid.svelte";

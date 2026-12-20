@@ -12,6 +12,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     ///     The records handed to a publish, a refused page included, as
     ///     <see cref="RecordPublishOutcome"/> counts them.
     /// </param>
+    /// <param name="Success">Whether the store took every page; a refused page ends the crawl.</param>
     /// <param name="Oldest">The oldest published record time, or null when none had one.</param>
     protected sealed record PagedCrawlOutcome(int Count, bool Success, DateTime? Oldest = null)
     {
@@ -72,6 +73,13 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     }
 
     /// <summary>
+    ///     Whether the crawls of <paramref name="collection"/> have recorded how far they reached, which
+    ///     <see cref="ResumePointAsync"/> reads. A family has none until a crawl of it publishes a page.
+    /// </summary>
+    protected async Task<bool> HasReachMarkAsync(string collection, CancellationToken cancellationToken) =>
+        ReachedThrough(await ResumeStateAsync(cancellationToken), collection) is not null;
+
+    /// <summary>
     ///     The glucose family's lower bound: <see cref="ResumePointAsync"/> over its resume point on a
     ///     scheduled run, else the caller's <see cref="SyncRequest.From"/> as given.
     /// </summary>
@@ -111,8 +119,12 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     ///     owed range stays recorded for the next run, and a run that timed out would fail the types
     ///     after this one and back the connector off.
     /// </remarks>
+    /// <param name="collection">The collection's key in the source's crawl state.</param>
+    /// <param name="from">The floor of a catch-up, or null for a full crawl.</param>
+    /// <param name="to">Where the crawl starts, or null to start at the newest record.</param>
     /// <param name="pages">The collection's pages between two optional bounds, newest first.</param>
     /// <param name="timeOf">A record's time, or null for a record without a usable one.</param>
+    /// <param name="publishAsync">Publishes a page, and says whether the store took it.</param>
     /// <param name="pageSize">The records a full page holds; a page this long may not be the last.</param>
     /// <param name="cancellationToken">
     ///     For the crawl state read before the first page. The crawl's writes take none
@@ -155,9 +167,9 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     /// <summary>
     ///     A crawl with an open lower bound. It moves the mark down after every page, so a run that
     ///     ends anywhere leaves it on what it published, and on reaching the source's beginning clears
-    ///     the mark and <paramref name="gap"/>, both covered.
+    ///     the mark and <paramref name="gap"/>, both covered. With <paramref name="reachesNow"/> the crawl
+    ///     starts at the newest record, and so sets how far the crawls reached.
     /// </summary>
-    /// <param name="reachesNow">Whether the crawl starts at the newest record, and so sets how far the crawls reached.</param>
     private async Task<PagedCrawlOutcome> CrawlFullAsync<T>(
         string collection, DateTime? to, DateTime? mark, Gap? gap, PageCrawl<T> crawl, bool reachesNow)
     {

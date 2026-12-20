@@ -1,22 +1,25 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("#lib/api/generated/apsSnapshots.generated.remote.js", () => ({
-  getAll: vi.fn(async () => ({
-    data: [
-      {
-        mills: Date.parse("2026-01-01T12:00:00Z"),
-        enacted: true,
-        currentBg: 185,
-        eventualBg: 150,
-        targetBg: 99,
-      },
-    ],
-  })),
+  getAll: vi.fn(() =>
+    remoteQuery(() => ({
+      data: [
+        {
+          mills: Date.parse("2026-01-01T12:00:00Z"),
+          enacted: true,
+          currentBg: 185,
+          eventualBg: 150,
+          targetBg: 99,
+        },
+      ],
+    }))
+  ),
 }));
 vi.mock("#lib/api/generated/bolusCalculations.generated.remote.js", () => ({
-  getAll: vi.fn(async () => ({ data: [{ bloodGlucoseInput: 220 }] })),
+  getAll: vi.fn(() => remoteQuery(() => ({ data: [{ bloodGlucoseInput: 220 }] }))),
 }));
 
 import { MealPeriod } from "#lib/api/index.js";
@@ -188,7 +191,7 @@ describe("inspection dialogs' reason for an unknown COB", () => {
   ] as const;
 
   beforeEach(() => {
-    vi.mocked(getApsSnapshots).mockResolvedValueOnce({ data: [] } as never);
+    vi.mocked(getApsSnapshots).mockReturnValueOnce(remoteQuery(() => ({ data: [] })) as never);
   });
 
   describe.each(dialogs)("the %s dialog", (_name, show) => {
@@ -263,7 +266,7 @@ describe("inspection dialogs' reason for an unknown IOB", () => {
   ] as const;
 
   beforeEach(() => {
-    vi.mocked(getApsSnapshots).mockResolvedValueOnce({ data: [] } as never);
+    vi.mocked(getApsSnapshots).mockReturnValueOnce(remoteQuery(() => ({ data: [] })) as never);
   });
 
   it.each(dialogs)("the %s dialog says why the IOB is missing", async (_name, show) => {

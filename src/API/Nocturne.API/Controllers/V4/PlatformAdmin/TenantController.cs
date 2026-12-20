@@ -8,6 +8,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -134,8 +135,7 @@ public class TenantController : ControllerBase
 
         return result.Ok
             ? NoContent()
-            : Problem(
-                detail: result.ErrorDescription, statusCode: 400, title: result.ErrorDescription);
+            : this.BadRequestProblem(result.ErrorDescription, title: result.ErrorDescription);
     }
 
     [HttpDelete("{id:guid}")]
@@ -169,7 +169,7 @@ public class TenantController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Provision(
-        [FromBody] ProvisionRequest request, CancellationToken ct)
+        [FromBody] ProvisionRequest request, [FromServices] IRelaySignIn relaySignIn, CancellationToken ct)
     {
         if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
             return Challenge();
@@ -179,27 +179,22 @@ public class TenantController : ControllerBase
         if (request.Credential is not null && request.OidcIdentity is not null)
             return this.BadRequestProblem("Provide either Credential or OidcIdentity, not both");
 
-        try
-        {
-            var result = await _tenantService.ProvisionWithOwnerAsync(
-                request.Slug,
-                request.DisplayName,
-                request.OwnerUsername,
-                request.OwnerEmail,
-                request.Credential,
-                request.OidcIdentity,
-                ct);
+        // An owner keeps a way in that outlasts the relay, and a relay identity is the relay's
+        // pairwise subject, which only a sign-in through the relay can prove.
+        if (request.OidcIdentity is { } identity
+            && OidcIssuer.Stored(identity.Issuer) == OidcIssuer.Stored(relaySignIn.Issuer))
+            return this.BadRequestProblem("The owner of a provisioned site cannot sign in through Nocturne Relay.");
 
-            return StatusCode(StatusCodes.Status201Created, result);
-        }
-        catch (ProvisionConflictException ex)
-        {
-            return Problem(detail: ex.Message, statusCode: 409, title: "Conflict");
-        }
-        catch (ProvisionRefusedException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
+        var result = await _tenantService.ProvisionWithOwnerAsync(
+            request.Slug,
+            request.DisplayName,
+            request.OwnerUsername,
+            request.OwnerEmail,
+            request.Credential,
+            request.OidcIdentity,
+            ct);
+
+        return StatusCode(StatusCodes.Status201Created, result);
     }
 
     // ── Credential management (admin proxy for account portal) ──────────
@@ -251,7 +246,8 @@ public class TenantController : ControllerBase
         if (await subjects.GetSignInStateAsync(subjectId, ct) is not { } state || !AccountOfThisServer.Is(state.Kind))
             return NotFound();
 
-        if (await providers.GetProviderByIdAsync(request.ProviderId) is not { } provider)
+        // A relay identity is the relay's pairwise subject, which only a sign-in through the relay can prove.
+        if (await providers.GetProviderByIdAsync(request.ProviderId) is not { IsNocturneRelay: false } provider)
             return this.ProblemWithCode(
                 AdminOidcAttachProblemCodes.UnknownProvider, "No sign-in provider has this id.", StatusCodes.Status400BadRequest);
 
@@ -267,10 +263,8 @@ public class TenantController : ControllerBase
             OidcLinkOutcome.Created => NoContent(),
             OidcLinkOutcome.AlreadyLinkedToSelf => NoContent(),
             // An external client branches on this code.
-            OidcLinkOutcome.AlreadyLinkedToOther => Problem(
-                detail: "This provider account is already linked to another Nocturne user.",
-                statusCode: 400,
-                title: "Bad Request",
+            OidcLinkOutcome.AlreadyLinkedToOther => this.BadRequestProblem(
+                "This provider account is already linked to another Nocturne user.",
                 extensions: new Dictionary<string, object?> { ["error"] = nameof(OidcLinkOutcome.AlreadyLinkedToOther) }),
             _ => throw new InvalidOperationException($"Unexpected OidcLinkOutcome: {outcome}"),
         };

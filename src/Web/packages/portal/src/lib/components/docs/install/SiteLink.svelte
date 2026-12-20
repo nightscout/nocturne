@@ -3,7 +3,7 @@
     import { page } from "$app/state";
     import { resolve } from "$app/paths";
     import { docsSite } from "../site/site.svelte.js";
-    import { docsPageSlug } from "../site/site-address.js";
+    import { pageSlug } from "@nocturne/cms/site";
 
     interface Props {
         /** A path on the reader's site, with its leading slash. */
@@ -12,7 +12,7 @@
 
     let { path = "" }: Props = $props();
 
-    const href = $derived(docsSite.url(path, "link", docsPageSlug(page.url.pathname, resolve("/docs"))));
+    const href = $derived(docsSite.url(path, "link", pageSlug(page.url.pathname, resolve("/docs"))));
 </script>
 
 {#if docsSite.host}

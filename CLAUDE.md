@@ -117,7 +117,7 @@ The install scripts under `deploy/install/`, `deploy/oracle-cloud/` and `deploy/
 
 `deploy/home-assistant/` is the Home Assistant app repository, written by the `home-assistant-app` publish step (`HomeAssistantAppPublisher`). Its sources are in `src/Aspire/Nocturne.Aspire.Host/home-assistant/`. The step adds `rootfs/usr/share/nocturne/` from the published compose file: every service's environment, the gateway's routes as Caddy routes, the Postgres settings and the generated secrets. A compose change the single-container app cannot reproduce fails the publish.
 
-The sources of both hold no copy of a fact the AppHost declares. A fact they share with it (the image repository, the proxy port, the Postgres major version, the domain pattern) is a `@@NAME@@` that the publisher fills from `PublishedStack`, which the AppHost also declares the stack with; the web image's environment and import check are read from `Dockerfile.web`. A placeholder without a value fails the publish.
+The sources of both hold no copy of a fact the AppHost declares. A fact they share with it (the image repository, the proxy port, the Postgres major version, the domain pattern) is a `@@NAME@@` that the publisher fills from `PublishedStack`, which the AppHost also declares the stack with; the web image's environment, its import check and the pnpm version that installs its production dependencies are read from `Dockerfile.web`. A placeholder without a value fails the publish.
 
 To stage translation changes after editing `.po` files or adding new strings, use `pnpm run translations:stage` (it unhides the locales files, then stages them).
 
@@ -221,6 +221,28 @@ person's sign-in.
 - Tables use snake_case (`entries`, `treatments`)
 - UUID v7 for new records; `OriginalId` preserved for MongoDB migration compatibility
 - Row Level Security for multitenancy
+
+### Write-back effect of database steps
+
+Write-back sends a person's change up to Nightscout; a migration's data pass, a startup data pass and
+a scheduled repair or merge job send nothing, so Nightscout keeps the copy it was sent
+(`docs/postgres/write-back-effect.md`). Every migration after the baseline, every `IScheduledJob` and every
+startup data pass (the types `DatabaseStartup.Production` calls under `ProtectKeyRing` and `RunDataPasses`)
+whose source writes a table write-back sends carries `[WriteBackEffect(kind, "reason")]`. Those tables are
+the entities that implement `IWriteBackTracked` or `IWriteBackFingerprinted` and the ones behind the profile
+and food documents write-back upserts (`V3CollectionTables`). The step touches no sent row, changes sent rows
+locally (fields named, and whether they include insulin, carbs, time, duration or rate, which is what a later
+outbox would send), changes their identity while write-back still resolves the old upstream identity, or loses
+it (`LosesSentIdentity`: a known gap, the reason cites its open issue, and a job may use it only if named in
+`MayLoseIdentity`). A step that writes `legacy_id`, `original_id` or a fingerprint is never a local change.
+`WriteBackEffectDeclarationGuardTests` (migrations, read through `MigrationSourceFiles.UpAndItsSql` like the
+overlap guard) and `WriteBackEffectJobGuardTests` (jobs and passes) read the sendable tables from the EF model and
+the writes from source with `WriteBackWrites`; each detection path has a self-test. The connector poll services and
+the Nightscout import (`MigrationRunJob`) are out of scope: they sync, and the echo rules govern how they meet sent
+rows. The guards do not see a write through a helper outside a migration's class, a job's write more than one type
+away (an extension method is followed by name, one level; a member of a C# 14 `extension(...)` block is not), SQL
+built at run time, an identity written by a class a job only calls into, or whether a reason is true; a write to a
+table the guard cannot name is read as a write of a sendable one. The reviewer reads each reason against the code.
 
 ### Record writers
 
@@ -509,6 +531,11 @@ therapy resolvers on the default profile. A hidden table whose rows are parts of
 in `ShareDataCategories.HiddenParentRecency` (`treatment_foods`, `sleep_stages`,
 `sleep_biometric_samples`, `alert_excursion_mutes`, `alert_deliveries`), is shown exactly
 while the clamp shows its parent, by an `EXISTS` on the parent.
+A hidden table in `ShareDataCategories.PartlySharedTables` is the exception: a share reads the rows
+of one category of it under a scope and its window, and no other row. `state_spans` is the only one,
+for its `DataExclusion` periods under `glucose.read`, so that a share's statistics are the owner's.
+The policy hides rows, not columns, so `StateSpanRepository` serves a share each period's kind and
+clipped bounds only, and a read of the table outside it must serve no more.
 `ShareDataCategoriesGuardTests` fails on a tenant-scoped table that is neither
 shareable, clamped, nor listed as deliberately unclamped.
 `IS [NOT] DISTINCT FROM` keeps the clamp test non-null when a GUC is unset.)
@@ -612,7 +639,7 @@ tests locally" in `AGENTS.md`.
 ## Web Frontend
 
 - **SvelteKit 2** / **Svelte 5** (runes), **Tailwind CSS 4**, **shadcn-svelte**, **layerchart**, **Zod 4**
-- **pnpm** workspaces (Node.js 24+, pnpm 11; `pnpm-workspace.yaml` is written for v11 and `pnpm install --frozen-lockfile` fails the lockfile check on pnpm 10, so use `npx pnpm@11` or install 11)
+- **pnpm** workspaces (Node.js 24+, pnpm 11: the version is `packageManager` in `src/Web/package.json`, and `PnpmVersionPinTests` pins the places that cannot read it; `pnpm-workspace.yaml` is written for v11 and `pnpm install --frozen-lockfile` fails the lockfile check on pnpm 10)
 
 ## Local Container Build
 

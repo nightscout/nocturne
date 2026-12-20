@@ -98,9 +98,23 @@ public class ContextFactWritesTests
     [InlineData(typeof(TargetRangeSchedule))]
     [InlineData(typeof(ProfileActivation))]
     [InlineData(typeof(TherapySettings))]
+    [InlineData(typeof(PatientRecord))]
     public void EachWriteThatMovesTheTargetRangeAnnouncesIt(Type recordType) =>
         ContextFactWrites.MovedIn(RecordsChanged.Written([recordType])).Facts
             .Should().Contain(ContextFactWrites.TargetRange);
+
+    [Fact]
+    public void APatientRecordWriteMovesTheTimeZoneTheTargetRangeEntryAndTheDoNotDisturbScheduleReadInIt() =>
+        ContextFactWrites.MovedIn(RecordsChanged.Written([typeof(PatientRecord)])).Facts
+            .Should().BeEquivalentTo([ContextFactWrites.TimeZone, ContextFactWrites.TargetRange, ContextFactWrites.DoNotDisturb]);
+
+    [Theory]
+    [InlineData(typeof(ProfileActivation))]
+    [InlineData(typeof(TherapySettings))]
+    [InlineData(typeof(PatientRecord))]
+    public void EachWriteThatMovesTheTimeZoneMovesTheDoNotDisturbScheduleReadInIt(Type recordType) =>
+        ContextFactWrites.MovedIn(RecordsChanged.Written([recordType])).Facts
+            .Should().Contain([ContextFactWrites.TimeZone, ContextFactWrites.DoNotDisturb]);
 
     [Fact]
     public void ASensorStateReportWriteMovesOnlyTheSensorState() =>

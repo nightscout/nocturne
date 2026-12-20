@@ -19,6 +19,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Connectors;
 
@@ -113,6 +114,7 @@ public class ConnectorAddressReadersTests : IDisposable
             Loader(),
             new NightscoutCircuitBreaker(TimeProvider.System),
             Mock.Of<ITenantAccessor>(),
+            NeverRetyped.Keys(),
             NullLogger<NightscoutEntryWriteBackSink>.Instance);
 
         await sink.OnCreatedAsync(new Entry { Id = "1", Sgv = 120, DataSource = "nocturne" });

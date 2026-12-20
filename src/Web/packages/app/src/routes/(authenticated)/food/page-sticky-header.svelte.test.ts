@@ -1,10 +1,10 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import type { Food } from "#lib/api/index.js";
 
-const { foods, query } = vi.hoisted(() => ({
-  query: <T>(value: T) => Object.assign(Promise.resolve(value), { refresh: async () => {} }),
+const { foods } = vi.hoisted(() => ({
   foods: Array.from({ length: 60 }, (_, i) => ({
     _id: `f${i}`,
     name: `Food ${i}`,
@@ -16,8 +16,8 @@ const { foods, query } = vi.hoisted(() => ({
 }));
 
 vi.mock("#lib/api/generated/foods.generated.remote.js", () => ({
-  getFoods: vi.fn(() => query(foods)),
-  getFavorites: vi.fn(() => query([])),
+  getFoods: vi.fn(() => remoteQuery(() => foods)),
+  getFavorites: vi.fn(() => remoteQuery(() => [])),
   createFood: vi.fn(),
   updateFood: vi.fn(),
   addFavorite: vi.fn(),

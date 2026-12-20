@@ -40,6 +40,7 @@ internal sealed partial class LoopAnalysisService(
     IIobCalculator iobCalculator,
     ICobCalculator cobCalculator,
     ITherapySettingsRepository therapySettingsRepository,
+    IPatientRecordRepository patientRecordRepository,
     AidSystemMetricsReader aidSystemMetrics,
     DeviceDateClockResolver deviceDates,
     IDeviceEventRepository deviceEventRepository,

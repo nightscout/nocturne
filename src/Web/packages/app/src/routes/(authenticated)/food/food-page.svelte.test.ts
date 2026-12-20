@@ -1,10 +1,10 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import type { Food } from "#lib/api/index.js";
 
 const mocks = vi.hoisted(() => ({
-  query: <T>(value: T) => Object.assign(Promise.resolve(value), { refresh: async () => {} }),
   foods: Array.from({ length: 130 }, (_, i) => ({
     _id: `f${i}`,
     name: `Food ${String(i).padStart(3, "0")}`,
@@ -23,13 +23,13 @@ vi.mock("svelte-sonner", () => ({
   toast: { error: mocks.toastError, success: vi.fn() },
 }));
 vi.mock("#lib/api/generated/foods.generated.remote.js", () => ({
-  getFoods: vi.fn(() => mocks.query(mocks.foods)),
-  getFavorites: vi.fn(() => mocks.query([])),
+  getFoods: vi.fn(() => remoteQuery(() => mocks.foods)),
+  getFavorites: vi.fn(() => remoteQuery(() => [])),
   createFood: vi.fn(),
   updateFood: mocks.updateFood,
   addFavorite: mocks.addFavorite,
   removeFavorite: vi.fn(),
-  getFoodAttributionCount: vi.fn(async () => ({ count: 0 })),
+  getFoodAttributionCount: vi.fn(() => remoteQuery(() => ({ count: 0 }))),
 }));
 vi.mock("./data.remote", () => ({ deleteFood: mocks.deleteFood }));
 

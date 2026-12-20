@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Serializers;
 
@@ -30,8 +31,9 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// <item>an entry: <c>identifier</c> is its id verbatim, and <c>_id</c> goes out only when that id
 /// is an ObjectId, since any <c>_id</c> other than the stored reading's breaks the entries
 /// upsert;</item>
-/// <item>a treatment: both carry <see cref="TreatmentWireKey"/>, below, and <c>preBolus</c> is left
-/// out (<see cref="TreatmentWriteBackJson"/>).</item>
+/// <item>an activity: the same, its key being <see cref="ActivityKey"/>;</item>
+/// <item>a treatment: both carry <see cref="TreatmentWireKey"/>, below, and <c>preBolus</c> and
+/// <c>amount</c> are left out (<see cref="TreatmentWriteBackJson"/>).</item>
 /// </list>
 /// The pull-back resolves <c>identifier</c> first and <c>_id</c> after
 /// (<c>DecomposerBase.PlanStoredIdentitiesAsync</c>).
@@ -41,7 +43,7 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// <see cref="TreatmentWireKey"/>, the 24-hex coercion of its key. On 15.0.7 and later the upsert
 /// then matches the copy by that <c>identifier</c>. Earlier releases left copies under other forms
 /// (<see cref="TreatmentWireForms"/>), and an edit is written onto whichever copy the upstream holds
-/// (<see cref="NightscoutTreatmentWriteBackSink"/>, through <see cref="TreatmentPayload"/>).
+/// (<see cref="NightscoutTreatmentWriteBackSink"/>, through <see cref="Payload"/>).
 /// </para>
 /// </remarks>
 internal static class UpstreamIdentityJson
@@ -51,7 +53,7 @@ internal static class UpstreamIdentityJson
 
     public static JsonSerializerOptions Options { get; } = new(JsonSerializerDefaults.Web)
     {
-        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { WriteIdentifier, TreatmentWriteBackJson.OmitPreBolus } },
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { WriteIdentifier, TreatmentWriteBackJson.OmitUnsent } },
     };
 
     /// <summary>
@@ -92,13 +94,19 @@ internal static class UpstreamIdentityJson
     }
 
     /// <summary>
-    /// <paramref name="treatment"/> as <see cref="Options"/> writes it, with its <c>_id</c> and
+    /// The id an activity goes upstream under: the id of the record it was uploaded as, which a sleep session
+    /// keeps apart from the one it is served by, else its own.
+    /// </summary>
+    public static string? ActivityKey(Activity activity) => activity.UpstreamIdentifier ?? activity.Id;
+
+    /// <summary>
+    /// <paramref name="document"/> as <see cref="Options"/> writes it, with its <c>_id</c> and
     /// <c>identifier</c> replaced by <paramref name="id"/> and <paramref name="identifier"/>, each left
     /// out when null.
     /// </summary>
-    public static JsonObject TreatmentPayload(Treatment treatment, string? id, string? identifier)
+    public static JsonObject Payload<T>(T document, string? id, string? identifier) where T : ProcessableDocumentBase
     {
-        var payload = JsonSerializer.SerializeToNode(treatment, Options)!.AsObject();
+        var payload = JsonSerializer.SerializeToNode(document, Options)!.AsObject();
         payload.Remove(IdName);
         payload.Remove(IdentifierName);
         if (id is not null)
@@ -111,13 +119,14 @@ internal static class UpstreamIdentityJson
     /// <summary>
     /// <see cref="JsonDefaults.CaseInsensitive"/>, plus an upstream document's <c>identifier</c>
     /// read into <see cref="ProcessableDocumentBase.UpstreamIdentifier"/>, where the models would
-    /// otherwise drop it as a read-only alias of their id.
+    /// otherwise drop it as a read-only alias of their id, and a treatment's insulin read as
+    /// <see cref="TreatmentWriteBackJson.ReadInsulinAsSent"/> reads it.
     /// </summary>
     public static JsonSerializerOptions ReadOptions { get; } = new(JsonDefaults.CaseInsensitive)
     {
         TypeInfoResolver = new DefaultJsonTypeInfoResolver
         {
-            Modifiers = { IgnoredBasePropertyModifier.RemoveIgnoredBaseProperties, ReadIdentifier },
+            Modifiers = { IgnoredBasePropertyModifier.RemoveIgnoredBaseProperties, ReadIdentifier, TreatmentWriteBackJson.ReadInsulinAsSent },
         },
     };
 
@@ -142,6 +151,38 @@ internal static class UpstreamIdentityJson
             // Entries upsert by sysTime and type with $set: an _id that differs from the stored
             // reading's is an immutable-field error that aborts the whole ordered batch.
             id.ShouldSerialize = (document, _) => MongoObjectId.IsObjectId(((Entry)document).Id);
+        }
+        else if (id is not null && typeof(Activity).IsAssignableFrom(info.Type))
+        {
+            identifier.Get = document => ActivityKey((Activity)document);
+            id.Get = document => ActivityKey((Activity)document);
+            id.ShouldSerialize = (_, key) => MongoObjectId.IsObjectId(key as string);
+            WriteActivityFields(info);
+        }
+    }
+
+    /// <summary>
+    /// An activity keeps whatever else its uploader sent, an <c>identifier</c> among it, which would be
+    /// written a second time. Nightscout finds activities by <c>created_at</c> alone, so one that carries
+    /// none goes with its time. A read names the source of one that carries no <c>enteredBy</c> there, which
+    /// for a pulled one is the connector and no one who entered it.
+    /// </summary>
+    private static void WriteActivityFields(JsonTypeInfo info)
+    {
+        foreach (var property in info.Properties)
+        {
+            if (property.IsExtensionData)
+                property.Get = document => ((Activity)document).AdditionalProperties?
+                    .Where(p => p.Key is not (IdentifierName or IdName))
+                    .ToDictionary(p => p.Key, p => p.Value);
+            else if (property.Name == "created_at")
+                property.Get = document => ((Activity)document).CreatedAt is { Length: > 0 } createdAt
+                    ? createdAt
+                    : IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(((Activity)document).Mills));
+            else if (property.Name == "enteredBy")
+                property.Get = document => ((Activity)document).EnteredBy is var enteredBy && DataSources.IsNightscoutConnector(enteredBy)
+                    ? null
+                    : enteredBy;
         }
     }
 

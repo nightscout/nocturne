@@ -1,7 +1,7 @@
 import type { TenantReviewThresholds, TimeInRangePercentages } from "@nocturne/api-client";
-import { bgText, formatNumber } from "#lib/utils/formatting.js";
+import { bgText, formatNumber, onePlacePercent, wholePercent } from "#lib/utils/formatting.js";
 import { plural } from "#lib/utils/plural.js";
-import { hourOfDay, onePlacePercent, wholePercent, type Change } from "./review-format.js";
+import { hourOfDay, type Change } from "./review-format.js";
 
 /** The change in time in range as a label for a screen reader. */
 export function changeLabel(change: Change, periodDays: number): string {

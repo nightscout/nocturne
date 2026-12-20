@@ -12,19 +12,18 @@ const hoisted = vi.hoisted(() => ({
   days: [] as unknown[],
 }));
 
-vi.mock("#lib/hooks/actogram-report.svelte.js", () => ({
-  useActogramReport: () => ({
-    resource: {
-      get current() {
-        return hoisted.current;
+vi.mock("#lib/hooks/actogram-report.svelte.js", async () => {
+  const { contextQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    useActogramReport: () => ({
+      resource: contextQuery(() => hoisted.current),
+      get days() {
+        return hoisted.days;
       },
-    },
-    get days() {
-      return hoisted.days;
-    },
-    rangeDayCount: 1,
-  }),
-}));
+      rangeDayCount: 1,
+    }),
+  };
+});
 
 import StepsPage from "./+page.svelte";
 

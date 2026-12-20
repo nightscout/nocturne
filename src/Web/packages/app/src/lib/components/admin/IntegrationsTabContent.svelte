@@ -18,7 +18,13 @@
   import Bot from "@lucide/svelte/icons/bot";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { toast } from "svelte-sonner";
-  import type { PlatformSettingsSummary } from "#lib/api/index.js";
+  import type {
+    PlatformSettingsSummary,
+    RelayDisconnectResponse,
+    RelayPlanCheckResponse,
+    RelayStatus,
+  } from "#lib/api/index.js";
+  import RelayCard from "./RelayCard.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { platformCategoryName } from "#lib/utils/platform-categories.js";
 
@@ -32,10 +38,20 @@
     platforms,
     onSave,
     onDelete,
+    relay,
   }: {
     platforms: PlatformSettingsSummary[];
     onSave: (category: string, enabled: boolean, fields: Record<string, string>) => Promise<void>;
     onDelete: (category: string) => Promise<void>;
+    /** Omitted where the relay is not shown. */
+    relay?: {
+      status: RelayStatus | null;
+      onConnect: () => Promise<void>;
+      onCancel: () => Promise<void>;
+      onDisconnect: () => Promise<RelayDisconnectResponse>;
+      onSetSignIn: (on: boolean) => Promise<void>;
+      onCheck: () => Promise<RelayPlanCheckResponse>;
+    };
   } = $props();
 
   type PlatformState = {
@@ -151,6 +167,16 @@
 
 <Tabs.Content value="integrations">
   <div class="space-y-4">
+    {#if relay}
+      <RelayCard
+        status={relay.status}
+        onConnect={relay.onConnect}
+        onCancel={relay.onCancel}
+        onDisconnect={relay.onDisconnect}
+        onSetSignIn={relay.onSetSignIn}
+        onCheck={relay.onCheck}
+      />
+    {/if}
     {#each platforms as platform (platform.category)}
       {@const category = platform.category ?? ""}
       {@const state = states[category]}

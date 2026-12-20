@@ -1,3 +1,5 @@
+using Nocturne.Core.Models;
+
 namespace Nocturne.API.Services.Chat;
 
 /// <summary>
@@ -5,4 +7,4 @@ namespace Nocturne.API.Services.Chat;
 /// another tenant. The chat user has to start again with a fresh token.
 /// </summary>
 /// <seealso cref="ChatIdentityService.ClaimPendingLinkAsync"/>
-public sealed class ChatLinkTokenRejectedException(string message) : Exception(message);
+public sealed class ChatLinkTokenRejectedException(string message) : InputRefusedException(message);

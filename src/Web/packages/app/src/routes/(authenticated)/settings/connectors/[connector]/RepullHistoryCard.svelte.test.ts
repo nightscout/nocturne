@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page as browser } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -9,9 +10,8 @@ let resetImpl: () => Promise<SyncResult>;
 let supportedDataTypes: string[] | undefined;
 
 vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
-  getConnectorCapabilities: () => ({
-    current: { supportedDataTypes, supportsHistoricalSync: true },
-  }),
+  getConnectorCapabilities: () =>
+    remoteQuery(() => ({ supportedDataTypes, supportsHistoricalSync: true })),
   resetConnectorCursor: (payload: unknown) => {
     sentPayload = payload;
     return resetImpl();
@@ -95,6 +95,34 @@ describe("RepullHistoryCard", () => {
     await browser.getByRole("button", { name: "Download history" }).last().click();
 
     await expect.element(browser.getByText("Glucose: 412")).toBeVisible();
+  });
+
+  it("says how many re-pulled records another source holds", async () => {
+    resetImpl = async () => ({ ...ok, itemsHeldByAnotherSource: 3 });
+    renderCard();
+
+    await browser.getByLabelText("Download from").fill("2026-07-01");
+    await browser.getByTestId("repull-history-start").click();
+    await browser.getByRole("button", { name: "Download history" }).last().click();
+
+    await expect
+      .element(
+        browser.getByText(
+          "3 records were not added because records from another source have the same IDs. Nocturne keeps the records from the other source."
+        )
+      )
+      .toBeVisible();
+  });
+
+  it("mentions no other source when the re-pull held nothing back", async () => {
+    renderCard();
+
+    await browser.getByLabelText("Download from").fill("2026-07-01");
+    await browser.getByTestId("repull-history-start").click();
+    await browser.getByRole("button", { name: "Download history" }).last().click();
+
+    await expect.element(browser.getByText("Glucose: 412")).toBeVisible();
+    await expect.element(browser.getByText(/another source/)).not.toBeInTheDocument();
   });
 
   it("offers every data type when the connector declares none", async () => {

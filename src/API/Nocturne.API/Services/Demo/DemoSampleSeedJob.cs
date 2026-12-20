@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Demo;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Services.Demo.Services;
 
 namespace Nocturne.API.Services.Demo;
@@ -20,6 +21,7 @@ namespace Nocturne.API.Services.Demo;
 /// runs is given up (<see cref="MaxAttempts"/>) rather than purged and rewritten again, since a failure that repeats
 /// would otherwise wipe the realtime readings the demo service posted since, every few minutes and for good.
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.TouchesNoSentRow, "Writes only the sample rows of a demo tenant: the seed creates them, and the partial seed of a failed run is purged before the next. It rewrites no row a person recorded.")]
 internal sealed class DemoSampleSeedJob(ILogger<DemoSampleSeedJob> logger) : IScheduledJob
 {
     internal const string JobName = "demo-sample-seed";

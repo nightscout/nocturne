@@ -22,6 +22,11 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
 {
     private IReportDatasetRegistry Registry => factory.Services.GetRequiredService<IReportDatasetRegistry>();
 
+    /// <summary>The scopes of a member who may read every field of every dataset.</summary>
+    internal static readonly string[] AllScopes =
+        [.. ReportSpecValidatorTests.Registry.All
+            .SelectMany(d => d.Fields.Select(f => f.Scope).Prepend(d.RequiredScope)).OfType<string>().Distinct()];
+
     internal static CustomReportCatalogue Catalogue(bool useMmol = false, params string[] scopes) =>
         new ReportCatalogue(ReportSpecValidatorTests.Registry, Validator, null!, null!, null!, null!)
             .Build(new HashSet<string>(scopes), useMmol);

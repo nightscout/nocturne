@@ -64,7 +64,7 @@ internal sealed class ReportRunCache
     private readonly List<InsulinRead> _insulin = [];
     private readonly List<BasalScheduleRead> _basalSchedules = [];
     private readonly Dictionary<(long From, long To), InsulinDeliveryStatistics?> _insulinFigures = [];
-    private Task<TargetRangeSchedule?>? _schedule;
+    private readonly Dictionary<long, Task<TargetRangeSchedule?>> _schedules = [];
     private readonly Dictionary<((long From, long To) Range, DiabetesPopulation Population), ExtendedGlucoseAnalytics> _analysis = [];
     private readonly Dictionary<(long From, long To), DashboardChartData> _chart = [];
     private readonly HashSet<(long From, long To)> _chartRefused = [];
@@ -322,13 +322,15 @@ internal sealed class ReportRunCache
     }
 
     /// <summary>
-    /// The target range schedule in force, read by <paramref name="read"/> once: the schedule active now, which no range
-    /// changes.
+    /// The target range schedule in force at the request's end, read by <paramref name="read"/> once per end.
     /// </summary>
     public Task<TargetRangeSchedule?> ScheduleAsync(ReportDatasetRequest request, Func<Task<TargetRangeSchedule?>> read)
     {
         ReaderOf(request);
-        return _schedule ??= read();
+        var end = request.To.UtcDateTime.ToMills();
+        if (!_schedules.TryGetValue(end, out var held))
+            _schedules[end] = held = read();
+        return held;
     }
 
     /// <summary>

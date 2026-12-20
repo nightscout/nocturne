@@ -1,7 +1,8 @@
 import { getContext, onMount, setContext } from "svelte";
-import { docsSite, type DocsSite } from "../site/site.svelte.js";
+import type { ReaderSite } from "@nocturne/cms/site";
+import { docsSite } from "../site/site.svelte.js";
 
-export { isDomain } from "../site/site-address.js";
+export { isDomain } from "@nocturne/cms/site";
 
 // @wc-ignore
 const CONTEXT = "nocturne:portal:install-guide";
@@ -14,6 +15,7 @@ const CHOICES_KEY = "nocturne-docs:install-choices:";
 // @wc-ignore
 const SECRETS: Record<string, number> = {
     INSTANCE_KEY: 32,
+    DATA_PROTECTION_KEY: 32,
     POSTGRES_PASSWORD: 24,
     POSTGRES_MIGRATOR_PASSWORD: 24,
     POSTGRES_APP_PASSWORD: 24,
@@ -61,17 +63,17 @@ export interface InstallGuideOptions {
     /** The release's .env.example, for a guide that makes the keys file. */
     envTemplate?: string;
     /** The reader's site. Every docs page shares one. */
-    site?: DocsSite;
+    site?: ReaderSite;
 }
 
 /**
  * What the reader told one installation guide: the route taken at each choice, and the keys file
- * made for them, with the domain of the reader's site (see {@link DocsSite}). The keys are never
+ * made for them, with the domain of the reader's site (see {@link ReaderSite}). The keys are never
  * stored.
  */
 export class InstallGuide {
     readonly id: string;
-    readonly site: DocsSite;
+    readonly site: ReaderSite;
     readonly #envTemplate: string | undefined;
 
     // The portal is prerendered, so values made during the build would be the same for every

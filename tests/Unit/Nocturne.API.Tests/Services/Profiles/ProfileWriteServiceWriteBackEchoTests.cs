@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
@@ -18,8 +19,8 @@ using Nocturne.Tests.Shared.Mocks;
 namespace Nocturne.API.Tests.Services.Profiles;
 
 /// <summary>
-/// A profile the Nightscout connector pulled is announced to the write-back sink as it was published,
-/// so the sink can tell it from one made in Nocturne and does not post it back to its own Nightscout.
+/// A profile the Nightscout connector pulled is announced inside the pull, so the write-back sink does not
+/// post it back to its own Nightscout.
 /// </summary>
 [Trait("Category", "Unit")]
 public class ProfileWriteServiceWriteBackEchoTests
@@ -28,9 +29,12 @@ public class ProfileWriteServiceWriteBackEchoTests
 
     private ProfileWriteService Service()
     {
+        var storedIds = new HashSet<string>(StringComparer.Ordinal);
         var decomposer = new Mock<IProfileDecomposer>();
         decomposer
-            .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
+            .Setup(d => d.ReplaceBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyList<Profile> batch, WriteOrigin _, RemoteControlStamp _, CancellationToken _) =>
+                storedIds.UnionWith(batch.Select(p => p.Id!)))
             .ReturnsAsync(new InvalidatingDecomposition<Profile>());
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
         loader
@@ -49,11 +53,25 @@ public class ProfileWriteServiceWriteBackEchoTests
             Mock.Of<ITenantAccessor>(),
             NullLogger<NightscoutProfileWriteBackSink>.Instance);
 
+        var projection = new Mock<IProfileProjectionService>();
+        projection
+            .Setup(p => p.GetProfilesByIdAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => (IReadOnlyDictionary<string, Profile>)ids
+                .Distinct(StringComparer.Ordinal)
+                .ToDictionary(id => id, id => new Profile { Id = id }, StringComparer.Ordinal));
+        projection
+            .Setup(p => p.GetStoredProfilesByIdAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) => (IReadOnlyDictionary<string, Profile>)ids
+                .Where(storedIds.Contains)
+                .Distinct(StringComparer.Ordinal)
+                .ToDictionary(id => id, id => new Profile { Id = id }, StringComparer.Ordinal));
+        projection
+            .Setup(p => p.ResolveDocumentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string>());
+
         return new ProfileWriteService(
             decomposer.Object,
-            Mock.Of<IProfileProjectionService>(p => p.GetProfilesByIdAsync(
-                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())
-                == Task.FromResult<IReadOnlyDictionary<string, Profile>>(new Dictionary<string, Profile>())),
+            projection.Object,
             Mock.Of<ITherapySettingsRepository>(),
             new RecordingDocumentChanges<Profile>(),
             sink,
@@ -61,13 +79,17 @@ public class ProfileWriteServiceWriteBackEchoTests
             NullLogger<ProfileWriteService>.Instance);
     }
 
-    private static Profile Document(string name, string? dataSource) => new()
+    private static Profile Document(string name, string? dataSource)
     {
-        Id = Guid.CreateVersion7().ToString(),
-        DefaultProfile = name,
-        DataSource = dataSource,
-        Store = new Dictionary<string, ProfileData> { [name] = new() },
-    };
+        var profile = new Profile
+        {
+            Id = Guid.CreateVersion7().ToString(),
+            DefaultProfile = name,
+            Store = new Dictionary<string, ProfileData> { [name] = new() },
+        };
+        profile.PublishedBy(dataSource);
+        return profile;
+    }
 
     [Fact]
     public async Task AProfileTheNightscoutConnectorPulled_IsNotPostedBackToNightscout()
@@ -75,8 +97,11 @@ public class ProfileWriteServiceWriteBackEchoTests
         var service = Service();
         var pulled = Document("Pulled", DataSources.NightscoutConnector);
 
-        await service.CreateProfilesAsync([pulled]);
-        await service.CreateProfilesAsync([pulled]);
+        using (NightscoutPull.Begin())
+        {
+            await service.CreateProfilesAsync([pulled]);
+            await service.CreateProfilesAsync([pulled]);
+        }
 
         _upstream.Requests.Should().BeEmpty();
     }

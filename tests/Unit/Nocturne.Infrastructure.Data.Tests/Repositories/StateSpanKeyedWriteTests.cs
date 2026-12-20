@@ -1,0 +1,315 @@
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Moq;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
+using Xunit;
+
+namespace Nocturne.Infrastructure.Data.Tests.Repositories;
+
+/// <summary>
+/// A span sent by a legacy id another row already holds, through the keyed write (a connector's publish
+/// or the v4 create) and through a v1/v3 fold.
+/// </summary>
+[Trait("Category", "Unit")]
+[Trait("Category", "Repository")]
+public sealed class StateSpanKeyedWriteTests : IDisposable
+{
+    private static readonly Guid TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+    private const string Key = "tandem_usermode_1300";
+    private const string Tandem = "tconnectsync-connector";
+    private const string Glooko = "glooko-connector";
+    private static readonly DateTime Start = new(2026, 6, 10, 10, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime End = new(2026, 6, 10, 11, 0, 0, DateTimeKind.Utc);
+
+    private readonly SqliteTestDatabase _db;
+    private readonly NocturneDbContext _context;
+    private readonly Tally _held = new();
+    private readonly Changes _changes = new();
+    private readonly Warnings _warnings = new();
+    private readonly StateSpanRepository _repository;
+
+    public StateSpanKeyedWriteTests()
+    {
+        var audit = new TestAuditActor { SubjectId = Guid.NewGuid(), SubjectName = "tester", AuthType = "SessionCookie" };
+        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", new MutationAuditInterceptor());
+        _context = _db.CreateContext();
+        _context.AttributedTo(audit);
+        _repository = new StateSpanRepository(
+            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), audit,
+            _warnings, _changes, _held);
+    }
+
+    public void Dispose()
+    {
+        _context.Dispose();
+        _db.Dispose();
+    }
+
+    [Fact]
+    public async Task A_keyed_write_over_a_span_its_source_moved_to_another_category_keeps_the_category()
+    {
+        await SeedAsync(Tandem);
+        await StoredAsync(row =>
+        {
+            row.Category = nameof(StateSpanCategory.Override);
+            row.MetadataJson = """{"chosen":"by a person"}""";
+        });
+
+        _changes.Announced.Clear();
+
+        var answer = await _repository.UpsertStateSpanAsync(
+            Span(Tandem, "Exercise (Timed)", Start.AddMinutes(5), End.AddMinutes(30)), WriteOrigin.Live);
+
+        answer.Category.Should().Be(StateSpanCategory.Override);
+        _changes.Announced.SelectMany(change => change.Deleted.Cast<object>()).Should().BeEmpty("the span stays in its category");
+        var row = await RowAsync();
+        row.Category.Should().Be(nameof(StateSpanCategory.Override));
+        row.MetadataJson.Should().Be("""{"chosen":"by a person"}""");
+        row.Source.Should().Be(Tandem);
+        (row.State, row.StartTimestamp, row.EndTimestamp)
+            .Should().Be(("Exercise (Timed)", Start.AddMinutes(5), (DateTime?)End.AddMinutes(30)));
+        _held.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_keyed_write_over_a_span_of_another_source_is_refused_and_counted()
+    {
+        await SeedAsync(Glooko);
+
+        var write = () => _repository.UpsertStateSpanAsync(
+            Span(Tandem, "Exercise (Timed)", Start.AddMinutes(5), End), WriteOrigin.Live);
+
+        await write.Should().ThrowAsync<RecreationBlockedException>();
+        await TheGlookoRowIsUntouchedAsync();
+        _held.Count.Should().Be(1);
+        _warnings.Messages.Should().ContainSingle().Which.Should()
+            .Contain(Key).And.Contain(Tandem).And.Contain(Glooko).And.Contain("was not written");
+    }
+
+    [Fact]
+    public async Task A_keyed_write_with_no_state_over_a_span_its_source_moved_to_another_category_stores_an_empty_state()
+    {
+        await SeedAsync(Tandem);
+        await StoredAsync(row => row.Category = nameof(StateSpanCategory.Override));
+
+        var sent = Span(Tandem, "ignored", Start, End);
+        sent.State = null;
+        await _repository.UpsertStateSpanAsync(sent, WriteOrigin.Live);
+
+        (await RowAsync()).State.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_keyed_write_over_a_span_of_its_source_and_category_writes_it_whole()
+    {
+        await SeedAsync(Tandem);
+        await StoredAsync(row => row.MetadataJson = """{"sent":"before"}""");
+
+        await _repository.UpsertStateSpanAsync(Span(Tandem, "Exercise (Timed)", Start, End), WriteOrigin.Live);
+
+        (await RowAsync()).MetadataJson.Should().Contain("by the uploader");
+    }
+
+    [Fact]
+    public async Task An_activity_fold_over_a_span_of_another_source_writes_it()
+    {
+        await SeedAsync(Glooko);
+
+        await _repository.CreateActivitiesAsStateSpansAsync(
+            [Span(Tandem, "Exercise (Timed)", Start.AddMinutes(5), End)], WriteOrigin.Live);
+
+        (await RowAsync()).State.Should().Be("Exercise (Timed)");
+        _held.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_span_an_erasure_blocks_is_counted_as_deleted_not_as_held()
+    {
+        await using (var db = _db.CreateContext())
+        {
+            db.RecreationBlocks.Add(new RecreationBlockEntity
+            {
+                TenantId = TenantId,
+                RecordTable = "state_spans",
+                KeyKind = RecreationBlockKind.LegacyId,
+                Key = Key,
+                DataSource = Tandem,
+                DeletedAt = Start,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        BulkWrite<StateSpan> written;
+        using (UpstreamFingerprintScope.OpenUnfingerprinted())
+            written = await _repository.CreateActivitiesAsStateSpansAsync(
+                [Span(Tandem, "Exercise", Start, End)], WriteOrigin.Live);
+
+        written.SkippedDeleted.Should().Be(1);
+        _held.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_connector_bulk_write_over_a_span_of_another_source_writes_nothing_and_counts_it()
+    {
+        await SeedAsync(Glooko);
+
+        IReadOnlyList<StateSpanUpsert> written;
+        using (UpstreamFingerprintScope.OpenUnfingerprinted())
+            written = await _repository.BulkUpsertAsync(
+                [Span(Tandem, "Exercise (Timed)", Start.AddMinutes(5), End)], WriteOrigin.Live);
+
+        written.Should().ContainSingle().Which.Should().Match<StateSpanUpsert>(
+            upsert => upsert.HeldByAnotherSource && upsert.Outcome == null);
+        await TheGlookoRowIsUntouchedAsync();
+        _held.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_connector_activity_write_held_by_another_source_is_not_counted_as_deleted()
+    {
+        await SeedAsync(Glooko);
+
+        BulkWrite<StateSpan> written;
+        using (UpstreamFingerprintScope.OpenUnfingerprinted())
+            written = await _repository.CreateActivitiesAsStateSpansAsync(
+                [Span(Tandem, "Exercise (Timed)", Start.AddMinutes(5), End)], WriteOrigin.Live);
+
+        written.Should().BeEmpty();
+        written.SkippedDeleted.Should().Be(0);
+        _held.Count.Should().Be(1);
+    }
+
+    public static TheoryData<bool> Folds => [false, true];
+
+    [Theory]
+    [MemberData(nameof(Folds))]
+    public async Task A_fold_overwrites_a_span_of_another_source(bool restated)
+    {
+        await SeedAsync(Glooko);
+
+        using (restated ? UpstreamFingerprintScope.OpenRestated(new HashSet<string> { Key }) : null)
+            await _repository.BulkUpsertAsync(
+                [Span(Tandem, "Exercise (Timed)", Start.AddMinutes(5), End)], WriteOrigin.Live);
+
+        var row = await RowAsync();
+        (row.State, row.StartTimestamp).Should().Be(("Exercise (Timed)", Start.AddMinutes(5)));
+        _held.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_nightscout_pull_over_a_span_of_another_source_writes_as_a_fold_and_keeps_the_source()
+    {
+        await SeedAsync(Glooko);
+
+        using (NightscoutPull.Begin())
+        {
+            await _repository.UpsertStateSpanAsync(
+                Span(DataSources.NightscoutConnector, "Exercise (Timed)", Start.AddMinutes(5), End), WriteOrigin.Live);
+            using (UpstreamFingerprintScope.OpenUnfingerprinted())
+                await _repository.BulkUpsertAsync(
+                    [Span(DataSources.NightscoutConnector, "Exercise (Stopped)", Start.AddMinutes(10), End)], WriteOrigin.Live);
+        }
+
+        var row = await RowAsync();
+        (row.Source, row.State, row.StartTimestamp).Should().Be((Glooko, "Exercise (Stopped)", Start.AddMinutes(10)));
+        _held.Count.Should().Be(0);
+    }
+
+    public static TheoryData<string?> Claimable => [null, DataSources.MongoDbImport, DataSources.NightscoutApiImport];
+
+    [Theory]
+    [MemberData(nameof(Claimable))]
+    public async Task A_keyed_write_claims_a_span_no_uploader_holds(string? stored)
+    {
+        await SeedAsync(stored);
+
+        await _repository.UpsertStateSpanAsync(
+            Span(Tandem, "Exercise (Timed)", Start.AddMinutes(5), End), WriteOrigin.Live);
+
+        var row = await RowAsync();
+        (row.Source, row.State).Should().Be((Tandem, "Exercise (Timed)"));
+        _held.Count.Should().Be(0);
+    }
+
+    private async Task SeedAsync(string? source) =>
+        await _repository.BulkUpsertAsync([Span(source, "Exercise", Start, End)], WriteOrigin.Live);
+
+    private async Task TheGlookoRowIsUntouchedAsync()
+    {
+        var row = await RowAsync();
+        (row.Source, row.State, row.StartTimestamp, row.EndTimestamp)
+            .Should().Be((Glooko, "Exercise", Start, (DateTime?)End));
+    }
+
+    private async Task StoredAsync(Action<StateSpanEntity> change)
+    {
+        await using var db = _db.CreateContext();
+        change(await db.StateSpans.SingleAsync(row => row.LegacyId == Key));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<StateSpanEntity> RowAsync()
+    {
+        await using var db = _db.CreateContext();
+        return await db.StateSpans.AsNoTracking().SingleAsync(row => row.LegacyId == Key);
+    }
+
+    private static StateSpan Span(string? source, string state, DateTime start, DateTime? end) => new()
+    {
+        OriginalId = Key,
+        Source = source,
+        Category = StateSpanCategory.Exercise,
+        State = state,
+        StartTimestamp = start,
+        EndTimestamp = end,
+        Metadata = new Dictionary<string, object> { ["sent"] = "by the uploader" },
+    };
+
+    private sealed class Changes : IRecordChangePublisher
+    {
+        public List<RecordTypeChange> Announced { get; } = [];
+
+        public Task PublishAsync(RecordsChanged batch, CancellationToken ct)
+        {
+            Announced.AddRange(batch.Changes.Where(c => c.HasRecords));
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class Warnings : ILogger<StateSpanRepository>
+    {
+        public List<string> Messages { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+                Messages.Add(formatter(state, exception));
+        }
+    }
+
+    private sealed class Tally : IHeldByAnotherSourceTally
+    {
+        public int Count { get; private set; }
+
+        public void AddHeldByAnotherSource(int count) => Count += count;
+    }
+}

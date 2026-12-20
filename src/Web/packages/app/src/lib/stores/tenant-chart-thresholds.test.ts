@@ -27,7 +27,7 @@ describe("tenantChartThresholds", () => {
 
   it("falls back for the all-zero thresholds of a tenant with no profile", () => {
     context.store = {
-      chartThresholds: { veryLow: 0, low: 0, high: 0, veryHigh: 0, glucoseYMax: 0 },
+      chartThresholds: { veryLow: 0, low: 0, high: 0, veryHigh: 0 },
     };
 
     expect(tenantChartThresholds().current).toEqual(resolveChartThresholds());
@@ -43,7 +43,6 @@ describe("tenantChartThresholds", () => {
       low: 80,
       high: 160,
       veryHigh: 220,
-      glucoseYMax: 300,
     };
 
     expect(thresholds.current).toMatchObject({
@@ -51,7 +50,6 @@ describe("tenantChartThresholds", () => {
       low: 80,
       high: 160,
       veryHigh: 220,
-      glucoseYMax: 300,
     });
   });
 });

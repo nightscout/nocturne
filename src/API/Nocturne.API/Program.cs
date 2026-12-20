@@ -21,6 +21,7 @@ using Nocturne.API.Services.Docs;
 using Nocturne.API.Services.Health.GoogleHealth;
 using Nocturne.API.Services.Health.Oura;
 using Nocturne.API.Services.Peers;
+using Nocturne.API.Services.Relay;
 using Nocturne.API.Services.Seeding;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Models.Authorization;
@@ -202,7 +203,9 @@ builder.Services.AddControllers(options =>
     options.Filters.Add<NightscoutJsonFilter>();
     options.Filters.Add<TenantCacheVaryFilter>();
     options.Filters.Add<RecreationBlockedFilter>();
+    options.Filters.Add<RefusalFilter>();
     options.Filters.Add<RemoteAccountAccessFilter>();
+    options.Filters.Add<RelayOnlyOwnerFilter>();
     options.Filters.AddService<ReadAccessAuditFilter>();
     options.AddNocturneBindingConventions();
 })
@@ -246,6 +249,7 @@ builder.Services.AddConnectorInfrastructure(builder.Configuration);
 builder.Services.AddMigrationServices();
 builder.Services.AddCustomReports();
 builder.Services.AddPeers(builder.Configuration);
+builder.Services.AddRelay(builder.Configuration, builder.Environment);
 
 
 // Configure JWT authentication - derive signing key from instance key
@@ -647,6 +651,9 @@ app.MapGet(
 );
 
 app.MapDefaultEndpoints();
+
+// Stryker disable once Statement : the binding is observable only in a running host, which no unit test starts
+Nocturne.Infrastructure.Data.Mappers.V4.UnknownDeviceEventKinds.LogTo(app.Services.GetRequiredService<ILoggerFactory>());
 
 app.Services.GetRequiredService<CredentialPathRedactor>()
     .Load(((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints));

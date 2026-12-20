@@ -17,6 +17,10 @@ public class TenantCreationInviteControllerTests
 {
     private readonly Mock<ITenantCreationInviteService> _invites = new();
     private readonly Mock<ITenantService> _tenants = new();
+    private readonly Mock<ISubjectService> _subjects = new();
+
+    public TenantCreationInviteControllerTests() =>
+        _subjects.Setup(s => s.GetRelayPasskeyStandingAsync(It.IsAny<Guid>())).ReturnsAsync(RelayPasskeyStanding.None);
 
     private static ControllerContext Context(Guid? subjectId = null)
     {
@@ -33,7 +37,7 @@ public class TenantCreationInviteControllerTests
     }
 
     private TenantCreationInviteController Public(Guid? subjectId = null) =>
-        new(_invites.Object, _tenants.Object) { ControllerContext = Context(subjectId) };
+        new(_invites.Object, _tenants.Object, _subjects.Object) { ControllerContext = Context(subjectId) };
 
     private static int? StatusOf(IActionResult result) => result switch
     {
@@ -111,6 +115,43 @@ public class TenantCreationInviteControllerTests
         var result = await Public(subject).Redeem("t", new RedeemTenantCreationInviteRequest("sam", "Sam"), default);
 
         ((TenantCreationInviteRedeemed)((OkObjectResult)result).Value!).Address.Should().Be("https://sam.example.org");
+    }
+
+    [Fact]
+    public async Task Redeem_refuses_a_person_who_signs_in_only_through_the_relay_before_it_takes_a_use()
+    {
+        var subject = Guid.CreateVersion7();
+        _subjects.Setup(s => s.GetRelayPasskeyStandingAsync(subject))
+            .ReturnsAsync(new RelayPasskeyStanding(IsOwner: false, Passkeys: 0, RelayIdentities: 1, OtherIdentities: 0));
+        _tenants.Setup(t => t.ValidateSlugAsync("sam", It.IsAny<CancellationToken>())).ReturnsAsync(new SlugValidationResult(true));
+
+        var result = await Public(subject).Redeem("t", new RedeemTenantCreationInviteRequest("sam", "Sam"), default);
+
+        StatusOf(result).Should().Be(409);
+        var problem = ((ObjectResult)result).Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Detail.Should().Be(RelayOnlyOwnerException.Detail);
+        problem.Extensions["error"].Should().Be(RelayOnlyOwnerException.Code);
+        _invites.Verify(i => i.ClaimAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(1, 1, 0, false)]
+    [InlineData(0, 1, 1, false)]
+    [InlineData(0, 0, 0, false)]
+    [InlineData(0, 1, 0, true)]
+    public async Task A_usable_link_says_whether_the_signed_in_person_adds_a_passkey_first(
+        int passkeys, int relayIdentities, int otherIdentities, bool needsPasskey)
+    {
+        var subject = Guid.CreateVersion7();
+        _invites.Setup(i => i.GetInfoAsync("t", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(TenantInviteOutcome<TenantCreationInviteInfo>.Ok(
+                new TenantCreationInviteInfo("example.org", "Rhys", DateTime.UtcNow.AddDays(1))));
+        _subjects.Setup(s => s.GetRelayPasskeyStandingAsync(subject))
+            .ReturnsAsync(new RelayPasskeyStanding(IsOwner: false, passkeys, relayIdentities, otherIdentities));
+
+        var result = await Public(subject).GetInfo("t", default);
+
+        ((TenantCreationInviteViewInfo)((OkObjectResult)result).Value!).ViewerNeedsPasskey.Should().Be(needsPasskey);
     }
 
     [Fact]

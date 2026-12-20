@@ -1026,6 +1026,16 @@ export function nodeToApi(
   return { conditionType: node.type, conditionParams: params ?? {} };
 }
 
+/** The condition fields of a rule's wire-format body, as {@link buildBody} sends them. */
+export function conditionBody(condition: ConditionNode) {
+  const api = nodeToApi(stripEditorFields(serialisableRoot(condition)));
+  const params = api?.conditionParams;
+  return {
+    conditionType: api ? toAlertConditionType(api.conditionType) : undefined,
+    conditionParams: isRecord(params) ? withSchemaVersion(params) : params,
+  };
+}
+
 /**
  * Serialise the editor's {@link RuleEditorState} into the wire-format body shared by
  * {@link CreateAlertRuleRequest} and {@link UpdateAlertRuleRequest}.
@@ -1036,13 +1046,10 @@ export function nodeToApi(
  * saved body).
  */
 export function buildBody(state: RuleEditorState) {
-  const api = nodeToApi(stripEditorFields(serialisableRoot(state.condition!)));
-  const params = api?.conditionParams;
   return {
     name: state.name,
     description: state.description || undefined,
-    conditionType: api ? toAlertConditionType(api.conditionType) : undefined,
-    conditionParams: isRecord(params) ? withSchemaVersion(params) : params,
+    ...conditionBody(state.condition!),
     isEnabled: state.isEnabled,
     sortOrder: state.sortOrder,
     severity: state.severity,

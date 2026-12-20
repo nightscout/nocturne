@@ -247,6 +247,55 @@ public class MigrationOverlapDeclarationGuardTests
     }
 
     [Fact]
+    public void TheGuardDoesNotReadAHelperOnlyDownCallsAsAnOperationOfUp()
+    {
+        const string source = """
+            public partial class X : Migration
+            {
+                protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.AddColumn<int>(name: "c", table: "entries", nullable: true);
+                protected override void Down(MigrationBuilder migrationBuilder) => Restore(migrationBuilder);
+                private static void Restore(MigrationBuilder migrationBuilder) => Again(migrationBuilder);
+                private static void Again(MigrationBuilder migrationBuilder) => migrationBuilder.DropColumn(name: "c", table: "entries");
+            }
+            """;
+
+        RiskyOperations(MigrationSourceFiles.UpAndItsSql(source)).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Restore(migrationBuilder)")]
+    [InlineData("this.Restore(migrationBuilder)")]
+    [InlineData("X.Restore(migrationBuilder)")]
+    public void TheGuardReadsAHelperBothUpAndDownCall(string call)
+    {
+        var source = """
+            public partial class X : Migration
+            {
+                protected override void Up(MigrationBuilder migrationBuilder) => CALL;
+                protected override void Down(MigrationBuilder migrationBuilder) => Restore(migrationBuilder);
+                private static void Restore(MigrationBuilder migrationBuilder) => migrationBuilder.DropColumn(name: "c", table: "entries");
+            }
+            """.Replace("CALL", call);
+
+        RiskyOperations(MigrationSourceFiles.UpAndItsSql(source)).Should().Contain("drops a column");
+    }
+
+    [Fact]
+    public void TheGuardReadsAHelperUpNamesOnlyInAnInterpolationHole()
+    {
+        const string source = """
+            public partial class X : Migration
+            {
+                protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.Sql($"SELECT {Restore()};");
+                protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.Sql(Restore());
+                private static string Restore() => "ALTER TABLE entries DROP COLUMN c;";
+            }
+            """;
+
+        RiskyOperations(MigrationSourceFiles.UpAndItsSql(source)).Should().Contain("drops something");
+    }
+
+    [Fact]
     public void AConstantThatHoldsOnlyAdditiveSqlIsReadAsAdditive()
     {
         const string source = """
@@ -263,6 +312,47 @@ public class MigrationOverlapDeclarationGuardTests
             """;
 
         RiskyOperations(MigrationSourceFiles.UpAndItsSql(source)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ACallOfAHelperInUpStillFlags_AndItsDeclarationAndAnAttributeDoNot()
+    {
+        const string declared = """
+            [DbContext(typeof(NocturneDbContext))]
+            [WriteBackEffect(WriteBackEffect.TouchesNoSentRow, "Only rows it creates.")]
+            public partial class X : Migration
+            {
+                private static string Unused() => "x";
+                protected override void Up(MigrationBuilder migrationBuilder)
+                {
+                    migrationBuilder.CreateTable(name: "bell");
+                }
+                protected override void Down(MigrationBuilder migrationBuilder) { }
+            }
+            """;
+        var called = declared.Replace("migrationBuilder.CreateTable(name: \"bell\");", "Rewrite(migrationBuilder);");
+
+        RiskyOperations(MigrationSourceFiles.UpAndItsSql(declared)).Should().BeEmpty();
+        RiskyOperations(MigrationSourceFiles.UpAndItsSql(called)).Should().Contain("runs SQL or calls a helper");
+    }
+
+    [Fact]
+    public void TheSqlInAHelperMethodUpCallsIsRead()
+    {
+        const string source = """
+            public partial class X : Migration
+            {
+                protected override void Up(MigrationBuilder migrationBuilder) => Rewrite(migrationBuilder);
+                private static void Rewrite(MigrationBuilder migrationBuilder)
+                {
+                    migrationBuilder.Sql("UPDATE entries SET legacy = '';");
+                }
+                protected override void Down(MigrationBuilder migrationBuilder) { }
+            }
+            """;
+
+        RiskyOperations(MigrationSourceFiles.UpAndItsSql(source))
+            .Should().Contain("updates rows").And.Contain("runs SQL or calls a helper");
     }
 
     /// <summary>Shipped migrations, so a pattern that stops matching real source cannot pass unseen.</summary>
@@ -298,9 +388,8 @@ public class MigrationOverlapDeclarationGuardTests
         [.. RiskyOperations(up).Where(operation => reason is null || NeverSafe.Contains(operation))];
 
     /// <summary>
-    /// What <paramref name="up"/> does that the rule usually forbids, one entry per kind. It reads
-    /// <c>Up</c> and the class-level string constants <c>Up</c> reads
-    /// (<see cref="MigrationSourceFiles.UpAndItsSql"/>) as one text.
+    /// What <paramref name="up"/> does that the rule usually forbids, one entry per kind. It reads the
+    /// migration's class without <c>Down</c> (<see cref="MigrationSourceFiles.UpAndItsSql"/>) as one text.
     /// </summary>
     private static IReadOnlyList<string> RiskyOperations(string up)
     {
@@ -379,7 +468,7 @@ public class MigrationOverlapDeclarationGuardTests
     private static bool RunsSqlOrCallsAHelper(string up, IReadOnlySet<string> created)
     {
         var (_, literals) = MigrationSourceFiles.Scan(up);
-        var code = MigrationSourceFiles.CodeOnly(up);
+        var code = DeclarationHeads.Replace(Attributes.Replace(MigrationSourceFiles.CodeOnly(up), Blank), Blank);
         if (Helper.IsMatch(ConcurrentBuild.Replace(Signature.Replace(code, string.Empty, 1), "(")))
             return true;
 
@@ -543,6 +632,20 @@ public class MigrationOverlapDeclarationGuardTests
         @"(?<![\w.])(?:[A-Z]\w*\s*\.\s*[A-Z]\w*|(?<!new\s+)[A-Z]\w*)\s*(?:<[^<>()]*>)?\s*\(",
         RegexOptions.Compiled);
 
+    /// <summary>
+    /// An attribute list on its own line (<c>[OverlapSafe("...")]</c>) and the head of a member declaration
+    /// (<c>private static string Cleanup(</c>): the class text <see cref="MigrationSourceFiles.UpAndItsSql"/> returns
+    /// holds both, and neither is a call.
+    /// </summary>
+    private static readonly Regex Attributes = new(
+        @"(?m)^[ \t]*\[[ \t]*[A-Z][^\]\r\n]*\][ \t\r]*$", RegexOptions.Compiled);
+
+    private static readonly Regex DeclarationHeads = new(
+        @"(?m)^[ \t]*(?:(?:public|private|protected|internal|static|override|partial|readonly|virtual|sealed|async|unsafe)[ \t]+)+[\w<>\[\],.?]+[ \t]+[A-Z]\w*[ \t]*\(",
+        RegexOptions.Compiled);
+
+    private static string Blank(Match match) => new(' ', match.Length);
+
     /// <summary>The start of <see cref="MigrationSourceFiles.UpBody"/>, whose <c>Up(</c> is not a call.</summary>
     private static readonly Regex Signature = new(@"^\s*void\s+Up\s*\(", RegexOptions.Compiled);
 
@@ -603,6 +706,6 @@ public class MigrationOverlapDeclarationGuardTests
     private static string File(string id) =>
         MigrationSourceFiles.All().Single(f => MigrationSourceFiles.Name(f) == id);
 
-    /// <summary>A migration's <c>Up</c> and the SQL constants it reads.</summary>
+    /// <summary>A migration's source as the chain runs it (<see cref="MigrationSourceFiles.UpAndItsSql"/>).</summary>
     private static string Read(string id) => MigrationSourceFiles.UpAndItsSql(MigrationSourceFiles.Source(File(id)));
 }

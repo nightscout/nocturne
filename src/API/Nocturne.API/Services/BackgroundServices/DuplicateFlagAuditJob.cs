@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.BackgroundServices;
 
@@ -13,6 +14,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// rows that still disagree. The scheduler's scope reads as no one, so no history clamp narrows the
 /// read. An inactive tenant's row is not claimed (<see cref="SkipsInactiveTenants"/>).
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Sets is_duplicate where a stored flag disagrees with its link (AuditDuplicateFlagsAsync). The flag is local; no insulin, carbs, time, duration, rate or identity column changes.")]
 internal sealed class DuplicateFlagAuditJob(ILogger<DuplicateFlagAuditJob> logger) : IScheduledJob
 {
     internal const string JobName = "duplicate-flag-audit";

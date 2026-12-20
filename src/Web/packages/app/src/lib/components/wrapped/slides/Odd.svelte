@@ -1,5 +1,6 @@
 <!-- Oddly specific: favourite numbers, the clock, habits and the year at scale. -->
 <script lang="ts">
+  import { typedPercent } from "#lib/utils/formatting.js";
   import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
   import { countUp } from "../engine/count-up.js";
   import { plot } from "../engine/dot-field.svelte.js";
@@ -322,7 +323,7 @@
       {:else if percent >= 100}
         That fills {name}.
       {:else}
-        That fills about {percent}% of {name}.
+        That fills about {typedPercent(percent)} of {name}.
       {/if}
       It is <span use:countUp={{ to: units, ms: 1800, delay: 300 }}>{numberText(units)}</span> units of
       insulin.

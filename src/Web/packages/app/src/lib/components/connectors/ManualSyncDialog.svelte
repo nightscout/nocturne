@@ -203,6 +203,7 @@
                         deleted={result.itemsSkipped}
                         refused={result.itemsRefused}
                         unreadable={result.itemsUnreadable}
+                        heldByAnotherSource={result.itemsHeldByAnotherSource}
                         class="text-xs text-muted-foreground"
                       />
                     </div>

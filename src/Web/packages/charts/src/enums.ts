@@ -73,6 +73,7 @@ export const DeviceEventType = {
 	BolusMaxChanged: 'BolusMaxChanged',
 	BasalMaxChanged: 'BasalMaxChanged',
 	ProfileSwitch: 'ProfileSwitch',
+	Unknown: 'Unknown',
 } as const;
 export type DeviceEventType = (typeof DeviceEventType)[keyof typeof DeviceEventType];
 

@@ -103,6 +103,12 @@ public sealed class TandemPumpClock
     private const string TimeChanged = "LID_TIME_CHANGED";
     private const string DateChanged = "LID_DATE_CHANGED";
 
+    /// <summary>The ids of the events that set the pump clock, the ones <see cref="Of"/> reads among the events.</summary>
+    public static readonly IReadOnlySet<int> ClockChangeIds = TandemEventCatalog.Definitions.Values
+        .Where(definition => definition.Name is TimeChanged or DateChanged)
+        .Select(definition => definition.Id)
+        .ToHashSet();
+
     private readonly TandemTimeResolver _zone;
     private readonly Dictionary<(long Group, uint Seq), Reading> _readings;
 

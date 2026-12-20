@@ -39,6 +39,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// insulin no longer has a formulation.
     /// </para>
     /// </remarks>
+    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Sets the Dia and Peak of insulin_context to 0 on the boluses, basal injections and temp basals an earlier release gave an invented curve, and clears the matching insulins. The insulin amount, time, duration and rate are untouched, and no identity column.")]
     public partial class ClearInventedInsulinCurvesFromRecords : Migration
     {
         internal static readonly string[] BolusCurveNames =

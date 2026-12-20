@@ -6,7 +6,12 @@ import { z } from "zod";
 import { getRequestEvent, query } from "$app/server";
 import { ClusterConfidence, SleepSource } from "#lib/api/index.js";
 import { fetchAllGlucose } from "./glucose-pagination";
-import { DateRangeSchema, resolvePatientToday, resolveReportRange } from "./report-range";
+import {
+  DateRangeSchema,
+  reachesToday,
+  resolvePatientToday,
+  resolveReportRange,
+} from "./report-range";
 import { readable } from "#lib/server/patient-timezone.js";
 import { compare } from "#lib/api/generated/cgmComparisons.generated.remote.js";
 import { getTrends } from "#lib/api/generated/sleepReports.generated.remote.js";
@@ -40,13 +45,18 @@ export const getReportsToday = query(async () => resolvePatientToday());
  * The instants a picked range spans: midnight opening its first day through the last millisecond of
  * its last day, both read in the patient's zone. A view that draws the range itself takes them, and
  * a report passes them to the generated statistics reads (`readOverReportRange`). `defaultDays` is
- * the window an input naming no days stands for.
+ * the window an input naming no days stands for. `reachesToday` says whether its last day is the
+ * patient's today or later, read in the same zone.
  */
 export const getReportRange = query(
   DateRangeSchema.extend({ defaultDays: z.number().int().positive().optional() }),
   async ({ defaultDays, ...input }) => {
-    const { startDate, endDate } = await resolveReportRange(input, defaultDays);
-    return { startDate, endDate };
+    const range = await resolveReportRange(input, defaultDays);
+    return {
+      startDate: range.startDate,
+      endDate: range.endDate,
+      reachesToday: reachesToday(range),
+    };
   }
 );
 

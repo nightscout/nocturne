@@ -6,7 +6,6 @@ using Nocturne.API.Services.Entries;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -42,29 +41,13 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     private readonly ILogger<V4ToLegacyProjectionService> _logger;
 
     public V4ToLegacyProjectionService(
-        IBolusRepository bolusRepository,
-        ICarbIntakeRepository carbIntakeRepository,
-        IBGCheckRepository bgCheckRepository,
-        INoteRepository noteRepository,
-        IDeviceEventRepository deviceEventRepository,
-        ITempBasalRepository tempBasalRepository,
-        IBolusCalculationRepository bolusCalculationRepository,
-        IProfileActivationRepository profileActivationRepository,
+        LegacyTreatmentRepositories repositories,
         ITreatmentFoodService treatmentFoodService,
         INocturneDbContextFactory contexts,
         ILogger<V4ToLegacyProjectionService> logger
     )
     {
-        _repositories = new LegacyTreatmentRepositories(
-            bolusRepository,
-            carbIntakeRepository,
-            bgCheckRepository,
-            noteRepository,
-            deviceEventRepository,
-            tempBasalRepository,
-            bolusCalculationRepository,
-            profileActivationRepository
-        );
+        _repositories = repositories;
         _treatmentFoodService = treatmentFoodService;
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _logger = logger;
@@ -643,9 +626,10 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         }
 
         var foods = await LoadCarbFoodsAsync(rows, ct);
+        var sites = await LoadSitesAsync(rows, ct);
         var treatments = pairedWithin is null
-            ? LegacyTreatmentTables.Assemble(rows, foods, notes, deletedNotes)
-            : [.. rows.GroupBy(pairedWithin).SelectMany(group => LegacyTreatmentTables.Assemble([.. group], foods, notes, deletedNotes))];
+            ? LegacyTreatmentTables.Assemble(rows, foods, notes, deletedNotes, sites)
+            : [.. rows.GroupBy(pairedWithin).SelectMany(group => LegacyTreatmentTables.Assemble([.. group], foods, notes, deletedNotes, sites))];
         if (foldedNotes.Count > 0)
             treatments = [.. treatments.Select(t => t.Id is { } id && foldedNotes.Contains(id) ? FoldedNoteTombstone(t) : t)];
 
@@ -760,6 +744,17 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         return carbIntakeIds.Count == 0
             ? CarbFoodIndex.Empty
             : new CarbFoodIndex(await _treatmentFoodService.GetByCarbIntakeIdsAsync(carbIntakeIds, ct));
+    }
+
+    /// <summary>The live placement of each device event on the page, read in one query.</summary>
+    private async Task<IReadOnlyDictionary<Guid, SiteState>> LoadSitesAsync(
+        IReadOnlyList<FetchedRecord> rows,
+        CancellationToken ct
+    )
+    {
+        var deviceEventIds = rows.Select(r => r.Record).OfType<DeviceEvent>().Select(e => e.Id).ToList();
+        return (await _repositories.SitePlacements.GetLiveByDeviceEventIdsAsync(deviceEventIds, ct))
+            .ToDictionary(p => p.DeviceEventId!.Value, SiteState.Of);
     }
 
     /// <inheritdoc cref="LegacyTreatmentTables.GuardedAsync"/>

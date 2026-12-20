@@ -2,12 +2,8 @@
 #pragma warning disable ASPIREPIPELINES004
 
 using System.Text;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using Aspire.Hosting;
-using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Pipelines;
-using Aspire.Hosting.Publishing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using YamlDotNet.RepresentationModel;
@@ -32,17 +28,15 @@ public static class HomeAssistantAppPublisherExtensions
         var caddyfilePath = Path.Combine(builder.AppHostDirectory, "caddy", "Caddyfile");
         var webDockerfilePath = Path.Combine(solutionRoot, "Dockerfile.web");
 
-        builder.Pipeline.AddStep(
-            name: "home-assistant-app",
-            action: async ctx =>
+        builder.Pipeline.AddStep(HomeAssistantApp.Step(
+            async ctx =>
             {
                 var outputPath = ctx.Services.GetRequiredService<IPipelineOutputService>().GetOutputDirectory();
                 var webImage = WebImage.Read(await File.ReadAllTextAsync(webDockerfilePath, ctx.CancellationToken));
 
                 var rendered = HomeAssistantApp.Render(
                     await File.ReadAllTextAsync(Path.Combine(outputPath, "docker-compose.yaml"), ctx.CancellationToken),
-                    HomeAssistantApp.ReadDefaults(
-                        await File.ReadAllTextAsync(Path.Combine(outputPath, "env-metadata.json"), ctx.CancellationToken)),
+                    await HomeAssistantApp.DefaultsAsync(ctx.Model.Resources, ctx.CancellationToken),
                     InstallScripts.GeneratedSecrets(ctx.Model),
                     await File.ReadAllTextAsync(caddyfilePath, ctx.CancellationToken),
                     webImage);
@@ -62,9 +56,7 @@ public static class HomeAssistantAppPublisherExtensions
                     ctx.CancellationToken);
 
                 ctx.Logger.LogInformation("[home-assistant-app] Wrote {Directory}/", HomeAssistantApp.DirectoryName);
-            },
-            dependsOn: new[] { "harden-main-compose", "env-metadata" },
-            requiredBy: WellKnownPipelineSteps.Publish);
+            }));
 
         return builder;
     }
@@ -90,9 +82,14 @@ internal sealed record RenderedHomeAssistantApp(IReadOnlyDictionary<string, stri
 /// <summary>
 /// What the runtime stage of <c>Dockerfile.web</c> gives the web app, which the app's one image
 /// has to give it too: the major version of Node, the environment other than PORT, which the app
-/// chooses, and the import check its build runs.
+/// chooses, and the import check its build runs. The app installs the production dependencies
+/// again, for glibc, with the pnpm of the stage that installs them for the image.
 /// </summary>
-internal sealed partial record WebImage(string NodeMajor, IReadOnlyDictionary<string, string> Environment, string ImportCheck)
+internal sealed partial record WebImage(
+    string NodeMajor,
+    IReadOnlyDictionary<string, string> Environment,
+    string ImportCheck,
+    string PnpmVersion)
 {
     [GeneratedRegex(@"^FROM\s+(--platform=\S+\s+)?(docker\.io/library/)?node:(?<major>\d+)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex NodeStage();
@@ -107,6 +104,12 @@ internal sealed partial record WebImage(string NodeMajor, IReadOnlyDictionary<st
 
     [GeneratedRegex(@"^RUN\s+node\s+-e\s", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex ImportCheckInstruction();
+
+    [GeneratedRegex(@"^RUN\s+pnpm\s+install\s(.*\s)?--prod(\s|$)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex ProductionInstall();
+
+    [GeneratedRegex(@"^RUN\s+npm\s+install\s+-g\s+pnpm@(?<version>\d[\w.+-]*)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex PnpmInstall();
 
     public static WebImage Read(string dockerfile)
     {
@@ -137,7 +140,30 @@ internal sealed partial record WebImage(string NodeMajor, IReadOnlyDictionary<st
             throw new InvalidOperationException(
                 $"[home-assistant-app] Dockerfile.web's runtime stage has {checks.Count} import checks (RUN node -e lines); the app runs exactly one.");
 
-        return new WebImage(node.Groups["major"].Value, environment, checks[0]);
+        return new WebImage(node.Groups["major"].Value, environment, checks[0], PnpmOf(instructions));
+    }
+
+    private static string PnpmOf(List<string> instructions)
+    {
+        var starts = instructions
+            .Select((line, index) => (line, index))
+            .Where(instruction => instruction.line.StartsWith("FROM ", StringComparison.OrdinalIgnoreCase))
+            .Select(instruction => instruction.index)
+            .Append(instructions.Count)
+            .ToList();
+        var installing = starts.Zip(starts.Skip(1), (start, end) => instructions[(start + 1)..end])
+            .Where(stage => stage.Any(line => ProductionInstall().IsMatch(line)))
+            .ToList();
+        if (installing.Count != 1)
+            throw new InvalidOperationException(
+                $"[home-assistant-app] Dockerfile.web has {installing.Count} stages that install the production dependencies (RUN pnpm install --prod); the app installs them again with the pnpm of exactly one.");
+
+        var pnpm = installing[0].Select(line => PnpmInstall().Match(line)).Where(match => match.Success).ToList();
+        if (pnpm.Count != 1)
+            throw new InvalidOperationException(
+                $"[home-assistant-app] The Dockerfile.web stage that installs the production dependencies has {pnpm.Count} RUN npm install -g pnpm@<version> lines; the app installs exactly that one.");
+
+        return pnpm[0].Groups["version"].Value;
     }
 
     /// <summary>
@@ -253,6 +279,7 @@ internal static class HomeAssistantApp
         {
             ["WEB_IMPORT_CHECK"] = web.ImportCheck,
             ["WEB_NODE_MAJOR"] = web.NodeMajor,
+            ["WEB_PNPM_VERSION"] = web.PnpmVersion,
             ["POSTGRES_PORT"] = AppPorts[Postgres].ToString(System.Globalization.CultureInfo.InvariantCulture),
         };
 
@@ -284,10 +311,19 @@ internal static class HomeAssistantApp
     private static readonly Regex Placeholder = new(
         @"\$\{(?<name>[A-Z][A-Z0-9_]*)(:-(?<fallback>[^$}]*))?\}", RegexOptions.CultureInvariant);
 
-    public static IReadOnlyDictionary<string, string> ReadDefaults(string envMetadataJson)
-        => JsonNode.Parse(envMetadataJson)!.AsArray()
-            .Where(entry => entry?["default"] is not null)
-            .ToDictionary(entry => (string)entry!["name"]!, entry => (string)entry!["default"]!);
+    public static PipelineStep Step(Func<PipelineStepContext, Task> action)
+    {
+        var step = new PipelineStep { Name = "home-assistant-app", Action = action };
+        step.DependsOn("harden-main-compose");
+        step.RequiredBy(WellKnownPipelineSteps.Publish);
+        return step;
+    }
+
+    public static async Task<IReadOnlyDictionary<string, string>> DefaultsAsync(
+        IEnumerable<IResource> resources, CancellationToken cancellationToken)
+        => (await PortainerComposePublisherExtensions.EnvVarMetadataEntriesAsync(resources, cancellationToken))
+            .Where(entry => entry.Default is not null)
+            .ToDictionary(entry => entry.Name, entry => entry.Default!);
 
     public static RenderedHomeAssistantApp Render(
         string composeYaml,

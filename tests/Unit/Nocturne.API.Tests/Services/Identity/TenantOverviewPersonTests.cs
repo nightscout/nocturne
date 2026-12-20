@@ -9,6 +9,8 @@ using Nocturne.API.Tests.Reports;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Services.Platform;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -29,7 +31,7 @@ using static Nocturne.API.Tests.Services.Identity.TenantOverviewTestKit;
 namespace Nocturne.API.Tests.Services.Identity;
 
 [Trait("Category", "Unit")]
-public class TenantOverviewPersonTests
+public class TenantOverviewPersonTests : TenantOverviewDatabases
 {
     private static readonly DateTime Now = new(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc);
 
@@ -493,6 +495,9 @@ public class TenantOverviewPersonTests
         public SensorGlucose? Latest { get; init; }
         public IReadOnlyList<SensorGlucose>? Recent { get; init; }
         public SensorGlucose? Predecessor { get; init; }
+
+        /// <summary>The stored readings, read through the real canonical service when set: the bound it applies is under test.</summary>
+        public IReadOnlyList<SensorGlucose>? Stored { get; init; }
         public IReadOnlyList<SensorGlucose>? Window { get; init; }
         public IReadOnlyList<Bolus>? Boluses { get; init; }
         public IReadOnlyList<CarbIntake>? Intakes { get; init; }
@@ -524,6 +529,48 @@ public class TenantOverviewPersonTests
         harness.GoalReads.Should().Be(goals ? 1 : 0);
         harness.Rules.GoalsBegunFor.Should().Equal(goals ? [true] : []);
         harness.Rules.FinishedAfter.Should().Be(goals ? 1 : null, "the background reads of the goals start with the person read");
+    }
+
+    [Fact]
+    public async Task A_reading_dated_hours_ahead_is_not_the_latest_reading_of_the_person()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "family", TreatmentReader);
+        var harness = new Harness(options);
+        var ahead = new SensorGlucose { Id = Guid.NewGuid(), Mgdl = 300, Timestamp = Now.AddHours(3) };
+        var earlier = new SensorGlucose { Id = Guid.NewGuid(), Mgdl = 100, Timestamp = Now.AddMinutes(-5) };
+        harness.Data[tenantId] = new TenantData { Stored = [ahead, earlier] };
+
+        var person = await harness.Service.GetPersonAsync(subjectId, tenantId, OverviewRuleSet.All);
+
+        person!.Person.Latest!.Mgdl.Should().Be(100);
+        person.Person.RecentReadings.Should().OnlyContain(p => p.Timestamp <= Now.AddMinutes(5));
+    }
+
+    private static ICanonicalGlucoseService StoredCanonical(IReadOnlyList<SensorGlucose> stored)
+    {
+        var repo = new Mock<ISensorGlucoseRepository>();
+        repo.Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), true, It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
+                It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _,
+                    DateTime? _, Guid? _, CancellationToken _, Guid? _, GlucoseStreams _) =>
+                stored.Where(r => (from is null || r.Timestamp >= from) && (to is null || r.Timestamp <= to))
+                    .OrderByDescending(r => r.Timestamp).Take(limit).ToList());
+        repo.Setup(r => r.GetTrustedAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), 0, true,
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, int limit, int _, bool _, CancellationToken _, string? _, GlucoseStreams _) =>
+                stored.Where(r => (from is null || r.Timestamp >= from) && (to is null || r.Timestamp <= to))
+                    .OrderByDescending(r => r.Timestamp).Take(limit).ToList());
+        var demo = new Mock<IDemoModeService>();
+        demo.Setup(d => d.IsEnabled).Returns(false);
+        return new CanonicalGlucoseService(
+            repo.Object,
+            new DemoReadScope(demo.Object, new SettableTenantAccessor()),
+            new FakeTimeProvider(new DateTimeOffset(Now)));
     }
 
     private sealed class Harness
@@ -572,6 +619,8 @@ public class TenantOverviewPersonTests
                 var tenantId = sp.GetRequiredService<ITenantAccessor>().TenantId;
                 var category = sp.GetRequiredService<ICategoryReadContext>();
                 TenantData Of() => Data.GetValueOrDefault(tenantId) ?? new TenantData();
+                if (Of().Stored is { } stored)
+                    return StoredCanonical(stored);
                 var canonical = new Mock<ICanonicalGlucoseService>();
                 canonical.Setup(s => s.GetLatestTrustedAsync(It.IsAny<CancellationToken>()))
                     .Returns(() => Task.FromResult(Of().Latest));

@@ -16,7 +16,7 @@
   import { NotificationUrgency } from "@nocturne/api-client";
   import { urgencyRank } from "#lib/utils/notification-urgency.js";
   import { SEVERITY_STYLES, type AlertLevel } from "#lib/utils/severity-style.js";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed } from "#lib/components/shared/index.js";
   import NotificationItem from "./NotificationItem.svelte";
   import NotificationDialogs from "./NotificationDialogs.svelte";
   import { createNotificationActions, sortNotifications } from "./notification-actions.svelte.js";
@@ -143,7 +143,12 @@
         </section>
       {/if}
 
-      {#if totalCount === 0 && toSee.length === 0}
+      {#if totalCount === 0 && toSee.length === 0 && realtimeStore?.readFailed("notifications")}
+        <ReadFailed
+          compact
+          message="Could not load the notifications. Reload the page to try again."
+        />
+      {:else if totalCount === 0 && toSee.length === 0}
         <EmptyState
           art="chat-bubble"
           size="compact"

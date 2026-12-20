@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Logging;
-using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -66,9 +64,8 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         foreach (var span in await _activeProfileResolver.GetProfileSpansForRangeAsync(fromMills, toMills, ct))
         {
             var spanEnd = span.EndMills ?? toMills;
-            var cuts = span.Schedules is null
-                ? await VersionChangesAsync(span.ProfileName, span.StartMills, spanEnd, ct)
-                : [];
+            var cuts = await VersionChangesAsync(
+                span.ProfileName, span.StartMills, spanEnd, settingsOnly: span.Schedules is not null, ct);
 
             var segStart = span.StartMills;
             foreach (var segEnd in cuts.Append(spanEnd))
@@ -112,18 +109,21 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
 
     /// <summary>
     /// The times inside (<paramref name="fromMills"/>, <paramref name="toMills"/>) a version of
-    /// <paramref name="profileName"/>'s settings, sensitivity or carb ratio takes effect, in order.
+    /// <paramref name="profileName"/>'s settings, sensitivity or carb ratio takes effect, in order;
+    /// with <paramref name="settingsOnly"/>, a version of its settings only, for an activation's own
+    /// schedules, which still read the timezone, DIA and carb rate the settings give where the
+    /// activation carries none.
     /// </summary>
     private async Task<List<long>> VersionChangesAsync(
-        string profileName, long fromMills, long toMills, CancellationToken ct)
+        string profileName, long fromMills, long toMills, bool settingsOnly, CancellationToken ct)
     {
         // Sequential: see INocturneDbContextFactory.
-        List<long> starts =
-        [
-            .. CutsOf(await _versions.GetVersionsAsync(_therapySettingsRepo, profileName, ct)),
-            .. CutsOf(await _versions.GetVersionsAsync(_sensitivityRepo, profileName, ct)),
-            .. CutsOf(await _versions.GetVersionsAsync(_carbRatioRepo, profileName, ct)),
-        ];
+        List<long> starts = [.. CutsOf(await _versions.GetVersionsAsync(_therapySettingsRepo, profileName, ct))];
+        if (!settingsOnly)
+        {
+            starts.AddRange(CutsOf(await _versions.GetVersionsAsync(_sensitivityRepo, profileName, ct)));
+            starts.AddRange(CutsOf(await _versions.GetVersionsAsync(_carbRatioRepo, profileName, ct)));
+        }
 
         IEnumerable<long> CutsOf<TRecord>(TRecord[] versions) where TRecord : class, IV4Record =>
             ProfileVersionCache.Slice(versions, fromMills, toMills)

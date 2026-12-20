@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
@@ -28,10 +29,10 @@ public class ProjectedStateSpanLegacyIdCaseTests : IDisposable
         _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
         _context = _db.CreateContext();
         _projection = new V4ToLegacyProjectionService(
-            Mock.Of<IBolusRepository>(), Mock.Of<ICarbIntakeRepository>(), Mock.Of<IBGCheckRepository>(),
-            Mock.Of<INoteRepository>(), Mock.Of<IDeviceEventRepository>(), Mock.Of<ITempBasalRepository>(),
-            Mock.Of<IBolusCalculationRepository>(), ProfileActivationTestDeps.Repository(_context),
-            Mock.Of<ITreatmentFoodService>(), _context.AsFactory(), NullLogger<V4ToLegacyProjectionService>.Instance);
+            TestLegacyRepositories.Of(profileActivations: ProfileActivationTestDeps.Repository(_context)),
+            Mock.Of<ITreatmentFoodService>(),
+            _context.AsFactory(),
+            NullLogger<V4ToLegacyProjectionService>.Instance);
     }
 
     public void Dispose()

@@ -16,11 +16,15 @@ using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.V4;
 
 internal static partial class TreatmentDecomposerDoubles
 {
+    /// <summary>A logger that keeps what the decomposer logs.</summary>
+    public static ListLogger<TreatmentDecomposer> Logger() => new();
+
     /// <summary>
     /// A decomposer over <paramref name="contexts"/> whose every other collaborator is a loose double unless
     /// the test names it. The profile activation store and the keys are real, over <paramref name="contexts"/>.
@@ -48,7 +52,8 @@ internal static partial class TreatmentDecomposerDoubles
         ILogger<TreatmentDecomposer>? logger = null,
         TimeProvider? time = null,
         IRecordChangePublisher? changes = null,
-        FoodLogCarbHolds? foodLogHolds = null)
+        FoodLogCarbHolds? foodLogHolds = null,
+        ISitePlacementRepository? sitePlacements = null)
     {
         time ??= TimeProvider.System;
         profileActivations ??= ProfileActivationTestDeps.Repository(contexts);
@@ -57,15 +62,9 @@ internal static partial class TreatmentDecomposerDoubles
         return new TreatmentDecomposer(
             contexts,
             keys ?? new DecomposedTreatmentKeys(contexts, time),
-            bolus ?? Mock.Of<IBolusRepository>(),
-            tempBasal ?? Mock.Of<ITempBasalRepository>(),
-            carbIntake,
-            bgCheck ?? Mock.Of<IBGCheckRepository>(),
-            note ?? Mock.Of<INoteRepository>(),
-            deviceEvent ?? Mock.Of<IDeviceEventRepository>(),
-            bolusCalculation ?? Mock.Of<IBolusCalculationRepository>(),
+            TestLegacyRepositories.Of(
+                bolus, carbIntake, bgCheck, note, deviceEvent, tempBasal, bolusCalculation, profileActivations, sitePlacements),
             stateSpans ?? Mock.Of<IStateSpanService>(),
-            profileActivations,
             profileActivationWriter ?? ProfileActivationTestDeps.Writer(profileActivations),
             foods ?? Mock.Of<ITreatmentFoodService>(),
             foodLogHolds ?? new FoodLogCarbHolds(

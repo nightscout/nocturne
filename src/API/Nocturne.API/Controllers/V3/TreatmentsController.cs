@@ -188,15 +188,15 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             );
             // A create with isValid: false is not a duplicate of the treatment its id names: it
             // deletes it (InvalidUploads in Services/V4).
-            if (existingTreatment != null && treatment.IsValid != false)
+            if (existingTreatment is { Id: { } existingId } && treatment.IsValid != false)
             {
                 if (UnwrittenUpdateAnswer(
                         V3Collection.Treatments, await SentBodyAsync(cancellationToken),
-                        ToV3Document(existingTreatment, existingTreatment.Id), existingTreatment.Id,
+                        ToV3Document(existingTreatment, existingId), existingId,
                         replace: true, deduplication: true) is { } refused)
                     return refused;
 
-                return V3Deduplicated(existingTreatment.Id, existingTreatment.SrvModified);
+                return V3Deduplicated(existingId, existingTreatment.SrvModified);
             }
         }
 

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
@@ -126,6 +127,7 @@ public class AlertChannelNoticeTests
     private Task<RuleChannelStates> ReadAsync(IReadOnlyList<AlertRuleSnapshot> enabled) => RuleChannelStates.LoadAsync(
         [.. enabled.Select(r => r.Id)], _rules.Object, Tenant, _clock.GetUtcNow().UtcDateTime, _members.Object,
         new TestNocturneDbContextFactory(TestDbContextFactory.CreateInMemoryContext($"channel_notice_{Guid.NewGuid()}")),
+        TestRelayGate.Off,
         CancellationToken.None);
 
     /// <summary>Lets the next run read the owners' notifications again rather than trust the last reconcile.</summary>
