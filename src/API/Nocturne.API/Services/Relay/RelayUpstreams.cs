@@ -106,7 +106,14 @@ public static class RelayUpstreams
             .ToList();
     }
 
-    /// <summary>Whether <paramref name="discovery"/>, the relay's, lists <paramref name="code"/> as one it signs in with now.</summary>
-    public static bool IsListed(OidcDiscoveryDocument discovery, string code) =>
-        NameOf(code) is not null && discovery.IdpsSupported?.Contains(code, StringComparer.Ordinal) == true;
+    /// <summary>
+    /// <paramref name="code"/> as this instance spells it, when <paramref name="discovery"/>, the relay's,
+    /// lists it as one it signs in with now; otherwise null. The authorize request sends this copy, not
+    /// the caller's.
+    /// </summary>
+    public static string? Listed(OidcDiscoveryDocument discovery, string code) =>
+        Array.Find(Known, k => k.Code == code)?.Code is { } known
+        && discovery.IdpsSupported?.Contains(known, StringComparer.Ordinal) == true
+            ? known
+            : null;
 }

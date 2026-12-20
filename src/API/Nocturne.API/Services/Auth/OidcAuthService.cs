@@ -187,8 +187,10 @@ public class OidcAuthService : IOidcAuthService
                 $"Could not fetch OIDC discovery document for {provider.Name}"
             );
 
-        if (upstream is not null && !(provider.IsNocturneRelay && RelayUpstreams.IsListed(discoveryDoc, upstream)))
-            throw new InvalidOperationException($"{provider.Name} does not offer sign-in with {upstream}");
+        var idp = upstream is null
+            ? null
+            : (provider.IsNocturneRelay ? RelayUpstreams.Listed(discoveryDoc, upstream) : null)
+                ?? throw new InvalidOperationException($"{provider.Name} does not offer sign-in with that provider");
 
         if (provider.IsNocturneRelay)
             stateData.CodeVerifier = GenerateRandomString(32);
@@ -204,7 +206,7 @@ public class OidcAuthService : IOidcAuthService
             stateData.CodeVerifier is { } verifier ? CodeChallengeOf(verifier) : null,
             // Apple sends the code back as a form POST whenever a scope is asked for.
             responseMode: provider.ProviderType == OidcProviderType.Apple ? "form_post" : null,
-            idp: upstream
+            idp: idp
         );
 
         return new OidcAuthorizationRequest
