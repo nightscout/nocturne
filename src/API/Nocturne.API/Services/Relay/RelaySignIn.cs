@@ -4,6 +4,7 @@ using Nocturne.API.Models.Relay;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Services.Relay;
@@ -177,7 +178,7 @@ public class RelaySignIn(
         {
             document = await OidcProviderService.FetchDiscoveryDocumentAsync(httpClients, row.IssuerUrl, logger, timeout.Token);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (CallerCancellation.IsTimeout(ex, ct))
         {
             logger.LogWarning("Reading the Nocturne Relay discovery document timed out");
             document = null;
