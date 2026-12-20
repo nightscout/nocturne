@@ -784,12 +784,12 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
     {
         var (ds, legacyId, correlationId, _) = status;
         var statusSource = source;
-        if (group is not null)
-        {
-            // Stryker disable once NullCoalescing : the only caller with a stored group passes no source, so both operands agree
-            statusSource = StoredDataSourceExtensions.SyncKeyOfAddedPart(
+        if (group is not null
+            && StoredDataSourceExtensions.SyncKeyOfAddedPart(
                 [(group.Pump?.DataSource, null), (group.Uploader?.DataSource, null), (group.Aps?.DataSource, null)],
-                source)?.DataSource ?? source;
+                source) is { } key)
+        {
+            statusSource = key.DataSource;
         }
 
         V4Models.PumpSnapshot? pump = null;
