@@ -65335,3 +65335,9 @@ msgstr ""
 #: src/lib/components/dashboard/widgets/TrackersWidget.svelte
 msgid "Could not load the trackers. Reload the page to try again."
 msgstr ""
+
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "# record was not added because a record from another source has the same ID. Nocturne keeps the record from the other source."
+msgid_plural "# records were not added because records from another source have the same IDs. Nocturne keeps the records from the other source."
+msgstr[0] ""
+msgstr[1] ""
