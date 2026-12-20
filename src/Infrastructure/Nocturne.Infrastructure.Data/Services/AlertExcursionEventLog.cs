@@ -21,7 +21,7 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// link's or app's grant label (an app's client name when the grant has none), the clock face's name
 /// or the credential's fingerprint; null for the public link, a Nightscout client and the system.
 /// </param>
-/// <param name="SnoozedUntil">When a snooze ends, for a snooze event; otherwise null.</param>
+/// <param name="SnoozedUntil">When a snooze or its extension ends; null for any other event.</param>
 public sealed record AlertExcursionEvent(
     Guid ExcursionId,
     AlertExcursionEventKind Kind,

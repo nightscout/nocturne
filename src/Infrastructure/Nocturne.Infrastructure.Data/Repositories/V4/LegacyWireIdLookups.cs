@@ -69,7 +69,7 @@ public static class LegacyWireIdLookups
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.ResolveUuidLegacyIdsAsync" />
     /// <param name="rows">The table's rows, live or deleted, untracked.</param>
-    /// <param name="ids">The legacy ids to resolve.</param>
+    /// <param name="ids">The ids a pulled copy names records by; any not shaped as a uuid prefix is skipped.</param>
     /// <param name="ct">Stops the reads.</param>
     public static async Task<IEnumerable<WireLegacyId>> ResolveUuidLegacyIdsAsync<TEntity>(
         IQueryable<TEntity> rows, IReadOnlyCollection<string> ids, CancellationToken ct)
@@ -168,7 +168,7 @@ public static class LegacyWireIdLookups
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.ResolveKeyedOwnIdsAsync" />
     /// <param name="rows">The table's rows, live or deleted, untracked.</param>
-    /// <param name="ids">The legacy ids to resolve.</param>
+    /// <param name="ids">The ids a pulled copy names records by: a record's own uuid or its 24-hex prefix.</param>
     /// <param name="ct">Stops the reads.</param>
     public static async Task<IEnumerable<WireLegacyId>> ResolveKeyedOwnIdsAsync<TEntity>(
         IQueryable<TEntity> rows, IReadOnlyCollection<string> ids, CancellationToken ct)

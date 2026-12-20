@@ -136,7 +136,7 @@ public static class DatabaseInitializationExtensions
     /// <inheritdoc cref="RunMigrationsAsync(string, ILogger, TenantConnectionInterceptor, CancellationToken)"/>
     /// <param name="migratorConnectionString">Connection string for the schema-owning migrator role.</param>
     /// <param name="logger">Logger for progress and diagnostics.</param>
-    /// <param name="interceptor">Writes the tenant state onto the migration connections.</param>
+    /// <param name="interceptor">The runtime interceptor, whose role-attribute check then runs on the migrator connection too.</param>
     /// <param name="refuseAhead">Refuse, applying nothing, a database that holds migrations newer than
     /// this build.</param>
     /// <param name="lockRetry">The lock timeout of each migration transaction and how often a batch that
@@ -477,7 +477,7 @@ public static class DatabaseInitializationExtensions
     /// </summary>
     /// <param name="migratorConnectionString">Connection string for the schema-owning migrator role.</param>
     /// <param name="logger">Logger for progress and diagnostics.</param>
-    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <param name="cancellationToken">Stops the reconcile.</param>
     /// <returns>The number of tables whose policy was made again.</returns>
     public static Task<int> ReconcileShareRlsPoliciesAsync(
         string migratorConnectionString,
@@ -639,7 +639,7 @@ public static class DatabaseInitializationExtensions
     /// </summary>
     /// <param name="migratorConnectionString">Connection string for the schema-owning migrator role.</param>
     /// <param name="logger">Logger for progress and diagnostics.</param>
-    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <param name="cancellationToken">Stops the reconcile.</param>
     /// <returns>The tables altered, and the tables skipped because their lock was held.</returns>
     public static async Task<StorageParameterReconciliation> ReconcileTenantTableStorageParametersAsync(
         string migratorConnectionString,
@@ -726,7 +726,7 @@ public static class DatabaseInitializationExtensions
     /// session is cached to evict.
     /// </param>
     /// <param name="logger">Logger for what the check changed.</param>
-    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <param name="cancellationToken">Stops the check.</param>
     /// <returns>False when a membership could not be checked or aligned.</returns>
     public static async Task<bool> ReconcileMembershipReasonsAsync(
         string migratorConnectionString,
