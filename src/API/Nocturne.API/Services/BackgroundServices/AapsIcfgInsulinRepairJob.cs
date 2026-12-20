@@ -40,6 +40,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// A second run reads the same rows and writes nothing.
 /// </para>
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Links AAPS boluses, profile switches and temp basals to the patient insulin their icfg label names and clears the curve (Dia and Peak of insulin_context) the legacy write invented. The insulin amount, time, duration, rate and identity columns are untouched; a rewritten row is stamped for history only.")]
 internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob> logger, int pagesPerRun = AapsIcfgInsulinRepairJob.PagesPerRun)
     : IScheduledJob
 {

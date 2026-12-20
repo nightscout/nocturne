@@ -1,6 +1,7 @@
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.V4;
 
@@ -21,6 +22,7 @@ namespace Nocturne.API.Services.V4;
 /// <para>It does not start while <see cref="RefoldCutShortPumpModeSpansJob"/> has still to run for the tenant
 /// (<see cref="PumpModeSpanRefold.WaitForAsync"/>).</para>
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.LosesSentIdentity, "Corrects CareLink pump clocks and rebuilds the suspension and loop-mode spans from them, as new rows with new ids under WriteOrigin.Backfill, so written_live is not carried and a span a person edited and write-back sent loses its upstream copy (PumpModeSpanRefold). The guard does not see this write. Tracked in #6165.")]
 internal sealed class RefoldCareLinkPumpClockSpansJob(
     ILogger<RefoldCareLinkPumpClockSpansJob> logger,
     int inputsPerRun = PumpModeSpanRefold.InputsPerRun,

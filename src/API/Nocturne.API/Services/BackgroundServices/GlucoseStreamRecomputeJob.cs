@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.BackgroundServices;
 
@@ -16,6 +17,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// modified-since reader is sent it, and pushes no realtime event. Readings it changes are logged at
 /// Information. An inactive tenant's row is not claimed (<see cref="SkipsInactiveTenants"/>).
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Sets the secondary stream flag of sensor glucose readings (RecomputeStreamsAsync) when a device's priority moves or a delete or restore is wide. The reading, its time and its identity columns are untouched.")]
 internal sealed class GlucoseStreamRecomputeJob(ILogger<GlucoseStreamRecomputeJob> logger) : IScheduledJob
 {
     internal static readonly TimeSpan Interval = TimeSpan.FromDays(1);
