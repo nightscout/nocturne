@@ -178,16 +178,15 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             .Where(b => !echoes.Contains(b.Entry) || (b.Entry.IsValid == false && !NightscoutPull.IsUnderWay))
             .ToList();
         var invalid = new HashSet<Entry>(ReferenceEqualityComparer.Instance);
-        invalid.UnionWith(await sensor.SortInvalidAsync(OfType(uploads, "sgv"), OfType(batch, "sgv"), edit, correlationIds, ct));
-        invalid.UnionWith(await meter.SortInvalidAsync(OfType(uploads, "mbg"), OfType(batch, "mbg"), edit, correlationIds, ct));
-        invalid.UnionWith(await calibration.SortInvalidAsync(OfType(uploads, "cal"), OfType(batch, "cal"), edit, correlationIds, ct));
-
         var tables = new Dictionary<string, IEntryTable>(StringComparer.Ordinal)
         {
             ["sgv"] = sensor,
             ["mbg"] = meter,
             ["cal"] = calibration,
         };
+        invalid.UnionWith(await sensor.SortInvalidAsync(OfType(uploads, "sgv"), OfType(batch, "sgv"), edit, correlationIds, ReachedElsewhere(sensor), ct));
+        invalid.UnionWith(await meter.SortInvalidAsync(OfType(uploads, "mbg"), OfType(batch, "mbg"), edit, correlationIds, ReachedElsewhere(meter), ct));
+        invalid.UnionWith(await calibration.SortInvalidAsync(OfType(uploads, "cal"), OfType(batch, "cal"), edit, correlationIds, ReachedElsewhere(calibration), ct));
         var moves = new List<Move>();
         var unsupportedTypes = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in entries.Where(e => !echoes.Contains(e) && !invalid.Contains(e)))
@@ -199,15 +198,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
                 continue;
             }
 
-            List<(IEntryTable Table, IV4Record Row)> movedFrom = edit && entry.Id is { } id
-                ?
-                [
-                    .. tables.Values.Where(t => t != table)
-                        .Select(t => (Table: t, Row: t.Reached(id)))
-                        .Where(r => r.Row is not null)
-                        .Select(r => (r.Table, r.Row!)),
-                ]
-                : [];
+            var movedFrom = entry.Id is { } id ? ReachedElsewhere(table)(id) : [];
             var model = await table.AddAsync(entry, edit, correlationIds, result, movedFrom.Count > 0 ? movedFrom[0].Row : null);
             if (movedFrom.Count > 0)
                 moves.Add(new Move(table, model, movedFrom));
@@ -251,6 +242,19 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             ct);
 
         return result;
+
+        // The one rule for which rows of other tables an edit's id reaches: the move retires them, and an
+        // invalid edit deletes them.
+        Func<string, List<(IEntryTable Table, IV4Record Row)>> ReachedElsewhere(IEntryTable own) => id =>
+            edit
+                ?
+                [
+                    .. tables.Values.Where(t => t != own)
+                        .Select(t => (Table: t, Row: t.Reached(id)))
+                        .Where(r => r.Row is not null)
+                        .Select(r => (r.Table, r.Row!)),
+                ]
+                : [];
 
         static List<BatchEntry> OfType(IEnumerable<BatchEntry> entries, string type) =>
             [.. entries.Where(b => string.Equals(b.Entry.Type, type, StringComparison.OrdinalIgnoreCase))];
@@ -427,6 +431,13 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         /// <summary>Marks <paramref name="row"/> for the delete <see cref="EntryTable{TRecord}.SettleInvalidAsync"/> makes.</summary>
         void Retire(IV4Record row);
 
+        /// <summary>
+        /// Has <see cref="EntryTable{TRecord}.SettleInvalidAsync"/> tell the client of <paramref name="entry"/>, an
+        /// edit sent with <c>isValid: false</c> whose rows are <see cref="Retire"/>d, as it does for one that
+        /// did not change the type.
+        /// </summary>
+        void Announce(Entry entry);
+
         /// <summary>Whether a write of <paramref name="legacyId"/> stores nothing, since a person deleted it here.</summary>
         Task<bool> RefusesAsync(string legacyId, CancellationToken ct);
 
@@ -514,6 +525,8 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
                 _invalidatedIds.Add(row.Id);
         }
 
+        public void Announce(Entry entry) => _invalidating.Add(entry);
+
         public async Task<bool> RefusesAsync(string legacyId, CancellationToken ct) =>
             (await repository.GetHeldLegacyIdsAsync([legacyId], ct)).DeletedByUser.Contains(legacyId);
 
@@ -560,13 +573,15 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         /// <summary>
         /// Sorts this table's uploads sent with <c>isValid: false</c> by <see cref="InvalidUploads{TUpload}"/>.
         /// A client names a reading by its legacy id, by the 24-hex form the v1 reads serve it under,
-        /// or, in an edit, as <see cref="Named"/> resolves it. No id is synthetic: a reading the
+        /// or, in an edit, as <see cref="Named"/> resolves it, in this table or, as a move finds it
+        /// (<see cref="IEntryTable.Reached"/>), another, since the edit may have changed the type. No id is synthetic: a reading the
         /// creates match by its time alone is not one the upload names.
         /// </summary>
         /// <returns>The uploads the rule took, which write nothing live.</returns>
         public async Task<IReadOnlyList<Entry>> SortInvalidAsync(
             IReadOnlyList<BatchEntry> uploads, IReadOnlyList<BatchEntry> batch, bool edit,
-            Dictionary<string, Guid> correlationIds, CancellationToken ct)
+            Dictionary<string, Guid> correlationIds, Func<string, List<(IEntryTable Table, IV4Record Row)>> reachedElsewhere,
+            CancellationToken ct)
         {
             if (!uploads.Any(u => u.Entry.IsValid == false))
                 return [];
@@ -581,18 +596,28 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
                 u => u.Index,
                 u => u.Entry.IsValid,
                 (u, valid) => u.Entry.IsValid = valid,
-                u => LiveNamedBy(u.Entry.Id!, edit) is not null,
+                u => LiveNamedBy(u.Entry.Id!, edit) is not null || reachedElsewhere(u.Entry.Id!).Count > 0,
                 _ => true,
                 repository.GetDeletedLegacyIdsAsync), ct);
 
             foreach (var upload in sorted.Invalidating)
             {
-                var record = LiveNamedBy(upload.Entry.Id!, edit)!;
-                _invalidating.Add(upload.Entry);
-                if (record.LegacyId is { } legacyId)
-                    _invalidatedLegacyIds.Add(legacyId);
+                var elsewhere = reachedElsewhere(upload.Entry.Id!);
+                if (LiveNamedBy(upload.Entry.Id!, edit) is { } record)
+                {
+                    _invalidating.Add(upload.Entry);
+                    if (record.LegacyId is { } legacyId)
+                        _invalidatedLegacyIds.Add(legacyId);
+                    else
+                        _invalidatedIds.Add(record.Id);
+                }
                 else
-                    _invalidatedIds.Add(record.Id);
+                {
+                    elsewhere[0].Table.Announce(upload.Entry);
+                }
+
+                foreach (var (table, row) in elsewhere)
+                    table.Retire(row);
             }
 
             foreach (var upload in sorted.StoredDeleted)
