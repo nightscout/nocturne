@@ -70,8 +70,8 @@ export interface ChartDataEngineOptions {
    * Defaults to `"chart-data"`.
    */
   glucoseSource?: "chart-data" | "realtime";
-  /** Fired once when `serverChartData` first becomes non-null. */
-  onDataReady?: () => void;
+  /** Fired once when the read first finishes, with data or with an error. */
+  onSettled?: () => void;
 }
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
@@ -550,6 +550,6 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
         return fullXDomain;
       },
     },
-    options.onDataReady
+    options.onSettled
   );
 }
