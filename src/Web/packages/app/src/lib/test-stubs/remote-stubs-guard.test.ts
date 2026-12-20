@@ -427,8 +427,8 @@ function isAnswer(expression: ts.Node): boolean {
   return !(ts.isCallExpression(call) && VALUE_CALLERS.has(callerName(call)));
 }
 
-/** The files a mocked module can be read from: a path under `lib` by its alias, or a relative one. */
-function moduleSource(fileName: string, specifier: string): string | null {
+/** The file a specifier names: a path under `lib` or `routes` by its alias, or a relative one. */
+function resolveModule(fileName: string, specifier: string): string | null {
   const base = specifier.startsWith("#lib/")
     ? join(SRC, "lib", specifier.slice("#lib/".length))
     : specifier.startsWith("#routes/")
@@ -436,7 +436,11 @@ function moduleSource(fileName: string, specifier: string): string | null {
       : specifier.startsWith(".")
         ? join(SRC, dirname(fileName), specifier)
         : null;
-  const path = base && base.replace(/\.js$/, ".ts");
+  return base && `${base.replace(/\.(js|ts)$/, "")}.ts`;
+}
+
+function moduleSource(fileName: string, specifier: string): string | null {
+  const path = resolveModule(fileName, specifier);
   return path && existsSync(path) ? readFileSync(path, "utf8") : null;
 }
 
@@ -629,21 +633,28 @@ function mockAnswersPromise(
   return false;
 }
 
-/** The spy a member forwards to, as `(...args) => spy(...args)`. */
+/** A name or a chain of members, as `spy` or `mocks.x`. */
+function accessPath(expression: ts.Expression): string | null {
+  const value = unwrap(expression);
+  if (ts.isIdentifier(value)) return value.text;
+  if (!ts.isPropertyAccessExpression(value)) return null;
+  const owner = accessPath(value.expression);
+  return owner && `${owner}.${value.name.text}`;
+}
+
+/** The spy a member forwards to, as `(...args) => spy(...args)`, or names, as `state.spy`. */
 function forwardedSpy(expression: ts.Expression): string | null {
   const value = unwrap(expression);
-  if (!isFactory(value) || ts.isBlock(value.body)) return null;
+  if (!isFactory(value)) return ts.isPropertyAccessExpression(value) ? accessPath(value) : null;
+  if (ts.isBlock(value.body)) return null;
   const call = unwrap(value.body);
-  return ts.isCallExpression(call) &&
-    ts.isIdentifier(call.expression) &&
-    !VALUE_CALLERS.has(call.expression.text)
-    ? call.expression.text
-    : null;
+  const callee = ts.isCallExpression(call) ? accessPath(call.expression) : null;
+  return callee && !VALUE_CALLERS.has(callee) ? callee : null;
 }
 
 /**
- * The members of the remote mocks in a file that a query answers as a bare promise, by name: those
- * the mock's factory lists, and the calls later given to a spy of one.
+ * The members of the remote mocks in a file that a query answers as a bare promise, by name or
+ * member path: those the mock's factory lists, and the calls later given to a spy of one.
  */
 function bareQueryAnswers(
   fileName: string,
@@ -652,12 +663,16 @@ function bareQueryAnswers(
   const found: ts.Node[] = [];
   const queries = new Set<string>();
   const mockedQueryModules = new Set<string>();
+  const mockedQueryPaths = new Set<string>();
   const walkMocks = (node: ts.Node): void => {
     const module = mockedModule(node);
     if (module !== null && ts.isCallExpression(node)) {
       const factory = node.arguments[1];
       const read = REMOTE_MODULE.test(module) ? queryExports(fileName, module) : new Set<string>();
-      if (read.size > 0) mockedQueryModules.add(module);
+      if (read.size > 0) {
+        mockedQueryModules.add(module);
+        mockedQueryPaths.add(resolveModule(fileName, module) ?? module);
+      }
       if (read.size > 0 && isFactory(factory)) {
         for (const object of returnedObjects(factory)) {
           for (const property of object.properties) {
@@ -685,7 +700,9 @@ function bareQueryAnswers(
     const named =
       ts.isImportDeclaration(statement) &&
       ts.isStringLiteralLike(statement.moduleSpecifier) &&
-      mockedQueryModules.has(statement.moduleSpecifier.text) &&
+      mockedQueryPaths.has(
+        resolveModule(fileName, statement.moduleSpecifier.text) ?? statement.moduleSpecifier.text
+      ) &&
       statement.importClause?.namedBindings;
     if (!named || !ts.isNamedImports(named)) continue;
     for (const element of named.elements) {
@@ -695,12 +712,12 @@ function bareQueryAnswers(
 
   const walkCalls = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
-      const spied = spyTarget(node.expression.expression);
+      const spied = accessPath(spyTarget(node.expression.expression));
       const method = node.expression.name.text;
       const given = node.arguments[0];
       if (
-        ts.isIdentifier(spied) &&
-        queries.has(spied.text) &&
+        spied !== null &&
+        queries.has(spied) &&
         given &&
         (PROMISE_MOCK.test(method) ||
           (FUNCTION_MOCK.test(method) && (isPromise(given, file) || answersPromise(given, file))))
@@ -1131,6 +1148,10 @@ describe("remote and navigation stand-ins", () => {
     describe("a query that answers a bare promise", () => {
       const QUERY = `vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: ANSWER }));`;
       const answering = (answer: string) => QUERY.replace("ANSWER", answer);
+      const DISCORD_DIR = "routes/(authenticated)/settings/integrations/discord";
+      const DISCORD = `#${DISCORD_DIR}/discord`;
+      const mixed = (command: string) =>
+        `vi.mock("${DISCORD}.remote.js", () => ({ getDiscordConfig: vi.fn(), ${command} }));`;
 
       it.each([
         ["an async function", `vi.fn(async () => 1)`],
@@ -1193,10 +1214,7 @@ describe("remote and navigation stand-ins", () => {
       });
 
       it.each([
-        [
-          "a command",
-          `vi.mock("#lib/api/user-preferences.remote.js", () => ({ updateDisplayPreferences: async () => 1 }));`,
-        ],
+        ["a command", mixed(`initiateDiscordLink: async () => 1`)],
         [
           "a member that is no export of the module",
           `vi.mock("#lib/api/chart-data.remote.js", () => ({ other: async () => 1 }));`,
@@ -1226,8 +1244,80 @@ describe("remote and navigation stand-ins", () => {
           vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: (...a) => spy(...a) }));
           spy.mockResolvedValue(1);`,
         ],
+        [
+          "a spy held as a member and called through it",
+          `const mocks = vi.hoisted(() => ({ x: vi.fn() }));
+          vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: (...a) => mocks.x(...a) }));
+          mocks.x.mockResolvedValue(1);`,
+        ],
+        [
+          "a spy held as a member and named directly",
+          `const state = vi.hoisted(() => ({ x: vi.fn() }));
+          vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: state.x }));
+          vi.mocked(state.x).mockResolvedValue(1);`,
+        ],
       ])("flags a promise given through %s", (_name, source) => {
         expect(problemsOf(source)).toHaveLength(1);
+      });
+
+      const MOCKED = `vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: vi.fn() }));`;
+      const GIVEN = `vi.mocked(load).mockResolvedValue(1);`;
+      const importing = (specifier: string, mock = MOCKED) =>
+        `import { getChartData as load } from "${specifier}";\n${mock}\n${GIVEN}`;
+
+      it.each([
+        ["a specifier with no suffix", importing("#lib/api/chart-data.remote")],
+        ["a relative specifier", importing("./api/chart-data.remote.js")],
+        ["a relative specifier with no suffix", importing("./api/chart-data.remote")],
+        [
+          "a relative mock and an alias import",
+          importing(
+            "#lib/api/chart-data.remote.js",
+            MOCKED.replace("#lib/api/chart-data.remote.js", "./api/chart-data.remote")
+          ),
+        ],
+      ])("links an import with %s to the mocked query", (_name, source) => {
+        const found = scan("lib/a.test.ts", source).problems;
+        expect(found).toHaveLength(1);
+        expect(found[0]).toContain("answers a bare promise");
+      });
+
+      it("keeps an import of another module apart from the mocked query", () => {
+        expect(scan("lib/a.test.ts", importing("./api/other.remote.js")).problems).toEqual([]);
+      });
+
+      it.each([
+        ["a specifier with no suffix", `${DISCORD}.remote`, "lib/a.test.ts"],
+        ["a relative specifier", "./discord.remote.js", `${DISCORD_DIR}/a.test.ts`],
+      ])(
+        "accepts a command given a promise through an import with %s",
+        (_name, specifier, file) => {
+          expect(
+            scan(
+              file,
+              `import { initiateDiscordLink as save } from "${specifier}";
+            ${mixed("initiateDiscordLink: vi.fn()")}
+            vi.mocked(save).mockResolvedValue(1);`
+            ).problems
+          ).toEqual([]);
+        }
+      );
+
+      it.each([
+        [
+          "a spy called through a member",
+          `const mocks = vi.hoisted(() => ({ x: vi.fn() }));
+          ${mixed("initiateDiscordLink: (...a) => mocks.x(...a)")}
+          mocks.x.mockResolvedValue(1);`,
+        ],
+        [
+          "a spy named as a member",
+          `const state = vi.hoisted(() => ({ x: vi.fn() }));
+          ${mixed("initiateDiscordLink: state.x")}
+          state.x.mockResolvedValue(1);`,
+        ],
+      ])("accepts a command given a promise through %s", (_name, source) => {
+        expect(problemsOf(source)).toEqual([]);
       });
 
       it("exempts a test of a remote function, and only from this rule", () => {

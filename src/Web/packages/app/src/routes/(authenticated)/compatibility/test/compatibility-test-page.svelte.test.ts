@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { ForwardingFailure } from "#lib/api/index.js";
+import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 const run = vi.hoisted(() => ({
   result: {} as Record<string, unknown>,
@@ -9,7 +10,8 @@ const run = vi.hoisted(() => ({
 }));
 
 vi.mock("./data.remote", () => ({
-  runCompatibilityTest: () => (run.error ? Promise.reject(run.error) : Promise.resolve(run.result)),
+  runCompatibilityTest: () =>
+    run.error ? remoteQueryError(run.error) : remoteQuery(() => run.result),
 }));
 
 import CompatibilityTestPage from "./+page.svelte";
