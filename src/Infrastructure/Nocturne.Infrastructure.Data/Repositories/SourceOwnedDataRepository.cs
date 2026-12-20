@@ -173,7 +173,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         }
 
         var records = await V4RecordTables.CountRecordsAsync(db, V4RecordTables.All, RecordSelector.ForSource(source), ct);
-        foreach (var table in V4RecordTables.All)
+        foreach (var table in V4RecordTables.All.Where(V4RecordTables.IsTallied))
         {
             if (table.RecordKeys is null)
                 Add(table.DataType, await table.CountAsync(db, source, ct));
@@ -233,9 +233,13 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
                 var count = await table.SoftDeleteAsync(db, selector, _audit, ct);
                 if (count <= 0) continue;
 
-                deleted[table.DataType] = table.RecordKeys is null
-                    ? deleted.GetValueOrDefault(table.DataType) + count
-                    : records[table.DataType];
+                if (V4RecordTables.IsTallied(table))
+                {
+                    deleted[table.DataType] = table.RecordKeys is null
+                        ? deleted.GetValueOrDefault(table.DataType) + count
+                        : records[table.DataType];
+                }
+
                 written.Add(table.Model);
             }
 

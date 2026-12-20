@@ -1657,6 +1657,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 else
                     ExceptionDispatchInfo.Capture(refusal).Throw();
             });
+            await WriteSitePlacementsAsync(deviceEvents, writing, result, TreatmentOf, ct);
         }
 
         await _keys.RecordAppliedAsync(
@@ -1667,6 +1668,102 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             ct);
 
         return result;
+    }
+
+    /// <summary>
+    /// Writes the <see cref="V4Models.SitePlacement"/> of each stored device event whose treatment sent a
+    /// <c>location</c> or an <c>arrow</c>, as <see cref="V4Models.SiteWire.Edit"/> says. A placement is
+    /// placed when its event happened, unless the user set that time. An event whose row the batch left
+    /// unchanged but whose placement it wrote is reported as updated, so its treatment is announced.
+    /// </summary>
+    /// <remarks>
+    /// Written after the batch's other tables, so a failure here leaves none of them unwritten. A
+    /// concurrent upload can place the same event first: the unique live placement refuses the second,
+    /// which reads again and applies its edit to the winner's row.
+    /// </remarks>
+    private async Task WriteSitePlacementsAsync(
+        BulkWrite<V4Models.DeviceEvent> deviceEvents, IReadOnlyList<BatchTreatment> writing,
+        TreatmentDecomposition result, Func<V4Models.IV4Record, int?> treatmentOf, CancellationToken ct)
+    {
+        var treatments = writing.ToDictionary(w => w.Index, w => w.Treatment);
+        var sent = deviceEvents
+            .Select(e => (Event: e, Kind: V4Models.SiteWire.KindPlacedBy(e.EventType),
+                Treatment: treatmentOf(e) is { } index ? treatments.GetValueOrDefault(index) : null))
+            .Where(s => s.Kind is not null && s.Treatment is { Location: not null } or { Arrow: not null })
+            .Select(s => (s.Event, Kind: s.Kind!.Value, Treatment: s.Treatment!))
+            .ToList();
+        if (sent.Count == 0)
+            return;
+
+        IReadOnlySet<Guid> touched;
+        try
+        {
+            touched = await EditSitePlacementsAsync(sent, ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            touched = await EditSitePlacementsAsync(sent, ct);
+        }
+
+        foreach (var deviceEvent in deviceEvents.Unchanged.Where(e => touched.Contains(e.Id)))
+        {
+            result.UnchangedRecords.RemoveAll(r => ReferenceEquals(r, deviceEvent));
+            result.UpdatedRecords.Add(deviceEvent);
+        }
+    }
+
+    /// <summary>
+    /// Reads the live placements of the events in <paramref name="sent"/>, applies each treatment's edit
+    /// and writes the result. Returns the ids of the events whose placement it wrote.
+    /// </summary>
+    private async Task<IReadOnlySet<Guid>> EditSitePlacementsAsync(
+        IReadOnlyList<(V4Models.DeviceEvent Event, V4Models.SitePlacementKind Kind, Treatment Treatment)> sent,
+        CancellationToken ct)
+    {
+        var stored = (await _repositories.SitePlacements.GetLiveByDeviceEventIdsAsync([.. sent.Select(s => s.Event.Id)], ct))
+            .ToDictionary(p => p.DeviceEventId!.Value);
+        var placed = new List<V4Models.SitePlacement>();
+        var removed = new List<V4Models.SitePlacement>();
+        foreach (var (deviceEvent, kind, treatment) in sent)
+        {
+            var current = stored.GetValueOrDefault(deviceEvent.Id);
+            var edit = V4Models.SiteWire.Edit(
+                current is null ? null : V4Models.SiteState.Of(current), treatment.Location, treatment.Arrow);
+            if (edit is V4Models.SiteEdit.Remove)
+                removed.Add(current!);
+            else if (edit is V4Models.SiteEdit.Place { Site: var site } && Placed(deviceEvent, kind, site, current) is { } placement)
+                placed.Add(placement);
+        }
+
+        await _repositories.SitePlacements.WriteForDeviceEventsAsync(placed, removed, ct);
+        return placed.Concat(removed).Select(p => p.DeviceEventId).OfType<Guid>().ToHashSet();
+    }
+
+    /// <summary>
+    /// <paramref name="current"/>, or a new placement of <paramref name="deviceEvent"/>, at
+    /// <paramref name="site"/>; null when <paramref name="current"/> is already there.
+    /// </summary>
+    private static V4Models.SitePlacement? Placed(
+        V4Models.DeviceEvent deviceEvent, V4Models.SitePlacementKind kind, V4Models.SiteState site,
+        V4Models.SitePlacement? current)
+    {
+        var placedAt = current is { PlacedAtSetByUser: true } ? current.Timestamp : deviceEvent.Timestamp;
+        if (current is not null && (current.Kind, current.Timestamp, V4Models.SiteState.Of(current)) == (kind, placedAt, site))
+            return null;
+
+        var placement = current ?? new V4Models.SitePlacement
+        {
+            DeviceEventId = deviceEvent.Id,
+            PatientDeviceId = deviceEvent.PatientDeviceId,
+            DataSource = deviceEvent.DataSource,
+            Device = deviceEvent.Device,
+            App = deviceEvent.App,
+            UtcOffset = deviceEvent.UtcOffset,
+            CorrelationId = deviceEvent.CorrelationId,
+        };
+        (placement.Kind, placement.Timestamp) = (kind, placedAt);
+        (placement.BodySite, placement.RawBodySite, placement.Orientation, placement.RawOrientation) = site;
+        return placement;
     }
 
     /// <summary>
@@ -3178,7 +3275,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// The <see cref="DecomposerBase.Fingerprint"/> of an upstream treatment. A treatment that
-    /// classifies as a profile switch also hashes its percentage, timeshift and embedded profile.
+    /// classifies as a profile switch also hashes its percentage, timeshift and embedded profile, and one
+    /// that carries a <c>location</c> or <c>arrow</c> hashes both, so a treatment without them keeps the
+    /// fingerprint its rows were stamped with.
     /// </summary>
     internal static string UpstreamFingerprint(Treatment t)
     {
@@ -3191,6 +3290,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         ];
         if (IsProfileSwitch(t))
             fields = [.. fields, t.Percentage, t.Timeshift, t.ProfileJson];
+        if (t.Location is not null || t.Arrow is not null)
+            fields = [.. fields, t.Location, t.Arrow];
 
         return Fingerprint(fields);
     }

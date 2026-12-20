@@ -32,7 +32,8 @@ internal sealed record LegacyTreatmentRepositories(
     IDeviceEventRepository DeviceEvents,
     ITempBasalRepository TempBasals,
     IBolusCalculationRepository BolusCalculations,
-    IProfileActivationRepository ProfileActivations
+    IProfileActivationRepository ProfileActivations,
+    ISitePlacementRepository SitePlacements
 );
 
 /// <summary>
@@ -1382,12 +1383,15 @@ internal static class LegacyTreatmentTables
     /// treatment id, served on the record over any copy a span keeps; see
     /// <see cref="NotesServedWithAnotherRecord"/>. A device event keeps the one copy of its notes,
     /// which its own V4 edits reach, so a Note written beside one before that is not served on it.
+    /// <c>sites</c> holds the live <see cref="SitePlacement"/> of a device event, by event id, served
+    /// as its <c>location</c> and <c>arrow</c>; an event with none is served neither.
     /// </remarks>
     internal static List<Treatment> Assemble(
         IReadOnlyList<FetchedRecord> rows,
         CarbFoodIndex foods,
         IReadOnlyDictionary<string, string>? notes = null,
-        IReadOnlyDictionary<string, string>? deletedNotes = null)
+        IReadOnlyDictionary<string, string>? deletedNotes = null,
+        IReadOnlyDictionary<Guid, SiteState>? sites = null)
     {
         var treatments = new List<Treatment>();
         var paired = PairMeals(rows, foods, notes, deletedNotes, treatments);
@@ -1400,6 +1404,8 @@ internal static class LegacyTreatmentTables
             var treatment = row.Table.Project(row.Record, foods);
             if (row.Record is not DeviceEvent)
                 treatment = WithNotes(treatment, ServedKey(row.Record), row.Deleted, notes, deletedNotes);
+            else if (sites is not null && sites.TryGetValue(((DeviceEvent)row.Record).Id, out var site))
+                (treatment.Location, treatment.Arrow) = (SiteWire.LocationOf(site), SiteWire.ArrowOf(site));
             treatments.Add(Stamp(treatment, row.Created, row.Modified, row.Deleted));
         }
 
