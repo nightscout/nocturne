@@ -56,13 +56,15 @@ const urgentNotice: InAppNotificationDto = {
   raisedOnDevice: false,
 };
 
-function show(setup: (store: RealtimeStore) => void) {
+function show(setup: (store: RealtimeStore) => void, canViewRealtimeData = true) {
   return render(Harness, {
     Page: NotificationsPage,
+    pageData: { canViewRealtimeData },
     onstore: (store: RealtimeStore) => {
       store.inAppNotifications = [];
       store.trackerInstances = [];
       store.trackerHistoryRevision = 0;
+      store.isReady = true;
       setup(store);
     },
   });
@@ -164,5 +166,58 @@ describe("notifications page", () => {
     flushSync();
 
     await vi.waitFor(() => expect(server.refresh).toHaveBeenCalledOnce());
+  });
+
+  describe("before the realtime store has its data", () => {
+    const empty = () => page.getByText("No active notifications or tracker alerts");
+
+    it("shows a placeholder, never the empty state", async () => {
+      show((store) => {
+        store.isReady = false;
+      });
+
+      await expect.element(page.getByTestId("notifications-loading")).toBeVisible();
+      expect(empty().elements()).toHaveLength(0);
+    });
+
+    it("lists the notifications the store then receives, with no empty state in between", async () => {
+      let store!: RealtimeStore;
+      show((s) => {
+        store = s;
+        s.isReady = false;
+      });
+      await expect.element(page.getByTestId("notifications-loading")).toBeVisible();
+
+      store.inAppNotifications = [infoNotice];
+      store.isReady = true;
+      flushSync();
+
+      await expect.element(page.getByText("Release notes ready")).toBeVisible();
+      expect(page.getByTestId("notifications-loading").elements()).toHaveLength(0);
+      expect(empty().elements()).toHaveLength(0);
+    });
+
+    it("shows the empty state when the store will never load for this member", async () => {
+      show((store) => {
+        store.isReady = false;
+      }, false);
+
+      await expect.element(empty()).toBeVisible();
+      expect(page.getByTestId("notifications-loading").elements()).toHaveLength(0);
+    });
+
+    it("shows the empty state once the store has loaded with nothing", async () => {
+      let store!: RealtimeStore;
+      show((s) => {
+        store = s;
+        s.isReady = false;
+      });
+
+      store.isReady = true;
+      flushSync();
+
+      await expect.element(empty()).toBeVisible();
+      expect(page.getByTestId("notifications-loading").elements()).toHaveLength(0);
+    });
   });
 });
