@@ -27,10 +27,11 @@ public sealed class RetryOnTransientFault(ExecutionStrategyDependencies dependen
 }
 
 /// <summary>
-/// Fails the first save or commit once, then lets every later one through. For an
-/// <see cref="TransactionFault.AfterCommit"/> fault, <paramref name="beforeFault"/> runs between the commit and the
-/// thrown fault: a writer that lands before the lost commit is verified. <paramref name="passing"/> saves or
-/// commits go through before the one it fails, for a write that commits a transaction of its own first.
+/// Fails one save or commit of the kind <paramref name="fault"/> names, then lets every later one through. The
+/// first <paramref name="passing"/> events of that kind go through and the next one fails; events of the other
+/// kinds are not counted, so a commit fault ignores saves. For an <see cref="TransactionFault.AfterCommit"/>
+/// fault, <paramref name="beforeFault"/> runs between the commit and the thrown fault: a writer that lands before
+/// the lost commit is verified.
 /// </summary>
 public sealed class FirstTransactionFault(TransactionFault fault, Func<Task>? beforeFault = null, int passing = 0)
     : IDbTransactionInterceptor, ISaveChangesInterceptor

@@ -15,15 +15,18 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories.V4;
 /// <summary>
 /// A history-clamped member re-sends, by its sync key, a glucose reading the clamp hides, and the commit
 /// reports failure, on PostgreSQL under the runtime role. The reading sits just before the clamp's edge and
-/// the reading its write promotes just after it, in the same bucket, so the member is told of the promotion.
+/// the reading its write promotes at the end of the same bucket, so the member is told of the promotion. Both
+/// tests fail the second commit of the upsert; the AfterCommit test's <c>beforeFault</c> check pins that commit
+/// as the write's own, for both.
 /// </summary>
 [Trait("Category", "Integration")]
 public class ClampedSyncUpsertLostCommitPostgresTests(ClampedSyncUpsertLostCommitPostgresTests.Database database)
     : IClassFixture<ClampedSyncUpsertLostCommitPostgresTests.Database>
 {
     private static readonly TimeSpan Window = TimeSpan.FromHours(24);
+    private static readonly TimeSpan Bucket = CanonicalGlucoseStream.BucketSize;
     private static readonly TimeSpan Margin = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan TestLength = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan MinimumLength = TimeSpan.FromSeconds(20);
 
     public sealed class Database() : MigratedDatabase("clamped_sync_upsert_lost_commit");
 
@@ -79,7 +82,7 @@ public class ClampedSyncUpsertLostCommitPostgresTests(ClampedSyncUpsertLostCommi
         new(contexts, new Mock<IDuplicateLinker>().Object, new TestAuditActor(), NullLogger<SensorGlucoseRepository>.Instance, changes);
 
     /// <summary>
-    /// A reading on the first stream just before the clamp's edge and one on the second just after it, in the
+    /// A reading on the first stream just before the clamp's edge and one on the second at the end of the
     /// bucket the edge falls in.
     /// </summary>
     private async Task<(Guid Tenant, Guid Device, SensorGlucose Hidden, SensorGlucose Promoted)> SeedEdgeAsync()
@@ -91,6 +94,9 @@ public class ClampedSyncUpsertLostCommitPostgresTests(ClampedSyncUpsertLostCommi
             await conn.SeedTenantAsync(tenant, $"clamped-{tenant:N}", "clamped-sync-upsert-lost-commit-test");
         }
 
+        await using (var warm = Context(tenant, clamped: false))
+            await warm.SensorGlucose.AnyAsync();
+
         var edge = await ClampEdgeAsync();
         var owner = new SuppliedContextFactory(() => Context(tenant, clamped: false));
         var devices = new PatientDeviceRepository(owner, NullLogger<PatientDeviceRepository>.Instance, TimeProvider.System);
@@ -98,26 +104,35 @@ public class ClampedSyncUpsertLostCommitPostgresTests(ClampedSyncUpsertLostCommi
         var second = await devices.CreateAsync(Cgm(2), WriteOrigin.Live);
         var seeder = Repository(owner, changes: null);
         var hidden = await seeder.CreateAsync(Reading(edge - Margin, "a-cgm", first.Id, mgdl: 120), WriteOrigin.Live);
-        var promoted = await seeder.CreateAsync(Reading(edge + TestLength, "b-cgm", second.Id, mgdl: 120), WriteOrigin.Live);
+        var promoted = await seeder.CreateAsync(Reading(edge - IntoBucket(edge) + Bucket - Margin, "b-cgm", second.Id, mgdl: 120), WriteOrigin.Live);
         return (tenant, first.Id, hidden, promoted);
     }
 
     /// <summary>
     /// The clamp's edge, the database's now less its window, once it falls far enough inside its bucket that a
-    /// reading stays on each side of it for <see cref="TestLength"/>.
+    /// reading stays on each side of it for at least <see cref="MinimumLength"/>.
     /// </summary>
+    /// <exception cref="InvalidOperationException">The edge is still not inside its bucket after the wait.</exception>
     private async Task<DateTime> ClampEdgeAsync()
     {
-        var bucket = CanonicalGlucoseStream.BucketSize;
         var edge = await DatabaseNowAsync() - Window;
-        var into = TimeSpan.FromTicks(edge.Ticks % bucket.Ticks);
-        var wait = into < Margin ? Margin - into
-            : bucket - into <= TestLength + Margin ? bucket - into + Margin
-            : TimeSpan.Zero;
-        if (wait == TimeSpan.Zero)
+        if (FitsInBucket(edge))
             return edge;
-        await Task.Delay(wait);
-        return await DatabaseNowAsync() - Window;
+
+        var into = IntoBucket(edge);
+        await Task.Delay(into < Margin ? Margin - into : Bucket - into + Margin);
+        edge = await DatabaseNowAsync() - Window;
+        return FitsInBucket(edge)
+            ? edge
+            : throw new InvalidOperationException($"The clamp's edge {edge:O} is not inside its bucket after the wait.");
+    }
+
+    private static TimeSpan IntoBucket(DateTime at) => TimeSpan.FromTicks(at.Ticks % Bucket.Ticks);
+
+    private static bool FitsInBucket(DateTime edge)
+    {
+        var into = IntoBucket(edge);
+        return into >= Margin && Bucket - into >= MinimumLength + Margin;
     }
 
     private async Task<DateTime> DatabaseNowAsync()
