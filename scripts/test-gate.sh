@@ -354,6 +354,7 @@ app_relative_files() {
 
 GUARD_TRAIT='Trait("Category", "Guard")'
 GUARDS_STAMP="$(git -C "$REPO_ROOT" rev-parse --absolute-git-dir)/test-gate-guards.stamp"
+GUARDS_BUILT="$GUARDS_STAMP.built"
 
 # The test projects under tests/Unit holding a guard (GuardTraitTests keeps every guard there).
 guard_projects() {
@@ -369,10 +370,16 @@ guard_projects() {
 # Whether this mode's last build still holds: every project's assembly is there, and nothing that
 # goes into the build is newer than the moment that build started: no source or project file
 # under src (the web app aside) or tests, no page under the app's routes (PageRouteIds), and no
-# directory there (a deleted file changes its directory).
+# directory there (a deleted file changes its directory). The stamp carries the start, so every
+# assembly the build wrote is newer than it; the built stamp, touched when the build finished,
+# tells the assemblies something else rewrote (a mutation run, a single-project build, a rebase's
+# build) from the build's own. Those, and any assembly whose time differs from the one its own
+# project last built (a build's copy keeps it, and comparing the bytes of every assembly takes
+# tens of seconds), mean the binaries are not the build's.
 guards_build_current() {
-  local project newer
-  [ -f "$GUARDS_STAMP" ] || return 1
+  local project newer dll name producer
+  declare -A project_dir=()
+  [ -f "$GUARDS_STAMP" ] && [ -f "$GUARDS_BUILT" ] || return 1
   for project in "$@"; do
     [ -f "$(dirname "$project")/bin/Debug/net11.0/$(basename "$project" .csproj).dll" ] || return 1
   done
@@ -384,17 +391,36 @@ guards_build_current() {
       -print -quit
     find src/Web/packages/app/src/routes -newer "$GUARDS_STAMP" \( -type d -o -name '+page*.svelte' \) -print -quit
   } 2>/dev/null)
-  [ -z "$newer" ]
+  [ -z "$newer" ] || return 1
+  for project in "$@"; do
+    [ -z "$(find "$(dirname "$project")/bin/Debug/net11.0" -maxdepth 1 -name '*.dll' -newer "$GUARDS_BUILT" -print -quit)" ] \
+      || return 1
+  done
+  while read -r project; do
+    name=${project##*/}
+    project_dir[${name%.csproj}]=${project%/*}
+  done < <(cd "$REPO_ROOT" && find src tests -name '*.csproj' -not -path '*/node_modules/*' -not -path '*/obj/*' -not -path 'src/Web/*' \
+    | sed "s|^|$REPO_ROOT/|")
+  for project in "$@"; do
+    for dll in "${project%/*}"/bin/Debug/net11.0/*.dll; do
+      name=${dll##*/}
+      name=${name%.dll}
+      producer=${project_dir[$name]:-}
+      [ -n "$producer" ] && [ "$producer" != "${project%/*}" ] && [ -f "$producer/bin/Debug/net11.0/$name.dll" ] || continue
+      ! [ "$dll" -nt "$producer/bin/Debug/net11.0/$name.dll" ] && ! [ "$dll" -ot "$producer/bin/Debug/net11.0/$name.dll" ] || return 1
+    done
+  done
 }
 
 # Builds the guard projects unless guards_build_current, then runs their guards.
 guards_dotnet() {
   local sln=$1 build=$2
   if [ "$build" = build ]; then
-    rm -f "$GUARDS_STAMP"
+    rm -f "$GUARDS_STAMP" "$GUARDS_BUILT"
     : > "$GUARDS_STAMP.pending"
     dotnet build "$(display_path "$sln")" -p:GenerateNSwagClient=false || { rm -f "$GUARDS_STAMP.pending"; return 1; }
     mv -f "$GUARDS_STAMP.pending" "$GUARDS_STAMP"
+    : > "$GUARDS_BUILT"
   fi
   dotnet test "$(display_path "$sln")" --no-build --filter "Category=Guard"
 }
@@ -433,7 +459,8 @@ run_guards() {
     JSON="$LOG_DIR/$(date +%Y%m%d-%H%M%S)-$(basename "$REPO_ROOT")-guards-web-$$.json"
     rm -f "$JSON"
     run_logged guards-web "vitest guards (${#files[@]} files)" \
-      bash -c 'cd "$1" && shift && exec pnpm exec vitest run "$@"' _ "$APP_DIR" \
+      bash -c 'cd "$1" && shift && node tools/ensure-check-deps.mjs && pnpm exec svelte-kit sync \
+        && exec pnpm exec vitest run "$@"' _ "$APP_DIR" \
         --config vitest.config.ts --reporter=default --reporter=json --outputFile.json="$(display_path "$JSON")" \
         "${files[@]}" || status=1
   fi
