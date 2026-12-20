@@ -220,11 +220,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         }
     }
 
-    /// <summary>
-    /// Clear the hysteresis timestamp on an excursion (when resuming from hysteresis).
-    /// </summary>
-    /// <param name="excursionId">The unique identifier of the excursion.</param>
-    /// <param name="ct">The cancellation token.</param>
+    /// <inheritdoc/>
     public virtual async Task ClearHysteresisAsync(
         Guid excursionId,
         DateTime? renotifyFrom,

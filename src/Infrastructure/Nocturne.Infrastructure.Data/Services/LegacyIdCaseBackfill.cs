@@ -110,7 +110,7 @@ public sealed class LegacyIdCaseBackfill : ILegacyIdCaseBackfill
     internal static List<Table> Tables(NocturneDbContext db, LegacyIdCaseScope scope) =>
         [.. Tables(db).Where(t => t.Documents == (scope == LegacyIdCaseScope.ProfileDocuments))];
 
-    /// <summary>The <c>lower</c> of <paramref name="column"/> the backfill writes, which keeps a document key's store name.</summary>
+    /// <summary>The <c>lower</c> of <paramref name="table"/>'s column the backfill writes, which keeps a document key's store name.</summary>
     internal static string LoweredIn(Table table) =>
         table.Documents ? DocumentKeyLowered(table.Column) : "lower(" + table.Column + ")";
 
