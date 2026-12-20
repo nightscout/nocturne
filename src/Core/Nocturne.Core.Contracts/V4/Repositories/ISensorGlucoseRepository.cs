@@ -179,11 +179,14 @@ public interface ISensorGlucoseRepository
     /// <returns>The number of readings whose decision changed.</returns>
     Task<int> RecomputeStreamsAsync(bool stampPromoted, CancellationToken ct = default);
 
-    /// <summary>The <c>job_ledger</c> name of the per-tenant daily job that runs <see cref="RecomputeStreamsAsync"/> without stamping.</summary>
+    /// <summary>The <c>job_ledger</c> name of the per-tenant daily job that runs <see cref="RecomputeStreamsAsync"/> with stamping.</summary>
     const string RecomputeStreamsJob = "glucose-stream-recompute";
 
-    /// <summary>The <c>job_ledger</c> name of the on-request job that runs <see cref="RecomputeStreamsAsync"/> with stamping.</summary>
+    /// <summary>The <c>job_ledger</c> name of the on-request job a person's change asks for, which runs <see cref="RecomputeStreamsAsync"/> with stamping.</summary>
     const string RecomputeStreamsRequestedJob = "glucose-stream-recompute-requested";
+
+    /// <summary>The <c>job_ledger</c> name of the on-request job a repair asks for, which runs <see cref="RecomputeStreamsAsync"/> without stamping.</summary>
+    const string RecomputeStreamsRepairJob = "glucose-stream-recompute-repair";
 
     /// <summary>Retrieve all <see cref="SensorGlucose"/> records sharing the same correlation identifier.</summary>
     /// <param name="correlationId">Correlation ID linking related records.</param>

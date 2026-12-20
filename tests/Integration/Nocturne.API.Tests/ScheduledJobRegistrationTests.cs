@@ -34,6 +34,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("duplicate-flag-audit", JobEnrolment.PerTenant),
         ("duplicate-relay-primary-repick-v2", JobEnrolment.PerTenant),
         ("glucose-stream-recompute", JobEnrolment.PerTenant),
+        ("glucose-stream-recompute-repair", JobEnrolment.OnRequest),
         ("glucose-stream-recompute-requested", JobEnrolment.OnRequest),
         ("goal-judging", JobEnrolment.PerTenant),
         ("key-ring-notice", JobEnrolment.Platform),

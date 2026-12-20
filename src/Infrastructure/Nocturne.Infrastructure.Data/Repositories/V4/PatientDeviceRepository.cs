@@ -63,11 +63,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         e => e.Rank,
         e => e.StartDate,
         e => e.SysCreatedAt,
-        e => e.SerialNumber,
-        e => e.CatalogId,
-        e => e.Model,
-        e => e.Id,
-        text => EF.Functions.Collate(text, "C"));
+        e => e.Id);
 
     /// <summary>The current devices of <paramref name="devices"/>, in priority order.</summary>
     internal static IQueryable<PatientDeviceEntity> InCurrentOrder(IQueryable<PatientDeviceEntity> devices) =>

@@ -302,7 +302,7 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
         await conn.OpenAsync();
         await using var command = new NpgsqlCommand(
             "SELECT count(*) FROM job_ledger WHERE job = @job AND tenant_id = @tenant", conn);
-        command.Parameters.AddWithValue("job", ISensorGlucoseRepository.RecomputeStreamsJob);
+        command.Parameters.AddWithValue("job", ISensorGlucoseRepository.RecomputeStreamsRepairJob);
         command.Parameters.AddWithValue("tenant", tenant);
         return (long)(await command.ExecuteScalarAsync())!;
     }

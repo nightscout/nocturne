@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using FluentAssertions;
 using Nocturne.Core.Models.V4;
 using Xunit;
@@ -26,15 +25,11 @@ public class PatientDevicePriorityTests
             Model = model,
         };
 
-    private static PatientDevicePriorityKeys<PatientDevice> NewKeys(Expression<Func<string, string>>? ordinalText = null) => new(
+    private static PatientDevicePriorityKeys<PatientDevice> NewKeys() => new(
         d => d.Rank,
         d => d.StartDate,
         d => d.CreatedAt,
-        d => d.SerialNumber,
-        d => d.CatalogId,
-        d => d.Model,
-        d => d.Id,
-        ordinalText);
+        d => d.Id);
 
     private static void Wins(PatientDevice first, PatientDevice second, bool alsoAsAQuery = true)
     {
@@ -81,64 +76,14 @@ public class PatientDevicePriorityTests
     }
 
     [Fact]
-    public void The_serial_number_breaks_a_tie_of_devices_created_together()
-    {
-        Wins(Cgm(serial: "a"), Cgm(serial: "b"));
-    }
-
-    [Fact]
-    public void A_missing_serial_number_reads_as_an_empty_one()
-    {
-        Wins(Cgm(serial: null), Cgm(serial: "A"));
-    }
-
-    [Fact]
-    public void A_missing_catalog_id_reads_as_an_empty_one()
-    {
-        Wins(Cgm(catalog: null), Cgm(catalog: "A"));
-    }
-
-    [Fact]
-    public void The_catalog_id_breaks_a_tie_when_the_serials_tie()
-    {
-        Wins(Cgm(catalog: "a"), Cgm(catalog: "b"));
-    }
-
-    [Fact]
-    public void The_model_breaks_a_tie_when_the_catalog_ids_tie()
-    {
-        Wins(Cgm(model: "G6"), Cgm(model: "G7"));
-    }
-
-    [Fact]
-    public void Text_keys_compare_by_code_point_whatever_the_culture()
-    {
-        Wins(Cgm(serial: "B1"), Cgm(serial: "a"), alsoAsAQuery: false);
-        Wins(Cgm(catalog: "K1"), Cgm(catalog: "k2"), alsoAsAQuery: false);
-        Wins(Cgm(model: "M1"), Cgm(model: "m0"), alsoAsAQuery: false);
-    }
-
-    [Fact]
-    public void A_text_key_is_wrapped_by_the_provider_s_ordinal_form_of_its_coalesced_value()
-    {
-        var keys = NewKeys(text => string.Concat(new[] { string.Empty }.Select(prefix => prefix + text.ToLowerInvariant())));
-        var upper = Cgm(serial: "B1");
-        var lower = Cgm(serial: "a");
-        var missing = Cgm(serial: null);
-
-        new[] { upper, lower, missing }.InPriorityOrder(keys).Should().Equal(missing, lower, upper);
-        new[] { upper, lower, missing }.AsQueryable().InPriorityOrder(keys).Should().Equal(missing, lower, upper);
-    }
-
-    [Fact]
     public void A_sort_with_nothing_before_it_leads_in_its_own_direction()
     {
         int[] values = [2, 3, 1];
 
-        new Sort<int, int>(v => v, descending: false, comparer: null).Apply(values, null).Should().Equal(1, 2, 3);
-        new Sort<int, int>(v => v, descending: true, comparer: null).Apply(values, null).Should().Equal(3, 2, 1);
-        new Sort<int, int>(v => v, descending: false, comparer: null).Apply(values.AsQueryable(), null).Should().Equal(1, 2, 3);
-        new Sort<int, int>(v => v, descending: true, comparer: null).Apply(values.AsQueryable(), null).Should().Equal(3, 2, 1);
+        new Sort<int, int>(v => v, descending: false).Apply(values, null).Should().Equal(1, 2, 3);
+        new Sort<int, int>(v => v, descending: true).Apply(values, null).Should().Equal(3, 2, 1);
+        new Sort<int, int>(v => v, descending: false).Apply(values.AsQueryable(), null).Should().Equal(1, 2, 3);
+        new Sort<int, int>(v => v, descending: true).Apply(values.AsQueryable(), null).Should().Equal(3, 2, 1);
     }
 
     [Fact]
@@ -149,13 +94,10 @@ public class PatientDevicePriorityTests
         var snapshot = keys.Snapshot(device);
 
         keys.Snapshot(device).Should().Equal(snapshot);
-        keys.Snapshot(Cgm(id: Guid.NewGuid(), rank: 1, start: new DateOnly(2026, 1, 1), created: Created.AddDays(1), serial: "s", catalog: "c", model: "m"))
-            .Should().Equal(snapshot, "the id and the creation time never change");
+        keys.Snapshot(Cgm(id: Guid.NewGuid(), rank: 1, start: new DateOnly(2026, 1, 1), created: Created.AddDays(1), serial: "t", catalog: "d", model: "n"))
+            .Should().Equal(snapshot, "the id and the creation time never change, and the serial, catalog id and model are not keys");
         keys.Snapshot(Cgm(rank: 2, start: new DateOnly(2026, 1, 1), serial: "s", catalog: "c", model: "m")).Should().NotEqual(snapshot);
         keys.Snapshot(Cgm(rank: 1, start: new DateOnly(2026, 1, 2), serial: "s", catalog: "c", model: "m")).Should().NotEqual(snapshot);
-        keys.Snapshot(Cgm(rank: 1, start: new DateOnly(2026, 1, 1), serial: "t", catalog: "c", model: "m")).Should().NotEqual(snapshot);
-        keys.Snapshot(Cgm(rank: 1, start: new DateOnly(2026, 1, 1), serial: "s", catalog: "d", model: "m")).Should().NotEqual(snapshot);
-        keys.Snapshot(Cgm(rank: 1, start: new DateOnly(2026, 1, 1), serial: "s", catalog: "c", model: "n")).Should().NotEqual(snapshot);
     }
 
     [Fact]
@@ -167,10 +109,12 @@ public class PatientDevicePriorityTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Two_unranked_cgms_created_together_win_a_bucket_whatever_ids_they_were_given(bool primaryHasLowerId)
+    public void Of_two_unranked_cgms_saved_together_the_lower_id_wins_a_bucket_whatever_their_serials(bool primaryHasLowerId)
     {
-        var primary = Cgm(id: primaryHasLowerId ? LowId : HighId, serial: "demo-cgm", model: "G7");
-        var comparison = Cgm(id: primaryHasLowerId ? HighId : LowId, serial: "demo-cgm-secondary", model: "G6");
+        var start = new DateOnly(2026, 6, 15);
+        var primary = Cgm(id: primaryHasLowerId ? LowId : HighId, start: start, serial: "demo-cgm", catalog: "dexcom-g7", model: "G7");
+        var comparison = Cgm(id: primaryHasLowerId ? HighId : LowId, start: start, serial: "demo-cgm-secondary", catalog: "dexcom-g6", model: "G6");
+        var winner = primaryHasLowerId ? primary : comparison;
         var at = new DateTime(2026, 6, 15, 12, 0, 0, DateTimeKind.Utc);
         SensorGlucose[] readings =
         [
@@ -179,7 +123,47 @@ public class PatientDevicePriorityTests
         ];
 
         CanonicalGlucoseStream.Select(readings, [comparison, primary])
-            .Should().ContainSingle().Which.PatientDeviceId.Should().Be(primary.Id);
-        new[] { comparison, primary }.InPriorityOrder().Should().Equal(primary, comparison);
+            .Should().ContainSingle().Which.PatientDeviceId.Should().Be(winner.Id);
+        CanonicalGlucoseStream.Select(readings, [primary, comparison])
+            .Should().ContainSingle().Which.PatientDeviceId.Should().Be(winner.Id);
+        V041Order([comparison, primary]).First().Should().Be(winner);
     }
+
+    /// <summary>
+    /// Every order of a set of CGMs with ties on rank, start date and creation time is the order v0.4.1's
+    /// stream gave them, so no tenant's chosen CGM changes on an upgrade from it.
+    /// </summary>
+    [Fact]
+    public void Every_device_set_orders_as_v0_4_1_ordered_it()
+    {
+        var random = new Random(6176);
+        int?[] ranks = [null, null, 0, 1];
+        DateOnly?[] starts = [null, new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 1)];
+        DateTime[] created = [Created, Created, Created.AddMilliseconds(1)];
+        string?[] texts = [null, "a", "B", "demo-cgm", "demo-cgm-secondary"];
+        for (var set = 0; set < 2000; set++)
+        {
+            var devices = Enumerable.Range(0, random.Next(2, 6)).Select(_ => Cgm(
+                id: Guid.CreateVersion7(Created),
+                rank: ranks[random.Next(ranks.Length)],
+                start: starts[random.Next(starts.Length)],
+                created: created[random.Next(created.Length)],
+                serial: texts[random.Next(texts.Length)],
+                catalog: texts[random.Next(texts.Length)],
+                model: texts[random.Next(texts.Length)] ?? "M")).ToList();
+
+            var expected = V041Order(devices).ToList();
+            devices.InPriorityOrder().Should().Equal(expected);
+            devices.AsQueryable().InPriorityOrder(NewKeys()).Should().Equal(expected);
+        }
+    }
+
+    /// <summary>The order v0.4.1's <c>CanonicalGlucoseStream.BuildPriorityMap</c> gave the CGMs, as it was written there.</summary>
+    private static IEnumerable<PatientDevice> V041Order(IEnumerable<PatientDevice> devices) => devices
+        .OrderBy(d => d.Rank == null)
+        .ThenBy(d => d.Rank)
+        .ThenByDescending(d => d.StartDate.HasValue)
+        .ThenByDescending(d => d.StartDate)
+        .ThenByDescending(d => d.CreatedAt)
+        .ThenBy(d => d.Id);
 }
