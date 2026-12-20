@@ -175,11 +175,15 @@ internal class EntryReadService : IEntryStore
     }
 
     /// <inheritdoc />
-    public async Task<Entry?> GetCurrentAsync(CancellationToken ct = default)
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout serves the newest entry by date, so one dated hours ahead is
+    /// current there until its date passes; a reading dated after <paramref name="notAfter"/> is not.
+    /// </remarks>
+    public async Task<Entry?> GetCurrentAsync(DateTime notAfter, CancellationToken ct = default)
     {
         var (source, excludeDemo) = ResolveDemoFilter();
         var results = await _sgRepo.GetForEntriesAsync(
-            from: null, to: null, device: null, source: source,
+            from: null, to: notAfter, device: null, source: source,
             limit: 1, offset: 0, descending: true, ct: ct, streams: Canonical(excludeDemo));
 
         var sg = results.FirstOrDefault();

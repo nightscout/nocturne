@@ -198,7 +198,7 @@ public class EntryReadServiceTests
                 It.IsAny<int>(), 0, true, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(new[] { sg });
 
-        var result = await _sut.GetCurrentAsync();
+        var result = await _sut.GetCurrentAsync(Now);
 
         Assert.NotNull(result);
         Assert.Equal("sgv", result.Type);
@@ -214,9 +214,32 @@ public class EntryReadServiceTests
                 It.IsAny<int>(), 0, true, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(Enumerable.Empty<SensorGlucose>());
 
-        var result = await _sut.GetCurrentAsync();
+        var result = await _sut.GetCurrentAsync(Now);
 
         Assert.Null(result);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task GetCurrentAsync_IgnoresAReadingDatedAfterTheBound_AndKeepsOneAtIt()
+    {
+        var bound = Now.AddMinutes(5);
+        var stored = new[]
+        {
+            MakeSg(Now.AddHours(3), 300),
+            MakeSg(Now.AddMinutes(4), 110),
+            MakeSg(Now.AddMinutes(-5), 100),
+        };
+        _sgRepo.Setup(r => r.GetForEntriesAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), 0, true, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync((DateTime? _, DateTime? to, string? _, string? _, int limit, int _, bool _,
+                    DateTime? _, Guid? _, CancellationToken _, Guid? _, GlucoseStreams _) =>
+                stored.Where(r => r.Timestamp <= to).Take(limit).ToList());
+
+        (await _sut.GetCurrentAsync(bound))!.Sgv.Should().Be(110);
+
+        (await _sut.GetCurrentAsync(Now.AddMinutes(-1)))!.Sgv.Should().Be(100);
     }
 
     #endregion
@@ -853,11 +876,11 @@ public class EntryReadServiceTests
         var realSg = MakeSg(Now.AddMinutes(-1), 120, dataSource: "xdrip");
 
         _sgRepo.Setup(r => r.GetForEntriesAsync(
-                null, null, null, null, 1, 0, true, null, null,
+                null, Now, null, null, 1, 0, true, null, null,
                 It.IsAny<CancellationToken>(), null, GlucoseStreams.CanonicalExcludingEphemeral))
             .ReturnsAsync(new[] { realSg });
 
-        var result = await _sut.GetCurrentAsync();
+        var result = await _sut.GetCurrentAsync(Now);
 
         Assert.NotNull(result);
         Assert.Equal(120, result.Sgv);
