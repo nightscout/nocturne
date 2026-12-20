@@ -866,7 +866,7 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
         bool? limited = null;
         invites.Setup(i => i.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
-                It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
+                It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
                 It.IsAny<int?>(), It.IsAny<bool>()))
             .Callback((Guid _, Guid _, IEnumerable<string> g, List<Guid> _, DateTime? e, string _, List<string>? _, string? _, int _, int? _, bool l) =>
             {

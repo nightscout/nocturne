@@ -36,11 +36,11 @@ internal sealed class DuplicateFlagAuditJob(ILogger<DuplicateFlagAuditJob> logge
         {
             logger.LogWarning(
                 "Duplicate flags disagreed with their links for tenant {TenantSlug} in {RecordType}: {FlaggedNotDuplicate} flagged with no non-primary link, {DuplicateNotFlagged} with a non-primary link not flagged; {Repaired} repaired",
-                run.Tenant.Slug, table.RecordType, table.FlaggedNotDuplicate, table.DuplicateNotFlagged, table.Repaired);
+                run.Tenant?.Slug, table.RecordType, table.FlaggedNotDuplicate, table.DuplicateNotFlagged, table.Repaired);
         }
 
         if (drift.Count == 0)
-            logger.LogDebug("Duplicate flags agree with their links for tenant {TenantSlug}", run.Tenant.Slug);
+            logger.LogDebug("Duplicate flags agree with their links for tenant {TenantSlug}", run.Tenant?.Slug);
 
         return JobOutcome.Resume(null, run.StartedAt + Interval);
     }

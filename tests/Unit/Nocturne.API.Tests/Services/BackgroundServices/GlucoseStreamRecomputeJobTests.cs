@@ -6,6 +6,7 @@ using Nocturne.API.Services.BackgroundServices;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.BackgroundServices;
@@ -36,6 +37,29 @@ public class GlucoseStreamRecomputeJobTests
 
         _glucose.Verify(g => g.RecomputeStreamsAsync(true, It.IsAny<CancellationToken>()), Times.Once);
         _glucose.Verify(g => g.RecomputeStreamsAsync(false, It.IsAny<CancellationToken>()), Times.Never);
+        outcome.Should().Be(JobOutcome.Resume(null, Now + TimeSpan.FromDays(1)));
+    }
+
+    [Fact]
+    public async Task A_run_logs_the_tenant_slug_when_readings_changed()
+    {
+        _glucose.Setup(g => g.RecomputeStreamsAsync(true, It.IsAny<CancellationToken>())).ReturnsAsync(4);
+        var logger = new ListLogger<GlucoseStreamRecomputeJob>();
+
+        await RunAsync(new GlucoseStreamRecomputeJob(logger));
+
+        logger.Messages.Should().ContainSingle().Which.Should().Contain("tenant t: 4 readings changed");
+    }
+
+    [Fact]
+    public async Task A_run_with_no_tenant_finishes_and_logs_nothing_when_no_reading_changed()
+    {
+        _glucose.Setup(g => g.RecomputeStreamsAsync(true, It.IsAny<CancellationToken>())).ReturnsAsync(0);
+        var logger = new ListLogger<GlucoseStreamRecomputeJob>();
+
+        var outcome = await RunAsync(new GlucoseStreamRecomputeJob(logger), tenant: false);
+
+        logger.Messages.Should().BeEmpty();
         outcome.Should().Be(JobOutcome.Resume(null, Now + TimeSpan.FromDays(1)));
     }
 
@@ -76,11 +100,11 @@ public class GlucoseStreamRecomputeJobTests
     public void An_inactive_tenants_row_is_not_claimed() =>
         new GlucoseStreamRecomputeJob(NullLogger<GlucoseStreamRecomputeJob>.Instance).SkipsInactiveTenants.Should().BeTrue();
 
-    private async Task<JobOutcome> RunAsync(IScheduledJob job)
+    private async Task<JobOutcome> RunAsync(IScheduledJob job, bool tenant = true)
     {
         await using var services = new ServiceCollection().AddSingleton(_glucose.Object).BuildServiceProvider();
-        var tenant = new TenantContext(Guid.CreateVersion7(), "t", "T", true, IsDemo: false);
+        var context = tenant ? new TenantContext(Guid.CreateVersion7(), "t", "T", true, IsDemo: false) : null;
         return await job
-            .RunAsync(new JobRun(tenant, null, 0, services, Now), CancellationToken.None);
+            .RunAsync(new JobRun(context, null, 0, services, Now), CancellationToken.None);
     }
 }

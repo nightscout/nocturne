@@ -18,7 +18,7 @@ public class ConnectorFoodEntryImportValidator : AbstractValidator<ConnectorFood
         RuleFor(x => x.ExternalFoodId).MaximumLength(ColumnLengths.ConnectorFoodEntry.ExternalFoodId);
         RuleFor(x => x.MealName).MaximumLength(ColumnLengths.ConnectorFoodEntry.MealName);
         RuleFor(x => x.ServingDescription).MaximumLength(ColumnLengths.ConnectorFoodEntry.ServingDescription);
-        RuleFor(x => x.Food).SetValidator(new ConnectorFoodImportValidator());
+        RuleFor(x => x.Food).SetInheritanceValidator(v => v.Add(new ConnectorFoodImportValidator()));
         RuleForEach(x => x.Nutrients).SetValidator(new FoodNutrientValidator());
     }
 }
