@@ -38,6 +38,8 @@
   import RecoveryNextStep from "#lib/components/auth/RecoveryNextStep.svelte";
   import FirstRecoveryCodes from "#lib/components/auth/FirstRecoveryCodes.svelte";
   import OidcProviderButtons from "#lib/components/auth/OidcProviderButtons.svelte";
+  import { choiceKey } from "#lib/components/auth/provider-choice.js";
+  import type { OidcProviderInfo } from "@nocturne/api-client";
   import { goToReturnUrl } from "#lib/navigation/return-url.js";
   import { page } from "$app/state";
 
@@ -167,10 +169,11 @@
   }
 
   /** Starts linking a provider. The API refuses a GET for this, so it is a command, not a link. */
-  async function handleLinkProvider(providerId: string) {
-    if (isRegistering || isLinking) return;
+  async function handleLinkProvider(provider: OidcProviderInfo) {
+    const providerId = provider.id;
+    if (isRegistering || isLinking || !providerId) return;
     isLinking = true;
-    selectedProvider = providerId;
+    selectedProvider = choiceKey(provider);
     errorMessage = null;
     sessionEnded = false;
 

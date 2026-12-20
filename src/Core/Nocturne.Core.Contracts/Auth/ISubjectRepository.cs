@@ -414,6 +414,12 @@ public interface ISubjectRepository
     Task<int> CountStrandedByProviderAsync(Guid providerId, CancellationToken ct);
 
     /// <summary>
+    /// The upstream providers of the working Nocturne Relay identities, on any tenant: each once, with
+    /// null for an identity that recorded none.
+    /// </summary>
+    Task<IReadOnlyList<string?>> ListWorkingRelayUpstreamsAsync(CancellationToken ct);
+
+    /// <summary>
     /// How many subjects holding a working identity at <paramref name="providerId"/>, on any tenant,
     /// would sign in only through Nocturne Relay if that provider went away: no passkey, no other
     /// working identity but relay identities, and at least one of those.

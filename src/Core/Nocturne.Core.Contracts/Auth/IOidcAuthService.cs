@@ -18,16 +18,23 @@ public interface IOidcAuthService
     /// <param name="providerId">OIDC provider ID (null = use default)</param>
     /// <param name="returnUrl">URL to return to after login</param>
     /// <param name="tenantSlug">Tenant the login is being performed against</param>
+    /// <param name="upstream">
+    /// For Nocturne Relay, the upstream provider to sign in with, past the relay's chooser; null for
+    /// the chooser, and for every other provider.
+    /// </param>
     /// <returns>Authorization request containing URL and state</returns>
     /// <remarks>
     /// The state is always generated and cryptographically protected here. There is deliberately
     /// no caller-supplied override: the callback trusts the intent and subject the state carries.
     /// </remarks>
-    /// <exception cref="InvalidOperationException">Thrown when the provider is not found, not configured, or not enabled.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the provider is not found, not configured, or not enabled, or does not offer <paramref name="upstream"/>.
+    /// </exception>
     Task<OidcAuthorizationRequest> GenerateAuthorizationUrlAsync(
         Guid? providerId,
         string? returnUrl = null,
-        string? tenantSlug = null
+        string? tenantSlug = null,
+        string? upstream = null
     );
 
     /// <summary>
@@ -137,9 +144,10 @@ public interface IOidcAuthService
     /// <param name="subjectId">The currently authenticated subject's ID.</param>
     /// <param name="returnUrl">URL to return to after the linking flow completes.</param>
     /// <param name="tenantSlug">Optional tenant slug for subdomain-scoped deployments.</param>
+    /// <param name="upstream">As for <see cref="GenerateAuthorizationUrlAsync"/>.</param>
     /// <returns>Authorization request containing URL and state for CSRF verification.</returns>
     Task<OidcAuthorizationRequest> GenerateLinkAuthorizationUrlAsync(
-        Guid providerId, Guid subjectId, string? returnUrl = null, string? tenantSlug = null);
+        Guid providerId, Guid subjectId, string? returnUrl = null, string? tenantSlug = null, string? upstream = null);
 
     /// <summary>
     /// Handle the OIDC callback for an account-linking flow initiated by <see cref="GenerateLinkAuthorizationUrlAsync"/>.

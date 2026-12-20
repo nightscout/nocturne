@@ -498,6 +498,10 @@ public class SubjectService : ISubjectService
         _subjects.GetRelayPasskeyStandingAsync(subjectId, CancellationToken.None);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<string?>> ListWorkingRelayUpstreamsAsync() =>
+        _subjects.ListWorkingRelayUpstreamsAsync(CancellationToken.None);
+
+    /// <inheritdoc />
     public Task<int> CountPrimaryAuthFactorsAsync(Guid subjectId) =>
         _subjects.CountPrimaryAuthFactorsAsync(subjectId, CancellationToken.None);
 

@@ -159,16 +159,18 @@ describe("Login page", () => {
       .toHaveTextContent(
         "Nocturne has no account for that sign-in. To get an account, use an invite link."
       );
-    await expect.element(notice).not.toHaveTextContent("You are not a member of this site.");
+    await expect.element(notice).not.toHaveTextContent("Nocturne has no member with this sign-in.");
   });
 
-  it("says the person is not a member when a provider sign-in is refused on a host with a tenant", async () => {
+  it("says the site has no member with the sign-in, and how to add it, when a provider sign-in is refused on a host with a tenant", async () => {
     refusedWith("not_a_member");
 
     const notice = page.getByTestId("sign-in-refused");
     await expect
       .element(notice)
-      .toHaveTextContent("You are not a member of this site. Ask the site owner for access.");
+      .toHaveTextContent(
+        "Nocturne has no member with this sign-in. If this is your site, sign in another way and add this sign-in under Account, Linked sign-in methods. Otherwise ask the site owner for an invite link."
+      );
     await expect.element(notice).not.toHaveTextContent("Nocturne has no account for that sign-in");
     await expect.element(page.getByTestId("request-membership-link")).toBeInTheDocument();
   });

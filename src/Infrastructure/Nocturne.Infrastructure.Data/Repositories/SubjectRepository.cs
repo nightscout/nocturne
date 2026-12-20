@@ -1562,6 +1562,13 @@ public class SubjectRepository : ISubjectRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<string?>> ListWorkingRelayUpstreamsAsync(CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        return await lease.Context.WorkingRelayIdentities().Select(i => i.UpstreamProvider).Distinct().ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<int> CountLeftOnRelayByProviderAsync(Guid providerId, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
