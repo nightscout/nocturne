@@ -35,7 +35,7 @@ vi.mock("#lib/api/predictions.remote.js", () => ({
       },
     });
   }),
-  getPredictionStatus: vi.fn(async () => ({ available: false })),
+  getPredictionStatus: vi.fn(() => remoteQuery(() => ({ available: false }))),
 }));
 
 import { error } from "@sveltejs/kit";
@@ -280,13 +280,12 @@ describe("chart data engine — realtime glucose source", () => {
 
 describe("chart data engine — predictions", () => {
   afterEach(() => {
-    vi.mocked(getPredictionStatus).mockImplementation((async () => ({
-      available: false,
-    })) as never);
+    vi.mocked(getPredictionStatus).mockImplementation((() =>
+      remoteQuery(() => ({ available: false }))) as never);
   });
 
   it("asks for predictions while the service status is still unknown", async () => {
-    vi.mocked(getPredictionStatus).mockImplementation((() => new Promise(() => {})) as never);
+    vi.mocked(getPredictionStatus).mockImplementation((() => pendingQuery()) as never);
     vi.mocked(getPredictions).mockClear();
 
     render(Harness, {
@@ -308,7 +307,7 @@ describe("chart data engine — predictions", () => {
   it("fetches the forecast afresh when a newer reading arrives", async () => {
     vi.useFakeTimers();
     try {
-      vi.mocked(getPredictionStatus).mockImplementation((() => new Promise(() => {})) as never);
+      vi.mocked(getPredictionStatus).mockImplementation((() => pendingQuery()) as never);
       forecast.fetches = 0;
       const withReading = (minutesAgo: number) =>
         transformChartData({

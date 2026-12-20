@@ -9,16 +9,10 @@ const forecast = vi.hoisted(() => ({
   status: { available: true, source: "OrefWasm", missingSetting: null } as Status,
 }));
 
-vi.mock("#lib/api/chart-data.remote.js", () => ({
-  getChartData: vi.fn(async () =>
-    (await import("@nocturne/charts/core")).transformChartData({
-      maxBasalRate: 0,
-      maxIob: 0,
-      minIob: 0,
-      maxCob: 0,
-    })
-  ),
-}));
+vi.mock("#lib/api/chart-data.remote.js", async () => {
+  const { emptyChartDataQuery } = await import("#lib/test-stubs/empty-chart-data.js");
+  return { getChartData: vi.fn(() => emptyChartDataQuery()) };
+});
 vi.mock("#lib/api/predictions.remote.js", async () => {
   const { remoteQueryError } = await import("#lib/test-stubs/remote-resource.js");
   return {

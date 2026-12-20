@@ -1,3 +1,4 @@
+import { pendingQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
@@ -32,10 +33,10 @@ vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
   };
 });
 vi.mock("#lib/api/generated/batteries.generated.remote.js", () => ({
-  getCurrentBatteryStatus: () => new Promise(() => {}),
+  getCurrentBatteryStatus: () => pendingQuery(),
 }));
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
-  getMultiPeriodStatistics: () => new Promise(() => {}),
+  getMultiPeriodStatistics: () => pendingQuery(),
 }));
 
 import WidgetGrid from "./WidgetGrid.svelte";

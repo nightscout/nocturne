@@ -1,20 +1,15 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { describe, it, expect, vi, afterEach } from "vitest";
 
-vi.mock("#lib/api/chart-data.remote.js", () => ({
-  getChartData: vi.fn(async () =>
-    (await import("@nocturne/charts/core")).transformChartData({
-      maxBasalRate: 0,
-      maxIob: 0,
-      minIob: 0,
-      maxCob: 0,
-    })
-  ),
-}));
+vi.mock("#lib/api/chart-data.remote.js", async () => {
+  const { emptyChartDataQuery } = await import("#lib/test-stubs/empty-chart-data.js");
+  return { getChartData: vi.fn(() => emptyChartDataQuery()) };
+});
 vi.mock("#lib/api/predictions.remote.js", () => ({
-  getPredictions: vi.fn(async () => null),
-  getPredictionStatus: vi.fn(async () => ({ available: false })),
+  getPredictions: vi.fn(() => remoteQuery(() => null)),
+  getPredictionStatus: vi.fn(() => remoteQuery(() => ({ available: false }))),
 }));
 
 import { MealPeriod } from "#lib/api/index.js";
