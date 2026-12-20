@@ -218,7 +218,7 @@ public static class SoftDeleteRestoreExtensions
                 : [];
 
             return new GroupRestore<TEntity>(
-                restoring, conflicts, copies, repoint.Promoted, repoint.Reidentified, streamPromoted);
+                restoring, conflicts, copies, repoint.Promoted, repoint.Reidentified, [.. repoint.StreamPromoted.Union(streamPromoted)]);
         }, ct: ct);
 
     /// <summary>

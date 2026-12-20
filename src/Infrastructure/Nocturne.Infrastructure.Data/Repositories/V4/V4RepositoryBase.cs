@@ -1274,10 +1274,11 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>The live records of <paramref name="ids"/>.</summary>
     private async Task<IReadOnlyList<TModel>> LoadAsync(
-        NocturneDbContext ctx, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        NocturneDbContext ctx, IReadOnlyCollection<Guid> ids, CancellationToken ct,
+        Func<IQueryable<TEntity>, IQueryable<TEntity>>? narrow = null) =>
         ids.Count == 0
             ? []
-            : (await ctx.Set<TEntity>().AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(ct))
+            : (await (narrow ?? (rows => rows))(ctx.Set<TEntity>().AsNoTracking().Where(e => ids.Contains(e.Id))).ToListAsync(ct))
                 .Select(ToDomain).ToList();
 
     /// <inheritdoc cref="Core.Contracts.V4.Repositories.IV4Repository{T}.CountAsync" />
@@ -1365,7 +1366,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             await RaiseBroadcastAsync([], updated, result.Entities.Select(ToDomain).ToList(), origin, ct, promoted: promoted, reannounced: true);
         }
 
-        await AnnouncePromotedAsync(result.StreamPromoted, [], origin, ct);
+        await AnnouncePromotedAsync(result.StreamPromoted, result.Collapsed ? [] : [.. result.Promoted, .. result.Reidentified], origin, ct);
 
         return result.Count;
     }
@@ -1553,7 +1554,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <summary>
     /// Announces rows a committed write made canonical in place of the rows it displaced, as a write of
     /// them: the stream a reader follows now shows them, and no earlier event told it of them. A row in
-    /// <paramref name="broadcast"/> is left out, as the write's own broadcast told of it.
+    /// <paramref name="broadcast"/> is left out, as the write's own broadcast told of it, and so is a row a
+    /// later change of the same write made secondary again.
     /// </summary>
     protected async Task AnnouncePromotedAsync(
         IReadOnlyCollection<Guid> ids, IReadOnlyCollection<Guid> broadcast, WriteOrigin origin, CancellationToken ct)
@@ -1563,8 +1565,15 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             return;
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        await RaiseBroadcastAsync(await LoadAsync(ctx, unannounced, ct), [], [], origin, ct, reannounced: true);
+        await RaiseBroadcastAsync(await LoadAsync(ctx, unannounced, ct, Announceable), [], [], origin, ct, reannounced: true);
     }
+
+    /// <summary>
+    /// Narrows the rows <see cref="AnnouncePromotedAsync"/> loads to those still worth announcing. A type
+    /// overrides it when a later change of the same write can undo a promotion, as a stream flag made
+    /// secondary again does. Default every row.
+    /// </summary>
+    protected virtual IQueryable<TEntity> Announceable(IQueryable<TEntity> rows) => rows;
 
     /// <summary>
     /// Runs first inside the bulk write's transaction, before any row is written. Default nothing.

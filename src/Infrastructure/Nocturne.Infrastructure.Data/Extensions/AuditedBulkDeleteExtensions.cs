@@ -337,7 +337,7 @@ public static class AuditedBulkDeleteExtensions
         var streamPromoted = typeof(T) == typeof(SensorGlucoseEntity)
             ? await GlucoseStreamFlags.AfterRowsChangedAsync(context, written, ct)
             : [];
-        return (total, hiddenTotal, repoint, streamPromoted);
+        return (total, hiddenTotal, repoint, [.. repoint.StreamPromoted.Union(streamPromoted)]);
 
         async Task<int> StampAsync(IQueryable<T> source, IEnumerable<Guid> toStamp, int firstGroup, CancellationToken token)
         {

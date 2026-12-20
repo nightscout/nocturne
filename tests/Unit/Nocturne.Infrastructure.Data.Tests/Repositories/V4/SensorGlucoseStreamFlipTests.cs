@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
@@ -12,6 +13,7 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -402,6 +404,171 @@ public class SensorGlucoseStreamFlipTests : IDisposable
         (await StampAsync(ahead.Id)).Should().Be(demotedBefore);
     }
 
+    /// <summary>
+    /// A duplicate group of a device's reading and a relay's copy of it at one instant, and another
+    /// stream's reading a minute on. Only the readings the rule keeps are canonical.
+    /// </summary>
+    private async Task<(SensorGlucoseEntity Device, SensorGlucoseEntity Copy, SensorGlucoseEntity Other, Guid Canonical)> SeedGroupAsync(
+        Guid deviceReading, Guid copy, Guid other)
+    {
+        SensorGlucoseEntity Row(string source, int minute, Guid device, string legacyId) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TestTenantId,
+            Timestamp = At.AddMinutes(minute),
+            Mgdl = 120,
+            DataSource = source,
+            Device = "sensor",
+            PatientDeviceId = device,
+            LegacyId = legacyId,
+        };
+
+        var primary = Row("a-cgm", 0, deviceReading, "legacy-device");
+        var relayCopy = Row(DataSources.NightscoutConnector, 0, copy, "legacy-copy");
+        var otherStream = Row("b-cgm", 1, other, "legacy-other");
+        _context.SensorGlucose.AddRange(primary, relayCopy, otherStream);
+        var canonical = await DuplicateGroups.LinkAsync(_context, RecordType.SensorGlucose, primary.Id, relayCopy.Id);
+        return (primary, relayCopy, otherStream, canonical);
+    }
+
+    [Fact]
+    public async Task A_source_delete_whose_repoint_hands_the_bucket_to_another_stream_announces_that_reading_once()
+    {
+        var (device, copy, other, _) = await SeedGroupAsync(_firstDevice, _thirdDevice, _secondDevice);
+        (await ShownAsync()).Should().Equal(device.Id);
+        var before = await StampAsync(other.Id);
+        await Task.Delay(20);
+
+        await _glucose.DeleteFromSourceAsync("a-cgm", ["legacy-device"], WriteOrigin.Live);
+
+        (await ShownAsync()).Should().Equal(other.Id);
+        (await SecondaryAsync(copy.Id)).Should().BeTrue();
+        (await StampAsync(other.Id)).Should().BeAfter(before);
+        _changes.Created.Should().Equal(other.Id);
+    }
+
+    [Fact]
+    public async Task A_restore_whose_repoint_hands_the_bucket_to_another_stream_announces_that_reading_and_the_restored_one_once()
+    {
+        var (device, copy, other, _) = await SeedGroupAsync(_thirdDevice, _firstDevice, _secondDevice);
+        (await ShownAsync()).Should().Equal(other.Id);
+        await _glucose.DeleteFromSourceAsync("a-cgm", ["legacy-device"], WriteOrigin.Live);
+        (await ShownAsync()).Should().Equal(copy.Id);
+        await Task.Delay(20);
+        var before = await StampAsync(other.Id);
+        _changes.Created.Clear();
+
+        await _glucose.RestoreAsync(device.Id, WriteOrigin.Live);
+
+        (await ShownAsync()).Should().Equal(other.Id);
+        (await StampAsync(other.Id)).Should().BeAfter(before);
+        _changes.Created.Should().BeEquivalentTo([device.Id, other.Id], "the restored reading and the one the repoint made canonical, each once");
+    }
+
+    [Fact]
+    public async Task A_repick_the_background_runs_stamps_the_reading_it_promotes_and_hands_back_no_stream_ids()
+    {
+        var (device, copy, other, canonical) = await SeedGroupAsync(_firstDevice, _thirdDevice, _secondDevice);
+        await _context.SensorGlucose.Where(e => e.Id == device.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.DeletedAt, DateTime.UtcNow));
+        var before = await StampAsync(other.Id);
+        await Task.Delay(20);
+
+        var promoted = await _context.ExecuteInTransactionAsync(
+            token => DuplicateGroupPrimaries.RepickAsync(_context, RecordType.SensorGlucose, [canonical], token));
+
+        promoted.Should().BeEquivalentTo([copy.Id], "a repick hands back the live copies made primary, not the readings a flag move made canonical");
+        (await ShownAsync()).Should().Equal(other.Id);
+        (await StampAsync(other.Id)).Should().BeAfter(before);
+    }
+
+    /// <summary>
+    /// The insert ignores <c>IsSecondaryStream</c> (<c>GlucoseConfigurations</c>), and the stream writer recomputes
+    /// only visible readings, so a hidden copy is marked secondary by hand.
+    /// </summary>
+    private Task MarkSecondaryAsync(Guid id) =>
+        _context.SensorGlucose.Where(e => e.Id == id).ExecuteUpdateAsync(s => s.SetProperty(e => e.IsSecondaryStream, true));
+
+    [Fact]
+    public async Task A_source_delete_announces_a_copy_its_repoint_promotes_once_as_the_update_it_is()
+    {
+        var (_, copy, _, _) = await SeedGroupAsync(_firstDevice, _firstDevice, _secondDevice);
+        await MarkSecondaryAsync(copy.Id);
+
+        await _glucose.DeleteFromSourceAsync("a-cgm", ["legacy-device"], WriteOrigin.Live);
+
+        (await ShownAsync()).Should().Equal(copy.Id);
+        (await SecondaryAsync(copy.Id)).Should().BeFalse();
+        _changes.Updated.Should().Equal(copy.Id);
+        _changes.Created.Should().BeEmpty("the promoted copy is announced as an update, and not again as a promotion");
+    }
+
+    [Fact]
+    public async Task A_collapsed_source_delete_announces_a_copy_its_repoint_makes_canonical_once()
+    {
+        var (_, copy, _, _) = await SeedGroupAsync(_firstDevice, _firstDevice, _secondDevice);
+        await MarkSecondaryAsync(copy.Id);
+        var fillers = Enumerable.Range(0, AuditedBulkDeleteExtensions.BroadcastMaterializationCap + 1).Select(i => new SensorGlucoseEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TestTenantId,
+            Timestamp = At.AddHours(2).AddMinutes(i),
+            Mgdl = 100,
+            DataSource = "a-cgm",
+            Device = "sensor",
+            PatientDeviceId = _firstDevice,
+            LegacyId = $"legacy-filler-{i}",
+        }).ToList();
+        _context.SensorGlucose.AddRange(fillers);
+        await _context.SaveChangesAsync();
+
+        await _glucose.DeleteFromSourceAsync(
+            "a-cgm", ["legacy-device", .. fillers.Select(f => f.LegacyId!)], WriteOrigin.Live);
+
+        (await ShownAsync()).Should().Equal(copy.Id);
+        _changes.Created.Should().Equal(copy.Id);
+        _changes.Updated.Should().BeEmpty("a collapsed delete sends no per-row update");
+    }
+
+    [Fact]
+    public async Task An_announcement_leaves_out_a_reading_that_is_secondary_again()
+    {
+        var (device, _, other, _) = await SeedGroupAsync(_firstDevice, _thirdDevice, _secondDevice);
+        var announcer = new Announcer(
+            new TestNocturneDbContextFactory(_context), _changes, _sink);
+
+        await announcer.AnnounceAsync([device.Id, other.Id]);
+
+        _changes.Created.Should().BeEquivalentTo([device.Id], "the other reading is secondary, so a later change demoted it");
+    }
+
+    [Fact]
+    public async Task A_flag_repair_that_changes_no_duplicate_flag_recomputes_no_bucket()
+    {
+        var (device, copy, other, _) = await SeedGroupAsync(_firstDevice, _thirdDevice, _secondDevice);
+        await _context.SensorGlucose.Where(e => e.Id == other.Id).ExecuteUpdateAsync(s => s.SetProperty(e => e.IsSecondaryStream, false));
+
+        var repaired = await _context.ExecuteInTransactionAsync(
+            token => DuplicateGroupPrimaries.RepairFlagsAsync(_context, RecordType.SensorGlucose, [device.Id, copy.Id], token));
+
+        repaired.Should().Be(0);
+        (await SecondaryAsync(other.Id)).Should().BeFalse("only a moved duplicate flag recomputes its bucket");
+    }
+
+    [Fact]
+    public async Task A_flag_repair_counts_the_duplicate_flags_it_rewrites_and_stamps_nothing()
+    {
+        var (device, copy, other, _) = await SeedGroupAsync(_firstDevice, _thirdDevice, _secondDevice);
+        await _context.SensorGlucose.Where(e => e.Id == copy.Id).ExecuteUpdateAsync(s => s.SetProperty(e => e.IsDuplicate, false));
+        var before = await StampAsync(other.Id);
+
+        var repaired = await _context.ExecuteInTransactionAsync(
+            token => DuplicateGroupPrimaries.RepairFlagsAsync(_context, RecordType.SensorGlucose, [device.Id, copy.Id], token));
+
+        repaired.Should().Be(1);
+        (await StampAsync(other.Id)).Should().Be(before);
+    }
+
     private async Task AddLedgerRowAsync(string job, DateTime? nextDueAt)
     {
         _context.JobLedger.Add(new JobLedgerEntity
@@ -428,9 +595,18 @@ public class SensorGlucoseStreamFlipTests : IDisposable
         }
     }
 
+    private sealed class Announcer(INocturneDbContextFactory contexts, IRecordChangePublisher changes, IDataEventSink<Entry> sink)
+        : SensorGlucoseRepository(
+            contexts, Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<SensorGlucoseRepository>.Instance, changes, sink)
+    {
+        public Task AnnounceAsync(IReadOnlyCollection<Guid> ids) => AnnouncePromotedAsync(ids, [], WriteOrigin.Live, CancellationToken.None);
+    }
+
     private sealed class CapturingChanges : IRecordChangePublisher
     {
         public List<Guid> Created { get; } = [];
+
+        public List<Guid> Updated { get; } = [];
 
         public int Batches { get; private set; }
 
@@ -442,6 +618,8 @@ public class SensorGlucoseStreamFlipTests : IDisposable
                 Batches++;
             Created.AddRange(batch.Changes.Where(c => c.RecordType == typeof(SensorGlucose))
                 .SelectMany(c => c.Created.Select(r => ((SensorGlucose)r).Id)));
+            Updated.AddRange(batch.Changes.Where(c => c.RecordType == typeof(SensorGlucose))
+                .SelectMany(c => c.Updated.Select(r => ((SensorGlucose)r).Id)));
             return Task.CompletedTask;
         }
     }
