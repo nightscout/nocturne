@@ -111,9 +111,10 @@ public sealed class PatientTimezoneChangeTests : IDisposable
             await Onboarding().SetAsync(TenantId, OwnerId, "mmol", timezone!);
     }
 
-    private void VerifyReacted(int times)
+    private void VerifyReacted(int times, int patientRecordClears = 0)
     {
         _tenantCache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.EHbA1c, It.IsAny<CancellationToken>()), Times.Exactly(times));
+        _tenantCache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.PatientRecord, It.IsAny<CancellationToken>()), Times.Exactly(patientRecordClears));
         _reresolver.Verify(r => r.AfterProfilesChangedAsync(It.IsAny<CancellationToken>()), Times.Exactly(times));
         _tenantCache.VerifyNoOtherCalls();
     }
@@ -217,7 +218,7 @@ public sealed class PatientTimezoneChangeTests : IDisposable
 
         await repo.UpdateAsync(record, WriteOrigin.Live);
 
-        VerifyReacted(1);
+        VerifyReacted(1, patientRecordClears: 1);
     }
 
     private async Task StoreAsync(string? timezone)

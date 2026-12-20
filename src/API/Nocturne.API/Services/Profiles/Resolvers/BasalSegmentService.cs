@@ -88,7 +88,7 @@ internal sealed class BasalSegmentService : IBasalSegmentService
             : [.. active.Select(s => s with { ProfileName = specProfile, Schedules = null })];
 
         // Sequential: see INocturneDbContextFactory.
-        var patientTimezone = (await _patientRecordRepo.GetAsync(ct))?.Timezone;
+        var patientTimezone = await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct);
         var byProfile = new Dictionary<string, ProfileResources>(StringComparer.Ordinal);
         foreach (var name in spans.Select(s => s.ProfileName).Distinct(StringComparer.Ordinal))
         {

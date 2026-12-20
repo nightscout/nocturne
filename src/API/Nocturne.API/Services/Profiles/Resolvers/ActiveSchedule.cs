@@ -48,7 +48,7 @@ internal static class ActiveSchedule
         var adjustment = await active.GetCircadianAdjustmentAsync(timeMills, ct);
         return await ResolveAsync(
             timeMills, profileName, snapshot, adjustment, repo, versions, storedEntries, snapshotEntries, therapyRepo,
-            (await patientRecordRepo.GetAsync(ct))?.Timezone, ct);
+            await versions.GetPatientTimezoneAsync(patientRecordRepo, ct), ct);
     }
 
     /// <summary>
