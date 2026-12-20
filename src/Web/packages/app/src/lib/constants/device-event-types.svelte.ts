@@ -1,7 +1,11 @@
 import { DeviceEventType } from "#lib/api/index.js";
+import { labelFor } from "#lib/components/ui/enum-value.js";
 import { isOneOf } from "#lib/utils/type-guards.js";
 
-/** All DeviceEventType values in display order. */
+/**
+ * The DeviceEventType values a person can record, in display order: every one but `Unknown`, which
+ * only a read gives.
+ */
 export const DEVICE_EVENT_TYPES: readonly DeviceEventType[] = [
   DeviceEventType.SensorStart,
   DeviceEventType.SensorChange,
@@ -54,13 +58,14 @@ function deviceEventTypeLabels(): Record<DeviceEventType, string> {
     [DeviceEventType.BolusMaxChanged]: "Bolus max changed",
     [DeviceEventType.BasalMaxChanged]: "Basal max changed",
     [DeviceEventType.ProfileSwitch]: "Profile switch",
+    [DeviceEventType.Unknown]: "Unknown device event",
   };
 }
 
 /** Get the human-readable label for a device event type, falling back to the raw value. */
 export function getDeviceEventTypeLabel(type: string | undefined): string {
   if (!type) return "";
-  return isOneOf(DEVICE_EVENT_TYPES, type) ? deviceEventTypeLabels()[type] : type;
+  return labelFor(deviceEventTypeLabels(), type) ?? type;
 }
 
 /**

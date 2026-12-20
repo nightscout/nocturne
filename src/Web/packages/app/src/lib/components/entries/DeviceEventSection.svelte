@@ -8,6 +8,7 @@
   import * as Select from "#lib/components/ui/select/index.js";
   import Smartphone from "@lucide/svelte/icons/smartphone";
   import X from "@lucide/svelte/icons/x";
+  import { DEVICE_EVENT_TYPES } from "#lib/constants/device-event-types.svelte.js";
 
   interface Props {
     deviceEvent: Partial<DeviceEvent>;
@@ -15,6 +16,8 @@
   }
 
   let { deviceEvent = $bindable(), onRemove }: Props = $props();
+
+  const readOnly = $derived(deviceEvent.eventType === DeviceEventType.Unknown);
 
   const deviceEventTypeLabels: Record<DeviceEventType, string> = {
     [DeviceEventType.SensorStart]: "Sensor start",
@@ -40,6 +43,7 @@
     [DeviceEventType.BolusMaxChanged]: "Bolus max changed",
     [DeviceEventType.BasalMaxChanged]: "Basal max changed",
     [DeviceEventType.ProfileSwitch]: "Profile switch",
+    [DeviceEventType.Unknown]: "Unknown device event",
   };
 </script>
 
@@ -60,6 +64,7 @@
     <Label for="device-event-type">Event type</Label>
     <Select.Root
       type="single"
+      disabled={readOnly}
       value={deviceEvent.eventType ?? DeviceEventType.SiteChange}
       onValueChange={(v) => {
         deviceEvent.eventType = enumValue(DeviceEventType, v) ?? deviceEvent.eventType;
@@ -69,18 +74,25 @@
         {deviceEventTypeLabels[deviceEvent.eventType ?? DeviceEventType.SiteChange]}
       </Select.Trigger>
       <Select.Content>
-        {#each Object.values(DeviceEventType) as det (det)}
+        {#each DEVICE_EVENT_TYPES as det (det)}
           <Select.Item value={det} label={deviceEventTypeLabels[det]} />
         {/each}
       </Select.Content>
     </Select.Root>
   </div>
 
+  {#if readOnly}
+    <p class="text-sm text-muted-foreground" data-testid="device-event-read-only">
+      This device event has a type that this version does not know. You cannot change it.
+    </p>
+  {/if}
+
   <div class="space-y-1.5">
     <Label for="device-event-notes">Notes</Label>
     <Textarea
       id="device-event-notes"
       bind:value={deviceEvent.notes}
+      disabled={readOnly}
       placeholder="Add notes..."
       rows={2}
     />
