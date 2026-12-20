@@ -2,6 +2,7 @@ using Nocturne.API.Services.Platform;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Glucose;
@@ -24,11 +25,14 @@ internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
 
     private readonly ISensorGlucoseRepository _sensorGlucoseRepository;
     private readonly DemoReadScope _demoData;
+    private readonly TimeProvider _time;
 
     public CanonicalGlucoseService(
         ISensorGlucoseRepository sensorGlucoseRepository,
-        DemoReadScope demoData)
+        DemoReadScope demoData,
+        TimeProvider time)
     {
+        _time = time ?? throw new ArgumentNullException(nameof(time));
         _sensorGlucoseRepository = sensorGlucoseRepository ?? throw new ArgumentNullException(nameof(sensorGlucoseRepository));
         _demoData = demoData ?? throw new ArgumentNullException(nameof(demoData));
     }
@@ -36,9 +40,9 @@ internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
     /// <inheritdoc />
     public async Task<SensorGlucose?> GetLatestAsync(CancellationToken ct = default)
     {
-        // No time window: delayed-sync sources (hours-late connector chunks) must still surface
-        // a latest value, matching the pre-canonical behaviour of using a write batch's newest
-        // reading however old it was.
+        // No lower bound: delayed-sync sources (hours-late connector chunks) must still surface
+        // a latest value. No upper bound either: the newest stored reading is what a caller
+        // compares with its own bound (AlertReadings.SelectAsync).
         var latest = await ReadAsync(from: null, to: null, limit: 1, after: null, ct);
         return latest.Count > 0 ? latest[0] : null;
     }
@@ -48,7 +52,8 @@ internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
     {
         var (source, streams) = Selection;
         var latest = await _sensorGlucoseRepository.GetTrustedAsync(
-            from: null, to: null, limit: 1, offset: 0, descending: true, ct, source, streams);
+            from: null, to: DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime),
+            limit: 1, offset: 0, descending: true, ct, source, streams);
         return latest.FirstOrDefault();
     }
 

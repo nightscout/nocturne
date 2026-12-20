@@ -14,8 +14,9 @@ namespace Nocturne.Core.Contracts.Glucose;
 public interface ICanonicalGlucoseService
 {
     /// <summary>
-    /// The most recent canonical reading, however old, so delayed-sync sources (hours-late connector
-    /// backfills) still surface a latest value. Null only when the tenant has no readings at all.
+    /// The most recent stored canonical reading, however old and however far ahead it is dated, so
+    /// delayed-sync sources (hours-late connector backfills) still surface a latest value and a caller
+    /// can see a reading a fast device clock stamped ahead. Null only when the tenant has no readings at all.
     /// Staleness judgement belongs to the caller, exactly as it did when consumers used the newest
     /// reading of a write batch.
     /// </summary>
@@ -24,7 +25,8 @@ public interface ICanonicalGlucoseService
     /// <summary>
     /// <see cref="GetLatestAsync(CancellationToken)"/> with the untrusted readings
     /// (<see cref="SensorGlucoseQualityRules.IsTrusted"/>) left out before the limit: the value a
-    /// current-value display shows, ageing, and never an invalid one. Alerts read
+    /// current-value display shows, ageing, and never an invalid one. Readings dated after
+    /// <see cref="Nocturne.Core.Models.DeviceClockSkew.LatestCredible"/> are left out too. Alerts read
     /// <see cref="GetLatestAsync(CancellationToken)"/>, which treats an invalid newest reading as no value.
     /// </summary>
     Task<SensorGlucose?> GetLatestTrustedAsync(CancellationToken ct = default);

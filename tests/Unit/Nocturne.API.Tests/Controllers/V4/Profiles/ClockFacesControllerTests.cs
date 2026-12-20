@@ -446,11 +446,38 @@ public class ClockFacesControllerTests
 
         _sensorGlucoseRepositoryMock.Verify(
             r => r.GetAsync(
-                null, null, null, null,
+                null, It.IsAny<DateTime?>(), null, null,
                 2, 0, true,
                 It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
                 null, GlucoseStreams.Canonical),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task GetGlucose_ReadsOnlyReadingsDatedNoLaterThanTheClockSkewBound()
+    {
+        var now = _time.GetUtcNow().UtcDateTime;
+        var current = new SensorGlucose { Timestamp = now.AddMinutes(4), Mgdl = 110 };
+        var ahead = new SensorGlucose { Timestamp = now.AddHours(3), Mgdl = 300 };
+        var earlier = new SensorGlucose { Timestamp = now.AddMinutes(-5), Mgdl = 100 };
+        var id = Guid.NewGuid();
+        _clockFaceServiceMock
+            .Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig() });
+        _sensorGlucoseRepositoryMock
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
+                It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync((DateTime? _, DateTime? to, string? _, string? _, int limit, int _, bool _,
+                    DateTime? _, Guid? _, CancellationToken _, Guid? _, GlucoseStreams _) =>
+                new[] { ahead, current, earlier }.Where(r => r.Timestamp <= to).Take(limit).ToArray());
+
+        var result = await CreateController().GetGlucose(id);
+
+        var dtos = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeAssignableTo<ClockGlucoseDto[]>().Subject;
+        dtos.Select(d => d.Mgdl).Should().Equal(110, 100);
     }
 
     private Guid AFaceShowing(params double[] newestFirstMgdl) => AFaceShowing(new ClockFaceConfig(), newestFirstMgdl);

@@ -248,7 +248,7 @@ internal class EntryService : IEntryService
     public async Task<Entry?> GetCurrentEntryAsync(CancellationToken cancellationToken = default)
     {
         return await _cache.GetOrComputeCurrentAsync(
-            () => _store.GetCurrentAsync(cancellationToken),
+            () => _store.GetCurrentAsync(DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime), cancellationToken),
             cancellationToken);
     }
 

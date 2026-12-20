@@ -280,7 +280,7 @@ public class EntriesController : ControllerBase
         if (string.IsNullOrEmpty(dateString))
         {
             findQuery = LegacyFindDateWindow.Apply(
-                findQuery, _timeProvider.GetUtcNow(), "date", windowUnfiltered: true);
+                findQuery, _timeProvider.GetUtcNow(), "date", windowUnfiltered: true, boundNewest: true);
         }
 
         // ReverseResults stays false (newest-first): legacy Nightscout ignores the cache-busting
