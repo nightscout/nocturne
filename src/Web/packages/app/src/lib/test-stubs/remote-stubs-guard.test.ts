@@ -617,6 +617,12 @@ function mockAnswersPromise(
       mockAnswersPromise(declared, file, seen)
     );
   }
+  if (ts.isPropertyAccessExpression(value)) {
+    const path = accessPath(value);
+    if (path === null || path.split(".").length !== 2 || seen.has(path)) return false;
+    seen.add(path);
+    return declarationsOf(path, file).some((declared) => mockAnswersPromise(declared, file, seen));
+  }
   if (!ts.isCallExpression(value)) return false;
   const callee = value.expression;
   const name = callerName(value);
@@ -1210,6 +1216,39 @@ describe("remote and navigation stand-ins", () => {
       ])("accepts %s", (_name, answer) => {
         expect(
           problemsOf(`const held = { next: remoteQuery(() => 1) };\n${answering(answer)}`)
+        ).toEqual([]);
+      });
+
+      it.each([
+        ["an async spy", `vi.fn(async () => 1)`],
+        ["a resolved spy", `vi.fn().mockResolvedValue(1)`],
+      ])("flags a query named as a member of a hoisted object holding %s", (_name, held) => {
+        const found = problemsOf(
+          `const state = vi.hoisted(() => ({ getDiscordConfig: ${held} }));
+          vi.mock("${DISCORD}.remote.js", () => ({ getDiscordConfig: state.getDiscordConfig }));`
+        );
+        expect(found).toHaveLength(1);
+        expect(found[0]).toContain("answers a bare promise");
+      });
+
+      it.each([
+        ["an async spy", `vi.fn(async () => 1)`],
+        ["a resolved spy", `vi.fn().mockResolvedValue(1)`],
+      ])("accepts a command named as a member of a hoisted object holding %s", (_name, held) => {
+        expect(
+          problemsOf(
+            `const state = vi.hoisted(() => ({ initiateDiscordLink: ${held} }));
+            ${mixed("initiateDiscordLink: state.initiateDiscordLink")}`
+          )
+        ).toEqual([]);
+      });
+
+      it("accepts a query named as a member of a hoisted object holding a query stub", () => {
+        expect(
+          problemsOf(
+            `const state = vi.hoisted(() => ({ getDiscordConfig: vi.fn() }));
+            vi.mock("${DISCORD}.remote.js", () => ({ getDiscordConfig: state.getDiscordConfig }));`
+          )
         ).toEqual([]);
       });
 
