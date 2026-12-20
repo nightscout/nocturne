@@ -6,7 +6,7 @@
   import { ENTRY_CATEGORIES } from "#lib/constants/entry-categories.js";
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed } from "#lib/components/shared/index.js";
   import { time } from "#lib/utils/formatting.js";
   import { entryDetails, entryLabel } from "#lib/utils/entry-summary.svelte.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
@@ -97,6 +97,11 @@
             </li>
           {/each}
         </ul>
+      {:else if !entries && realtimeStore.readFailed("boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents")}
+        <ReadFailed
+          compact
+          message="Could not load the recent entries. Reload the page to try again."
+        />
       {:else}
         <EmptyState art="clock" size="compact" title="No recent entries" />
       {/if}
