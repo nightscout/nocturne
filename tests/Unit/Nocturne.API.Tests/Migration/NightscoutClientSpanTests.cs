@@ -169,7 +169,7 @@ public class NightscoutClientSpanTests
     }
 
     [Fact]
-    public async Task The_realtime_listener_upgrades_to_a_websocket_whose_span_shows_the_origin_and_the_route()
+    public async Task The_realtime_listeners_websocket_span_shows_the_origin_and_the_route()
     {
         var site = new EngineIoSite();
         await using var app = await site.StartAsync();
@@ -196,7 +196,7 @@ public class NightscoutClientSpanTests
             },
             spans => spans.Any(IsUpgrade));
 
-        site.WebSocketUserAgent.Should().StartWith("Nocturne").And.Be(site.PollingUserAgent);
+        site.WebSocketUserAgent.Should().StartWith("Nocturne");
         spans.Should().Contain(span => IsUpgrade(span));
         spans.Should().AllSatisfy(span =>
         {

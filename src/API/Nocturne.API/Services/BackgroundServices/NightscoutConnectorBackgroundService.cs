@@ -223,34 +223,58 @@ public class NightscoutConnectorBackgroundService
             return ListenerStart.Settled;
         }
 
-        // SocketIOClient does not fall back to polling when the WebSocket upgrade fails, as behind a
-        // proxy that does not pass Upgrade on: it waits out the connect. A site whose upgrade failed is
-        // connected again on polling alone, and stays on polling until UpgradeRetryPeriod passes or its
-        // address changes.
+        // The listener dials the WebSocket transport, and polling only where the WebSocket fails and
+        // polling connects, as behind a proxy that does not pass Upgrade on. Such a site stays on
+        // polling until UpgradeRetryPeriod passes or its address changes. SocketIOClient's own upgrade
+        // from polling is not used (see NewClient).
         SocketIO? client;
         if (UpgradeIsKnownToFail(tenantId, address))
         {
             Logger.LogDebug(
                 "Connecting Socket.IO for tenant {TenantSlug} on polling, as its WebSocket upgrade failed before",
                 tenantSlug);
-            (client, _) = await ConnectListenerAsync(
-                listener, address, target, config.ApiSecret, upgrade: false, cancellationToken);
+            client = await ConnectOrLogAsync(TransportProtocol.Polling);
         }
         else
         {
-            bool upgradeFailed;
-            (client, upgradeFailed) = await ConnectListenerAsync(
-                listener, address, target, config.ApiSecret, upgrade: true, cancellationToken);
-            if (upgradeFailed)
-            {
-                _failedUpgrades[tenantId] = new FailedUpgrade(address.BaseUri, Clock.GetUtcNow());
-                (client, _) = await ConnectListenerAsync(
-                    listener, address, target, config.ApiSecret, upgrade: false, cancellationToken);
-            }
-            else if (client is not null)
+            Exception? webSocketFailure;
+            (client, webSocketFailure) = await ConnectListenerAsync(
+                listener, address, target, config.ApiSecret, TransportProtocol.WebSocket, cancellationToken);
+            if (client is not null)
             {
                 _failedUpgrades.TryRemove(tenantId, out _);
             }
+            else
+            {
+                Logger.LogDebug(
+                    webSocketFailure,
+                    "The Socket.IO WebSocket failed for tenant {TenantSlug}, trying polling",
+                    tenantSlug);
+                client = await ConnectOrLogAsync(TransportProtocol.Polling);
+                if (client is not null)
+                {
+                    _failedUpgrades[tenantId] = new FailedUpgrade(address.BaseUri, Clock.GetUtcNow());
+                    Logger.LogInformation(
+                        webSocketFailure,
+                        "The Socket.IO WebSocket upgrade failed for tenant {TenantSlug} at {Url}, listening on polling",
+                        tenantSlug, address.Origin);
+                }
+            }
+        }
+
+        async Task<SocketIO?> ConnectOrLogAsync(TransportProtocol transport)
+        {
+            var (connected, failure) = await ConnectListenerAsync(
+                listener, address, target, config.ApiSecret, transport, cancellationToken);
+            if (connected is null)
+            {
+                Logger.LogWarning(
+                    failure,
+                    "Failed to connect Socket.IO for tenant {TenantSlug} at {Url}, will rely on polling",
+                    tenantSlug, address.Origin);
+            }
+
+            return connected;
         }
 
         if (client is null)
@@ -292,16 +316,14 @@ public class NightscoutConnectorBackgroundService
         && Clock.GetUtcNow() - failed.At < UpgradeRetryPeriod;
 
     /// <summary>
-    /// The tenant's listener, connected, or null with the failure logged. <c>UpgradeFailed</c> is
-    /// true when the connect failed after the site answered over polling, which is where the WebSocket
-    /// upgrade starts.
+    /// The tenant's listener connected on <paramref name="transport"/>, or null and what failed it.
     /// </summary>
-    private async Task<(SocketIO? Client, bool UpgradeFailed)> ConnectListenerAsync(
+    private async Task<(SocketIO? Client, Exception? Failure)> ConnectListenerAsync(
         ListenerTenant listener,
         NightscoutAddress address,
         ListenerTarget target,
         string? apiSecret,
-        bool upgrade,
+        TransportProtocol transport,
         CancellationToken cancellationToken)
     {
         var (tenantId, tenantSlug, _) = listener;
@@ -309,7 +331,7 @@ public class NightscoutConnectorBackgroundService
             address,
             _serviceProvider.GetRequiredService<IHttpClientFactory>(),
             _serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>(),
-            upgrade);
+            transport);
 
         foreach (var evt in new[] { "dataUpdate", "create", "update" })
             client.On(evt, _ => { RequestImmediateSync(tenantId); return Task.CompletedTask; });
@@ -344,33 +366,17 @@ public class NightscoutConnectorBackgroundService
 
             await client.ConnectAsync(connectCts.Token);
             StampConnected();
-            return (client, false);
+            return (client, null);
         }
         catch (Exception ex)
         {
-            var upgradeFailed = client.Options.Transport == TransportProtocol.WebSocket;
             client.Dispose();
 
             // The service is shutting down — let the caller unwind rather than reporting a failure.
             if (cancellationToken.IsCancellationRequested)
                 throw;
 
-            if (upgradeFailed)
-            {
-                Logger.LogInformation(
-                    ex,
-                    "The Socket.IO WebSocket upgrade failed for tenant {TenantSlug} at {Url}, connecting on polling",
-                    tenantSlug, address.Origin);
-            }
-            else
-            {
-                Logger.LogWarning(
-                    ex,
-                    "Failed to connect Socket.IO for tenant {TenantSlug} at {Url}, will rely on polling",
-                    tenantSlug, address.Origin);
-            }
-
-            return (null, upgradeFailed);
+            return (null, ex);
         }
     }
 
@@ -467,25 +473,29 @@ public class NightscoutConnectorBackgroundService
     /// <see cref="NightscoutConnectorInstaller.RealtimeHttpClientName"/> connector client, which keeps
     /// the site's path out of telemetry, in place of the <see cref="HttpClient"/> the library would
     /// build itself, and fails a polling answer that is not a success (<see cref="EngineIoPollingHttpClient"/>).
-    /// The WebSocket it opens on the upgrade goes through that client's handlers with its default
-    /// headers (<see cref="ConnectorClientWebSocket"/>).
+    /// Its WebSocket goes through that client's handlers with its default headers
+    /// (<see cref="ConnectorClientWebSocket"/>).
     /// The client does not reconnect itself: it would dial again at once, with no wait of its own past a
     /// few seconds, so a site that accepts the handshake and then drops the session would be dialled in
     /// a loop. A lost connection is reconnected by this service under <see cref="RealtimeReconnectBackoff"/>.
     /// It connects only through a connector client (<see cref="ConnectorClientHandler.Guarded"/>):
     /// with any other under that name, the connect fails before a request leaves.
-    /// Without <paramref name="upgrade"/> it stays on polling.
+    /// It connects on <paramref name="transport"/> alone and does not upgrade: the library's upgrade
+    /// from polling to a WebSocket races its own connect, which can then keep the polling session it
+    /// left as the one it sends on and give the WebSocket's loss to no handler, so a WebSocket that
+    /// drops is never reported and the client reads as connected.
     /// </summary>
     internal static SocketIO NewClient(
         NightscoutAddress address,
         IHttpClientFactory clients,
         IHttpMessageHandlerFactory handlers,
-        bool upgrade = true)
+        TransportProtocol transport = TransportProtocol.WebSocket)
     {
         var options = new SocketIOOptions
         {
             Path = address.SocketIoPath,
-            AutoUpgrade = upgrade,
+            Transport = transport,
+            AutoUpgrade = false,
             Reconnection = false,
         };
         if (address.Query is { } query)

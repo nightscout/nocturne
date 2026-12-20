@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.API.Models.Relay;
 using Nocturne.API.Services.Relay;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Relay;
@@ -383,11 +384,12 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         await TimeUntilOpenAsync(TimeSpan.FromSeconds(5), RelayProtocol.EntitlementRefresh);
         var fetches = EntitlementFetches();
 
-        await TickEveryAsync(TimeSpan.FromMinutes(1), RelayProtocol.EntitlementRefresh - TimeSpan.FromMinutes(1));
+        await TickEveryWithTheSocketOpenAsync(TimeSpan.FromMinutes(1), RelayProtocol.EntitlementRefresh - TimeSpan.FromMinutes(1));
         EntitlementFetches().Should().Be(fetches, "an active plan goes back to the hourly fetch");
 
-        await TickEveryAsync(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+        await TickEveryWithTheSocketOpenAsync(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
         EntitlementFetches().Should().Be(fetches + 1);
+        _rig.Relay.Sockets.Reader.TryRead(out _).Should().BeFalse("the socket stayed open for the hour");
     }
 
     [Fact]
@@ -1021,6 +1023,28 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         for (var elapsed = TimeSpan.Zero; elapsed < span; elapsed += step)
         {
             _rig.Time.Advance(step);
+            await _rig.Worker.TickAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// Ticks the worker every <paramref name="step"/> for <paramref name="span"/> with the socket open,
+    /// reading the relay's pong to each heartbeat before the clock moves on, as a live relay's arrives
+    /// well within the heartbeat. A clock that ran ahead of the pongs would have the worker close the
+    /// socket for heartbeats the relay never answered. Each step is at least the heartbeat, so each
+    /// sends one.
+    /// </summary>
+    private async Task TickEveryWithTheSocketOpenAsync(TimeSpan step, TimeSpan span)
+    {
+        step.Should().BeGreaterThanOrEqualTo(TimeSpan.FromSeconds(FakeRelay.HeartbeatSeconds));
+        for (var elapsed = TimeSpan.Zero; elapsed < span; elapsed += step)
+        {
+            _rig.Time.Advance(step);
+            var now = _rig.Time.GetUtcNow();
+            await Eventually.UntilAsync(
+                $"the relay's pong to the heartbeat at {now:O}",
+                () => _rig.State.Snapshot().LastHeartbeatAt == now,
+                lastSeen: () => string.Join(" | ", _rig.WorkerLog.Described));
             await _rig.Worker.TickAsync(CancellationToken.None);
         }
     }
