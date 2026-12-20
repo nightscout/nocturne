@@ -56,7 +56,8 @@ export function isLastUsed(
 
 /**
  * Whether the hint names this one of the sign-in choices. The hint names a provider, so when that
- * provider is several choices (Nocturne Relay, one for each upstream provider) it names none of them.
+ * provider is several choices (Nocturne Relay, one for each upstream provider) it names none of
+ * them.
  */
 export function isLastUsedChoice<T extends Identified>(
   hint: LastSignIn | null | undefined,

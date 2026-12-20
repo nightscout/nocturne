@@ -56,8 +56,8 @@
   const canRemove = $derived(primaryAuthFactorCount > 1);
 
   /**
-   * The choices already linked, by `choiceKey`. A relay link that needs linking again is left out, so
-   * its upstream is offered again.
+   * The choices already linked, by `choiceKey`. A relay link that needs linking again is left out,
+   * so its upstream is offered again.
    */
   const linkedChoices = $derived(
     new Set(
@@ -74,13 +74,12 @@
 
   /**
    * A person links one account of each provider, so a linked choice is not offered again. Nocturne
-   * Relay is one choice for each upstream provider it offers, so linking one leaves the others; while
-   * it lists none, it is one choice that leads to its own chooser and stays offered.
+   * Relay is one choice for each upstream provider it offers, so linking one leaves the others;
+   * while it lists none, it is one choice that leads to its own chooser and stays offered.
    */
   const availableProviders = $derived(
     (providersQuery.current?.providers ?? []).filter(
-      (p) =>
-        p.id && ((p.isNocturneRelay && !p.upstream) || !linkedChoices.has(choiceKey(p)))
+      (p) => p.id && ((p.isNocturneRelay && !p.upstream) || !linkedChoices.has(choiceKey(p)))
     )
   );
   const relayChoiceNeedsPasskey = $derived(

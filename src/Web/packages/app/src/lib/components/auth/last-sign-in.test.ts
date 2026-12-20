@@ -117,9 +117,9 @@ describe("withLastUsedFirst", () => {
       { id: PROVIDER_ID, name: "Discord", upstream: "discord" },
     ];
 
-    expect(withLastUsedFirst(relay, parseLastSignIn(`oidc:${PROVIDER_ID}`)).map((p) => p.name)).toEqual(
-      ["Alpha", "GitHub", "Discord"]
-    );
+    expect(
+      withLastUsedFirst(relay, parseLastSignIn(`oidc:${PROVIDER_ID}`)).map((p) => p.name)
+    ).toEqual(["Alpha", "GitHub", "Discord"]);
   });
 });
 
