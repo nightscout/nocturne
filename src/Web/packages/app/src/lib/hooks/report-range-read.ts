@@ -1,5 +1,5 @@
 import { getReportRange } from "#lib/api/reports.remote.js";
-import { errorStatus } from "#lib/forms/submit-error.js";
+import { isRefusal } from "#lib/forms/submit-error.js";
 import type { DateRangeInput } from "./date-params.svelte";
 
 /** The instants a report's patient days span, as {@link getReportRange} resolves them. */
@@ -80,8 +80,7 @@ export function allOf<T>(reads: readonly Read<unknown>[], combine: () => T): Rea
  * leaves its part of the report empty rather than failing the report.
  */
 export function refusedAs<T>(read: Read<T>, fallback: T): Read<T> {
-  const status = errorStatus(read.error);
-  const refused = status === 401 || status === 403;
+  const refused = isRefusal(read.error);
   return {
     loading: read.loading,
     error: refused ? undefined : read.error,

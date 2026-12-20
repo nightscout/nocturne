@@ -1,4 +1,9 @@
-import { createRealtimeStore, type RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+import {
+  createRealtimeStore,
+  type ListRead,
+  type ReadList,
+  type RealtimeStore,
+} from "#lib/stores/realtime-store.svelte.js";
 
 /**
  * The realtime store a harness mounts under: never initialized, so no socket opens. Call it during
@@ -13,4 +18,13 @@ export function createTestRealtimeStore(): RealtimeStore {
     pingTimeout: 0,
     pingInterval: 0,
   });
+}
+
+/**
+ * Sets how a list's first read ended, as `initialize()` would, on a store that is never
+ * initialized.
+ */
+export function setListRead(store: RealtimeStore, list: ReadList, read: ListRead): void {
+  (store as unknown as { failed: Partial<Record<ReadList, boolean>> }).failed[list] =
+    read === "failed";
 }

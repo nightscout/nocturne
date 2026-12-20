@@ -56,6 +56,7 @@ import { loudLevel } from "#lib/utils/severity-style.js";
 import { reachedStep } from "#lib/components/trackers/schedule.js";
 import { mergeEntryRecords, type EntryRecord } from "#lib/constants/entry-categories.js";
 import { toast } from "svelte-sonner";
+import { isRefusal } from "#lib/forms/submit-error.js";
 import { isErrorStatus, presentConnection } from "./connection-indicator.svelte";
 import * as alarmState from "#lib/stores/alarm-state.svelte.js";
 import { closeAlertNotification, raiseAlertNotification } from "./alert-notifications.svelte";
@@ -138,6 +139,11 @@ function newestFirst<T extends { mills?: number }>(records: T[]): T[] {
   return records.sort((a, b) => (b.mills || 0) - (a.mills || 0));
 }
 
+/** `held` with the rows of `read` it does not hold yet, newest first. */
+function withUnseen<T extends { id?: string; mills?: number }>(held: T[], read: T[]): T[] {
+  return newestFirst([...held, ...unseenById(held, read)]);
+}
+
 /** The most records each care array holds. */
 const CARE_RECORD_CAP = 500;
 /** The most APS snapshots the store holds. */
@@ -170,6 +176,43 @@ function withRecordEvent<T extends { id?: string; mills?: number }>(
 
 const REALTIME_STORE_KEY = "nocturne:app:realtime-store";
 
+/** How a list's first read ended: with a list (possibly empty), or with an error. */
+export type ListRead = "loaded" | "failed";
+
+/**
+ * The lists a page can draw an empty state from. `trackers` is the definitions and the running
+ * instances, which are read and drawn together.
+ */
+export const READ_LISTS = [
+  "notifications",
+  "trackers",
+  "boluses",
+  "carbIntakes",
+  "bgChecks",
+  "notes",
+  "deviceEvents",
+  "apsSnapshots",
+] as const;
+
+export type ReadList = (typeof READ_LISTS)[number];
+
+/** The lists read as one list of rows; the trackers are two reads, made by `readTrackers`. */
+type RowList = Exclude<ReadList, "trackers">;
+
+/**
+ * What a read answered: its value; `refused` for a refusal, which a share or a caller without the
+ * scope gets by design; or null for a failure, which it logs.
+ */
+async function answerOf<T>(name: string, read: Promise<T>, refused: T): Promise<T | null> {
+  try {
+    return await read;
+  } catch (error) {
+    if (isRefusal(error)) return refused;
+    console.error(`Failed to load ${name}:`, error);
+    return null;
+  }
+}
+
 // Module-level singleton instance
 let singletonStore: RealtimeStore | null = null;
 
@@ -199,6 +242,111 @@ export class RealtimeStore {
    * ({@link currentReadingLoaded}).
    */
   isReady = $state(false);
+
+  /**
+   * Whether each list's first read failed, with no entry until it answers. A failed read leaves the
+   * list empty, which a page must not draw as "none": it asks {@link readFailed}. A later read or
+   * live update that lands clears it.
+   */
+  private failed = $state<Partial<Record<ReadList, boolean>>>({});
+
+  /** True when the first read of any of these lists failed and nothing has answered it since. */
+  readFailed(...lists: ReadList[]): boolean {
+    return lists.some((list) => this.failed[list]);
+  }
+
+  private markLoaded(list: ReadList): void {
+    this.failed[list] = false;
+  }
+
+  /** A read that fails after something answered the list does not undo the answer. */
+  private markFailed(list: ReadList): void {
+    this.failed[list] ??= true;
+  }
+
+  /**
+   * Reads a list from `from` to `to` and returns what holds the answer, so a caller picks when it
+   * lands. The one path of a list's first read and of the re-read of a failed one.
+   */
+  private readList(list: RowList, from: string, to: string): Promise<() => void> {
+    const day = <T>(client: {
+      getAll(from: string, to: string, limit: number): Promise<{ data?: T[] }>;
+    }) => client.getAll(from, to, CARE_RECORD_CAP).then((r) => r.data ?? []);
+    switch (list) {
+      case "notifications":
+        return this.landing(list, notificationsClient().getNotifications(), (rows) =>
+          this.holdServedNotifications(rows)
+        );
+      case "boluses":
+        return this.landing(
+          list,
+          day(bolusClient()),
+          (rows) => (this.boluses = withUnseen(this.boluses, rows))
+        );
+      case "carbIntakes":
+        return this.landing(
+          list,
+          day(carbIntakeClient()),
+          (rows) => (this.carbIntakes = withUnseen(this.carbIntakes, rows))
+        );
+      case "bgChecks":
+        return this.landing(
+          list,
+          day(bgCheckClient()),
+          (rows) => (this.bgChecks = withUnseen(this.bgChecks, rows))
+        );
+      case "notes":
+        return this.landing(
+          list,
+          day(noteClient()),
+          (rows) => (this.notes = withUnseen(this.notes, rows))
+        );
+      case "deviceEvents":
+        return this.landing(
+          list,
+          day(deviceEventClient()),
+          (rows) => (this.deviceEvents = withUnseen(this.deviceEvents, rows))
+        );
+      case "apsSnapshots":
+        return this.landing(
+          list,
+          apsSnapshotClient()
+            .getAll(from, to, APS_SNAPSHOT_CAP)
+            .then((r) => r.data ?? []),
+          (rows) => (this.apsSnapshots = withUnseen(this.apsSnapshots, rows))
+        );
+    }
+  }
+
+  private async landing<T>(
+    list: RowList,
+    read: Promise<T[]>,
+    hold: (rows: T[]) => void
+  ): Promise<() => void> {
+    const rows = await answerOf(list, read, []);
+    return () => (rows === null ? this.markFailed(list) : this.answer(list, rows, hold));
+  }
+
+  private answer<T>(list: RowList, rows: T[], hold: (rows: T[]) => void): void {
+    hold(rows);
+    this.markLoaded(list);
+  }
+
+  /**
+   * Reads again every list whose first read failed. The rows merge with any a live update brought
+   * meanwhile. The notifications are replaced rather than merged, so their re-read lands only while
+   * the list is still failed: a newer read may have loaded it, with a push or a mark-read the older
+   * answer lacks. The trackers are re-read by `refreshTrackers` beside this.
+   */
+  private rereadFailedLists(): void {
+    const { oneDayAgo, to } = initialReadWindows(Date.now());
+    for (const list of READ_LISTS) {
+      if (list === "trackers" || !this.failed[list]) continue;
+      void this.readList(list, oneDayAgo, to).then((land) => {
+        if (list !== "notifications" || this.failed.notifications) land();
+      });
+    }
+  }
 
   /**
    * True once the starting readings, loop snapshots and therapy state are applied; ahead of
@@ -528,6 +676,7 @@ export class RealtimeStore {
           // so we can't trust lastEventReceived to be meaningful
           this.performBackfillIfNeeded(true);
           void this.refreshTrackers();
+          this.rereadFailedLists();
         } else {
           this.clearDisconnectNotice();
           console.log("[RealtimeStore] Page hidden, starting background polling...");
@@ -559,13 +708,7 @@ export class RealtimeStore {
       } = initialReadWindows(initialReadsClock(initialReadsStash(), Date.now()));
       const currentReading = Promise.all([
         loadInitialGlucose(sensorGlucoseClient(), glucoseFrom),
-        apsSnapshotClient()
-          .getAll(oneDayAgo, now, APS_SNAPSHOT_CAP)
-          .then((r) => r.data ?? [])
-          .catch((e) => {
-            console.error("Failed to load apsSnapshots:", e);
-            return [];
-          }),
+        this.readList("apsSnapshots", oneDayAgo, now),
         this.config.shareHost
           ? Promise.resolve(null)
           : currentTherapyStateClient()
@@ -580,55 +723,25 @@ export class RealtimeStore {
         profileClient()
           .getProfileSummary()
           .catch(() => null),
-        trackersClient()
-          .getDefinitions()
-          .catch(() => null),
-        trackersClient()
-          .getActiveInstances()
-          .catch(() => null),
-        notificationsClient()
-          .getNotifications()
-          .catch(() => []),
-        bolusClient()
-          .getAll(oneDayAgo, now, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch((e) => {
-            console.error("Failed to load boluses:", e);
-            return [];
-          }),
-        carbIntakeClient()
-          .getAll(oneDayAgo, now, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch((e) => {
-            console.error("Failed to load carbIntakes:", e);
-            return [];
-          }),
-        bgCheckClient()
-          .getAll(oneDayAgo, now, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch((e) => {
-            console.error("Failed to load bgChecks:", e);
-            return [];
-          }),
-        noteClient()
-          .getAll(oneDayAgo, now, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch((e) => {
-            console.error("Failed to load notes:", e);
-            return [];
-          }),
-        deviceEventClient()
-          .getAll(oneDayAgo, now, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch((e) => {
-            console.error("Failed to load deviceEvents:", e);
-            return [];
-          }),
+        answerOf("tracker definitions", trackersClient().getDefinitions(), []),
+        answerOf("active trackers", trackersClient().getActiveInstances(), []),
+        Promise.all(
+          (
+            [
+              "notifications",
+              "boluses",
+              "carbIntakes",
+              "bgChecks",
+              "notes",
+              "deviceEvents",
+            ] as const
+          ).map((list) => this.readList(list, oneDayAgo, now))
+        ),
       ]);
       this.websocketClient.prefetchTicket();
       releaseInitialReads();
 
-      const [historicalEntries, historicalApsSnapshots, currentTherapyState] = await currentReading;
+      const [historicalEntries, landApsSnapshots, currentTherapyState] = await currentReading;
       // Defer state updates to a microtask to completely break out of the
       // current reactive cycle. This prevents effect_update_depth_exceeded errors
       // when components with PersistedState dependencies are also initializing.
@@ -636,9 +749,7 @@ export class RealtimeStore {
         if (historicalEntries.length > 0) {
           this.entries = newestFirst(historicalEntries);
         }
-        if (historicalApsSnapshots.length > 0) {
-          this.apsSnapshots = newestFirst(historicalApsSnapshots);
-        }
+        landApsSnapshots();
         if (currentTherapyState) {
           this.currentReservoir = currentTherapyState.reservoir ?? null;
           this.currentLinkBatteryVoltage = currentTherapyState.linkBatteryVoltage ?? null;
@@ -647,17 +758,7 @@ export class RealtimeStore {
         this.currentReadingLoaded = true;
       });
 
-      const [
-        profileData,
-        trackerDefs,
-        trackerActive,
-        notifications,
-        historicalBoluses,
-        historicalCarbIntakes,
-        historicalBgChecks,
-        historicalNotes,
-        historicalDeviceEvents,
-      ] = await rest;
+      const [profileData, trackerDefs, trackerActive, landings] = await rest;
       await new Promise<void>((resolve) => afterNextPaint(resolve));
 
       if (profileData) {
@@ -670,29 +771,14 @@ export class RealtimeStore {
       if (trackerActive) {
         this.trackerInstances = trackerActive;
       }
-      if (notifications.length > 0) {
-        this.inAppNotifications = notifications;
-      }
-      if (historicalBoluses.length > 0) {
-        this.boluses = newestFirst(historicalBoluses);
-      }
-      if (historicalCarbIntakes.length > 0) {
-        this.carbIntakes = newestFirst(historicalCarbIntakes);
-      }
-      if (historicalBgChecks.length > 0) {
-        this.bgChecks = newestFirst(historicalBgChecks);
-      }
-      if (historicalNotes.length > 0) {
-        this.notes = newestFirst(historicalNotes);
-      }
-      if (historicalDeviceEvents.length > 0) {
-        this.deviceEvents = newestFirst(historicalDeviceEvents);
-      }
+      if (!trackerDefs || !trackerActive) this.markFailed("trackers");
+      for (const land of landings) land();
       this.isReady = true;
     } catch (error) {
       console.error("Failed to fetch historical data:", error);
       toast.error("Failed to load historical data");
       // Still mark as ready to unblock UI
+      for (const list of READ_LISTS) this.markFailed(list);
       this.currentReadingLoaded = true;
       this.isReady = true;
     }
@@ -813,8 +899,13 @@ export class RealtimeStore {
   /** Apply a native record broadcast to the array its `recordType` names; the store holds no other. */
   private handleRecordEvent(action: StorageAction, event: StorageEvent): void {
     const windowStart = Date.now() - DAY_MS;
-    const apply = <T extends { id?: string; mills?: number }>(records: T[], cap: number): T[] => {
+    const apply = <T extends { id?: string; mills?: number }>(
+      list: ReadList,
+      records: T[],
+      cap: number
+    ): T[] => {
       const next = withRecordEvent<T>(records, action, event, windowStart, cap);
+      if (next.length > 0) this.markLoaded(list);
       if (next !== records) {
         this.treatmentRevision++;
         if (action !== "delete") this.advanceBackfillCursor();
@@ -823,23 +914,23 @@ export class RealtimeStore {
     };
     switch (event.recordType) {
       case "bolus":
-        this.boluses = apply<Bolus>(this.boluses, CARE_RECORD_CAP);
+        this.boluses = apply<Bolus>("boluses", this.boluses, CARE_RECORD_CAP);
         break;
       case "carbIntake":
-        this.carbIntakes = apply<CarbIntake>(this.carbIntakes, CARE_RECORD_CAP);
+        this.carbIntakes = apply<CarbIntake>("carbIntakes", this.carbIntakes, CARE_RECORD_CAP);
         break;
       case "bgCheck":
-        this.bgChecks = apply<BGCheck>(this.bgChecks, CARE_RECORD_CAP);
+        this.bgChecks = apply<BGCheck>("bgChecks", this.bgChecks, CARE_RECORD_CAP);
         break;
       case "note":
-        this.notes = apply<Note>(this.notes, CARE_RECORD_CAP);
+        this.notes = apply<Note>("notes", this.notes, CARE_RECORD_CAP);
         break;
       case "deviceEvent":
-        this.deviceEvents = apply<DeviceEvent>(this.deviceEvents, CARE_RECORD_CAP);
+        this.deviceEvents = apply<DeviceEvent>("deviceEvents", this.deviceEvents, CARE_RECORD_CAP);
         this.scheduleLegacyFallbacksRefresh();
         break;
       case "apsSnapshot":
-        this.apsSnapshots = apply<ApsSnapshot>(this.apsSnapshots, APS_SNAPSHOT_CAP);
+        this.apsSnapshots = apply<ApsSnapshot>("apsSnapshots", this.apsSnapshots, APS_SNAPSHOT_CAP);
         break;
     }
   }
@@ -1000,17 +1091,14 @@ export class RealtimeStore {
   private async readTrackers(retry = true): Promise<void> {
     const read = ++this.trackersStarted;
     const mutations = this.trackerMutations;
-    let definitions: TrackerDefinitionDto[];
-    let instances: TrackerInstanceDto[];
-    try {
-      [definitions, instances] = await Promise.all([
-        trackersClient().getDefinitions(),
-        trackersClient().getActiveInstances(),
-      ]);
-    } catch (error) {
-      console.error("Failed to refresh trackers:", error);
-      return;
-    }
+    const refused: [TrackerDefinitionDto[], TrackerInstanceDto[]] = [[], []];
+    const answer = await answerOf(
+      "trackers",
+      Promise.all([trackersClient().getDefinitions(), trackersClient().getActiveInstances()]),
+      refused
+    );
+    if (answer === null) return;
+    const [definitions, instances] = answer;
     if (read <= this.trackersApplied) return;
     if (mutations !== this.trackerMutations) {
       if (retry) await this.readTrackers(false);
@@ -1019,6 +1107,7 @@ export class RealtimeStore {
     this.trackersApplied = read;
     this.trackerDefinitions = definitions;
     this.trackerInstances = instances;
+    this.markLoaded("trackers");
     this.trackerHistoryRevision++;
   }
 
@@ -1181,6 +1270,10 @@ export class RealtimeStore {
     } catch {
       return;
     }
+    if (this.failed.notifications) {
+      this.answer("notifications", served, (rows) => this.holdServedNotifications(rows));
+      return;
+    }
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this merge; nothing renders from it
     const actions = new Map(served.map((n) => [n.id, n.actions]));
     const withServed = (n: InAppNotificationDto) =>
@@ -1189,6 +1282,16 @@ export class RealtimeStore {
     for (const [id, pending] of Object.entries(this.pendingRemovals)) {
       this.pendingRemovals[id] = withServed(pending);
     }
+  }
+
+  /**
+   * Holds the list the server serves, less the notifications this session is dismissing or
+   * archived.
+   */
+  private holdServedNotifications(served: InAppNotificationDto[]): void {
+    this.inAppNotifications = served.filter(
+      (n) => !(n.id && (n.id in this.pendingRemovals || this.archivedIds.includes(n.id)))
+    );
   }
 
   /** Adds a notification not yet listed; false when it already was. */
@@ -1532,30 +1635,12 @@ export class RealtimeStore {
           .then((r) => (r.data ?? []).map(sensorGlucoseToEntry))
           .catch((): Entry[] => []),
         Promise.resolve<DeviceStatus[]>([]),
-        bolusClient()
-          .getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch(() => []),
-        carbIntakeClient()
-          .getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch(() => []),
-        bgCheckClient()
-          .getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch(() => []),
-        noteClient()
-          .getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch(() => []),
-        deviceEventClient()
-          .getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch(() => []),
-        apsSnapshotClient()
-          .getAll(backfillFromDate, nowDate, 20)
-          .then((r) => r.data ?? [])
-          .catch(() => []),
+        this.backfillRead(bolusClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)),
+        this.backfillRead(carbIntakeClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)),
+        this.backfillRead(bgCheckClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)),
+        this.backfillRead(noteClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)),
+        this.backfillRead(deviceEventClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)),
+        this.backfillRead(apsSnapshotClient().getAll(backfillFromDate, nowDate, 20)),
       ]);
       await reservoirRefresh;
 
@@ -1588,7 +1673,8 @@ export class RealtimeStore {
       }
 
       // Merge v4 records
-      if (boluses && boluses.length > 0) {
+      if (boluses.length > 0) {
+        this.markLoaded("boluses");
         const newBoluses = unseenById(this.boluses, boluses);
         if (newBoluses.length > 0) {
           this.boluses = [...this.boluses, ...newBoluses]
@@ -1597,7 +1683,8 @@ export class RealtimeStore {
           backfilledCount += newBoluses.length;
         }
       }
-      if (carbIntakes && carbIntakes.length > 0) {
+      if (carbIntakes.length > 0) {
+        this.markLoaded("carbIntakes");
         const newCarbs = unseenById(this.carbIntakes, carbIntakes);
         if (newCarbs.length > 0) {
           this.carbIntakes = [...this.carbIntakes, ...newCarbs]
@@ -1606,7 +1693,8 @@ export class RealtimeStore {
           backfilledCount += newCarbs.length;
         }
       }
-      if (bgChecks && bgChecks.length > 0) {
+      if (bgChecks.length > 0) {
+        this.markLoaded("bgChecks");
         const newBg = unseenById(this.bgChecks, bgChecks);
         if (newBg.length > 0) {
           this.bgChecks = [...this.bgChecks, ...newBg]
@@ -1615,7 +1703,8 @@ export class RealtimeStore {
           backfilledCount += newBg.length;
         }
       }
-      if (notes && notes.length > 0) {
+      if (notes.length > 0) {
+        this.markLoaded("notes");
         const newNotes = unseenById(this.notes, notes);
         if (newNotes.length > 0) {
           this.notes = [...this.notes, ...newNotes]
@@ -1624,7 +1713,8 @@ export class RealtimeStore {
           backfilledCount += newNotes.length;
         }
       }
-      if (devEvents && devEvents.length > 0) {
+      if (devEvents.length > 0) {
+        this.markLoaded("deviceEvents");
         const newDevEvents = unseenById(this.deviceEvents, devEvents);
         if (newDevEvents.length > 0) {
           this.deviceEvents = [...this.deviceEvents, ...newDevEvents]
@@ -1634,7 +1724,8 @@ export class RealtimeStore {
         }
       }
 
-      if (newApsSnapshots && newApsSnapshots.length > 0) {
+      if (newApsSnapshots.length > 0) {
+        this.markLoaded("apsSnapshots");
         const addedSnapshots = unseenById(this.apsSnapshots, newApsSnapshots);
         if (addedSnapshots.length > 0) {
           this.apsSnapshots = [...this.apsSnapshots, ...addedSnapshots]
@@ -1657,6 +1748,11 @@ export class RealtimeStore {
     } finally {
       this.isSyncing = false;
     }
+  }
+
+  /** A backfill read's rows. A failed read brings none, which leaves the list as it was. */
+  private backfillRead<T>(read: Promise<{ data?: T[] }>): Promise<T[]> {
+    return read.then((r) => r.data ?? []).catch((): T[] => []);
   }
 
   /** Any realtime event, whether or not it changed a held array. */

@@ -98,6 +98,28 @@ describe("SidebarNotifications", () => {
       .toHaveAttribute("href", "/settings/notifications");
   });
 
+  it("shows an error, not the empty state, when the first read of the notifications failed", async () => {
+    render(Harness, { notifications: [], failed: true });
+
+    await page.getByRole("button", { name: "Notifications" }).click();
+
+    await expect
+      .element(page.getByText("Could not load the notifications. Reload the page to try again."))
+      .toBeVisible();
+    expect(page.getByText("No active notifications").elements()).toHaveLength(0);
+  });
+
+  it("shows the empty state when the notifications loaded with none", async () => {
+    render(Harness, { notifications: [] });
+
+    await page.getByRole("button", { name: "Notifications" }).click();
+
+    await expect.element(page.getByText("No active notifications")).toBeVisible();
+    expect(
+      page.getByText("Could not load the notifications. Reload the page to try again.").elements()
+    ).toHaveLength(0);
+  });
+
   it("marks an alert channel notice read when its link is followed, and runs no server action", async () => {
     render(Harness, {
       notifications: [

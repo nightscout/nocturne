@@ -40,6 +40,15 @@ export function errorStatus(err: unknown): number | undefined {
 }
 
 /**
+ * Whether a rejection is a refusal (401 or 403): the caller's scopes do not allow the read, which
+ * is an answer for a share or a member without the scope, not a failure.
+ */
+export function isRefusal(err: unknown): boolean {
+  const status = errorStatus(err);
+  return status === 401 || status === 403;
+}
+
+/**
  * The `App.Error` behind a rejection: the `body` of a thrown `HttpError`, or the error itself where
  * SvelteKit hands it over unwrapped, as a query's `error` does.
  */
