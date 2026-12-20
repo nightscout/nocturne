@@ -146,6 +146,13 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             .GroupBy(t => t.Id)
             .SelectMany(copies => copies.Key is null ? copies : copies.Take(1))
             .ToList();
+        // No find by _id reaches a string 24-hex _id an older release stored (ReadAroundAsync), so the copy found
+        // by its identifier would be published after the crawl or the recheck served the _id copy, ended or not.
+        var copies = new IdentifierCopies();
+        copies.Read(recent?.Records ?? []);
+        copies.Read(found);
+        copies.Read(reposts);
+        ended = [.. ended.Where(t => !copies.Shadows(t))];
 
         if (ended.Count > 0)
         {
