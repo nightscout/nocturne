@@ -26,9 +26,6 @@ public partial class TandemConnectorService
     /// <summary>The most pump-log windows the one read of the exercises stored open asks for in one sync.</summary>
     internal const int ReadAgainWindowsPerSync = 4;
 
-    /// <summary>How many syncs in a row may leave a window of one open exercise unanswered before the read again gives that exercise up.</summary>
-    internal const int ReadAgainFailedSyncsLimit = 5;
-
     /// <summary>The events the reads of exercises alone ask the pump log for.</summary>
     private static readonly int[] UserModeEventIds = TandemEventClasses.IdsOf(TandemEventClass.UserMode);
 
@@ -160,9 +157,9 @@ public partial class TandemConnectorService
     /// no stop is paired across days that were not read. Where it got to is kept when the publish was taken; once
     /// every exercise was read, it is never done again. A window that was not answered counts as a failed sync
     /// for the exercise it was asked for (<see cref="TandemExerciseReadAgain.Failed"/>), kept even when the
-    /// publish was not taken; after <see cref="ReadAgainFailedSyncsLimit"/> of them in a row the exercise is
-    /// given up, logged, and the read moves past it as if it had been read. An exercise a
-    /// sync runs out of windows in is kept (<see cref="TandemExerciseReadAgain.On"/>), and the next sync reads its
+    /// publish was not taken; after <see cref="TandemFailedSyncs.Limit"/> of them in a row over
+    /// <see cref="TandemFailedSyncs.MinimumSpan"/> the exercise is given up, logged, and the read moves past it
+    /// as if it had been read. An exercise a sync runs out of windows in is kept (<see cref="TandemExerciseReadAgain.On"/>), and the next sync reads its
     /// start's days again and goes on from the day after the last one read, so no window is asked for twice
     /// past them. A window that reached the newest event but held an event dated ahead of now
     /// (<see cref="DropEventsAhead"/>) does not count as read: its exercise is kept the same way and the window
@@ -197,7 +194,7 @@ public partial class TandemConnectorService
 
         var after = state?.After;
         var on = state?.On;
-        TandemExerciseReadFailed? failed = null;
+        TandemFailedSyncs? failed = null;
         var closed = new List<StateSpan>();
         var windows = 0;
         var i = 0;
@@ -221,6 +218,7 @@ public partial class TandemConnectorService
 
             List<TandemPumpEvent> events = [];
             List<TandemPumpEvent> clockChanges = [];
+            List<TandemPumpEvent> anchors = [];
             var settled = false;
             var unanswered = false;
             while (windows < ReadAgainWindowsPerSync)
@@ -239,13 +237,14 @@ public partial class TandemConnectorService
 
                 events = [.. events.Concat(read.Events).DistinctBy(e => (e.SequenceGroup, e.SeqNum))];
                 clockChanges = [.. clockChanges.Concat(read.ClockChanges).DistinctBy(e => (e.SequenceGroup, e.SeqNum))];
+                anchors.AddRange(read.Anchors);
                 if (startDays is not null)
                 {
                     startDays = null;
                     continue;
                 }
 
-                var clock = TandemPumpClock.Of(time, events, clockChanges);
+                var clock = TandemPumpClock.Of(time, events.Concat(anchors), clockChanges);
                 var credible = DropEventsAhead(events, clock, now) == 0;
                 var spans = new TandemUserModeMapper(_logger, clock, pump)
                     .Map(events.Where(IsUserMode))
@@ -276,16 +275,13 @@ public partial class TandemConnectorService
 
             if (unanswered)
             {
-                var count = (state?.Failed is { } earlier && earlier.Id == rows[i].Key ? earlier.Count : 0) + 1;
-                if (count < ReadAgainFailedSyncsLimit)
-                {
-                    failed = new TandemExerciseReadFailed(rows[i].Key, count);
+                failed = TandemFailedSyncs.After(state?.Failed, rows[i].Key, now);
+                if (!failed.GivesUpAt(now))
                     break;
-                }
 
                 _logger.LogWarning(
                     "[{Source}] Gave up reading open exercise {Exercise}, started {Start:yyyy-MM-dd HH:mm} UTC, of device {Device} again after {Syncs} failed syncs",
-                    ConnectorSource, rows[i].Key, rows[i].Value, device.AssignmentId, ReadAgainFailedSyncsLimit);
+                    ConnectorSource, rows[i].Key, rows[i].Value, device.AssignmentId, failed.Count);
                 after = new TandemExerciseReadAfter(rows[i].Value, rows[i].Key);
                 if (on?.Id == rows[i].Key)
                     on = null;

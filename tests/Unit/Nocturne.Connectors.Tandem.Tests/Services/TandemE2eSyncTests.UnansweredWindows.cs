@@ -24,14 +24,24 @@ public partial class TandemE2eSyncTests
         Logs.Cgm(1300, "2026-05-10T08:00:00", "2026-05-10T08:00:00", 140),
     ];
 
+    /// <summary>When the fixtures here sync unless a test moves their clock.</summary>
+    private static readonly DateTime SyncedAt = Utc(2026, 5, 20, 15, 0, 0);
+
+    /// <summary>A first failure long enough before <see cref="SyncedAt"/> that a count of the limit gives its window up then.</summary>
+    private static readonly DateTime DayBefore = SyncedAt - TandemFailedSyncs.MinimumSpan;
+
+    /// <summary>How far to move the clock between failed syncs so the one that reaches the limit is a day after the first.</summary>
+    private static readonly TimeSpan SpreadOverADay = TandemFailedSyncs.MinimumSpan / (TandemFailedSyncs.Limit - 1);
+
     private static Fixture ThreeWindowFixture(
-        string? leavesUnanswered, DateTime latestRecord, ILogger<TandemConnectorService>? logger = null) =>
+        string? leavesUnanswered, DateTime latestRecord, ILogger<TandemConnectorService>? logger = null,
+        TimeProvider? clock = null) =>
         new(
             PumperUpTo("2026-05-20T10:00:00", first: "2026-03-01T00:00:00"),
             PumpLogsOf(ThreeWindowLog),
             latestEntry: latestRecord,
             latestTreatment: latestRecord,
-            clock: At(5, 20, 15),
+            clock: clock ?? At(5, 20, 15),
             leavesUnanswered: leavesUnanswered,
             logger: logger);
 
@@ -48,8 +58,8 @@ public partial class TandemE2eSyncTests
         StartDates(first).Should().Equal("2026-03-01", "2026-03-29", "2026-04-26");
         first.Publisher.SensorGlucoses.Select(r => r.Timestamp).Should().Equal(
             Utc(2026, 3, 5, 12, 0, 0), Utc(2026, 5, 10, 12, 0, 0));
-        first.State.Vendor[PositionKey].Deserialize<TandemPosition>()
-            .Should().Be(new TandemPosition(0, 1010, Utc(2026, 3, 10, 12, 0, 0)));
+        first.State.Vendor[PositionKey].Deserialize<TandemPosition>().Should().Be(new TandemPosition(
+            0, 1010, Utc(2026, 3, 10, 12, 0, 0), Unanswered: new TandemFailedSyncs("2026-03-29", 1, SyncedAt)));
 
         var second = ThreeWindowFixture(null, Utc(2026, 5, 10, 12, 0, 0));
         second.State.Vendor[PositionKey] = first.State.Vendor[PositionKey];
@@ -87,7 +97,7 @@ public partial class TandemE2eSyncTests
     }
 
     [Fact]
-    public async Task A_run_whose_first_window_is_unanswered_leaves_a_stored_position_after_it_as_it_is()
+    public async Task A_run_whose_first_window_is_unanswered_keeps_a_stored_position_after_it_and_counts_the_window()
     {
         var fixture = ThreeWindowFixture("startDate=2026-03-01", Utc(2026, 3, 1, 0, 0, 0));
         var stored = new TandemPosition(0, 500, Utc(2026, 3, 10, 12, 0, 0));
@@ -95,7 +105,8 @@ public partial class TandemE2eSyncTests
 
         (await fixture.RunAsync()).Success.Should().BeTrue();
 
-        fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>().Should().Be(stored);
+        fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>()
+            .Should().Be(stored with { Unanswered = new TandemFailedSyncs("2026-03-01", 1, SyncedAt) });
     }
 
     [Fact]
@@ -183,11 +194,11 @@ public partial class TandemE2eSyncTests
 
         fixture.Publisher.StateSpans.Should().BeEmpty();
         ReadAgainOf(fixture).Should().Be(new TandemExerciseReadAgain(
-            false, earlier, null, new TandemExerciseReadFailed(OpenExerciseId, 1)));
+            false, earlier, null, new TandemFailedSyncs(OpenExerciseId, 1, SyncedAt)));
     }
 
     [Fact]
-    public async Task A_run_whose_first_window_is_unanswered_leaves_a_stored_position_before_it_as_it_is()
+    public async Task A_run_whose_first_window_is_unanswered_keeps_a_stored_position_before_it_and_counts_the_window()
     {
         var fixture = ThreeWindowFixture("startDate=2026-03-01", Utc(2026, 3, 1, 0, 0, 0));
         var stored = new TandemPosition(0, 500, Utc(2026, 2, 20, 12, 0, 0));
@@ -195,7 +206,8 @@ public partial class TandemE2eSyncTests
 
         (await fixture.RunAsync()).Success.Should().BeTrue();
 
-        fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>().Should().Be(stored);
+        fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>()
+            .Should().Be(stored with { Unanswered = new TandemFailedSyncs("2026-03-01", 1, SyncedAt) });
     }
 
     [Fact]
@@ -220,7 +232,7 @@ public partial class TandemE2eSyncTests
 
     private static Fixture ReadAgainFixture(
         string? leavesUnanswered, bool clockAhead = false, ILogger<TandemConnectorService>? logger = null,
-        bool honoursEventCodes = false, string? extra = null)
+        bool honoursEventCodes = false, string? extra = null, TimeProvider? clock = null)
     {
         var fixture = new Fixture(
             PumperUpTo("2026-05-20T10:00:00"),
@@ -234,7 +246,7 @@ public partial class TandemE2eSyncTests
             ]),
             latestEntry: Utc(2026, 5, 20, 12, 0, 0),
             latestTreatment: Utc(2026, 5, 20, 12, 0, 0),
-            clock: At(5, 20, 15),
+            clock: clock ?? At(5, 20, 15),
             leavesUnanswered: leavesUnanswered,
             logger: logger,
             honoursEventCodes: honoursEventCodes);
@@ -246,17 +258,19 @@ public partial class TandemE2eSyncTests
         fixture.State.Vendor[ReadAgainKey].Deserialize<TandemExerciseReadAgain>()!;
 
     [Fact]
-    public async Task The_read_again_gives_an_exercise_up_on_the_fifth_failed_sync_in_a_row()
+    public async Task The_read_again_gives_an_exercise_up_on_the_fifth_failed_sync_in_a_row_a_day_after_the_first()
     {
         var logger = LoggerAtEveryLevel();
-        var service = ReadAgainFixture("startDate=2026-05-14", logger: logger.Object);
+        var clock = At(5, 20, 15);
+        var service = ReadAgainFixture("startDate=2026-05-14", logger: logger.Object, clock: clock);
 
-        for (var failed = 1; failed < ReadAgainFailedSyncsLimit; failed++)
+        for (var failed = 1; failed < TandemFailedSyncs.Limit; failed++)
         {
             (await service.RunAsync()).Success.Should().BeTrue();
 
             ReadAgainOf(service).Should().Be(new TandemExerciseReadAgain(
-                false, null, null, new TandemExerciseReadFailed(OpenExerciseId, failed)));
+                false, null, null, new TandemFailedSyncs(OpenExerciseId, failed, SyncedAt)));
+            clock.Advance(SpreadOverADay);
         }
 
         VerifyLogged(logger, LogLevel.Warning, "Gave up reading open exercise", Times.Never());
@@ -268,15 +282,13 @@ public partial class TandemE2eSyncTests
         service.Publisher.StateSpans.Should().BeEmpty();
     }
 
-    private const int ReadAgainFailedSyncsLimit = TandemConnectorService.ReadAgainFailedSyncsLimit;
-
     [Fact]
     public async Task An_answered_clock_ahead_read_again_neither_counts_as_a_failed_sync_nor_keeps_the_count()
     {
         var unanswered = ReadAgainFixture("startDate=2026-05-14");
-        for (var i = 1; i < ReadAgainFailedSyncsLimit; i++)
+        for (var i = 1; i < TandemFailedSyncs.Limit; i++)
             await unanswered.RunAsync();
-        ReadAgainOf(unanswered).Failed.Should().Be(new TandemExerciseReadFailed(OpenExerciseId, ReadAgainFailedSyncsLimit - 1));
+        ReadAgainOf(unanswered).Failed.Should().Be(new TandemFailedSyncs(OpenExerciseId, TandemFailedSyncs.Limit - 1, SyncedAt));
 
         var ahead = ReadAgainFixture(leavesUnanswered: null, clockAhead: true);
         ahead.State.Vendor[ReadAgainKey] = unanswered.State.Vendor[ReadAgainKey];
@@ -287,15 +299,17 @@ public partial class TandemE2eSyncTests
         kept.Failed.Should().BeNull();
         ahead.Publisher.StateSpans.Should().BeEmpty();
 
-        var again = ReadAgainFixture("startDate=2026-05-14");
+        var clock = At(5, 20, 15);
+        var again = ReadAgainFixture("startDate=2026-05-14", clock: clock);
         again.State.Vendor[ReadAgainKey] = ahead.State.Vendor[ReadAgainKey];
-        for (var i = 1; i < ReadAgainFailedSyncsLimit; i++)
+        for (var i = 1; i < TandemFailedSyncs.Limit; i++)
         {
             await again.RunAsync();
             ReadAgainOf(again).Done.Should().BeFalse();
+            clock.Advance(SpreadOverADay);
         }
 
-        ReadAgainOf(again).Failed.Should().Be(new TandemExerciseReadFailed(OpenExerciseId, ReadAgainFailedSyncsLimit - 1));
+        ReadAgainOf(again).Failed.Should().Be(new TandemFailedSyncs(OpenExerciseId, TandemFailedSyncs.Limit - 1, SyncedAt));
         await again.RunAsync();
         ReadAgainOf(again).Should().Be(new TandemExerciseReadAgain(true, ReadAfter(Utc(2026, 5, 15, 14, 0, 0), 1100)));
     }
@@ -308,7 +322,7 @@ public partial class TandemE2eSyncTests
 
         (await fixture.RunAsync()).Success.Should().BeTrue();
 
-        ReadAgainOf(fixture).Failed.Should().Be(new TandemExerciseReadFailed(OpenExerciseId, 1));
+        ReadAgainOf(fixture).Failed.Should().Be(new TandemFailedSyncs(OpenExerciseId, 1, SyncedAt));
     }
 
     [Fact]
@@ -316,11 +330,11 @@ public partial class TandemE2eSyncTests
     {
         var fixture = ReadAgainFixture("startDate=2026-05-14");
         fixture.State.Vendor[ReadAgainKey] = JsonSerializer.SerializeToNode(new TandemExerciseReadAgain(
-            false, null, null, new TandemExerciseReadFailed("tandem_usermode_900", ReadAgainFailedSyncsLimit - 1)))!;
+            false, null, null, new TandemFailedSyncs("tandem_usermode_900", TandemFailedSyncs.Limit - 1, SyncedAt)))!;
 
         await fixture.RunAsync();
 
-        ReadAgainOf(fixture).Failed.Should().Be(new TandemExerciseReadFailed(OpenExerciseId, 1));
+        ReadAgainOf(fixture).Failed.Should().Be(new TandemFailedSyncs(OpenExerciseId, 1, SyncedAt));
     }
 
     [Fact]
@@ -330,7 +344,7 @@ public partial class TandemE2eSyncTests
         fixture.Publisher.OpenStateSpans["tandem_usermode_1500"] = Utc(2026, 5, 17, 14, 0, 0);
         fixture.State.Vendor[ReadAgainKey] = JsonSerializer.SerializeToNode(new TandemExerciseReadAgain(
             false, null, new TandemExerciseReadOn(OpenExerciseId, UtcOn("2026-05-15", 0)),
-            new TandemExerciseReadFailed(OpenExerciseId, ReadAgainFailedSyncsLimit - 1)))!;
+            new TandemFailedSyncs(OpenExerciseId, TandemFailedSyncs.Limit - 1, DayBefore)))!;
 
         (await fixture.RunAsync()).Success.Should().BeTrue();
 
@@ -443,8 +457,8 @@ public partial class TandemE2eSyncTests
         (await fixture.RunAsync()).Success.Should().BeTrue();
 
         VerifyLogged(logger, LogLevel.Warning, "window starting 2026-03-29");
-        fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>()
-            .Should().Be(new TandemPosition(0, 1010, Utc(2026, 3, 10, 12, 0, 0)));
+        fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>().Should().Be(new TandemPosition(
+            0, 1010, Utc(2026, 3, 10, 12, 0, 0), Unanswered: new TandemFailedSyncs("2026-03-29", 1, SyncedAt)));
     }
 
     [Fact]
@@ -455,7 +469,271 @@ public partial class TandemE2eSyncTests
 
         (await fixture.RunAsync()).Success.Should().BeTrue();
 
-        fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>()
-            .Should().Be(new TandemPosition(0, 1010, Utc(2026, 3, 10, 12, 0, 0)));
+        fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>().Should().Be(new TandemPosition(
+            0, 1010, Utc(2026, 3, 10, 12, 0, 0), Unanswered: new TandemFailedSyncs("2026-03-29", 1, SyncedAt)));
+    }
+
+    private static TandemPosition PositionOf(Fixture fixture) =>
+        fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>()!;
+
+    private const string GaveUpWindow = "Gave up reading the pump-logs window";
+
+    [Fact]
+    public async Task A_window_answered_after_four_failed_syncs_is_read_from_there_and_its_count_ends()
+    {
+        var failing = ThreeWindowFixture("startDate=2026-03-29", Utc(2026, 3, 1, 0, 0, 0));
+        for (var failed = 1; failed < TandemFailedSyncs.Limit; failed++)
+        {
+            (await failing.RunAsync()).Success.Should().BeTrue();
+
+            PositionOf(failing).Should().Be(new TandemPosition(
+                0, 1010, Utc(2026, 3, 10, 12, 0, 0), Unanswered: new TandemFailedSyncs("2026-03-29", failed, SyncedAt)));
+        }
+
+        var answered = ThreeWindowFixture(null, Utc(2026, 3, 1, 0, 0, 0));
+        answered.State.Vendor[PositionKey] = failing.State.Vendor[PositionKey];
+
+        (await answered.RunAsync()).Success.Should().BeTrue();
+
+        StartDates(answered).Should().Equal("2026-03-01", "2026-03-29", "2026-04-26");
+        answered.Publisher.SensorGlucoses.Select(r => r.Timestamp).Should().Contain(Utc(2026, 4, 5, 12, 0, 0));
+        PositionOf(answered).Should().Be(new TandemPosition(0, 1300, Utc(2026, 5, 10, 12, 0, 0)));
+    }
+
+    [Fact]
+    public async Task A_window_left_unanswered_by_five_syncs_in_a_row_over_a_day_is_given_up_once_and_the_next_sync_starts_after_it()
+    {
+        var logger = LoggerAtEveryLevel();
+        var clock = At(5, 20, 15);
+        var failing = ThreeWindowFixture("startDate=2026-03-29", Utc(2026, 3, 1, 0, 0, 0), logger.Object, clock);
+        for (var failed = 1; failed < TandemFailedSyncs.Limit; failed++)
+        {
+            (await failing.RunAsync()).Success.Should().BeTrue();
+            clock.Advance(SpreadOverADay);
+        }
+
+        VerifyLogged(logger, LogLevel.Warning, GaveUpWindow, Times.Never());
+
+        (await failing.RunAsync()).Success.Should().BeTrue();
+
+        VerifyLogged(logger, LogLevel.Warning,
+            $"{GaveUpWindow} 2026-03-29 to 2026-04-25 of device e2e-device-assignment-id after 5 failed syncs in a row");
+        VerifyLogged(logger, LogLevel.Warning, "the next sync reads it again", Times.Exactly(TandemFailedSyncs.Limit));
+        var past = new TandemPosition(0, 1300, Utc(2026, 5, 10, 12, 0, 0), NotBefore: Utc(2026, 4, 26, 0, 0, 0));
+        PositionOf(failing).Should().Be(past);
+
+        var next = ThreeWindowFixture("startDate=2026-03-29", Utc(2026, 3, 1, 0, 0, 0), logger.Object);
+        next.State.Vendor[PositionKey] = failing.State.Vendor[PositionKey];
+
+        (await next.RunAsync()).Success.Should().BeTrue();
+
+        StartDates(next).Should().Equal("2026-04-26");
+        PositionOf(next).Should().Be(past);
+        VerifyLogged(logger, LogLevel.Warning, GaveUpWindow);
+        VerifyLogged(logger, LogLevel.Warning, "the next sync reads it again", Times.Exactly(TandemFailedSyncs.Limit));
+
+        var caughtUp = ThreeWindowFixture("startDate=2026-03-29", Utc(2026, 5, 10, 12, 0, 0));
+        caughtUp.State.Vendor[PositionKey] = failing.State.Vendor[PositionKey];
+
+        (await caughtUp.RunAsync()).Success.Should().BeTrue();
+
+        StartDates(caughtUp).Should().Equal("2026-05-10");
+    }
+
+    [Fact]
+    public async Task A_window_given_up_holds_the_position_before_the_next_window_left_unanswered()
+    {
+        var fixture = ThreeWindowFixture("2026-04-", Utc(2026, 3, 1, 0, 0, 0));
+        fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(new TandemPosition(
+            0, 1010, Utc(2026, 3, 10, 12, 0, 0), Unanswered: new TandemFailedSyncs("2026-03-29", TandemFailedSyncs.Limit - 1, DayBefore),
+            NotBefore: Utc(2026, 3, 1, 0, 0, 0)))!;
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        PositionOf(fixture).Should().Be(new TandemPosition(
+            0, 1010, Utc(2026, 3, 10, 12, 0, 0), Unanswered: new TandemFailedSyncs("2026-04-26", 1, SyncedAt),
+            NotBefore: Utc(2026, 4, 26, 0, 0, 0)));
+    }
+
+    [Fact]
+    public async Task A_window_given_up_moves_the_position_to_the_newest_event_read_after_it()
+    {
+        var fixture = ThreeWindowFixture("startDate=2026-03-29", Utc(2026, 3, 29, 12, 0, 0));
+        var stored = new TandemPosition(0, 0, Utc(2026, 3, 29, 12, 0, 0), Unanswered: new TandemFailedSyncs("2026-03-29", TandemFailedSyncs.Limit - 1, DayBefore));
+        fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(stored)!;
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        StartDates(fixture).Should().Equal("2026-03-29", "2026-04-26");
+        PositionOf(fixture).Should().Be(new TandemPosition(0, 1300, Utc(2026, 5, 10, 12, 0, 0), NotBefore: Utc(2026, 4, 26, 0, 0, 0)));
+    }
+
+    [Fact]
+    public async Task Failed_syncs_of_different_windows_do_not_add_up()
+    {
+        var logger = LoggerAtEveryLevel();
+        var first = ThreeWindowFixture("startDate=2026-03-29", Utc(2026, 3, 1, 0, 0, 0));
+        for (var failed = 1; failed < TandemFailedSyncs.Limit; failed++)
+            await first.RunAsync();
+        var other = ThreeWindowFixture("startDate=2026-04-26", Utc(2026, 3, 1, 0, 0, 0), logger.Object);
+        other.State.Vendor[PositionKey] = first.State.Vendor[PositionKey];
+
+        (await other.RunAsync()).Success.Should().BeTrue();
+
+        PositionOf(other).Should().Be(new TandemPosition(
+            0, 1200, Utc(2026, 4, 5, 12, 0, 0), Unanswered: new TandemFailedSyncs("2026-04-26", 1, SyncedAt)));
+        VerifyLogged(logger, LogLevel.Warning, GaveUpWindow, Times.Never());
+    }
+
+    [Fact]
+    public async Task A_bounded_run_neither_counts_a_window_left_unanswered_nor_gives_it_up()
+    {
+        var logger = LoggerAtEveryLevel();
+        var fixture = ThreeWindowFixture("startDate=2026-03-01", Utc(2026, 3, 1, 0, 0, 0), logger.Object);
+        var stored = new TandemPosition(
+            0, 500, Utc(2026, 2, 20, 12, 0, 0), Unanswered: new TandemFailedSyncs("2026-03-01", TandemFailedSyncs.Limit - 1, DayBefore));
+        fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(stored)!;
+
+        (await fixture.RunAsync(new SyncRequest { From = Utc(2026, 3, 1, 0, 0, 0), To = Utc(2026, 3, 30, 0, 0, 0) }))
+            .Success.Should().BeTrue();
+
+        PositionOf(fixture).Should().Be(stored);
+        VerifyLogged(logger, LogLevel.Warning, GaveUpWindow, Times.Never());
+    }
+
+    [Fact]
+    public async Task A_bounded_run_that_moves_the_position_keeps_the_count()
+    {
+        var fixture = ThreeWindowFixture(null, Utc(2026, 3, 1, 0, 0, 0));
+        var count = new TandemFailedSyncs("2026-05-01", 2, SyncedAt);
+        fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(
+            new TandemPosition(0, 500, Utc(2026, 2, 20, 12, 0, 0), Unanswered: count))!;
+
+        (await fixture.RunAsync(new SyncRequest { From = Utc(2026, 3, 1, 0, 0, 0), To = Utc(2026, 3, 30, 0, 0, 0) }))
+            .Success.Should().BeTrue();
+
+        PositionOf(fixture).Unanswered.Should().Be(count);
+    }
+
+    [Fact]
+    public async Task A_run_that_fails_to_publish_counts_the_window_and_the_next_that_publishes_gives_it_up()
+    {
+        var logger = LoggerAtEveryLevel();
+        var failing = new Fixture(
+            PumperUpTo("2026-05-20T10:00:00", first: "2026-03-01T00:00:00"),
+            PumpLogsOf([.. ThreeWindowLog, StartExercise(1250, "2026-05-10T09:00:00"), StopExercise(1260, "2026-05-10T09:30:00")]),
+            latestEntry: Utc(2026, 3, 1, 0, 0, 0),
+            latestTreatment: Utc(2026, 3, 1, 0, 0, 0),
+            clock: At(5, 20, 15),
+            leavesUnanswered: "startDate=2026-03-29",
+            logger: logger.Object);
+        failing.Publisher.FailStateSpans = true;
+        var stored = new TandemPosition(
+            0, 1010, Utc(2026, 3, 10, 12, 0, 0), Unanswered: new TandemFailedSyncs("2026-03-29", TandemFailedSyncs.Limit - 1, DayBefore));
+        failing.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(stored)!;
+
+        (await failing.RunAsync()).Success.Should().BeFalse();
+
+        PositionOf(failing).Should().Be(stored with { Unanswered = new TandemFailedSyncs("2026-03-29", TandemFailedSyncs.Limit, DayBefore) });
+        VerifyLogged(logger, LogLevel.Warning, GaveUpWindow, Times.Never());
+
+        var next = ThreeWindowFixture("startDate=2026-03-29", Utc(2026, 3, 1, 0, 0, 0), logger.Object);
+        next.State.Vendor[PositionKey] = failing.State.Vendor[PositionKey];
+
+        (await next.RunAsync()).Success.Should().BeTrue();
+
+        PositionOf(next).NotBefore.Should().Be(Utc(2026, 4, 26, 0, 0, 0));
+        VerifyLogged(logger, LogLevel.Warning, GaveUpWindow);
+    }
+
+    [Fact]
+    public async Task A_run_that_reads_nothing_counts_the_window_it_left_unanswered()
+    {
+        var fixture = ThreeWindowFixture("startDate=2026-05-1", Utc(2026, 5, 10, 12, 0, 0));
+        var stored = new TandemPosition(0, 1300, Utc(2026, 5, 10, 12, 0, 0));
+        fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(stored)!;
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        StartDates(fixture).Should().Equal("2026-05-10");
+        PositionOf(fixture).Should().Be(stored with { Unanswered = new TandemFailedSyncs("2026-05-10", 1, SyncedAt) });
+
+        var answered = ThreeWindowFixture(null, Utc(2026, 5, 10, 12, 0, 0));
+        answered.State.Vendor[PositionKey] = fixture.State.Vendor[PositionKey];
+
+        await answered.RunAsync();
+
+        PositionOf(answered).Should().Be(stored);
+    }
+
+    [Fact]
+    public async Task A_window_left_unanswered_by_five_syncs_within_an_hour_is_kept_until_a_sync_a_day_after_the_first()
+    {
+        var logger = LoggerAtEveryLevel();
+        var clock = At(5, 20, 15);
+        var failing = ThreeWindowFixture("startDate=2026-03-29", Utc(2026, 3, 1, 0, 0, 0), logger.Object, clock);
+        for (var failed = 1; failed <= TandemFailedSyncs.Limit; failed++)
+        {
+            (await failing.RunAsync()).Success.Should().BeTrue();
+            clock.Advance(TimeSpan.FromMinutes(10));
+        }
+
+        VerifyLogged(logger, LogLevel.Warning, GaveUpWindow, Times.Never());
+        PositionOf(failing).Should().Be(new TandemPosition(
+            0, 1010, Utc(2026, 3, 10, 12, 0, 0),
+            Unanswered: new TandemFailedSyncs("2026-03-29", TandemFailedSyncs.Limit, SyncedAt)));
+
+        clock.SetUtcNow(new DateTimeOffset(SyncedAt + TandemFailedSyncs.MinimumSpan));
+        (await failing.RunAsync()).Success.Should().BeTrue();
+
+        VerifyLogged(logger, LogLevel.Warning,
+            $"{GaveUpWindow} 2026-03-29 to 2026-04-25 of device e2e-device-assignment-id after {TandemFailedSyncs.Limit + 1} failed syncs in a row");
+        PositionOf(failing).Should().Be(new TandemPosition(0, 1300, Utc(2026, 5, 10, 12, 0, 0), NotBefore: Utc(2026, 4, 26, 0, 0, 0)));
+    }
+
+    [Fact]
+    public async Task A_window_given_up_that_reaches_the_end_of_the_run_leaves_what_the_pump_logs_later_to_the_next_sync()
+    {
+        var giving = ThreeWindowFixture("startDate=2026-05-1", Utc(2026, 5, 10, 12, 0, 0));
+        giving.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(new TandemPosition(
+            0, 1300, Utc(2026, 5, 10, 12, 0, 0),
+            Unanswered: new TandemFailedSyncs("2026-05-10", TandemFailedSyncs.Limit - 1, DayBefore)))!;
+
+        (await giving.RunAsync()).Success.Should().BeTrue();
+
+        StartDates(giving).Should().Equal("2026-05-10");
+        PositionOf(giving).Should().Be(new TandemPosition(0, 1300, Utc(2026, 5, 10, 12, 0, 0), NotBefore: Utc(2026, 5, 20, 14, 0, 0)));
+
+        var later = new Fixture(
+            PumperUpTo("2026-05-20T13:00:00", first: "2026-03-01T00:00:00"),
+            PumpLogsOf([.. ThreeWindowLog, Logs.Cgm(1400, "2026-05-20T12:00:00", "2026-05-20T12:00:00", 150)]),
+            latestEntry: Utc(2026, 5, 10, 12, 0, 0),
+            latestTreatment: Utc(2026, 5, 10, 12, 0, 0),
+            clock: At(5, 20, 18));
+        later.State.Vendor[PositionKey] = giving.State.Vendor[PositionKey];
+
+        (await later.RunAsync()).Success.Should().BeTrue();
+
+        StartDates(later).Should().Equal("2026-05-20");
+        later.Publisher.SensorGlucoses.Select(r => r.Timestamp).Should().Equal(Utc(2026, 5, 20, 16, 0, 0));
+        PositionOf(later).Should().Be(new TandemPosition(0, 1400, Utc(2026, 5, 20, 16, 0, 0)));
+    }
+
+    [Fact]
+    public async Task The_read_again_keeps_an_exercise_left_unanswered_by_five_syncs_within_an_hour()
+    {
+        var logger = LoggerAtEveryLevel();
+        var clock = At(5, 20, 15);
+        var service = ReadAgainFixture("startDate=2026-05-14", logger: logger.Object, clock: clock);
+
+        for (var failed = 1; failed <= TandemFailedSyncs.Limit; failed++)
+        {
+            (await service.RunAsync()).Success.Should().BeTrue();
+            clock.Advance(TimeSpan.FromMinutes(10));
+        }
+
+        ReadAgainOf(service).Should().Be(new TandemExerciseReadAgain(
+            false, null, null, new TandemFailedSyncs(OpenExerciseId, TandemFailedSyncs.Limit, SyncedAt)));
+        VerifyLogged(logger, LogLevel.Warning, "Gave up reading open exercise", Times.Never());
     }
 }
