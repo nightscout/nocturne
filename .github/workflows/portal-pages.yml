@@ -35,9 +35,6 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
-env:
-  NODE_VERSION: "24"
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -45,22 +42,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v5
+      - name: Set up Node and pnpm
+        uses: ./.github/actions/setup-pnpm
         with:
-          package_json_file: src/Web/package.json
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          check-latest: true
-          cache: pnpm
-          cache-dependency-path: src/Web/pnpm-lock.yaml
-
-      - name: Install dependencies
-        working-directory: src/Web
-        run: pnpm install --frozen-lockfile
+          install: src/Web
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable

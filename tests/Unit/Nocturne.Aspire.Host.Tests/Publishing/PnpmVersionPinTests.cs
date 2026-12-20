@@ -19,7 +19,6 @@ public partial class PnpmVersionPinTests
     public static TheoryData<string, string> LiteralFiles => new()
     {
         { "Dockerfile.web", @"npm\s+install\s+-g\s+pnpm@(?<version>\S+)" },
-        { "src/Web/Dockerfile", @"corepack\s+prepare\s+pnpm@(?<version>[^\s]+)" },
         { "e2e/package.json", @"""packageManager""\s*:\s*""pnpm@(?<version>[^""]+)""" },
     };
 
@@ -152,6 +151,19 @@ public partial class PnpmVersionPinTests
             return found;
         });
         offenders.Should().BeEmpty($"pnpm/action-setup reads the version from packageManager in {Declaration}");
+    }
+
+    private const string Composite = ".github/actions/setup-pnpm/action.yml";
+
+    [Fact]
+    public void OnlyTheCompositeActionUsesPnpmActionSetup()
+    {
+        var uses = WorkflowFiles()
+            .SelectMany(file => ActionSetups(Read(file)).Select(setup => $"{file}:{setup.Line}"))
+            .Where(use => !use.StartsWith(Composite + ":", StringComparison.Ordinal))
+            .ToList();
+
+        uses.Should().BeEmpty($"the pnpm action and its pin live in {Composite}; a job calls that");
     }
 
     [Theory]
