@@ -298,6 +298,7 @@ describe("OidcProviderDialog", () => {
       const onSave = vi.fn(async (_data: Record<string, unknown>) => {});
       render(OidcProviderDialog, default_props({ open: true, editingProvider: apple(), onSave }));
 
+      await expect.element(page.getByLabelText("Key ID")).toHaveValue("F6G7H8I9J0");
       await page.getByLabelText("Key ID").fill("NEWKEY0001");
       await page.getByRole("button", { name: "Save changes" }).click();
 
@@ -312,8 +313,9 @@ describe("OidcProviderDialog", () => {
     it("does not save without the Primary App ID", async () => {
       render(OidcProviderDialog, default_props({ open: true, editingProvider: apple() }));
 
+      await expect.element(page.getByLabelText("Primary App ID")).toHaveValue("com.example.app");
       await page.getByLabelText("Primary App ID").fill("");
-
+      await expect.element(page.getByLabelText("Primary App ID")).toHaveValue("");
       await expect.element(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
     });
   });
