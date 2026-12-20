@@ -287,6 +287,8 @@ public class TargetRangeResolverTests : IDisposable
             .ReturnsAsync(new ProfileActivationSnapshot { Targets = MakeSchedule((0, 100.0, 140.0)).Entries });
 
         (await _sut.FindBGTargetRangeAsync(NoonMills)).Should().Be((100.0, 140.0));
+        _repo.Verify(r => r.GetByProfileNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never,
+            "a snapshot stands without the stored version being read");
     }
 
     [Fact]

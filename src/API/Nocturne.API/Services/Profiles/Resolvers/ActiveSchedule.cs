@@ -113,9 +113,27 @@ internal static class ActiveSchedule
         Func<ProfileActivationSnapshot, List<TEntry>?> snapshotEntries,
         CancellationToken ct)
         where TRecord : class, IV4Record, IProfileScoped =>
+        EntriesOf(
+            snapshot,
+            // The stored version is read only when there is no snapshot.
+            snapshot is null ? await versions.GetActiveAtAsync(repo, profileName, timestamp, ct) : null,
+            storedEntries,
+            snapshotEntries);
+
+    /// <summary>
+    /// The one rule for which schedule is in force: the <paramref name="snapshot"/>'s entries when there is a
+    /// snapshot, which is null when it carries none of this kind, and otherwise those of the
+    /// <paramref name="stored"/> version.
+    /// </summary>
+    public static List<TEntry>? EntriesOf<TRecord, TEntry>(
+        ProfileActivationSnapshot? snapshot,
+        TRecord? stored,
+        Func<TRecord, List<TEntry>> storedEntries,
+        Func<ProfileActivationSnapshot, List<TEntry>?> snapshotEntries)
+        where TRecord : class =>
         snapshot is not null
             ? snapshotEntries(snapshot)
-            : await versions.GetActiveAtAsync(repo, profileName, timestamp, ct) is { } stored ? storedEntries(stored) : null;
+            : stored is null ? null : storedEntries(stored);
 
     /// <summary>
     /// <paramref name="entries"/> as a schedule in local time: the entries a lookup reads at the time of day plus
@@ -152,7 +170,7 @@ internal static class ActiveSchedule
     }
 
     /// <summary>The instant a schedule is looked up at for <paramref name="mills"/>: moved by the adjustment's timeshift.</summary>
-    private static long ShiftedMills(long mills, CircadianAdjustment? adjustment) => mills + (adjustment?.TimeshiftMs ?? 0);
+    public static long ShiftedMills(long mills, CircadianAdjustment? adjustment) => mills + (adjustment?.TimeshiftMs ?? 0);
 
     private const int SecondsPerDay = 86_400;
 }

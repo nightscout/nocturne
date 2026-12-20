@@ -112,15 +112,17 @@ internal sealed class BasalRateResolver : IBasalRateResolver
             var at = timeMills.ToUtcDateTime();
             var store = stores[span.ProfileName];
             var adjustment = span.Adjustment;
-            var shiftedMills = timeMills + (adjustment?.TimeshiftMs ?? 0);
+            var shiftedMills = ActiveSchedule.ShiftedMills(timeMills, adjustment);
 
             // null when unset/unresolvable so the stamp is read as UTC.
             var tzId = ScheduleTimeHelper.TimezoneOf(
                 patientTimezone, span.Schedules?.Timezone, ProfileVersionCache.ActiveAt(store.Settings, at)?.Timezone);
             var tz = tzId is null ? null : timezones.GetValueOrDefault(tzId);
-            var entries = span.Schedules is { } snapshot
-                ? snapshot.Basal
-                : ProfileVersionCache.ActiveAt(store.Basal, at)?.Entries;
+            var entries = ActiveSchedule.EntriesOf(
+                span.Schedules,
+                ProfileVersionCache.ActiveAt(store.Basal, at),
+                stored => stored.Entries,
+                snapshot => snapshot.Basal);
 
             if (entries is null
                 || ScheduleResolution.FindValueAtTime(entries, ScheduleEntryTime.SecondsOfDay(shiftedMills, tz)) is not { } value)
