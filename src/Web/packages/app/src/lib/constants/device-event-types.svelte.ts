@@ -44,7 +44,7 @@ function deviceEventTypeLabels(): Record<DeviceEventType, string> {
     [DeviceEventType.PodChange]: "Pod change",
     [DeviceEventType.ReservoirChange]: "Reservoir change",
     [DeviceEventType.CannulaChange]: "Cannula change",
-    [DeviceEventType.TransmitterSensorInsert]: "Transmitter / Sensor Insert",
+    [DeviceEventType.TransmitterSensorInsert]: "Transmitter/sensor insert",
     [DeviceEventType.PodActivated]: "Pod activated",
     [DeviceEventType.PodDeactivated]: "Pod deactivated",
     [DeviceEventType.PumpSuspend]: "Pump suspend",

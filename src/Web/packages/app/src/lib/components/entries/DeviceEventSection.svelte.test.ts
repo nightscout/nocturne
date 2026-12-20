@@ -23,6 +23,14 @@ describe("DeviceEventSection", () => {
     await expect.element(page.getByText("Site change")).toBeVisible();
   });
 
+  it("labels the selected event type with the shared label", async () => {
+    render(DeviceEventSection, {
+      deviceEvent: { eventType: DeviceEventType.TransmitterSensorInsert },
+    });
+
+    await expect.element(page.getByText("Transmitter/sensor insert")).toBeVisible();
+  });
+
   it("renders notes textarea", async () => {
     render(DeviceEventSection, { deviceEvent: {} });
 
