@@ -24,6 +24,7 @@ using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
+using Nocturne.API.Tests.Services.Auth;
 
 namespace Nocturne.API.Tests.Services.Identity;
 
@@ -134,6 +135,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
             new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             AccountLinkRoutes.Off,
             new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
+            new NoProviderGrants(),
             Mock.Of<IAuthAuditService>(),
             new FakeTimeProvider(new DateTimeOffset(Now)),
             Announcer(contexts),
@@ -235,7 +237,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
                 null, site.Owner, OAuthGrantTypes.Guest, [Scope.GlucoseRead], "link", Guid.NewGuid().ToString("N"), null, null, false,
                 CreatedBySubjectId: maker),
             Ct);
-        var invite = await new MemberInviteRepository(Contexts(site.Tenant)).CreateAsync(
+        var invite = await Contexts(site.Tenant).StoreMemberInviteAsync(
             new NewMemberInvite(
                 site.Tenant, maker, HashUtils.Sha256Hex(Guid.NewGuid().ToString("N")), [site.ViewerRole], null, "Family", false,
                 Now.AddDays(7), null, Now, null),

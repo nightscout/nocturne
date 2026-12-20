@@ -85,4 +85,31 @@ describe("resolvePlatforms", () => {
       resend: false,
     });
   });
+
+  describe("with Discord offered through Nocturne Relay", () => {
+    const relay = { discord: { applicationId: "1100000000000000001", send: async () => ({ ok: true }) } };
+
+    it("runs Discord through the relay when nothing here configures it", () => {
+      expect(resolvePlatforms([], {}, relay).discord).toEqual({ relay: relay.discord });
+    });
+
+    it("keeps Discord on the server's own bot when the environment configures one", () => {
+      expect(resolvePlatforms([], env, relay).discord).toBe(true);
+    });
+
+    it("keeps Discord on the stored bot, and off when the stored settings turn it off", () => {
+      const stored = { category: "discord", enabled: true, fields: { botToken: "t", publicKey: "k", applicationId: "a" } };
+
+      expect(resolvePlatforms([stored], {}, relay).discord).toMatchObject({ botToken: "t" });
+      expect(resolvePlatforms([{ ...stored, enabled: false }], {}, relay).discord).toBe(false);
+    });
+
+    it("does not use the relay when the stored settings could not be read", () => {
+      expect(resolvePlatforms(null, {}, relay).discord).toBe(false);
+    });
+
+    it("offers the relay to no platform it does not carry", () => {
+      expect(resolvePlatforms([], {}, { ...relay, telegram: relay.discord }).telegram).toBe(false);
+    });
+  });
 });

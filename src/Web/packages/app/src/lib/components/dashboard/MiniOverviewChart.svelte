@@ -28,6 +28,7 @@
     isDrawn,
     loneRunPoints,
     withRunBreaks,
+    type ForecastLinePoint,
     type GlucoseThresholds,
   } from "@nocturne/charts/core";
   import { glucoseRangePalette } from "#lib/stores/appearance-store.svelte.js";
@@ -38,11 +39,6 @@
     sgv: number;
     color: string;
     startsRun?: boolean;
-  }
-
-  interface PredictionPoint {
-    time: Date;
-    value: number;
   }
 
   interface Props {
@@ -58,10 +54,8 @@
     expanded?: boolean;
     /** Callback when selection changes */
     onSelectionChange?: (xDomain: [Date, Date] | null) => void;
-    /** Prediction data to display */
-    predictionData?: PredictionPoint[] | null;
-    /** Whether to show predictions */
-    showPredictions?: boolean;
+    /** The forecast's lines, as `drawnForecast` gives them. */
+    forecast?: readonly ForecastLinePoint[][];
     /**
      * Whether the main chart is zoomed by a brush. Governs the reset button; when omitted, any
      * selection narrower than the full domain counts.
@@ -93,8 +87,7 @@
     yDomain,
     expanded = $bindable(true),
     onSelectionChange,
-    predictionData = null,
-    showPredictions = false,
+    forecast = [],
     isZoomed,
     padding = { left: 48, right: 48, top: 20, bottom: 20 },
     thresholds,
@@ -319,16 +312,18 @@
                 {/if}
 
                 <!-- Prediction line -->
-                {#if showPredictions && predictionData && predictionData.length > 0}
-                  <Spline
-                    data={predictionData}
-                    x={(d: PredictionPoint) => d.time}
-                    y={(d: PredictionPoint) => d.value}
-                    curve={curveMonotoneX}
-                    class="stroke-primary/60 stroke-1 fill-none"
-                    stroke-dasharray="3,3"
-                  />
-                {/if}
+                {#each forecast as line, i (i)}
+                  {#if line.length > 0}
+                    <Spline
+                      data={line}
+                      x={(d: ForecastLinePoint) => d.time}
+                      y={(d: ForecastLinePoint) => d.sgv}
+                      curve={curveMonotoneX}
+                      class="stroke-primary/60 stroke-1 fill-none"
+                      stroke-dasharray="3,3"
+                    />
+                  {/if}
+                {/each}
               </ChartClipPath>
             {/if}
             <!-- X axis -->

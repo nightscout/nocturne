@@ -28,6 +28,7 @@ public class TotpControllerLoginGateTests
 {
     private readonly Mock<ITotpService> _totpService = new();
     private readonly Mock<ITrustedDeviceService> _trustedDevices = new();
+    private readonly Mock<IRecoveryCodeService> _recoveryCodes = new();
     private readonly Mock<ISessionService> _sessionService = new();
     private readonly Mock<ISubjectService> _subjectService = new Mock<ISubjectService>().FindsLocalAccounts();
     private readonly Mock<IAuthAuditService> _auditService = new();
@@ -44,6 +45,7 @@ public class TotpControllerLoginGateTests
         => new(
             _totpService.Object,
             _trustedDevices.Object,
+            _recoveryCodes.Object,
             new SignInCompletion(
                 _totpService.Object, _tenantMemberService.Object, _sessionService.Object,
                 _subjectService.Object, _auditService.Object),
@@ -250,6 +252,77 @@ public class TotpControllerLoginGateTests
             It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()), Times.Once);
         refreshTokens.Verify(
             r => r.RevokeSessionForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Login_AsksTheFirstCodesRuleForTheSubjectWhetherTheCallerShowsThem(bool showsRecoveryCodes)
+    {
+        var subjectId = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        OnHost(tenantId);
+        TokenBoundTo(subjectId, tenantId);
+        SetupMembership(subjectId, tenantId, isMember: true);
+        SetupSessionIssuance();
+        _recoveryCodes.Setup(r => r.GenerateFirstCodesForSignInAsync(subjectId, showsRecoveryCodes))
+            .ReturnsAsync(["AAAAA-BBBBB"]);
+
+        var result = await CreateController().Login(new TotpLoginRequest
+        {
+            StepUpToken = "step-up",
+            Code = "123456",
+            ShowsRecoveryCodes = showsRecoveryCodes,
+        });
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<TotpLoginResponse>()
+            .Which.RecoveryCodes.Should().Equal("AAAAA-BBBBB");
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Login_WhenTheRuleGivesNoCodes_AnswersWithNone()
+    {
+        var subjectId = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        OnHost(tenantId);
+        TokenBoundTo(subjectId, tenantId);
+        SetupMembership(subjectId, tenantId, isMember: true);
+        SetupSessionIssuance();
+
+        var result = await CreateController().Login(new TotpLoginRequest
+        {
+            StepUpToken = "step-up",
+            Code = "123456",
+            ShowsRecoveryCodes = true,
+        });
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<TotpLoginResponse>()
+            .Which.RecoveryCodes.Should().BeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Login_WhenTheSignInIsRefused_MakesNoCodes()
+    {
+        var subjectId = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        OnHost(tenantId);
+        TokenBoundTo(subjectId, tenantId);
+        SetupMembership(subjectId, tenantId, isMember: false);
+
+        AssertDeniedAsNotAMember(await CreateController().Login(new TotpLoginRequest
+        {
+            StepUpToken = "step-up",
+            Code = "123456",
+            ShowsRecoveryCodes = true,
+        }));
+
+        _recoveryCodes.Verify(
+            r => r.GenerateFirstCodesForSignInAsync(It.IsAny<Guid>(), It.IsAny<bool>()), Times.Never);
     }
 
     [Fact]

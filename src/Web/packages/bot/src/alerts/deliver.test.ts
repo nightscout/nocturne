@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Chat } from "chat";
 import { WhatsAppApiError } from "@chat-adapter/whatsapp";
 import { NocturneWhatsAppAdapter } from "../adapters/nocturne-whatsapp.js";
+import { RelayDiscordError } from "../adapters/relay-discord.js";
 import { WINDOW_CLOSED_REASON, WhatsAppWindow } from "../whatsapp/window.js";
 import { AlertDeliveryHandler } from "./deliver.js";
 import { parseChatAlertDispatch } from "./parse-dispatch.js";
@@ -289,6 +290,50 @@ describe("AlertDeliveryHandler outcome reporting", () => {
     expect(apiBits.markDelivered).not.toHaveBeenCalled();
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: "channel_not_found",
+    });
+  });
+
+  it("tells the API the relay failed the send, so the alert falls back", async () => {
+    const bits = createBot();
+    bits.post.mockRejectedValue(new RelayDiscordError({ ok: false, error: "discord_unavailable", relayFault: true }));
+    const apiBits = createApi();
+
+    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(createEvent("discord_dm", "123456789012345678"));
+
+    expect(apiBits.markDelivered).not.toHaveBeenCalled();
+    expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      error: expect.stringContaining("discord_unavailable"),
+      relayError: "discord_unavailable",
+      relayFault: true,
+    });
+  });
+
+  it("does not call a refusal by the destination the relay's fault", async () => {
+    const bits = createBot();
+    bits.post.mockRejectedValue(
+      new RelayDiscordError({ ok: false, error: "discord_refused", status: 403, code: 50007, relayFault: false }),
+    );
+    const apiBits = createApi();
+
+    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(createEvent("discord_dm", "123456789012345678"));
+
+    expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      error: expect.stringContaining("discord_refused"),
+      relayError: "discord_refused",
+    });
+    expect(apiBits.markFailed.mock.calls[0]?.[1]).not.toHaveProperty("relayFault");
+  });
+
+  it("names an account the relay holds no link for, and how the person links it again", async () => {
+    const bits = createBot();
+    bits.post.mockRejectedValue(new RelayDiscordError({ ok: false, error: "not_linked", relayFault: false }));
+    const apiBits = createApi();
+
+    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(createEvent("discord_dm", "123456789012345678"));
+
+    expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      error: expect.stringContaining("must run /connect"),
+      relayError: "not_linked",
     });
   });
 

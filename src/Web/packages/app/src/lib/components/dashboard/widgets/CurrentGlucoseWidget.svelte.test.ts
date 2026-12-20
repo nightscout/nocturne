@@ -23,7 +23,7 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
 const battery = vi.hoisted(() => ({ status: undefined as unknown }));
 
 vi.mock("#lib/api/generated/batteries.generated.remote.js", () => ({
-  getCurrentBatteryStatus: () => Promise.resolve(battery.status),
+  getCurrentBatteryStatus: () => remoteQuery(() => battery.status),
 }));
 
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({

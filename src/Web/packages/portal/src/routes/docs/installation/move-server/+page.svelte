@@ -75,7 +75,7 @@
 
     // File names and commands, not user-facing text.
     // @wc-ignore
-    const POSTGRES_IMAGE = "postgres:17.6";
+    const POSTGRES_IMAGE = "postgres:17.12";
     // @wc-ignore
     const ARCHIVE_FILE = "nocturne-postgres-data.tar";
     // @wc-ignore
@@ -251,7 +251,8 @@
                 In Portainer on the old server, go to your <strong class="text-foreground">nocturne</strong>
                 stack and select <strong class="text-foreground">Editor</strong>. Copy the
                 <strong class="text-foreground">Environment variables</strong> to a file and keep it
-                safe. They include <code class={CODE}>INSTANCE_KEY</code> and the database passwords.
+                safe. They include <code class={CODE}>INSTANCE_KEY</code>,
+                <code class={CODE}>DATA_PROTECTION_KEY</code> and the database passwords.
                 The database does not hold them. Also note the name of the stack. If you edited the
                 stack file, copy it too.
             </li>
@@ -339,8 +340,8 @@
         <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
             <li><code class={CODE}>{ARCHIVE_FILE}</code>, your whole database.</li>
             <li>
-                <code class={CODE}>.env</code>. It holds <code class={CODE}>INSTANCE_KEY</code> and the
-                database passwords. The database does not hold them. If you lost it, see
+                <code class={CODE}>.env</code>. It holds <code class={CODE}>INSTANCE_KEY</code>,
+                <code class={CODE}>DATA_PROTECTION_KEY</code> and the database passwords. The database does not hold them. If you lost it, see
                 <a href={resolve("/docs/installation/lost-env-file")} class="text-primary hover:underline">Lost the .env file</a>.
             </li>
             {#if !installScript}

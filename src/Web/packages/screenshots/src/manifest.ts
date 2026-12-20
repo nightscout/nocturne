@@ -437,6 +437,70 @@ async function replayPlayedThrough(page: Page): Promise<void> {
 	);
 }
 
+/** Opens Add a connection on the Connectors and apps page, and goes to `step` if one is given. */
+async function openAddConnection(page: Page, step?: string): Promise<void> {
+	const dialog = page.getByTestId('add-connection-dialog');
+	await openWith(page.getByRole('button', { name: 'Add a connection' }), dialog);
+	if (step) await openWith(dialog.getByText(step, { exact: true }), dialog.getByRole('searchbox'));
+	// The pointer stays where it clicked, and would leave a row of the list highlighted.
+	await page.mouse.move(0, 0);
+}
+
+/** The address readers see in the docs, in place of the seeded tenant's. */
+const EXAMPLE_SITE = 'https://nocturne.example.com';
+
+/**
+ * Waits for an app's setup box and shows {@link EXAMPLE_SITE} in it. The box focuses its copy
+ * button on open, whose ring would read as a pressed button.
+ */
+async function openUploaderSetup(page: Page, ready = page.getByTestId('uploader-setup-dialog')): Promise<void> {
+	await ready.waitFor();
+	await page.evaluate(() => {
+		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+	});
+	await showExampleSite(page);
+}
+
+/** Shows {@link EXAMPLE_SITE} wherever the page prints its own origin. */
+async function showExampleSite(page: Page): Promise<void> {
+	await page.evaluate(
+		({ from, to }) => {
+			const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+			for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+				if (node.nodeValue?.includes(from)) node.nodeValue = node.nodeValue.replaceAll(from, to);
+			}
+			for (const input of document.querySelectorAll('input')) {
+				if (input.value.includes(from)) input.value = input.value.replaceAll(from, to);
+			}
+		},
+		{ from: new URL(page.url()).origin, to: EXAMPLE_SITE },
+	);
+}
+
+/**
+ * The cloud connectors the connecting guides cover, as a new reader first meets them: the
+ * Credentials card before a login is saved. Dexcom has its own entries, which the portal's docs
+ * embed; CareLink signs in through its own browser panel. `account` names the sign-in field by its
+ * schema key.
+ */
+const CLOUD_CONNECTORS: { id: string; name: string; account: 'username' | 'email'; fields: string }[] = [
+	{ id: 'librelinkup', name: 'LibreLinkUp', account: 'username', fields: 'Username, Patient ID and Password' },
+	{ id: 'eversense', name: 'Eversense', account: 'username', fields: 'Username, Patient username and Password' },
+	{ id: 'glooko', name: 'Glooko', account: 'email', fields: 'Email and Password' },
+	{ id: 'tidepool', name: 'Tidepool', account: 'username', fields: 'Username, optional Shared user ID and Password' },
+	{ id: 'mylife', name: 'mylife', account: 'username', fields: 'Username, Patient ID and Password' },
+	{ id: 'twiist', name: 'twiist', account: 'username', fields: 'Username and Password' },
+];
+
+/** The phone apps the connecting guides cover that take a Nocturne URL and an API token. */
+const TOKEN_UPLOADERS: { id: string; name: string }[] = [
+	{ id: 'loop', name: 'Loop' },
+	{ id: 'trio', name: 'Trio' },
+	{ id: 'iaps', name: 'iAPS' },
+	{ id: 'xdrip4ios', name: 'xDrip4iOS' },
+	{ id: 'juggluco', name: 'Juggluco' },
+];
+
 /**
  * The screenshots the documentation embeds, by id. An id is a permanent handle: renaming one
  * breaks every page that already points at it, so add rather than rename.
@@ -495,6 +559,112 @@ export const definitions: ScreenshotDefinition[] = [
 		scenario: 'patient',
 		clip: '[data-testid="connector-enable"]',
 		alt: 'The Enable Connector card of the Dexcom connection page, with a switch that turns collection on or off.',
+	},
+	...CLOUD_CONNECTORS.map(
+		({ id, name, account, fields }): ScreenshotDefinition => ({
+			id: `connector-${id}-credentials`,
+			route: `/settings/connectors/${id}`,
+			scenario: 'patient',
+			clip: '[data-testid="connector-credentials"]',
+			alt: `The Credentials panel of the ${name} connection page before it is set up, marked Not configured. It holds the ${fields} boxes that Nocturne signs in to ${name} with.`,
+			anchors: {
+				account: `[data-testid="connector-credentials"] [data-connector-field="${account}"] input`,
+				password: '[data-testid="connector-credentials"] [data-connector-field="password"] input',
+			},
+		}),
+	),
+	{
+		id: 'connections-add',
+		route: '/settings/connectors',
+		scenario: 'patient',
+		prepare: (page) => openAddConnection(page),
+		clip: '[data-testid="add-connection-dialog"]',
+		alt: 'The Add a connection box, which asks where the data is now. It offers two choices: An app on your phone or computer, which sends data to Nocturne, and A cloud account, which Nocturne fetches data from.',
+	},
+	{
+		id: 'connections-add-cloud',
+		route: '/settings/connectors',
+		scenario: 'patient',
+		prepare: (page) => openAddConnection(page, 'A cloud account'),
+		clip: '[data-testid="add-connection-dialog"]',
+		alt: 'The cloud account step of Add a connection. A Back button and a search box sit above the list of services Nocturne can fetch data from, each with its logo and a line on what it collects.',
+	},
+	{
+		id: 'connections-add-manual',
+		route: '/settings/connectors',
+		scenario: 'patient',
+		prepare: async (page) => {
+			await openAddConnection(page, 'An app on your phone or computer');
+			await page.getByTestId('add-connection-manual').scrollIntoViewIfNeeded();
+			await showExampleSite(page);
+		},
+		clip: '[data-testid="add-connection-manual"]',
+		alt: 'The Set up manually part of Add a connection, under the list of apps. It offers Create API token, for an app that uses a token to send or read data, and Enter a device code, for an app that shows a code. Under them, API information gives the base URL of this site to enter in an app, with a button to copy it.',
+		anchors: {
+			'create-token': '[data-testid="add-connection-create-token"]',
+			'device-code': '[data-testid="add-connection-device-code"]',
+			'base-url': '[data-testid="add-connection-base-url"]',
+		},
+	},
+	{
+		id: 'api-token-create',
+		route: '/settings/connectors',
+		scenario: 'patient',
+		prepare: async (page) => {
+			await openAddConnection(page, 'An app on your phone or computer');
+			await openWith(page.getByTestId('add-connection-create-token'), page.getByTestId('api-token-dialog'));
+		},
+		clip: '[data-testid="api-token-dialog"]',
+		alt: 'The Create API token box. A Label box takes a name to know the token by later, such as xDrip uploader. Under Permissions, All health data is already set to Read & write, and the list under it gives each kind of health data and each platform area a setting of its own.',
+		anchors: {
+			label: '#token-label',
+			permissions: '[data-testid="api-token-permissions"] [aria-label="All health data"]',
+		},
+	},
+	...TOKEN_UPLOADERS.map(
+		({ id, name }): ScreenshotDefinition => ({
+			id: `uploader-setup-${id}`,
+			route: `/settings/connectors?connect=${id}`,
+			scenario: 'patient',
+			prepare: (page) => openUploaderSetup(page),
+			clip: '[data-testid="uploader-setup-dialog"]',
+			alt: `The Configure ${name} box, opened from a link to this app's setup. Under Connection details it gives the Nocturne URL of this site with a button to copy it, and a Create API token button that makes a token for ${name} with read and write access to health data, shown once to copy into the app.`,
+			anchors: {
+				url: '[data-testid="uploader-setup-url"]',
+				'create-token': '[data-testid="uploader-setup-create-token"]',
+			},
+		}),
+	),
+	{
+		id: 'uploader-setup-aaps',
+		route: '/settings/connectors?connect=aaps',
+		scenario: 'patient',
+		prepare: (page) => openUploaderSetup(page),
+		clip: '[data-testid="uploader-setup-dialog"]',
+		alt: 'The Configure AndroidAPS box. At the top, Connect AAPSClient with a QR code has a Make QR code button for a follower phone running AAPSClient, and a switch that lets that phone send commands to the AAPS phone. Under Connection details it gives the Nocturne URL of this site with a button to copy it, a Create API token button that makes a token with read and write access to health data, and a note on where AAPS takes the two: Nightscout URL and NS access token, in the NSClient V3 settings.',
+		anchors: {
+			url: '[data-testid="uploader-setup-url"]',
+			'create-token': '[data-testid="uploader-setup-create-token"]',
+		},
+	},
+	{
+		id: 'uploader-setup-xdrip',
+		route: '/settings/connectors?connect=xdrip',
+		scenario: 'patient',
+		prepare: (page) =>
+			openUploaderSetup(page, page.getByTestId('uploader-setup-dialog').getByAltText('QR code to connect xDrip+')),
+		clip: '[data-testid="uploader-setup-dialog"]',
+		alt: 'The Configure xDrip+ box as a computer shows it. Under Quick connect, a QR code to scan with the camera of the phone that runs xDrip+, which opens xDrip+ and asks it to connect to this site. Under it, a box takes the authorization code that xDrip+ can show, and a status line says Nocturne is waiting for data from xDrip+. Connection details start below.',
+	},
+	{
+		id: 'device-code-entry',
+		route: '/oauth/device',
+		scenario: 'patient',
+		clip: '[data-testid="device-code-card"]',
+		alt: 'The Link a device page. It asks for the code shown on your device, in one box shaped like XXXX-YYYY, with a button to continue.',
+		anchors: {
+			code: '[data-testid="device-code-card"] input',
+		},
 	},
 	{
 		id: 'carb-entry-edit',

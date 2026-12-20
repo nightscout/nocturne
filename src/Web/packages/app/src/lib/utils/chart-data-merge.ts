@@ -147,14 +147,8 @@ export function mergeChartData(
     basalDeliverySpans: mergeSpansById(initial.basalDeliverySpans, historical.basalDeliverySpans),
     lastPumpSyncMills: highestOf(initial.lastPumpSyncMills, historical.lastPumpSyncMills),
 
-    // Thresholds are profile-derived and identical across both halves, except
-    // glucoseYMax, which the server sizes to the max SGV it was asked for — the
-    // streamed half can carry a higher excursion, and the chart's yDomain clips
-    // anything above it.
-    thresholds: {
-      ...initial.thresholds,
-      glucoseYMax: highestOf(initial.thresholds.glucoseYMax, historical.thresholds.glucoseYMax),
-    },
+    // Thresholds are profile-derived and identical across both halves.
+    thresholds: initial.thresholds,
 
     // Take the max values from either dataset
     maxIob: Math.max(initial.maxIob, historical.maxIob),
@@ -171,8 +165,9 @@ export function mergeChartData(
  * `mergeChartData`, rows inside the window that the server no longer returns (a deleted or moved
  * treatment) do not survive. Markers keyed by id also drop an older copy of an id the fresh set
  * holds, so a treatment moved from before `startTime` into the window is not drawn twice. One moved
- * out of the window disappears until the next full load: fresh rows before `startTime` are
- * ignored.
+ * out of the window disappears until the next full load: fresh rows before `startTime` are ignored.
+ * A span is kept only when it ended at or before `startTime`; one that reaches into the window
+ * comes from the fresh load alone.
  */
 export function replaceWindow(
   current: TransformedChartData,
@@ -233,16 +228,27 @@ export function replaceWindow(
       ...keptFresh,
     ];
   };
-  // A span that began before the window and is still running comes back in the
-  // fresh fetch under the same id, so ids in the fresh set replace the old row too.
-  const swapSpans = <T extends { id?: unknown; startTime: Date }>(older: T[], fresh: T[]): T[] => {
+  // The server sends every span that reaches into the window, so an older span that does is
+  // dropped: it was deleted, moved, or came back under another key. One that ended at `startTime`
+  // is also sent again, so it is drawn once only because the fresh copy replaces it by id; the
+  // rule relies on every span having an id. A list the server cuts at the window's start
+  // (`clippedAtStart`: profile segments) never sends the part before `startTime`, so an older
+  // span that starts before it is kept, cut to end there, unless the fresh load names its id.
+  const swapSpans = <T extends { id?: unknown; startTime: Date; endTime?: Date | null }>(
+    older: T[],
+    fresh: T[],
+    { clippedAtStart = false } = {}
+  ): T[] => {
     const freshIds = new Set(fresh.map((s) => s.id).filter(hasId));
-    return [
-      ...older.filter(
-        (s) => s.startTime.getTime() < startTime && !(hasId(s.id) && freshIds.has(s.id))
-      ),
-      ...[...fresh].sort((a, b) => a.startTime.getTime() - b.startTime.getTime()),
-    ];
+    const kept = older
+      .filter((s) => !(hasId(s.id) && freshIds.has(s.id)))
+      .flatMap((s): T[] => {
+        if (s.endTime != null && s.endTime.getTime() <= startTime) return [s];
+        return clippedAtStart && s.startTime.getTime() < startTime
+          ? [{ ...s, endTime: new Date(startTime) }]
+          : [];
+      });
+    return [...kept, ...[...fresh].sort((a, b) => a.startTime.getTime() - b.startTime.getTime())];
   };
   const peak = (floor: number, values: Iterable<number | null | undefined>) =>
     Math.max(floor, ...Array.from(values, (v) => v ?? 0));
@@ -262,15 +268,6 @@ export function replaceWindow(
     recent.invalidGlucoseData,
     (p) => p.time
   );
-  // Mirrors the server's sizing: 20 over the highest reading, invalid ones included, between 300 and 400.
-  const olderPeak = peak(
-    0,
-    [...glucoseData, ...invalidGlucoseData].map((p) => p.sgv)
-  );
-  const glucoseYMax =
-    recent.thresholds.glucoseYMax === null
-      ? null
-      : Math.max(recent.thresholds.glucoseYMax, Math.min(400, Math.max(280, olderPeak) + 20));
   const iobSeries = swap(current.iobSeries, recent.iobSeries, (p) => p.time);
   const cobSeries = swap(current.cobSeries, recent.cobSeries, (p) => p.time);
   const basalSeries = swap(current.basalSeries, recent.basalSeries, (p) => p.timestamp);
@@ -321,7 +318,7 @@ export function replaceWindow(
       (p) => p.id
     ),
     pumpModeSpans: swapSpans(current.pumpModeSpans, recent.pumpModeSpans),
-    profileSpans: swapSpans(current.profileSpans, recent.profileSpans),
+    profileSpans: swapSpans(current.profileSpans, recent.profileSpans, { clippedAtStart: true }),
     overrideSpans: swapSpans(current.overrideSpans, recent.overrideSpans),
     temporaryTargetSpans: swapSpans(current.temporaryTargetSpans, recent.temporaryTargetSpans),
     activitySpans: swapSpans(current.activitySpans, recent.activitySpans),
@@ -329,7 +326,7 @@ export function replaceWindow(
     tempBasalSpans: swapSpans(current.tempBasalSpans, recent.tempBasalSpans),
     basalDeliverySpans: swapSpans(current.basalDeliverySpans, recent.basalDeliverySpans),
     lastPumpSyncMills: highestOf(current.lastPumpSyncMills, recent.lastPumpSyncMills),
-    thresholds: { ...current.thresholds, glucoseYMax },
+    thresholds: current.thresholds,
     maxIob: peak(
       recent.maxIob,
       iobSeries.map((p) => p.value)

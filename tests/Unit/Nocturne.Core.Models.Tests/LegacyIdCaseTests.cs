@@ -115,6 +115,56 @@ public class LegacyIdCaseTests
     public void TheDerivedPatternFindsAUuidBehindItsPrefixOrBare(string key, bool matches) =>
         PosixLike(key, LegacyIdCase.UuidShapedPatternAfter(PumpSuspensionSpanKeys.TreatmentPrefix)).Should().Be(matches);
 
+    [Theory]
+    [InlineData(Dashed + ":Default", "0b8e9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b:Default")]
+    [InlineData(Dashed + ":Weekday-ABC:Night", "0b8e9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b:Weekday-ABC:Night")]
+    [InlineData(Dashless + ":", "0b8e9f7a1c2d4e3f8a9b0c1d2e3f4a5b:")]
+    [InlineData(Dashed, "0b8e9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b")]
+    [InlineData("507F1F77BCF86CD799439011:Default", "507F1F77BCF86CD799439011:Default")]
+    [InlineData("MyUploader-ABC:Default", "MyUploader-ABC:Default")]
+    [InlineData(null, null)]
+    public void AStoredDocumentKeyLowerCasesAUuidDocumentIdAndNothingAfterTheColon(string? key, string? stored) =>
+        LegacyIdCase.StoredDocumentKey(key).Should().Be(stored);
+
+    [Fact]
+    public void ADocumentKeyIsTheStoredDocumentIdAColonAndTheStoreAsNamed()
+    {
+        LegacyIdCase.DocumentKey(Dashed, "Weekday-ABC").Should().Be(Dashed.ToLowerInvariant() + ":Weekday-ABC");
+        LegacyIdCase.DocumentKey("507F1F77BCF86CD799439011", "Default").Should().Be("507F1F77BCF86CD799439011:Default");
+        LegacyIdCase.StoredDocumentKey(LegacyIdCase.DocumentKey(Dashed, "A:B")).Should().Be(LegacyIdCase.DocumentKey(Dashed, "A:B"));
+    }
+
+    [Theory]
+    [InlineData(Dashed + ":Default:Night", Dashed)]
+    [InlineData("a:b", "a")]
+    [InlineData("plain", "plain")]
+    [InlineData(":x", "")]
+    public void TheDocumentIdOfAKeyIsWhatPrecedesItsFirstColon(string key, string document) =>
+        LegacyIdCase.DocumentIdOf(key).Should().Be(document);
+
+    [Fact]
+    public void ADocumentKeyIsLookedUpUnderItsStoredFormAndTheFormWithItsDocumentIdInUpperCase()
+    {
+        LegacyIdCase.DocumentKeyLookupForms("0b8E9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b:Weekday-abc")
+            .Should().Equal(Dashed.ToLowerInvariant() + ":Weekday-abc", Dashed + ":Weekday-abc");
+        LegacyIdCase.DocumentKeyLookupForms("507F1F77BCF86CD799439011:Default").Should().Equal("507F1F77BCF86CD799439011:Default");
+        LegacyIdCase.DocumentKeyLookupForms(Dashed).Should().Equal(Dashed.ToLowerInvariant(), Dashed);
+        LegacyIdCase.DocumentKeyLookupForms([Dashed + ":a", Dashed.ToLowerInvariant() + ":a", "x"])
+            .Should().Equal(Dashed.ToLowerInvariant() + ":a", Dashed + ":a", "x");
+    }
+
+    [Theory]
+    [InlineData(Dashed + ":Default", true)]
+    [InlineData(Dashless + ":Weekday:Night", true)]
+    [InlineData("0b8e9f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b:", true)]
+    [InlineData(Dashed, true)]
+    [InlineData(Dashed + "x:Default", false)]
+    [InlineData("507F1F77BCF86CD799439011:Default", false)]
+    [InlineData("x" + Dashed + ":Default", false)]
+    [InlineData(":" + Dashed, false)]
+    public void TheDocumentKeyPatternFindsAKeyWhoseDocumentIdIsAUuid(string key, bool matches) =>
+        PosixLike(key, LegacyIdCase.DocumentKeyPattern).Should().Be(matches);
+
     /// <summary>
     /// <see cref="LegacyIdCase.UuidShapedPattern"/> as PostgreSQL reads it: <c>$</c> is the end of the text,
     /// where .NET would also match before a final newline.

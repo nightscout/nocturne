@@ -37,7 +37,7 @@
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import { formatDateTimeCompact, formatList, bg, bgLabel } from "#lib/utils/formatting.js";
+  import { formatDateTimeCompact, formatList, bgLabel, bgText } from "#lib/utils/formatting.js";
   import { ENTRY_CATEGORIES } from "#lib/constants/entry-categories.js";
   import DataTableToolbar from "./DataTableToolbar.svelte";
   import DataTablePagination from "./DataTablePagination.svelte";
@@ -125,7 +125,7 @@
       case "carbs":
         return formatNumber(record.data.carbs, "g");
       case "bgCheck":
-        return record.data.mgdl != null ? `${bg(record.data.mgdl)} ${bgLabel()}` : "\u2014";
+        return record.data.mgdl != null ? `${bgText(record.data.mgdl)} ${bgLabel()}` : "\u2014";
       case "note":
         return record.data.text
           ? record.data.text.length > 40

@@ -23,6 +23,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// because a migration must not follow later changes to the mapper. <c>Down</c> restores nothing:
     /// the deleted rows were copies.
     /// </remarks>
+    [WriteBackEffect(WriteBackEffect.LosesSentIdentity, "Rewrites legacy_id and sync_identifier of the live carelink-connector temp basals to the key the mapper derives from the start, and keeps no alias of the old legacy_id. It predates written_live, so a row a person edited and write-back sent loses its upstream copy. Tracked in #6165.")]
     public partial class CareLinkTempBasalLegacyIds : Migration
     {
         /// <inheritdoc />

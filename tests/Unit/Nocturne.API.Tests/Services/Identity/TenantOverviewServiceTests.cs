@@ -30,7 +30,7 @@ using static Nocturne.API.Tests.Services.Identity.TenantOverviewTestKit;
 namespace Nocturne.API.Tests.Services.Identity;
 
 [Trait("Category", "Unit")]
-public partial class TenantOverviewServiceTests
+public partial class TenantOverviewServiceTests : TenantOverviewDatabases
 {
     private static readonly TenantOverviewThresholds Defaults = new(55, 80, 180, 260);
 

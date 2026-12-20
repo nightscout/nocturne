@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { typedPercent } from "#lib/utils/formatting.js";
   import { getTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
   import { resolve } from "$app/paths";
   import { Key } from "@nocturne/ui/keys";
@@ -66,7 +67,7 @@
     <div class="flex w-full max-w-100 flex-col gap-2">
       <Progress value={percent} aria-label="Import progress" />
       <p class="text-sm text-muted-foreground">
-        {percent}% imported
+        {typedPercent(percent)} imported
         {#if status?.estimatedTimeRemaining}
           &middot; <TimeRemaining remaining={status.estimatedTimeRemaining} />
         {/if}

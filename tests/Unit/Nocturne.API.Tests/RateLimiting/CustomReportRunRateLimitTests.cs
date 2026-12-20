@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Nocturne.API.Controllers.V4.Analytics;
@@ -33,8 +32,7 @@ public class CustomReportRunRateLimitTests
     [Fact]
     public void TheRunPolicy_PartitionsByTheLoweredHost_SoTheLimitIsPerTenant()
     {
-        var keys = ServiceRegistrationExtensions.RateLimitPartitionKeys(
-            new Nocturne.API.RateLimiting.ClientRateLimitKey(new ConfigurationBuilder().Build()));
+        var keys = ServiceRegistrationExtensions.RateLimitPartitionKeys();
         var key = keys[ServiceRegistrationExtensions.CustomReportRunRateLimitPolicy];
 
         key(ContextFor("Kitchen.Example.com")).Should().Be(key(ContextFor("kitchen.example.com")));
@@ -175,7 +173,7 @@ public class CustomReportRunRateLimitTests
                 {
                     services.AddRouting();
                     services.AddMvcCore();
-                    services.AddApiRateLimiting(new ConfigurationBuilder().Build());
+                    services.AddApiRateLimiting();
                 })
                 .Configure(app =>
                 {

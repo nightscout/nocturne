@@ -14,6 +14,9 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
   [NotificationLabel.UpdateAvailable]: "A Nocturne update is available",
   [NotificationLabel.InstanceKeyChanged]: "Enter some secrets again",
   [NotificationLabel.InstanceKeyChangedPlatform]: "Enter the platform credentials again",
+  [NotificationLabel.KeyRingUnencrypted]: "Set DATA_PROTECTION_KEY on the server",
+  [NotificationLabel.KeyRingUnencryptedSubtitle]:
+    "The keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key are not encrypted in the database. A person with a copy of the database can read them. Set DATA_PROTECTION_KEY on the server. Then start Nocturne again.",
   [NotificationLabel.OpenConnectors]: "Open connectors",
   [NotificationLabel.OpenAlerts]: "Open alerts",
   [NotificationLabel.AlertUnevaluableSubtitle]:
@@ -36,6 +39,10 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
   [NotificationLabel.AlertChannelNoRecipientSubtitle]: "An alert channel has no recipient.",
   [NotificationLabel.OpenPlatformSettings]: "Open platform settings",
   [NotificationLabel.ReleaseInstalled]: "Nocturne is updated",
+  [NotificationLabel.RelayEnding]: "Nocturne Relay stops",
+  [NotificationLabel.RelayDown]: "Nocturne Relay does not send alerts",
+  [NotificationLabel.RelayRestored]: "Nocturne Relay sends alerts again",
+  [NotificationLabel.RelayDiscordNotLinked]: "Your Discord alerts do not arrive",
   [NotificationLabel.TeamRenamed]: "A team has a new name",
   [NotificationLabel.TeamStaffJoined]: "A team has new staff",
   [NotificationLabel.TeamStaffWaiting]: "Team staff are waiting for your approval",

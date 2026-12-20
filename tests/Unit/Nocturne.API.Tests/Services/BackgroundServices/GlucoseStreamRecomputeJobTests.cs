@@ -28,14 +28,47 @@ public class GlucoseStreamRecomputeJobTests
     }
 
     [Fact]
-    public async Task A_run_walks_the_tenants_history_and_comes_due_a_day_later()
+    public async Task A_run_walks_the_tenants_history_stamping_what_it_promotes_and_comes_due_a_day_later()
     {
-        _glucose.Setup(g => g.RecomputeStreamsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(3);
+        _glucose.Setup(g => g.RecomputeStreamsAsync(true, It.IsAny<CancellationToken>())).ReturnsAsync(3);
 
-        var outcome = await RunAsync(active: true);
+        var outcome = await RunAsync(new GlucoseStreamRecomputeJob(NullLogger<GlucoseStreamRecomputeJob>.Instance));
 
-        _glucose.Verify(g => g.RecomputeStreamsAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _glucose.Verify(g => g.RecomputeStreamsAsync(true, It.IsAny<CancellationToken>()), Times.Once);
+        _glucose.Verify(g => g.RecomputeStreamsAsync(false, It.IsAny<CancellationToken>()), Times.Never);
         outcome.Should().Be(JobOutcome.Resume(null, Now + TimeSpan.FromDays(1)));
+    }
+
+    [Fact]
+    public async Task A_requested_run_stamps_what_it_promotes_and_ends_when_done()
+    {
+        _glucose.Setup(g => g.RecomputeStreamsAsync(true, It.IsAny<CancellationToken>())).ReturnsAsync(3);
+        var job = new GlucoseStreamRequestedRecomputeJob();
+
+        var outcome = await RunAsync(job);
+
+        job.Name.Should().Be(ISensorGlucoseRepository.RecomputeStreamsRequestedJob);
+        job.Enrolment.Should().Be(JobEnrolment.OnRequest);
+        job.SkipsInactiveTenants.Should().BeTrue();
+        _glucose.Verify(g => g.RecomputeStreamsAsync(true, It.IsAny<CancellationToken>()), Times.Once);
+        _glucose.Verify(g => g.RecomputeStreamsAsync(false, It.IsAny<CancellationToken>()), Times.Never);
+        outcome.Should().Be(JobOutcome.Done);
+    }
+
+    [Fact]
+    public async Task A_repair_s_run_stamps_nothing_and_ends_when_done()
+    {
+        _glucose.Setup(g => g.RecomputeStreamsAsync(false, It.IsAny<CancellationToken>())).ReturnsAsync(3);
+        var job = new GlucoseStreamRepairRecomputeJob();
+
+        var outcome = await RunAsync(job);
+
+        job.Name.Should().Be(ISensorGlucoseRepository.RecomputeStreamsRepairJob);
+        job.Enrolment.Should().Be(JobEnrolment.OnRequest);
+        job.SkipsInactiveTenants.Should().BeTrue();
+        _glucose.Verify(g => g.RecomputeStreamsAsync(false, It.IsAny<CancellationToken>()), Times.Once);
+        _glucose.Verify(g => g.RecomputeStreamsAsync(true, It.IsAny<CancellationToken>()), Times.Never);
+        outcome.Should().Be(JobOutcome.Done);
     }
 
     /// <summary>An inactive tenant's row is left to the scheduler, which does not claim it.</summary>
@@ -43,11 +76,11 @@ public class GlucoseStreamRecomputeJobTests
     public void An_inactive_tenants_row_is_not_claimed() =>
         new GlucoseStreamRecomputeJob(NullLogger<GlucoseStreamRecomputeJob>.Instance).SkipsInactiveTenants.Should().BeTrue();
 
-    private async Task<JobOutcome> RunAsync(bool active)
+    private async Task<JobOutcome> RunAsync(IScheduledJob job)
     {
         await using var services = new ServiceCollection().AddSingleton(_glucose.Object).BuildServiceProvider();
-        var tenant = new TenantContext(Guid.CreateVersion7(), "t", "T", active, IsDemo: false);
-        return await new GlucoseStreamRecomputeJob(NullLogger<GlucoseStreamRecomputeJob>.Instance)
+        var tenant = new TenantContext(Guid.CreateVersion7(), "t", "T", true, IsDemo: false);
+        return await job
             .RunAsync(new JobRun(tenant, null, 0, services, Now), CancellationToken.None);
     }
 }

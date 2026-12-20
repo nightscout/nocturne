@@ -1,9 +1,13 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Services.Relay;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -20,7 +24,7 @@ internal static class DeliveryServices
 {
     /// <summary>
     /// Builds the service over <paramref name="contexts"/>, <paramref name="tenant"/> and the
-    /// channel providers a test delivers to. Left out, the members are the repository over
+    /// channel providers a test delivers to. Left out, the members and the rules are the repositories over
     /// <paramref name="contexts"/>, the broadcast and the alarm relay are mocks that do nothing, the
     /// logger discards and the clock is the system's.
     /// </summary>
@@ -32,11 +36,20 @@ internal static class DeliveryServices
         ISignalRBroadcastService? broadcast = null,
         IEngineAlarmRelay? alarmRelay = null,
         ILogger<AlertDeliveryService>? logger = null,
-        TimeProvider? clock = null) =>
+        TimeProvider? clock = null,
+        IRelayChannelGate? relay = null,
+        IRelayFallbackChannels? fallback = null,
+        RelayDeliveryWatch? watch = null) =>
         new(
             contexts,
             members ?? new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
+            new AlertRuleRepository(contexts, clock ?? TimeProvider.System),
             tenant,
+            relay ?? TestRelayGate.Off,
+            fallback ?? new RelayFallbackChannels(
+                new TenantAlertSettingsRepository(contexts, clock), Mock.Of<ITenantOwnerResolver>()),
+            watch ?? new RelayDeliveryWatch(
+                Mock.Of<IServiceScopeFactory>(), clock ?? TimeProvider.System, NullLogger<RelayDeliveryWatch>.Instance),
             broadcast ?? Mock.Of<ISignalRBroadcastService>(),
             alarmRelay ?? Mock.Of<IEngineAlarmRelay>(),
             providers,

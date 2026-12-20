@@ -6,7 +6,7 @@
    */
   import { Chart, Line, Path, Svg } from "layerchart";
   import { scaleLinear } from "d3-scale";
-  import { bg, bgLabel } from "#lib/utils/formatting.js";
+  import { bgLabel, bgText } from "#lib/utils/formatting.js";
   import type { CgmPairedReading } from "#lib/api/index.js";
 
   interface Props {
@@ -88,7 +88,7 @@
             text-anchor="middle"
             class="fill-muted-foreground text-2xs"
           >
-            {bg(tick)}
+            {bgText(tick)}
           </text>
           <text
             x={-8}
@@ -96,7 +96,7 @@
             text-anchor="end"
             class="fill-muted-foreground text-2xs"
           >
-            {bg(tick)}
+            {bgText(tick)}
           </text>
         {/each}
       </Svg>

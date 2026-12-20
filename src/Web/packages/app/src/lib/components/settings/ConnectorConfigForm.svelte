@@ -457,7 +457,7 @@
 {#snippet secretField(name: string)}
   {@const secretMeta = getPropertyMeta(name)}
   {@const propSchema = schema.properties[name]}
-  <div class="space-y-2">
+  <div class="space-y-2" data-connector-field={name}>
     <Label>
       {secretMeta.label}
       {#if !(schema.required ?? []).includes(name)}
@@ -580,7 +580,7 @@
 
 {#snippet propertyField(propName: string, propSchema: JsonSchemaProperty)}
   {@const meta = getPropertyMeta(propName)}
-  <div class="space-y-2">
+  <div class="space-y-2" data-connector-field={propName}>
     {#if isAddress(propSchema)}
       {@render addressField(propName, propSchema)}
     {:else if propSchema.type === "boolean"}

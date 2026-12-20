@@ -35,6 +35,9 @@
   import StepArtwork, { type StepArt } from "#routes/(unauthenticated)/setup/StepArtwork.svelte";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
   import OidcProviderButtons from "#lib/components/auth/OidcProviderButtons.svelte";
+  import { choiceKey, choiceSignInAddress } from "#lib/components/auth/provider-choice.js";
+  import { hardNavigate } from "#lib/navigation/hard-navigate.js";
+  import type { OidcProviderInfo } from "@nocturne/api-client";
   import PasskeyRegistrationForm from "#lib/components/auth/PasskeyRegistrationForm.svelte";
   import CopyButton from "#lib/components/members/CopyButton.svelte";
   import AddressComposer from "#lib/components/tenants/AddressComposer.svelte";
@@ -70,7 +73,9 @@
 
   const oidcQuery = getOidcProviders();
   const oidc = $derived(oidcQuery.current);
-  const hasOidc = $derived(oidc?.enabled && (oidc?.providers?.length ?? 0) > 0);
+  // Nocturne Relay cannot make a site's owner: an owner signs in with a passkey first.
+  const ownerProviders = $derived((oidc?.providers ?? []).filter((p) => !p.isNocturneRelay));
+  const hasOidc = $derived(oidc?.enabled && ownerProviders.length > 0);
 
   // ── Steps ─────────────────────────────────────────────────────────
   const STEPS = [
@@ -108,6 +113,8 @@
   let signedInAfterRegistration = $state(false);
 
   const signedIn = $derived(signedInAfterRegistration || (info?.signedIn ?? false));
+  /** The owner of a site keeps a way to sign in that does not go through Nocturne Relay. */
+  const needsPasskey = $derived(!signedInAfterRegistration && (info?.viewerNeedsPasskey ?? false));
 
   let qrDataUrl = $state<string | null>(null);
   $effect(() => {
@@ -195,11 +202,10 @@
     return `${resolve("/(unauthenticated)/start")}?${params.toString()}`;
   }
 
-  function signInWithProvider(providerId: string) {
+  function signInWithProvider(provider: OidcProviderInfo) {
     isRedirecting = true;
-    selectedProvider = providerId;
-    const params = new URLSearchParams({ provider: providerId, returnUrl: returnHere() });
-    window.location.href = `/api/auth/oidc/login?${params.toString()}`;
+    selectedProvider = choiceKey(provider);
+    hardNavigate(choiceSignInAddress(provider, returnHere()));
   }
 
   function next() {
@@ -221,7 +227,9 @@
   }
 
   const canGoNext = $derived(
-    step === "welcome" || (step === "address" && addressReady) || (step === "done" && !!siteAddress)
+    (step === "welcome" && !needsPasskey) ||
+      (step === "address" && addressReady) ||
+      (step === "done" && !!siteAddress)
   );
   const canGoBack = $derived(step === "address" || (step === "account" && !isWorking));
   const nextLabel = $derived(
@@ -361,6 +369,15 @@
                   </div>
                 </div>
               </dl>
+              {#if needsPasskey}
+                <p
+                  class="mx-auto mt-4 max-w-lg text-center text-sm text-muted-foreground"
+                  data-testid="needs-passkey-welcome"
+                >
+                  You sign in only through Nocturne Relay. The owner of a site must have a passkey
+                  too. Add a passkey in your account settings, then open this link again.
+                </p>
+              {/if}
               {#if info.invite?.expiresAt}
                 <p class="mt-4 text-center text-sm text-muted-foreground">
                   This link stops working on {formatNumericDate(new Date(info.invite.expiresAt))}.
@@ -438,12 +455,24 @@
                   {/if}
                   <Button
                     size="lg"
-                    disabled={isWorking || availability.current.state !== "available"}
+                    disabled={isWorking ||
+                      needsPasskey ||
+                      availability.current.state !== "available"}
                     onclick={createAsSignedIn}
                   >
                     {#if isWorking}<Loader2 class="h-4 w-4 animate-spin" />{/if}
                     Make my site
                   </Button>
+                  {#if needsPasskey}
+                    <p
+                      class="text-center text-sm text-muted-foreground"
+                      data-testid="needs-passkey"
+                    >
+                      You sign in only through Nocturne Relay. The owner of a site must have a
+                      passkey too. Add a passkey in your account settings, then open this link
+                      again.
+                    </p>
+                  {/if}
                 {:else}
                   <PasskeyRegistrationForm
                     onRegister={registerWithPasskey}
@@ -452,7 +481,7 @@
                   />
                   {#if hasOidc && oidc}
                     <OidcProviderButtons
-                      providers={oidc.providers}
+                      providers={ownerProviders}
                       disabled={isRedirecting || isWorking}
                       onLogin={signInWithProvider}
                       {isRedirecting}

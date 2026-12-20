@@ -6,7 +6,7 @@
     type EventCohortResult,
   } from "#lib/api/index.js";
   import { plural } from "#lib/utils/plural.js";
-  import { bg, bgLabel } from "#lib/utils/formatting.js";
+  import { bgLabel, bgText } from "#lib/utils/formatting.js";
   import CohortDot from "./CohortDot.svelte";
   import { cohortLabel, formatMetric, metricDefinitions } from "./event-labels.svelte";
 
@@ -91,7 +91,7 @@
                     {value?.n ?? 0} of {plural(events, ["# event", "# events"])} returned to the start
                     glucose
                   {:else}
-                    {value?.n ?? 0} of {plural(events, ["# event", "# events"])} returned to within {bg(
+                    {value?.n ?? 0} of {plural(events, ["# event", "# events"])} returned to within {bgText(
                       backToStartMgdl
                     )}
                     {bgLabel()} of the start glucose

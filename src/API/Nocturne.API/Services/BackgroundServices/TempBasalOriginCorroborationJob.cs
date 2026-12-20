@@ -2,6 +2,7 @@ using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.BackgroundServices;
@@ -16,6 +17,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// for. A run that changed a tenant's temp basals announces them (<see cref="IRecordChangePublisher"/>)
 /// and drops the tenant's cached statistics.
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Sets origin_evidence, and the origin it implies, of temp basals from the snapshots written near them (TempBasalOriginCorroborator). Echo fields; rate, duration, insulin and the identity columns are untouched.")]
 internal sealed class TempBasalOriginCorroborationJob(ILogger<TempBasalOriginCorroborationJob> logger) : IScheduledJob
 {
     internal const string JobName = "temp-basal-origin-corroboration";

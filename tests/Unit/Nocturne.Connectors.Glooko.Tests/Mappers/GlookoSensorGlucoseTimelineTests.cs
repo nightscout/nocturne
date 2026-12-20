@@ -5,6 +5,7 @@ using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Timezones;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -23,7 +24,7 @@ public class GlookoSensorGlucoseTimelineTests
     private static GlookoSensorGlucoseMapper MapperWithTimeline(TimezoneTimeline? timeline, double offset = 0)
     {
         var config = new GlookoConnectorConfiguration { TimezoneOffset = offset };
-        var timeMapper = new GlookoTimeMapper(config, NullLogger.Instance);
+        var timeMapper = OneZoneGlookoTime.Unzoned(config);
         if (timeline is not null)
             timeMapper.UseTimeline(timeline);
         return new GlookoSensorGlucoseMapper(config, ConnectorSource, timeMapper, NullLogger.Instance);

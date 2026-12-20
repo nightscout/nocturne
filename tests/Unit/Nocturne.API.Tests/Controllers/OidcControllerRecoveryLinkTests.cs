@@ -10,6 +10,7 @@ using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
@@ -76,7 +77,7 @@ public class OidcControllerRecoveryLinkTests : IDisposable
                 _db.ContextFactory.AsNocturneFactory(_tenantId), _loginCodes,
                 new TenantMemberService(
                     new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(_tenantId), AccountLinkRoutes.Off), TimeProvider.System),
-                Options.Create(_options), NullLogger<RecoverySession>.Instance),
+                Options.Create(_options), Mock.Of<IPendingIdentityLinkRepository>(), NullLogger<RecoverySession>.Instance),
             Options.Create(_options),
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example" }),
             NullLogger<OidcController>.Instance)
@@ -111,7 +112,7 @@ public class OidcControllerRecoveryLinkTests : IDisposable
 
     private void LinkAnswers(OidcLinkResult result) =>
         _authService
-            .Setup(s => s.HandleRecoveryLinkCallbackAsync("code", RecoveryState, RecoveryState, It.IsAny<Guid>()))
+            .Setup(s => s.HandleRecoveryLinkCallbackAsync("code", RecoveryState, RecoveryState, It.IsAny<Guid>(), It.IsAny<string?>()))
             .ReturnsAsync(result);
 
     private Task<IActionResult> CallbackAsync() => _controller.LinkCallback("code", RecoveryState, null, null);
@@ -215,7 +216,7 @@ public class OidcControllerRecoveryLinkTests : IDisposable
         redirect.Should().StartWith($"/api/auth/oidc/login?provider={_providerId}&returnUrl=");
         Uri.UnescapeDataString(redirect[(redirect.IndexOf("returnUrl=", StringComparison.Ordinal) + 10)..])
             .Should().Be($"/settings/account?{OidcController.RecoveryLinkedIdentityParameter}={identityId}");
-        _authService.Verify(s => s.HandleRecoveryLinkCallbackAsync("code", RecoveryState, RecoveryState, _subjectId), Times.Once);
+        _authService.Verify(s => s.HandleRecoveryLinkCallbackAsync("code", RecoveryState, RecoveryState, _subjectId, It.IsAny<string?>()), Times.Once);
         (await IsLiveAsync(session)).Should().BeFalse();
         await using (var db = _db.CreateContext(_tenantId))
             (await _loginCodes.FindLiveAsync(db, adminCode, [LoginCodePurpose.Recovery])).Should().BeNull();
@@ -257,7 +258,7 @@ public class OidcControllerRecoveryLinkTests : IDisposable
 
         second.Should().BeOfType<RedirectResult>().Which.Url.Should().StartWith("/auth/error").And.EndWith("flow=recovery");
         _authService.Verify(s => s.HandleRecoveryLinkCallbackAsync(
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()), Times.Once);
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>()), Times.Once);
     }
 
     [Fact]
@@ -291,7 +292,7 @@ public class OidcControllerRecoveryLinkTests : IDisposable
 
         result.Should().BeOfType<RedirectResult>().Which.Url.Should().StartWith("/auth/error").And.EndWith("flow=recovery");
         _authService.Verify(s => s.HandleRecoveryLinkCallbackAsync(
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()), Times.Never);
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>()), Times.Never);
     }
 
     [Fact]
@@ -333,10 +334,10 @@ public class OidcControllerRecoveryLinkTests : IDisposable
 
         result.Should().BeOfType<RedirectResult>().Which.Url.Should().StartWith("/auth/error").And.EndWith("flow=recovery");
         _authService.Verify(s => s.HandleRecoveryLinkCallbackAsync(
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()), Times.Never);
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>()), Times.Never);
         _authService.Verify(s => s.HandleLinkCallbackAsync(
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(),
-            It.IsAny<string?>(), It.IsAny<string?>()), Times.Never);
+            It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()), Times.Never);
     }
 
     [Theory]
@@ -351,7 +352,7 @@ public class OidcControllerRecoveryLinkTests : IDisposable
 
         result.Should().BeOfType<RedirectResult>().Which.Url.Should().StartWith("/auth/error").And.EndWith("flow=recovery");
         _authService.Verify(s => s.HandleRecoveryLinkCallbackAsync(
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()), Times.Never);
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>()), Times.Never);
     }
 
     [Fact]
@@ -365,7 +366,7 @@ public class OidcControllerRecoveryLinkTests : IDisposable
         result.Should().BeOfType<RedirectResult>().Which.Url.Should().StartWith("/auth/login");
         _authService.Verify(s => s.HandleLinkCallbackAsync(
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(),
-            It.IsAny<string?>(), It.IsAny<string?>()), Times.Never);
+            It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()), Times.Never);
         (await IsLiveAsync(session)).Should().BeTrue();
     }
 

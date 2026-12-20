@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.V4;
 
@@ -15,6 +16,7 @@ namespace Nocturne.API.Services.V4;
 /// that way. A device status extras row that no status, or more than one, owns by timestamp stays where it is
 /// and is counted in the log. Its reads are heavy, so one tenant runs at a time.
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Gives each source record that shared a batch correlation id its own, and moves the device status extras and sensor state reports that named it. correlation_id is a link between records: no insulin, carbs, time, duration or rate and no identity column.")]
 internal sealed class RepairBatchCorrelationIdsJob(ILogger<RepairBatchCorrelationIdsJob> logger) : IScheduledJob
 {
     /// <summary>The name the migration that requests the job writes into <c>job_ledger</c>.</summary>

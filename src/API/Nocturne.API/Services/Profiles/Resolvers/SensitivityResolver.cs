@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -67,8 +66,6 @@ internal sealed class SensitivityResolver : ISensitivityResolver
     {
         var nowMills = _time.GetUtcNow().ToUnixTimeMilliseconds();
         var active = await _activations.GetAtAsync(nowMills, ct);
-        if (active is null || active.Activation.Percentage <= 0)
-            return null;
-        return 10_000.0 / active.Activation.Percentage;
+        return active is null ? null : 10_000.0 / CircadianAdjustment.Of(active.Activation).Percentage;
     }
 }

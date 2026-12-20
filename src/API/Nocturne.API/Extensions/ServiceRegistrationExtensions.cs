@@ -12,6 +12,7 @@ using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.AidDetection;
+using Nocturne.API.Services.AppBuilds;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Services.Analytics;
@@ -85,6 +86,7 @@ using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
@@ -381,8 +383,7 @@ public static class ServiceRegistrationExtensions
     /// The limiter runs before <c>AuthenticationMiddleware</c>, so a key that reads the auth
     /// context sees nothing and collapses into one shared bucket.
     /// </remarks>
-    internal static IReadOnlyDictionary<string, Func<HttpContext, string>> RateLimitPartitionKeys(
-        ClientRateLimitKey clientRateLimitKey)
+    internal static IReadOnlyDictionary<string, Func<HttpContext, string>> RateLimitPartitionKeys()
     {
         var keys = new Dictionary<string, Func<HttpContext, string>>
         {
@@ -394,7 +395,7 @@ public static class ServiceRegistrationExtensions
             [ClockAlertActionsRateLimitPolicy] = ClockAlertActionsPartitionKey,
         };
         foreach (var (policy, _, _) in ClientAddressPolicies)
-            keys[policy] = clientRateLimitKey.Resolve;
+            keys[policy] = ClientRateLimitKey.Resolve;
         return keys;
     }
 
@@ -516,7 +517,13 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<ITranslationContributionService, GitHubTranslationService>();
         services.AddSingleton<IContentContributionService, GitHubContentService>();
 
+        services.Configure<GitHubBuildAppOptions>(configuration.GetSection(GitHubBuildAppOptions.SectionName));
+        services.AddSingleton<GitHubBuildAppClient>();
+        services.AddSingleton<AppBuildInstallState>();
+        services.AddScoped<AppBuildService>();
+
         services.AddSingleton<IOwnerNoticeLedger, OwnerNoticeLedger>();
+        services.AddSingleton<OwnerNotices>();
 
         // Notices from the operator and connected apps for members' notification trays
         services.AddSingleton<IExternalNotificationLedger, ExternalNotificationLedger>();
@@ -534,6 +541,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<InstanceKeyCheck>();
         services.AddTransient<UndecryptableSecretScanner>();
         services.AddHostedService<InstanceKeyChangeService>();
+        services.AddScheduledJob<KeyRingNoticeJob>();
 
         services.AddScoped<ITranslationDraftService, TranslationDraftService>();
 
@@ -543,12 +551,9 @@ public static class ServiceRegistrationExtensions
     /// <summary>
     /// Registers every rate-limit policy, each partitioned by its entry in <see cref="RateLimitPartitionKeys"/>.
     /// </summary>
-    internal static IServiceCollection AddApiRateLimiting(
-        this IServiceCollection services,
-        IConfiguration configuration
-    )
+    internal static IServiceCollection AddApiRateLimiting(this IServiceCollection services)
     {
-        var partitionKeys = RateLimitPartitionKeys(new ClientRateLimitKey(configuration));
+        var partitionKeys = RateLimitPartitionKeys();
 
         services.AddRateLimiter(options =>
         {
@@ -740,10 +745,15 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ISubjectDeletion, SubjectDeletion>();
         services.AddScoped<ISessionService, SessionService>();
         services.AddScoped<SignInCompletion>();
+        services.AddScoped<PendingIdentityLinkService>();
+        services.AddSingleton<SignInMethodAddedNotifier>();
         services.AddScoped<IRoleService, RoleService>();
         services.AddSingleton<ConfiguredOidcProviderIds>();
         services.AddScoped<IOidcProviderService, OidcProviderService>();
         services.AddScoped<IOidcAuthService, OidcAuthService>();
+        services.AddScoped<IOidcProviderGrantService, OidcProviderGrantService>();
+        services.AddSingleton<IOidcConfigurationSource, OidcConfigurationSource>();
+        services.AddScoped<AppleNotificationService>();
         services.AddScoped<PlatformAdminBootstrapService>();
 
         // OAuth services
@@ -762,6 +772,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<OAuthCodeCleanupJob>();
         services.AddScheduledJob<OAuthStepUpTokenCleanupJob>();
         services.AddScheduledJob<SpentPasskeyChallengeCleanupJob>();
+        services.AddScheduledJob<PendingIdentityLinkCleanupJob>();
         services.AddScheduledJob<TrustedDeviceCleanupJob>();
         services.AddScheduledJob<MembershipLapseJob>();
 
@@ -890,10 +901,12 @@ public static class ServiceRegistrationExtensions
         ).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
         {
             ConnectCallback = new PinnedConnector(OutboundAddressPolicy.NotLinkLocal).ConnectAsync,
+            // OidcConfigurationSource holds one client for the life of the process.
+            PooledConnectionLifetime = TimeSpan.FromMinutes(15),
         });
 
         services.AddSingleton<ClientAddressResolver>();
-        services.AddApiRateLimiting(configuration);
+        services.AddApiRateLimiting();
 
         return services;
     }
@@ -931,7 +944,10 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IRecordChangeSubscriber, LegacyReadCacheSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, GlucoseFirstArrivalsInvalidation>();
         services.AddScoped<IRecordChangeSubscriber, DataExclusionRecordChangeSubscriber>();
+        services.AddScoped<IRecordChangeSubscriber, PatientTimezoneChangeSubscriber>();
 
+        // Stryker disable once Statement : only ServiceProviderValidationTests resolves the registrations, an integration test Stryker.NET does not run
+        services.AddScoped<LegacyTreatmentRepositories>();
         services.AddScoped<IV4ToLegacyProjectionService, V4ToLegacyProjectionService>();
 
         // Core domain services
@@ -1178,6 +1194,8 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<RepairBatchCorrelationIdsJob>();
         services.AddScheduledJob<AapsIcfgInsulinRepairJob>();
         services.AddScheduledJob<LegacyIdCaseBackfillJob>();
+        // Stryker disable once Statement : registration is read by the Postgres integration ScheduledJobRegistrationTests, which Stryker.NET does not run
+        services.AddScheduledJob<LegacyIdCaseProfileBackfillJob>();
         services.AddScoped<IDeviceStatusDecomposer, DeviceStatusDecomposer>();
         services.AddScheduledJob<ApsSnapshotCurvesJob>();
         services.AddScheduledJob<TempBasalOriginCorroborationJob>();
@@ -1333,6 +1351,8 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IAlertChannelNotice, AlertChannelNotice>();
         services.AddSingleton<AlertChannelNoticeLog>();
         services.AddScoped<IAlertDeliveryService, AlertDeliveryService>();
+        services.AddScoped<IRelayFallbackChannels, RelayFallbackChannels>();
+        services.AddSingleton<RelayDeliveryWatch>();
         services.AddScoped<IAlertAcknowledgementService, AlertAcknowledgementService>();
         services.AddScoped<AlertReceiptService>();
         services.AddScoped<IClockAlertActions, ClockAlertActions>();
@@ -1403,6 +1423,10 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<DeduplicationRunJob>();
         services.AddScheduledJob<RelayPrimaryRepickJob>();
         services.AddScheduledJob<GlucoseStreamRecomputeJob>();
+        // Stryker disable once Statement : only ScheduledJobRegistrationTests resolves the registrations, an integration test Stryker.NET does not run
+        services.AddScheduledJob<GlucoseStreamRequestedRecomputeJob>();
+        // Stryker disable once Statement : only ScheduledJobRegistrationTests resolves the registrations, an integration test Stryker.NET does not run
+        services.AddScheduledJob<GlucoseStreamRepairRecomputeJob>();
 
         return services;
     }
@@ -1442,6 +1466,7 @@ public static class ServiceRegistrationExtensions
         // Connector runtime
         services.AddBaseConnectorServices();
         services.AddScoped<PublishSkipTally>();
+        services.AddScoped<IHeldByAnotherSourceTally>(sp => sp.GetRequiredService<PublishSkipTally>());
         services.AddScoped<IGlucosePublisher, GlucosePublisher>();
         services.AddScoped<ITreatmentPublisher, TreatmentPublisher>();
         services.AddScoped<IDevicePublisher, DevicePublisher>();

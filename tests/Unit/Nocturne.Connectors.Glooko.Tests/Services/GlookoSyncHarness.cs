@@ -14,6 +14,7 @@ using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Logging;
@@ -153,6 +154,8 @@ internal sealed class InterceptingPublisher(
 
     public int Refused => inner?.Refused ?? 0;
 
+    public int HeldByAnotherSource => inner?.HeldByAnotherSource ?? 0;
+
     private T Wrap<T>(T? target) where T : class
     {
         var proxy = DispatchProxy.Create<T, Interceptor<T>>();
@@ -234,7 +237,7 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
         AcquireCount++;
         if (_refuses)
         {
-            RecordSignInRefused();
+            RecordSignInRefused(ConnectorSyncReason.SignInCredentialsRefused);
             return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
                 (null, _clock.GetUtcNow().UtcDateTime, null));
         }
@@ -472,14 +475,16 @@ internal sealed class GlookoEndpointHandler(
 
     /// <summary>
     /// One suspended basal per record (mapped to both a state span and a temp basal), one reservoir
-    /// change (a device event) and one pump alarm (a system event).
+    /// change (a device event) and one pump alarm (a system event). The other basal series are sent empty, as
+    /// Glooko sends a series without points.
     /// </summary>
     private static string GraphPayload(Window window, bool withBolusAndGlucose)
     {
         var series = string.Join(",",
             Property("suspendBasal", window, at => $"{{\"x\":{Unix(at)},\"duration\":1800,\"label\":\"Suspended\"}}"),
             Property("reservoirChange", window, at => $"{{\"x\":{Unix(at)},\"label\":\"Reservoir change\"}}"),
-            Property("pumpAlarm", window, at => $"{{\"x\":{Unix(at)},\"alarmType\":\"OCCLUSION\",\"label\":\"Occlusion\"}}"));
+            Property("pumpAlarm", window, at => $"{{\"x\":{Unix(at)},\"alarmType\":\"OCCLUSION\",\"label\":\"Occlusion\"}}"),
+            "\"scheduledBasal\":[]", "\"temporaryBasal\":[]", "\"lgsPlgs\":[]");
 
         if (withBolusAndGlucose)
             series += "," + string.Join(",",

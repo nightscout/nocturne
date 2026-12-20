@@ -4,6 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.V4;
@@ -68,25 +69,26 @@ public partial class StatisticsControllerTests
     }
 
     [Fact]
-    public async Task GetPeriodComparison_ReadsTheTargetScheduleAtOneInstantForBothPeriods()
+    public async Task GetPeriodComparison_ReadsEachPeriodsTargetScheduleAtThatPeriodsEnd()
     {
         SetupGlucoseByPeriod(100, 154);
-        var instants = new List<DateTime>();
+        var instants = new List<long>();
+        _activeProfileResolverMock
+            .Setup(r => r.GetPermanentActiveAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Callback((long at, CancellationToken _) => instants.Add(at))
+            .ReturnsAsync(new ActiveProfileAt("Default", null));
         _targetRangeScheduleRepoMock
-            .Setup(r => r.GetActiveAtAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .Callback((string _, DateTime at, CancellationToken _) => instants.Add(at))
-            .ReturnsAsync(new TargetRangeSchedule { Entries = [new TargetRangeEntry { Time = "00:00", Low = 80, High = 160 }] });
-        var advancing = new FakeTimeProvider(DefaultNow) { AutoAdvanceAmount = TimeSpan.FromMinutes(1) };
+            .Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TargetRangeSchedule { Entries = [new TargetRangeEntry { Time = "00:00", Low = 80, High = 160 }] }]);
 
-        await CreateController(statisticsService: new StatisticsService(TimeProvider.System), timeProvider: advancing)
+        await CreateController(statisticsService: new StatisticsService(TimeProvider.System))
             .GetPeriodComparison(
                 PeriodAStart, PeriodAStart.AddDays(7),
                 PeriodBStart, PeriodBStart.AddDays(7),
                 GlucoseUnit.MgDl);
 
-        instants.Should().HaveCount(2);
-        instants.Distinct().Should().ContainSingle("both periods are scored against one schedule");
-        instants[0].Should().NotBe(PeriodAStart.AddDays(7)).And.NotBe(PeriodBStart.AddDays(7));
+        instants.Should().BeEquivalentTo(
+            [new DateTimeOffset(PeriodAStart.AddDays(7)).ToUnixTimeMilliseconds(), new DateTimeOffset(PeriodBStart.AddDays(7)).ToUnixTimeMilliseconds()]);
     }
 
     [Fact]

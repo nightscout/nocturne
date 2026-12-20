@@ -113,15 +113,9 @@ export function replayResult(
 	};
 }
 
-/**
- * The cut-points and axis ceiling the chart-data endpoint sends with a series
- * (`ChartThresholdsBuilder`, `ChartDataService`). The chart draws no glucose axis, and so no
- * line, until it has a ceiling, and no endpoint answers here.
- */
-function thresholdsFor(scenario: Scenario): ChartThresholdsDto {
-	const highest = Math.max(280, ...scenario.readings.map((r) => r.mgdl));
-	return { veryLow: 54, low: 70, high: 180, veryHigh: 250, glucoseYMax: Math.min(400, highest + 20) };
-}
+/** The cut-points the chart-data endpoint sends with a series (`ChartThresholdsBuilder`). */
+// Stryker disable next-line ObjectLiteral: the chart resolves an empty cut-point set to these same four numbers
+const THRESHOLDS: ChartThresholdsDto = { veryLow: 54, low: 70, high: 180, veryHigh: 250 };
 
 /** The scenario as the app's chart-data endpoint would return it, transformed as the app does. */
 export function chartData(scenario: Scenario): TransformedChartData {
@@ -144,7 +138,7 @@ export function chartData(scenario: Scenario): TransformedChartData {
 		maxIob: Math.max(1, ...iobSeries.map((p) => p.value)),
 		maxCob: Math.max(10, ...cobSeries.map((p) => p.value)),
 		maxBasalRate: 0,
-		thresholds: thresholdsFor(scenario),
+		thresholds: THRESHOLDS,
 	};
 	return transformChartData(dto);
 }

@@ -26,6 +26,7 @@ msgid "Error ID: {0}"
 msgstr ""
 
 #: src/lib/components/ConnectionStatus.svelte
+#: src/lib/components/admin/RelayCard.svelte
 #: src/lib/components/connectors/DataSourceSelectionView.svelte
 #: src/lib/components/connectors/DataSourceSelectionView.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
@@ -245,7 +246,6 @@ msgstr ""
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "Low"
 msgstr ""
@@ -267,7 +267,6 @@ msgstr ""
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "High"
 msgstr ""
@@ -460,6 +459,9 @@ msgstr ""
 #: src/routes/(authenticated)/reports/treatments/+page.svelte
 #: src/routes/(authenticated)/settings/access-requests/+page.svelte
 #: src/routes/(authenticated)/settings/access-requests/+page.svelte
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/migration/+page.svelte
@@ -514,6 +516,7 @@ msgstr ""
 #: src/lib/components/account/RecoveryEmailForm.svelte
 #: src/lib/components/account/TotpSetupDialog.svelte
 #: src/lib/components/admin/OidcProviderDialog.svelte
+#: src/lib/components/admin/RelayCard.svelte
 #: src/lib/components/admin/RoleDialog.svelte
 #: src/lib/components/admin/SubjectEditDialog.svelte
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
@@ -591,6 +594,7 @@ msgstr ""
 #: src/routes/(authenticated)/settings/account/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 #: src/routes/(authenticated)/settings/teams/+page.svelte
 #: src/routes/(authenticated)/trackers/+page.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
@@ -894,6 +898,7 @@ msgstr ""
 #: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/admin/RoleDialog.svelte
 #: src/lib/components/admin/SubjectEditDialog.svelte
+#: src/lib/components/alerts/RelayFallbackCard.svelte
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
@@ -948,6 +953,7 @@ msgstr ""
 #~ msgstr ""
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
+#: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "Leave blank to keep existing"
 msgstr ""
 
@@ -987,7 +993,6 @@ msgid "Connection successful{0}. <0/>"
 msgstr ""
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
-#: src/routes/(authenticated)/settings/migration/+page.svelte
 #: src/routes/(authenticated)/settings/migration/+page.svelte
 msgid "Connection test failed"
 msgstr ""
@@ -1322,6 +1327,7 @@ msgstr ""
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 #: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Critical"
 msgstr ""
 
@@ -1552,10 +1558,8 @@ msgstr ""
 msgid "<0/> Redirecting..."
 msgstr ""
 
-#. 0: provider.name
-#: src/lib/components/auth/OidcProviderButtons.svelte
-msgid "<0/> Continue with {0}"
-msgstr ""
+#~ msgid "<0/> Continue with {0}"
+#~ msgstr ""
 
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "Authentication failed"
@@ -2001,10 +2005,8 @@ msgstr ""
 #~ msgid "Background Image URL"
 #~ msgstr ""
 
-#. 0: settings.backgroundOpacity
-#: src/lib/components/clock-builder/DisplaySettings.svelte
-msgid "Image brightness: {0}%"
-msgstr ""
+#~ msgid "Image brightness: {0}%"
+#~ msgstr ""
 
 #. 0: settings.staleMinutes ?? 13
 #: src/lib/components/clock-builder/DisplaySettings.svelte
@@ -2186,7 +2188,6 @@ msgstr ""
 #: src/lib/components/food/GiLabel.svelte
 #: src/lib/components/reports/sensor-integrity/format.svelte.ts
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Medium"
 msgstr ""
 
@@ -2197,10 +2198,8 @@ msgstr ""
 #~ msgid "Dynamic (BG-based)"
 #~ msgstr ""
 
-#. 0: Math.round((element.style?.opacity ?? 1.0) * 100)
-#: src/lib/components/clock-builder/TextStyleControls.svelte
-msgid "Opacity: {0}%"
-msgstr ""
+#~ msgid "Opacity: {0}%"
+#~ msgstr ""
 
 #: src/lib/components/clock-builder/TextStyleControls.svelte
 msgid "Custom CSS"
@@ -2951,8 +2950,9 @@ msgstr ""
 #: src/lib/components/trackers/TrackerCompletionDialog.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
 #: src/routes/(authenticated)/notifications/+page.svelte
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 #: src/routes/(authenticated)/settings/migration/+page.svelte
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 #: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Failed"
 msgstr ""
@@ -5215,6 +5215,7 @@ msgstr ""
 #~ msgid "Target Low"
 #~ msgstr ""
 
+#: src/lib/components/auth/IdentityOfferDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/setup/ScheduleEditor.svelte
@@ -5536,14 +5537,17 @@ msgstr ""
 #~ msgid "High Events"
 #~ msgstr ""
 
-#~ msgid "Excellent"
-#~ msgstr ""
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Excellent"
+msgstr ""
 
-#~ msgid "Good"
-#~ msgstr ""
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Good"
+msgstr ""
 
-#~ msgid "Fair"
-#~ msgstr ""
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Fair"
+msgstr ""
 
 #~ msgid "Needs Attention"
 #~ msgstr ""
@@ -5863,6 +5867,7 @@ msgstr ""
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/+page.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/edit/+page.svelte
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "<0/> Try again"
 msgstr ""
@@ -6567,6 +6572,7 @@ msgid "<0/> Link an account"
 msgstr ""
 
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
 msgid "Unknown provider"
 msgstr ""
 
@@ -6591,10 +6597,8 @@ msgstr ""
 msgid "Remove sign-in method"
 msgstr ""
 
-#. 0: removeTarget?.providerName ?? "linked"; 1: removeTarget?.email ? ` for ${removeTarget.email}` \\: ""
-#: src/lib/components/settings/LinkedOidcIdentities.svelte
-msgid "Are you sure you want to remove the {0} sign-in method{1}? You will no longer be able to sign in with this provider."
-msgstr ""
+#~ msgid "Are you sure you want to remove the {0} sign-in method{1}? You will no longer be able to sign in with this provider."
+#~ msgstr ""
 
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 msgid "Link a sign-in method"
@@ -8064,6 +8068,7 @@ msgstr ""
 #. 0: state.filteredFoods.length; 1: state.foods.length
 #. 0: s?.nightCount ?? 0; 1: s?.daysInRange ?? 0
 #. 0: filteredRows.length; 1: allRows.length
+#. 0: typedPercent(capacity.usedPercent ?? 0); 1: formatFileSize( capacity.budgetBytes ?? 0 )
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/coach-marks/copy.svelte.ts
 #: src/lib/components/dashboard/widgets/GoalsWidget.svelte
@@ -8074,6 +8079,7 @@ msgstr ""
 #: src/routes/(authenticated)/food/+page.svelte
 #: src/routes/(authenticated)/reports/sleep/+page.svelte
 #: src/routes/(authenticated)/reports/treatments/+page.svelte
+#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "{0} of {1}"
 msgstr ""
 
@@ -9239,6 +9245,7 @@ msgstr ""
 #~ msgid "Connect your Nightscout"
 #~ msgstr ""
 
+#: src/lib/components/admin/RelayCard.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 msgid "Connect"
@@ -9422,10 +9429,8 @@ msgstr ""
 msgid "Variability:"
 msgstr ""
 
-#. 0: status.label; 1: (gv?.coefficientOfVariation ?? 0).toFixed(0)
-#: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
-msgid "<0/> {0} ({1}% CV)"
-msgstr ""
+#~ msgid "<0/> {0} ({1}% CV)"
+#~ msgstr ""
 
 #. 0: formatNumber(totalReadings)
 #. 0: side.window.readings
@@ -9886,10 +9891,8 @@ msgstr ""
 msgid "u per container"
 msgstr ""
 
-#. 0: Math.round(buffer * 100)
-#: src/lib/components/tools/packing/supply-item.svelte
-msgid "({0}%) buffer"
-msgstr ""
+#~ msgid "({0}%) buffer"
+#~ msgstr ""
 
 #. 0: avgTdd
 #: src/lib/components/tools/packing/supply-item.svelte
@@ -11144,12 +11147,8 @@ msgstr ""
 #~ msgid "Meal Boluses"
 #~ msgstr ""
 
-#. 0: (insulinStats.mealBolusPercent ?? 0).toFixed(0)
-#. 0: (insulinStats.correctionBolusPercent ?? 0).toFixed(0)
-#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
-#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
-msgid "{0}% of boluses"
-msgstr ""
+#~ msgid "{0}% of boluses"
+#~ msgstr ""
 
 #~ msgid "Correction Boluses"
 #~ msgstr ""
@@ -11474,6 +11473,7 @@ msgstr ""
 #: src/lib/utils/data-type-labels.svelte.ts
 #: src/routes/(authenticated)/reports/steps/+page.svelte
 #: src/routes/(authenticated)/reports/steps/+page.svelte
+#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
 msgid "Steps"
 msgstr ""
@@ -11862,6 +11862,7 @@ msgstr ""
 msgid "LoopRed"
 msgstr ""
 
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "AAPS"
 msgstr ""
@@ -12325,18 +12326,16 @@ msgstr ""
 #~ msgid "Status of write-back operations to your Nightscout instance"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Requests"
-msgstr ""
+#~ msgid "Requests"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Succeeded"
 msgstr ""
 
-#. 0: formatTimestamp(status.writeBack?.lastSuccessTime)
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Last successful write-back: {0}"
-msgstr ""
+#~ msgid "Last successful write-back: {0}"
+#~ msgstr ""
 
 #~ msgid "<0/> API Compatibility"
 #~ msgstr ""
@@ -12386,6 +12385,8 @@ msgstr ""
 #~ msgid "Validating"
 #~ msgstr ""
 
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 #: src/routes/(authenticated)/settings/migration/+page.svelte
 #: src/routes/(authenticated)/settings/migration/+page.svelte
 msgid "Running"
@@ -12825,7 +12826,7 @@ msgstr ""
 msgid "External"
 msgstr ""
 
-#. 0: therapy.enteredBy ?? "an external source"
+#. 0: relayedBy ?? "an external source"
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "Managed by {0}"
 msgstr ""
@@ -13029,9 +13030,8 @@ msgstr ""
 #~ msgid "Connect a Data Source - Setup - Nocturne"
 #~ msgstr ""
 
-#: src/routes/(unauthenticated)/auth/error/+page.svelte
-msgid "An authentication error occurred"
-msgstr ""
+#~ msgid "An authentication error occurred"
+#~ msgstr ""
 
 #~ msgid "Session Expired"
 #~ msgstr ""
@@ -13431,7 +13431,7 @@ msgstr ""
 msgid "· Scheduled: {0} U/hr"
 msgstr ""
 
-#. 0: tempBasalRate.toFixed(2); 1: tempBasalPercent != null ? ` (${tempBasalPercent}%)` \\: ""
+#. 0: tempBasalRate.toFixed(2); 1: tempBasalPercent != null ? ` (${typedPercent(tempBasalPercent)})` \\: ""
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 msgid "Temp: {0} U/hr{1} <0/>"
 msgstr ""
@@ -13568,10 +13568,8 @@ msgstr ""
 #~ msgid "Split Bolus"
 #~ msgstr ""
 
-#. 0: bolusCalc.splitNow; 1: bolusCalc.splitExt
-#: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
-msgid "{0}% now / {1}% ext"
-msgstr ""
+#~ msgid "{0}% now / {1}% ext"
+#~ msgstr ""
 
 #: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 msgid "Pre-bolus"
@@ -13863,6 +13861,7 @@ msgid "Failed to revoke link."
 msgstr ""
 
 #: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
 msgid "Failed to start Discord link flow."
 msgstr ""
 
@@ -13900,9 +13899,11 @@ msgid "Set as default"
 msgstr ""
 
 #: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
 msgid "<0/> Link my Discord account"
 msgstr ""
 
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
 #: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
 msgid "Add the bot to a Discord server"
 msgstr ""
@@ -14076,6 +14077,7 @@ msgstr ""
 #: src/lib/components/people/PersonPanel.svelte
 #: src/lib/components/teams/PersonStaffPanel.svelte
 #: src/lib/components/therapy-timeline/ChangeDetail.svelte
+#: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/+page.svelte
 msgid "Loading…"
 msgstr ""
@@ -14166,6 +14168,7 @@ msgstr ""
 #~ msgstr ""
 
 #: src/lib/components/alerts/AlertRuleRow.svelte
+#: src/lib/components/layout/NotificationItem.svelte
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "Channels"
 msgstr ""
@@ -15379,15 +15382,16 @@ msgstr ""
 msgid "Active alerts ({0})"
 msgstr ""
 
-#. 0: bg(bounds.urgentLow); 1: bg(bounds.low)
-#. 0: bg(bounds.low); 1: bg(bounds.high)
-#. 0: bg(bounds.high); 1: bg(bounds.urgentHigh)
+#. 0: bgText(bounds.urgentLow); 1: bgText(bounds.low)
+#. 0: bgText(bounds.low); 1: bgText(bounds.high)
+#. 0: bgText(bounds.high); 1: bgText(bounds.urgentHigh)
 #. 0: from; 1: to
 #. 0: relativeMinutes(slotMinute(minutes, slot)); 1: relativeMinutes(slotMinute(minutes, slot + 1))
 #. 0: from; 1: to
 #. 0: from; 1: to
 #. 0: hourText(0, view.hour12); 1: hourText(6, view.hour12)
 #. 0: hourText(6, view.hour12); 1: hourText(10, view.hour12)
+#. 0: fixedPercent(growth?.from ?? 0, digits); 1: fixedPercent(growth?.to ?? 0, digits)
 #. 0: mFrom; 1: mTo
 #. 0: rFrom; 1: rTo
 #: src/lib/components/people/WallLegend.svelte
@@ -15399,6 +15403,7 @@ msgstr ""
 #: src/lib/components/wrapped/share/card-text.svelte.ts
 #: src/lib/components/wrapped/slides/Rhythm.svelte
 #: src/lib/components/wrapped/slides/Rhythm.svelte
+#: src/lib/components/wrapped/slides/headlines.svelte.ts
 #: src/routes/(authenticated)/settings/audit/+page.svelte
 #: src/routes/(authenticated)/settings/audit/+page.svelte
 msgid "{0} to {1}"
@@ -15619,6 +15624,7 @@ msgid "Leave blank to keep current value"
 msgstr ""
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "GitHub"
 msgstr ""
@@ -16191,10 +16197,8 @@ msgstr ""
 #~ msgid "Continue to Sign Up"
 #~ msgstr ""
 
-#. 0: suggestion.carbs; 1: Math.round((suggestion.matchScore ?? 0) * 100)
-#: src/lib/components/meals/MealSuggestionRow.svelte
-msgid "{0}g carbs · {1}% match"
-msgstr ""
+#~ msgid "{0}g carbs · {1}% match"
+#~ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "CGM readings and manual blood glucose entries"
@@ -17034,10 +17038,8 @@ msgstr ""
 msgid "Area fill"
 msgstr ""
 
-#. 0: Math.round(chartAreaOpacity.current * 100)
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-msgid "Area opacity: {0}%"
-msgstr ""
+#~ msgid "Area opacity: {0}%"
+#~ msgstr ""
 
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Always show chart patterns"
@@ -17174,11 +17176,9 @@ msgstr ""
 msgid "Failed to add entry"
 msgstr ""
 
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "Re-import started."
-msgstr ""
+#~ msgid "Re-import started."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Re-import failed."
 msgstr ""
@@ -17223,9 +17223,8 @@ msgstr ""
 msgid "Fix already-imported data"
 msgstr ""
 
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "Changing your timezone history only affects new data automatically. Re-import recent Glooko data to correct readings that were already saved."
-msgstr ""
+#~ msgid "Changing your timezone history only affects new data automatically. Re-import recent Glooko data to correct readings that were already saved."
+#~ msgstr ""
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "<0/> Re-import recent data"
@@ -17245,9 +17244,8 @@ msgstr ""
 msgid "Re-import recent data?"
 msgstr ""
 
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "This re-pulls your recent Glooko data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
-msgstr ""
+#~ msgid "This re-pulls your recent Glooko data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
+#~ msgstr ""
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Re-import"
@@ -19966,10 +19964,8 @@ msgstr ""
 msgid "Last used"
 msgstr ""
 
-#. 0: provider.name
-#: src/lib/components/auth/LoginForm.svelte
-msgid "<0/> Sign in with {0} <1/>"
-msgstr ""
+#~ msgid "<0/> Sign in with {0} <1/>"
+#~ msgstr ""
 
 #: src/lib/components/auth/LoginForm.svelte
 msgid "Open your tenant's address to sign in."
@@ -20171,10 +20167,8 @@ msgstr ""
 msgid "<0/> Loading the selected range"
 msgstr ""
 
-#. 0: Math.round(value)
-#: src/lib/components/reports/TIRStackedChart.svelte
-msgid "{0}% in tight range"
-msgstr ""
+#~ msgid "{0}% in tight range"
+#~ msgstr ""
 
 #~ msgid "Target Range:"
 #~ msgstr ""
@@ -20454,10 +20448,8 @@ msgstr ""
 msgid "Time in range around a site change"
 msgstr ""
 
-#. 0: tirBefore.toFixed(0); 1: tirAfter.toFixed(0)
-#: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
-msgid "{0}% before, {1}% after."
-msgstr ""
+#~ msgid "{0}% before, {1}% after."
+#~ msgstr ""
 
 #~ msgid "These are averages across {0} site changes in this window, not a per-change result. Discuss any patterns with your care team."
 #~ msgstr ""
@@ -20506,12 +20498,8 @@ msgstr ""
 #~ msgid "{0} night{1} with CGM"
 #~ msgstr ""
 
-#. 0: Math.round(sleepSummary?.coveragePct ?? 0)
-#. 0: Math.round(sleepSummary?.nightsWithHypoPct ?? 0)
-#: src/routes/(authenticated)/reports/sleep/+page.svelte
-#: src/routes/(authenticated)/reports/sleep/+page.svelte
-msgid "{0}% of nights"
-msgstr ""
+#~ msgid "{0}% of nights"
+#~ msgstr ""
 
 #: src/routes/(authenticated)/reports/sleep/+page.svelte
 msgid "No sleep data"
@@ -20879,12 +20867,8 @@ msgstr ""
 msgid "No recorded night"
 msgstr ""
 
-#. 0: referenceRanges?.label ? ` (${referenceRanges.label})` \\: ""; 1: Math.round(row.band.min); 2: Math.round(row.band.max)
-#. 0: referenceLabel ? ` (${referenceLabel})` \\: ""; 1: Math.round(row.band.min); 2: Math.round(row.band.max)
-#: src/lib/components/reports/sleep/SleepCompositionChart.svelte
-#: src/lib/components/reports/sleep/single-night/StageCompositionCard.svelte
-msgid "Typical range{0} {1}–{2}%"
-msgstr ""
+#~ msgid "Typical range{0} {1}–{2}%"
+#~ msgstr ""
 
 #. 0: deepMinutesDelta > 0 ? "+" \\: deepMinutesDelta < 0 ? "−" \\: "±"; 1: Math.abs(Math.round(deepMinutesDelta))
 #: src/lib/components/reports/sleep/SleepCompositionChart.svelte
@@ -20917,8 +20901,8 @@ msgstr ""
 #~ msgid "Time Asleep"
 #~ msgstr ""
 
-#. 0: bg(o.mean); 1: units
-#. 0: bg(report.overnightTir?.meanBg ?? 0); 1: bgLabel()
+#. 0: bgText(o.mean); 1: units
+#. 0: bgText(report.overnightTir?.meanBg ?? 0); 1: bgLabel()
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 #: src/routes/(authenticated)/reports/sleep/[date]/+page.svelte
 msgid "Mean {0} {1}"
@@ -21016,7 +21000,7 @@ msgstr ""
 msgid "Bias ({0})"
 msgstr ""
 
-#. 0: bg(15); 1: bgLabel()
+#. 0: bgText(15); 1: bgLabel()
 #: src/routes/(authenticated)/reports/data-quality/cgm-comparison/+page.svelte
 msgid "Within {0} {1} or 15%"
 msgstr ""
@@ -21350,7 +21334,7 @@ msgstr ""
 msgid "latest estimate ({0})"
 msgstr ""
 
-#. 0: bg(latest.weightedAverageGlucoseMgdl); 1: bgLabel()
+#. 0: bgText(latest.weightedAverageGlucoseMgdl); 1: bgLabel()
 #: src/routes/(authenticated)/reports/ehba1c/+page.svelte
 msgid "Weighted mean glucose: {0} {1}"
 msgstr ""
@@ -21512,12 +21496,8 @@ msgstr ""
 #~ msgid "{0} color focus"
 #~ msgstr ""
 
-#. 0: metricLabel; 1: formatted(scale.axis[0]); 2: formatted(scale.axis[1]); 3: unitLabel
-#. 0: metricLabel; 1: formatted(scale.axis[0]); 2: formatted(scale.axis[1]); 3: unitLabel
-#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
-#: src/lib/components/reports/year-overview/HeatmapLegend.svelte
-msgid "{0} color scale from {1} to {2} {3}"
-msgstr ""
+#~ msgid "{0} color scale from {1} to {2} {3}"
+#~ msgstr ""
 
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "<0/> Low"
@@ -21989,6 +21969,7 @@ msgstr ""
 #. 0: food.current?.name ?? 'food'
 #. 0: layer.name
 #. 0: signalPhrase(id)
+#. 0: methodName(identity)
 #. 0: manager.displayName
 #. 0: member.displayName
 #. 0: itemText(item)
@@ -21998,6 +21979,7 @@ msgstr ""
 #: src/lib/components/reports/custom/workspace/FoodPicker.svelte
 #: src/lib/components/reports/custom/workspace/GivenChartAdvanced.svelte
 #: src/lib/components/reports/custom/workspace/SignalRail.svelte
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
 #: src/lib/components/teams/TeamManagersSection.svelte
 #: src/lib/components/teams/TeamStaffSection.svelte
 #: src/routes/(authenticated)/tools/packing/list/+page.svelte
@@ -22193,15 +22175,11 @@ msgstr ""
 msgid "Heart rate"
 msgstr ""
 
-#. 0: insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"; 1: basalPct.toFixed( 0 )
-#: src/routes/(authenticated)/reports/idp/+page.svelte
-msgid "<0/> Basal: {0} U/day ({1}%)"
-msgstr ""
+#~ msgid "<0/> Basal: {0} U/day ({1}%)"
+#~ msgstr ""
 
-#. 0: insulinStats?.totalBolusPerDay?.toFixed(1) ?? "--"; 1: bolusPct.toFixed( 0 )
-#: src/routes/(authenticated)/reports/idp/+page.svelte
-msgid "<0/> Bolus: {0} U/day ({1}%)"
-msgstr ""
+#~ msgid "<0/> Bolus: {0} U/day ({1}%)"
+#~ msgstr ""
 
 #~ msgid "Target: ≤33% <0/>"
 #~ msgstr ""
@@ -22271,10 +22249,8 @@ msgstr ""
 #~ msgid "Enter valid color scale boundaries (min < max{0})."
 #~ msgstr ""
 
-#. 0: veryLow; 1: unitLabel
-#: src/lib/components/reports/year-overview/HeatmapLegend.svelte
-msgid "Very low < {0} {1}"
-msgstr ""
+#~ msgid "Very low < {0} {1}"
+#~ msgstr ""
 
 #. 0: low
 #: src/lib/components/reports/year-overview/HeatmapLegend.svelte
@@ -22589,20 +22565,14 @@ msgstr ""
 msgid "<0/>Carbs"
 msgstr ""
 
-#. 0: improvement > 0 ? "+" \\: ""; 1: improvement.toFixed(1)
-#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
-msgid "{0}{1}% vs 90d"
-msgstr ""
+#~ msgid "{0}{1}% vs 90d"
+#~ msgstr ""
 
-#. 0: (veryLow + low).toFixed(0)
-#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
-msgid "Below {0}%"
-msgstr ""
+#~ msgid "Below {0}%"
+#~ msgstr ""
 
-#. 0: (high + veryHigh).toFixed(0)
-#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
-msgid "Above {0}%"
-msgstr ""
+#~ msgid "Above {0}%"
+#~ msgstr ""
 
 #: src/lib/components/people/PeopleRoster.svelte
 #: src/lib/components/people/flag-rule-text.svelte.ts
@@ -22647,15 +22617,11 @@ msgstr ""
 msgid "Higher in {0} <0/>"
 msgstr ""
 
-#. 0: formatDateShort(cycle.chargeStartMills); 1: cycle.chargeStartLevel ?? "?"; 2: cycle.chargeEndLevel ?? "?"
-#: src/routes/(authenticated)/reports/battery/+page.svelte
-msgid "Charged: {0} ({1}% to {2}%)"
-msgstr ""
+#~ msgid "Charged: {0} ({1}% to {2}%)"
+#~ msgstr ""
 
-#. 0: formatDuration(cycle.dischargeDurationMinutes); 1: cycle.dischargeStartLevel ?? "?"; 2: cycle.dischargeEndLevel ?? "?"
-#: src/routes/(authenticated)/reports/battery/+page.svelte
-msgid "Lasted: {0} ({1}% to {2}%)"
-msgstr ""
+#~ msgid "Lasted: {0} ({1}% to {2}%)"
+#~ msgstr ""
 
 #~ msgid "Target: <7%"
 #~ msgstr ""
@@ -22763,7 +22729,7 @@ msgstr ""
 msgid "{0} · combo"
 msgstr ""
 
-#. 0: at; 1: bg(data.eventualBG); 2: bgLabel()
+#. 0: at; 1: bgText(data.eventualBG); 2: bgLabel()
 #: src/lib/components/status-pills/LoopPill.svelte
 msgid "{0} · eventual {1} {2}"
 msgstr ""
@@ -23365,12 +23331,12 @@ msgstr ""
 msgid "Most time below range"
 msgstr ""
 
-#. 0: low != null ? `under ${bg(low)} ${bgLabel()}` \\: "below range"; 1: minimumLowDays
+#. 0: low != null ? `under ${bgText(low)} ${bgLabel()}` \\: "below range"; 1: minimumLowDays
 #: src/lib/components/reports/hourly-patterns/HourlyGlance.svelte
 msgid "The hours with the largest share of readings {0}, among those that went below range on at least {1} days."
 msgstr ""
 
-#. 0: percent(hour.timeInRange?.veryLow, 1); 1: bg(veryLow); 2: bgLabel()
+#. 0: percent(hour.timeInRange?.veryLow, 1); 1: bgText(veryLow); 2: bgLabel()
 #: src/lib/components/reports/hourly-patterns/HourlyGlance.svelte
 msgid "{0} under {1} {2}"
 msgstr ""
@@ -23501,7 +23467,7 @@ msgstr ""
 msgid "No readings"
 msgstr ""
 
-#. 0: bgRange(edges.low, edges.targetTop); 1: bg(edges.low); 2: bgLabel(); 3: bg(edges.veryLow); 4: bgLabel(); 5: bgRange(edges.low, edges.tightTop)
+#. 0: bgRange(edges.low, edges.targetTop); 1: bgText(edges.low); 2: bgLabel(); 3: bgText(edges.veryLow); 4: bgLabel(); 5: bgRange(edges.low, edges.tightTop)
 #: src/routes/(authenticated)/reports/hourly-stats/+page.svelte
 msgid "In range is {0}, the international consensus target. Below range is under {1} {2}, and very low is under {3} {4}. Tight range, {5}, is a narrower part of the target that some people and care teams also look at."
 msgstr ""
@@ -23777,7 +23743,7 @@ msgstr ""
 msgid "Change coming up"
 msgstr ""
 
-#: src/lib/components/dashboard/glucose-chart/engine/chart-data-engine.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/engine/chart-read-error.svelte.ts
 msgid "The chart data could not be loaded."
 msgstr ""
 
@@ -24155,10 +24121,8 @@ msgstr "{0}/{1} データ型が読み取られました"
 #~ msgid "{0} Google {1} read for this data type"
 #~ msgstr "{0} このデータ型の Google {1} 読み取り"
 
-#. 0: percent
-#: src/routes/(authenticated)/settings/connectors/google-health/GoogleHealthSyncProgress.svelte
-msgid "{0}% complete"
-msgstr "{0}% 完了"
+#~ msgid "{0}% complete"
+#~ msgstr "{0}% 完了"
 
 #: src/routes/(authenticated)/settings/connectors/google-health/GoogleHealthSyncProgress.svelte
 msgid "You can keep using Nocturne or leave this page. The server will continue the import."
@@ -24607,7 +24571,11 @@ msgstr ""
 msgid "Use % (NGSP) or mmol/mol (IFCC) for measured and estimated {0}. Blood glucose units are set separately."
 msgstr ""
 
+#. 0: typedPercent(targets.maxTBR)
+#. 0: typedPercent(targets.maxTAR)
 #. 0: formatA1c(variability.a1cTarget)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Target: <{0}"
 msgstr ""
@@ -25211,6 +25179,8 @@ msgstr ""
 msgid "Google Health is connected, but imports are paused because your Nocturne operator has turned Google Health off."
 msgstr ""
 
+#: src/lib/components/admin/RelayCard.svelte
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
 msgid "Disconnect"
 msgstr ""
@@ -25341,6 +25311,7 @@ msgid "Me"
 msgstr ""
 
 #: src/lib/components/alerts/ChannelsSection.svelte
+#: src/lib/components/alerts/RelayFallbackCard.svelte
 #: src/lib/teams/member-kind.svelte.ts
 msgid "Member"
 msgstr ""
@@ -25355,6 +25326,7 @@ msgstr ""
 #~ msgstr ""
 
 #: src/lib/components/alerts/ChannelsSection.svelte
+#: src/lib/components/alerts/RelayFallbackCard.svelte
 msgid "Recipient"
 msgstr ""
 
@@ -25522,6 +25494,7 @@ msgstr ""
 msgid "Link the Discord account you just signed in with to your Nocturne account?"
 msgstr ""
 
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
 #: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
 msgid "Link Discord account"
 msgstr ""
@@ -25892,14 +25865,8 @@ msgstr ""
 msgid "Show TIR %"
 msgstr ""
 
-#. 0: variability.coefficientOfVariationTarget
-#. 0: variability.coefficientOfVariationTarget
-#. 0: variability.coefficientOfVariationTarget
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-#: src/routes/(authenticated)/reports/idp/+page.svelte
-msgid "Target: ≤{0}%"
-msgstr ""
+#~ msgid "Target: ≤{0}%"
+#~ msgstr ""
 
 #~ msgid "{0}% or below"
 #~ msgstr ""
@@ -25976,12 +25943,12 @@ msgstr ""
 msgid "<0/> Color boundary"
 msgstr ""
 
-#. 0: Number.isFinite(limits[1]) ? `, between ${formatted(limits[0])} and ${formatted(limits[1])} ${unitLabel}` \\: ""
+#. 0: Number.isFinite(limits[1]) ? `, between ${formatted(limits[0])} and ${formatted(limits[1])}${tail}` \\: ""
 #: src/lib/components/reports/year-overview/ColorFocusRange.svelte
 msgid "Enter a focus window with its minimum below its maximum{0}."
 msgstr ""
 
-#. 0: Number.isFinite(limits[1]) ? ` and inside ${formatted(limits[0])}–${formatted(limits[1])} ${unitLabel}` \\: ` and above ${formatted(limits[0])} ${unitLabel}`
+#. 0: Number.isFinite(limits[1]) ? ` and inside ${formatted(limits[0])}–${formatted(limits[1])}${tail}` \\: ` and above ${formatted(limits[0])}${tail}`
 #: src/lib/components/reports/year-overview/ColorFocusRange.svelte
 msgid "Keep each color boundary between its neighbours{0}."
 msgstr ""
@@ -26595,10 +26562,8 @@ msgstr ""
 msgid "Delivered basal divided by scheduled basal"
 msgstr ""
 
-#. 0: tddPercent.toFixed(0); 1: plural(correctionDays, ["over # day", "over # days"])
-#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
-msgid "{0}% of total insulin, {1}"
-msgstr ""
+#~ msgid "{0}% of total insulin, {1}"
+#~ msgstr ""
 
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
@@ -26913,7 +26878,7 @@ msgstr ""
 msgid "{0} of {1} returned to the start glucose"
 msgstr ""
 
-#. 0: value?.n ?? 0; 1: plural(events, ["# event", "# events"]); 2: bg( backToStartMgdl ); 3: bgLabel()
+#. 0: value?.n ?? 0; 1: plural(events, ["# event", "# events"]); 2: bgText( backToStartMgdl ); 3: bgLabel()
 #: src/lib/components/reports/loop-analysis/EventMetricsTable.svelte
 msgid "{0} of {1} returned to within {2} {3} of the start glucose"
 msgstr ""
@@ -27977,10 +27942,8 @@ msgstr ""
 msgid "The loop's mean correction: {0} U/h"
 msgstr ""
 
-#. 0: Math.round(block.consistency * 100)
-#: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
-msgid "In the same direction on {0}% of days"
-msgstr ""
+#~ msgid "In the same direction on {0}% of days"
+#~ msgstr ""
 
 #. 0: bgDelta(block.glucoseTrend.mean); 1: bgLabel()
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
@@ -28195,7 +28158,7 @@ msgstr ""
 msgid "Back to start"
 msgstr ""
 
-#. 0: bg(backToStartMgdl); 1: bgLabel()
+#. 0: bgText(backToStartMgdl); 1: bgLabel()
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
 msgid "Back within {0} {1} of start"
 msgstr ""
@@ -28617,7 +28580,7 @@ msgstr ""
 msgid "Insulin on board came from different sources at the start and end"
 msgstr ""
 
-#. 0: bg(rules?.lowMgdl ?? 0); 1: bgLabel()
+#. 0: bgText(rules?.lowMgdl ?? 0); 1: bgLabel()
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 msgid "Glucose went below {0} {1}"
 msgstr ""
@@ -28980,6 +28943,8 @@ msgstr ""
 #: src/lib/components/trackers/TrackerStartDialog.svelte
 #: src/routes/(authenticated)/notifications/+page.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 #: src/routes/(authenticated)/settings/migration/+page.svelte
 #: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Canceled"
@@ -29645,9 +29610,8 @@ msgstr ""
 msgid "Have an idea? Tell us about it"
 msgstr ""
 
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "Some sources (like Glooko) record times in local clock time. Tell Nocturne where you were over time so those readings land at the right moment. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
-msgstr ""
+#~ msgid "Some sources (like Glooko) record times in local clock time. Tell Nocturne where you were over time so those readings land at the right moment. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
+#~ msgstr ""
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Where you were"
@@ -30029,10 +29993,8 @@ msgstr ""
 msgid "Device battery levels and charge cycles"
 msgstr ""
 
-#. 0: percentage
-#: src/lib/components/reports/ActiveProfileHeading.svelte
-msgid "· at {0}%"
-msgstr ""
+#~ msgid "· at {0}%"
+#~ msgstr ""
 
 #. 0: timeshift > 0 ? "+" \\: ""; 1: timeshift
 #: src/lib/components/reports/ActiveProfileHeading.svelte
@@ -30875,7 +30837,7 @@ msgstr ""
 msgid "We could not save your units and timezone."
 msgstr ""
 
-#: src/routes/(unauthenticated)/setup/SetupWizard.svelte
+#: src/lib/migration/migration-failure-copy.svelte.ts
 msgid "Your Nightscout connection is not saved yet."
 msgstr ""
 
@@ -32209,10 +32171,8 @@ msgstr ""
 msgid "Used"
 msgstr ""
 
-#. 0: formatNumber(capacity.usedPercent); 1: formatFileSize(capacity.budgetBytes ?? 0)
-#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
-msgid "{0}% of {1}"
-msgstr ""
+#~ msgid "{0}% of {1}"
+#~ msgstr ""
 
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "Database capacity"
@@ -34401,6 +34361,7 @@ msgstr ""
 #: src/routes/(authenticated)/alerts/dnd/+page.svelte
 #: src/routes/(authenticated)/settings/members/+page.svelte
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
 msgid "Access denied"
 msgstr ""
 
@@ -36256,7 +36217,7 @@ msgstr ""
 msgid "Loop decision"
 msgstr ""
 
-#. 0.0: tempBasalRate.toFixed(2); 0.1: tempBasalPercent != null ? ` (${tempBasalPercent}%)` \\: ""
+#. 0.0: tempBasalRate.toFixed(2); 0.1: tempBasalPercent != null ? ` (${typedPercent(tempBasalPercent)})` \\: ""
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 msgid "Temp basal: <0>{0} U/hr{1}</0>"
 msgstr ""
@@ -36319,7 +36280,7 @@ msgstr ""
 msgid "<0/> Pre-wake change"
 msgstr ""
 
-#. 0: bg(dawnPhenomenon.troughBg ?? 0); 1: bg(dawnPhenomenon.peakBg ?? 0)
+#. 0: bgText(dawnPhenomenon.troughBg ?? 0); 1: bgText(dawnPhenomenon.peakBg ?? 0)
 #: src/lib/components/reports/sleep/single-night/DawnPhenomenonCard.svelte
 msgid "Trough {0} → peak {1}"
 msgstr ""
@@ -36340,6 +36301,8 @@ msgstr ""
 msgid "Start linking your Discord account again from settings."
 msgstr ""
 
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
 #: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
 #: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
 msgid "Back to settings"
@@ -36452,7 +36415,7 @@ msgstr ""
 msgid "This is your default profile. Make another profile the default first, then delete this one."
 msgstr ""
 
-#. 0: therapy.dataSource
+#. 0: sourceName
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "· Synced from {0}"
 msgstr ""
@@ -36897,25 +36860,19 @@ msgstr ""
 msgid "Pump not suspended"
 msgstr ""
 
-#. 0: opSymbol(p.operator); 1: p.value
-#: src/lib/components/alerts/summarizeCondition.svelte.ts
-msgid "Pump battery {0} {1}%"
-msgstr ""
+#~ msgid "Pump battery {0} {1}%"
+#~ msgstr ""
 
 #. 0: opSymbol(p.operator); 1: p.value
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Temp basal rate {0} {1} U/h"
 msgstr ""
 
-#. 0: opSymbol(p.operator); 1: p.value
-#: src/lib/components/alerts/summarizeCondition.svelte.ts
-msgid "Temp basal {0} {1}% of scheduled"
-msgstr ""
+#~ msgid "Temp basal {0} {1}% of scheduled"
+#~ msgstr ""
 
-#. 0: opSymbol(p.operator); 1: p.value
-#: src/lib/components/alerts/summarizeCondition.svelte.ts
-msgid "Uploader battery {0} {1}%"
-msgstr ""
+#~ msgid "Uploader battery {0} {1}%"
+#~ msgstr ""
 
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "No override active"
@@ -37651,6 +37608,7 @@ msgid "The release notes for this version are not available."
 msgstr ""
 
 #: src/lib/components/notifications/ReleaseNotesDialog.svelte
+#: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
 msgid "<0/> Open on GitHub"
 msgstr ""
 
@@ -37784,8 +37742,10 @@ msgstr ""
 #~ msgid "<0/>: you cannot recover it. With a new key:"
 #~ msgstr ""
 
-#~ msgid "Your glucose data, treatments and settings stay in the database."
-#~ msgstr ""
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Your glucose data, treatments and settings stay in the database."
+msgstr ""
 
 #~ msgid "The database passwords: you can set new ones. Put new values in <0/>, then do these steps to set the same values in the database."
 #~ msgstr ""
@@ -39279,12 +39239,8 @@ msgstr ""
 msgid "Time in range at or above target"
 msgstr ""
 
-#. 0: actual; 1: target
-#. 0: actual; 1: target
-#: src/lib/utils/insight-messages.svelte.ts
-#: src/lib/utils/insight-messages.svelte.ts
-msgid "Time in range was {0}% (consensus target: at least {1}%)."
-msgstr ""
+#~ msgid "Time in range was {0}% (consensus target: at least {1}%)."
+#~ msgstr ""
 
 #: src/lib/utils/insight-messages.svelte.ts
 msgid "No time very low"
@@ -39298,10 +39254,8 @@ msgstr ""
 msgid "Variability within target"
 msgstr ""
 
-#. 0: figure("cv")
-#: src/lib/utils/insight-messages.svelte.ts
-msgid "Coefficient of variation was {0}%, within its consensus target."
-msgstr ""
+#~ msgid "Coefficient of variation was {0}%, within its consensus target."
+#~ msgstr ""
 
 #: src/lib/utils/insight-messages.svelte.ts
 msgid "All consensus targets met"
@@ -39355,29 +39309,21 @@ msgstr ""
 msgid "Time very low"
 msgstr ""
 
-#. 0: actual; 1: target
-#: src/lib/utils/insight-messages.svelte.ts
-msgid "Time very low was {0}% (consensus target: under {1}%)."
-msgstr ""
+#~ msgid "Time very low was {0}% (consensus target: under {1}%)."
+#~ msgstr ""
 
-#. 0: actual; 1: target
-#: src/lib/utils/insight-messages.svelte.ts
-msgid "Time below range was {0}% (consensus target: under {1}%)."
-msgstr ""
+#~ msgid "Time below range was {0}% (consensus target: under {1}%)."
+#~ msgstr ""
 
 #: src/lib/utils/insight-messages.svelte.ts
 msgid "Time very high"
 msgstr ""
 
-#. 0: actual; 1: target
-#: src/lib/utils/insight-messages.svelte.ts
-msgid "Time very high was {0}% (consensus target: under {1}%)."
-msgstr ""
+#~ msgid "Time very high was {0}% (consensus target: under {1}%)."
+#~ msgstr ""
 
-#. 0: actual; 1: target
-#: src/lib/utils/insight-messages.svelte.ts
-msgid "Coefficient of variation was {0}% (consensus target: at most {1}%)."
-msgstr ""
+#~ msgid "Coefficient of variation was {0}% (consensus target: at most {1}%)."
+#~ msgstr ""
 
 #: src/lib/components/migration/CollectionLanes.svelte
 msgid "Access tokens"
@@ -39428,9 +39374,8 @@ msgstr ""
 msgid "The import stopped because the server restarted. Start it again from Settings."
 msgstr ""
 
-#: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
-msgid "The import stopped because of an error."
-msgstr ""
+#~ msgid "The import stopped because of an error."
+#~ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
 msgid "Nocturne is copying entries, treatments, and profiles from Nightscout. The import continues on the server if you close this page."
@@ -40043,9 +39988,8 @@ msgstr ""
 msgid "Files, logs and restarts"
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "Everything is in <0/>. The keys and passwords are in <1/> there. Keep a copy of that file in a location that is not this server. Nocturne starts again by itself when the server restarts. To see the logs:"
-msgstr ""
+#~ msgid "Everything is in <0/>. The keys and passwords are in <1/> there. Keep a copy of that file in a location that is not this server. Nocturne starts again by itself when the server restarts. To see the logs:"
+#~ msgstr ""
 
 #~ msgid "The <0>Docker Compose guide</0> has the procedures for a lost <1/> file and for troubleshooting. Run its commands in <2/>."
 #~ msgstr ""
@@ -40169,10 +40113,8 @@ msgstr ""
 msgid "The import from Nightscout did not import everything. See Settings."
 msgstr ""
 
-#. 0: percent
-#: src/lib/components/migration/ImportInBackgroundBanner.svelte
-msgid "Importing history from Nightscout: {0}% <0/>"
-msgstr ""
+#~ msgid "Importing history from Nightscout: {0}% <0/>"
+#~ msgstr ""
 
 #: src/lib/components/migration/ImportInBackgroundBanner.svelte
 #: src/lib/components/migration/ImportInBackgroundNotice.svelte
@@ -40200,10 +40142,8 @@ msgstr ""
 msgid "Import progress"
 msgstr ""
 
-#. 0: percent
-#: src/lib/components/migration/ImportInBackgroundNotice.svelte
-msgid "{0}% imported <0/>"
-msgstr ""
+#~ msgid "{0}% imported <0/>"
+#~ msgstr ""
 
 #: src/lib/components/migration/ImportInBackgroundNotice.svelte
 msgid "Continue to Nocturne <0/>"
@@ -40406,6 +40346,7 @@ msgstr ""
 msgid "<0/> {0} records in the last {1} days"
 msgstr ""
 
+#: src/lib/components/admin/RelayCard.svelte
 #: src/lib/components/connectors/ConnectionStatusLabel.svelte
 #: src/lib/components/members/TeamStaffList.svelte
 msgid "Stopped"
@@ -41047,7 +40988,7 @@ msgstr ""
 msgid "Add at least one condition."
 msgstr ""
 
-#. 0: bg(MIN_GLUCOSE_MGDL); 1: bg(MAX_GLUCOSE_MGDL); 2: bgLabel()
+#. 0: bgText(MIN_GLUCOSE_MGDL); 1: bgText(MAX_GLUCOSE_MGDL); 2: bgLabel()
 #: src/lib/components/alerts/wizard/templates.svelte.ts
 msgid "Enter a glucose level between {0} and {1} {2}."
 msgstr ""
@@ -41073,17 +41014,17 @@ msgstr ""
 msgid "The start time and the end time must be different."
 msgstr ""
 
-#. 0: bg(leaf?.threshold?.value ?? 0); 1: bgLabel()
+#. 0: bgText(leaf?.threshold?.value ?? 0); 1: bgLabel()
 #: src/lib/components/alerts/wizard/templates.svelte.ts
 msgid "Urgent low: below {0} {1}"
 msgstr ""
 
-#. 0: bg(leaf?.threshold?.value ?? 0); 1: bgLabel()
+#. 0: bgText(leaf?.threshold?.value ?? 0); 1: bgLabel()
 #: src/lib/components/alerts/wizard/templates.svelte.ts
 msgid "Low: below {0} {1}"
 msgstr ""
 
-#. 0: bg(leaf?.threshold?.value ?? 0); 1: bgLabel()
+#. 0: bgText(leaf?.threshold?.value ?? 0); 1: bgLabel()
 #: src/lib/components/alerts/wizard/templates.svelte.ts
 msgid "High: above {0} {1}"
 msgstr ""
@@ -41099,7 +41040,7 @@ msgstr ""
 msgid "No readings for {0}"
 msgstr ""
 
-#. 0: bg(leaf?.predicted?.value ?? 0); 1: bgLabel(); 2: minutesText(leaf?.predicted?.within_minutes ?? 0)
+#. 0: bgText(leaf?.predicted?.value ?? 0); 1: bgLabel(); 2: minutesText(leaf?.predicted?.within_minutes ?? 0)
 #: src/lib/components/alerts/wizard/templates.svelte.ts
 msgid "Urgent low soon: below {0} {1} in {2}"
 msgstr ""
@@ -41109,10 +41050,8 @@ msgstr ""
 msgid "Pump reservoir low: {0} U"
 msgstr ""
 
-#. 0: leaf?.pump_battery?.value ?? 0
-#: src/lib/components/alerts/wizard/templates.svelte.ts
-msgid "Pump battery low: {0}%"
-msgstr ""
+#~ msgid "Pump battery low: {0}%"
+#~ msgstr ""
 
 #. 0: daysText(ageDays(leaf))
 #: src/lib/components/alerts/wizard/templates.svelte.ts
@@ -41129,10 +41068,8 @@ msgstr ""
 msgid "Loop not running for {0}"
 msgstr ""
 
-#. 0: leaf?.uploader_battery?.value ?? 0
-#: src/lib/components/alerts/wizard/templates.svelte.ts
-msgid "Phone battery low: {0}%"
-msgstr ""
+#~ msgid "Phone battery low: {0}%"
+#~ msgstr ""
 
 #: src/lib/components/alerts/wizard/templates.svelte.ts
 msgid "Custom alert"
@@ -43227,7 +43164,9 @@ msgstr ""
 #~ msgid "{0} signals need"
 #~ msgstr ""
 
+#. 0: offered.name
 #. 0: rangeLabel(need.preset.id)
+#: src/lib/components/patient/InsulinFormFields.svelte
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
 msgid "Use {0}"
 msgstr ""
@@ -44684,8 +44623,8 @@ msgstr ""
 msgid "{0} before to {1} after"
 msgstr ""
 
-#. 0: b.min; 1: b.max; 2: unit
-#. 0: bg(o.startGlucose); 1: bg(o.peak); 2: units
+#. 0: text(b.min); 1: text(b.max); 2: unit
+#. 0: bgText(o.startGlucose); 1: bgText(o.peak); 2: units
 #. 0: bgText(edges.targetBottom!); 1: bgText(edges.targetTop!); 2: bgLabel()
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
@@ -45484,6 +45423,7 @@ msgstr ""
 msgid "An administrator of this site can also issue a recovery code. <0>Enter a recovery code</0>"
 msgstr ""
 
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
 #: src/routes/(unauthenticated)/auth/recovery/passkey/+page.svelte
 msgid "The recovery session has ended."
 msgstr ""
@@ -46177,12 +46117,12 @@ msgstr ""
 msgid "all"
 msgstr ""
 
-#. 0: b.min; 1: unit
+#. 0: text(b.min); 1: unit
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "at least {0} {1}"
 msgstr ""
 
-#. 0: b.max; 1: unit
+#. 0: text(b.max); 1: unit
 #: src/lib/components/reports/custom/workspace/workspace.svelte.ts
 msgid "at most {0} {1}"
 msgstr ""
@@ -46498,15 +46438,19 @@ msgid_plural "# of them are flagged."
 msgstr[0] ""
 msgstr[1] ""
 
-#. 0: bg(bounds.urgentLow)
+#. 0: wholePercent(veryLow + low)
+#. 0: bgText(bounds.urgentLow)
 #. 0: bgText(mgdl)
+#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
 #: src/lib/components/people/WallLegend.svelte
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Below {0}"
 msgstr ""
 
-#. 0: bg(bounds.urgentHigh)
+#. 0: wholePercent(high + veryHigh)
+#. 0: bgText(bounds.urgentHigh)
 #. 0: bgText(mgdl)
+#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
 #: src/lib/components/people/WallLegend.svelte
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Above {0}"
@@ -46875,6 +46819,7 @@ msgid "Sign in again to change or copy this report."
 msgstr ""
 
 #: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
 msgid "Sign in again to link your Discord account."
 msgstr ""
 
@@ -46976,6 +46921,7 @@ msgstr ""
 #~ msgid "{0} would not send."
 #~ msgstr ""
 
+#: src/lib/components/alerts/AlertFallbacks.svelte
 #: src/lib/components/alerts/channelState.svelte.ts
 msgid "A channel"
 msgstr ""
@@ -47066,8 +47012,11 @@ msgstr ""
 msgid "Your access ends on {0}. This credential stops then."
 msgstr ""
 
+#: src/lib/components/alerts/AlertFallbacks.svelte
 #: src/lib/components/alerts/AlertRuleRow.svelte
 #: src/lib/components/teams/WaitingLinks.svelte
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Waiting"
 msgstr ""
 
@@ -48198,12 +48147,12 @@ msgstr ""
 msgid "Eventual glucose {0} {1}"
 msgstr ""
 
-#. 0: fact; 1: bg(offset); 2: bgLabel()
+#. 0: fact; 1: bgText(offset); 2: bgLabel()
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "{0} plus {1} {2}"
 msgstr ""
 
-#. 0: fact; 1: bg(-offset); 2: bgLabel()
+#. 0: fact; 1: bgText(-offset); 2: bgLabel()
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "{0} minus {1} {2}"
 msgstr ""
@@ -48697,9 +48646,8 @@ msgstr ""
 msgid "Migration status"
 msgstr ""
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Write-back health (last 24 hours)"
-msgstr ""
+#~ msgid "Write-back health (last 24 hours)"
+#~ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/steps/NightscoutConnect.svelte
 msgid "Enter the address of your Nightscout site. If the site needs an API secret to show its data, also enter the API secret. Nocturne only reads from the site."
@@ -48732,9 +48680,8 @@ msgstr ""
 msgid "Nocturne has no account for that sign-in. To get an account, use an invite link."
 msgstr ""
 
-#: src/routes/(unauthenticated)/auth/login/+page.svelte
-msgid "You are not a member of this site. Ask the site owner for access."
-msgstr ""
+#~ msgid "You are not a member of this site. Ask the site owner for access."
+#~ msgstr ""
 
 #: src/lib/components/dashboard/CurrentBGDisplay.svelte
 msgid "Hours:"
@@ -49422,7 +49369,7 @@ msgstr ""
 msgid "The team {0} has new staff who can now see this site's data."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/members/+page.svelte
+#: src/lib/teams/problem-messages.svelte.ts
 msgid "You have access to this site only through a team, so you cannot give access to anyone."
 msgstr ""
 
@@ -51881,10 +51828,8 @@ msgstr ""
 msgid "Lowest glucose in {0} {1}"
 msgstr ""
 
-#. 0: reading; 1: minutes; 2: opSymbol(p.percent?.operator); 3: p.percent?.value ?? 0
-#: src/lib/components/alerts/summarizeCondition.svelte.ts
-msgid "Percent of readings {0} in {1} {2} {3}%"
-msgstr ""
+#~ msgid "Percent of readings {0} in {1} {2} {3}%"
+#~ msgstr ""
 
 #. 0: reading; 1: minutes; 2: opSymbol(p.count?.operator); 3: p.count?.value ?? 0
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
@@ -51957,10 +51902,8 @@ msgid_plural "# reversals"
 msgstr[0] ""
 msgstr[1] ""
 
-#. 0: percent
-#: src/lib/components/reports/sensor-integrity/format.svelte.ts
-msgid "{0}% incoherent"
-msgstr ""
+#~ msgid "{0}% incoherent"
+#~ msgstr ""
 
 #. 0: step
 #: src/lib/components/reports/sensor-integrity/format.svelte.ts
@@ -51983,10 +51926,8 @@ msgstr[1] ""
 msgid "score {0}"
 msgstr ""
 
-#. 0: tir
-#: src/lib/components/reports/sleep/SleepWeeklyBreakdown.svelte
-msgid "TIR {0}%"
-msgstr ""
+#~ msgid "TIR {0}%"
+#~ msgstr ""
 
 #: src/lib/components/reports/sleep/SleepWeeklyBreakdown.svelte
 msgid "# low"
@@ -52782,10 +52723,8 @@ msgstr ""
 msgid "Edit the smart snooze conditions and save the rule."
 msgstr ""
 
-#. 0: Math.round(percent)
-#: src/lib/components/clock/clock-face-data.svelte.ts
-msgid "{0}% in range"
-msgstr ""
+#~ msgid "{0}% in range"
+#~ msgstr ""
 
 #. 0: label
 #: src/lib/components/clock/clock-face-data.svelte.ts
@@ -53293,10 +53232,8 @@ msgstr ""
 msgid "Above own range"
 msgstr ""
 
-#. 0: worn
-#: src/lib/components/people/flag-rule-text.svelte.ts
-msgid "Limited data: sensor worn {0}% of the time"
-msgstr ""
+#~ msgid "Limited data: sensor worn {0}% of the time"
+#~ msgstr ""
 
 #. 0: line.levelWord
 #. 0: word
@@ -54560,10 +54497,8 @@ msgstr[1] ""
 msgid "Too little data. The sensor data covers {0} of the last {1}."
 msgstr ""
 
-#. 0: overdue; 1: written(progress.coverage, placesOf(progress.coverage)); 2: plural(goal.days, ["# day", "# days"])
-#: src/lib/components/goals/goal-phrases.svelte.ts
-msgid "{0}Too little data. The sensor data covers {1}% of the last {2}."
-msgstr ""
+#~ msgid "{0}Too little data. The sensor data covers {1}% of the last {2}."
+#~ msgstr ""
 
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "The previous # day had too little data to compare."
@@ -56031,20 +55966,16 @@ msgstr ""
 msgid "meals stayed steady."
 msgstr ""
 
-#. 0: numberText(steady.percent ?? 0, 1); 1: curves.length; 2: glucoseText( view.range.low, view.unit ); 3: glucoseText(view.range.high, view.unit); 4: view.unitLabel
-#: src/lib/components/wrapped/slides/Meals.svelte
-msgid "That is {0}% of the meals with enough readings. Here are {1} of them. For three hours after each one, glucose stayed between {2} and {3} {4}."
-msgstr ""
+#~ msgid "That is {0}% of the meals with enough readings. Here are {1} of them. For three hours after each one, glucose stayed between {2} and {3} {4}."
+#~ msgstr ""
 
 #. 0.0: numberText(pre.count ?? 0)
 #: src/lib/components/wrapped/slides/Meals.svelte
 msgid "You gave a pre-bolus for <0>{0} meals</0>."
 msgstr ""
 
-#. 0: numberText( typical ); 1: numberText(pre.percent ?? 0, 1)
-#: src/lib/components/wrapped/slides/Meals.svelte
-msgid "Each dot is one meal, placed by the minutes before it that the insulin went in. Typically {0} minutes before you ate. That is {1}% of the meals you gave insulin for."
-msgstr ""
+#~ msgid "Each dot is one meal, placed by the minutes before it that the insulin went in. Typically {0} minutes before you ate. That is {1}% of the meals you gave insulin for."
+#~ msgstr ""
 
 #: src/lib/components/wrapped/slides/Meals.svelte
 msgid "1 h"
@@ -56088,10 +56019,8 @@ msgstr ""
 msgid "Your best night was <0/>."
 msgstr ""
 
-#. 0: hourText(22, view.hour12); 1: hourText(7, view.hour12); 2: numberText(night.tirPercent ?? 0)
-#: src/lib/components/wrapped/slides/Nights.svelte
-msgid "From {0} to {1}, glucose was in range {2}% of the time."
-msgstr ""
+#~ msgid "From {0} to {1}, glucose was in range {2}% of the time."
+#~ msgstr ""
 
 #: src/lib/components/wrapped/slides/Nights.svelte
 msgid "Asleep, most nights"
@@ -56207,19 +56136,15 @@ msgstr ""
 msgid "Your golden hour is <0>{0} to {1}</0>."
 msgstr ""
 
-#. 0: numberText( slide.goldenHour.tirPercent ?? 0 )
-#: src/lib/components/wrapped/slides/Rhythm.svelte
-msgid "A sample of readings from across your year, by time of day. In this hour you were in range {0}% of the time, more than in any other waking hour."
-msgstr ""
+#~ msgid "A sample of readings from across your year, by time of day. In this hour you were in range {0}% of the time, more than in any other waking hour."
+#~ msgstr ""
 
 #: src/lib/components/wrapped/slides/Rhythm.svelte
 msgid "<0/> is your day."
 msgstr ""
 
-#. 0: numberText(slide.weekday.tirPercent ?? 0)
-#: src/lib/components/wrapped/slides/Rhythm.svelte
-msgid "Each dot is one day, placed by its time in range. On this day of the week you were in range {0}% of the time, more than on any other."
-msgstr ""
+#~ msgid "Each dot is one day, placed by its time in range. On this day of the week you were in range {0}% of the time, more than on any other."
+#~ msgstr ""
 
 #: src/lib/components/wrapped/slides/Rhythm.svelte
 msgid "Your most typical day was <0/>."
@@ -56333,10 +56258,8 @@ msgstr ""
 msgid "That fills {0}."
 msgstr ""
 
-#. 0: percent; 1: name
-#: src/lib/components/wrapped/slides/Odd.svelte
-msgid "That fills about {0}% of {1}."
-msgstr ""
+#~ msgid "That fills about {0}% of {1}."
+#~ msgstr ""
 
 #. 0.0: numberText(ml, 1)
 #: src/lib/components/wrapped/slides/Odd.svelte
@@ -56612,72 +56535,48 @@ msgstr ""
 msgid "Your time in range went up through the year."
 msgstr ""
 
-#. 0: whole; 1: hourText(0, hour12); 2: hourText(6, hour12)
-#. 0: whole; 1: hourText(6, hour12); 2: hourText(10, hour12)
-#: src/lib/components/wrapped/slides/names.svelte.ts
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "{0}% in range from {1} to {2}"
-msgstr ""
+#~ msgid "{0}% in range from {1} to {2}"
+#~ msgstr ""
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "{0}% of nights in range from start to end"
-msgstr ""
+#~ msgid "{0}% of nights in range from start to end"
+#~ msgstr ""
 
 #. 0: hourText(value, hour12)
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Calmest hour: {0}"
 msgstr ""
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "{0}% in range on weekends"
-msgstr ""
+#~ msgid "{0}% in range on weekends"
+#~ msgstr ""
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "{0}% in range on weekdays"
-msgstr ""
+#~ msgid "{0}% in range on weekdays"
+#~ msgstr ""
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "{0}% in range over the year"
-msgstr ""
+#~ msgid "{0}% in range over the year"
+#~ msgstr ""
 
-#. 0: tenth
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "Glucose variability (CV): {0}%"
-msgstr ""
+#~ msgid "Glucose variability (CV): {0}%"
+#~ msgstr ""
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "A pre-bolus for {0}% of meals"
-msgstr ""
+#~ msgid "A pre-bolus for {0}% of meals"
+#~ msgstr ""
 
 #. 0: whole
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Insulin typically {0} minutes before a meal"
 msgstr ""
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "{0}% of the meals with enough readings stayed in range"
-msgstr ""
+#~ msgid "{0}% of the meals with enough readings stayed in range"
+#~ msgstr ""
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "A walk after {0}% of meals"
-msgstr ""
+#~ msgid "A walk after {0}% of meals"
+#~ msgstr ""
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "{0}% in range in your first 90 days"
-msgstr ""
+#~ msgid "{0}% in range in your first 90 days"
+#~ msgstr ""
 
-#. 0: whole
-#: src/lib/components/wrapped/slides/names.svelte.ts
-msgid "{0}% in range in your last 90 days"
-msgstr ""
+#~ msgid "{0}% in range in your last 90 days"
+#~ msgstr ""
 
 #. 0: n
 #: src/lib/components/wrapped/slides/names.svelte.ts
@@ -56872,10 +56771,8 @@ msgstr ""
 msgid "Loop insulin at night"
 msgstr ""
 
-#. 0: numberText(slide.sharedWork?.nightLoopPercent ?? 0)
-#: src/lib/components/wrapped/slides/headlines.svelte.ts
-msgid "{0}%"
-msgstr ""
+#~ msgid "{0}%"
+#~ msgstr ""
 
 #: src/lib/components/wrapped/slides/headlines.svelte.ts
 msgid "Best day"
@@ -56965,10 +56862,8 @@ msgstr ""
 msgid "Busiest loop night"
 msgstr ""
 
-#. 0: numberText(growth?.from ?? 0, digits); 1: numberText(growth?.to ?? 0, digits)
-#: src/lib/components/wrapped/slides/headlines.svelte.ts
-msgid "{0}% to {1}%"
-msgstr ""
+#~ msgid "{0}% to {1}%"
+#~ msgstr ""
 
 #. 0: glucoseText(70, view.unit); 1: unit
 #: src/lib/components/wrapped/slides/headlines.svelte.ts
@@ -57069,10 +56964,8 @@ msgstr ""
 msgid "Each dot is one day, placed by its readings at midnight and at noon. On the bright ones, the two were the same."
 msgstr ""
 
-#. 0: formatNumber(goal)
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "Goal: less than {0}%"
-msgstr ""
+#~ msgid "Goal: less than {0}%"
+#~ msgstr ""
 
 #. 0: bgText(edges.veryHigh!); 1: bgLabel()
 #: src/routes/(authenticated)/reports/agp/+page.svelte
@@ -57088,10 +56981,8 @@ msgstr ""
 msgid "High and very high"
 msgstr ""
 
-#. 0: formatNumber(targets.targetTIR)
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "Goal: {0}% or more"
-msgstr ""
+#~ msgid "Goal: {0}% or more"
+#~ msgstr ""
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Each 5% increase gives a clinical benefit."
@@ -57124,10 +57015,8 @@ msgstr ""
 msgid "Glucose variability (%CV)"
 msgstr ""
 
-#. 0: formatNumber(targets.targetCV)
-#: src/routes/(authenticated)/reports/agp/+page.svelte
-msgid "Goal: {0}% or less"
-msgstr ""
+#~ msgid "Goal: {0}% or less"
+#~ msgstr ""
 
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Time CGM active"
@@ -57288,10 +57177,8 @@ msgstr ""
 msgid "There is no analyzed time in this range."
 msgstr ""
 
-#. 0: Math.round(primary.glucoseCoverage * 100)
-#: src/lib/components/reports/loop-analysis/RecurringEventsBody.svelte
-msgid "CGM readings cover {0}% of the analyzed time."
-msgstr ""
+#~ msgid "CGM readings cover {0}% of the analyzed time."
+#~ msgstr ""
 
 #: src/lib/components/reports/loop-analysis/RecurringEventsBody.svelte
 msgid "Only some meals are logged with carbs. This count includes only the logged meals."
@@ -57388,7 +57275,7 @@ msgstr[1] ""
 msgid "The page counts only rises with extra loop insulin."
 msgstr ""
 
-#. 0: rules.minimumMealGrams; 1: plural(minutes(rules.mealMergeMs), ["# minute or less", "# minutes or less"]); 2: bg(rules.riseMgdl ?? 0); 3: bgLabel(); 4: plural(minutes(rules.riseWindowMs), ["# minute", "# minutes"]); 5: plural(minutes(rules.stableMs), ["# minute", "# minutes"]); 6: plural(hours(rules.carbsBeforeMs), ["# hour", "# hours"]); 7: plural(minutes(rules.carbsAfterMs), ["# minute", "# minutes"]); 8: plural( minutes(rules.bolusBeforeRiseMs), ["# minute", "# minutes"] ); 9: plural(minutes(rules.bolusAfterRiseMs), [ "# minute", "# minutes", ])
+#. 0: rules.minimumMealGrams; 1: plural(minutes(rules.mealMergeMs), ["# minute or less", "# minutes or less"]); 2: bgText(rules.riseMgdl ?? 0); 3: bgLabel(); 4: plural(minutes(rules.riseWindowMs), ["# minute", "# minutes"]); 5: plural(minutes(rules.stableMs), ["# minute", "# minutes"]); 6: plural(hours(rules.carbsBeforeMs), ["# hour", "# hours"]); 7: plural(minutes(rules.carbsAfterMs), ["# minute", "# minutes"]); 8: plural( minutes(rules.bolusBeforeRiseMs), ["# minute", "# minutes"] ); 9: plural(minutes(rules.bolusAfterRiseMs), [ "# minute", "# minutes", ])
 #: src/lib/components/reports/loop-analysis/RangeDataFacts.svelte
 msgid "A logged meal has {0} g of carbs or more. Carb entries {1} after the first entry of a meal are part of that meal. A rise with no logged carbs is an increase of {2} {3} or more in {4} after glucose stays steady for {5}. No carbs are logged from {6} before the rise to {7} after it, and no carbs are on board. <0/> A manual bolus is near the start of a rise from {8} before the rise to {9} after it."
 msgstr ""
@@ -57398,10 +57285,8 @@ msgstr ""
 msgid "{0} {1} and {2}. <0/> <1/> <2/>"
 msgstr ""
 
-#. 0: Math.round(cgmActivePercent)
-#: src/lib/components/reports/loop-analysis/RangeDataFacts.svelte
-msgid "CGM readings cover {0}% of this range."
-msgstr ""
+#~ msgid "CGM readings cover {0}% of this range."
+#~ msgstr ""
 
 #. 0: plural(own.hours ?? 0, ["# hour", "# hours"]); 1: plural(own.boluses ?? 0, [ "# bolus", "# boluses", ]); 2: plural(own.tempBasals ?? 0, ["# temp basal", "# temp basals"])
 #: src/lib/components/reports/loop-analysis/RangeDataFacts.svelte
@@ -57444,10 +57329,8 @@ msgstr ""
 msgid "All insulin on board in this range comes from your loop. Your loop uses its own DIA for it."
 msgstr ""
 
-#. 0: row.insulinPercent
-#: src/lib/components/reports/loop-analysis/exercise-adjustment-labels.svelte.ts
-msgid "{0}% insulin"
-msgstr ""
+#~ msgid "{0}% insulin"
+#~ msgstr ""
 
 #: src/lib/components/reports/loop-analysis/exercise-adjustment-labels.svelte.ts
 msgid "No name and no values"
@@ -57522,10 +57405,8 @@ msgstr ""
 msgid "A low is glucose below {0} for {1} or more. The report counts a low that starts from {2} to {3}."
 msgstr ""
 
-#. 0: clock(r?.earlyRiseFromHour); 1: clock(r?.earlyRiseToHour); 2: bgDelta(r?.earlyRiseMgdl ?? 0, false); 3: bgLabel(); 4: clock(r?.earlyRiseCutoffFromHour); 5: bgDelta(r?.earlyRiseFastMgdl ?? 0, false); 6: bgLabel(); 7: minutesText(r?.earlyRiseFastWithinMs); 8: low; 9: hoursText(r?.earlyRiseMinimumWindowMs); 10: Math.round((r?.earlyRiseMinimumReadingShare ?? 0) * 100)
-#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
-msgid "For each night, the report finds the largest increase from {0} to {1}. It counts the increase when it is more than {2} {3}. From {4}, the time stops at the first carbs or the first manual bolus. It also stops at the first rise with no carbs logged that increases {5} {6} or more in {7}. A slower rise does not stop the time. A night with a low after midnight is not counted. An increase that starts below {8} is not counted. The report does not check a night with less than {9} of time. It also does not check a night with less than {10}% of its CGM readings."
-msgstr ""
+#~ msgid "For each night, the report finds the largest increase from {0} to {1}. It counts the increase when it is more than {2} {3}. From {4}, the time stops at the first carbs or the first manual bolus. It also stops at the first rise with no carbs logged that increases {5} {6} or more in {7}. A slower rise does not stop the time. A night with a low after midnight is not counted. An increase that starts below {8} is not counted. The report does not check a night with less than {9} of time. It also does not check a night with less than {10}% of its CGM readings."
+#~ msgstr ""
 
 #. 0: high; 1: episode; 2: hoursText(r?.longHighMs); 3: hoursText(r?.longHighCarbFreeBeforeMs)
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
@@ -57644,12 +57525,12 @@ msgstr ""
 msgid "{0} g protein"
 msgstr ""
 
-#. 0: bg(o.startGlucose); 1: units
+#. 0: bgText(o.startGlucose); 1: units
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "Start {0} {1}"
 msgstr ""
 
-#. 0: bg(o.peak); 1: units
+#. 0: bgText(o.peak); 1: units
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "Peak {0} {1}"
 msgstr ""
@@ -57664,7 +57545,7 @@ msgstr ""
 msgid "Decrease {0} {1}"
 msgstr ""
 
-#. 0: bg(o.nadir); 1: units
+#. 0: bgText(o.nadir); 1: units
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "Lowest {0} {1}"
 msgstr ""
@@ -57773,6 +57654,7 @@ msgstr ""
 msgid "Image"
 msgstr ""
 
+#: src/lib/components/layout/NotificationItem.svelte
 #: src/lib/components/members/WrappedLinksSection.svelte
 msgid "Ended"
 msgstr ""
@@ -58656,10 +58538,8 @@ msgid_plural "# Google pages read for this data type"
 msgstr[0] ""
 msgstr[1] ""
 
-#. 0: rangeLabel; 1: Math.round(personalRange.inRangePercent ?? 0)
-#: src/routes/(authenticated)/reports/+page.svelte
-msgid "Personal range: {0} · {1}% of time"
-msgstr ""
+#~ msgid "Personal range: {0} · {1}% of time"
+#~ msgstr ""
 
 #: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
 #: src/lib/components/ambulatory-glucose-profile/AmbulatoryGlucoseProfile.svelte
@@ -58828,10 +58708,8 @@ msgstr ""
 msgid "No therapy setting is missing."
 msgstr ""
 
-#. 0: tddPercent.toFixed(0)
-#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
-msgid "{0}% of total insulin"
-msgstr ""
+#~ msgid "{0}% of total insulin"
+#~ msgstr ""
 
 #. 0: Number(units.toFixed(1))
 #: src/lib/components/alerts/leafValueText.svelte.ts
@@ -58967,20 +58845,14 @@ msgstr ""
 msgid "No goal for the time in range."
 msgstr ""
 
-#. 0: formatNumber(targets.targetTIR)
-#: src/lib/utils/target-group-text.svelte.ts
-msgid "Goal: more than {0}% of the time in range."
-msgstr ""
+#~ msgid "Goal: more than {0}% of the time in range."
+#~ msgstr ""
 
-#. 0: formatNumber(targets.targetTIR); 1: formatNumber(targets.maxTBR)
-#: src/lib/utils/target-group-text.svelte.ts
-msgid "Goal: more than {0}% of the time in range, less than {1}% below it."
-msgstr ""
+#~ msgid "Goal: more than {0}% of the time in range, less than {1}% below it."
+#~ msgstr ""
 
-#. 0: formatNumber(tirGoal)
-#: src/routes/(authenticated)/reports/+page.svelte
-msgid "Consensus target: at least {0}% of time in range."
-msgstr ""
+#~ msgid "Consensus target: at least {0}% of time in range."
+#~ msgstr ""
 
 #: src/lib/components/patient/TargetGroupCard.svelte
 msgid "We could not save the target group."
@@ -59011,44 +58883,30 @@ msgstr ""
 msgid "Use the consensus range"
 msgstr ""
 
-#. 0: formatNumber(targets.targetTIR)
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Target: ≥{0}%"
-msgstr ""
+#~ msgid "Target: ≥{0}%"
+#~ msgstr ""
 
-#. 0: formatNumber(targets.maxTBR)
-#. 0: formatNumber(targets.maxTAR)
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Target: <{0}%"
-msgstr ""
+#~ msgid "Target: <{0}%"
+#~ msgstr ""
 
-#. 0: formatNumber(targets.maxTBR)
-#. 0: formatNumber(targets.maxTAR)
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "(target: <{0}%)"
-msgstr ""
+#~ msgid "(target: <{0}%)"
+#~ msgstr ""
 
 #. 0: bgOr(edges?.low); 1: bgLabel()
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Time spent below {0} {1} <0/>"
 msgstr ""
 
-#. 0: bgOr(edges?.low); 1: bgLabel(); 2: formatNumber(targets.maxTBR)
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Target for time below {0} {1} is under {2}%."
-msgstr ""
+#~ msgid "Target for time below {0} {1} is under {2}%."
+#~ msgstr ""
 
 #. 0: bgOr(edges?.high); 1: bgLabel()
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "Time spent above {0} {1} <0/>"
 msgstr ""
 
-#. 0: bgOr(edges?.high); 1: bgLabel(); 2: formatNumber(targets.maxTAR)
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Target for time above {0} {1} is under {2}%."
-msgstr ""
+#~ msgid "Target for time above {0} {1} is under {2}%."
+#~ msgstr ""
 
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 msgid "<0/> The AGP report shows the times of day when highs occur most."
@@ -59151,7 +59009,7 @@ msgstr ""
 msgid "Step chart of the scheduled basal rate across the day, in units per hour."
 msgstr ""
 
-#. 0: segments.map((s) => `${s.label} ${Math.round(s.value)}%`).join(", ")
+#. 0: segments.map((s) => `${s.label} ${wholePercent(s.value)}`).join(", ")
 #: src/lib/components/reports/TIRStackedChart.svelte
 msgid "Time in each glucose range: {0}."
 msgstr ""
@@ -59160,7 +59018,7 @@ msgstr ""
 msgid "Area chart of glucose around a site change: the median with bands for the 10th to 90th percentiles, from before to after the change."
 msgstr ""
 
-#. 0: rangeStats.map((s) => `${s.key} ${Math.round(s.value)}%`).join(", ")
+#. 0: rangeStats.map((s) => `${s.key} ${wholePercent(s.value)}`).join(", ")
 #: src/routes/(authenticated)/reports/glucose-distribution/+page.svelte
 msgid "Ring chart of the time in each glucose range: {0}."
 msgstr ""
@@ -59269,15 +59127,11 @@ msgstr ""
 msgid "Stub: brush 2 to end"
 msgstr ""
 
-#. 0: Math.floor(percent)
-#: src/lib/components/calendar/CalendarDayCell.svelte
-msgid "Not much data: the readings cover {0}% of the day, so the figures for this day are less certain."
-msgstr ""
+#~ msgid "Not much data: the readings cover {0}% of the day, so the figures for this day are less certain."
+#~ msgstr ""
 
-#. 0: dateLabel; 1: figures.veryHighPercent.toFixed(1); 2: figures.highPercent.toFixed(1); 3: figures.inRangePercent.toFixed(1); 4: figures.lowPercent.toFixed(1); 5: figures.veryLowPercent.toFixed(1); 6: formatGlucoseValue(figures.averageGlucose, units); 7: unitLabel; 8: figures.lowCoverage ? ` ${lowCoverageText(figures.coveragePercent)}` \\: ""
-#: src/lib/components/calendar/CalendarDayCell.svelte
-msgid "{0}: very high {1}%, high {2}%, in range {3}%, low {4}%, very low {5}% of readings. Average glucose {6} {7}.{8}"
-msgstr ""
+#~ msgid "{0}: very high {1}%, high {2}%, in range {3}%, low {4}%, very low {5}% of readings. Average glucose {6} {7}.{8}"
+#~ msgstr ""
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "Enter a start date and an end date."
@@ -59298,10 +59152,8 @@ msgid_plural "# parts of the period have readings that a person or the sensor ma
 msgstr[0] ""
 msgstr[1] ""
 
-#. 0: plural(excluded.periods ?? 0, [ "One part of the period has readings that a person or the sensor marked as not accurate.", "# parts of the period have readings that a person or the sensor marked as not accurate.", ])
-#: src/lib/components/reports/ExcludedTimeNotice.svelte
-msgid "{0} The figures in this report do not use these readings. Nocturne keeps them. <0>See data quality</0>"
-msgstr ""
+#~ msgid "{0} The figures in this report do not use these readings. Nocturne keeps them. <0>See data quality</0>"
+#~ msgstr ""
 
 #. 0: duration
 #: src/lib/components/reports/ExcludedTimeNotice.svelte
@@ -60918,9 +60770,8 @@ msgstr ""
 msgid "Enable write-back"
 msgstr ""
 
-#: src/lib/config/connector-property-labels.svelte.ts
-msgid "Allow writing data back to the source service"
-msgstr ""
+#~ msgid "Allow writing data back to the source service"
+#~ msgstr ""
 
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Write-back batch size"
@@ -61378,7 +61229,7 @@ msgstr ""
 msgid "You have no profile, so there is no target range to change."
 msgstr ""
 
-#. 0: bg(near.sensitivity ?? 0); 1: unit
+#. 0: bgText(near.sensitivity ?? 0); 1: unit
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 msgid "{0} {1} from the loop"
 msgstr ""
@@ -61544,10 +61395,8 @@ msgstr[1] ""
 msgid "{0}, by {1}"
 msgstr ""
 
-#. 0: written(progress.coverage, placesOf(progress.coverage))
-#: src/lib/components/goals/goal-phrases.svelte.ts
-msgid "Too little data, {0}% covered"
-msgstr ""
+#~ msgid "Too little data, {0}% covered"
+#~ msgstr ""
 
 #. 0: size
 #: src/lib/components/goals/goal-phrases.svelte.ts
@@ -61642,9 +61491,8 @@ msgstr ""
 msgid "Nocturne could not save the data it fetched. Try again later."
 msgstr ""
 
-#: src/lib/connectors/connector-sync-reason.svelte.ts
-msgid "The service refused the request. Try again later."
-msgstr ""
+#~ msgid "The service refused the request. Try again later."
+#~ msgstr ""
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The sync took too long and was stopped. It will try again."
@@ -61780,6 +61628,7 @@ msgid "What it is for"
 msgstr ""
 
 #: ../portal/src/lib/components/docs/SkillList.svelte
+#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
 msgid "Files"
 msgstr ""
 
@@ -62072,9 +61921,8 @@ msgstr ""
 msgid "Lost the .env file"
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
-msgid "The <0/> file holds the instance key and the database passwords of your server. The database does not hold them, so a database backup cannot give them back. This guide makes new values and sets them in your database."
-msgstr ""
+#~ msgid "The <0/> file holds the instance key and the database passwords of your server. The database does not hold them, so a database backup cannot give them back. This guide makes new values and sets them in your database."
+#~ msgstr ""
 
 #: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 msgid "You cannot recover <0/>. With a new key:"
@@ -62220,9 +62068,8 @@ msgstr ""
 msgid "Docker Compose guide"
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/move-server/+page.svelte
-msgid "In Portainer on the old server, go to your <0>nocturne</0> stack and select <1>Editor</1>. Copy the <2>Environment variables</2> to a file and keep it safe. They include <3/> and the database passwords. The database does not hold them. Also note the name of the stack. If you edited the stack file, copy it too."
-msgstr ""
+#~ msgid "In Portainer on the old server, go to your <0>nocturne</0> stack and select <1>Editor</1>. Copy the <2>Environment variables</2> to a file and keep it safe. They include <3/> and the database passwords. The database does not hold them. Also note the name of the stack. If you edited the stack file, copy it too."
+#~ msgstr ""
 
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "On the new server, install Docker and Portainer."
@@ -62276,9 +62123,8 @@ msgstr ""
 msgid "<0/>, your whole database."
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/move-server/+page.svelte
-msgid "<0/>. It holds <1/> and the database passwords. The database does not hold them. If you lost it, see <2>Lost the .env file</2>."
-msgstr ""
+#~ msgid "<0/>. It holds <1/> and the database passwords. The database does not hold them. If you lost it, see <2>Lost the .env file</2>."
+#~ msgstr ""
 
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "On the new server, put the files in place:"
@@ -62960,10 +62806,8 @@ msgstr ""
 msgid "API compatibility is too low. Look at the differences."
 msgstr ""
 
-#. 0: status.compatibility.compatibilityScore.toFixed(1)
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "API compatibility is {0}%. Look at the differences."
-msgstr ""
+#~ msgid "API compatibility is {0}%. Look at the differences."
+#~ msgstr ""
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "<0/> Failing"
@@ -62983,4 +62827,2429 @@ msgstr ""
 
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "Run the installer on the new server. It finds the <0/> file and the restored database, keeps their keys and passwords, and starts Nocturne. It also starts Nocturne again when the server restarts. If you ran the installer on the old server with <1/>, <2/> or <3/>, add the same values to the command."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Poor"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "Write-back health"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "estimated HbA1c"
+msgstr ""
+
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+msgid "Two periods compared"
+msgstr ""
+
+#. 0: actual; 1: target
+#. 0: actual; 1: target
+#: src/lib/utils/insight-messages.svelte.ts
+#: src/lib/utils/insight-messages.svelte.ts
+msgid "Time in range was {0} (consensus target: at least {1})."
+msgstr ""
+
+#. 0: figure("cv")
+#: src/lib/utils/insight-messages.svelte.ts
+msgid "Coefficient of variation was {0}, within its consensus target."
+msgstr ""
+
+#. 0: actual; 1: target
+#: src/lib/utils/insight-messages.svelte.ts
+msgid "Time very low was {0} (consensus target: under {1})."
+msgstr ""
+
+#. 0: actual; 1: target
+#: src/lib/utils/insight-messages.svelte.ts
+msgid "Time below range was {0} (consensus target: under {1})."
+msgstr ""
+
+#. 0: actual; 1: target
+#: src/lib/utils/insight-messages.svelte.ts
+msgid "Time very high was {0} (consensus target: under {1})."
+msgstr ""
+
+#. 0: actual; 1: target
+#: src/lib/utils/insight-messages.svelte.ts
+msgid "Coefficient of variation was {0} (consensus target: at most {1})."
+msgstr ""
+
+#. 0: typedPercent(targets.targetTIR)
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Goal: more than {0} of the time in range."
+msgstr ""
+
+#. 0: typedPercent(targets.targetTIR); 1: typedPercent(targets.maxTBR)
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Goal: more than {0} of the time in range, less than {1} below it."
+msgstr ""
+
+#. 0: rangeLabel; 1: wholePercent(personalRange.inRangePercent ?? 0)
+#: src/routes/(authenticated)/reports/+page.svelte
+msgid "Personal range: {0} · {1} of time"
+msgstr ""
+
+#. 0: typedPercent(tirGoal)
+#: src/routes/(authenticated)/reports/+page.svelte
+msgid "Consensus target: at least {0} of time in range."
+msgstr ""
+
+#. 0: typedPercent(settings.backgroundOpacity ?? 0)
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "Image brightness: {0}"
+msgstr ""
+
+#. 0: wholePercent((element.style?.opacity ?? 1.0) * 100)
+#: src/lib/components/clock-builder/TextStyleControls.svelte
+msgid "Opacity: {0}"
+msgstr ""
+
+#. 0: opSymbol(p.operator); 1: typedPercent(p.value ?? 0)
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Pump battery {0} {1}"
+msgstr ""
+
+#. 0: opSymbol(p.operator); 1: typedPercent(p.value ?? 0)
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Temp basal {0} {1} of scheduled"
+msgstr ""
+
+#. 0: opSymbol(p.operator); 1: typedPercent(p.value ?? 0)
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Uploader battery {0} {1}"
+msgstr ""
+
+#. 0: reading; 1: minutes; 2: opSymbol(p.percent?.operator); 3: typedPercent(p.percent?.value ?? 0)
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Percent of readings {0} in {1} {2} {3}"
+msgstr ""
+
+#. 0: wholePercent(percent)
+#: src/lib/components/clock/clock-face-data.svelte.ts
+msgid "{0} in range"
+msgstr ""
+
+#. 0: overdue; 1: typedPercent(progress.coverage); 2: plural(goal.days, ["# day", "# days"])
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "{0}Too little data. The sensor data covers {1} of the last {2}."
+msgstr ""
+
+#. 0: typedPercent(progress.coverage)
+#: src/lib/components/goals/goal-phrases.svelte.ts
+msgid "Too little data, {0} covered"
+msgstr ""
+
+#. 0: suggestion.carbs; 1: wholePercent((suggestion.matchScore ?? 0) * 100)
+#: src/lib/components/meals/MealSuggestionRow.svelte
+msgid "{0}g carbs · {1} match"
+msgstr ""
+
+#. 0: typedPercent(percent)
+#: src/lib/components/migration/ImportInBackgroundNotice.svelte
+msgid "{0} imported <0/>"
+msgstr ""
+
+#. 0: typedPercent(percent)
+#: src/lib/components/migration/ImportInBackgroundBanner.svelte
+msgid "Importing history from Nightscout: {0} <0/>"
+msgstr ""
+
+#. 0: wholePercent(Math.floor(percent))
+#: src/lib/components/calendar/CalendarDayCell.svelte
+msgid "Not much data: the readings cover {0} of the day, so the figures for this day are less certain."
+msgstr ""
+
+#. 0: dateLabel; 1: onePlacePercent(figures.veryHighPercent); 2: onePlacePercent(figures.highPercent); 3: onePlacePercent(figures.inRangePercent); 4: onePlacePercent(figures.lowPercent); 5: onePlacePercent(figures.veryLowPercent); 6: bgText(figures.averageGlucose, units); 7: unitLabel; 8: figures.lowCoverage ? ` ${lowCoverageText(figures.coveragePercent)}` \\: ""
+#: src/lib/components/calendar/CalendarDayCell.svelte
+msgid "{0}: very high {1}, high {2}, in range {3}, low {4}, very low {5} of readings. Average glucose {6} {7}.{8}"
+msgstr ""
+
+#. 0: worn
+#: src/lib/components/people/flag-rule-text.svelte.ts
+msgid "Limited data: sensor worn {0} of the time"
+msgstr ""
+
+#. 0: typedPercent(percentage)
+#: src/lib/components/reports/ActiveProfileHeading.svelte
+msgid "· at {0}"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/reports/TIRStackedChart.svelte
+msgid "{0} in tight range"
+msgstr ""
+
+#. 0: formatDateShort(cycle.chargeStartMills); 1: cycle.chargeStartLevel == null ? "?" \\: typedPercent(cycle.chargeStartLevel); 2: cycle.chargeEndLevel == null ? "?" \\: typedPercent(cycle.chargeEndLevel)
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+msgid "Charged: {0} ({1} to {2})"
+msgstr ""
+
+#. 0: formatDuration(cycle.dischargeDurationMinutes); 1: cycle.dischargeStartLevel == null ? "?" \\: typedPercent(cycle.dischargeStartLevel); 2: cycle.dischargeEndLevel == null ? "?" \\: typedPercent(cycle.dischargeEndLevel)
+#: src/routes/(authenticated)/reports/battery/+page.svelte
+msgid "Lasted: {0} ({1} to {2})"
+msgstr ""
+
+#. 0: typedPercent(goal)
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Goal: less than {0}"
+msgstr ""
+
+#. 0: typedPercent(targets.targetTIR)
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Goal: {0} or more"
+msgstr ""
+
+#. 0: typedPercent(targets.targetCV)
+#: src/routes/(authenticated)/reports/agp/+page.svelte
+msgid "Goal: {0} or less"
+msgstr ""
+
+#. 0: typedPercent(targets.targetTIR)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Target: ≥{0}"
+msgstr ""
+
+#. 0: typedPercent(variability.coefficientOfVariationTarget)
+#. 0: typedPercent(variability.coefficientOfVariationTarget)
+#. 0: typedPercent(variability.coefficientOfVariationTarget)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+#: src/routes/(authenticated)/reports/idp/+page.svelte
+msgid "Target: ≤{0}"
+msgstr ""
+
+#. 0: typedPercent(targets.maxTBR)
+#. 0: typedPercent(targets.maxTAR)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "(target: <{0})"
+msgstr ""
+
+#. 0: bgOr(edges?.low); 1: bgLabel(); 2: typedPercent(targets.maxTBR)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Target for time below {0} {1} is under {2}."
+msgstr ""
+
+#. 0: bgOr(edges?.high); 1: bgLabel(); 2: typedPercent(targets.maxTAR)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Target for time above {0} {1} is under {2}."
+msgstr ""
+
+#. 0: insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"; 1: wholePercent( basalPct )
+#: src/routes/(authenticated)/reports/idp/+page.svelte
+msgid "<0/> Basal: {0} U/day ({1})"
+msgstr ""
+
+#. 0: insulinStats?.totalBolusPerDay?.toFixed(1) ?? "--"; 1: wholePercent( bolusPct )
+#: src/routes/(authenticated)/reports/idp/+page.svelte
+msgid "<0/> Bolus: {0} U/day ({1})"
+msgstr ""
+
+#. 0: wholePercent(insulinStats.mealBolusPercent ?? 0)
+#. 0: wholePercent(insulinStats.correctionBolusPercent ?? 0)
+#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
+#: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
+msgid "{0} of boluses"
+msgstr ""
+
+#. 0: wholePercent(tirBefore); 1: wholePercent(tirAfter)
+#: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
+msgid "{0} before, {1} after."
+msgstr ""
+
+#. 0: wholePercent(sleepSummary?.coveragePct ?? 0)
+#. 0: wholePercent(sleepSummary?.nightsWithHypoPct ?? 0)
+#: src/routes/(authenticated)/reports/sleep/+page.svelte
+#: src/routes/(authenticated)/reports/sleep/+page.svelte
+msgid "{0} of nights"
+msgstr ""
+
+#. 0: wholePercent(chartAreaOpacity.current * 100)
+#: src/routes/(authenticated)/settings/appearance/+page.svelte
+msgid "Area opacity: {0}"
+msgstr ""
+
+#. 0: onePlacePercent(status.compatibility.compatibilityScore)
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "API compatibility is {0}. Look at the differences."
+msgstr ""
+
+#. 0: typedPercent(leaf?.pump_battery?.value ?? 0)
+#: src/lib/components/alerts/wizard/templates.svelte.ts
+msgid "Pump battery low: {0}"
+msgstr ""
+
+#. 0: typedPercent(leaf?.uploader_battery?.value ?? 0)
+#: src/lib/components/alerts/wizard/templates.svelte.ts
+msgid "Phone battery low: {0}"
+msgstr ""
+
+#. 0: status.label; 1: wholePercent(gv?.coefficientOfVariation ?? 0)
+#: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
+msgid "<0/> {0} ({1} CV)"
+msgstr ""
+
+#. 0: onePlacePercent(improvement, true)
+#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
+msgid "{0} vs 90d"
+msgstr ""
+
+#. 0: typedPercent(percent)
+#: src/lib/components/reports/sensor-integrity/format.svelte.ts
+msgid "{0} incoherent"
+msgstr ""
+
+#. 0: referenceRanges?.label ? ` (${referenceRanges.label})` \\: ""; 1: wholePercentRange(row.band.min, row.band.max)
+#. 0: referenceLabel ? ` (${referenceLabel})` \\: ""; 1: wholePercentRange(row.band.min, row.band.max)
+#: src/lib/components/reports/sleep/SleepCompositionChart.svelte
+#: src/lib/components/reports/sleep/single-night/StageCompositionCard.svelte
+msgid "Typical range{0} {1}"
+msgstr ""
+
+#. 0: typedPercent(tir)
+#: src/lib/components/reports/sleep/SleepWeeklyBreakdown.svelte
+msgid "TIR {0}"
+msgstr ""
+
+#. 0: wholePercent(tddPercent)
+#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
+msgid "{0} of total insulin"
+msgstr ""
+
+#. 0: wholePercent(tddPercent); 1: plural(correctionDays, ["over # day", "over # days"])
+#: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
+msgid "{0} of total insulin, {1}"
+msgstr ""
+
+#. 0: wholePercent(primary.glucoseCoverage * 100)
+#: src/lib/components/reports/loop-analysis/RecurringEventsBody.svelte
+msgid "CGM readings cover {0} of the analyzed time."
+msgstr ""
+
+#. 0: wholePercent(cgmActivePercent)
+#: src/lib/components/reports/loop-analysis/RangeDataFacts.svelte
+msgid "CGM readings cover {0} of this range."
+msgstr ""
+
+#. 0: wholePercent(block.consistency * 100)
+#: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
+msgid "In the same direction on {0} of days"
+msgstr ""
+
+#. 0: typedPercent(row.insulinPercent)
+#: src/lib/components/reports/loop-analysis/exercise-adjustment-labels.svelte.ts
+msgid "{0} insulin"
+msgstr ""
+
+#. 0: clock(r?.earlyRiseFromHour); 1: clock(r?.earlyRiseToHour); 2: bgDelta(r?.earlyRiseMgdl ?? 0, false); 3: bgLabel(); 4: clock(r?.earlyRiseCutoffFromHour); 5: bgDelta(r?.earlyRiseFastMgdl ?? 0, false); 6: bgLabel(); 7: minutesText(r?.earlyRiseFastWithinMs); 8: low; 9: hoursText(r?.earlyRiseMinimumWindowMs); 10: wholePercent((r?.earlyRiseMinimumReadingShare ?? 0) * 100)
+#: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
+msgid "For each night, the report finds the largest increase from {0} to {1}. It counts the increase when it is more than {2} {3}. From {4}, the time stops at the first carbs or the first manual bolus. It also stops at the first rise with no carbs logged that increases {5} {6} or more in {7}. A slower rise does not stop the time. A night with a low after midnight is not counted. An increase that starts below {8} is not counted. The report does not check a night with less than {9} of time. It also does not check a night with less than {10} of its CGM readings."
+msgstr ""
+
+#. 0: metricLabel; 1: formatted(scale.axis[0]); 2: formatted(scale.axis[1]); 3: tail
+#. 0: metricLabel; 1: formatted(scale.axis[0]); 2: formatted(scale.axis[1]); 3: tail
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+#: src/lib/components/reports/year-overview/HeatmapLegend.svelte
+msgid "{0} color scale from {1} to {2}{3}"
+msgstr ""
+
+#. 0: veryLow; 1: tail
+#: src/lib/components/reports/year-overview/HeatmapLegend.svelte
+msgid "Very low < {0}{1}"
+msgstr ""
+
+#. 0: wholePercent(buffer * 100)
+#: src/lib/components/tools/packing/supply-item.svelte
+msgid "({0}) buffer"
+msgstr ""
+
+#. 0: onePlacePercent(steady.percent ?? 0); 1: curves.length; 2: glucoseText( view.range.low, view.unit ); 3: glucoseText(view.range.high, view.unit); 4: view.unitLabel
+#: src/lib/components/wrapped/slides/Meals.svelte
+msgid "That is {0} of the meals with enough readings. Here are {1} of them. For three hours after each one, glucose stayed between {2} and {3} {4}."
+msgstr ""
+
+#. 0: numberText( typical ); 1: onePlacePercent(pre.percent ?? 0)
+#: src/lib/components/wrapped/slides/Meals.svelte
+msgid "Each dot is one meal, placed by the minutes before it that the insulin went in. Typically {0} minutes before you ate. That is {1} of the meals you gave insulin for."
+msgstr ""
+
+#. 0: hourText(22, view.hour12); 1: hourText(7, view.hour12); 2: wholePercent(night.tirPercent ?? 0)
+#: src/lib/components/wrapped/slides/Nights.svelte
+msgid "From {0} to {1}, glucose was in range {2} of the time."
+msgstr ""
+
+#. 0: wholePercent( slide.goldenHour.tirPercent ?? 0 )
+#: src/lib/components/wrapped/slides/Rhythm.svelte
+msgid "A sample of readings from across your year, by time of day. In this hour you were in range {0} of the time, more than in any other waking hour."
+msgstr ""
+
+#. 0: wholePercent(slide.weekday.tirPercent ?? 0)
+#: src/lib/components/wrapped/slides/Rhythm.svelte
+msgid "Each dot is one day, placed by its time in range. On this day of the week you were in range {0} of the time, more than on any other."
+msgstr ""
+
+#. 0: typedPercent(percent); 1: name
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "That fills about {0} of {1}."
+msgstr ""
+
+#. 0: wholePercent(value); 1: hourText(0, hour12); 2: hourText(6, hour12)
+#. 0: wholePercent(value); 1: hourText(6, hour12); 2: hourText(10, hour12)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0} in range from {1} to {2}"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0} of nights in range from start to end"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0} in range on weekends"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0} in range on weekdays"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0} in range over the year"
+msgstr ""
+
+#. 0: onePlacePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "Glucose variability (CV): {0}"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "A pre-bolus for {0} of meals"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0} of the meals with enough readings stayed in range"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "A walk after {0} of meals"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0} in range in your first 90 days"
+msgstr ""
+
+#. 0: wholePercent(value)
+#: src/lib/components/wrapped/slides/names.svelte.ts
+msgid "{0} in range in your last 90 days"
+msgstr ""
+
+#. 0: typedPercent(percent)
+#: src/routes/(authenticated)/settings/connectors/google-health/GoogleHealthSyncProgress.svelte
+msgid "{0} complete"
+msgstr ""
+
+#. 0: typedPercent(bolusCalc.splitNow); 1: typedPercent(bolusCalc.splitExt)
+#: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
+msgid "{0} now / {1} ext"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Find accounts by verified email"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Nocturne sets this for Google, Apple and GitHub when you save. You can change it after you save."
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "A person can sign in with a new account from this provider that has a verified email. Then Nocturne finds the account that has the same confirmed email. After the person signs in to that account, Nocturne asks if they want to add this provider to it. Use this only for providers that verify email addresses."
+msgstr ""
+
+#. 0: providerName
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "You can now sign in with {0}."
+msgstr ""
+
+#. 0: providerName
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "The time to add this account ended. Sign in with {0} again."
+msgstr ""
+
+#. 0: providerName
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "A different Nocturne account already uses this {0} account."
+msgstr ""
+
+#. 0: providerName
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "Nocturne did not add the {0} account."
+msgstr ""
+
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "Nocturne did not save your answer."
+msgstr ""
+
+#. 0: provider
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "Add {0} account <0/> to your account?"
+msgstr ""
+
+#. 0: provider
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "Add this {0} account to your account?"
+msgstr ""
+
+#. 0: provider
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "The name on this {0} account is <0/>. A person can give their account any name."
+msgstr ""
+
+#. 0: provider; 1: question?.email; 2: provider
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "<0/> The email of this {0} account is {1}. Add it only if it is your {2} account. A person who can sign in to it can then open your Nocturne account."
+msgstr ""
+
+#: src/lib/components/auth/IdentityOfferDialog.svelte
+msgid "<0/> Do not add"
+msgstr ""
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "Name: <0/>"
+msgstr ""
+
+#. 0: removeTarget ? methodName(removeTarget) \\: "linked"
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "Are you sure you want to remove the {0} sign-in method for <0/>?"
+msgstr ""
+
+#. 0: removeTarget ? methodName(removeTarget) \\: "linked"
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "Are you sure you want to remove the {0} sign-in method?"
+msgstr ""
+
+#~ msgid "<0/> You will no longer be able to sign in with this provider."
+#~ msgstr ""
+
+#: src/routes/(unauthenticated)/auth/login/+page.svelte
+msgid "You already have an account"
+msgstr ""
+
+#. 0: offeredProvider
+#: src/routes/(unauthenticated)/auth/login/+page.svelte
+msgid "Sign in one time with your usual method. Then Nocturne asks if you want to add {0} as a sign-in method."
+msgstr ""
+
+#. 0: name
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "{0}: re-imported."
+msgstr ""
+
+#. 0: name
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "{0}: a sync is already running. Try again when it ends."
+msgstr ""
+
+#. 0: name
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "{0}: finish the setup of this connection, then try again."
+msgstr ""
+
+#. 0: name
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "{0}: re-import failed."
+msgstr ""
+
+#. 0: connectorNames
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "These sources record times in local clock time: {0}."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Some sources record times in local clock time."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "<0/> Tell Nocturne where you were over time so those readings land at the right moment. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Could not load the connected sources."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Loading the connected sources."
+msgstr ""
+
+#. 0: connectorNames
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Changing your timezone history only affects new data automatically. Re-import recent {0} data to correct readings that were already saved."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "No connected source can re-import its past data with a changed timezone history."
+msgstr ""
+
+#. 0: connectorNames
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "This re-pulls your recent {0} data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The connection was refused in your Nocturne account."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The code expired before it was approved. Connect again."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The relay does not accept the key of this server. Connect again."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The relay sent a response that this server could not verify. Connect again."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server cannot read its relay key. Its Data Protection keys changed. Select Connect again: the server makes a new key for the same connection, and the relay stops accepting the old key. Select Disconnect only to stop using the relay on this server. Then also remove this server in your Nocturne account."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Paid"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Payment failed"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Not paid"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Could not connect to Nocturne Relay"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The relay asked this server to wait. Try again in a few minutes."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server has no public address. Set its base domain, then connect."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The relay did not start the connection. Try again later."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Could not cancel the connection"
+msgstr ""
+
+#~ msgid "Disconnect this server from Nocturne Relay? Alerts that go through the relay stop until you connect again."
+#~ msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Disconnected from Nocturne Relay"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Disconnected on this server only"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The relay did not confirm. Remove this server in your Nocturne account too."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Could not disconnect from Nocturne Relay"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Nocturne Relay"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Sends alerts and messages through services that need a hosted connection, such as Discord."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Waiting for approval"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Not accepted"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Could not read the relay status."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The last connect did not finish. This server continues to use its current connection."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "To connect, this server must have a public address. Set its base domain first."
+msgstr ""
+
+#. 0: status.relayUrl
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Connect this server to your Nocturne account at {0}. You approve the connection there with a code."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server uses its current key until you approve."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Open the page below, sign in to your Nocturne account, and enter this code:"
+msgstr ""
+
+#. 0: formatMediumDateTime(status.pending.expiresAt)
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The code expires at {0}. <0/>"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Plan"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Paid until"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Relay stops on"
+msgstr ""
+
+#. 0: formatMediumDateTime(socket.since)
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Open since {0}"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Held by a different server process"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Closed"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Socket"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Server ID"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server could not get a current plan token from the relay. Alerts that go through the relay are not sent until it gets one."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server does not have a plan token yet."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
+msgid "Connect again"
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "GraceUntil"
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "ServerAdmin"
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "The relay plan is not paid. Alerts that go through Nocturne Relay are not sent."
+msgstr ""
+
+#. 0: relayStopsOn
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "The relay plan is not paid. Stop date for alerts that go through Nocturne Relay: {0}."
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "A payment for the relay plan failed. If the plan stays unpaid, alerts that go through Nocturne Relay stop."
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Pay for the plan in your Nocturne account."
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Tell the admin of this server."
+msgstr ""
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Pay for the plan in your Nocturne account, or send alerts through a different channel."
+msgstr ""
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Tell the admin of this server, or send alerts through a different channel."
+msgstr ""
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Nocturne Relay stopped"
+msgstr ""
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "The relay plan is not paid. Alerts that go through the relay are not sent. <0/>"
+msgstr ""
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Pay for the plan in your Nocturne account before that date."
+msgstr ""
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Tell the admin of this server before that date."
+msgstr ""
+
+#. 0: stopsOn
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "Nocturne Relay stops on {0}"
+msgstr ""
+
+#. 0: stopsOn
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "The relay plan is not paid. On {0}, alerts that go through the relay stop. <0/>"
+msgstr ""
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "A payment for Nocturne Relay failed"
+msgstr ""
+
+#: src/lib/components/layout/RelayEndingBanner.svelte
+msgid "The relay continues to send alerts for now. If the plan stays unpaid, alerts that go through the relay stop. <0/>"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne Relay stops"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "The Nocturne Relay plan of this server is not paid, so alerts that go through the relay stop."
+msgstr ""
+
+#: src/lib/components/alerts/AlertFallbacks.svelte
+msgid "Sent"
+msgstr ""
+
+#: src/lib/components/alerts/AlertFallbacks.svelte
+msgid "Not sent"
+msgstr ""
+
+#. 0: name(fallback.channelType); 1: name(fallback.fromChannelType)
+#: src/lib/components/alerts/AlertFallbacks.svelte
+msgid "{0} got this alert because {1} uses Nocturne Relay, which did not send it."
+msgstr ""
+
+#. 0: name(fallback.channelType)
+#: src/lib/components/alerts/AlertFallbacks.svelte
+msgid "{0} got this alert because Nocturne Relay did not send it."
+msgstr ""
+
+#: src/lib/components/alerts/AlertRuleRow.svelte
+msgid "This urgent low alert first goes only to channels that use Nocturne Relay. Add a channel that does not use Nocturne Relay."
+msgstr ""
+
+#: src/lib/components/alerts/ChannelsSection.svelte
+msgid "<0/> Via Nocturne Relay"
+msgstr ""
+
+#: src/lib/components/alerts/ChannelsSection.svelte
+msgid "An urgent low alert needs a channel that does not use Nocturne Relay. Add a channel that does not use Nocturne Relay first."
+msgstr ""
+
+#: src/lib/components/alerts/ChannelsSection.svelte
+msgid "All channels of this rule use Nocturne Relay. If the relay stops, this alert goes only to the fallback channels."
+msgstr ""
+
+#: src/lib/components/alerts/ChannelsSection.svelte
+msgid "Via Nocturne Relay"
+msgstr ""
+
+#: src/lib/components/alerts/ChannelsSection.svelte
+msgid "Add a channel that does not use Nocturne Relay first."
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "Fallback channels saved"
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "Could not save the fallback channels. Try again."
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "When Nocturne Relay does not send alerts"
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "No fallback channel is set. The owners of this site get the alert in the app."
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "Channel"
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "This channel uses the web app of this server. It can stop when Nocturne Relay stops."
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "Select a member"
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "Destination"
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "Remove fallback channel"
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "You can set at most 5 fallback channels."
+msgstr ""
+
+#: src/lib/components/alerts/RelayFallbackCard.svelte
+msgid "If a channel that uses Nocturne Relay cannot send an alert, the alert goes to these channels. The owners of this site also get it in the app."
+msgstr ""
+
+#: src/lib/components/alerts/channelState.svelte.ts
+msgid "This channel uses Nocturne Relay, which does not send alerts now. Alerts go to the fallback channels."
+msgstr ""
+
+#. 0: name
+#: src/lib/components/alerts/channelState.svelte.ts
+msgid "{0} did not get the test alert. Nocturne Relay does not send alerts now."
+msgstr ""
+
+#. 0: formatDayTime(since)
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay stopped at {0}."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay cannot be reached."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "The last 3 sends through Nocturne Relay failed."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay cannot deliver to this chat service now."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The Nocturne Relay plan of this server has ended."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "This server has no current Nocturne Relay plan."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay does not accept the key of this server."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "This server is not connected to Nocturne Relay."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay does not send alerts now."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "This server was not connected to Nocturne Relay."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay did not accept the key of this server."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "This server had no current Nocturne Relay plan."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "The Nocturne Relay plan of this server had ended."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay could not be reached."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay could not deliver to the chat service."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Nocturne Relay sent no status in 60 seconds."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "No status came back in 5 minutes."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "The send failed."
+msgstr ""
+
+#. 0: formatList(names)
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "Alerts go to these channels: {0}."
+msgstr ""
+
+#: src/lib/components/alerts/relayText.svelte.ts
+msgid "No other channel gets alerts. Set fallback channels in the alert settings."
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "Restored"
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "Alerts go through Nocturne Relay again."
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "Hold"
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "Since"
+msgstr ""
+
+#: src/lib/components/layout/RelayDownBanner.svelte
+msgid "Alerts that go through Nocturne Relay are not sent"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne Relay does not send alerts"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne Relay stopped or started to send alerts again. While it does not send them, alerts go to the fallback channels."
+msgstr ""
+
+#: src/routes/(unauthenticated)/start/+page@.svelte
+#: src/routes/(unauthenticated)/start/+page@.svelte
+msgid "You sign in only through Nocturne Relay. The owner of a site must have a passkey too. Add a passkey in your account settings, then open this link again."
+msgstr ""
+
+#. 0: signInOnlyWayIn
+#: src/lib/components/admin/RelayCard.svelte
+msgid "People who sign in through Nocturne Relay must link it again after you connect. People who can sign in only through Nocturne Relay: {0}. They will need a recovery code from an administrator."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "People who sign in through Nocturne Relay must link it again after you connect."
+msgstr ""
+
+#. 0: signInWarning
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Connect this server again as a new server? {0}"
+msgstr ""
+
+#. 0: signInOnlyWayIn
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Stop sign-in through Nocturne Relay? People who can sign in only through Nocturne Relay: {0}. They cannot sign in until you turn it on again or an administrator gives them a recovery code. Alerts continue to go through the relay."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Stop sign-in through Nocturne Relay? Alerts continue to go through the relay."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Could not change sign-in through Nocturne Relay"
+msgstr ""
+
+#. 0: signInWarning
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Disconnect this server from Nocturne Relay? Alerts that go through the relay stop until you connect again. {0}"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "The address of this server changed after it connected. Sign-in through Nocturne Relay is off until you connect again."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Offer sign-in through Nocturne Relay"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "When your plan includes sign-in, people can sign in with Google, Microsoft, GitHub, or Discord through the relay. When this is off, alerts continue to go through the relay."
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+#: src/lib/components/layout/NotificationItem.svelte
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "To link it again, run <0/> in Discord."
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "Nocturne Relay has no link for your Discord account, so your Discord alerts go to the fallback channels. <0/>"
+msgstr ""
+
+#~ msgid "Microsoft"
+#~ msgstr ""
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "You own a site. Add a passkey before you remove this sign-in method."
+msgstr ""
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "Link again"
+msgstr ""
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "This link stopped working when this server connected to Nocturne Relay again. Link Nocturne Relay again to sign in with it."
+msgstr ""
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "You own a site. Without this sign-in method, you can sign in only through Nocturne Relay. Add a passkey before you remove it."
+msgstr ""
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "Add a passkey before you remove this sign-in method."
+msgstr ""
+
+#~ msgid "You own a site. Add a passkey before you link Nocturne Relay sign-in."
+#~ msgstr ""
+
+#: src/routes/(authenticated)/settings/account/+page.svelte
+msgid "You own a site and sign in through Nocturne Relay. Keep at least one passkey, so that you can sign in when Nocturne Relay is not available."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Discord alerts do not arrive"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne Relay has no link for your Discord account, so your Discord alerts go to the fallback channels."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Sign-in stopped"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "New sign-ins paused"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Nocturne Relay sign-in is not available"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Passkey necessary"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Nocturne Relay sign-in failed"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "You stopped the sign-in on the Nocturne Relay consent page. To sign in through Nocturne Relay, try again and accept. You can also sign in with a passkey."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The Nocturne Relay plan of this server is in its grace period. During this period, only people who signed in through Nocturne Relay before can sign in with it. You cannot link it until the plan is paid again. Sign in with a passkey or with a different sign-in method."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The Nocturne Relay plan of this server has ended. Sign in with a passkey or with a different sign-in method."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Nocturne Relay cannot sign you in now. Sign in with a passkey, or try again later."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The account provider refused the sign-in. Make sure that you use the correct account, then try again."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "You own a site. Add a passkey to your account before you link Nocturne Relay sign-in, then try again."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Nocturne Relay refused the sign-in. Sign in with a passkey, or try again later."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Nocturne Relay does not offer Discord to this server."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "The Nocturne Relay plan of this server has ended. You cannot link a new Discord account."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "This server has the maximum number of people with a Discord link through Nocturne Relay."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "This server has the maximum number of Discord servers for Nocturne Relay."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Only a platform admin can add the bot to a Discord server."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Nocturne Relay is busy. Try again in a minute."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Could not determine tenant slug from current host."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Nocturne Relay could not be reached. Try again later."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Nocturne Relay has no link for this Discord account, so it sends no alerts to it. <0/>"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Nocturne Relay does not send Discord messages for this server now. Discord alerts go to the fallback channels until the relay sends them again or an admin sets up a Discord bot."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Discord goes through Nocturne Relay on this server. You can also run <0/> in Discord."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "Add the Nocturne bot to a Discord server you manage so you can use <0/> there. Nocturne Relay sends the commands from that server to this Nocturne server."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+msgid "<0/> Add to a Discord server"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
+msgid "You did not give access in Discord. Start again from settings to try again."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
+msgid "Discord did not complete the request. Start again from settings to try again."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
+msgid "Discord did not finish"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
+msgid "Bot added to your Discord server"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
+msgid "Nocturne Relay added the Nocturne bot to your Discord server. Run <0/> there to get started."
+msgstr ""
+
+#: src/lib/components/members/CreateInviteCard.svelte
+msgid "Your own access to this site ended, so you cannot create an invite. Ask an owner of the site for access."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not accept the sign-in. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not accept the API secret or token. Enter the correct value in the connector settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service locked the account after too many failed sign-ins. Wait, then sign in on the website of the service to unlock the account."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The saved sign-in is not valid now. Sign in again in the connector settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The account needs your action before Nocturne can sign in. Sign in on the app or website of the service and do the steps that it shows."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not accept the sign-in on the selected server. Set the server to Automatic, or check the sign-in details."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service, or a firewall in front of it, blocked Nocturne. Make sure that it accepts connections from Nocturne."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not answer at the saved address. Check the address in the connector settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne cannot use the saved account. Remove the connector and configure it again."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne could not sign in to the service. This problem is usually temporary. The next sync will try again."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne did not send the request to the service. Check the connector settings."
+msgstr ""
+
+#: src/lib/components/patient/InsulinFormFields.svelte
+msgid "Keep as my own"
+msgstr ""
+
+#. 0: offered.name
+#: src/lib/components/patient/InsulinFormFields.svelte
+msgid "This name is in the catalog as {0}."
+msgstr ""
+
+#: src/lib/components/reports/ExcludedTimeNotice.svelte
+msgid "See data quality"
+msgstr ""
+
+#. 0: plural(excluded.periods ?? 0, [ "One part of the period has readings that a person or the sensor marked as not accurate.", "# parts of the period have readings that a person or the sensor marked as not accurate.", ])
+#: src/lib/components/reports/ExcludedTimeNotice.svelte
+msgid "{0} The figures in this report do not use these readings. Nocturne keeps them. <0/>"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in request is not valid or has expired."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "This provider account is linked to another Nocturne user."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in was not allowed."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in request is not valid."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in request is not allowed."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in provider is not configured correctly."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in requested a permission that is not valid."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The server could not finish the sign-in."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in service is not available now."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in did not finish."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in provider returned an error."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Sign-in with a provider is turned off."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The sign-in through Nocturne Relay was stopped on the consent page."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "This server does not accept new Nocturne Relay sign-ins now."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Nocturne Relay cannot sign you in now."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "The account provider refused the sign-in."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "An owner must add a passkey before they link Nocturne Relay sign-in."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/error/+page.svelte
+msgid "Nocturne Relay refused the sign-in."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "The connection test failed. Check the details and try again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Enter the Nightscout URL."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The Nightscout URL must start with http:// or https://."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Enter the MongoDB connection string."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Enter the MongoDB database name."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout did not accept the API secret. Check the secret and try again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Enter the API secret."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout refused the request. A firewall, a proxy or the API secret can cause this."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne could not reach Nightscout. Check the URL and that the site is online."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne did not send the request because the address is not allowed. Check the URL."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout answered with an error. Check that the URL is a Nightscout site."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout refused access to this data. Check the API secret and start the import again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne could not reach Nightscout. Start the import again later."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout answered with an error for this data. Start the import again later."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne could not save this data. Start the import again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nightscout did not allow this API secret to read this data."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "This data was not imported. Start the import again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "This data was skipped."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Skipped. To import access tokens, use an admin API secret."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Skipped. This Nightscout has no profile to import."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Skipped. This data cannot be imported from MongoDB."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Your Nightscout connection has no URL. Enter it in the connection settings."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "An import is already running. Wait for it to finish."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "The import failed. Check the source details, then start it again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "The import stopped because the server restarted. Start it again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Some collections were not imported. Start the import again to retry them."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Some collections were skipped."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The request to Nightscout failed. Check the Nightscout URL and try again."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "No Nightscout URL is set. Enter the URL."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "This path holds a Nocturne credential. Nocturne never sends it to another host."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The path must stay under the Nightscout URL."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "Nightscout did not answer in time. Try again later."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "Enter the path to test."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The request to Nocturne failed. Try again."
+msgstr ""
+
+#: src/lib/utils/compatibility-failure.svelte.ts
+msgid "The comparison failed."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
+msgid "The import failed. Check the source details, then start it again from Settings."
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Sign in with Apple"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "On the Services ID, the Return URL: <0/>"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "On the primary App ID, the server-to-server notification endpoint: <0/>"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "In your Apple Developer account, add these URLs:"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Apple accepts only HTTPS domains. It does not accept localhost."
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Services ID"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Team ID"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Key ID"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "The ID of the Sign in with Apple private key."
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Primary App ID"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "The bundle ID of the App ID that has the notification endpoint. Apple sends notifications to this ID."
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Private key"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Paste all of the .p8 file that you downloaded from Apple."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/EnvFileGenerator.svelte
+msgid "WARNING: Keep <0/> in a different location from your database backups. Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and its server signing key. If you lose it, Nocturne does not start until you set the original value again. A person who has this file and a database backup can read those secrets."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Server keys not encrypted"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "The keys that protect secrets on this server are not encrypted in the database."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "If you installed before <0/> was added, run <1/> one time. It adds the key to <2/>. When Nocturne starts, it uses the key to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Data that these keys protect stays readable. Until you run it, Nocturne writes a warning to the log, and each platform administrator gets a notification."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "Everything is in <0/>. The keys and passwords are in <1/> there. Keep a copy of that file in a location that is not this server, and not with your database backups. A person who has a database backup and the <2/> value from that file can read authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. If you lose the value, Nocturne does not start until you set the original value again. As a last resort only, you can delete the encrypted keys. That loses every authenticator app setup, the stored client secrets of sign-in providers, the identity of this server to other servers, and guest-link sessions. Sign-in through a provider with a stored client secret fails until the secret is entered again. The steps are in <3>\"If you lose DATA_PROTECTION_KEY\"</3> in the Docker Compose guide. Run them in <4/>, and put <5/> in front of each <6/> command. Nocturne starts again by itself when the server restarts. To see the logs:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Authenticator app setups. Each person who used an authenticator app signs in without a code until they set it up again. Trusted devices are removed."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "The client secrets of sign-in providers (OIDC) that Nocturne stores. Sign-in through such a provider fails until its client secret is entered again."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "The identity of this server to other servers that link to it. Each of those servers must approve the new identity."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Guest-link sessions. Each guest needs a new guest link."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "Delete the keys that the old <0/> encrypted, and the data that only they can read: <1/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "<0>Sign-in providers.</0> A platform administrator enters the client secret of each sign-in provider (OIDC) again. In Nocturne, go to Settings, Administration, Identity providers, and edit each provider."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "The <0/> file holds the instance key, the data protection key and the database passwords of your server. The database does not hold them, so a database backup cannot give them back. This guide makes new values and sets them in your database."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "You cannot recover <0/>. Nocturne does not start with a new value until you delete the keys that the old value encrypted. This guide does that. This loses:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "In Portainer on the old server, go to your <0>nocturne</0> stack and select <1>Editor</1>. Copy the <2>Environment variables</2> to a file and keep it safe. They include <3/>, <4/> and the database passwords. The database does not hold them. Also note the name of the stack. If you edited the stack file, copy it too."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "<0/>. It holds <1/>, <2/> and the database passwords. The database does not hold them. If you lost it, see <3>Lost the .env file</3>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+msgid "The script writes <0/> to <1/>. Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Keep a copy of that file in a different location from your database backups. If you lose the value, Nocturne does not start until you set the original value again. As a last resort only, you can delete the encrypted keys. That loses every authenticator app setup, the stored client secrets of sign-in providers, the identity of this server to other servers, and guest-link sessions. Sign-in through a provider with a stored client secret fails until the secret is entered again. The steps are in <2>\"If you lose DATA_PROTECTION_KEY\"</2> in the Docker Compose guide. Run them on the server in <3/>, and put <4/> in front of each <5/> command. A boot volume backup holds the database and the file together, so keep each boot volume backup as safe as the server."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+msgid "If you installed before <0/> was added, run <1/> on the server one time. It adds the key, and Nocturne then encrypts the stored keys. Data that these keys protect stays readable."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Data protection key"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Copy the <0/> value from the file in Step 1. Do not change the other variables of your stack."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "In your <0>nocturne</0> stack, add the variable <1/> with that value."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "If you used the stack editor, paste the <0/> of this release into the editor."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Update the stack."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Add DATA_PROTECTION_KEY to an existing installation"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Nocturne encrypts the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and its server signing key with <0/>. If your stack does not have this variable, these keys are not encrypted in the database. Nocturne then writes a warning to the log, and each platform administrator gets a notification."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "When Nocturne starts, it encrypts the stored keys. Data that these keys protect stays readable. Keep a copy of the value in a different location from your database backups. If you lose it, see \"If you lose DATA_PROTECTION_KEY\"."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "In Portainer, open <0>Containers</0>. Stop the container of the <1/> service. Do not stop the stack: the next step needs the PostgreSQL container."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Open the console of the container of the <0/> service, and run this command. It deletes the encrypted keys and the data that only they can read. <1/> needs a password: type the value of <2/> from the variables of your stack. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "In your <0>nocturne</0> stack, put a new value in <1/>. Use a value from <2/>. Then update the stack. This starts the API again."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "The client secrets of sign-in providers (OIDC) that Nocturne stores. The providers stay on, but sign-in through such a provider fails until its client secret is entered again. A platform administrator who can still sign in, for example with a passkey, enters each secret again. In Nocturne, go to Settings, Administration, Identity providers, and edit each provider. If no platform administrator can sign in, use the instance key. The steps are in \"Sign in again after a key reset\" in the <0>operator guide</0>. Providers that you set in the configuration are not changed."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "The identity of this server to other servers that link to it. Nocturne makes a new identity, and each of those servers must approve it again."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "If you lose DATA_PROTECTION_KEY"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Nocturne does not start until you set the original value of <0/> again. You cannot recover it from the database. If you cannot find the original value, you can delete the encrypted keys as a last resort:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Nocturne makes new keys and encrypts them with the new value. This loses:"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "If your <0/> file does not have <1/>, Nocturne does not encrypt some keys in the database. These keys protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Nocturne then writes a warning to the log, and each platform administrator gets a notification. To encrypt them, download the new bundle. Then add <2/> to <3/>. Use a value from <4/>. Then run <5/>. When Nocturne starts, it encrypts the stored keys. Data that these keys protect stays readable. Keep a copy of the value in a different location from your database backups."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "Put a new value in <0/> in <1/>. Use a value from <2/>."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "Stop the API, delete the encrypted keys and the data that only they can read, and start Nocturne again. <0/> needs a password: type the value of <1/> from <2/>. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "Nocturne does not start until you set the original value of <0/> again. You cannot recover it from the database."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "If you cannot find the original value, you can delete the encrypted keys as a last resort. Do these steps in the directory with the Compose files and <0/>."
+msgstr ""
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+#: src/lib/navigation/settings-navigation.svelte.ts
+#: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
+msgid "App builds"
+msgstr ""
+
+#: src/lib/navigation/settings-navigation.svelte.ts
+msgid "Build an app in your own GitHub repository."
+msgstr ""
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+msgid "build"
+msgstr ""
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+msgid "APK"
+msgstr ""
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+msgid "keystore"
+msgstr ""
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+msgid "signing key"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+msgid "Nocturne does not use the repository now. The Nocturne GitHub app stays installed on GitHub until you remove it there."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+msgid "<0/> Open the GitHub app settings"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+msgid "Repository: <0/>"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+msgid "GitHub account: <0/>"
+msgstr ""
+
+#. 0: formatDateTime(link.linkedAt)
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+msgid "Connected on {0}"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+msgid "Only the person who connected this repository can change it or start a build. You can connect your own repository instead."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+msgid "The repository did not pass the checks. Nocturne does not write to it or start builds."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+msgid "Nocturne could not read the repository on GitHub."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+msgid "The signing key is not saved in the repository."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+msgid "This page cannot save the signing key for this app."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+msgid "Replace the signing key"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+msgid "The new signing key is saved. The next build uses it."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+msgid "Connect my own repository"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+msgid "<0/> Disconnect the repository"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+msgid "Disconnect the repository?"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
+msgid "Nocturne stops using the repository. The repository, its signing key and its builds stay on GitHub."
+msgstr ""
+
+#. 0: templateName(targetId)
+#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
+msgid "The Nocturne GitHub app cannot get access to a repository that you are an admin of. Give the app access to your {0} repository on GitHub, then connect again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Select a repository"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
+msgid "(public)"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
+msgid "Repository"
+msgstr ""
+
+#. 0: templateName( targetId )
+#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
+msgid "The Nocturne GitHub app can get access to more than one repository. Select your {0} repository."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
+msgid "<0/> Use this repository"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
+msgid "This is the last list that Nocturne got from GitHub."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
+msgid "No builds yet."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
+#: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
+msgid "Recent builds"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
+msgid "<0/> Details"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
+msgid "Select Details on a build to see its steps and its files. When a build succeeds, download the APK file from the files of the build."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
+msgid "The build runs in a private GitHub repository that you own, and the app is signed with your own key. Nocturne starts the build and shows its progress."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
+msgid "Your browser locks the signing key before it sends it. The Nocturne server does not receive the key or its passwords. The Nocturne GitHub app has no permission to change the code in your repository."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
+msgid "<0/> Connect a repository"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
+msgid "Nocturne received a GitHub address that is not secure. Reload the page and try again."
+msgstr ""
+
+#. 0: template; 1: template
+#: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
+msgid "Make your private copy of the {0} template on GitHub. If you already have a {1} repository, go to step 2."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
+msgid "<0/> Make the repository"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
+msgid "Install the Nocturne GitHub app on that repository only, and approve the request. GitHub then sends you back to this page."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
+msgid "Connect the repository"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
+msgid "These are the last details that Nocturne got from GitHub."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
+msgid "Nocturne is getting the build details from GitHub."
+msgstr ""
+
+#. 1.0: job.name
+#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
+msgid "<0/> Open the log <1>of {0}</1> on GitHub"
+msgstr ""
+
+#. 0: job.name
+#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
+msgid "Steps of {0}"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
+msgid "Files of this build"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
+msgid "<0/> Download <1/>"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
+msgid "Each Download link goes to GitHub. To download a file, you must be signed in to GitHub in this browser, with an account that can see the repository."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/StartBuild.svelte
+msgid "The build started. It shows in the list below in about one minute."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/StartBuild.svelte
+msgid "<0/> Start build"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "App builds are not configured on this Nocturne server."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Nocturne does not know this app."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "No repository is connected. Connect a repository first."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Select a repository first."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "You cannot use this repository. Select a repository that you are an admin of and that the Nocturne GitHub app can get access to."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The repository did not pass the checks. It must be private and made from the template of the app."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "GitHub could not find the repository. Connect the repository again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Nocturne could not find this build on GitHub. Reload the page."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Nocturne cannot write this secret to the repository."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Nocturne did not accept a value. Check the values and try again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The connection attempt is not valid or it expired. Start again from this page."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Your GitHub account cannot get access to this installation. Connect again with the GitHub account that has the repository."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "You are not an admin of a repository that the Nocturne GitHub app can get access to. Give the app access to your build repository, then connect again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Only the person who connected this repository can do this."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The person who connected this repository is not an admin of it now. Connect the repository again with an admin account."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "You were not signed in to Nocturne when GitHub sent you back. Sign in, then connect again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Your Nocturne account cannot use app builds now. Sign in again. If the problem continues, ask a site owner."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The Nocturne GitHub app is not installed on the repository now. Connect the repository again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "GitHub did not give access. Connect again, and approve the request on GitHub."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "GitHub refused the request. Try again. If the problem continues, connect the repository again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "GitHub did not accept the request. Check the values and try again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "GitHub received too many requests. Wait some minutes, then try again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "GitHub did not respond. Try again later."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Nocturne could not connect the repository. Try again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Nocturne could not complete the request. Try again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The app build connection changed. Reload the page."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Nocturne could not get the details of this build. Reload the page."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The repository is connected to Nocturne."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "AndroidAPS, built by the AAPS Builder workflow in your GitHub repository."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "AAPS Builder"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "GitHub not available"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Repository not correct"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Admin role missing"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Signing key missing"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Ready"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The repository is public. Make it private on GitHub."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The repository is a template repository. Disable the template setting on GitHub."
+msgstr ""
+
+#. 0: templateName(targetId)
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The repository was not made from the {0} template. Make a new repository from the template."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The repository did not pass a check."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Skipped"
+msgstr ""
+
+#. 0: started
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Started {0}."
+msgstr ""
+
+#. 0: started; 1: completed
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Started {0}. Completed {1}."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The build did not start yet."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "GitHub has no steps for this build."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "No files yet. The files show here when the build is complete."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "This build made no files."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "GitHub has no files for this build."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "This build made no files. Start a new build."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "GitHub keeps this file for a limited time."
+msgstr ""
+
+#. 0: until
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "GitHub keeps this file until {0}."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "This file was made before the build was run again on GitHub."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "GitHub deleted this file. Start a new build to make the file again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "AAPS version"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Variant"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Type latest, or the tag of an AAPS release."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Use fullRelease for the usual AAPS app."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The password must have 8 or more characters."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The passwords are not the same."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Use only the letters a to z and A to Z, the digits 0 to 9, and symbols such as ! ? #. Do not use spaces, accented letters or the | character."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "This file is not a keystore file."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "This file is too large to be a signing keystore."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Type the keystore password, the alias and the key password."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The passwords and the alias cannot contain the | character."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The keystore password is not correct."
+msgstr ""
+
+#. 0: aliases.join(", ")
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The keystore has no key with this alias. Aliases in the file: {0}."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The keystore has no key with this alias."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "The key password is not correct."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Select Import my key, and import the backup file that you downloaded."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
+msgid "Select Import my key, and choose the keystore file again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "Nocturne could not read the keystore in this browser. Try again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "Nocturne could not make the key in this browser. Try again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "The build signs the app with your key. Your browser locks the key with the public key of your repository before it sends it. The Nocturne server does not receive the key or its passwords."
+msgstr ""
+
+#. 0: appName
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "If {0} is already installed on your phone, import the key that you use now. Only an app signed with the same key can update the installed app."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "<0/> Import my key"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "<0/> Make a new key"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "Keystore file (.jks, .keystore, .p12 or .pfx)"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "Keystore password"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "Key alias"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "The key password is the same as the keystore password"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "Key password"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "<0/> Check the key"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "The keystore and the passwords are correct."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "Nocturne could not fully read this keystore. The build checks the passwords."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "Password for the new key"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "Type the password again"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "<0/> Make the key"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "Download the backup file and keep it with the password in a safe place. Nocturne cannot recover the key or its password."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "The alias of the key is key0. Write it down with the password."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "Each later update of the app must be signed with this key. An app signed with a different key cannot update the installed app."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "CAUTION"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "Download the backup file before you save the key."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "<0/> Download the backup file"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
+msgid "<0/> Save the key to GitHub"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
+msgid "App builds - Settings - Nocturne"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
+msgid "Build an app in your own GitHub repository, signed with your own key."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
+msgid "You must have permission to change the site settings to use app builds."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
+msgid "This Nocturne server has no GitHub app for app builds."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
+msgid "How the server operator configures app builds"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Send the records you add or change in Nocturne to the source"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Relaying again."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Still stopped. The relay says that the plan is stopped."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Could not get a plan token from the relay. This server tries again automatically."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server is not connected to the relay. Connect again."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "<0/> Check now"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "This server checks the plan again automatically. If you paid, select Check now."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "You can check again after one minute."
+msgstr ""
+
+#: src/lib/components/auth/LoginForm.svelte
+#: src/lib/components/auth/OidcProviderButtons.svelte
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "via Nocturne Relay"
+msgstr ""
+
+#. 0: provider.name
+#: src/lib/components/auth/OidcProviderButtons.svelte
+msgid "<0/> Continue with {0} <1/>"
+msgstr ""
+
+#. 0: provider.name
+#: src/lib/components/auth/LoginForm.svelte
+msgid "<0/> Sign in with {0} <1/> <2/>"
+msgstr ""
+
+#. 0: name
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "{0} via Nocturne Relay"
+msgstr ""
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "<0/> You will no longer be able to sign in with this sign-in method."
+msgstr ""
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "The Nocturne Relay plan of this server is in its grace period. You cannot link a sign-in through Nocturne Relay until the plan is paid."
+msgstr ""
+
+#: src/lib/components/settings/LinkedOidcIdentities.svelte
+msgid "You own a site. Add a passkey before you link a sign-in through Nocturne Relay."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/login/+page.svelte
+msgid "Nocturne has no member with this sign-in. If this is your site, sign in another way and add this sign-in under Account, Linked sign-in methods. Otherwise ask the site owner for an invite link."
 msgstr ""

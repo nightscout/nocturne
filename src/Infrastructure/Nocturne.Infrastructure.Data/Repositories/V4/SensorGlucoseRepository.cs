@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
@@ -237,7 +238,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             var shown = (await ctx.SensorGlucose.AsNoTracking()
                     .ExcludeDuplicates()
                     .Trusted()
-                    .Where(e => ids.Contains(e.Id) && !e.IsSecondaryStream)
+                    .Where(e => ids.Contains(e.Id))
+                    .Where(Canonical)
                     .Select(e => e.Id)
                     .ToListAsync(ct))
                 .ToHashSet();
@@ -252,27 +254,43 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         }
     }
 
-    /// <summary>Saves the write and recomputes the buckets it left and reached, in one transaction.</summary>
+    /// <summary>
+    /// Saves the write and recomputes the buckets it left and reached, in one transaction. A commit that
+    /// reported failure is judged by its transaction, as for the bulk write
+    /// (<see cref="V4RepositoryBase{TModel,TEntity}.BulkWriteAsync"/>), so a committed attempt keeps the
+    /// ids it promoted. A single save has no compare-and-set, so no result stands without the check; like the
+    /// bulk write's updates, it is last writer wins.
+    /// </summary>
     protected override Task<int> SaveWriteAsync(
-        NocturneDbContext ctx, SensorGlucoseEntity written, DateTime? vacatedAt, CancellationToken ct) =>
-        ctx.ExecuteInTransactionAsync(async token =>
+        NocturneDbContext ctx, SensorGlucoseEntity written, DateTime? vacatedAt, List<Guid> promoted, CancellationToken ct) =>
+        ctx.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
+            // Stryker disable once Statement : a retry after a rolled-back attempt promotes the same ids again and AnnouncePromotedAsync drops repeats; a lost commit acknowledgement is judged committed on PostgreSQL and not retried
+            promoted.Clear();
             await GlucoseStreamFlags.LockAsync(ctx, token);
             var saved = await ctx.SaveChangesAsync(token);
-            await GlucoseStreamFlags.RecomputeAsync(
-                ctx, vacatedAt is { } before ? [written.Timestamp, before] : [written.Timestamp], token);
+            var flipped = await GlucoseStreamFlags.RecomputeAsync(
+                ctx, vacatedAt is { } before ? [written.Timestamp, before] : [written.Timestamp], stamp: true, token);
+            promoted.AddRange(flipped.Promoted);
             return saved;
-        }, ct: ct);
+        },
+        // Stryker disable once Boolean : true differs from false only when the commit did not land, which only LostCommitAcknowledgementPostgresTests (BeforeCommit), outside the mutation run, exercises for a single write
+        standsWithoutCheck: _ => false,
+        ct: ct);
 
     /// <inheritdoc />
     protected override Task BeginBulkWriteAsync(NocturneDbContext ctx, CancellationToken ct) =>
         GlucoseStreamFlags.LockAsync(ctx, ct);
 
     /// <inheritdoc />
-    protected override Task OnBulkSavedAsync(
+    protected override async Task OnBulkSavedAsync(
         NocturneDbContext ctx, IReadOnlyList<SensorGlucoseEntity> written, IReadOnlyList<DateTime> vacatedAt,
-        CancellationToken ct) =>
-        GlucoseStreamFlags.RecomputeAsync(ctx, [.. written.Select(e => e.Timestamp), .. vacatedAt], ct);
+        List<Guid> promoted, CancellationToken ct)
+    {
+        var flipped = await GlucoseStreamFlags.RecomputeAsync(
+            ctx, [.. written.Select(e => e.Timestamp), .. vacatedAt], stamp: true, ct);
+        promoted.AddRange(flipped.Promoted);
+    }
 
     /// <inheritdoc />
     protected override SensorGlucoseEntity ToEntity(SensorGlucose model) => SensorGlucoseMapper.ToEntity(model);
@@ -418,6 +436,14 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 : query.InObservationOrder(descending));
     }
 
+    /// <summary>The readings that stand for their bucket: not the secondary stream's.</summary>
+    private static readonly Expression<Func<SensorGlucoseEntity, bool>> Canonical = e => !e.IsSecondaryStream;
+
+    /// <inheritdoc/>
+    /// <remarks>Leaves out a reading a later change of the write made secondary again.</remarks>
+    protected override IQueryable<SensorGlucoseEntity> Announceable(IQueryable<SensorGlucoseEntity> rows) =>
+        rows.Where(Canonical);
+
     /// <remarks>
     /// With <paramref name="includeDeleted"/>, a deleted or untrusted reading is kept whichever stream it was, as
     /// <see cref="GetCanonicalModifiedSinceAsync"/> keeps it.
@@ -430,7 +456,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         if (streams != GlucoseStreams.All)
             query = includeDeleted
                 ? query.CanonicalOrDeliveredAsDeleted()
-                : query.Where(e => !e.IsSecondaryStream);
+                : query.Where(Canonical);
         if (streams == GlucoseStreams.CanonicalExcludingEphemeral)
             query = query.Where(e => e.DataSource == null
                 || (e.DataSource != DataSources.DemoService && e.DataSource != DataSources.Testing));
@@ -746,7 +772,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         {
             var stamped = await ctx.SetPatientDeviceIdsAsync<SensorGlucoseEntity>(patientDeviceIdByRecordId, token);
             if (stamped > 0)
-                await GlucoseStreamFlags.RequestHistoryAsync(ctx, token);
+                // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
+                await GlucoseStreamFlags.RequestHistoryAsync(ctx, stamp: true, token);
             return stamped;
         }, ct: ct);
     }
@@ -770,6 +797,11 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: a reading a stream flip makes secondary is not delivered as deleted, so a
+    /// follower that already holds it keeps it beside the reading that took its place, as it would
+    /// with Nightscout. Only the reading a flip makes canonical is sent (<see cref="GlucoseStreamFlags"/>).
+    /// </remarks>
     public async Task<IReadOnlyList<HistoryRecord<SensorGlucose>>> GetCanonicalModifiedSinceAsync(
         long cursorMills, int limit, CancellationToken ct = default)
     {
@@ -793,10 +825,10 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     }
 
     /// <inheritdoc />
-    public async Task<int> RecomputeStreamsAsync(CancellationToken ct = default)
+    public async Task<int> RecomputeStreamsAsync(bool stampPromoted, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await GlucoseStreamFlags.RecomputeHistoryAsync(ctx, GlucoseStreamFlags.HistoryPageSize, ct);
+        return await GlucoseStreamFlags.RecomputeHistoryAsync(ctx, GlucoseStreamFlags.HistoryPageSize, stampPromoted, ct);
     }
 
     /// <summary>

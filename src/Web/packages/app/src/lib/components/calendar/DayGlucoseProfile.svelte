@@ -13,11 +13,13 @@
     day?: { startMills: number; endMills: number };
     /** The day as text, which names the report the button opens. */
     date: string;
+    /** The glucose ceiling the cells of one view share, as {@link GlucoseSparkline}'s `ceiling`. */
+    ceiling?: number | null;
     /** Click handler */
     onclick?: () => void;
   }
 
-  let { entries, day, date, onclick }: Props = $props();
+  let { entries, day, date, ceiling, onclick }: Props = $props();
 </script>
 
 <!-- eslint-disable-next-line no-restricted-syntax -- the whole chart is the click target -->
@@ -28,7 +30,7 @@
 >
   <ChartSummary text={`Open the report for ${date}.`} />
   {#if entries.length > 0}
-    <GlucoseSparkline {entries} {day} />
+    <GlucoseSparkline {entries} {day} {ceiling} />
   {:else}
     <svg width="100%" height="100%" class="rounded-lg overflow-hidden">
       <text

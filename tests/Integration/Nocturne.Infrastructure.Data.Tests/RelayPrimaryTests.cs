@@ -99,10 +99,21 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
             await seed.SaveChangesAsync();
         }
 
+        await using var before = Context(tenant);
+        await before.SensorGlucose.Where(e => e.DataSource == Device)
+            .ExecuteUpdateAsync(set => set.SetProperty(e => e.IsSecondaryStream, true));
+        var readingStamps = await before.SensorGlucose.AsNoTracking().OrderBy(e => e.Id).Select(e => e.SysUpdatedAt).ToListAsync();
+        (await before.SensorGlucose.AsNoTracking().Where(e => e.DataSource == Device).Select(e => e.IsSecondaryStream).SingleAsync())
+            .Should().BeTrue("the reading starts hidden behind the other stream's");
+
         (await RepickToEndAsync(tenant, Mock.Of<IRecordChangePublisher>())).Should().Equal(
             [typeof(Nocturne.Core.Models.V4.SensorGlucose)]);
 
         await using var check = Context(tenant);
+        (await check.SensorGlucose.AsNoTracking().Where(e => e.DataSource == Device).Select(e => e.IsSecondaryStream).SingleAsync())
+            .Should().BeFalse("the reading the repick shows is the bucket's only reading, so it is canonical");
+        (await check.SensorGlucose.AsNoTracking().OrderBy(e => e.Id).Select(e => e.SysUpdatedAt).ToListAsync())
+            .Should().Equal(readingStamps, "a repair writes the flag only, so no follower is sent the reading it makes canonical");
         var primaries = await check.LinkedRecords.AsNoTracking().Where(l => l.IsPrimary).ToListAsync();
         primaries.Should().HaveCount(2);
         primaries.Single(l => l.RecordType == RecordTypeKeys.Key(RecordType.SensorGlucose)).DataSource.Should().Be(Device);
@@ -291,7 +302,7 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
         await conn.OpenAsync();
         await using var command = new NpgsqlCommand(
             "SELECT count(*) FROM job_ledger WHERE job = @job AND tenant_id = @tenant", conn);
-        command.Parameters.AddWithValue("job", ISensorGlucoseRepository.RecomputeStreamsJob);
+        command.Parameters.AddWithValue("job", ISensorGlucoseRepository.RecomputeStreamsRepairJob);
         command.Parameters.AddWithValue("tenant", tenant);
         return (long)(await command.ExecuteScalarAsync())!;
     }

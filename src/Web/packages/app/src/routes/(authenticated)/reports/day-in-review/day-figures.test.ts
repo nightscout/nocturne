@@ -8,7 +8,7 @@ vi.mock("mode-watcher", () => ({
 }));
 
 const { applyPreferences } = await import("#lib/stores/appearance-store.svelte.js");
-const { glucoseFigure, glucoseSpan, percentFigure } = await import("./day-figures");
+const { glucoseFigure, glucoseSpan, percentText } = await import("./day-figures");
 
 const day = {
   count: 288,
@@ -57,9 +57,9 @@ describe("day in review figures", () => {
   });
 
   it("writes a missing percent as a bare dash", () => {
-    expect(percentFigure(undefined)).toBe("–");
-    expect(percentFigure(null)).toBe("–");
-    expect(percentFigure(32.46)).toBe("32.5%");
-    expect(percentFigure(0)).toBe("0.0%");
+    expect(percentText(undefined)).toBe("–");
+    expect(percentText(null)).toBe("–");
+    expect(percentText(32.46)).toBe("32.5%");
+    expect(percentText(0)).toBe("0.0%");
   });
 });

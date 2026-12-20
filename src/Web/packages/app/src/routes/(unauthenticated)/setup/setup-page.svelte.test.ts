@@ -403,10 +403,23 @@ describe("setup import step", () => {
     await expect.poll(() => vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe("/setup");
   });
 
-  it("words a refused start as a connection that isn't saved", async () => {
+  it.each([
+    ["migration_connector_not_saved", "Your Nightscout connection is not saved yet."],
+    [
+      "migration_connector_no_url",
+      "Your Nightscout connection has no URL. Enter it in the connection settings.",
+    ],
+    ["migration_url_invalid", "The Nightscout URL must start with http:// or https://."],
+    ["migration_already_running", "An import is already running. Wait for it to finish."],
+    [undefined, "Could not start the import. Try again."],
+    ["not_a_known_code", "Could not start the import. Try again."],
+  ])("words a refused start by its code (%s)", async (code, sentence) => {
     vi.mocked(startFromConnector).mockRejectedValueOnce({
       status: 400,
-      body: { message: "Nightscout URL not found in connector configuration" },
+      body: {
+        message: "Could not connect to mongodb://owner:hunter2@db.example/ns",
+        ...(code ? { code } : {}),
+      },
     });
     await renderAtPath();
     await migrationCard().click();
@@ -416,9 +429,8 @@ describe("setup import step", () => {
     await skipButton().click();
 
     await expect.element(page.getByText("Step 5 of 6")).toBeVisible();
-    await expect
-      .element(page.getByTestId("start-error"))
-      .toHaveTextContent("Your Nightscout connection is not saved yet.");
+    await expect.element(page.getByTestId("start-error")).toHaveTextContent(sentence);
+    await expect.element(page.getByText(/hunter2/)).not.toBeInTheDocument();
   });
 });
 

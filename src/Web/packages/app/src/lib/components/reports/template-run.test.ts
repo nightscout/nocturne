@@ -1,3 +1,4 @@
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls = vi.hoisted(() => ({
@@ -8,22 +9,20 @@ const calls = vi.hoisted(() => ({
 vi.mock("#lib/api/reports.remote.js", () => ({
   getReportRange: (input: unknown) => {
     calls.range.push(input);
-    return {
-      loading: false,
-      error: undefined,
-      current: {
+    return remoteQuery(
+      () => ({
         startDate: "2026-11-19T13:00:00.000Z",
         endDate: "2026-12-03T12:59:59.999Z",
-      },
-      refresh: () => undefined,
-    };
+      }),
+      { refresh: () => undefined }
+    );
   },
 }));
 
 vi.mock("#lib/api/generated/customReportTemplateRuns.generated.remote.js", () => ({
   runCustomReportTemplate: (input: unknown) => {
     calls.run.push(input);
-    return { loading: false, error: undefined, current: { ran: input }, refresh: () => undefined };
+    return remoteQuery(() => ({ ran: input }), { refresh: () => undefined });
   },
 }));
 

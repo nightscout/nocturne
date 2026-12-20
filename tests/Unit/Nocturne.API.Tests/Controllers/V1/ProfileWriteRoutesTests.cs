@@ -13,6 +13,7 @@ using Nocturne.API.Controllers.V1;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
@@ -34,7 +35,7 @@ public class ProfileWriteRoutesTests
         var service = new Mock<IProfileWriteService>();
         service
             .Setup(s => s.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(saved);
+            .ReturnsAsync(new ProfileUpdate(saved, null));
 
         var result = await NewController(service.Object, "").UpdateProfile(Document(StoredId, "Edited"));
 
@@ -61,14 +62,45 @@ public class ProfileWriteRoutesTests
     }
 
     [Fact]
-    public async Task UpdateProfile_WithoutAStore_IsRefused()
+    public async Task UpdateProfile_WithNothingToWrite_AnswersBadRequest()
     {
-        var service = new Mock<IProfileWriteService>(MockBehavior.Strict);
+        var sent = new Profile { Id = StoredId, DefaultProfile = "Edited" };
+        var service = new Mock<IProfileWriteService>();
+        service
+            .Setup(s => s.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProfileUpdate(sent, null, NothingToWrite: true));
 
-        var result = await NewController(service.Object, "")
-            .UpdateProfile(new Profile { Id = StoredId, DefaultProfile = "Edited" });
+        var result = await NewController(service.Object, "").UpdateProfile(sent);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().Be(ProfileUpdate.NothingToWriteMessage);
+    }
+
+    [Fact]
+    public async Task CreateProfiles_OfASingleDocumentWithNothingToWrite_AnswersBadRequest()
+    {
+        var service = new Mock<IProfileWriteService>();
+        service
+            .Setup(s => s.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkWrite<Profile>([], 0));
+
+        var result = await NewController(service.Object, "").CreateProfiles(
+            JsonDocument.Parse("""{"defaultProfile":"Default","store":{}}""").RootElement.Clone());
+
+        result.Result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().Be(ProfileUpdate.NothingToWriteMessage);
+    }
+
+    [Fact]
+    public async Task CreateProfiles_OfAnArrayWithNothingToWrite_AnswersOkWithoutIt()
+    {
+        var service = new Mock<IProfileWriteService>();
+        service
+            .Setup(s => s.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkWrite<Profile>([], 0));
+
+        var result = await NewController(service.Object, "").CreateProfiles(
+            JsonDocument.Parse("""[{"defaultProfile":"Default","store":{}}]""").RootElement.Clone());
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeAssignableTo<Profile[]>().Which.Should().BeEmpty();
     }
 
     [Fact]
@@ -77,11 +109,12 @@ public class ProfileWriteRoutesTests
         var service = new Mock<IProfileWriteService>();
         service
             .Setup(s => s.UpdateProfileAsync(StoredId, It.IsAny<Profile>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Profile?)null);
+            .ReturnsAsync((ProfileUpdate?)null);
 
         var result = await NewController(service.Object, "").UpdateProfile(Document(StoredId, "Edited"));
 
-        result.Result.Should().BeOfType<ConflictObjectResult>();
+        result.Result.Should().BeOfType<ConflictObjectResult>().Which.Value.Should()
+            .Be("A profile with this _id was deleted and cannot be recreated");
     }
 
     [Theory]

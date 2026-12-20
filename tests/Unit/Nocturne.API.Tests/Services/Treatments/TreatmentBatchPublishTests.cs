@@ -52,16 +52,9 @@ public class TreatmentBatchPublishTests
         var store = new TreatmentReadService(
             Mock.Of<IV4ToLegacyProjectionService>(),
             _decomposer.Object,
-            Mock.Of<ITempBasalRepository>(),
-            Mock.Of<IBolusRepository>(),
-            Mock.Of<ICarbIntakeRepository>(),
-            Mock.Of<IBGCheckRepository>(),
-            Mock.Of<INoteRepository>(),
-            Mock.Of<IDeviceEventRepository>(),
-            Mock.Of<IBolusCalculationRepository>(),
-            Mock.Of<IProfileActivationRepository>(),
+            TestLegacyRepositories.Of(),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
         var service = new TreatmentService(
             store,
@@ -73,21 +66,16 @@ public class TreatmentBatchPublishTests
 
         _publisher = new TreatmentPublisher(
             service,
-            Mock.Of<IBolusRepository>(),
-            Mock.Of<ICarbIntakeRepository>(),
-            Mock.Of<IBGCheckRepository>(),
-            Mock.Of<IBolusCalculationRepository>(),
-            Mock.Of<ITempBasalRepository>(),
+            TestLegacyRepositories.Of(),
             Mock.Of<IBasalInjectionRepository>(),
-            Mock.Of<INoteRepository>(),
-            Mock.Of<IDeviceEventRepository>(),
             Mock.Of<IPatientInsulinRepository>(),
             Mock.Of<IBasalRateResolver>(),
             Mock.Of<IPatientDeviceStamper>(),
             new TestAuditActor(),
             new PublishSkipTally(),
             new SettableTenantAccessor(),
-            Mock.Of<IDocumentProcessingService>(), NullLogger<TreatmentPublisher>.Instance);
+            Mock.Of<IDocumentProcessingService>(),
+            NullLogger<TreatmentPublisher>.Instance);
     }
 
     private static List<Treatment> Batch() =>

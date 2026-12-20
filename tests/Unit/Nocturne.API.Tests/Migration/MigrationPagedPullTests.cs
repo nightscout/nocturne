@@ -140,7 +140,7 @@ public class MigrationPagedPullTests
         var status = await MigrationJobHarness.RunAsync(provider, "entries");
 
         handler.Requests.Should().ContainSingle();
-        status.CollectionProgress["entries"].FailureReason.Should().NotBeNull();
+        status.CollectionProgress["entries"].FailureCause.Should().NotBeNull();
     }
 
     [Fact]
@@ -171,7 +171,7 @@ public class MigrationPagedPullTests
         var entries = status.CollectionProgress["entries"];
         entries.DocumentsFailed.Should().Be(1);
         entries.DocumentsMigrated.Should().Be(LegacyReadLimits.MaxMergedCount - 1 + 2);
-        entries.FailureReason.Should().BeNull();
+        entries.FailureCause.Should().BeNull();
     }
 
     [Fact]
@@ -189,7 +189,7 @@ public class MigrationPagedPullTests
         handler.Requests.Should().ContainSingle();
         var entries = status.CollectionProgress["entries"];
         entries.DocumentsFailed.Should().Be(LegacyReadLimits.MaxMergedCount);
-        entries.FailureReason.Should().NotBeNull();
+        entries.FailureCause.Should().NotBeNull();
     }
 
     [Fact]
@@ -226,7 +226,7 @@ public class MigrationPagedPullTests
         handler.Requests.Should().ContainSingle();
         var entries = status.CollectionProgress["entries"];
         entries.DocumentsMigrated.Should().Be(LegacyReadLimits.MaxMergedCount);
-        entries.FailureReason.Should().NotBeNull();
+        entries.FailureCause.Should().NotBeNull();
     }
 
     [Fact]
@@ -244,7 +244,7 @@ public class MigrationPagedPullTests
         var profile = status.CollectionProgress["profile"];
         profile.DocumentsFailed.Should().Be(1);
         profile.DocumentsMigrated.Should().Be(2);
-        profile.FailureReason.Should().BeNull();
+        profile.FailureCause.Should().BeNull();
     }
 
     [Fact]
@@ -262,7 +262,7 @@ public class MigrationPagedPullTests
         var food = status.CollectionProgress["food"];
         food.DocumentsFailed.Should().Be(1);
         food.DocumentsMigrated.Should().Be(2);
-        food.FailureReason.Should().BeNull();
+        food.FailureCause.Should().BeNull();
     }
 
     [Fact]

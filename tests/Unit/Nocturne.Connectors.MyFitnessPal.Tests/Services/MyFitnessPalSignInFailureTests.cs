@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.MyFitnessPal.Configurations;
 using Nocturne.Connectors.MyFitnessPal.Services;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 
@@ -26,9 +27,7 @@ public class MyFitnessPalSignInFailureTests
         var result = await SyncAgainst(_ => throw new HttpRequestException("No such host is known"));
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("usually temporary")
-            .And.NotContain("password")
-            .And.NotBe("Authentication failed");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     /// <summary>A standard OAuth token endpoint answers a wrong password with 400 invalid_grant; 401 is also a refusal.</summary>
@@ -40,10 +39,37 @@ public class MyFitnessPalSignInFailureTests
         var result = await SyncAgainst(_ => Answer(status, "{\"error\":\"invalid_grant\"}"));
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain("did not accept this sign-in");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
-    private static async Task<SyncResult> SyncAgainst(Func<HttpRequestMessage, HttpResponseMessage> answer)
+    /// <summary>
+    ///     A refused refresh token with no password to fall back on is cleared only by connecting
+    ///     again, so it is not reported as a wrong password.
+    /// </summary>
+    [Fact]
+    public async Task Sync_WhenTheRefreshTokenIsRefusedAndNoPasswordIsSet_AsksTheTenantToConnectAgain()
+    {
+        var result = await SyncAgainst(
+            _ => Answer(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}"),
+            new MyFitnessPalConnectorConfiguration { Username = "someone@example.com", RefreshToken = "revoked" });
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInReconnectRequired);
+    }
+
+    [Fact]
+    public async Task Sync_WhenTheRefreshFailsForAnOutageAndNoPasswordIsSet_DoesNotBlameTheCredentials()
+    {
+        var result = await SyncAgainst(
+            _ => Answer(HttpStatusCode.ServiceUnavailable, "{}"),
+            new MyFitnessPalConnectorConfiguration { Username = "someone@example.com", RefreshToken = "kept" });
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+    }
+
+    private static async Task<SyncResult> SyncAgainst(
+        Func<HttpRequestMessage, HttpResponseMessage> answer, MyFitnessPalConnectorConfiguration? config = null)
     {
         using var authClient = new HttpClient(new FakeHttpHandler(answer));
         using var serviceClient = new HttpClient(new FakeHttpHandler(answer));
@@ -66,7 +92,7 @@ public class MyFitnessPalSignInFailureTests
 
         return await service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Food] },
-            new MyFitnessPalConnectorConfiguration { Username = "someone@example.com", Password = "hunter2" },
+            config ?? new MyFitnessPalConnectorConfiguration { Username = "someone@example.com", Password = "hunter2" },
             CancellationToken.None);
     }
 

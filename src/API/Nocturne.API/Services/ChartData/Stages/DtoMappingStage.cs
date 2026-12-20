@@ -34,12 +34,16 @@ namespace Nocturne.API.Services.ChartData.Stages;
 /// <seealso cref="ChartDataContext"/>
 internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService) : IChartDataStage
 {
+    private const int MarkerLabelLength = 20;
+
+    private static string MarkerLabel(IEnumerable<string> foodNames) =>
+        ColumnText.Fit(string.Join(", ", foodNames), MarkerLabelLength);
+
     public async Task<ChartDataContext> ExecuteAsync(ChartDataContext context, CancellationToken cancellationToken)
     {
         var runs = GlucoseGaps.Mark(context.SensorGlucoseList.OrderBy(r => r.Mills).ToList(), context.SensorGlucoseBefore);
-        var (glucoseData, trustedYMax) = ChartDataService.BuildGlucoseData(context.SensorGlucoseList.ToList(), runs);
-        var (invalidGlucoseData, invalidYMax) = ChartDataService.BuildGlucoseData(context.InvalidSensorGlucoseList.ToList());
-        var glucoseYMax = Math.Max(trustedYMax, invalidYMax);
+        var glucoseData = ChartDataService.BuildGlucoseData(context.SensorGlucoseList.ToList(), runs);
+        var invalidGlucoseData = ChartDataService.BuildGlucoseData(context.InvalidSensorGlucoseList.ToList());
 
         var bolusMarkers = ChartDataService.BuildBolusMarkers(context.DisplayBoluses.ToList());
         var carbMarkers = ChartDataService.BuildCarbMarkers(context.DisplayCarbIntakes.ToList(), context.Zone);
@@ -70,9 +74,9 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
 
         // Only the spans statistics leave out: DataExclusionTime drops an empty or inverted one.
         var dataExclusionSpans = context.StateSpans.TryGetValue(StateSpanCategory.DataExclusion, out var dataExclusionRaw)
-            ? MapStateSpans(
+            ? Keyed(MapStateSpans(
                 dataExclusionRaw.Where(s => s.EndMills is null || s.EndMills > s.StartMills),
-                StateSpanCategory.DataExclusion)
+                StateSpanCategory.DataExclusion))
             : [];
 
         var basalDeliverySpans = ChartDataService.MapBasalDeliverySpans(context.DisplayTempBasals.ToList());
@@ -117,7 +121,6 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
         {
             GlucoseData = glucoseData,
             InvalidGlucoseData = invalidGlucoseData,
-            GlucoseYMax = glucoseYMax,
             GlucoseGapLimitMinutes = runs.LimitMinutes,
             BolusMarkers = bolusMarkers,
             CarbMarkers = carbMarkers,
@@ -163,6 +166,21 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
             })
             .ToList();
     }
+
+    /// <summary>
+    /// Gives each span without an id, as a share is served them, a key the chart can merge two loads by. It is made of
+    /// the kind and the end: a clamped share's start moves with its window, so a key that held it would draw one period
+    /// twice. Spans alike in both lie inside the longest of them, which is the one kept.
+    /// </summary>
+    private static List<ChartStateSpanDto> Keyed(List<ChartStateSpanDto> spans) =>
+        [.. spans
+            .GroupBy(s => s.Id.Length > 0 ? s.Id : $"{s.State}@{s.EndMills}")
+            .Select(g =>
+            {
+                var span = g.MinBy(s => s.StartMills)!;
+                span.Id = g.Key;
+                return span;
+            })];
 
     /// <summary>
     /// Reads each target's bounds into mg/dL as the profile timeline does
@@ -286,12 +304,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
                 var offsetTime = baseMills + offsetMs;
                 var totalCarbs = group.Sum(f => (double)f.Carbs);
                 var labels = group.Where(f => f.FoodName != null).Select(f => f.FoodName!).ToList();
-                var label =
-                    labels.Count > 0
-                        ? string.Join(", ", labels)[
-                            ..Math.Min(string.Join(", ", labels).Length, 20)
-                        ]
-                        : null;
+                var label = labels.Count > 0 ? MarkerLabel(labels) : null;
 
                 carbMarkers.Add(
                     new CarbMarkerDto
@@ -320,8 +333,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
                     );
                     if (baseMarker != null)
                     {
-                        var joined = string.Join(", ", baseLabels);
-                        baseMarker.Label = joined[..Math.Min(joined.Length, 20)];
+                        baseMarker.Label = MarkerLabel(baseLabels);
                     }
                 }
             }

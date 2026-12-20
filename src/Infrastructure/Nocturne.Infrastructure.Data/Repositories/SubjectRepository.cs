@@ -143,7 +143,11 @@ public class SubjectRepository : ISubjectRepository
                 ProviderId = link.ProviderId,
                 OidcSubjectId = link.OidcSubjectId,
                 Issuer = link.Issuer,
+                ClientId = await RelayClientIdAsync(db, link.ProviderId, ct),
+                UpstreamProvider = link.UpstreamProvider,
                 Email = link.Email,
+                LoginName = link.AccountName?.LoginName,
+                DisplayName = link.AccountName?.DisplayName,
                 LinkedAt = link.LinkedAt,
             });
         }
@@ -228,6 +232,27 @@ public class SubjectRepository : ISubjectRepository
             return ((IReadOnlyList<SubjectRecord>)named.Select(s => ToRecord(s)!).ToList(),
                 (IReadOnlyList<(Guid, DateTime?)>)rows.Select(r => (r.SubjectId, r.NextReasonLapseAt)).ToList());
         }, ct);
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// SQL narrows by the lower-cased address, and <see cref="EmailAddresses.AreSame"/> decides. A
+    /// pair the two foldings disagree on is only ever missed, never matched.
+    /// </remarks>
+    public virtual async Task<IReadOnlyList<SubjectRecord>> FindByConfirmedEmailAsync(string email, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+            return [];
+
+        var lowered = email.Trim().ToLowerInvariant();
+        await using var lease = await OpenAsync(ct);
+        var candidates = await Subjects(lease.Context)
+            .ExcludeDemo()
+            .OfThisServer()
+            .Where(OrphanedSubjectFilter.HoldsConfirmedEmail)
+            .Where(s => s.IsActive && !s.IsSystemSubject && s.Email!.Trim().ToLower() == lowered)
+            .ToListAsync(ct);
+        return candidates.Where(s => EmailAddresses.AreSame(s.Email, email)).Select(s => ToRecord(s)!).ToList();
+    }
 
     /// <inheritdoc/>
     public virtual async Task<SubjectRecord?> FindSetupOwnerCandidateAsync(Guid tenantId, CancellationToken ct)
@@ -429,7 +454,7 @@ public class SubjectRepository : ISubjectRepository
         if (edit.Username is not null)
             entity.Username = edit.Username;
         if (edit.Email is not null)
-            StageEmail(db, entity, edit.Email);
+            await StageEmailAsync(db, entity, edit.Email, ct);
         if (edit.IsActive is { } active)
             entity.IsActive = active;
         if (edit.IsPlatformAdmin is { } platformAdmin)
@@ -458,7 +483,7 @@ public class SubjectRepository : ISubjectRepository
             return null;
 
         entity.Name = profile.Name;
-        StageEmail(db, entity, profile.Email);
+        await StageEmailAsync(db, entity, profile.Email, ct);
         entity.Notes = profile.Notes;
 
         await SaveAsync(db, ct);
@@ -470,9 +495,11 @@ public class SubjectRepository : ISubjectRepository
     /// A save writes only the columns the tracker saw change, so a changed address whose
     /// confirmation was already null would write the address alone, and a confirmation that
     /// committed in between would then outlive it. Both columns are marked modified whenever the
-    /// address changed, so the row always takes the pair this edit holds.
+    /// address changed, so the row always takes the pair this edit holds. The identities offered to
+    /// the account for the old address go first.
     /// </summary>
-    private static void StageEmail(NocturneDbContext db, SubjectEntity entity, string? email)
+    private static async Task StageEmailAsync(
+        NocturneDbContext db, SubjectEntity entity, string? email, CancellationToken ct)
     {
         if (!entity.SetEmail(email))
             return;
@@ -480,6 +507,19 @@ public class SubjectRepository : ISubjectRepository
         var entry = db.Entry(entity);
         entry.Property(s => s.Email).IsModified = true;
         entry.Property(s => s.EmailConfirmedAt).IsModified = true;
+        await DropIdentityOffersAsync(db, entity.Id, ct);
+    }
+
+    /// <summary>
+    /// Deletes the provider identities offered to the account by the address it is leaving
+    /// (<see cref="PendingIdentityLinkEntity"/>). An offer made in between is refused when it is
+    /// answered, which reads the address again. The in-memory provider, which only tests use, has no
+    /// bulk delete.
+    /// </summary>
+    private static async Task DropIdentityOffersAsync(NocturneDbContext db, Guid subjectId, CancellationToken ct)
+    {
+        if (db.Database.IsRelational())
+            await db.PendingIdentityLinks.Where(l => l.SubjectId == subjectId).ExecuteDeleteAsync(ct);
     }
 
     /// <inheritdoc/>
@@ -527,6 +567,8 @@ public class SubjectRepository : ISubjectRepository
             if (updated == 1)
             {
                 RefreshTrackedEmail(db, subjectId, written, at);
+                if (!same)
+                    await DropIdentityOffersAsync(db, subjectId, ct);
                 return new EmailConfirmation.Confirmed(
                     at, JustNow: true, ReplacedConfirmed: !same && stored.EmailConfirmedAt is not null);
             }
@@ -1000,26 +1042,39 @@ public class SubjectRepository : ISubjectRepository
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// A Nocturne Relay identity replaces the subject's relay identities issued to an earlier client id,
+    /// which never sign in again.
+    /// </remarks>
     public virtual async Task<Guid> AddOidcIdentityAsync(NewSubjectOidcIdentity identity, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
-        var id = StageOidcIdentity(db, identity);
+        var clientId = await RelayClientIdAsync(db, identity.ProviderId, ct);
+        if (clientId is not null)
+        {
+            db.SubjectOidcIdentities.RemoveRange(await db.SubjectOidcIdentities
+                .Where(i => i.SubjectId == identity.SubjectId && i.ProviderId == identity.ProviderId && i.ClientId != clientId)
+                .ToListAsync(ct));
+        }
+
+        var id = StageOidcIdentity(db, identity, clientId);
         await SaveAsync(db, ct);
         return id;
     }
 
     /// <inheritdoc/>
+    /// <remarks>Nocturne Relay cannot set up an owner, so no client id is bound here.</remarks>
     public virtual Task<Guid?> AddSetupOwnerOidcIdentityAsync(Guid tenantId, NewSubjectOidcIdentity identity, CancellationToken ct) =>
         SetupOwnerClaim.StoreClaimingSetupAsync(
             Transactional,
             tenantId,
             identity.SubjectId,
-            db => StageOidcIdentity(db, identity),
+            db => StageOidcIdentity(db, identity, clientId: null),
             (db, id, token) => db.SubjectOidcIdentities.AnyAsync(o => o.Id == id, token),
             ct);
 
-    private static Guid StageOidcIdentity(NocturneDbContext db, NewSubjectOidcIdentity identity)
+    private static Guid StageOidcIdentity(NocturneDbContext db, NewSubjectOidcIdentity identity, string? clientId)
     {
         var entity = new SubjectOidcIdentityEntity
         {
@@ -1028,15 +1083,30 @@ public class SubjectRepository : ISubjectRepository
             ProviderId = identity.ProviderId,
             OidcSubjectId = identity.OidcSubjectId,
             Issuer = identity.Issuer,
+            ClientId = clientId,
+            UpstreamProvider = identity.UpstreamProvider,
             Email = identity.Email,
+            LoginName = identity.AccountName?.LoginName,
+            DisplayName = identity.AccountName?.DisplayName,
             LinkedAt = identity.LinkedAt,
         };
         db.SubjectOidcIdentities.Add(entity);
         return entity.Id;
     }
 
+    /// <summary>
+    /// The client id a new identity of <paramref name="providerId"/> is issued to: the Nocturne Relay
+    /// row's (<see cref="SubjectOidcIdentityEntity.ClientId"/>), else null.
+    /// </summary>
+    private static Task<string?> RelayClientIdAsync(NocturneDbContext db, Guid providerId, CancellationToken ct) =>
+        db.OidcProviders.AsNoTracking()
+            .Where(p => p.Id == providerId && p.ProviderType == OidcProvider.NocturneRelayType)
+            .Select(p => (string?)p.ClientId)
+            .FirstOrDefaultAsync(ct);
+
     /// <inheritdoc/>
-    public virtual async Task<bool> TouchOidcIdentityAsync(Guid identityId, DateTime now, string? email, CancellationToken ct)
+    public virtual async Task<bool> TouchOidcIdentityAsync(
+        Guid identityId, DateTime now, string? email, OidcAccountName? accountName, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
@@ -1047,6 +1117,64 @@ public class SubjectRepository : ISubjectRepository
         entity.LastUsedAt = now;
         if (!string.IsNullOrEmpty(email) && entity.Email != email)
             entity.Email = email;
+        if (accountName is not null)
+            (entity.LoginName, entity.DisplayName) = (accountName.LoginName, accountName.DisplayName);
+        await SaveAsync(db, ct);
+        return true;
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> SetOidcIdentityEmailAsync(Guid identityId, string email, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        var entity = await db.SubjectOidcIdentities.FirstOrDefaultAsync(x => x.Id == identityId, ct);
+        if (entity is null)
+            return false;
+
+        entity.Email = email;
+        await SaveAsync(db, ct);
+        return true;
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> SetProviderRefreshTokenAsync(
+        string oidcSubjectId, string issuer, byte[]? tokenEncrypted, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        var entity = await db.SubjectOidcIdentities.FirstOrDefaultAsync(
+            x => x.OidcSubjectId == oidcSubjectId && x.Issuer == issuer, ct);
+        if (entity is null)
+            return false;
+
+        entity.ProviderRefreshTokenEncrypted = tokenEncrypted;
+        await SaveAsync(db, ct);
+        return true;
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<KeptProviderRefreshToken>> GetProviderRefreshTokensAsync(
+        Guid subjectId, Guid? identityId, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        return await lease.Context.SubjectOidcIdentities.AsNoTracking()
+            .Where(i => i.SubjectId == subjectId && i.ProviderRefreshTokenEncrypted != null)
+            .Where(i => identityId == null || i.Id == identityId)
+            .Select(i => new KeptProviderRefreshToken(i.ProviderId, i.ProviderRefreshTokenEncrypted!))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> RemoveDeadOidcIdentityAsync(Guid identityId, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        var entity = await db.SubjectOidcIdentities.FirstOrDefaultAsync(x => x.Id == identityId, ct);
+        if (entity is null)
+            return false;
+
+        db.SubjectOidcIdentities.Remove(entity);
         await SaveAsync(db, ct);
         return true;
     }
@@ -1171,6 +1299,8 @@ public class SubjectRepository : ISubjectRepository
                 ProviderId = identity.ProviderId,
                 OidcSubjectId = identity.OidcSubjectId,
                 Issuer = identity.Issuer,
+                ClientId = identity.ClientId,
+                UpstreamProvider = identity.UpstreamProvider,
                 Email = email,
                 LinkedAt = Now,
             };
@@ -1304,7 +1434,8 @@ public class SubjectRepository : ISubjectRepository
     /// <inheritdoc/>
     public virtual async Task<FactorRemovalResult> TryRemoveFactorAsync(Guid subjectId, SignInFactor factor, CancellationToken ct)
     {
-        await using var db = await Transactional.CreateAsync(ct);
+        // Subject-pinned: ownership is on rows of every tenant, and the factors are on none.
+        await using var db = await Pinnable.CreateForSubjectAsync(subjectId, ct);
         return factor switch
         {
             SignInFactor.Passkey { CredentialId: var id } => await RemoveFactorAsync(
@@ -1315,18 +1446,80 @@ public class SubjectRepository : ISubjectRepository
         };
     }
 
+    /// <inheritdoc/>
+    public virtual async Task<RelayPasskeyStanding> GetRelayPasskeyStandingAsync(Guid subjectId, CancellationToken ct)
+    {
+        var owner = await OwnsATenantAsync(subjectId, ct);
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        return new RelayPasskeyStanding(
+            owner,
+            await db.PasskeyCredentials.CountAsync(p => p.SubjectId == subjectId, ct),
+            await db.RelayIdentitiesOfCurrentClient().CountAsync(i => i.SubjectId == subjectId, ct),
+            await db.WorkingIdentitiesBesideRelay().CountAsync(i => i.SubjectId == subjectId, ct));
+    }
+
+    private async Task<bool> OwnsATenantAsync(Guid subjectId, CancellationToken ct)
+    {
+        await using var memberships = await Pinnable.CreateForSubjectAsync(subjectId, ct);
+        return await memberships.TenantMembers.AsNoTracking()
+            .Where(m => m.SubjectId == subjectId)
+            .Owning()
+            .AnyAsync(ct);
+    }
+
+    /// <summary>
+    /// Whether, without <paramref name="removed"/>, the subject would hold no passkey, no working identity
+    /// of another provider and at least one relay identity of the current client
+    /// (<see cref="WorkingOidcIdentityFilter.RelayIdentitiesOfCurrentClient"/>):
+    /// <see cref="RelayPasskeyStanding.SignsInOnlyThroughRelay"/> after the removal.
+    /// </summary>
+    private static async Task<bool> LeavesOnlyRelayAsync(NocturneDbContext db, Guid subjectId, SignInFactor removed, CancellationToken ct)
+    {
+        var passkeys = db.PasskeyCredentials.Where(p => p.SubjectId == subjectId);
+        var relay = db.RelayIdentitiesOfCurrentClient().Where(i => i.SubjectId == subjectId);
+        var others = db.WorkingIdentitiesBesideRelay().Where(i => i.SubjectId == subjectId);
+        switch (removed)
+        {
+            case SignInFactor.Passkey { CredentialId: var id }:
+                passkeys = passkeys.Where(p => p.Id != id);
+                break;
+            case SignInFactor.OidcIdentity { IdentityId: var id }:
+                relay = relay.Where(i => i.Id != id);
+                others = others.Where(i => i.Id != id);
+                break;
+        }
+
+        return !await passkeys.AnyAsync(ct) && !await others.AnyAsync(ct) && await relay.AnyAsync(ct);
+    }
+
+    /// <remarks>
+    /// Holds the subject's row <c>FOR UPDATE</c> before it reads anything. Two removals for one subject
+    /// then run one after the other. An owner grant holds the row <c>FOR KEY SHARE</c> from its relay-only
+    /// check to its commit, so it either commits before the ownership read or reads the factors after the
+    /// delete. Read committed, not serializable: every read after the lock must see what the lock waited
+    /// for, and a serializable snapshot is taken before the wait.
+    /// </remarks>
     private static Task<FactorRemovalResult> RemoveFactorAsync<TFactor>(
         NocturneDbContext db, Guid subjectId, SignInFactor factor, IQueryable<TFactor> rows, CancellationToken ct)
         where TFactor : class =>
         db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+            await db.LockSubjectRowAsync(subjectId, ct);
+            var owner = await db.TenantMembers.AsNoTracking()
+                .Where(m => m.SubjectId == subjectId)
+                .Owning()
+                .AnyAsync(ct);
 
             if (!await rows.AnyAsync(ct))
                 return FactorRemovalResult.NotFound;
 
             if (await CountFactorsAsync(db, subjectId, factor, ct) < 1)
                 return FactorRemovalResult.LastPrimaryFactor;
+
+            if (owner && await LeavesOnlyRelayAsync(db, subjectId, factor, ct))
+                return FactorRemovalResult.OwnerPasskeyRequired;
 
             // Untracked, so a retried attempt never inherits a Deleted entry from the failed one.
             await rows.ExecuteDeleteAsync(ct);
@@ -1362,8 +1555,30 @@ public class SubjectRepository : ISubjectRepository
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
         return await db.Subjects
-            .Where(s => db.WorkingOidcIdentities().Any(i => i.SubjectId == s.Id && i.ProviderId == providerId))
+            .Where(s => db.WorkingOidcIdentities().Any(i => i.SubjectId == s.Id && i.ProviderId == providerId)
+                || db.RelayIdentitiesOfCurrentClient().Any(i => i.SubjectId == s.Id && i.ProviderId == providerId))
             .WhoCannotSignIn(db, _linkRoute, withoutProvider: providerId)
+            .CountAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<string?>> ListWorkingRelayUpstreamsAsync(CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        return await lease.Context.WorkingRelayIdentities().Select(i => i.UpstreamProvider).Distinct().ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<int> CountLeftOnRelayByProviderAsync(Guid providerId, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        var others = db.WorkingIdentitiesBesideRelay().Where(i => i.ProviderId != providerId);
+        return await db.Subjects
+            .Where(s => db.WorkingOidcIdentities().Any(i => i.SubjectId == s.Id && i.ProviderId == providerId)
+                && !db.PasskeyCredentials.Any(p => p.SubjectId == s.Id)
+                && !others.Any(i => i.SubjectId == s.Id)
+                && db.WorkingRelayIdentities().Any(i => i.SubjectId == s.Id && i.ProviderId != providerId))
             .CountAsync(ct);
     }
 
@@ -1403,7 +1618,14 @@ public class SubjectRepository : ISubjectRepository
         OidcSubjectId = identity.OidcSubjectId,
         Issuer = identity.Issuer,
         Email = identity.Email,
+        AccountName = identity.LoginName is null && identity.DisplayName is null
+            ? null
+            : new OidcAccountName(identity.LoginName, identity.DisplayName),
         LinkedAt = identity.LinkedAt,
         LastUsedAt = identity.LastUsedAt,
+        IsNocturneRelay = identity.Provider?.ProviderType == OidcProvider.NocturneRelayType,
+        UpstreamProvider = identity.UpstreamProvider,
+        IsWorking = WorkingOidcIdentityFilter.Works(identity),
+        NeedsRelink = identity.Provider is { ProviderType: OidcProvider.NocturneRelayType } relay && relay.ClientId != identity.ClientId,
     };
 }

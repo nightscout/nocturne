@@ -1,3 +1,5 @@
+using Nocturne.API.Models.Relay;
+using Nocturne.API.Services.Relay;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
@@ -239,6 +241,7 @@ public class AlertsController : ControllerBase
         var excursionIds = items.Select(e => e.Id).ToList();
         var receipts = await AlertReceiptService.ReadAsync(db, excursionIds, onlyFor: null, ct);
         var timelines = await AlertTimeline.ReadAsync(db, excursionIds, receipts, ct);
+        var fallbacks = await RelayFallbacksAsync(db, excursionIds, ct);
         var result = new AlertHistoryResponse
         {
             Page = page,
@@ -260,10 +263,45 @@ public class AlertsController : ControllerBase
                 ResolutionReason = e.ResolutionReason,
                 Receipts = AlertReceiptResponse.From(receipts[e.Id]),
                 Timeline = AlertTimelineEntryResponse.From(timelines[e.Id]),
+                Fallbacks = fallbacks[e.Id].ToList(),
             }).ToList(),
         };
 
         return Ok(result);
+    }
+
+    /// <summary>
+    /// The sends of each excursion that went to a fallback channel because a channel on Nocturne
+    /// Relay did not deliver, oldest first. Channel types only: a destination is not read here.
+    /// </summary>
+    private static async Task<ILookup<Guid, AlertFallbackResponse>> RelayFallbacksAsync(
+        NocturneDbContext db, IReadOnlyCollection<Guid> excursionIds, CancellationToken ct)
+    {
+        if (excursionIds.Count == 0)
+            return Array.Empty<(Guid, AlertFallbackResponse)>().ToLookup(x => x.Item1, x => x.Item2);
+
+        var rows = await db.AlertDeliveries
+            .AsNoTracking()
+            .Where(d => d.FallbackForDeliveryId != null && excursionIds.Contains(d.AlertInstance!.AlertExcursionId))
+            .OrderBy(d => d.CreatedAt)
+            .ThenBy(d => d.Id)
+            .Select(d => new
+            {
+                d.AlertInstance!.AlertExcursionId,
+                Response = new AlertFallbackResponse
+                {
+                    At = d.CreatedAt,
+                    ChannelType = d.ChannelType,
+                    Status = d.Status,
+                    Reason = RelayFallbackReasons.Read(d.FallbackReason),
+                    FromChannelType = db.AlertDeliveries
+                        .Where(f => f.Id == d.FallbackForDeliveryId)
+                        .Select(f => (ChannelType?)f.ChannelType)
+                        .FirstOrDefault(),
+                },
+            })
+            .ToListAsync(ct);
+        return rows.ToLookup(r => r.AlertExcursionId, r => r.Response);
     }
 
     /// <summary>
@@ -445,10 +483,11 @@ public class AlertsController : ControllerBase
     [RequireScope(Scope.AlertsReadWrite)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> MarkDelivered(
-        Guid deliveryId, [FromBody] MarkDeliveredRequest request, CancellationToken ct)
+        Guid deliveryId, [FromBody] MarkDeliveredRequest request, [FromServices] IRelayDiscordNotice relayDiscord, CancellationToken ct)
     {
         await _deliveryService.MarkDeliveredAsync(
             deliveryId, request.PlatformMessageId, request.PlatformThreadId, ct);
+        await relayDiscord.ClearAsync(deliveryId, ct);
         return NoContent();
     }
 
@@ -458,12 +497,16 @@ public class AlertsController : ControllerBase
     [RequireScope(Scope.AlertsReadWrite)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> MarkFailed(
-        Guid deliveryId, [FromBody] MarkFailedRequest request, CancellationToken ct)
+        Guid deliveryId, [FromBody] MarkFailedRequest request, [FromServices] IRelayDiscordNotice relayDiscord, CancellationToken ct)
     {
         if (request.PlatformMessageId is { Length: > 0 } messageId)
             await _deliveryService.MarkSentMessageFailedAsync(deliveryId, messageId, request.Error, ct);
+        else if (request.RelayFault)
+            await _deliveryService.MarkRelayFailedAsync(deliveryId, request.Error, ct);
         else
             await _deliveryService.MarkFailedAsync(deliveryId, request.Error, ct);
+        if (request.RelayError == RelayProtocol.ChatErrors.NotLinked)
+            await relayDiscord.RaiseAsync(deliveryId, ct);
         return NoContent();
     }
 
@@ -667,6 +710,27 @@ public class HistoryExcursionResponse
     /// actor's entries for a caller with an account, only its own for a share or guest link.
     /// </summary>
     public List<AlertTimelineEntryResponse> Timeline { get; set; } = [];
+
+    /// <summary>The sends that went to a fallback channel because a channel on Nocturne Relay did not deliver.</summary>
+    public List<AlertFallbackResponse> Fallbacks { get; set; } = [];
+}
+
+/// <summary>A send to a fallback channel, for an alert a channel on Nocturne Relay did not deliver.</summary>
+public class AlertFallbackResponse
+{
+    public DateTime At { get; set; }
+
+    /// <summary>The channel the alert went to instead.</summary>
+    public ChannelType ChannelType { get; set; }
+
+    /// <summary>The channel on the relay that did not deliver it; null when that delivery is gone.</summary>
+    public ChannelType? FromChannelType { get; set; }
+
+    /// <summary><c>pending</c>, <c>delivered</c> or <c>failed</c>.</summary>
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>Why the alert fell back; null for a row whose reason this build does not know.</summary>
+    public RelayFallbackReason? Reason { get; set; }
 }
 
 /// <summary>One entry of an alarm's timeline.</summary>
@@ -734,6 +798,16 @@ public class MarkFailedRequest
     /// <see cref="IAlertDeliveryService.MarkSentMessageFailedAsync"/>.
     /// </summary>
     public string? PlatformMessageId { get; set; }
+
+    /// <summary>
+    /// Whether Nocturne Relay, not the destination, could not send it: its transport or the relay
+    /// failed, or the send timed out there (<see cref="IAlertDeliveryService.MarkRelayFailedAsync"/>).
+    /// </summary>
+    public bool RelayFault { get; set; }
+
+    /// <summary>The error code Nocturne Relay answered the send with, when it refused it.</summary>
+    [MaxLength(64)]
+    public string? RelayError { get; set; }
 }
 
 public class PendingDeliveryResponse

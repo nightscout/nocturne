@@ -41,11 +41,6 @@ public class CompatibilityProxyConfiguration
     public bool EnableCorrelationTracking { get; set; } = true;
 
     /// <summary>
-    /// Redaction settings for sensitive data handling
-    /// </summary>
-    public RedactionSettings Redaction { get; set; } = new();
-
-    /// <summary>
     /// Discrepancy forwarding configuration for remote monitoring
     /// </summary>
     public DiscrepancyForwardingSettings DiscrepancyForwarding { get; set; } = new();
@@ -190,50 +185,6 @@ public enum DiscrepancySeverityLevel
     /// Forward only critical discrepancies
     /// </summary>
     Critical = 2,
-}
-
-/// <summary>
-/// Configuration for sensitive data redaction
-/// </summary>
-public class RedactionSettings
-{
-    /// <summary>
-    /// Mandatory fields that are ALWAYS redacted regardless of configuration.
-    /// These cannot be disabled for security reasons.
-    /// </summary>
-    private static readonly HashSet<string> MandatorySensitiveFields = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "api_secret",
-        "token",
-        "password",
-        "key",
-        "secret",
-        "authorization"
-    };
-
-    /// <summary>
-    /// Enable redaction of sensitive data in error messages and logs.
-    /// Note: Mandatory fields are always redacted even if this is disabled.
-    /// </summary>
-    public bool Enabled { get; set; } = true;
-
-    /// <summary>
-    /// Additional fields to redact from error messages and logs (beyond mandatory fields)
-    /// </summary>
-    public List<string> SensitiveFields { get; set; } = new();
-
-    /// <summary>
-    /// Replacement text for redacted values
-    /// </summary>
-    public string ReplacementText { get; set; } = "[REDACTED]";
-
-    /// <summary>
-    /// Gets all sensitive fields including mandatory ones
-    /// </summary>
-    public IEnumerable<string> GetAllSensitiveFields()
-    {
-        return MandatorySensitiveFields.Union(SensitiveFields, StringComparer.OrdinalIgnoreCase);
-    }
 }
 
 /// <summary>

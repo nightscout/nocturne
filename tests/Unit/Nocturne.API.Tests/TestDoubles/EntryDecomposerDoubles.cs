@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -19,6 +20,8 @@ internal static class EntryDecomposerDoubles
         IGlucoseProcessingResolver? glucoseResolver = null,
         IPatientDeviceStamper? stamper = null,
         IAuditContext? audit = null,
+        IDecomposedEntryKeys? keys = null,
+        TimeProvider? time = null,
         ILogger<EntryDecomposer>? logger = null) =>
         new(
             sensorGlucose ?? Mock.Of<ISensorGlucoseRepository>(),
@@ -28,5 +31,7 @@ internal static class EntryDecomposerDoubles
             stamper ?? Mock.Of<IPatientDeviceStamper>(),
             audit ?? new TestAuditActor(),
             Mock.Of<INocturneDbContextFactory>(),
+            keys ?? Mock.Of<IDecomposedEntryKeys>(),
+            time ?? TimeProvider.System,
             logger ?? NullLogger<EntryDecomposer>.Instance);
 }

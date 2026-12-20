@@ -9,6 +9,7 @@ using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.API.Tests.Controllers.V4.Base;
 using Xunit;
@@ -30,7 +31,8 @@ public class SensorGlucoseControllerTests
             _repoMock.Object,
             _glucoseResolverMock.Object,
             _patientDevicesMock.Object,
-            _deviceStamperMock.Object);
+            _deviceStamperMock.Object,
+            TimeProvider.System);
 
         var httpContext = new DefaultHttpContext();
         if (query is not null)
@@ -156,6 +158,51 @@ public class SensorGlucoseControllerTests
         // Assert
         var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
         okResult.Value.Should().Be(updated);
+    }
+
+    private static readonly DateTimeOffset FarFuture = new(2161, 2, 18, 20, 30, 31, TimeSpan.Zero);
+
+    [Fact]
+    public async Task Create_Returns400_ForAReadingDatedPastTheMargin_AndWritesNothing()
+    {
+        var result = await CreateController().Create(new UpsertSensorGlucoseRequest { Timestamp = FarFuture, Mgdl = 400 });
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(FutureDatedReadings.Message);
+        _repoMock.As<IV4Repository<SensorGlucose>>().Verify(
+            r => r.CreateAsync(It.IsAny<SensorGlucose>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Update_Returns400_ForAReadingMovedPastTheMargin_AndWritesNothing()
+    {
+        var id = Guid.NewGuid();
+        _repoMock
+            .Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SensorGlucose { Id = id, Timestamp = DateTime.UtcNow, Mgdl = 120 });
+
+        var result = await CreateController().Update(id, new UpsertSensorGlucoseRequest { Timestamp = FarFuture, Mgdl = 400 });
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        _repoMock.Verify(
+            r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<SensorGlucose>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateBulk_Returns400_NamingTheReadingDatedPastTheMargin_AndWritesNothing()
+    {
+        var result = await CreateController().CreateBulk(
+        [
+            new UpsertSensorGlucoseRequest { Timestamp = DateTimeOffset.UtcNow, Mgdl = 120 },
+            new UpsertSensorGlucoseRequest { Timestamp = FarFuture, Mgdl = 400 },
+        ]);
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Contain("index 1");
+        _repoMock.Verify(
+            r => r.BulkCreateAsync(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

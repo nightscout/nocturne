@@ -32,7 +32,8 @@ internal sealed record LegacyTreatmentRepositories(
     IDeviceEventRepository DeviceEvents,
     ITempBasalRepository TempBasals,
     IBolusCalculationRepository BolusCalculations,
-    IProfileActivationRepository ProfileActivations
+    IProfileActivationRepository ProfileActivations,
+    ISitePlacementRepository SitePlacements
 );
 
 /// <summary>
@@ -213,9 +214,23 @@ internal interface ILegacyKeyedTreatmentTable : ILegacyTreatmentTable
     LegacyKeyedRecords Records { get; }
 }
 
+/// <summary>What to do with the repository of one keyed table, whose record type the caller does not name.</summary>
+internal interface IKeyedRepositoryReader<out TResult>
+{
+    TResult Read<TRecord>(ILegacyKeyedRepository<TRecord> repository) where TRecord : class, IV4Record;
+}
+
 /// <summary>The stored records of one <see cref="ILegacyKeyedTreatmentTable"/>, through its repository.</summary>
 internal abstract class LegacyKeyedRecords
 {
+    /// <summary>The live records stored under any of <paramref name="legacyIds"/>.</summary>
+    internal abstract Task<IReadOnlyList<IV4Record>> GetByLegacyIdsAsync(
+        LegacyTreatmentRepositories repositories, IReadOnlyCollection<string> legacyIds, CancellationToken ct);
+
+    /// <summary>Hands this table's repository to <paramref name="reader"/>, typed by its record.</summary>
+    internal abstract TResult ReadRepository<TResult>(
+        LegacyTreatmentRepositories repositories, IKeyedRepositoryReader<TResult> reader);
+
     /// <summary>The record <paramref name="key"/> names in this table, or none.</summary>
     internal abstract Task<IV4Record?> FindAsync(LegacyTreatmentRepositories repositories, LegacyRecordKey key, CancellationToken ct);
 
@@ -256,6 +271,14 @@ internal sealed class LegacyKeyedRecords<TRecord>(
 ) : LegacyKeyedRecords
     where TRecord : class, IV4Record
 {
+    internal override async Task<IReadOnlyList<IV4Record>> GetByLegacyIdsAsync(
+        LegacyTreatmentRepositories repositories, IReadOnlyCollection<string> legacyIds, CancellationToken ct) =>
+        [.. await repository(repositories).GetByLegacyIdsAsync(legacyIds, ct)];
+
+    internal override TResult ReadRepository<TResult>(
+        LegacyTreatmentRepositories repositories, IKeyedRepositoryReader<TResult> reader) =>
+        reader.Read(repository(repositories));
+
     internal override async Task<IV4Record?> FindAsync(
         LegacyTreatmentRepositories repositories, LegacyRecordKey key, CancellationToken ct) =>
         await key.FindInAsync(repository(repositories), ct) is { } record && (served?.Invoke(record) ?? true)
@@ -1025,13 +1048,15 @@ internal static class LegacyTreatmentTables
         TrackedSpans(context, table => table.Rows(context).Where(s => s.Source == source));
 
     /// <summary>
-    /// The spans <see cref="ServedStateSpansFromSource"/> returns that are still open, or that were
-    /// uploaded indefinite and given no duration since, whatever end a later override closed them at.
-    /// An indefinite upload keeps a duration of zero.
+    /// Open and indefinite spans, plus Trio overrides through one reconcile interval after expiry.
     /// </summary>
-    internal static IQueryable<StateSpanEntity> OpenStateSpansFromSource(NocturneDbContext context, string source)
+    internal static IQueryable<StateSpanEntity> OpenStateSpansFromSource(
+        NocturneDbContext context, string source, DateTime now)
     {
-        Expression<Func<StateSpanEntity, bool>> running = s => s.EndTimestamp == null;
+        var trioCutoff = now.AddHours(-1); // Matches the Nightscout connector's FullReconcileEvery.
+        Expression<Func<StateSpanEntity, bool>> running = s => s.EndTimestamp == null
+            || (s.Category == nameof(StateSpanCategory.Override) && s.StartTimestamp <= now && s.EndTimestamp > trioCutoff
+                && EF.Functions.JsonContains(s.MetadataJson!, TrioExerciseJson));
         Expression<Func<StateSpanEntity, bool>> indefinite = s =>
             EF.Functions.JsonContains(s.MetadataJson!, IndefiniteOverrideJson)
             && (!EF.Functions.JsonExists(s.MetadataJson!, StateSpanMetadataExtensions.UploadedDurationKey)
@@ -1046,6 +1071,8 @@ internal static class LegacyTreatmentTables
             ReplacingExpressionVisitor.Replace(indefinite.Parameters[0], span, indefinite.Body));
         return ServedStateSpansFromSource(context, source).Where(Expression.Lambda<Func<StateSpanEntity, bool>>(open, span));
     }
+
+    internal const string TrioExerciseJson = $$"""{"{{UploadedEventTypeKey}}":"{{TreatmentTypes.Exercise}}"}""";
 
     private const string IndefiniteOverrideJson = """{"durationType":"indefinite"}""";
 
@@ -1144,6 +1171,24 @@ internal static class LegacyTreatmentTables
             typeof(BolusCalculation), typeof(ProfileActivation), typeof(Note),
         }.Select(model => All.OfType<ILegacyKeyedTreatmentTable>().Single(table => table.Model == model)),
     ];
+
+    /// <summary>
+    /// The models a stored group's correlation id is taken from, first to last: a bolus first, a bolus
+    /// calculation before a device event. A table this does not name comes after those it does.
+    /// </summary>
+    private static readonly Type[] CorrelationOrder =
+    [
+        typeof(Bolus), typeof(CarbIntake), typeof(BGCheck), typeof(Note), typeof(BolusCalculation),
+        typeof(DeviceEvent), typeof(TempBasal), typeof(ProfileActivation),
+    ];
+
+    /// <summary>The place of <paramref name="model"/> in <see cref="CorrelationOrder"/>; a model it does not name sorts last.</summary>
+    internal static int CorrelationRank(Type model) =>
+        Array.IndexOf(CorrelationOrder, model) is var rank and >= 0 ? rank : int.MaxValue;
+
+    /// <summary>The keyed tables in <see cref="CorrelationOrder"/>, which is also the order the rows stored under a treatment's id are read in.</summary>
+    internal static readonly IReadOnlyList<ILegacyKeyedTreatmentTable> ByCorrelationPrecedence =
+        [.. All.OfType<ILegacyKeyedTreatmentTable>().OrderBy(table => CorrelationRank(table.Model))];
 
     /// <summary>The keyed table of <typeparamref name="TRecord"/>.</summary>
     internal static ILegacyKeyedTreatmentTable KeyedTableOf<TRecord>() where TRecord : IV4Record =>
@@ -1291,7 +1336,7 @@ internal static class LegacyTreatmentTables
     internal const string NotesKey = "notes";
 
     /// <summary>Metadata key for the <c>syncIdentifier</c> NightscoutKit reads on every treatment.</summary>
-    internal const string SyncIdentifierKey = "syncIdentifier";
+    internal const string SyncIdentifierKey = UploadedSyncIdentifier.Key;
 
     /// <summary>Metadata key for the <c>insulinType</c> NightscoutKit reads on every treatment.</summary>
     internal const string InsulinTypeKey = "insulinType";
@@ -1338,12 +1383,15 @@ internal static class LegacyTreatmentTables
     /// treatment id, served on the record over any copy a span keeps; see
     /// <see cref="NotesServedWithAnotherRecord"/>. A device event keeps the one copy of its notes,
     /// which its own V4 edits reach, so a Note written beside one before that is not served on it.
+    /// <c>sites</c> holds the live <see cref="SitePlacement"/> of a device event, by event id, served
+    /// as its <c>location</c> and <c>arrow</c>; an event with none is served neither.
     /// </remarks>
     internal static List<Treatment> Assemble(
         IReadOnlyList<FetchedRecord> rows,
         CarbFoodIndex foods,
         IReadOnlyDictionary<string, string>? notes = null,
-        IReadOnlyDictionary<string, string>? deletedNotes = null)
+        IReadOnlyDictionary<string, string>? deletedNotes = null,
+        IReadOnlyDictionary<Guid, SiteState>? sites = null)
     {
         var treatments = new List<Treatment>();
         var paired = PairMeals(rows, foods, notes, deletedNotes, treatments);
@@ -1356,6 +1404,8 @@ internal static class LegacyTreatmentTables
             var treatment = row.Table.Project(row.Record, foods);
             if (row.Record is not DeviceEvent)
                 treatment = WithNotes(treatment, ServedKey(row.Record), row.Deleted, notes, deletedNotes);
+            else if (sites is not null && sites.TryGetValue(((DeviceEvent)row.Record).Id, out var site))
+                (treatment.Location, treatment.Arrow) = (SiteWire.LocationOf(site), SiteWire.ArrowOf(site));
             treatments.Add(Stamp(treatment, row.Created, row.Modified, row.Deleted));
         }
 
@@ -1561,6 +1611,7 @@ internal static class LegacyTreatmentTables
             UtcOffset = carb.UtcOffset,
         };
         UploadedAppFields.RestoreAll(treatment, carb.AdditionalProperties, carb.App, carb.Device);
+        UploadedPumpFields.RestoreWithPumpId(treatment, carb.AdditionalProperties);
         return treatment;
     }
 
@@ -1601,6 +1652,7 @@ internal static class LegacyTreatmentTables
             UtcOffset = bgCheck.UtcOffset,
         };
         UploadedAppFields.RestoreAll(treatment, bgCheck.AdditionalProperties, bgCheck.App, bgCheck.Device);
+        UploadedPumpFields.RestoreWithPumpId(treatment, bgCheck.AdditionalProperties);
         return treatment;
     }
 
@@ -1622,6 +1674,7 @@ internal static class LegacyTreatmentTables
             UtcOffset = note.UtcOffset,
         };
         UploadedAppFields.RestoreAll(treatment, note.AdditionalProperties, note.App, note.Device);
+        UploadedPumpFields.RestoreWithPumpId(treatment, note.AdditionalProperties);
         return treatment;
     }
 
@@ -1643,6 +1696,7 @@ internal static class LegacyTreatmentTables
             UtcOffset = deviceEvent.UtcOffset,
         };
         UploadedAppFields.RestoreAll(treatment, deviceEvent.AdditionalProperties, deviceEvent.App, deviceEvent.Device);
+        UploadedPumpFields.RestoreWithPumpId(treatment, deviceEvent.AdditionalProperties);
         return treatment;
     }
 
@@ -1676,6 +1730,8 @@ internal static class LegacyTreatmentTables
             UtcOffset = bc.UtcOffset,
         };
         UploadedAppFields.RestoreAll(treatment, bc.AdditionalProperties, bc.App, bc.Device);
+        UploadedPumpFields.RestoreWithPumpId(treatment, bc.AdditionalProperties);
+        UploadedSyncIdentifier.Restore(treatment, bc.AdditionalProperties);
         return treatment;
     }
 }

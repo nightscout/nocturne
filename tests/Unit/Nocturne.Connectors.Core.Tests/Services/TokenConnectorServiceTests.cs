@@ -4,6 +4,7 @@ using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 
@@ -23,10 +24,9 @@ public class TokenConnectorServiceTests
 
         var result = await service.RunAsync();
 
-        provider.SignInFailureReason.Should().Contain("did not accept this sign-in");
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.SignInReconnectRequired);
         result.Success.Should().BeFalse();
-        result.Message.Should().Be(provider.SignInFailureReason);
-        result.Errors.Should().ContainSingle().Which.Should().Be(provider.SignInFailureReason);
+        result.Reason.Should().Be(ConnectorSyncReason.SignInReconnectRequired);
         service.SyncRan.Should().BeFalse();
     }
 
@@ -39,7 +39,7 @@ public class TokenConnectorServiceTests
         var result = await service.RunAsync();
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Be(provider.SignInFailureReason);
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
         service.SyncRan.Should().BeFalse();
     }
 
@@ -52,7 +52,7 @@ public class TokenConnectorServiceTests
         var result = await service.RunAsync();
 
         result.Success.Should().BeTrue();
-        service.Failed().Message.Should().Be("Authentication failed");
+        service.Failed().Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
         service.TokenSeen.Should().Be("token-1");
         provider.Acquired.Should().Be(1);
     }
@@ -122,7 +122,7 @@ public class TokenConnectorServiceTests
         reauthenticated.Should().BeFalse();
         service.Session.Token.Should().Be("old-token");
         provider.Acquired.Should().Be(2);
-        service.Failed().Message.Should().Be(provider.SignInFailureReason);
+        service.Failed().Reason.Should().Be(ConnectorSyncReason.SignInReconnectRequired);
     }
 
     [Fact]
@@ -238,7 +238,7 @@ public class TokenConnectorServiceTests
         {
             var token = tokens[Acquired++];
             if (token is null && refuse)
-                RecordSignInRefused();
+                RecordSignInRefused(ConnectorSyncReason.SignInReconnectRequired);
 
             return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
                 (token, DateTime.UtcNow.AddHours(1), null));

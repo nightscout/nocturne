@@ -94,12 +94,11 @@ public class LoopAnalysisLoopHealthZoneTests
             Mock.Of<ITempBasalRepository>(),
             Mock.Of<IDeviceEventRepository>(),
             Mock.Of<ISensorGlucoseRepository>(),
-            Mock.Of<ITargetRangeScheduleRepository>(),
-            Mock.Of<IActiveProfileResolver>(),
+            Mock.Of<ITargetRangeResolver>(),
             statistics.Object,
             aid.Object,
             deviceDates,
-            TimeProvider.System);
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AidSystemMetricsReader>.Instance);
 
         var service = new LoopAnalysisService(
             glucoseRepository: Mock.Of<ISensorGlucoseRepository>(),

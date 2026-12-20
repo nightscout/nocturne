@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("$app/env", () => ({ browser: false, dev: false }));
-vi.mock("$app/navigation", () => ({}));
 vi.mock("$app/state", () => ({}));
 vi.mock("mode-watcher", () => ({
   setMode: vi.fn(),
@@ -58,10 +57,10 @@ describe("renderRootClasses", () => {
     expect(html).not.toContain('class="dark"');
   });
 
-  it("renders a light scheme without the dark class", () => {
+  it("renders a light scheme without the dark class, naming the surface the watercolour stills show", () => {
     const html = render(prefsCookie({ glucoseUnits: "mmol", colorScheme: "light" }));
     expect(html).not.toContain("dark");
-    expect(html).toContain('<html lang="en">');
+    expect(html).toContain('<html lang="en" data-nwc-surface="light">');
   });
 
   it.each([
@@ -91,7 +90,7 @@ describe("range palette class", () => {
 
   it("keeps it beside a light scheme", () => {
     expect(html({ colorScheme: "light", glucoseRangePalette: "clarity" })).toContain(
-      '<html lang="en" class="range-palette-clarity">'
+      '<html lang="en" class="range-palette-clarity" data-nwc-surface="light">'
     );
   });
 
@@ -166,7 +165,9 @@ describe("colour theme class", () => {
         colorScheme: "light",
         glucoseRangePalette: "clarity",
       })
-    ).toContain('<html lang="en" class="trio-theme range-palette-clarity">');
+    ).toContain(
+      '<html lang="en" class="trio-theme range-palette-clarity" data-nwc-surface="light">'
+    );
   });
 
   it("adds it from the member's saved preference, which wins over the cookie", () => {

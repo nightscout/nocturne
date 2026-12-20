@@ -138,12 +138,14 @@ internal sealed partial class LoopAnalysisService
                 return target;
             if (!scheduled.TryAt(mills, out var span))
                 return null;
-            var entries = span.Schedules?.Targets
-                ?? ProfileVersionCache.ActiveAt(
-                    versions[span.ProfileName], mills.ToUtcDateTime())?.Entries;
+            var entries = ActiveSchedule.EntriesOf(
+                span.Schedules,
+                ProfileVersionCache.ActiveAt(versions[span.ProfileName], mills.ToUtcDateTime()),
+                stored => stored.Entries,
+                snapshot => snapshot.Targets);
             if (entries is null)
                 return null;
-            var shifted = mills + (span.Adjustment?.TimeshiftMs ?? 0);
+            var shifted = ActiveSchedule.ShiftedMills(mills, span.Adjustment);
             return ScheduleResolution.FindRangeAtTime(entries, ScheduleEntryTime.SecondsOfDay(shifted, zone));
         };
     }

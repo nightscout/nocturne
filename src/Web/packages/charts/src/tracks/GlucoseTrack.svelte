@@ -11,7 +11,7 @@
   import { bisector, curveMonotoneX } from "d3";
   import { getGlucoseChartContext } from "../context.svelte.js";
   import type { GlucosePoint } from "../view/chart-data-view.svelte.js";
-  import { glucoseValue } from "../format.js";
+  import { glucoseText, glucoseTickText } from "../format.js";
   import { isDrawn, loneRunPoints, withRunBreaks } from "../view/glucose-runs.js";
   import {
     distinctRangeStops,
@@ -171,7 +171,7 @@
     placement="right"
     scale={glucoseAxisScale}
     ticks={axisTicks ?? 5}
-    format={(v) => String(glucoseValue(v, ctx.glucoseUnits)).replace(/\.0$/, "")}
+    format={(v) => glucoseTickText(v, ctx.glucoseUnits, ctx.format.locale)}
     tickLength={-6}
     tickLabelProps={{ class: "fill-foreground", fontSize: 16, textAnchor: "end", dx: -10 }}
   />
@@ -180,7 +180,7 @@
     placement="left"
     scale={glucoseAxisScale}
     ticks={ctx.printing ? printTicks : (axisTicks ?? 5)}
-    format={(v) => String(glucoseValue(v, ctx.glucoseUnits))}
+    format={(v) => glucoseText(v, ctx.glucoseUnits, ctx.format.locale)}
     tickLabelProps={{ class: "text-xs fill-muted-foreground" }}
   />
 {/if}

@@ -1,8 +1,10 @@
 using Nocturne.API.Services.Health;
+using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -288,6 +290,13 @@ public class StateSpanService : IStateSpanService
         => _repository.GetLatestNonActivityTimestampAsync(source, notAfter, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, DateTime>> GetOpenFromSourceAsync(
+        string source,
+        StateSpanCategory category,
+        CancellationToken cancellationToken = default)
+        => _repository.GetOpenFromSourceAsync(source, category, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<Activity?> GetActivityByIdAsync(
         string id,
         CancellationToken cancellationToken = default)
@@ -303,7 +312,7 @@ public class StateSpanService : IStateSpanService
     }
 
     /// <inheritdoc />
-    public async Task<IEnumerable<Activity>> CreateActivitiesAsync(
+    public async Task<BulkWrite<Activity>> CreateActivitiesAsync(
         IEnumerable<Activity> activities,
         WriteOrigin origin,
         CancellationToken cancellationToken = default)
@@ -314,22 +323,28 @@ public class StateSpanService : IStateSpanService
         // Convert activities to StateSpans
         var stateSpans = activityList.Select(ActivityStateSpanMapper.ToStateSpan).ToList();
 
-        // Create the StateSpans
+        using var restated = DecomposerBase.OpenRestatedScope(stateSpans.Select(s => s.OriginalId));
         var createdSpans = await _repository.CreateActivitiesAsStateSpansAsync(
             stateSpans,
             origin,
             cancellationToken);
 
-        // Convert back to activities
-        var createdActivities = createdSpans
-            .Select(ActivityStateSpanMapper.ToActivity)
-            .Where(a => a != null)
-            .Cast<Activity>()
-            .ToList();
+        var activityOf = new Dictionary<StateSpan, Activity>(ReferenceEqualityComparer.Instance);
+        foreach (var span in createdSpans)
+            if (ActivityStateSpanMapper.ToActivity(span) is { } activity)
+                activityOf[span] = activity;
 
-        _logger.LogDebug("Successfully created {Count} activities", createdActivities.Count);
+        // Stryker disable once Statement,String : a debug trace line, not behaviour
+        _logger.LogDebug("Successfully created {Count} activities", activityOf.Count);
 
-        return createdActivities;
+        return new BulkWrite<Activity>(Stored(createdSpans), createdSpans.SkippedDeleted)
+        {
+            Updated = Stored(createdSpans.Updated),
+            Unchanged = Stored(createdSpans.Unchanged),
+        };
+
+        List<Activity> Stored(IEnumerable<StateSpan> spans) =>
+            [.. spans.Where(activityOf.ContainsKey).Select(span => activityOf[span])];
     }
 
     /// <inheritdoc />

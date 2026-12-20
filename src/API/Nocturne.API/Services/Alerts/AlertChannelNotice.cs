@@ -81,7 +81,7 @@ internal sealed class AlertChannelNotice(
         var notSending = channels.Values
             .SelectMany(c => c)
             .Select(c => (Channel: c, Verdict: states.Of(c)))
-            .Where(c => !c.Verdict.IsActive)
+            .Where(c => !c.Verdict.IsActive && c.Verdict.State != AlertChannelState.RelayUnavailable)
             .ToDictionary(c => c.Channel.Id.ToString(), c => c);
 
         var keys = notSending.Values.Select(c => c.Channel.Id).ToHashSet();

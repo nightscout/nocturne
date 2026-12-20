@@ -236,6 +236,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<TotpStepUpTokenEntity> TotpStepUpTokens { get; set; }
 
+    public DbSet<PendingIdentityLinkEntity> PendingIdentityLinks { get; set; }
+
     public DbSet<SpentPasskeyChallengeEntity> SpentPasskeyChallenges { get; set; }
 
     public DbSet<TrustedDeviceEntity> TrustedDevices { get; set; }
@@ -350,6 +352,12 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// <summary>The other Nocturne servers this one has linked with (not tenant-scoped).</summary>
     public DbSet<PeerEntity> Peers { get; set; } = null!;
 
+    /// <summary>This instance's registration with Nocturne Relay, one row at most (not tenant-scoped).</summary>
+    public DbSet<RelayRegistrationEntity> RelayRegistrations { get; set; } = null!;
+
+    /// <summary>Relay-signed proofs naming Discord users, held until their link reaches the relay.</summary>
+    public DbSet<RelayLinkProofEntity> RelayLinkProofs { get; set; } = null!;
+
     public DbSet<PeerKeyEntity> PeerKeys { get; set; } = null!;
 
     /// <summary>The operator's listed and blocked server addresses (not tenant-scoped).</summary>
@@ -426,6 +434,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// Discrete long-acting basal insulin injection records (MDI; v4 granular model).
     /// </summary>
     public DbSet<BasalInjectionEntity> BasalInjections { get; set; }
+
+    public DbSet<SitePlacementEntity> SitePlacements { get; set; }
 
     public DbSet<CarbIntakeEntity> CarbIntakes { get; set; }
 
@@ -582,6 +592,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<TenantDataRetentionConfigEntity> TenantDataRetentionConfig { get; set; }
 
     public DbSet<TenantDemoConfigEntity> TenantDemoConfigs => Set<TenantDemoConfigEntity>();
+
+    public DbSet<AppBuildLinkEntity> AppBuildLinks => Set<AppBuildLinkEntity>();
 
     public DbSet<GoogleHealthGrantHolderEntity> GoogleHealthGrantHolders => Set<GoogleHealthGrantHolderEntity>();
 
@@ -1242,12 +1254,15 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             V4RecordTables.CutRecordTimes(entry);
     }
 
-    /// <summary>Stores the legacy id of a row a save inserts or modifies under <see cref="LegacyIdCase.Stored"/>.</summary>
+    /// <summary>
+    /// Stores the legacy id of a row a save inserts or modifies under <see cref="LegacyIdCase.Stored"/>, a profile row's
+    /// under <see cref="LegacyIdCase.StoredDocumentKey"/>.
+    /// </summary>
     private static void ApplyLegacyIdCase(EntityEntry entry)
     {
         if (entry.State is EntityState.Added or EntityState.Modified
             && entry.Entity is ILegacyIdentified { LegacyId: { } legacyId }
-            && LegacyIdCase.Stored(legacyId) is { } stored
+            && LegacyKeyCase.Stored(entry.Entity.GetType(), legacyId) is { } stored
             && stored != legacyId)
             entry.Property(nameof(ILegacyIdentified.LegacyId)).CurrentValue = stored;
     }
@@ -1257,7 +1272,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     {
         if (entry.State is EntityState.Added or EntityState.Modified
             && entry.Entity is IWriteBackTracked { WrittenLive: false }
-            && LiveWriteScope.IsOpen)
+            && LiveWriteScope.MarksRows)
             entry.Property(nameof(IWriteBackTracked.WrittenLive)).CurrentValue = true;
     }
 

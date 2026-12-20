@@ -16,6 +16,7 @@ using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -189,13 +190,13 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
             .ReturnsAsync([]);
         var pump = new Mock<IPumpSnapshotRepository>();
         pump.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string> { "ds-pump" });
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { "ds-pump" }, new HashSet<string>()));
         var uploader = new Mock<IUploaderSnapshotRepository>();
         uploader.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string> { "ds-uploader" });
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { "ds-uploader" }, new HashSet<string>()));
         var aps = new Mock<IApsSnapshotRepository>();
         aps.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string>());
+            .ReturnsAsync(HeldLegacyIds.None);
         var publisher = DevicePublisher(deviceStatuses.Object, aps.Object, pump.Object, uploader.Object);
 
         var written = await publisher.PublishRecentDeviceStatusAsync(
@@ -259,13 +260,13 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         var aps = new Mock<IApsSnapshotRepository>();
         aps.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
-                ids.Where(i => i == "loop_status_42").ToHashSet());
+                new HeldLegacyIds(ids.Where(i => i == "loop_status_42").ToHashSet(), new HashSet<string>()));
         var pump = new Mock<IPumpSnapshotRepository>();
         pump.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string>());
+            .ReturnsAsync(HeldLegacyIds.None);
         var uploader = new Mock<IUploaderSnapshotRepository>();
         uploader.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<string>());
+            .ReturnsAsync(HeldLegacyIds.None);
         var publisher = DevicePublisher(deviceStatuses.Object, aps.Object, pump.Object, uploader.Object);
 
         var written = await publisher.PublishRecentDeviceStatusAsync(
@@ -274,6 +275,37 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
                 new DeviceStatus { Id = "ds-late" },
             ],
             Source, WriteOrigin.Live);
+
+        written.Should().Be(1);
+        decomposed.Should().Equal("ds-late");
+    }
+
+    [Fact]
+    public async Task A_device_status_under_the_prefix_of_a_held_uuid_legacy_id_is_held()
+    {
+        const string uuid = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
+        const string prefix = "0198c2a41f3b7c2d9e55ffff";
+        var deviceStatuses = new Mock<IDeviceStatusService>();
+        deviceStatuses.Setup(d => d.HasLegacyKeyedSnapshot(It.IsAny<DeviceStatus>())).Returns(true);
+        var decomposed = new List<string?>();
+        deviceStatuses
+            .Setup(d => d.CreateDeviceStatusesAsync(
+                It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<DeviceStatus>, string?, WriteOrigin, CancellationToken>(
+                (statuses, _, _, _) => decomposed.AddRange(statuses.Select(ds => ds.Id)))
+            .ReturnsAsync([]);
+        var aps = new Mock<IApsSnapshotRepository>();
+        aps.Setup(r => r.ResolveUuidLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new WireLegacyId(prefix, uuid)]);
+        aps.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
+                new HeldLegacyIds(ids.Where(i => i == uuid).ToHashSet(), new HashSet<string>()));
+        var pump = new Mock<IPumpSnapshotRepository>().HoldingNothing<IPumpSnapshotRepository, PumpSnapshot>();
+        var uploader = new Mock<IUploaderSnapshotRepository>().HoldingNothing<IUploaderSnapshotRepository, UploaderSnapshot>();
+        var publisher = DevicePublisher(deviceStatuses.Object, aps.Object, pump.Object, uploader.Object);
+
+        var written = await publisher.PublishRecentDeviceStatusAsync(
+            [new DeviceStatus { Id = prefix }, new DeviceStatus { Id = "ds-late" }], Source, WriteOrigin.Live);
 
         written.Should().Be(1);
         decomposed.Should().Equal("ds-late");
@@ -365,7 +397,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         var entryService = WritingEntryService.Over(sensorGlucose, meterGlucose, calibration, audit);
 
         return new GlucosePublisher(
-            entryService, new DecomposedEntryKeys(ctxFactory), sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
-            audit, new PublishSkipTally(), new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<GlucosePublisher>.Instance);
+            entryService, new DecomposedEntryKeys(ctxFactory, TimeProvider.System), sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
+            audit, new PublishSkipTally(), new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, NullLogger<GlucosePublisher>.Instance);
     }
 }

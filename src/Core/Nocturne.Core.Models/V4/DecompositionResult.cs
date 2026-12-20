@@ -44,7 +44,7 @@ public class DecompositionResult
 
     /// <summary>
     /// Legacy records of a kind Nocturne does not store, such as an entry whose type is not a
-    /// sensor reading, meter reading or calibration.
+    /// sensor reading, meter reading or calibration, or one <see cref="FutureDatedReadings"/> refuses.
     /// </summary>
     public int SkippedUnsupported { get; set; }
 }

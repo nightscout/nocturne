@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
@@ -93,16 +95,20 @@ public static class MemberCreations
     /// <summary>
     /// <paramref name="maker"/> with its end re-read on <paramref name="unit"/> under the maker's lock, for a
     /// device credential the unit is about to stage: the earlier of the end the caller read and the end of the
-    /// maker's membership of the unit's tenant now. A maker with no membership there, such as a platform
-    /// caller, keeps the end the caller read.
+    /// maker's membership of the unit's tenant now. A maker with no membership there who was never read as a
+    /// member (<see cref="CredentialMaker.ReadAsMember"/>), such as a platform caller, keeps the end the caller
+    /// read.
     /// </summary>
     /// <remarks>
     /// The lock is the membership lock <see cref="CapAsync"/> is called under, so a cap either commits first and
-    /// its end is read here, or waits for the unit's commit and caps the credential. It is taken after the maker's
-    /// row (<see cref="MembershipLock"/>), since the credential names them. Called inside the work of a unit
-    /// pinned to the tenant, before the credential is staged.
+    /// its end is read here, or waits for the unit's commit and caps the credential. A removal stops what the
+    /// member made under the same lock, so a maker read as a member and found with no membership here was removed
+    /// after the caller read them, and what they would make is refused. It is taken after the maker's row
+    /// (<see cref="MembershipLock"/>), since the credential names them. Called inside the work of a unit pinned to
+    /// the tenant, before the credential is staged.
     /// </remarks>
     /// <exception cref="InvalidOperationException">No transaction is open on the unit.</exception>
+    /// <exception cref="MemberAccessChangedException">The maker was read as a member and is one no longer.</exception>
     public static Task<CredentialMaker> LockMakerAsync(DbUnitOfWork unit, CredentialMaker maker, CancellationToken ct) =>
         LockMakerAsync(unit.Context, maker, ct);
 
@@ -115,9 +121,53 @@ public static class MemberCreations
             .Where(m => m.TenantId == tenantId && m.SubjectId == maker.SubjectId)
             .Select(m => new { m.AccessEndsAt })
             .FirstOrDefaultAsync(ct);
-        return membership is null
-            ? maker
-            : maker with { AccessEndsAt = TimeBounds.Earlier(maker.AccessEndsAt, membership.AccessEndsAt) };
+        if (membership is null)
+            return maker.ReadAsMember ? throw new MemberAccessChangedException() : maker;
+        return maker with { AccessEndsAt = TimeBounds.Earlier(maker.AccessEndsAt, membership.AccessEndsAt) };
+    }
+
+    /// <summary>
+    /// Holds <paramref name="keeperSubjectId"/>'s row and membership lock on <paramref name="unit"/>, as
+    /// <see cref="LockMakerAsync(DbUnitOfWork, CredentialMaker, CancellationToken)"/> does, for a keep of a device
+    /// credential the unit is about to stage, and refuses a keeper read as a member whose direct reason is now gone
+    /// or has an end. A keeper never read as a member, such as a platform caller, is not refused.
+    /// </summary>
+    /// <remarks>
+    /// The request let the keeper keep only while their direct reason had no end (the caller's grant ceiling), and
+    /// an end date or a removal changes that reason under this lock, so here the keep sees the reason either as
+    /// the request read it or as the change left it. Every reason is read, whether or not the row is due a
+    /// recompute, and the direct one is judged as the request judges it
+    /// (<see cref="MembershipReasonColumns.DirectAccess"/>), so an end the row's sum hides still refuses.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">No transaction is open on the unit.</exception>
+    /// <exception cref="MemberAccessChangedException">The keeper was read as a member and may keep no longer.</exception>
+    public static async Task LockKeeperAsync(
+        DbUnitOfWork unit, Guid keeperSubjectId, bool readAsMember, DateTime now, CancellationToken ct)
+    {
+        var db = unit.Context;
+        var tenantId = db.TenantId;
+        await LockMemberAsync(db, tenantId, keeperSubjectId, ct);
+        if (!readAsMember)
+            return;
+
+        var membership = await db.TenantMembers.AsNoTracking()
+            .Where(m => m.TenantId == tenantId && m.SubjectId == keeperSubjectId)
+            .Select(m => new
+            {
+                m.AccessEndsAt,
+                m.LimitTo24Hours,
+                m.Subject!.Kind,
+                Reasons = m.Reasons.AsQueryable().Select(MembershipReasonColumns.Of).ToList(),
+            })
+            .FirstOrDefaultAsync(ct);
+        if (membership is null
+            || MembershipReasonColumns.DirectAccess(
+                    membership.Reasons,
+                    new TenantMemberAccess(new HashSet<string>(), membership.LimitTo24Hours, membership.AccessEndsAt),
+                    membership.Kind,
+                    now)
+                is not { AccessEndsAt: null })
+            throw new MemberAccessChangedException();
     }
 
     /// <summary>
@@ -143,7 +193,8 @@ public static class MemberCreations
             .Where(r => r.Id == runId && r.TenantId == tenantId)
             .Select(r => r.StarterAccessEndsAt)
             .FirstAsync(ct);
-        return new CredentialMaker(subjectId, end);
+        // Stryker disable once Boolean : the import stamps only the starter and the end it read, so nothing reads this flag
+        return new CredentialMaker(subjectId, end, ReadAsMember: false);
     }
 
     /// <summary>
@@ -156,6 +207,21 @@ public static class MemberCreations
     {
         await db.LockSubjectRowSharedAsync(subjectId, ct);
         await db.LockMembershipAsync(tenantId, subjectId, ct);
+    }
+
+    /// <summary>
+    /// Holds the locks of <paramref name="subjectId"/>, the maker of an invite about to be stored on the context's
+    /// tenant (<see cref="LockMemberAsync"/>), to the commit, and says whether they are a member in force there at
+    /// <paramref name="now"/>. An accept or a redeem claims an invite by the same test
+    /// (<see cref="MembershipLiveness.MadeByMemberInForce{T}"/>), so one stored without it works again once its maker
+    /// rejoins.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
+    internal static async Task<bool> LockMakerInForceAsync(
+        NocturneDbContext db, Guid subjectId, DateTime now, CancellationToken ct)
+    {
+        await LockMemberAsync(db, db.TenantId, subjectId, ct);
+        return await db.TenantMembers.IsMemberInForceAsync(db.TenantId, subjectId, now, ct);
     }
 
     private static async Task CapImportsAsync(NocturneDbContext db, Guid subjectId, DateTime end, CancellationToken ct)

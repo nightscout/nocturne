@@ -1,21 +1,12 @@
-using Nocturne.API.Tests.Services.Identity;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Moq;
-using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.Identity;
-using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
-using Nocturne.Core.Contracts.Auth;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Identity;
 
@@ -48,19 +39,12 @@ public class MemberListRecoveryEmailTests
         var membership = new Mock<ITenantMembershipRepository>();
         membership.Setup(m => m.ListMembersAsync(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(members);
 
-        return new TenantService(
+        return TestTenantService.Build(
             Mock.Of<Nocturne.Infrastructure.Data.Services.INocturneDbContextFactory>(),
-            tenants.Object,
-            membership.Object,
-            Mock.Of<ISubjectRepository>(),
-            new MemoryCache(new MemoryCacheOptions()),
-            Options.Create(new OperatorConfiguration()),
-            Mock.Of<IHttpClientFactory>(),
-            Mock.Of<ITenantRoleService>(),
-            grantRevocation: null!,
-            TimeProvider.System,
-            NullLogger<TenantService>.Instance,
-            AccountLinkRoutes.Of(deliveryConfigured), InertTeamStaff.Announcer(), new ConfiguredOidcProviderIds());
+            tenants: tenants.Object,
+            members: membership.Object,
+            subjects: Mock.Of<ISubjectRepository>(),
+            linkRoute: AccountLinkRoutes.Of(deliveryConfigured));
     }
 
     private static async Task<Dictionary<string, bool?>> FlagsAsync(TenantService service) =>

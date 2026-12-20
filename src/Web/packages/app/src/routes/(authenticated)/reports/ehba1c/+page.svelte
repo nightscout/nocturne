@@ -31,9 +31,9 @@
     a1cUnitLabel,
     a1cDisplayValue,
     formatA1c,
-    formatA1cNumber,
+    formatA1cZone,
   } from "#lib/utils/a1c-formatting.js";
-  import { bg, bgLabel, formatLongDate } from "#lib/utils/formatting.js";
+  import { bgLabel, formatLongDate, bgText } from "#lib/utils/formatting.js";
   import { startOfDay } from "#lib/utils/date-range.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
@@ -171,11 +171,8 @@
     })
   );
 
-  function formatZoneRange(band: (typeof zoneBands)[number]): string {
-    const unit = `${a1cUnits.current === "percent" ? "" : " "}${a1cUnitLabel()}`;
-    if (band.isLast) return `> ${formatA1cNumber(band.yMin)}${unit}`;
-    return `${formatA1cNumber(band.yMin)}–${formatA1cNumber(band.yMax)}${unit}`;
-  }
+  const formatZoneRange = (band: (typeof zoneBands)[number]) =>
+    formatA1cZone(band.yMin, band.yMax, band.isLast);
 
   /** Fixed floor at the never-goes-lower bound; auto-scaled ceiling with a little headroom. */
   const yDomain = $derived.by((): [number, number] => {
@@ -434,7 +431,7 @@
               </span>
             </div>
             <div class="text-sm text-muted-foreground">
-              Weighted mean glucose: {bg(latest.weightedAverageGlucoseMgdl)}
+              Weighted mean glucose: {bgText(latest.weightedAverageGlucoseMgdl)}
               {bgLabel()}
             </div>
             <div class="text-sm text-muted-foreground">

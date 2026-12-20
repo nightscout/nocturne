@@ -19,7 +19,7 @@
   } from "#lib/utils/chart-option-labels.svelte.js";
   import { isStringEnumMember } from "#lib/utils/type-guards.js";
   import { a1cLabel } from "#lib/utils/a1c-formatting.js";
-  import { time } from "#lib/utils/formatting.js";
+  import { time, wholePercent } from "#lib/utils/formatting.js";
   import {
     getColorTheme,
     setColorTheme,
@@ -941,7 +941,7 @@
         <!-- Area Opacity (visible only when area fill is not off) -->
         {#if chartAreaMode.current !== ChartAreaMode.Off}
           <div class="mt-4 space-y-2">
-            <FormLabel>Area opacity: {Math.round(chartAreaOpacity.current * 100)}%</FormLabel>
+            <FormLabel>Area opacity: {wholePercent(chartAreaOpacity.current * 100)}</FormLabel>
             <Slider
               type="single"
               min={0}

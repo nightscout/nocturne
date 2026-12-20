@@ -11,6 +11,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Logging;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.ConnectorPublishing;
 
@@ -95,6 +96,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     {
         try
         {
+            using var publish = UpstreamFingerprintScope.OpenUnfingerprinted();
             var skippedDeleted = (await _deviceStatuses.CreateDeviceStatusesAsync(
                 [.. deviceStatuses], source, origin, cancellationToken)).SkippedDeleted;
 
@@ -132,6 +134,14 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             records, _deviceEventRepository, source, origin, cancellationToken,
             beforeWrite: recordList => _patientDeviceStamper.StampDeviceEventsAsync(
                 recordList, source, cancellationToken));
+
+    public Task<bool> RedateDeviceEventsAsync(
+        IEnumerable<DeviceEvent> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(records, _deviceEventRepository, source, StoredRedate.Record, cancellationToken);
+
+    public Task<bool> RedatePumpSnapshotsAsync(
+        IEnumerable<PumpSnapshot> records, string source, CancellationToken cancellationToken = default)
+        => RedateAsync(records, _pumpSnapshotRepository, source, StoredRedate.Snapshot, cancellationToken);
 
     /// <inheritdoc cref="ConnectorPublisherBase.LatestTimestampAsync" />
     /// <remarks>A device-status sync stores APS, pump, and uploader snapshots.</remarks>

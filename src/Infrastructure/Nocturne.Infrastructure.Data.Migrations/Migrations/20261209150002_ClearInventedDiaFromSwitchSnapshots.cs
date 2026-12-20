@@ -16,6 +16,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// Run per tenant, since FORCE ROW LEVEL SECURITY hides a tenant's rows from the migrator until its
     /// tenant is set. Running it again changes nothing: a cleared snapshot no longer holds the key.
     /// </remarks>
+    [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Removes the DIA of 3 an earlier release invented from the snapshot of profile activations whose uploaded profileJson holds none; the uploaded profileJson is kept. No insulin, carbs, time or duration of the record, and no identity column.")]
     public partial class ClearInventedDiaFromSwitchSnapshots : Migration
     {
         internal const string RepairSql = """

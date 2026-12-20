@@ -59,13 +59,17 @@ MIN_COMPOSE=2.23.1
 DEFAULT_PROXY_PORT=8080
 # The exit status of a run that stopped only to wait for DNS, which the systemd unit carries on with.
 DNS_PENDING=3
+# The exit status of a run the bundle check refused, so the install keeps the settings it had.
+SETTINGS_REFUSED=4
+LOCK_FILE=/var/lock/nocturne-up.lock
 
 # The secret parameters of the Aspire AppHost that a deployment form shows.
-GENERATED_SECRETS=(INSTANCE_KEY POSTGRES_APP_PASSWORD POSTGRES_MIGRATOR_PASSWORD POSTGRES_PASSWORD POSTGRES_WEB_PASSWORD WATCHTOWER_API_TOKEN)
+GENERATED_SECRETS=(DATA_PROTECTION_KEY INSTANCE_KEY POSTGRES_APP_PASSWORD POSTGRES_MIGRATOR_PASSWORD POSTGRES_PASSWORD POSTGRES_WEB_PASSWORD WATCHTOWER_API_TOKEN)
 
 log()  { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
 info() { printf '    %s\n' "$*"; }
-die()  { printf '\n\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+fail() { local status="$1"; shift; printf '\n\033[1;31merror:\033[0m %s\n' "$*" >&2; exit "$status"; }
+die()  { fail 1 "$@"; }
 warn() { printf '\n\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
 
 # ── Asking
@@ -159,7 +163,7 @@ lan_ip() { hostname -I 2>/dev/null | awk '{print $1}'; }
 latest_version() {
   # The redirect target of /releases/latest names the tag without touching the rate-limited API.
   local version
-  version=$(curl -fsS -o /dev/null -w '%{redirect_url}' "$RELEASES/latest" | sed 's|.*/tag/||')
+  version=$(curl -fsS -o /dev/null -w '%{redirect_url}' "$RELEASES/latest" | sed 's|.*/tag/||') || version=""
   [[ "$version" == v* ]] || die "could not look up the latest Nocturne release; set NOCTURNE_VERSION"
   printf '%s' "$version"
 }
@@ -310,6 +314,31 @@ save_install_env() {
   { install_env; [[ -z "$kept" ]] || printf '%s\n' "$kept"; } > "$INSTALL_ENV.new"
   chmod 600 "$INSTALL_ENV.new"
   mv "$INSTALL_ENV.new" "$INSTALL_ENV"
+}
+
+# Puts back the install.env a run saved over, from the copy it kept beside it: an empty copy
+# says the run made the first, so none is put back and no boot should try to converge. Without
+# a copy the refused settings are the ones a converge passed before, and they stay.
+restore_install_env() {
+  local earlier="$INSTALL_ENV.earlier"
+  [[ -e "$earlier" ]] || return 0
+  if [[ -s "$earlier" ]]; then
+    mv "$earlier" "$INSTALL_ENV"
+  else
+    rm -f "$INSTALL_ENV" "$earlier"
+    systemctl disable nocturne.service >/dev/null 2>&1 || true
+  fi
+}
+
+# Only this script ends a run with DNS_PENDING or SETTINGS_REFUSED, by exit. Any other failure
+# ends it with 1, since a stray 3 or 4 from a command would be read as one of them.
+reserve_exit_statuses() {
+  set -E
+  trap 'exit 1' ERR
+}
+
+restore_when_refused() {
+  [[ "$1" != "$SETTINGS_REFUSED" ]] || restore_install_env
 }
 
 # No Requires=docker.service: docker.service does not exist until this script
@@ -490,18 +519,18 @@ download_files() {
 }
 
 # An older release's override publishes the proxy port on every address, past the proxy, and
-# only on the default port. Checked before the bundle or .env changes, so a refused release
-# leaves the installation as it was.
+# only on the default port. Checked before the bundle or .env changes, and a refusal ends the
+# run with SETTINGS_REFUSED, so run_install puts back the settings it saved.
 require_proxy_settings() {
   [[ "$EDGE" == proxy ]] || return 0
   grep -q NOCTURNE_PROXY_BIND "$1" \
-    || die "the $NOCTURNE_VERSION bundle cannot keep port $PROXY_PORT to PROXY_BIND. Use EDGE=proxy with a newer release."
+    || fail "$SETTINGS_REFUSED" "the $NOCTURNE_VERSION bundle cannot keep port $PROXY_PORT to PROXY_BIND. Use EDGE=proxy with a newer release."
   [[ "$PROXY_PORT" == "$DEFAULT_PROXY_PORT" ]] || grep -q NOCTURNE_PROXY_PORT "$1" \
-    || die "the $NOCTURNE_VERSION bundle cannot publish port $PROXY_PORT. Use the default PROXY_PORT of $DEFAULT_PROXY_PORT, or a newer release."
+    || fail "$SETTINGS_REFUSED" "the $NOCTURNE_VERSION bundle cannot publish port $PROXY_PORT. Use the default PROXY_PORT of $DEFAULT_PROXY_PORT, or a newer release."
 }
 
 ensure_bundle() {
-  local want="$NOCTURNE_VERSION" have="" try file missing="" files
+  local want="$NOCTURNE_VERSION" have="" try file missing="" files refused
   mapfile -t files < <(compose_files)
   files+=(default.env.example)
   [[ -f .bundle-version ]] && have=$(cat .bundle-version)
@@ -515,11 +544,13 @@ ensure_bundle() {
   info "downloading Nocturne $want"
   for try in $(seq 1 20); do
     if download_files "$RELEASES/download/$want" "${files[@]}"; then
-      if ! (require_proxy_settings docker-compose.byo-proxy.yaml.new); then
+      refused=0
+      (require_proxy_settings docker-compose.byo-proxy.yaml.new) || refused=$?
+      if (( refused )); then
         for file in "${files[@]}"; do
           rm -f "$file.new"
         done
-        exit 1
+        exit "$refused"
       fi
       for file in "${files[@]}"; do
         mv "$file.new" "$file"
@@ -624,19 +655,24 @@ wait_for_dns() {
 # Brings this server to the state described by install.env. Safe to run at any
 # time, as often as you like.
 converge() {
+  reserve_exit_statuses
+
+  # Serialise against the boot-time run of this same script, and read the settings once it is done:
+  # a run can save new ones, or take its refused ones away, during the wait.
+  exec 9>"$LOCK_FILE"
+  flock -w 600 9 || die "another nocturne-up is already running"
   [[ -f "$INSTALL_ENV" ]] || die "$INSTALL_ENV does not exist. Run this script without --converge first."
+  cd "$INSTALL_DIR"
   load_install_env
   normalise_edge
-  cd "$INSTALL_DIR"
-
-  # Serialise against the boot-time run of this same script.
-  exec 9>/var/lock/nocturne-up.lock
-  flock -w 600 9 || die "another nocturne-up is already running"
 
   ensure_firewall
   ensure_docker
   ensure_compose
+  trap 'restore_when_refused $?' EXIT
   ensure_bundle
+  trap - EXIT
+  rm -f "$INSTALL_ENV.earlier"
   ensure_env
   [[ "$EDGE" == proxy ]] || wait_for_dns || exit "$DNS_PENDING"
 
@@ -679,6 +715,7 @@ require_server() {
 }
 
 run_install() {
+  reserve_exit_statuses
   require_server
   require_dns_wait
   require_public_ip
@@ -726,9 +763,21 @@ run_install() {
   systemctl stop nocturne.service >/dev/null 2>&1 || true
   # --no-block, because the unit's own run has no DNS deadline: a blocking start
   # could sit here for ever. On exit, so an interrupted run leaves it waiting too.
-  trap 'systemctl start --no-block nocturne.service >/dev/null 2>&1 || true' EXIT
+  # Without install.env the unit's converge would only fail on the missing file.
+  trap '[[ ! -f "$INSTALL_ENV" ]] || systemctl start --no-block nocturne.service >/dev/null 2>&1 || true' EXIT
   # Saved once the script that reads them is in place: the trap starts the unit with it.
   install_self
+  # Kept until a converge passes the bundle check, so a run that failed before it leaves the
+  # settings from before the first of them to come back.
+  local earlier="$INSTALL_ENV.earlier"
+  if [[ ! -f "$INSTALL_ENV" ]]; then
+    : > "$earlier"
+  elif [[ ! -e "$earlier" ]]; then
+    cp -p "$INSTALL_ENV" "$earlier.new"
+    # An empty copy means there was none, which a rename that reaches the disk before its data would leave.
+    sync -f "$earlier.new"
+    mv "$earlier.new" "$earlier"
+  fi
   save_install_env
   info "installed $SELF_PATH and the nocturne systemd unit"
 
@@ -745,12 +794,16 @@ run_install() {
         summary "Installed, not answering yet"
       fi
       ;;
+    "$SETTINGS_REFUSED")
+      info "install.env is as it was before this run. The settings this run was given are not kept."
+      return 1
+      ;;
     "$DNS_PENDING")
       summary "Waiting for DNS"
       printf '\n'
       info "The server carries on by itself: it starts Nocturne once $BASE_DOMAIN and *.$BASE_DOMAIN"
       info "point at $PUBLIC_IP. Follow it with: sudo journalctl -fu nocturne"
-      return "$DNS_PENDING"
+      exit "$DNS_PENDING"
       ;;
     *)
       summary "Not finished"
@@ -838,6 +891,8 @@ summary() {
   fi
   [[ "$1" != Done ]] || info "Open https://$BASE_DOMAIN to create your first site and passkey."
   info "Files: $INSTALL_DIR. Database passwords are in .env; Nocturne generated them and only it needs them."
+  info "Back up .env apart from your database backups. If you lose DATA_PROTECTION_KEY, Nocturne does"
+  info "not start until you set the original value again. The install docs list the last-resort reset."
   info "Logs:  sudo journalctl -u nocturne   and   cd $INSTALL_DIR && sudo docker compose logs"
   info "Fix:   sudo $SELF_PATH   It is this script, kept on the server."
   printf '\n'

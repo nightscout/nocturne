@@ -147,6 +147,15 @@ describe("invite start page", () => {
       .toBeVisible();
   });
 
+  it("says before the first step that a visitor who signs in only through Nocturne Relay adds a passkey first", async () => {
+    mocks.info = { ...invite(true), viewerNeedsPasskey: true };
+    render(StartPage);
+
+    await expect.element(browserPage.getByTestId("needs-passkey-welcome")).toBeVisible();
+    await expect.element(browserPage.getByRole("button", { name: "Start" })).toBeDisabled();
+    expect(mocks.redeem).not.toHaveBeenCalled();
+  });
+
   it("makes the site for a signed-in visitor and ends on its address", async () => {
     mocks.info = invite(true);
     mocks.redeem.mockResolvedValue({

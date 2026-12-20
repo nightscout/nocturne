@@ -190,7 +190,6 @@
           {versions}
           {changes}
           glucose={overview.glucose}
-          glucoseYMax={thresholds.current.glucoseYMax}
           window={mode === "timeline" && !windowIsWholeRange ? stageWindow : null}
           selectedChange={selectedChange?.mills ?? null}
           onWindowMove={moveWindow}

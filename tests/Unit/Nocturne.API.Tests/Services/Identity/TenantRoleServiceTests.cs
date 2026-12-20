@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Moq;
+using Nocturne.Core.Models;
 using Npgsql;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Audit;
@@ -305,6 +306,18 @@ public class TenantRoleServiceTests : IDisposable
         untouched.Name.Should().Be("Night Shift");
         untouched.Slug.Should().Be("night-shift");
         untouched.Permissions.Should().BeEquivalentTo(["glucose.read"]);
+    }
+
+    [Fact]
+    public async Task UpdateRoleAsync_OfTheOwnerRole_ThrowsTheRefusal()
+    {
+        await _service.SeedRolesForTenantAsync(_tenantId);
+        var owner = (await _service.GetRolesAsync(_tenantId, [Scope.FullAccess])).Single(r => r.Slug == RoleSeeds.Owner);
+
+        var update = () => _service.UpdateRoleAsync(
+            _tenantId, owner.Id, "Owner", null, ["glucose.read"], [Scope.FullAccess], null);
+
+        (await update.Should().ThrowAsync<InputRefusedException>()).Which.Message.Should().Be("Cannot modify the owner role.");
     }
 
     [Fact]

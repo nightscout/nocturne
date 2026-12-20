@@ -14,6 +14,7 @@ using Nocturne.Core.Models.Identity;
 using Xunit;
 using Subject = Nocturne.Core.Models.Authorization.Subject;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.API.Services.Relay;
 
 namespace Nocturne.API.Tests.Services.Auth;
 
@@ -61,6 +62,9 @@ public class OidcAuthServiceLoginGateTests
             _tenants.Object,
             new SignInCompletion(_totpService.Object, _tenantMemberService.Object,
                 _sessionService.Object, _subjectService.Object, new Mock<IAuthAuditService>().Object),
+            new NoProviderGrants(),
+            Mock.Of<IRelaySignIn>(),
+            PendingIdentityLinks.OfferingNothing(),
             new EphemeralDataProtectionProvider(),
             options,
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example.com" }),
@@ -341,6 +345,30 @@ public class OidcAuthServiceLoginGateTests
 
         _sessionService.Verify(
             s => s.IssueSessionAsync(subject.Id, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36", "Chrome on Android")]
+    [InlineData("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", "Safari on iPhone")]
+    [InlineData("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", "Safari on iPad")]
+    public async Task CompleteLoginAsync_LabelsTheSessionsDeviceAsATrustedDeviceIsLabelled(string userAgent, string label)
+    {
+        var subject = SetupResolvedSubject();
+        var tenantId = Guid.NewGuid();
+        _tenantMemberService
+            .Setup(t => t.IsMemberAsync(subject.Id, tenantId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        SetupSessionIssuance();
+
+        await _service.CompleteLoginAsync(LoginState(), Provider(), Claims(), tenantId, ipAddress: null, userAgent);
+
+        _sessionService.Verify(
+            s => s.IssueSessionAsync(
+                subject.Id,
+                It.Is<SessionContext>(c => c.DeviceDescription == label && c.UserAgent == userAgent),
+                It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -946,5 +974,64 @@ public class OidcAuthServiceLoginGateTests
 
         result.IsAccessDenied.Should().BeTrue();
         VerifyNothingWrittenForTheIdentity();
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task CompleteLoginAsync_OnTheApexForAnUnseenRelayIdentityWithAUsableTenantCreationLink_IsRefusedWithoutReadingTheLink()
+    {
+        var (provider, _) = SetupCreatableFirstTimeIdentity();
+        provider.IsNocturneRelay = true;
+        _tenantCreationInvites
+            .Setup(t => t.GetInfoAsync("creation-token", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(TenantInviteOutcome<TenantCreationInviteInfo>.Ok(
+                new TenantCreationInviteInfo("nocturne.example.com", "Admin", DateTime.UtcNow.AddDays(1))));
+
+        var result = await SignInOnTheApexAsync(provider, "/start?token=creation-token&slug=erik&name=Erik");
+
+        result.IsAccessDenied.Should().BeTrue();
+        VerifyNothingWrittenForTheIdentity();
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task CompleteLoginAsync_OnTheApexForAnUnseenRelayIdentityWithAJoinLinkOfTheSoleTenant_CreatesItsSubject()
+    {
+        var (provider, created) = SetupCreatableFirstTimeIdentity();
+        provider.IsNocturneRelay = true;
+        var soleId = Guid.NewGuid();
+        _tenants.Setup(t => t.FindSoleTenantAsync(It.IsAny<CancellationToken>())).ReturnsAsync(SoleTenant(soleId));
+        _memberInviteService
+            .Setup(s => s.GetInviteByTokenAsync("invite-token", soleId))
+            .ReturnsAsync(ValidInvite(soleId));
+
+        var result = await SignInOnTheApexAsync(provider, "/join?token=invite-token");
+
+        result.Success.Should().BeTrue();
+        _sessionService.Verify(
+            s => s.IssueSessionAsync(created.Id, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task CompleteSetupAsync_RefusesNocturneRelayWithoutLinkingAnything()
+    {
+        var provider = Provider();
+        provider.IsNocturneRelay = true;
+        var ownerId = Guid.NewGuid();
+        var state = LoginState(returnUrl: "/setup");
+        state.Intent = "setup";
+        state.SubjectId = ownerId;
+
+        var result = await _service.CompleteSetupAsync(state, provider, Claims(), Guid.NewGuid());
+
+        result.Success.Should().BeFalse();
+        result.Error.Should().Be("invalid_provider");
+        _subjectService.Verify(
+            s => s.AttachSetupOwnerOidcIdentityAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string?>(), It.IsAny<bool>()),
+            Times.Never);
     }
 }

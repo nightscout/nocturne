@@ -1,5 +1,6 @@
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Services;
 
@@ -127,4 +128,8 @@ public class GlookoConnectorConfiguration : BaseConnectorConfiguration
     /// </summary>
     public override ConnectorHistoryReach HistoryReach() =>
         UseSsv2Sync ? ConnectorHistoryReach.Whole : base.HistoryReach();
+
+    /// <inheritdoc />
+    /// <remarks>Always: its times are local clock time whatever <see cref="BaseConnectorConfiguration.TimezoneOffset"/> says.</remarks>
+    public override DateTime? TimelineReadFrom(DateTime now) => GlookoConnectorService.FullWalkStart(now);
 }

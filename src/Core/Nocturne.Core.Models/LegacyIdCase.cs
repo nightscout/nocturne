@@ -13,8 +13,10 @@ namespace Nocturne.Core.Models;
 public static class LegacyIdCase
 {
     /// <summary><see cref="IsUuidShaped"/> as a POSIX regular expression, for SQL that finds what <see cref="Stored"/> would change.</summary>
-    public const string UuidShapedPattern =
-        "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32})$";
+    public const string UuidShapedPattern = "^(" + UuidPatternBody + ")$";
+
+    private const string UuidPatternBody =
+        "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32}";
 
     /// <summary>Whether <paramref name="id"/> is a uuid in the dashed or dashless form, in either case.</summary>
     public static bool IsUuidShaped(string? id) => id?.Length switch
@@ -29,6 +31,25 @@ public static class LegacyIdCase
     /// documents it arrives in, and a row becomes this when it is saved or read.
     /// </summary>
     public static string? Stored(string? id) => IsUuidShaped(id) ? id!.ToLowerInvariant() : id;
+
+    /// <summary>
+    /// <see cref="UuidShapedPattern"/> for a key that is the document id alone or the document id and a
+    /// <c>:</c> and a store name (<see cref="DocumentKey"/>), for SQL that finds what <see cref="StoredDocumentKey"/> would change.
+    /// </summary>
+    public const string DocumentKeyPattern = "^(" + UuidPatternBody + ")(:.*)?$";
+
+    /// <summary>The key a profile document's row is stored under: <paramref name="documentId"/> under <see cref="Stored"/>, a <c>:</c>, then <paramref name="store"/> as it is.</summary>
+    public static string DocumentKey(string documentId, string store) => Stored(documentId) + ":" + store;
+
+    /// <summary>
+    /// <paramref name="key"/> as a profile table stores it: a <see cref="DocumentKey"/> with its document id (the part
+    /// before the first colon) under <see cref="Stored"/>, and its store name as it is; any other key under <see cref="Stored"/>.
+    /// </summary>
+    public static string? StoredDocumentKey(string? key) =>
+        key?.IndexOf(':') is >= 0 and var colon ? Stored(key[..colon]) + key[colon..] : Stored(key);
+
+    /// <summary>The document id of a profile row keyed <paramref name="key"/>: the part before the first colon, or all of it.</summary>
+    public static string DocumentIdOf(string key) => key.IndexOf(':') is >= 0 and var colon ? key[..colon] : key;
 
     /// <summary>The values a query matches the legacy id column against for <paramref name="id"/>.</summary>
     /// <remarks>
@@ -49,6 +70,19 @@ public static class LegacyIdCase
     /// </summary>
     public static IReadOnlyList<string> DerivedLookupForms(string id, Func<string, string> derive) =>
         [.. LookupForms(id).Select(derive).Distinct(StringComparer.Ordinal)];
+
+    /// <summary>
+    /// The values a query matches a profile row's key against: <see cref="LookupForms(string)"/> of a key that is a
+    /// document id alone, and, of a <see cref="DocumentKey"/>, the stored form and the one with its document id in upper case.
+    /// </summary>
+    public static IReadOnlyList<string> DocumentKeyLookupForms(string key) =>
+        key.IndexOf(':') is >= 0 and var colon
+            ? DerivedLookupForms(key[..colon], document => document + key[colon..])
+            : LookupForms(key);
+
+    /// <inheritdoc cref="DocumentKeyLookupForms(string)"/>
+    public static string[] DocumentKeyLookupForms(IEnumerable<string> keys) =>
+        [.. keys.SelectMany(DocumentKeyLookupForms).Distinct(StringComparer.Ordinal)];
 
     /// <summary>
     /// <see cref="UuidShapedPattern"/> after an optional <paramref name="prefix"/>: the keys a uuid legacy id

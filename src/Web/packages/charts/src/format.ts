@@ -1,4 +1,5 @@
-import { formatGlucoseEdges, formatGlucoseValue, getUnitLabel, type GlucoseUnits } from '@nocturne/ui/glucose';
+import { formatGlucoseEdges, formatGlucoseText, formatGlucoseValue, getUnitLabel, type GlucoseUnits } from '@nocturne/ui/glucose';
+import { formatPercent } from '@nocturne/ui/percent';
 
 export type { GlucoseUnits };
 
@@ -15,9 +16,25 @@ export interface ChartFormat {
 	timeZone?: string;
 }
 
-/** A glucose value in the given units, as a number rounded for display. */
-export function glucoseValue(mgdl: number, units: GlucoseUnits): number {
-	return formatGlucoseValue(mgdl, units);
+/** A glucose value as text with the decimal mark of `locale`, mmol/L always to one place. */
+export function glucoseText(mgdl: number, units: GlucoseUnits, locale: string): string {
+	return formatGlucoseText(mgdl, units, locale);
+}
+
+/** As {@link glucoseText}, but a whole mmol/L value drops its ".0", as an axis of whole steps prints, as Nightscout's does. */
+export function glucoseTickText(mgdl: number, units: GlucoseUnits, locale: string): string {
+	const value = formatGlucoseValue(mgdl, units);
+	return Number.isInteger(value) ? value.toLocaleString(locale) : glucoseText(mgdl, units, locale);
+}
+
+/** A whole percentage as text, with the percent sign where `locale` puts it. */
+export function wholePercent(value: number, locale: string): string {
+	return formatPercent(value, locale, { digits: 0 });
+}
+
+/** A percentage as the data has it, with no rounding. */
+export function typedPercent(value: number, locale: string): string {
+	return formatPercent(value, locale, { digits: "typed" });
 }
 
 /** The edges of a glucose range, "3.9–10.0" or "70–180", with the decimal mark of `locale`. */

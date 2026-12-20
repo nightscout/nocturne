@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.V2;
+using Nocturne.API.Extensions;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Xunit;
 
@@ -94,6 +96,22 @@ public class AuthorizationManagementControllerTests
         Assert.Equal("New Subject", returnedSubject.Name);
         Assert.Equal("generated-token", returnedSubject.AccessToken);
         Assert.NotNull(returnedSubject.Id);
+    }
+
+    [Fact]
+    public async Task CreateSubject_ByAMakerRemovedBeforeTheTokenIsStored_Returns403()
+    {
+        _mockAuthorizationService
+            .Setup(s => s.CreateSubjectAsync(It.IsAny<Subject>(), It.IsAny<Nocturne.Core.Models.Authorization.CredentialMaker?>()))
+            .ThrowsAsync(new MemberAccessChangedException());
+
+        var result = await _controller.CreateSubject(new Subject { Name = "Removed" });
+
+        var problem = Assert.IsType<ObjectResult>(result.Result);
+        Assert.Equal(StatusCodes.Status403Forbidden, problem.StatusCode);
+        var details = Assert.IsType<ProblemDetails>(problem.Value);
+        Assert.Equal(HttpContextExtensions.CallerAccessChangedDetail, details.Detail);
+        Assert.Equal("Forbidden", details.Title);
     }
 
     [Fact]

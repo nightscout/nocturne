@@ -12,7 +12,9 @@ public interface ISourceOwnedDataPurge
     /// <summary>
     /// Soft-deletes every non-glucose row <paramref name="selector"/> names, stamping each as a user
     /// delete so no sync re-imports it, and records one bulk summary per table under the selector's
-    /// <see cref="RecordSelector.Scope"/>.
+    /// <see cref="RecordSelector.Scope"/>. The result counts records as
+    /// <see cref="ISourceOwnedDataReader.CountsBySourceAsync"/> does, so a profile store that several
+    /// tables hold parts of counts once and every other table counts by its rows.
     /// </summary>
     Task<SourcePurgeResult> SoftDeleteAsync(RecordSelector selector, CancellationToken ct);
 

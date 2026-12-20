@@ -43,16 +43,17 @@ public class TreatmentReadServiceTests
         _service = new TreatmentReadService(
             _projection.Object,
             _decomposer.Object,
-            _tempBasalRepo.Object,
-            _bolusRepo.Object,
-            _carbIntakeRepo.Object,
-            _bgCheckRepo.Object,
-            _noteRepo.Object,
-            _deviceEventRepo.Object,
-            _bolusCalcRepo.Object,
-            new Mock<IProfileActivationRepository>().AnswersServedIdsPerKey<IProfileActivationRepository, ProfileActivation>().Object,
+            TestLegacyRepositories.Of(
+                tempBasals: _tempBasalRepo.Object,
+                boluses: _bolusRepo.Object,
+                carbIntakes: _carbIntakeRepo.Object,
+                bgChecks: _bgCheckRepo.Object,
+                notes: _noteRepo.Object,
+                deviceEvents: _deviceEventRepo.Object,
+                bolusCalculations: _bolusCalcRepo.Object,
+                profileActivations: new Mock<IProfileActivationRepository>().AnswersServedIdsPerKey<IProfileActivationRepository, ProfileActivation>().Object),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             _logs);
     }
 

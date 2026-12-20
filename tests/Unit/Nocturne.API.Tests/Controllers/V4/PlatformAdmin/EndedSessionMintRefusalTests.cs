@@ -104,7 +104,10 @@ public sealed class EndedSessionMintRefusalTests
             .Should().BeOfType<ChallengeResult>();
         (await controller.AddMember(TenantId, new AddMemberRequest(Guid.CreateVersion7(), []), CancellationToken.None))
             .Should().BeOfType<ChallengeResult>();
-        (await controller.Provision(new ProvisionRequest("slug", "Slug", "owner", "owner@example.org"), CancellationToken.None))
+        (await controller.Provision(
+                new ProvisionRequest("slug", "Slug", "owner", "owner@example.org"),
+                Mock.Of<Nocturne.API.Services.Relay.IRelaySignIn>(MockBehavior.Strict),
+                CancellationToken.None))
             .Should().BeOfType<ChallengeResult>();
         tenants.Invocations.Should().BeEmpty();
     }

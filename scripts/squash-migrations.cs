@@ -41,7 +41,7 @@ using Nocturne.Infrastructure.Data.Interceptors;
 using Npgsql;
 using static ProcessHelpers;
 
-const string PostgresImage = "postgres:17.6";
+const string PostgresImage = "postgres:17.12";
 const string Database = "nocturne";
 const string MigratorPassword = "squash-migrator";
 

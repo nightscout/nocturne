@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Infrastructure.Data.Services;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -1641,16 +1642,15 @@ public class V4ToLegacyProjectionServiceTests
 
     private V4ToLegacyProjectionService CreateService(INocturneDbContextFactory contexts) =>
         new(
-            _bolusRepo.Object,
-            _carbIntakeRepo.Object,
-            _bgCheckRepo.Object,
-            _noteRepo.Object,
-            _deviceEventRepo.Object,
-            _tempBasalRepo.Object,
-            _bolusCalcRepo.Object,
-            Mock.Of<IProfileActivationRepository>(),
+            TestLegacyRepositories.Of(
+                boluses: _bolusRepo.Object,
+                carbIntakes: _carbIntakeRepo.Object,
+                bgChecks: _bgCheckRepo.Object,
+                notes: _noteRepo.Object,
+                deviceEvents: _deviceEventRepo.Object,
+                tempBasals: _tempBasalRepo.Object,
+                bolusCalculations: _bolusCalcRepo.Object),
             _treatmentFoodService.Object,
             contexts,
-            NullLogger<V4ToLegacyProjectionService>.Instance
-        );
+            NullLogger<V4ToLegacyProjectionService>.Instance);
 }
