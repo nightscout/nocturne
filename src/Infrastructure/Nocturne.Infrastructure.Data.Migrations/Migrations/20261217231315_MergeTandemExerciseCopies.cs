@@ -36,6 +36,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// </para>
     /// </remarks>
     [NotOverlapSafe("Merges and renames existing state_spans rows. A build still serving stores a running Tandem exercise and its finished copy under two names again, and this migration does not revisit the rows it writes meanwhile.")]
+    [WriteBackEffect(WriteBackEffect.LosesSentIdentity, "Renames original_id of tconnectsync-connector exercise spans to the start name (and rewrites the open span's start, end and state), with no alias of the old name and no filter on written_live, so a span a person edited and write-back sent loses its upstream copy. Tracked in #6165.")]
     public partial class MergeTandemExerciseCopies : Migration
     {
         internal const string Source = "tconnectsync-connector";

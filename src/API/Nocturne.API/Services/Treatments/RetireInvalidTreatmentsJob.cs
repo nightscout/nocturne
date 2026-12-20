@@ -1,6 +1,7 @@
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Treatments;
 
@@ -13,6 +14,7 @@ namespace Nocturne.API.Services.Treatments;
 /// Its rows come from the migration that found the records, so it enrols no tenant itself. A second run
 /// finds nothing to delete.
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Deletes, as ITreatmentDecomposer.InvalidateAsync deletes a record its client marked isValid: false, the treatment records stored live with isValid false before such an upload was stored deleted. The delete runs under WriteOrigin.Backfill, so it stays local: only a person's delete is sent upstream. No other field and no identity column changes.")]
 internal sealed class RetireInvalidTreatmentsJob(ILogger<RetireInvalidTreatmentsJob> logger) : IScheduledJob
 {
     /// <summary>The name the migration that requests the job writes into <c>job_ledger</c>.</summary>

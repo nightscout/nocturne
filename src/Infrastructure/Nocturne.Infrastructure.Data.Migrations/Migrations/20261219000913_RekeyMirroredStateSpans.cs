@@ -39,6 +39,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// (<c>ImportHelper.MirrorKey</c>).
     /// </para>
     /// </remarks>
+    [WriteBackEffect(WriteBackEffect.TouchesNoSentRow, "Rewrites the original_id of the state spans the Nocturne Remote connector mirrored, which write-back never sends, and leaves any row that keeps a send fingerprint as it is.")]
     [NotOverlapSafe("Rewrites the original_id of existing state_spans rows. A build still serving mirrors the remote instance's spans under their unprefixed ids, and writes over the local connector's rows this migration separates.")]
     public partial class RekeyMirroredStateSpans : Migration
     {

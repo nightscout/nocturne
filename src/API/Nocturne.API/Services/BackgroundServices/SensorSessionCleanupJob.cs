@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.BackgroundServices;
 
@@ -13,6 +14,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// claimed (<see cref="SkipsInactiveTenants"/>), as <see cref="DeduplicationReconciliationJob"/>, whose scan of a
 /// tenant's whole record history this job's shares, has it.
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.TouchesNoSentRow, "Withdraws only inferred sensor starts in device_events, rows of the sensor-session-inference source that the inference service wrote itself (CleanUpAsync selects them by that source); an inferred start is the system's own write, never a person's, so none was sent, and a recorded session event of another source is not touched.")]
 internal sealed class SensorSessionCleanupJob(ILogger<SensorSessionCleanupJob> logger) : IScheduledJob
 {
     internal const string JobName = "sensor-session-inference-cleanup";

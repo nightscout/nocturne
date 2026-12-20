@@ -19,6 +19,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// the holder has an end, and no live copy of its start is left.
     /// </remarks>
     [NotOverlapSafe("Merges existing state_spans rows. A build still serving mirrors the remote instance's open exercise over the merged row and clears its end, and this migration does not revisit the rows it writes meanwhile.")]
+    [WriteBackEffect(WriteBackEffect.ChangesSentDoseOrTimeLocally, "Sets start_timestamp, end_timestamp and state of an open exercise span another writer's source holds (the mirror of the remote instance) from the finished Tandem copy, and soft-deletes the copies as a system delete. A span of that source that was sent keeps its sent end upstream. original_id is not written.")]
     public partial class MergeTandemExercisesHeldByAnotherWriter : Migration
     {
         internal static readonly string MergeSql = $$"""

@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.BackgroundServices;
 
@@ -13,6 +14,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// Rows come only from requests. A page that finds a person's requested walk due or held stamps all the
 /// same (<see cref="ISensorGlucoseRepository.RecomputeStreamsAsync"/>).
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Sets the secondary stream flag of sensor glucose readings for a repair (RecomputeStreamsAsync) and moves no modified stamp. The reading, its time and its identity columns are untouched.")]
 internal sealed class GlucoseStreamRepairRecomputeJob : IScheduledJob
 {
     public string Name => ISensorGlucoseRepository.RecomputeStreamsRepairJob;

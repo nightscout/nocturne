@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.BackgroundServices;
 
@@ -15,6 +16,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// <see cref="GlucoseStreamRepairRecomputeJob"/> page that finds this job due or held stamps in its place, so
 /// whichever walk reaches a bucket first delivers its newly canonical reading.
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Sets the secondary stream flag of sensor glucose readings and moves the modified stamp of each reading it makes canonical (RecomputeStreamsAsync). The reading, its time and its identity columns are untouched.")]
 internal sealed class GlucoseStreamRequestedRecomputeJob : IScheduledJob
 {
     public string Name => ISensorGlucoseRepository.RecomputeStreamsRequestedJob;

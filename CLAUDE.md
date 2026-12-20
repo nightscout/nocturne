@@ -222,6 +222,28 @@ person's sign-in.
 - UUID v7 for new records; `OriginalId` preserved for MongoDB migration compatibility
 - Row Level Security for multitenancy
 
+### Write-back effect of database steps
+
+Write-back sends a person's change up to Nightscout; a migration's data pass, a startup data pass and
+a scheduled repair or merge job send nothing, so Nightscout keeps the copy it was sent
+(`docs/postgres/write-back-effect.md`). Every migration after the baseline, every `IScheduledJob` and every
+startup data pass (the types `DatabaseStartup.Production` calls under `ProtectKeyRing` and `RunDataPasses`)
+whose source writes a table write-back sends carries `[WriteBackEffect(kind, "reason")]`. Those tables are
+the entities that implement `IWriteBackTracked` or `IWriteBackFingerprinted` and the ones behind the profile
+and food documents write-back upserts (`V3CollectionTables`). The step touches no sent row, changes sent rows
+locally (fields named, and whether they include insulin, carbs, time, duration or rate, which is what a later
+outbox would send), changes their identity while write-back still resolves the old upstream identity, or loses
+it (`LosesSentIdentity`: a known gap, the reason cites its open issue, and a job may use it only if named in
+`MayLoseIdentity`). A step that writes `legacy_id`, `original_id` or a fingerprint is never a local change.
+`WriteBackEffectDeclarationGuardTests` (migrations, read through `MigrationSourceFiles.UpAndItsSql` like the
+overlap guard) and `WriteBackEffectJobGuardTests` (jobs and passes) read the sendable tables from the EF model and
+the writes from source with `WriteBackWrites`; each detection path has a self-test. The connector poll services and
+the Nightscout import (`MigrationRunJob`) are out of scope: they sync, and the echo rules govern how they meet sent
+rows. The guards do not see a write through a helper outside a migration's class, a job's write more than one type
+away (an extension method is followed by name, one level; a member of a C# 14 `extension(...)` block is not), SQL
+built at run time, an identity written by a class a job only calls into, or whether a reason is true; a write to a
+table the guard cannot name is read as a write of a sendable one. The reviewer reads each reason against the code.
+
 ### Record writers
 
 Every table in `V4RecordTables.All` carries `writer_grant_id` (`IWriterStamped`): the
