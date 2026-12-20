@@ -54,6 +54,17 @@ public static class TenantOwnerFilter
             .OrderBy(m => m.SysCreatedAt)
             .ThenBy(m => m.Id);
 
+    /// <summary>
+    /// A subject's memberships as they list them: the tenants they own first, then by when they joined,
+    /// then by the tenant's slug, so a list read twice has one order.
+    /// </summary>
+    public static IOrderedQueryable<TenantMemberEntity> InSubjectListOrder(
+        this IQueryable<TenantMemberEntity> members) =>
+        members
+            .OrderByDescending(Owns)
+            .ThenBy(m => m.SysCreatedAt)
+            .ThenBy(m => m.Tenant!.Slug);
+
     public const string LastOwnerRefusal = "Cannot remove the only owner, or the last owner who can sign in";
 
     /// <summary>

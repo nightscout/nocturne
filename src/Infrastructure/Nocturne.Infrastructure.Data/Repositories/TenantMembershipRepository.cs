@@ -882,9 +882,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         var rows = await db.TenantMembers.AsNoTracking()
             .LiveAt(now)
             .Where(m => m.SubjectId == subjectId && (!activeOnly || m.Tenant!.IsActive))
-            .OrderByDescending(TenantOwnerFilter.Owns)
-            .ThenBy(m => m.SysCreatedAt)
-            .ThenBy(m => m.Tenant!.Slug)
+            .InSubjectListOrder()
             .Select(m => new { Tenant = m.Tenant!, m.Tenant!.DemoConfig })
             .ToListAsync(ct);
         return rows.Select(r =>
@@ -905,6 +903,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             .Include(m => m.Subject)
             .Include(m => m.MemberRoles).ThenInclude(mr => mr.TenantRole)
             .Where(m => m.SubjectId == subjectId)
+            .InSubjectListOrder()
             .ToListAsync(ct);
         return memberships
             .Where(m => m.Tenant is not null)
