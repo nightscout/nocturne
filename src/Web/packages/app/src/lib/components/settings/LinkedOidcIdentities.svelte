@@ -23,7 +23,8 @@
   import ProviderAccountName from "#lib/components/auth/ProviderAccountName.svelte";
   import { isRecord } from "#lib/utils/type-guards.js";
   import { getProvidersInfo } from "#routes/(unauthenticated)/auth/auth.remote.js";
-  import { choiceKey, choiceQuery } from "#lib/components/auth/provider-choice.js";
+  import { choiceKey, choiceLinkAddress } from "#lib/components/auth/provider-choice.js";
+  import { hardNavigate } from "#lib/navigation/hard-navigate.js";
 
   interface Props {
     primaryAuthFactorCount: number;
@@ -46,6 +47,7 @@
   let removeTarget = $state<{
     id?: string;
     providerName?: string;
+    isNocturneRelay?: boolean;
     loginName?: string | null;
     email?: string | null;
   } | null>(null);
@@ -82,20 +84,28 @@
       (p) => p.id && ((p.isNocturneRelay && !p.upstream) || !linkedChoices.has(choiceKey(p)))
     )
   );
-  const relayChoiceNeedsPasskey = $derived(
-    relayNeedsPasskey && availableProviders.some((p) => p.isNocturneRelay)
+  const offersRelay = $derived(availableProviders.some((p) => p.isNocturneRelay));
+  /**
+   * In its grace period the relay signs in only accounts this server already knows, so it links
+   * none.
+   */
+  const relayInGrace = $derived(
+    availableProviders.some((p) => p.isNocturneRelay && p.admitsOnlyKnownAccounts)
   );
+  const relayLinkBlocked = $derived(offersRelay && (relayInGrace || relayNeedsPasskey));
+  const relayBlockedNoteId = $props.id();
 
   const removeTargetAccount = $derived(removeTarget?.loginName ?? removeTarget?.email);
 
+  /** A linked sign-in's name: two can share a provider name when one goes through Nocturne Relay. */
+  function methodName(identity: { providerName?: string; isNocturneRelay?: boolean }): string {
+    const name = identity.providerName ?? "Unknown provider";
+    return identity.isNocturneRelay ? `${name} via Nocturne Relay` : name;
+  }
+
   const message = createMessageState({ clearAfterMs: 5000 });
 
-  function confirmRemove(identity: {
-    id?: string;
-    providerName?: string;
-    loginName?: string | null;
-    email?: string | null;
-  }) {
+  function confirmRemove(identity: NonNullable<typeof removeTarget>) {
     removeTarget = identity;
     showRemoveDialog = true;
   }
@@ -136,11 +146,7 @@
   function pickProvider(provider: { id?: string; upstream?: string }) {
     if (!provider.id) return;
     showPickerDialog = false;
-    const params = new URLSearchParams({
-      ...choiceQuery(provider),
-      returnUrl: "/settings/account",
-    });
-    window.location.href = `/api/auth/oidc/link?${params.toString()}`;
+    hardNavigate(choiceLinkAddress(provider, "/settings/account"));
   }
 </script>
 
@@ -246,6 +252,7 @@
               variant="ghost-destructive"
               size="sm"
               class="shrink-0"
+              aria-label={`Remove ${methodName(identity)}`}
               disabled={!canRemove || identity.keptForOwnerSignIn || isRemoving === identity.id}
               title={!canRemove
                 ? "This is your only sign-in method."
@@ -284,13 +291,14 @@
       <Dialog.Title>Remove sign-in method</Dialog.Title>
       <Dialog.Description>
         {#if removeTargetAccount}
-          Are you sure you want to remove the {removeTarget?.providerName ?? "linked"} sign-in method
-          for
+          Are you sure you want to remove the {removeTarget ? methodName(removeTarget) : "linked"} sign-in
+          method for
           <ProviderAccountName name={removeTargetAccount} />?
         {:else}
-          Are you sure you want to remove the {removeTarget?.providerName ?? "linked"} sign-in method?
+          Are you sure you want to remove the {removeTarget ? methodName(removeTarget) : "linked"} sign-in
+          method?
         {/if}
-        You will no longer be able to sign in with this provider.
+        You will no longer be able to sign in with this sign-in method.
       </Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
@@ -321,7 +329,10 @@
           <Button
             variant="outline"
             class="w-full justify-start"
-            disabled={provider.isNocturneRelay && relayNeedsPasskey}
+            disabled={provider.isNocturneRelay && relayLinkBlocked}
+            aria-describedby={provider.isNocturneRelay && relayLinkBlocked
+              ? relayBlockedNoteId
+              : undefined}
             onclick={() => pickProvider(provider)}
           >
             <Link2 class="mr-2 h-4 w-4" />
@@ -333,9 +344,14 @@
             {/if}
           </Button>
         {/each}
-        {#if relayChoiceNeedsPasskey}
-          <p class="text-xs text-muted-foreground">
-            You own a site. Add a passkey before you link a sign-in through Nocturne Relay.
+        {#if relayLinkBlocked}
+          <p id={relayBlockedNoteId} class="text-xs text-muted-foreground">
+            {#if relayInGrace}
+              The Nocturne Relay plan of this server is in its grace period. You cannot link a
+              sign-in through Nocturne Relay until the plan is paid.
+            {:else}
+              You own a site. Add a passkey before you link a sign-in through Nocturne Relay.
+            {/if}
           </p>
         {/if}
       {/if}

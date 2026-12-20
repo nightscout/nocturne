@@ -50,6 +50,17 @@ public class RelaySignInTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData(RelayEntitlementState.Active, false)]
+    [InlineData(RelayEntitlementState.PastDue, false)]
+    [InlineData(RelayEntitlementState.Grace, true)]
+    public async Task OnlyAPlanInGraceOffersSignInToKnownAccountsOnly(RelayEntitlementState state, bool onlyKnown)
+    {
+        await _rig.ConnectAsync(new FakeRelay.TokenShape(state, GraceUntil: RelayRig.Start.AddDays(7)));
+
+        (await _rig.SignIn.OfferAsync(CancellationToken.None))!.AdmitsOnlyKnownAccounts.Should().Be(onlyKnown);
+    }
+
+    [Theory]
     [InlineData(new[] { "chat" }, null, false)]
     [InlineData(new[] { "chat", "signin" }, null, true)]
     [InlineData(new[] { "signin" }, RelayProblem.KeyRefused, false)]

@@ -146,6 +146,9 @@ public interface ISubjectService
     /// <inheritdoc cref="ISubjectRepository.GetRelayPasskeyStandingAsync"/>
     Task<RelayPasskeyStanding> GetRelayPasskeyStandingAsync(Guid subjectId);
 
+    /// <inheritdoc cref="ISubjectRepository.ListWorkingRelayUpstreamsAsync"/>
+    Task<IReadOnlyList<string?>> ListWorkingRelayUpstreamsAsync();
+
     /// <summary>
     /// Returns the total number of primary authentication factors for a subject: passkeys plus
     /// OIDC identities whose provider is enabled.

@@ -89,9 +89,10 @@ public class OidcController : ControllerBase
     /// <remarks>
     /// Nocturne Relay is listed only while this instance's plan includes sign-in through it
     /// (<see cref="IOidcProviderService.GetEnabledProvidersAsync"/>), and then once per upstream in
-    /// <see cref="RelayUpstreams.Offered"/>: an upstream that a directly configured provider signs in
-    /// with is left out, so the direct one is the only choice for it. While the relay's cached discovery
-    /// document lists no upstreams, the relay is one choice that leads to its own chooser.
+    /// <see cref="RelayUpstreams.Offered"/>: an upstream that a directly configured provider takes every
+    /// account of is left out, so the direct one is the only choice for it, unless someone signs in with
+    /// it through the relay. Only then are the working relay identities read. While the relay's cached
+    /// discovery document lists no upstreams, the relay is one choice that leads to its own chooser.
     /// </remarks>
     /// <response code="200">The sign-in choices.</response>
     [HttpGet("providers")]
@@ -106,16 +107,24 @@ public class OidcController : ControllerBase
         var result = new List<OidcProviderInfo>();
         foreach (var p in providers)
         {
-            if (p.IsNocturneRelay && RelayUpstreams.Offered(p, direct) is { } upstreams)
+            if (p.IsNocturneRelay)
             {
-                result.AddRange(upstreams.Select(upstream => new OidcProviderInfo
+                var inUse = RelayUpstreams.Covered(p, direct).Count > 0
+                    ? await _subjectService.ListWorkingRelayUpstreamsAsync()
+                    : [];
+                if (RelayUpstreams.Offered(p, direct, inUse) is { } choices)
                 {
-                    Id = p.Id,
-                    Name = RelayUpstreams.NameOf(upstream)!,
-                    IsNocturneRelay = true,
-                    Upstream = upstream,
-                }));
-                continue;
+                    result.AddRange(choices.Select(choice => new OidcProviderInfo
+                    {
+                        Id = p.Id,
+                        Name = RelayUpstreams.NameOf(choice.Code)!,
+                        IsNocturneRelay = true,
+                        Upstream = choice.Code,
+                        BesideDirect = choice.BesideDirect,
+                        AdmitsOnlyKnownAccounts = p.AdmitsOnlyKnownAccounts,
+                    }));
+                    continue;
+                }
             }
 
             result.Add(new OidcProviderInfo
@@ -126,6 +135,7 @@ public class OidcController : ControllerBase
                 ButtonColor = p.ButtonColor,
                 ButtonForegroundColor = ButtonColorContrast.ForegroundFor(p.ButtonColor),
                 IsNocturneRelay = p.IsNocturneRelay,
+                AdmitsOnlyKnownAccounts = p.AdmitsOnlyKnownAccounts,
             });
         }
 
@@ -1080,6 +1090,18 @@ public class OidcProviderInfo
     /// that provider's. Null for the relay's own chooser, and for every other provider.
     /// </summary>
     public string? Upstream { get; set; }
+
+    /// <summary>
+    /// For a Nocturne Relay choice, whether a directly configured provider signs in with the same
+    /// upstream, so both carry its <see cref="Name"/> and this one says it goes through the relay.
+    /// </summary>
+    public bool BesideDirect { get; set; }
+
+    /// <summary>
+    /// For Nocturne Relay while its plan is in grace: it signs in only the accounts it already knows,
+    /// so no new sign-in can be linked through it.
+    /// </summary>
+    public bool AdmitsOnlyKnownAccounts { get; set; }
 }
 
 /// <summary>The provider a recovery session links, and where to return after signing in with it.</summary>

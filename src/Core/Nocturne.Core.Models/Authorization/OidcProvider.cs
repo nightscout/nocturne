@@ -21,6 +21,12 @@ public class OidcProvider
     public bool IsNocturneRelay { get; set; }
 
     /// <summary>
+    /// For Nocturne Relay while its plan is in grace: the relay signs in only the accounts it already
+    /// knows, so it links no new sign-in. Read from the relay's offer, not stored.
+    /// </summary>
+    public bool AdmitsOnlyKnownAccounts { get; set; }
+
+    /// <summary>
     /// The authentication protocol this provider speaks. Defaults to standards-compliant OIDC;
     /// <see cref="OidcProviderType.OAuth2"/> selects the plain-OAuth2 flow driven by <see cref="OAuth2"/>.
     /// </summary>

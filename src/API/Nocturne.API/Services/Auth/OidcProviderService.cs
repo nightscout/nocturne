@@ -158,9 +158,12 @@ public class OidcProviderService : IOidcProviderService
             return null;
 
         var record = await _providers.FindNocturneRelayAsync(offer.Issuer, CancellationToken.None);
-        return record is { IsEnabled: true } && record.ClientId == offer.ClientId
-            ? MapToModel(record)
-            : null;
+        if (record is not { IsEnabled: true } || record.ClientId != offer.ClientId)
+            return null;
+
+        var relay = MapToModel(record);
+        relay.AdmitsOnlyKnownAccounts = offer.AdmitsOnlyKnownAccounts;
+        return relay;
     }
 
     private static bool IsRelayRow(OidcProviderRecord record) => record.ProviderType == OidcProvider.NocturneRelayType;
@@ -391,7 +394,7 @@ public class OidcProviderService : IOidcProviderService
 
     /// <summary>
     /// Fetch the OIDC discovery document from the provider. Null, with a warning logged, when it
-    /// cannot be read.
+    /// cannot be read; a cancellation of <paramref name="ct"/> is thrown.
     /// </summary>
     internal static async Task<OidcDiscoveryDocument?> FetchDiscoveryDocumentAsync(
         IHttpClientFactory httpClientFactory, string issuerUrl, ILogger logger, CancellationToken ct)
@@ -430,7 +433,7 @@ public class OidcProviderService : IOidcProviderService
                     : null,
             };
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning(
                 ex,

@@ -23,7 +23,8 @@
   import { validateSession } from "#lib/components/auth/sign-in-result.js";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
   import OidcProviderButtons from "#lib/components/auth/OidcProviderButtons.svelte";
-  import { choiceKey, choiceQuery } from "#lib/components/auth/provider-choice.js";
+  import { choiceKey, choiceSignInAddress } from "#lib/components/auth/provider-choice.js";
+  import { hardNavigate } from "#lib/navigation/hard-navigate.js";
   import type { OidcProviderInfo } from "@nocturne/api-client";
   import PasskeyRegistrationForm from "#lib/components/auth/PasskeyRegistrationForm.svelte";
   import InviteSummary from "#lib/components/members/InviteSummary.svelte";
@@ -101,11 +102,7 @@
   function loginWithProvider(provider: OidcProviderInfo) {
     isRedirecting = true;
     selectedProvider = choiceKey(provider);
-    const params = new URLSearchParams({
-      ...choiceQuery(provider),
-      returnUrl: `/join?token=${encodeURIComponent(token)}`,
-    });
-    window.location.href = `/api/auth/oidc/login?${params.toString()}`;
+    hardNavigate(choiceSignInAddress(provider, `/join?token=${encodeURIComponent(token)}`));
   }
 
   // ── Passkey registration ─────────────────────────────────────────

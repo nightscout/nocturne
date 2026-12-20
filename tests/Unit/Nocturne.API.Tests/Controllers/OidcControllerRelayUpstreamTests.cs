@@ -59,6 +59,9 @@ public sealed class OidcControllerRelayUpstreamTests : IDisposable
             new ConfiguredOidcProviderIds(),
             _relaySignIn.Object);
         _relaySignIn.SetupGet(r => r.Issuer).Returns(RelayIssuer);
+        var subjectRows = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
+        _subjects.Setup(s => s.ListWorkingRelayUpstreamsAsync())
+            .Returns(() => subjectRows.ListWorkingRelayUpstreamsAsync(CancellationToken.None));
         _subjects.Setup(s => s.GetRelayPasskeyStandingAsync(It.IsAny<Guid>())).ReturnsAsync(RelayPasskeyStanding.None);
 
         var auth = new OidcAuthService(
@@ -102,9 +105,23 @@ public sealed class OidcControllerRelayUpstreamTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private void Offer(string? clientId) =>
+    private void Offer(string? clientId, bool grace = false) =>
         _relaySignIn.Setup(r => r.OfferAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(clientId is null ? null : new RelaySignInClient(RelayIssuer, clientId));
+            .ReturnsAsync(clientId is null ? null : new RelaySignInClient(RelayIssuer, clientId, grace));
+
+    /// <summary>Someone who signs in through the relay with <paramref name="upstream"/>, issued to <paramref name="clientId"/>.</summary>
+    private void AddRelayIdentity(string? upstream, string? clientId = null)
+    {
+        using var db = _db.CreateContext();
+        var subject = Guid.CreateVersion7();
+        db.Subjects.Add(new SubjectEntity { Id = subject, Name = "relay member" });
+        db.SubjectOidcIdentities.Add(new SubjectOidcIdentityEntity
+        {
+            Id = Guid.CreateVersion7(), SubjectId = subject, ProviderId = _relay, OidcSubjectId = $"pairwise-{subject:N}",
+            Issuer = RelayIssuer, ClientId = clientId ?? _clientId, UpstreamProvider = upstream, LinkedAt = DateTime.UtcNow,
+        });
+        db.SaveChanges();
+    }
 
     private void AddRelayRow(List<string>? idps)
     {
@@ -133,12 +150,16 @@ public sealed class OidcControllerRelayUpstreamTests : IDisposable
         AddRelayRow(idps);
     }
 
-    private void AddDirectProvider(string name, OidcProviderType type, string issuer, string? authorizationEndpoint = null)
+    private Guid AddDirectProvider(
+        string name, OidcProviderType type, string issuer, string? authorizationEndpoint = null, OidcDiscoveryDocument? discovery = null)
     {
         using var db = _db.CreateContext();
+        var id = Guid.CreateVersion7();
         db.OidcProviders.Add(new OidcProviderEntity
         {
-            Id = Guid.CreateVersion7(), Name = name, IssuerUrl = issuer, ClientId = "direct", IsEnabled = true,
+            Id = id, Name = name, IssuerUrl = issuer, ClientId = "direct", IsEnabled = true,
+            DiscoveryDocumentJson = discovery is null ? null : JsonSerializer.Serialize(discovery),
+            DiscoveryCachedAt = discovery is null ? null : DateTime.UtcNow,
             ProviderType = type == OidcProviderType.OAuth2 ? "oauth2" : "oidc",
             OAuth2SettingsJson = authorizationEndpoint is null
                 ? null
@@ -150,6 +171,7 @@ public sealed class OidcControllerRelayUpstreamTests : IDisposable
                 }),
         });
         db.SaveChanges();
+        return id;
     }
 
     private async Task<List<OidcProviderInfo>> ChoicesAsync() =>
@@ -183,6 +205,61 @@ public sealed class OidcControllerRelayUpstreamTests : IDisposable
 
         choices.Where(c => c.IsNocturneRelay).Select(c => c.Upstream).Should().Equal("discord");
         choices.Where(c => !c.IsNocturneRelay).Select(c => c.Name).Should().BeEquivalentTo("GitHub", "Google Workspace");
+    }
+
+    [Fact]
+    public async Task An_upstream_someone_signs_in_with_through_the_relay_stays_a_choice_beside_the_direct_one()
+    {
+        AddDirectProvider("GitHub", OidcProviderType.OAuth2, "https://github.com", "https://github.com/login/oauth/authorize");
+        AddDirectProvider("Google Workspace", OidcProviderType.Oidc, "https://accounts.google.com");
+        AddRelayIdentity("github");
+        AddRelayIdentity("google", clientId: Guid.NewGuid().ToString("D"));
+
+        var choices = await ChoicesAsync();
+
+        choices.Where(c => c.IsNocturneRelay).Select(c => (c.Upstream, c.BesideDirect)).Should().Equal(
+            ("github", true), ("discord", false));
+    }
+
+    [Fact]
+    public async Task A_relay_identity_that_recorded_no_upstream_keeps_every_upstream_a_choice()
+    {
+        AddDirectProvider("GitHub", OidcProviderType.OAuth2, "https://github.com", "https://github.com/login/oauth/authorize");
+        AddRelayIdentity(upstream: null);
+
+        (await ChoicesAsync()).Where(c => c.IsNocturneRelay).Select(c => c.Upstream).Should().Equal(
+            "google", "github", "discord");
+    }
+
+    [Fact]
+    public async Task A_direct_Microsoft_provider_for_one_tenant_leaves_the_relays_Microsoft_a_choice()
+    {
+        SetRelayIdps(["microsoft"]);
+        AddDirectProvider("Contoso", OidcProviderType.Oidc, "https://login.microsoftonline.com/0e4f6b7a-0000-4000-8000-000000000001/v2.0");
+
+        (await ChoicesAsync()).Where(c => c.IsNocturneRelay).Select(c => (c.Upstream, c.BesideDirect)).Should().Equal(
+            ("microsoft", true));
+    }
+
+    [Theory]
+    [InlineData("common")]
+    [InlineData("consumers")]
+    public async Task A_direct_Microsoft_provider_for_every_account_is_the_only_Microsoft_choice(string tenant)
+    {
+        SetRelayIdps(["microsoft"]);
+        AddDirectProvider("Microsoft", OidcProviderType.Oidc, $"https://login.microsoftonline.com/{tenant}/v2.0");
+
+        (await ChoicesAsync()).Should().NotContain(c => c.IsNocturneRelay);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Each_relay_choice_says_whether_the_plan_is_in_grace(bool grace)
+    {
+        Offer(_clientId, grace);
+
+        (await ChoicesAsync()).Should().AllSatisfy(c => c.AdmitsOnlyKnownAccounts.Should().Be(grace));
     }
 
     [Fact]
@@ -224,18 +301,23 @@ public sealed class OidcControllerRelayUpstreamTests : IDisposable
     [Theory]
     [InlineData("microsoft")]
     [InlineData("myspace")]
-    [InlineData("")]
     public async Task An_upstream_the_relay_does_not_list_or_this_instance_does_not_know_is_refused(string upstream)
     {
         ShouldBeRefused(await _controller.Login(_relay, upstream: upstream));
     }
 
     [Fact]
-    public async Task An_upstream_on_another_provider_is_refused()
+    public async Task An_upstream_on_another_provider_is_refused_even_when_its_document_lists_it()
     {
-        AddDirectProvider("Acme ID", OidcProviderType.Oidc, "https://id.acme.example");
-        var acme = (await ChoicesAsync()).Single(c => c.Name == "Acme ID").Id;
+        var acme = AddDirectProvider("Acme ID", OidcProviderType.Oidc, "https://id.acme.example", discovery: new OidcDiscoveryDocument
+        {
+            Issuer = "https://id.acme.example",
+            AuthorizationEndpoint = "https://id.acme.example/authorize",
+            TokenEndpoint = "https://id.acme.example/token",
+            IdpsSupported = ["github"],
+        });
 
+        Idp(await _controller.Login(acme)).Should().BeNull("the provider starts a sign-in");
         ShouldBeRefused(await _controller.Login(acme, upstream: "github"));
     }
 

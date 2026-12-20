@@ -1,10 +1,10 @@
 <script lang="ts">
   import { Button } from "#lib/components/ui/button/index.js";
-  import ExternalLink from "@lucide/svelte/icons/external-link";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import type { OidcProviderInfo } from "@nocturne/api-client";
   import { brandColors } from "./brand-colors";
   import { choiceKey } from "./provider-choice";
+  import SignInProviderLogo from "./SignInProviderLogo.svelte";
 
   interface Props {
     providers: OidcProviderInfo[];
@@ -43,8 +43,11 @@
         <Loader2 class="mr-2 h-4 w-4 animate-spin" />
         Redirecting...
       {:else}
-        <ExternalLink class="mr-2 h-4 w-4" />
+        <SignInProviderLogo name={provider.name} />
         Continue with {provider.name}
+        {#if provider.besideDirect}
+          <span class="ml-1 font-normal opacity-80">via Nocturne Relay</span>
+        {/if}
       {/if}
     </Button>
   {/each}

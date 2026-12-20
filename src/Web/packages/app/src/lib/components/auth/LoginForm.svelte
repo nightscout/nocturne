@@ -6,7 +6,6 @@
   import * as InputGroup from "#lib/components/ui/input-group/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
-  import ExternalLink from "@lucide/svelte/icons/external-link";
   import Fingerprint from "@lucide/svelte/icons/fingerprint-pattern";
   import User from "@lucide/svelte/icons/user";
   import KeyRound from "@lucide/svelte/icons/key-round";
@@ -32,6 +31,7 @@
   import { goto, invalidateAll } from "$app/navigation";
   import { page } from "$app/state";
   import FirstRecoveryCodes from "./FirstRecoveryCodes.svelte";
+  import SignInProviderLogo from "./SignInProviderLogo.svelte";
   import { describePasskeyError } from "./passkey-errors";
   import {
     offerPasskeyInAutofill,
@@ -42,7 +42,8 @@
   import { lateSignIn } from "./late-sign-in.svelte";
   import { brandColors } from "./brand-colors";
   import { isLastUsed, isLastUsedChoice, withLastUsedFirst } from "./last-sign-in";
-  import { choiceKey, choiceQuery } from "./provider-choice";
+  import { choiceKey, choiceSignInAddress } from "./provider-choice";
+  import { hardNavigate } from "#lib/navigation/hard-navigate.js";
   import { signInMethodLabels } from "./labels";
 
   interface Props {
@@ -309,12 +310,9 @@
     isRedirecting = true;
     selectedProvider = choiceKey(provider);
 
-    const params = new URLSearchParams({
-      ...choiceQuery(provider),
-      ...(returnUrl && returnUrl !== "/" ? { returnUrl } : {}),
-    });
-
-    window.location.href = `/api/auth/oidc/login?${params.toString()}`;
+    hardNavigate(
+      choiceSignInAddress(provider, returnUrl && returnUrl !== "/" ? returnUrl : undefined)
+    );
   }
 
   function switchMode(newMode: LoginMode) {
@@ -330,39 +328,6 @@
     }
   }
 </script>
-
-{#snippet providerIcon(name: string | undefined)}
-  {#if name && name.toLowerCase().includes("google")}
-    <img
-      src="/logos/google.webp"
-      alt=""
-      class="mr-2 h-4 w-4 shrink-0 object-contain"
-      aria-hidden="true"
-    />
-  {:else if name && name.toLowerCase().includes("apple")}
-    <!-- A mask, so the logo takes the button's text color: Apple's button is black. -->
-    <span
-      class="mr-2 h-4 w-4 shrink-0 bg-current [mask:url(/logos/apple.svg)_center/contain_no-repeat]"
-      aria-hidden="true"
-    ></span>
-  {:else if name && name.toLowerCase().includes("github")}
-    <img
-      src="/logos/github.png"
-      alt=""
-      class="mr-2 h-4 w-4 shrink-0 object-contain"
-      aria-hidden="true"
-    />
-  {:else if name && name.toLowerCase().includes("discord")}
-    <img
-      src="/logos/discord.png"
-      alt=""
-      class="mr-2 h-4 w-4 shrink-0 object-contain"
-      aria-hidden="true"
-    />
-  {:else}
-    <ExternalLink class="mr-2 h-4 w-4" />
-  {/if}
-{/snippet}
 
 {#snippet lastUsedBadge()}
   <Badge variant="secondary" size="sm" class="ml-2">Last used</Badge>
@@ -429,8 +394,11 @@
           <Loader2 class="mr-2 h-4 w-4 animate-spin" />
           Redirecting...
         {:else}
-          {@render providerIcon(provider.name)}
+          <SignInProviderLogo name={provider.name} />
           Sign in with {provider.name}
+          {#if provider.besideDirect}
+            <span class="ml-1 font-normal opacity-80">via Nocturne Relay</span>
+          {/if}
           {#if isLastUsedChoice(lastSignIn, provider, orderedProviders)}
             {@render lastUsedBadge()}
           {/if}

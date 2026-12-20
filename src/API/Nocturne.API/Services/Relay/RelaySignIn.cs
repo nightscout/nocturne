@@ -4,13 +4,18 @@ using Nocturne.API.Models.Relay;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Services.Relay;
 
 /// <summary>This instance as a client of the relay's sign-in broker (wire protocol 1.5).</summary>
 /// <param name="Issuer">The broker's issuer (<see cref="RelayOptions.SignInIssuer"/>).</param>
 /// <param name="ClientId">The instance id in the form the relay issued it.</param>
-public sealed record RelaySignInClient(string Issuer, string ClientId);
+/// <param name="AdmitsOnlyKnownAccounts">
+/// Whether the plan is in its grace period, in which the relay signs in only the accounts it already
+/// knows for this instance and refuses a new one (<c>not_linked</c>), so no new sign-in can be linked.
+/// </param>
+public sealed record RelaySignInClient(string Issuer, string ClientId, bool AdmitsOnlyKnownAccounts = false);
 
 /// <summary>What the OpenID Connect client needs of the relay to sign a person in through it.</summary>
 public interface IRelaySignIn
@@ -97,7 +102,7 @@ public class RelaySignIn(
         && entitlement is not null
         && entitlement.RelayDelivers(now)
         && entitlement.Features.Contains(Feature)
-            ? new RelaySignInClient(Issuer, clientId)
+            ? new RelaySignInClient(Issuer, clientId, entitlement.StateAt(now) == RelayEntitlementState.Grace)
             : null;
 
     /// <summary>
@@ -123,9 +128,11 @@ public class RelaySignIn(
 
     /// <summary>
     /// Makes the relay row match <paramref name="registration"/>. Writes only when what it would
-    /// write changed since the last write of this process.
+    /// write changed since the last write of this process. With <paramref name="refreshDiscovery"/>,
+    /// also keeps the row's cached discovery document fresh, which can wait on the relay; a caller
+    /// answering a request passes false and leaves that to the worker's next tick.
     /// </summary>
-    public async Task ReconcileProviderAsync(RelayRegistration registration, CancellationToken ct)
+    public async Task ReconcileProviderAsync(RelayRegistration registration, CancellationToken ct, bool refreshDiscovery = true)
     {
         var clientId = registration.InstanceId is { } instanceId ? ClientIdOf(instanceId) : null;
         var offered = registration.Key is not null
@@ -145,7 +152,7 @@ public class RelaySignIn(
             _saved = wanted;
         }
 
-        if (offered)
+        if (offered && refreshDiscovery)
             await RefreshDiscoveryAsync(ct);
     }
 
@@ -165,7 +172,16 @@ public class RelaySignIn(
         // Bounded well inside the socket lease, which the worker's tick renews.
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(RelayClient.Timeout);
-        var document = await OidcProviderService.FetchDiscoveryDocumentAsync(httpClients, row.IssuerUrl, logger, timeout.Token);
+        OidcDiscoveryDocument? document;
+        try
+        {
+            document = await OidcProviderService.FetchDiscoveryDocumentAsync(httpClients, row.IssuerUrl, logger, timeout.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Reading the Nocturne Relay discovery document timed out");
+            document = null;
+        }
         if (document is not null)
             await providers.CacheDiscoveryDocumentAsync(row.Id, JsonSerializer.Serialize(document), now.UtcDateTime, ct);
         _nextDiscoveryAt = now + (document is null ? DiscoveryRetry : DiscoveryRefresh);
