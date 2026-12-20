@@ -26,7 +26,7 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="ApsSnapshot"/>
 /// <seealso cref="TempBasal"/>
 [JsonSchemaFlatten]
-public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder
+public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISyncIdentified
 {
     /// <summary>
     /// Insulin units delivered

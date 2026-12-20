@@ -1942,8 +1942,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         public DateTime Start => Treatment.Mills.ToUtcDateTime();
 
-        /// <summary>The source a part of this treatment with no stored row takes, once <see cref="Build"/> has read the stored ones.</summary>
-        public string? AddedPartSource { get; set; }
+        /// <summary>The source a span of this treatment with no stored row takes, set by <see cref="Build"/>.</summary>
+        public string? AddedSpanSource { get; set; }
     }
 
     /// <summary>The models a batch builds, before any is written.</summary>
@@ -2096,18 +2096,22 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// </summary>
     private sealed record StoredRows(
         IReadOnlyDictionary<Type, IReadOnlyList<V4Models.IV4Record>> Records,
-        IReadOnlyDictionary<string, HashSet<string>> SpanKeys,
         IReadOnlyList<StoredGroupRow> Group,
         bool Clamped,
         IReadOnlyDictionary<string, List<(string Category, string? Source)>> SpanRows)
     {
+        /// <summary>The categories of the live treatment spans stored under each legacy id.</summary>
+        public IReadOnlyDictionary<string, HashSet<string>> SpanKeys { get; } =
+            SpanRows.ToDictionary(s => s.Key, s => s.Value.Select(r => r.Category).ToHashSet(), StringComparer.Ordinal);
+
         /// <summary>
-        /// The source a part added to the treatment stored under <paramref name="legacyId"/> takes
-        /// (<see cref="StoredDataSourceExtensions.SourceOfAddedPart"/>). The stored siblings are read in the order of
-        /// <see cref="LegacyTreatmentTables.ByCorrelationPrecedence"/>, the one that names the group's correlation id,
-        /// then its state spans, so the answer does not depend on which row a read returned first.
+        /// The sync key a part added to the treatment stored under <paramref name="legacyId"/> takes
+        /// (<see cref="StoredDataSourceExtensions.SyncKeyOfAddedPart"/>). The stored siblings are read table by table
+        /// in the order of <see cref="LegacyTreatmentTables.ByCorrelationPrecedence"/>, the one that names the group's
+        /// correlation id, then its state span, so which sibling decides does not depend on the
+        /// order a read returned the tables' rows in. Rows the caller's history clamp hides are not read.
         /// </summary>
-        public string? SourceOfAddedPart(string? legacyId, string? uploaded)
+        public SyncKey SyncKeyOfAddedPart(string? legacyId, SyncKey uploaded)
         {
             if (legacyId is null)
                 return uploaded;
@@ -2115,9 +2119,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var tables = LegacyTreatmentTables.ByCorrelationPrecedence
                 .SelectMany(table => Records[table.Model])
                 .Where(r => r.LegacyId == legacyId)
-                .Select(r => r.DataSource);
-            var spans = SpanRows.GetValueOrDefault(legacyId, []).Select(r => r.Source);
-            return StoredDataSourceExtensions.SourceOfAddedPart([.. tables, .. spans], uploaded);
+                .Select(r => new SyncKey(r.DataSource, (r as V4Models.ISyncIdentified)?.SyncIdentifier));
+            var spans = SpanRows.GetValueOrDefault(legacyId, []).Select(r => new SyncKey(r.Source, null));
+            return StoredDataSourceExtensions.SyncKeyOfAddedPart([.. tables, .. spans], uploaded);
         }
 
         /// <summary>The live rows read from the table of <typeparamref name="TRecord"/>.</summary>
@@ -2159,7 +2163,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (ids.Length == 0)
             // Stryker disable once Boolean : no legacy id means no stored row, so nothing reads Clamped
             return new StoredRows(
-                new Dictionary<Type, IReadOnlyList<V4Models.IV4Record>>(), new Dictionary<string, HashSet<string>>(), [],
+                new Dictionary<Type, IReadOnlyList<V4Models.IV4Record>>(), [],
                 Clamped: false, new Dictionary<string, List<(string Category, string? Source)>>());
 
         Dictionary<string, List<(string Category, string? Source)>> spanRows;
@@ -2182,9 +2186,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 .Where(r => r.LegacyId is not null)
                 .Select(r => new StoredGroupRow(table.Key, r.LegacyId!, r.CorrelationId)))];
 
-        return new StoredRows(
-            records, spanRows.ToDictionary(s => s.Key, s => s.Value.Select(r => r.Category).ToHashSet(), StringComparer.Ordinal),
-            group, Clamped: lifted is not null, spanRows);
+        return new StoredRows(records, group, Clamped: lifted is not null, spanRows);
     }
 
     /// <summary>
@@ -2496,7 +2498,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var isStored = id is not null && storedCorrelations.ContainsKey(id);
         var deviceId = devices.GetValueOrDefault(batched.Index);
         var patientDeviceId = links.Resolve(deviceId, treatment.Mills);
-        var added = batched.AddedPartSource = stored.SourceOfAddedPart(id, treatment.DataSource);
+        var added = stored.SyncKeyOfAddedPart(id, new SyncKey(treatment.DataSource, treatment.SyncIdentifier));
+        var addedSpanSource = batched.AddedSpanSource = stored.SyncKeyOfAddedPart(id, new SyncKey(SpanSource(treatment), null)).DataSource;
+
+        void TakeAddedKey(V4Models.IV4Record model)
+        {
+            model.DataSource = added.DataSource;
+            if (model is V4Models.ISyncIdentified keyed)
+                keyed.SyncIdentifier = added.SyncIdentifier;
+        }
 
         // A re-resolution that has since become ambiguous cannot displace the stored link.
         T Attributed<T>(T model, IEnumerable<T> storedRows, Action<T, Guid?> setDevice)
@@ -2518,7 +2528,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
             Attributed(bolus, stored.Of<V4Models.Bolus>(), (m, d) => m.DeviceId = d);
             if (StoredUnder(stored.Of<V4Models.Bolus>(), id) is null)
-                bolus.DataSource = added;
+                TakeAddedKey(bolus);
         }
 
         V4Models.CarbIntake? carbs = null;
@@ -2528,7 +2538,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             carbs = Mapped(() => MapToCarbIntake(treatment, correlationId, c.KeepsUploadedEventType));
             if (StoredUnder(stored.Of<V4Models.CarbIntake>(), id) is null && !(isStored && mealCarbs.ContainsKey(id!)))
-                carbs.DataSource = added;
+                TakeAddedKey(carbs);
             if (isStored && StoredUnder(stored.Of<V4Models.CarbIntake>(), id) is null && mealCarbs.GetValueOrDefault(id!) is { Record: var meal } paired)
             {
                 // The keys of carbs the clamp hides are not the writer's to read: the write names their row, or
@@ -2552,7 +2562,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         TRecord? Added<TRecord>(TRecord? model) where TRecord : class, V4Models.IV4Record
         {
             if (model is not null && StoredUnder(stored.Of<TRecord>(), id) is null)
-                model.DataSource = added;
+                TakeAddedKey(model);
             return model;
         }
 
@@ -2579,7 +2589,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             : c.IsExercise ? Mapped(() => BuildExerciseSpan(treatment))
             : null;
         if (span is not null && !(id is not null && stored.SpanKeys.GetValueOrDefault(id)?.Contains(span.Category.ToString()) == true))
-            span.Source = stored.SourceOfAddedPart(id, span.Source);
+            span.Source = addedSpanSource;
 
         if (bolus is not null) models.Boluses.Add(bolus);
         if (carbs is not null && hiddenMeal is { } mealRow)
@@ -2940,7 +2950,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     State = suspended,
                     StartTimestamp = start,
                     EndTimestamp = null,
-                    Source = batched.AddedPartSource ?? SpanSource(treatment),
+                    Source = batched.AddedSpanSource ?? SpanSource(treatment),
                     OriginalId = keyed?.OriginalId ?? forms[0],
                     CreatedAt = transition.ArrivedAt,
                 };

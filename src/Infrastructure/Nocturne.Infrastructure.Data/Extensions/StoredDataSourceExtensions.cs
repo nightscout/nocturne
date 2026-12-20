@@ -51,15 +51,17 @@ public static class StoredDataSourceExtensions
         || (!DataSources.NamesOneUploader(stored) && DataSources.NamesOneUploader(uploaded));
 
     /// <summary>
-    /// The data source a part added to a stored record takes: the one its stored siblings end with after an
-    /// upsert of <paramref name="uploaded"/>, claim included, so one record never holds two sources.
-    /// <paramref name="stored"/> lists the siblings' sources in a fixed order, and the first that names a source
-    /// is the record's.
+    /// The sync key a part added to a stored record takes: the key of the first stored sibling that names a
+    /// source, after the upsert's claim (<see cref="UpsertClaims"/>), which is the key that sibling ends with.
+    /// <paramref name="stored"/> lists the siblings' keys in a fixed order. A part takes the upload's whole
+    /// key when the upload claims the sibling or none names a source, and the sibling's whole key otherwise,
+    /// so the pair <c>(data_source, sync_identifier)</c> is never half kept. Siblings that already disagree
+    /// leave the record under more than one source, and the order says which one the new part follows.
     /// </summary>
-    public static string? SourceOfAddedPart(IEnumerable<string?> stored, string? uploaded)
+    public static SyncKey SyncKeyOfAddedPart(IEnumerable<SyncKey> stored, SyncKey uploaded)
     {
-        var source = stored.FirstOrDefault(s => !string.IsNullOrEmpty(s));
-        return UpsertClaims(source, uploaded) ? uploaded : source;
+        var sibling = stored.FirstOrDefault(k => !string.IsNullOrEmpty(k.DataSource));
+        return UpsertClaims(sibling.DataSource, uploaded.DataSource) ? uploaded : sibling;
     }
 
     private static void Keep(ISourcedEntity entity, bool claimable, Action edit)
@@ -86,3 +88,6 @@ public static class StoredDataSourceExtensions
             restore(stored);
     }
 }
+
+/// <summary>The sync key of a row: where it came from and the identifier that source gave it.</summary>
+public readonly record struct SyncKey(string? DataSource, string? SyncIdentifier);
