@@ -29,7 +29,7 @@ vi.mock("#lib/api/generated/foods.generated.remote.js", () => ({
   updateFood: mocks.updateFood,
   addFavorite: mocks.addFavorite,
   removeFavorite: vi.fn(),
-  getFoodAttributionCount: vi.fn(async () => ({ count: 0 })),
+  getFoodAttributionCount: vi.fn(() => remoteQuery(() => ({ count: 0 }))),
 }));
 vi.mock("./data.remote", () => ({ deleteFood: mocks.deleteFood }));
 

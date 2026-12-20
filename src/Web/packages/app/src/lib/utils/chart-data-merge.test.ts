@@ -335,20 +335,142 @@ describe("replaceWindow", () => {
     ]);
   });
 
-  it("does not duplicate a span that began before the window and is still running", () => {
-    const span = (startIso: string) =>
-      ({
-        id: "p1",
-        startTime: T(startIso),
-        endTime: null,
-      }) as never;
-    const result = replaceWindow(
-      chartData({ pumpModeSpans: [span("2026-08-29T08:00:00Z")] }),
-      chartData({ pumpModeSpans: [span("2026-08-29T10:00:00Z")] }),
-      start
-    );
+  describe.each([
+    "pumpModeSpans",
+    "overrideSpans",
+    "temporaryTargetSpans",
+    "activitySpans",
+    "dataExclusionSpans",
+    "tempBasalSpans",
+    "basalDeliverySpans",
+  ] as const)("%s", (list) => {
+    const span = (id: string, startIso: string, endIso: string | null) =>
+      ({ id, startTime: T(startIso), endTime: endIso && T(endIso) }) as never;
+    const drawn = (older: never[], fresh: never[]) =>
+      replaceWindow(chartData({ [list]: older }), chartData({ [list]: fresh }), start)[list].map(
+        (s) => `${s.id}@${s.startTime.toISOString()}`
+      );
 
-    expect(result.pumpModeSpans).toHaveLength(1);
+    it("loses a span that reached into the window and is gone from the fresh load", () => {
+      expect(drawn([span("a", "2026-08-29T09:00:00Z", "2026-08-29T10:30:00Z")], [])).toEqual([]);
+    });
+
+    it("loses a running span that began before the window and is gone from the fresh load", () => {
+      expect(drawn([span("a", "2026-08-29T08:00:00Z", null)], [])).toEqual([]);
+    });
+
+    it("keeps a span that ended before the window", () => {
+      expect(drawn([span("a", "2026-08-29T08:00:00Z", "2026-08-29T09:59:00Z")], [])).toEqual([
+        "a@2026-08-29T08:00:00.000Z",
+      ]);
+    });
+
+    it("draws a span that ended exactly at the start of the window once, as the server sends it again", () => {
+      expect(
+        drawn(
+          [span("a", "2026-08-29T08:00:00Z", "2026-08-29T10:00:00Z")],
+          [span("a", "2026-08-29T08:00:00Z", "2026-08-29T10:00:00Z")]
+        )
+      ).toEqual(["a@2026-08-29T08:00:00.000Z"]);
+    });
+
+    it("draws a running span that began before the window once, from the fresh load", () => {
+      expect(
+        drawn([span("a", "2026-08-29T08:00:00Z", null)], [span("a", "2026-08-29T08:00:00Z", null)])
+      ).toEqual(["a@2026-08-29T08:00:00.000Z"]);
+    });
+
+    it("draws the fresh spans in time order", () => {
+      expect(
+        drawn(
+          [],
+          [
+            span("c", "2026-08-29T11:30:00Z", null),
+            span("a", "2026-08-29T10:10:00Z", null),
+            span("b", "2026-08-29T10:40:00Z", null),
+          ]
+        )
+      ).toEqual([
+        "a@2026-08-29T10:10:00.000Z",
+        "b@2026-08-29T10:40:00.000Z",
+        "c@2026-08-29T11:30:00.000Z",
+      ]);
+    });
+
+    it("draws a span moved on another device once, at its new time", () => {
+      expect(
+        drawn(
+          [span("a", "2026-08-29T08:00:00Z", "2026-08-29T09:00:00Z")],
+          [span("a", "2026-08-29T10:30:00Z", "2026-08-29T11:00:00Z")]
+        )
+      ).toEqual(["a@2026-08-29T10:30:00.000Z"]);
+    });
+  });
+
+  describe("profileSpans, which the server cuts at the window's start", () => {
+    const segment = (id: string, startIso: string, endIso: string | null) =>
+      ({ id, startTime: T(startIso), endTime: endIso && T(endIso) }) as never;
+    const refresh = (older: never[], fresh: never[], at = start) =>
+      replaceWindow(chartData({ profileSpans: older }), chartData({ profileSpans: fresh }), at);
+    const bounds = (result: ReturnType<typeof refresh>) =>
+      result.profileSpans.map(
+        (s) => `${s.id}:${s.startTime.toISOString()}/${s.endTime?.toISOString() ?? "open"}`
+      );
+
+    it("cuts an older segment at the window start and draws the fresh one after it", () => {
+      const older = [segment("act:A", "2026-08-29T06:00:00Z", "2026-08-29T11:00:00Z")];
+      const result = refresh(older, [
+        segment("act:2026-08-29T10:00:00.000Z", "2026-08-29T10:00:00Z", "2026-08-29T12:00:00Z"),
+      ]);
+
+      expect(bounds(result)).toEqual([
+        "act:A:2026-08-29T06:00:00.000Z/2026-08-29T10:00:00.000Z",
+        "act:2026-08-29T10:00:00.000Z:2026-08-29T10:00:00.000Z/2026-08-29T12:00:00.000Z",
+      ]);
+      expect((older[0] as { endTime: Date }).endTime.toISOString()).toBe(
+        "2026-08-29T11:00:00.000Z"
+      );
+    });
+
+    it("leaves no gap before the window after repeated refreshes", () => {
+      const first = refresh(
+        [segment("act:A", "2026-08-29T06:00:00Z", "2026-08-29T10:00:00Z")],
+        [segment("act:S1", "2026-08-29T10:00:00Z", "2026-08-29T10:30:00Z")]
+      );
+      const later = T("2026-08-29T10:05:00Z").getTime();
+      const second = refresh(
+        first.profileSpans as never[],
+        [segment("act:S2", "2026-08-29T10:05:00Z", "2026-08-29T10:35:00Z")],
+        later
+      );
+
+      expect(bounds(second)).toEqual([
+        "act:A:2026-08-29T06:00:00.000Z/2026-08-29T10:00:00.000Z",
+        "act:S1:2026-08-29T10:00:00.000Z/2026-08-29T10:05:00.000Z",
+        "act:S2:2026-08-29T10:05:00.000Z/2026-08-29T10:35:00.000Z",
+      ]);
+    });
+
+    it("replaces, and does not cut, an older segment whose id the fresh load holds", () => {
+      const result = refresh(
+        [segment("act:A", "2026-08-29T06:00:00Z", null)],
+        [segment("act:A", "2026-08-29T06:00:00Z", "2026-08-29T10:30:00Z")]
+      );
+
+      expect(bounds(result)).toEqual(["act:A:2026-08-29T06:00:00.000Z/2026-08-29T10:30:00.000Z"]);
+    });
+
+    it("drops an older segment that starts exactly at the window start and is gone from the fresh load", () => {
+      expect(
+        bounds(refresh([segment("act:B", "2026-08-29T10:00:00Z", "2026-08-29T11:00:00Z")], []))
+      ).toEqual([]);
+    });
+
+    it("drops an older segment that starts inside the window and is gone from the fresh load", () => {
+      expect(
+        bounds(refresh([segment("act:B", "2026-08-29T10:20:00Z", "2026-08-29T11:00:00Z")], []))
+      ).toEqual([]);
+    });
   });
 
   describe("a marked period", () => {
@@ -659,7 +781,8 @@ describe("a moment shared by two markers with ids", () => {
 });
 
 describe("spans without an id", () => {
-  const span = (iso: string) => ({ id: "", startTime: new Date(iso), endTime: null }) as never;
+  const span = (iso: string, endIso: string | null = null) =>
+    ({ id: "", startTime: new Date(iso), endTime: endIso && new Date(endIso) }) as never;
   const boundary = new Date("2026-08-29T10:00:00Z").getTime();
 
   it("mergeChartData keeps every one", () => {
@@ -673,7 +796,12 @@ describe("spans without an id", () => {
 
   it("replaceWindow keeps older ones beside the fresh ones", () => {
     const result = replaceWindow(
-      chartData({ pumpModeSpans: [span("2026-08-29T04:00:00Z"), span("2026-08-29T05:00:00Z")] }),
+      chartData({
+        pumpModeSpans: [
+          span("2026-08-29T04:00:00Z", "2026-08-29T04:30:00Z"),
+          span("2026-08-29T05:00:00Z", "2026-08-29T05:30:00Z"),
+        ],
+      }),
       chartData({ pumpModeSpans: [span("2026-08-29T11:00:00Z")] }),
       boundary
     );

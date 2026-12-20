@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
 import { GlycemicVariabilityStatus, TimeZoneUnavailableReason } from "#lib/api/index.js";
+import { deferredQuery } from "#lib/test-stubs/remote-resource.js";
 import { reactiveFields } from "#lib/test-stubs/reactive-fields.svelte.js";
 
 const statistics = vi.hoisted(() => ({ resolve: (_stats: unknown) => {} }));
@@ -16,10 +17,11 @@ vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
   };
 });
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
-  getMultiPeriodStatistics: () =>
-    new Promise((resolve) => {
-      statistics.resolve = resolve;
-    }),
+  getMultiPeriodStatistics: () => {
+    const held = deferredQuery<unknown>();
+    statistics.resolve = held.settle;
+    return held.query;
+  },
 }));
 
 import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";

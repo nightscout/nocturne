@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import * as stubs from "./remote-resource";
@@ -18,7 +18,12 @@ import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
  * module that answers no query are not queries. `contextResource` answers one, so its module counts
  * as a remote module. A query is also built by hand when a member only a query has (`refresh`,
  * `set`, `withOverride`) is put onto a value, by assignment or by `Object.assign`: a promise given
- * a `refresh` stands in for a query that `remoteQuery` or `deferredQuery` states in one call.
+ * a `refresh` stands in for a query that `remoteQuery` or `deferredQuery` states in one call. A
+ * query is also mocked wrongly when a member that the module declares with `query(...)` answers a
+ * bare promise (an `async` function, `Promise.resolve(...)`, `mockResolvedValue`, a held promise):
+ * a component calls `refresh` and reads `current` on it, which a promise lacks. A command or a form
+ * is called for its promise, so those answer one. The module's own source says which a member is; a
+ * module whose source is not on disk, as a generated one before the client is built, is not read.
  *
  * A `$app/navigation` mock spreads `importOriginal`, which is the stub in `app-navigation.ts`, and
  * overrides only what the test watches. A mock that lists its own exports breaks, with an ESM
@@ -33,6 +38,16 @@ const ALLOWED: Record<string, string> = {
     "the test counts the reads its page awaits on the server, where reading `current` starts none; the shared stub starts the read on that access, as the browser does",
 };
 
+/**
+ * Files that answer a query with a bare promise on purpose, read only by the bare-promise rule. A
+ * `*.remote.test.ts` file needs no entry: it tests a remote function, which awaits the queries it
+ * calls.
+ */
+const BARE_PROMISE_ALLOWED: Record<string, string> = {
+  "routes/layout-load.test.ts": "the layout's load awaits the query it reads",
+};
+const TESTS_A_REMOTE_FUNCTION = /\.remote\.test\.ts$/;
+
 /** The modules whose functions answer a query. */
 const REMOTE_MODULE = /(\.remote|\/resource-context\.svelte)(\.js|\.ts)?$/;
 /** What only a query carries, so that a value given one is a query built by hand. */
@@ -43,6 +58,11 @@ const QUERY_SIBLINGS = new Set(["loading", "error", "ready", "refresh", "then", 
 interface Scan {
   navigationMocks: number;
   remoteMocks: number;
+  /**
+   * The mocked generated remote modules that declare at least one query: a count above 0 shows the
+   * rule reads them.
+   */
+  generatedQueryMocks: number;
   problems: string[];
 }
 
@@ -407,8 +427,299 @@ function isAnswer(expression: ts.Node): boolean {
   return !(ts.isCallExpression(call) && VALUE_CALLERS.has(callerName(call)));
 }
 
-function scan(fileName: string, text: string): Scan {
-  const result: Scan = { navigationMocks: 0, remoteMocks: 0, problems: [] };
+/** The files a mocked module can be read from: a path under `lib` by its alias, or a relative one. */
+function moduleSource(fileName: string, specifier: string): string | null {
+  const base = specifier.startsWith("#lib/")
+    ? join(SRC, "lib", specifier.slice("#lib/".length))
+    : specifier.startsWith("#routes/")
+      ? join(SRC, "routes", specifier.slice("#routes/".length))
+      : specifier.startsWith(".")
+        ? join(SRC, dirname(fileName), specifier)
+        : null;
+  const path = base && base.replace(/\.js$/, ".ts");
+  return path && existsSync(path) ? readFileSync(path, "utf8") : null;
+}
+
+const queryExportsCache = new Map<string, Set<string>>();
+
+/** The exports a module declares as `query(...)` or `query.batch(...)`, not `command` or `form`. */
+function queryExports(fileName: string, specifier: string): Set<string> {
+  const text = moduleSource(fileName, specifier);
+  if (text === null) return new Set();
+  const cached = queryExportsCache.get(text);
+  if (cached) return cached;
+  const names = new Set<string>();
+  const file = parseTypeScript("module.ts", text);
+  for (const statement of file.statements) {
+    if (
+      !ts.isVariableStatement(statement) ||
+      !statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
+    ) {
+      continue;
+    }
+    for (const declaration of statement.declarationList.declarations) {
+      const init = declaration.initializer && unwrap(declaration.initializer);
+      if (!init || !ts.isCallExpression(init) || !ts.isIdentifier(declaration.name)) continue;
+      const callee = init.expression;
+      if (
+        (ts.isIdentifier(callee) && callee.text === "query") ||
+        (ts.isPropertyAccessExpression(callee) &&
+          ts.isIdentifier(callee.expression) &&
+          callee.expression.text === "query")
+      ) {
+        names.add(declaration.name.text);
+      }
+    }
+  }
+  queryExportsCache.set(text, names);
+  return names;
+}
+
+const PROMISE_MOCK = /^mockResolvedValue(Once)?$/;
+const FUNCTION_MOCK = /^mockReturnValue(Once)?$|^mockImplementation(Once)?$/;
+const PROMISE_MEMBERS = new Set(["then", "catch", "finally"]);
+
+/**
+ * True for an expression that is a promise: `Promise.resolve(...)`, `new Promise(...)`, a chain on
+ * one, or a name or a member (`holder.next`) that the file declares or assigns as one.
+ */
+function isPromise(
+  expression: ts.Expression,
+  file: ts.SourceFile,
+  seen = new Set<string>()
+): boolean {
+  const value = unwrap(expression);
+  if (ts.isNewExpression(value)) {
+    return ts.isIdentifier(value.expression) && value.expression.text === "Promise";
+  }
+  if (ts.isConditionalExpression(value)) {
+    return isPromise(value.whenTrue, file, seen) || isPromise(value.whenFalse, file, seen);
+  }
+  if (ts.isCallExpression(value)) {
+    const callee = value.expression;
+    return (
+      ts.isPropertyAccessExpression(callee) &&
+      ((ts.isIdentifier(callee.expression) &&
+        callee.expression.text === "Promise" &&
+        ["resolve", "reject", "all", "allSettled", "race"].includes(callee.name.text)) ||
+        (PROMISE_MEMBERS.has(callee.name.text) && isPromise(callee.expression, file, seen)))
+    );
+  }
+  const reference = ts.isIdentifier(value)
+    ? value.text
+    : ts.isPropertyAccessExpression(value) && ts.isIdentifier(value.expression)
+      ? `${value.expression.text}.${value.name.text}`
+      : null;
+  if (reference === null || seen.has(reference)) return false;
+  seen.add(reference);
+  return declarationsOf(reference, file).some((declared) => isPromise(declared, file, seen));
+}
+
+/**
+ * Every expression the file gives a name or a `holder.member`: a declaration, a property of the
+ * literal a declaration or a `vi.hoisted` holds, a binding taken from a `vi.hoisted` literal, or an
+ * assignment.
+ */
+function declarationsOf(reference: string, file: ts.SourceFile): ts.Expression[] {
+  const [name, member] = reference.split(".");
+  const found: ts.Expression[] = [];
+  const takeFrom = (initialiser: ts.Expression, property: string | undefined) => {
+    for (const literal of heldLiterals(initialiser) ?? []) {
+      for (const entry of literal.properties) {
+        if (propertyName(entry) !== property) continue;
+        if (ts.isPropertyAssignment(entry)) found.push(entry.initializer);
+      }
+    }
+  };
+  const walk = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && node.initializer) {
+      if (ts.isIdentifier(node.name) && node.name.text === name) {
+        if (member === undefined) found.push(node.initializer);
+        else takeFrom(node.initializer, member);
+      } else if (ts.isObjectBindingPattern(node.name) && member === undefined) {
+        for (const element of node.name.elements) {
+          const local = ts.isIdentifier(element.name) ? element.name.text : null;
+          if (local === name)
+            takeFrom(node.initializer, (element.propertyName ?? element.name).getText());
+        }
+      }
+    } else if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+    ) {
+      const target = unwrap(node.left);
+      const assigned =
+        member === undefined
+          ? ts.isIdentifier(target) && target.text === name
+          : ts.isPropertyAccessExpression(target) &&
+            ts.isIdentifier(target.expression) &&
+            target.expression.text === name &&
+            target.name.text === member;
+      if (assigned) found.push(node.right);
+    }
+    ts.forEachChild(node, walk);
+  };
+  walk(file);
+  return found;
+}
+
+/** True for a function that is `async`, or that returns a promise. */
+function answersPromise(fn: ts.Expression, file: ts.SourceFile): boolean {
+  const value = unwrap(fn);
+  if (!isFactory(value)) return false;
+  if (value.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)) return true;
+  if (!ts.isBlock(value.body)) return isPromise(value.body, file);
+  let found = false;
+  const walk = (node: ts.Node): void => {
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isReturnStatement(node) && node.expression && isPromise(node.expression, file)) {
+      found = true;
+    }
+    ts.forEachChild(node, walk);
+  };
+  walk(value.body);
+  return found;
+}
+
+/** The `vi.fn` or `vi.mocked` call's argument, or the expression itself, with the mock stripped. */
+function spyTarget(expression: ts.Expression): ts.Expression {
+  const value = unwrap(expression);
+  return ts.isCallExpression(value) &&
+    ts.isPropertyAccessExpression(value.expression) &&
+    ts.isIdentifier(value.expression.expression) &&
+    value.expression.expression.text === "vi" &&
+    value.expression.name.text === "mocked" &&
+    value.arguments[0]
+    ? unwrap(value.arguments[0])
+    : value;
+}
+
+/**
+ * True for a mocked member that answers a bare promise: an `async` function or one that returns a
+ * promise, a `vi.fn` of one, or a spy given `mockResolvedValue`, or a promise or such a function by
+ * `mockReturnValue` or `mockImplementation`. A name is read through what the file declares for it.
+ */
+function mockAnswersPromise(
+  expression: ts.Expression,
+  file: ts.SourceFile,
+  seen = new Set<string>()
+): boolean {
+  const value = unwrap(expression);
+  if (isFactory(value)) return answersPromise(value, file);
+  if (ts.isIdentifier(value)) {
+    if (seen.has(value.text)) return false;
+    seen.add(value.text);
+    return declarationsOf(value.text, file).some((declared) =>
+      mockAnswersPromise(declared, file, seen)
+    );
+  }
+  if (!ts.isCallExpression(value)) return false;
+  const callee = value.expression;
+  const name = callerName(value);
+  if (name === "fn") return !!value.arguments[0] && answersPromise(value.arguments[0], file);
+  if (!ts.isPropertyAccessExpression(callee)) return false;
+  if (PROMISE_MOCK.test(name)) return true;
+  if (FUNCTION_MOCK.test(name)) {
+    const given = value.arguments[0];
+    return (
+      (!!given && (isPromise(given, file) || answersPromise(given, file))) ||
+      mockAnswersPromise(callee.expression, file, seen)
+    );
+  }
+  return false;
+}
+
+/** The spy a member forwards to, as `(...args) => spy(...args)`. */
+function forwardedSpy(expression: ts.Expression): string | null {
+  const value = unwrap(expression);
+  if (!isFactory(value) || ts.isBlock(value.body)) return null;
+  const call = unwrap(value.body);
+  return ts.isCallExpression(call) &&
+    ts.isIdentifier(call.expression) &&
+    !VALUE_CALLERS.has(call.expression.text)
+    ? call.expression.text
+    : null;
+}
+
+/**
+ * The members of the remote mocks in a file that a query answers as a bare promise, by name: those
+ * the mock's factory lists, and the calls later given to a spy of one.
+ */
+function bareQueryAnswers(
+  fileName: string,
+  file: ts.SourceFile
+): { found: ts.Node[]; generatedQueryMocks: number } {
+  const found: ts.Node[] = [];
+  const queries = new Set<string>();
+  const mockedQueryModules = new Set<string>();
+  const walkMocks = (node: ts.Node): void => {
+    const module = mockedModule(node);
+    if (module !== null && ts.isCallExpression(node)) {
+      const factory = node.arguments[1];
+      const read = REMOTE_MODULE.test(module) ? queryExports(fileName, module) : new Set<string>();
+      if (read.size > 0) mockedQueryModules.add(module);
+      if (read.size > 0 && isFactory(factory)) {
+        for (const object of returnedObjects(factory)) {
+          for (const property of object.properties) {
+            const name = propertyName(property);
+            if (name === null || !read.has(name)) continue;
+            queries.add(name);
+            const forwarded =
+              ts.isPropertyAssignment(property) && forwardedSpy(property.initializer);
+            if (forwarded) queries.add(forwarded);
+            const answers = ts.isMethodDeclaration(property)
+              ? !!property.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)
+              : ts.isShorthandPropertyAssignment(property)
+                ? mockAnswersPromise(property.name, file)
+                : ts.isPropertyAssignment(property) &&
+                  mockAnswersPromise(property.initializer, file);
+            if (answers) found.push(property);
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, walkMocks);
+  };
+  walkMocks(file);
+  for (const statement of file.statements) {
+    const named =
+      ts.isImportDeclaration(statement) &&
+      ts.isStringLiteralLike(statement.moduleSpecifier) &&
+      mockedQueryModules.has(statement.moduleSpecifier.text) &&
+      statement.importClause?.namedBindings;
+    if (!named || !ts.isNamedImports(named)) continue;
+    for (const element of named.elements) {
+      if (queries.has((element.propertyName ?? element.name).text)) queries.add(element.name.text);
+    }
+  }
+
+  const walkCalls = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+      const spied = spyTarget(node.expression.expression);
+      const method = node.expression.name.text;
+      const given = node.arguments[0];
+      if (
+        ts.isIdentifier(spied) &&
+        queries.has(spied.text) &&
+        given &&
+        (PROMISE_MOCK.test(method) ||
+          (FUNCTION_MOCK.test(method) && (isPromise(given, file) || answersPromise(given, file))))
+      ) {
+        found.push(node);
+      }
+    }
+    ts.forEachChild(node, walkCalls);
+  };
+  walkCalls(file);
+  return {
+    found,
+    generatedQueryMocks: [...mockedQueryModules].filter((module) => module.includes("/generated/"))
+      .length,
+  };
+}
+
+function scan(fileName: string, text: string, honourExemptions = true): Scan {
+  const result: Scan = { navigationMocks: 0, remoteMocks: 0, generatedQueryMocks: 0, problems: [] };
   const file = parseTypeScript(fileName, text);
 
   const walk = (node: ts.Node): void => {
@@ -447,6 +758,17 @@ function scan(fileName: string, text: string): Scan {
         `${fileName}:${line + 1}: a query member given to a value in a test that mocks a remote module, use remoteQuery, deferredQuery or pendingQuery from remote-resource`
       );
     }
+    const bare = bareQueryAnswers(fileName, file);
+    result.generatedQueryMocks = bare.generatedQueryMocks;
+    const awaited =
+      honourExemptions &&
+      (TESTS_A_REMOTE_FUNCTION.test(fileName) || fileName in BARE_PROMISE_ALLOWED);
+    for (const answer of awaited ? [] : bare.found) {
+      const { line } = file.getLineAndCharacterOfPosition(answer.getStart());
+      result.problems.push(
+        `${fileName}:${line + 1}: a remote query answers a bare promise, use remoteQuery, deferredQuery or remoteQueryError from remote-resource`
+      );
+    }
   }
   return result;
 }
@@ -455,18 +777,26 @@ describe("remote and navigation stand-ins", () => {
   it(
     "come from the shared stubs in every test",
     () => {
-      const total: Scan = { navigationMocks: 0, remoteMocks: 0, problems: [] };
+      const total: Scan = {
+        navigationMocks: 0,
+        remoteMocks: 0,
+        generatedQueryMocks: 0,
+        problems: [],
+      };
       for (const file of sourceFiles(SRC, { extensions: [".test.ts"] })) {
         const name = relative(SRC, file).replaceAll("\\", "/");
         if (name === SELF || name in ALLOWED) continue;
         const found = scan(name, readFileSync(file, "utf8"));
         total.navigationMocks += found.navigationMocks;
         total.remoteMocks += found.remoteMocks;
+        total.generatedQueryMocks += found.generatedQueryMocks;
         total.problems.push(...found.problems);
       }
 
       expect(total.navigationMocks).toBeGreaterThan(0);
       expect(total.remoteMocks).toBeGreaterThan(0);
+      if (existsSync(join(SRC, "lib/api/generated")))
+        expect(total.generatedQueryMocks).toBeGreaterThan(0);
       expect(total.problems).toEqual([]);
     },
     TREE_SCAN_TIMEOUT_MS
@@ -476,6 +806,10 @@ describe("remote and navigation stand-ins", () => {
     for (const name of Object.keys(ALLOWED)) {
       const found = scan(name, readFileSync(join(SRC, name), "utf8"));
       expect(found.problems, name).not.toEqual([]);
+    }
+    for (const name of Object.keys(BARE_PROMISE_ALLOWED)) {
+      const found = scan(name, readFileSync(join(SRC, name), "utf8"), false);
+      expect(found.problems.join("\n"), name).toContain("answers a bare promise");
     }
   });
 
@@ -793,6 +1127,131 @@ describe("remote and navigation stand-ins", () => {
         ).toEqual([]);
       }
     );
+
+    describe("a query that answers a bare promise", () => {
+      const QUERY = `vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: ANSWER }));`;
+      const answering = (answer: string) => QUERY.replace("ANSWER", answer);
+
+      it.each([
+        ["an async function", `vi.fn(async () => 1)`],
+        ["a bare async function", `async () => 1`],
+        ["Promise.resolve", `vi.fn(() => Promise.resolve(1))`],
+        ["Promise.reject", `() => Promise.reject(new Error("no"))`],
+        ["a new Promise", `() => new Promise(() => {})`],
+        ["a promise returned from a block", `() => { return Promise.resolve(1); }`],
+        ["a resolved spy", `vi.fn().mockResolvedValue(1)`],
+        ["a spy given a promise", `vi.fn().mockReturnValue(Promise.resolve(1))`],
+        ["a spy given an async implementation", `vi.fn().mockImplementation(async () => 1)`],
+        ["a spy with a held promise", `vi.fn(() => held.next)`],
+      ])("flags %s", (_name, answer) => {
+        const found = problemsOf(
+          `const held = { next: Promise.resolve(1) };\n${answering(answer)}`
+        );
+        expect(found).toHaveLength(1);
+        expect(found[0]).toContain("answers a bare promise");
+      });
+
+      it("flags a hoisted spy and a promise a held member is assigned later", () => {
+        const found = problemsOf(`const { getChartData } = vi.hoisted(() => ({
+          getChartData: vi.fn(() => Promise.resolve(1)),
+        }));
+        vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData }));`);
+        expect(found).toHaveLength(1);
+        const held = problemsOf(`const holder = vi.hoisted(() => ({ next: null }));
+        holder.next = new Promise(() => {});
+        ${answering("vi.fn(() => holder.next)")}`);
+        expect(held).toHaveLength(1);
+      });
+
+      it.each([
+        ["mockResolvedValue", `getChartData.mockResolvedValue(1);`],
+        [
+          "mockReturnValueOnce of a promise",
+          `vi.mocked(getChartData).mockReturnValueOnce(Promise.reject(new Error("no")));`,
+        ],
+        [
+          "mockImplementation of an async function",
+          `getChartData.mockImplementation(async () => 1);`,
+        ],
+      ])("flags a spy later given %s", (_name, call) => {
+        expect(
+          problemsOf(`${answering("vi.fn(() => remoteQuery(() => 1))")}\n${call}`)
+        ).toHaveLength(1);
+      });
+
+      it.each([
+        ["a query stub", `vi.fn(() => remoteQuery(() => 1))`],
+        ["a deferred query", `() => deferredQuery().query`],
+        ["a query error", `() => remoteQueryError(new Error("no"))`],
+        ["a pending query", `vi.fn(() => pendingQuery())`],
+        ["a bare spy", `vi.fn()`],
+        ["a held query", `vi.fn(() => held.next)`],
+      ])("accepts %s", (_name, answer) => {
+        expect(
+          problemsOf(`const held = { next: remoteQuery(() => 1) };\n${answering(answer)}`)
+        ).toEqual([]);
+      });
+
+      it.each([
+        [
+          "a command",
+          `vi.mock("#lib/api/user-preferences.remote.js", () => ({ updateDisplayPreferences: async () => 1 }));`,
+        ],
+        [
+          "a member that is no export of the module",
+          `vi.mock("#lib/api/chart-data.remote.js", () => ({ other: async () => 1 }));`,
+        ],
+        [
+          "a module whose source is not on disk",
+          `vi.mock("#lib/api/missing.remote.js", () => ({ getChartData: async () => 1 }));`,
+        ],
+        [
+          "a mock of a module that is not remote",
+          `vi.mock("#lib/api/fresh-query.js", () => ({ getChartData: async () => 1 }));`,
+        ],
+      ])("accepts %s", (_name, source) => {
+        expect(problemsOf(source)).toEqual([]);
+      });
+
+      it.each([
+        [
+          "an aliased import",
+          `import { getChartData as load } from "#lib/api/chart-data.remote.js";
+          ${'vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: vi.fn(() => remoteQuery(() => 1)) }));'}
+          vi.mocked(load).mockResolvedValueOnce(1);`,
+        ],
+        [
+          "a spy under another name",
+          `const spy = vi.fn();
+          vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: (...a) => spy(...a) }));
+          spy.mockResolvedValue(1);`,
+        ],
+      ])("flags a promise given through %s", (_name, source) => {
+        expect(problemsOf(source)).toHaveLength(1);
+      });
+
+      it("exempts a test of a remote function, and only from this rule", () => {
+        const source = `vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: async () => 1 }));`;
+        expect(scan("lib/a.remote.test.ts", source).problems).toEqual([]);
+        expect(scan("lib/a.test.ts", source).problems).toHaveLength(1);
+        expect(
+          scan(
+            "lib/a.remote.test.ts",
+            `${source}\nvi.mock("./data.remote", () => ({ getY: () => ({ current: 1, loading: false }) }));`
+          ).problems
+        ).toHaveLength(1);
+      });
+
+      it("reads a query from the module's own source, not from its name", () => {
+        expect(queryExports("a.test.ts", "#lib/api/chart-data.remote.js")).toEqual(
+          new Set(["getChartData"])
+        );
+        expect(queryExports("a.test.ts", "#lib/api/missing.remote.js")).toEqual(new Set());
+        expect(queryExports("a.test.ts", "#lib/api/user-preferences.remote.js")).not.toContain(
+          "updateDisplayPreferences"
+        );
+      });
+    });
 
     it("accepts a query from the shared stubs", () => {
       expect(

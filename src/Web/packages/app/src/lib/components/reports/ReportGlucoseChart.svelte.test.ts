@@ -1,17 +1,18 @@
+import { deferredQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
 
 const { getChartData } = vi.hoisted(() => ({
   getChartData: vi.fn((_window: { startTime: number; endTime: number }) =>
-    Promise.resolve(transformed())
+    remoteQuery(() => transformed())
   ),
 }));
 
 vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData }));
 vi.mock("#lib/api/predictions.remote.js", () => ({
-  getPredictions: vi.fn(async () => null),
-  getPredictionStatus: vi.fn(async () => ({ available: false })),
+  getPredictions: vi.fn(() => remoteQuery(() => null)),
+  getPredictionStatus: vi.fn(() => remoteQuery(() => ({ available: false }))),
 }));
 
 import { transformChartData } from "@nocturne/charts/core";
@@ -60,23 +61,23 @@ describe("ReportGlucoseChart", () => {
       .map(Number);
 
   it("stays blank until the data arrives, then has its axis with no readings", async () => {
-    let answer!: (data: ReturnType<typeof transformed>) => void;
+    const held = deferredQuery<ReturnType<typeof transformed>>();
     getChartData.mockClear();
-    getChartData.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    getChartData.mockReturnValueOnce(held.query);
     const { container } = render(Harness, { props: { from, to, insulin: false } });
     await vi.waitFor(() => expect(getChartData).toHaveBeenCalled());
 
     expect(page.getByTestId("over").elements()).toHaveLength(0);
     expect(container.querySelector(".lc-axis-tick-label")).toBeNull();
 
-    answer(transformed());
+    held.settle(transformed());
 
     await expect.element(page.getByTestId("over")).toBeInTheDocument();
     await expect.poll(() => Math.max(...glucoseTicks(container))).toBe(250);
   });
 
   it("shows a load error in the plot", async () => {
-    getChartData.mockReturnValueOnce(Promise.reject(new Error("offline")));
+    getChartData.mockReturnValueOnce(remoteQueryError(new Error("offline")));
     render(Harness, { props: { from, to, insulin: false } });
 
     await expect
