@@ -46,7 +46,7 @@ describe("SkippedRecordsNote", () => {
     await expect
       .element(
         page.getByText(
-          "1 record was not added because a record from another source uses its ID. That record stays."
+          "1 record was not added because a record from another source has the same ID. Nocturne keeps the record from the other source."
         )
       )
       .toBeVisible();
@@ -58,7 +58,7 @@ describe("SkippedRecordsNote", () => {
     await expect
       .element(
         page.getByText(
-          "2 records were not added because records from another source use their IDs. Those records stay."
+          "2 records were not added because records from another source have the same IDs. Nocturne keeps the records from the other source."
         )
       )
       .toBeVisible();

@@ -97,6 +97,34 @@ describe("RepullHistoryCard", () => {
     await expect.element(browser.getByText("Glucose: 412")).toBeVisible();
   });
 
+  it("says how many re-pulled records another source holds", async () => {
+    resetImpl = async () => ({ ...ok, itemsHeldByAnotherSource: 3 });
+    renderCard();
+
+    await browser.getByLabelText("Download from").fill("2026-07-01");
+    await browser.getByTestId("repull-history-start").click();
+    await browser.getByRole("button", { name: "Download history" }).last().click();
+
+    await expect
+      .element(
+        browser.getByText(
+          "3 records were not added because records from another source have the same IDs. Nocturne keeps the records from the other source."
+        )
+      )
+      .toBeVisible();
+  });
+
+  it("mentions no other source when the re-pull held nothing back", async () => {
+    renderCard();
+
+    await browser.getByLabelText("Download from").fill("2026-07-01");
+    await browser.getByTestId("repull-history-start").click();
+    await browser.getByRole("button", { name: "Download history" }).last().click();
+
+    await expect.element(browser.getByText("Glucose: 412")).toBeVisible();
+    await expect.element(browser.getByText(/another source/)).not.toBeInTheDocument();
+  });
+
   it("offers every data type when the connector declares none", async () => {
     supportedDataTypes = undefined;
     renderCard();

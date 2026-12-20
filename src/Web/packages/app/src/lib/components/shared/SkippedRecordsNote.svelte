@@ -53,8 +53,8 @@
 {#if heldByAnotherSource > 0}
   <p class={className}>
     {plural(heldByAnotherSource, [
-      "# record was not added because a record from another source uses its ID. That record stays.",
-      "# records were not added because records from another source use their IDs. Those records stay.",
+      "# record was not added because a record from another source has the same ID. Nocturne keeps the record from the other source.",
+      "# records were not added because records from another source have the same IDs. Nocturne keeps the records from the other source.",
     ])}
   </p>
 {/if}

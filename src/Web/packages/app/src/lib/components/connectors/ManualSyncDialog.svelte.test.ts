@@ -201,7 +201,9 @@ describe("ManualSyncDialog", () => {
 
     await expect
       .element(
-        page.getByText(/2 records were not added because records from another source use their IDs/)
+        page.getByText(
+          /2 records were not added because records from another source have the same IDs/
+        )
       )
       .toBeVisible();
   });
