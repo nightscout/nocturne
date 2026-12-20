@@ -1,8 +1,6 @@
 using System.Runtime.CompilerServices;
-using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 
@@ -154,9 +152,6 @@ internal sealed class BasalSegmentService : IBasalSegmentService
         }
 
         private string? TimeZoneAt(long mills, string? switchTimezone) =>
-            ScheduleTimeHelper.TimezoneOf(
-                PatientTimezone,
-                switchTimezone,
-                ProfileVersionCache.ActiveAt(Settings, mills.ToUtcDateTime())?.Timezone);
+            ActiveSchedule.TimezoneAt(PatientTimezone, switchTimezone, Settings, mills);
     }
 }
