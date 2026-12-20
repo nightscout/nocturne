@@ -164,7 +164,7 @@
       <DeviceEventMarkers />
     {/if}
     {#if legend.scheduledTrackers}
-      <TrackerMarkers />
+      <TrackerMarkers showTime={showAxes} />
     {/if}
   {/snippet}
 </GlucoseChartShell>
