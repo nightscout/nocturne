@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
@@ -237,7 +238,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             var shown = (await ctx.SensorGlucose.AsNoTracking()
                     .ExcludeDuplicates()
                     .Trusted()
-                    .Where(e => ids.Contains(e.Id) && !e.IsSecondaryStream)
+                    .Where(e => ids.Contains(e.Id))
+                    .Where(Canonical)
                     .Select(e => e.Id)
                     .ToListAsync(ct))
                 .ToHashSet();
@@ -425,6 +427,14 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 : query.InObservationOrder(descending));
     }
 
+    /// <summary>The readings that stand for their bucket: not the secondary stream's.</summary>
+    private static readonly Expression<Func<SensorGlucoseEntity, bool>> Canonical = e => !e.IsSecondaryStream;
+
+    /// <inheritdoc/>
+    /// <remarks>Leaves out a reading a later change of the write made secondary again.</remarks>
+    protected override IQueryable<SensorGlucoseEntity> Announceable(IQueryable<SensorGlucoseEntity> rows) =>
+        rows.Where(Canonical);
+
     /// <remarks>
     /// With <paramref name="includeDeleted"/>, a deleted or untrusted reading is kept whichever stream it was, as
     /// <see cref="GetCanonicalModifiedSinceAsync"/> keeps it.
@@ -437,7 +447,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         if (streams != GlucoseStreams.All)
             query = includeDeleted
                 ? query.CanonicalOrDeliveredAsDeleted()
-                : query.Where(e => !e.IsSecondaryStream);
+                : query.Where(Canonical);
         if (streams == GlucoseStreams.CanonicalExcludingEphemeral)
             query = query.Where(e => e.DataSource == null
                 || (e.DataSource != DataSources.DemoService && e.DataSource != DataSources.Testing));
