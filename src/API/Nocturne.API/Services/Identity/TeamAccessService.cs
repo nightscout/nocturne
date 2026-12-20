@@ -102,7 +102,7 @@ public sealed class TeamAccessService(
 
         var validation = await roles.ValidateRoleGrantAsync(grant.TenantId, grant.RoleIds, site.Scopes, ct);
         if (!validation.Ok)
-            return new TeamAccessApproval(null, validation.ErrorCode == RoleGrantValidation.ForeignRole
+            return new TeamAccessApproval(null, validation.Refusal.Code == RoleGrantValidation.ForeignRole
                 ? TeamAccessRefusal.RoleNotInTenant
                 : TeamAccessRefusal.RoleWiderThanApprover);
 

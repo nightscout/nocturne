@@ -143,7 +143,7 @@ public sealed class AccessRequestServiceTests : IDisposable
     public async Task Approve_whenTheRolesExceedTheApprover_writesNothing()
     {
         var requestorId = await SeedPendingRequestAsync();
-        var refusal = new RoleGrantValidation(false, RoleGrantValidation.ExceedsGranter, "no");
+        var refusal = RoleGrantValidation.Refused(RoleGrantValidation.ExceedsGranter, "no");
         _roles
             .Setup(s => s.ValidateRoleGrantAsync(
                 It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<string>>(),
@@ -152,7 +152,7 @@ public sealed class AccessRequestServiceTests : IDisposable
 
         var result = await Approve(requestorId, roleIds: [Guid.CreateVersion7()]);
 
-        result.Should().Be(new ApproveAccessRequestResult(ApproveAccessRequestOutcome.RoleGrantRefused, refusal));
+        result.Should().Be(new ApproveAccessRequestResult(ApproveAccessRequestOutcome.RoleGrantRefused, refusal.Refusal));
         (await _dbContext.Subjects.AsNoTracking().SingleAsync(s => s.Id == requestorId))
             .ApprovalStatus.Should().Be("Pending");
         (await _dbContext.TenantMembers.AnyAsync(m => m.SubjectId == requestorId)).Should().BeFalse();

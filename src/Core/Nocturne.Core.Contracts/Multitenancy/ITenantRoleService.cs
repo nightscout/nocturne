@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.Core.Contracts.Multitenancy;
@@ -116,10 +117,10 @@ public interface ITenantRoleService
 }
 
 /// <summary>
-/// Outcome of <see cref="ITenantRoleService.ValidateRoleGrantAsync"/>. <c>ErrorCode</c> is stable
-/// for the frontend to branch and localise on; <c>ErrorDescription</c> is diagnostic only.
+/// Outcome of <see cref="ITenantRoleService.ValidateRoleGrantAsync"/>. A refusal always carries a
+/// <see cref="RoleGrantRefusal"/>, so a caller that has tested <see cref="Ok"/> reads it without a null check.
 /// </summary>
-public record RoleGrantValidation(bool Ok, string? ErrorCode, string? ErrorDescription)
+public record RoleGrantValidation
 {
     /// <summary>A role id does not belong to the tenant.</summary>
     public const string ForeignRole = "role_not_in_tenant";
@@ -127,8 +128,25 @@ public record RoleGrantValidation(bool Ok, string? ErrorCode, string? ErrorDescr
     /// <summary>The roles confer a permission the caller does not hold.</summary>
     public const string ExceedsGranter = "grant_exceeds_granter";
 
-    public static RoleGrantValidation Valid { get; } = new(true, null, null);
+    private RoleGrantValidation(RoleGrantRefusal? refusal) => Refusal = refusal;
+
+    public static RoleGrantValidation Valid { get; } = new((RoleGrantRefusal?)null);
+
+    /// <summary>Why the grant was refused; null when it is valid.</summary>
+    public RoleGrantRefusal? Refusal { get; }
+
+    [MemberNotNullWhen(false, nameof(Refusal))]
+    public bool Ok => Refusal is null;
+
+    public static RoleGrantValidation Refused(string code, string description) =>
+        new(new RoleGrantRefusal(code, description));
 }
+
+/// <summary>
+/// Why a role grant was refused. <paramref name="Code"/> is stable for the frontend to branch and
+/// localise on; <paramref name="Description"/> is diagnostic only.
+/// </summary>
+public sealed record RoleGrantRefusal(string Code, string Description);
 
 /// <summary>
 /// The roles held, by group, for a caller whose access ends at a given instant.

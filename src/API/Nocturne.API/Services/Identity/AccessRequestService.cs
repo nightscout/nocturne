@@ -51,7 +51,7 @@ public class AccessRequestService(
 
         var roleGrant = await tenantRoleService.ValidateRoleGrantAsync(tenant, roleIds, granterScopes, ct);
         if (!roleGrant.Ok)
-            return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.RoleGrantRefused, roleGrant);
+            return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.RoleGrantRefused, roleGrant.Refusal);
 
         return await AccessRequestUsername.RetryAsync(async () =>
         {

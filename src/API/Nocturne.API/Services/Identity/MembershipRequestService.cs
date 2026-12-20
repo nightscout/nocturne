@@ -148,7 +148,7 @@ public class MembershipRequestService : IMembershipRequestService
         var roleGrant = await _tenantRoleService.ValidateRoleGrantAsync(
             tenantId, roleIds, granterScopes, ct);
         if (!roleGrant.Ok)
-            return new DecideMembershipRequestResult(false, roleGrant.ErrorDescription);
+            return new DecideMembershipRequestResult(false, roleGrant.Refusal.Description);
 
         if (limitTo24Hours
             && MemberScopeResolver.IsExemptFromHistoryClamp(

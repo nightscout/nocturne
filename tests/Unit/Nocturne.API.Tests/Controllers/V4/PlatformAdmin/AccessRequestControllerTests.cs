@@ -97,7 +97,7 @@ public sealed class AccessRequestControllerTests : IDisposable
     public async Task Approve_answersARefusedRoleGrantByItsCode(string code, int status)
     {
         SetupApprove(new ApproveAccessRequestResult(
-            ApproveAccessRequestOutcome.RoleGrantRefused, new RoleGrantValidation(false, code, "refused")));
+            ApproveAccessRequestOutcome.RoleGrantRefused, new RoleGrantRefusal(code, "refused")));
 
         var result = await _controller.Approve(
             Guid.CreateVersion7(), new ApproveAccessRequestRequest(), CancellationToken.None);

@@ -125,7 +125,7 @@ public class MemberInviteService : IMemberInviteService
 
         var roleGrant = await _tenantRoleService.ValidateRoleGrantAsync(tenantId, roleIds, granter);
         if (!roleGrant.Ok)
-            throw new InputRefusedException(roleGrant.ErrorDescription);
+            throw new InputRefusedException(roleGrant.Refusal.Description);
 
         // Generate token
         var token = _jwtService.GenerateRefreshToken();

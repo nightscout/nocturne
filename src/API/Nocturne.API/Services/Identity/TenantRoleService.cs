@@ -212,15 +212,15 @@ public partial class TenantRoleService(
         // while resolving fewer rows than requested.
         if (permissionSets.Count != roleIds.Distinct().Count())
         {
-            return new RoleGrantValidation(
-                false, RoleGrantValidation.ForeignRole, "One or more role IDs do not belong to this tenant.");
+            return RoleGrantValidation.Refused(
+                RoleGrantValidation.ForeignRole, "One or more role IDs do not belong to this tenant.");
         }
 
         var exceeded = Scope.ValidateGrant(permissionSets.SelectMany(permissions => permissions), granterScopes);
 
         return exceeded is null
             ? RoleGrantValidation.Valid
-            : new RoleGrantValidation(false, exceeded.Code, exceeded.Description);
+            : RoleGrantValidation.Refused(exceeded.Code, exceeded.Description);
     }
 
     /// <inheritdoc />
