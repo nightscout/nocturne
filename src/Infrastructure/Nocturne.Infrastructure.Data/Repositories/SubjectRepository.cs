@@ -36,6 +36,7 @@ public class SubjectRepository : ISubjectRepository
     /// <summary>A repository whose calls each open their own context and save what they write.</summary>
     /// <param name="contexts">Opens the context of each call.</param>
     /// <param name="linkRoute">Decides who cannot sign in (<see cref="OrphanedSubjectFilter"/>).</param>
+    /// <param name="time">The clock that stamps each write.</param>
     public SubjectRepository(INocturneDbContextFactory contexts, IAccountLinkRoute linkRoute, TimeProvider time)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
@@ -51,6 +52,7 @@ public class SubjectRepository : ISubjectRepository
     /// </summary>
     /// <param name="unit">The caller's unit of work.</param>
     /// <param name="linkRoute">Decides who cannot sign in (<see cref="OrphanedSubjectFilter"/>).</param>
+    /// <param name="time">The clock that stamps each write.</param>
     public SubjectRepository(DbUnitOfWork unit, IAccountLinkRoute linkRoute, TimeProvider time)
     {
         _unit = unit ?? throw new ArgumentNullException(nameof(unit));

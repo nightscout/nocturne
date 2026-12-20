@@ -89,7 +89,7 @@ internal static class SourcedLegacyRows
             .ToList();
 
     /// <summary>
-    /// Stamps <paramref name="source"/>'s rows under <paramref name="ids"/> that carry no fingerprint
+    /// Stamps <paramref name="source"/>'s rows under <paramref name="legacyIds"/> that carry no fingerprint
     /// yet, each with the fingerprint at its id's index in <paramref name="fingerprints"/>, in one statement.
     /// </summary>
     public static Task StampUnfingerprintedAsync<T>(

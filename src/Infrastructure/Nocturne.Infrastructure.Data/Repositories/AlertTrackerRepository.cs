@@ -224,6 +224,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
     /// Clear the hysteresis timestamp on an excursion (when resuming from hysteresis).
     /// </summary>
     /// <param name="excursionId">The unique identifier of the excursion.</param>
+    /// <param name="renotifyFrom">When the excursion may notify again, or null for no wait.</param>
     /// <param name="ct">The cancellation token.</param>
     public virtual async Task ClearHysteresisAsync(
         Guid excursionId,

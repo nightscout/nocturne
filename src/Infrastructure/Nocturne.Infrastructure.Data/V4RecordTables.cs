@@ -609,7 +609,7 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     public abstract Task<long> CountAsync(NocturneDbContext db, string source, CancellationToken ct);
 
     /// <summary>
-    /// The key of the record each row <paramref name="selector"/> names is a part of, for a table whose
+    /// The key of the record each row a <see cref="RecordSelector"/> names is a part of, for a table whose
     /// rows are parts of a record that other tables of its <see cref="DataType"/> hold parts of, or null
     /// for a table counted by its rows. A profile store becomes five rows that share a legacy id, or, when
     /// written natively, a correlation and a store name.

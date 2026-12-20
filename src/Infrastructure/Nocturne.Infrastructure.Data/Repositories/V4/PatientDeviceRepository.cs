@@ -29,6 +29,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
     /// </summary>
     /// <param name="contextFactory">The tenant database context factory.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="time">The clock that stamps each write.</param>
     public PatientDeviceRepository(
         INocturneDbContextFactory contextFactory,
         ILogger<PatientDeviceRepository> logger,

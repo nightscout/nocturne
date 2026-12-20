@@ -134,6 +134,9 @@ public static class DatabaseInitializationExtensions
             migratorConnectionString, logger, interceptor, refuseAhead: false, lockRetry: null, cancellationToken: cancellationToken);
 
     /// <inheritdoc cref="RunMigrationsAsync(string, ILogger, TenantConnectionInterceptor, CancellationToken)"/>
+    /// <param name="migratorConnectionString">Connection string for the schema-owning migrator role.</param>
+    /// <param name="logger">Logger for progress and diagnostics.</param>
+    /// <param name="interceptor">Writes the tenant state onto the migration connections.</param>
     /// <param name="refuseAhead">Refuse, applying nothing, a database that holds migrations newer than
     /// this build.</param>
     /// <param name="lockRetry">The lock timeout of each migration transaction and how often a batch that
@@ -146,6 +149,7 @@ public static class DatabaseInitializationExtensions
     /// <exception cref="InvalidOperationException">The database is ahead of the build and
     /// <paramref name="refuseAhead"/> is set, a batch ran out of lock attempts, or a pending migration is
     /// not declared overlap-safe and <paramref name="requireOverlapSafe"/> is set.</exception>
+    /// <param name="cancellationToken">Stops the migrations.</param>
     public static Task<IReadOnlyList<string>> RunMigrationsAsync(
         string migratorConnectionString,
         ILogger logger,
@@ -482,9 +486,12 @@ public static class DatabaseInitializationExtensions
         ReconcileShareRlsPoliciesAsync(migratorConnectionString, logger, LockRetry.BesideServing, cancellationToken);
 
     /// <inheritdoc cref="ReconcileShareRlsPoliciesAsync(string, ILogger, CancellationToken)"/>
+    /// <param name="migratorConnectionString">Connection string for the schema-owning migrator role.</param>
+    /// <param name="logger">Logger for progress and diagnostics.</param>
     /// <param name="lockRetry">The lock timeout of each table's change, and how often it is tried.</param>
     /// <exception cref="InvalidOperationException">A table's lock could not be taken in
     /// <paramref name="lockRetry"/>'s attempts.</exception>
+    /// <param name="cancellationToken">Stops the reconcile.</param>
     internal static async Task<int> ReconcileShareRlsPoliciesAsync(
         string migratorConnectionString,
         ILogger logger,
@@ -624,7 +631,7 @@ public static class DatabaseInitializationExtensions
     /// <summary>
     /// Applies <see cref="TenantTableStorageParameters"/> to every tenant-scoped table (the
     /// rationale lives there). Runs under the migrator role right after migrations, like
-    /// <see cref="ReconcileShareRlsPoliciesAsync"/>, and derives the table set from the EF model so
+    /// <see cref="ReconcileShareRlsPoliciesAsync(string, ILogger, CancellationToken)"/>, and derives the table set from the EF model so
     /// a new tenant-scoped entity is covered on its first startup. Only tables whose stored value
     /// is absent or above the ceiling are altered, so a steady-state startup issues no DDL. A table
     /// whose lock cannot be taken within the statement's <c>lock_timeout</c> is skipped with a
@@ -925,7 +932,7 @@ public static class DatabaseInitializationExtensions
     /// Naming the share policy is what makes a partial reconcile visible: every
     /// tenant-scoped table carries <c>tenant_isolation</c> from its migration, so a
     /// table the reconciler skipped still has a non-zero policy count.
-    /// <see cref="ReconcileShareRlsPoliciesAsync"/> applies that policy to every table in
+    /// <see cref="ReconcileShareRlsPoliciesAsync(string, ILogger, CancellationToken)"/> applies that policy to every table in
     /// this same set immediately before this check runs, so the expectation is the
     /// reconciler's own output rather than a second list.
     ///

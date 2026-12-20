@@ -99,6 +99,9 @@ public static class TeamManagerFilter
     /// can run the team.
     /// </remarks>
     /// <param name="db">The context the caller holds the manager lock on (<see cref="TeamManagerLock"/>).</param>
+    /// <param name="teamId">The team whose managers are read.</param>
+    /// <param name="subjectId">The manager who would go.</param>
+    /// <param name="ct">Stops the read.</param>
     public static async Task<bool> IsLastManagerAsync(
         this NocturneDbContext db, Guid teamId, Guid subjectId, CancellationToken ct)
     {

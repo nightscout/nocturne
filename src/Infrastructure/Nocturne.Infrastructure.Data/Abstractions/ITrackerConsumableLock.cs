@@ -18,10 +18,12 @@ public interface ITrackerConsumableLock
     /// must re-check under the lock what it read, and a commit that reported failure is judged by the
     /// transaction (<see cref="DbUnitOfWork.CommitJudgedByCommitAsync{T}"/>).
     /// </remarks>
+    /// <param name="work">The writes to make, given the tracker repository and unit of work of the locked transaction.</param>
     /// <param name="standsWithoutCheck">
     /// Whether the result is one a replay would return again, such as an attempt that found nothing to
     /// create, so it stands without asking whether the commit landed.
     /// </param>
+    /// <param name="cancellationToken">Stops the wait for the lock and the work.</param>
     Task<T> ExecuteAsync<T>(
         Func<ITrackerRepository, DbUnitOfWork, CancellationToken, Task<T>> work,
         Func<T, bool> standsWithoutCheck,
