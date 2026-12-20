@@ -60,4 +60,21 @@ describe("FiringChart", () => {
     next.settle(answer());
     await vi.waitFor(() => expect(skeleton()).toBeNull());
   });
+
+  it("shows the skeleton when the selected time goes back to one that already drew, while its new read is pending", async () => {
+    const a = new Date(Date.now() - 6 * HOUR);
+    const b = new Date(Date.now() - 5 * HOUR);
+    const first = deferredQuery<ReturnType<typeof answer>>();
+    vi.mocked(getChartData).mockReturnValue(first.query as never);
+    const screen = render(Harness, props(a));
+    first.settle(answer());
+    await vi.waitFor(() => expect(skeleton()).toBeNull());
+
+    vi.mocked(getChartData).mockReturnValue(deferredQuery().query as never);
+    await screen.rerender(props(b));
+    vi.mocked(getChartData).mockReturnValue(deferredQuery().query as never);
+    await screen.rerender(props(a));
+
+    await vi.waitFor(() => expect(skeleton()).not.toBeNull());
+  });
 });

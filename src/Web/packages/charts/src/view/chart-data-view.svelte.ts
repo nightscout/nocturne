@@ -385,20 +385,25 @@ export type ChartDataViewSource = {
 
 /**
  * Every series, span and finder a chart reads, derived from `source`. Pass
- * `source` as getters: it is read reactively, not captured. `onDataReady`
- * fires once, when `serverChartData` first becomes non-null.
+ * `source` as getters: it is read reactively, not captured. `onSettled`
+ * fires once, when the read first finishes: `serverChartData` becomes non-null or
+ * `chartDataError` is set.
  */
 export function createChartDataView(
   source: ChartDataViewSource,
-  onDataReady?: () => void
+  onSettled?: () => void
 ): ChartDataView {
   const serverChartData = $derived(source.serverChartData);
 
-  let dataReadyFired = false;
+  // Stryker disable next-line BooleanLiteral: an effect does not run in the node suite, which renders on the server; chart-data-view.svelte.test.ts (onSettled) fails when it starts true
+  let settledFired = false;
   $effect(() => {
-    if (serverChartData && !dataReadyFired) {
-      dataReadyFired = true;
-      onDataReady?.();
+    // Stryker disable next-line ConditionalExpression,LogicalOperator,EqualityOperator,BooleanLiteral: an effect does not run in the node suite, which renders on the server; chart-data-view.svelte.test.ts (onSettled) pins data, "fires once when the read fails", once and both together, and ReplayView.svelte.test.ts the failed flag
+    if ((serverChartData || source.chartDataError !== null) && !settledFired) {
+      // Stryker disable next-line BooleanLiteral: an effect does not run in the node suite, which renders on the server; chart-data-view.svelte.test.ts (onSettled) fires twice when it is not set
+      settledFired = true;
+      // Stryker disable next-line OptionalChaining: an effect does not run in the node suite, which renders on the server; ReportGlucoseChart.svelte.test.ts and the createStaticChartView tests in chart-data-view.svelte.test.ts build an engine with no callback
+      onSettled?.();
     }
   });
   const glucoseData = $derived(source.glucoseData);
@@ -919,7 +924,7 @@ export function createStaticChartView(options: {
   readonly range: { from: Date; to: Date };
   readonly now?: number;
   readonly predictions?: PredictionData | null;
-  readonly onDataReady?: () => void;
+  readonly onSettled?: () => void;
 }): ChartDataView {
   const predictionData = $derived(options.predictions ?? null);
   const rangeWithPredictions = $derived.by(() => {
@@ -964,5 +969,5 @@ export function createStaticChartView(options: {
     get fullXDomain() {
       return rangeWithPredictions;
     },
-  }, options.onDataReady);
+  }, options.onSettled);
 }
