@@ -48,7 +48,7 @@ export type SiteLinkMedium = "link" | "button" | "markdown";
  */
 export function pageSlug(pathname: string, root: string): string {
     const path = pathname.startsWith(root) ? pathname.slice(root.length) : pathname;
-    const slug = path.replace(/^\/+|\/+$/g, "");
+    const slug = path.split("/").filter(Boolean).join("/");
     return slug === "" ? "overview" : slug;
 }
 
