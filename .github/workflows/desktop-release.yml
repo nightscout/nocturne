@@ -28,7 +28,6 @@ permissions:
 
 env:
   NODE_VERSION: "24"
-  PNPM_VERSION: "11.5.0"
 
 jobs:
   build:
@@ -63,7 +62,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
         with:
-          version: ${{ env.PNPM_VERSION }}
+          package_json_file: src/Web/package.json
 
       - name: Setup Node.js
         uses: actions/setup-node@v5

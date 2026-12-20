@@ -6,8 +6,9 @@ WORKDIR /app
 # Increase Node.js heap size to avoid "JavaScript heap out of memory" in CI
 ENV NODE_OPTIONS="--max-old-space-size=8192"
 
-# The same pnpm as CI and src/Web/Dockerfile. pnpm 10 cannot read this lockfile's
-# patchedDependencies (`pnpm fetch` dies on an undefined patch path).
+# The pnpm that packageManager in src/Web/package.json declares (PnpmVersionPinTests pins it).
+# pnpm 10 cannot read this lockfile's patchedDependencies (`pnpm fetch` dies on an undefined patch
+# path).
 RUN npm install -g pnpm@11.5.0
 
 # Fetched from the lockfile alone, so a source change leaves the download layer cached.

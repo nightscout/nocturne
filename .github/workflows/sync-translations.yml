@@ -31,7 +31,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
         with:
-          version: "11.5.0"
+          package_json_file: src/Web/package.json
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
