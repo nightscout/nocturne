@@ -50,6 +50,21 @@ public static class StoredDataSourceExtensions
         string.IsNullOrEmpty(stored)
         || (!DataSources.NamesOneUploader(stored) && DataSources.NamesOneUploader(uploaded));
 
+    /// <summary>
+    /// The sync key a part added to a stored record takes from its siblings, or <see langword="null"/> when it
+    /// keeps the upload's own: the key of the first stored sibling that names a source, unless the upload claims
+    /// it (<see cref="UpsertClaims"/>), which is the key that sibling ends with after the upsert.
+    /// <paramref name="stored"/> lists the siblings' keys in a fixed order. The pair
+    /// <c>(data_source, sync_identifier)</c> is taken whole. Siblings that already disagree leave the record
+    /// under more than one source, and the order says which one the new part follows.
+    /// </summary>
+    public static (string? DataSource, string? SyncIdentifier)? SyncKeyOfAddedPart(
+        IEnumerable<(string? DataSource, string? SyncIdentifier)> stored, string? uploadedSource)
+    {
+        var sibling = stored.FirstOrDefault(k => !string.IsNullOrEmpty(k.DataSource));
+        return UpsertClaims(sibling.DataSource, uploadedSource) ? null : sibling;
+    }
+
     private static void Keep(ISourcedEntity entity, bool claimable, Action edit)
     {
         var syncIdentifier = (entity as ISyncDedupable)?.SyncIdentifier;

@@ -111,6 +111,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         BatchStatus status = new(ds, group.LegacyId, group.CorrelationId, ResolveTimestamp(ds));
         var result = new DeviceStatusDecomposition { CorrelationId = status.CorrelationId };
         result.Begin([status.CorrelationId]);
+        // An edit by id never claims, so it names no source.
         return await DecomposeAsync([status], source: null, group, origin, result, ct);
     }
 
@@ -782,9 +783,14 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer
         IPatientDeviceLinks links, StoredGroup? group)
     {
         var (ds, legacyId, correlationId, _) = status;
-        var statusSource = group is null
-            ? source
-            : group.Pump?.DataSource ?? group.Uploader?.DataSource ?? group.Aps?.DataSource;
+        var statusSource = source;
+        if (group is not null
+            && StoredDataSourceExtensions.SyncKeyOfAddedPart(
+                [(group.Pump?.DataSource, null), (group.Uploader?.DataSource, null), (group.Aps?.DataSource, null)],
+                source) is { } key)
+        {
+            statusSource = key.DataSource;
+        }
 
         V4Models.PumpSnapshot? pump = null;
         if (ds.Pump != null)

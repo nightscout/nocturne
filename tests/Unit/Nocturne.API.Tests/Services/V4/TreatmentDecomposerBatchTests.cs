@@ -1166,6 +1166,49 @@ public class TreatmentDecomposerBatchTests : IDisposable
             new WriteBackSentRecord(legacyId, null, [WriteBackFingerprint.Of(edited)], RecordAccepted: true));
     }
 
+    /// <summary>
+    /// A pump suspend that is an upstream edit of a record write-back sent opens its suspension span under the
+    /// record's owner, as the device event beside it is stored.
+    /// </summary>
+    [Fact]
+    public async Task DecomposeBatchAsync_AnUpstreamEditOfAPumpSuspend_OpensItsSpanUnderTheOwner()
+    {
+        using var pull = NightscoutPull.Begin();
+        const string legacyId = "suspend-sync-3a7c";
+        var sent = PulledSuspend("66f0a1b2c3d4e0f6a7b8c9d0", legacyId, "sent");
+        _deviceEventRepoMock
+            .Setup(x => x.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { legacyId }, new HashSet<string>()));
+        _deviceEventRepoMock
+            .Setup(x => x.GetLegacyIdsWriteBackMaySendAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), "nightscout-connector", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new WriteBackSendable(legacyId, "aaps", WriteBackFingerprint.Of(sent))]);
+        _deviceEventRepoMock
+            .Setup(x => x.GetDecomposedTimelineAsync(
+                It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlyCollection<DeviceEventType>>(),
+                It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        List<StateSpan> spans = [];
+        _stateSpanServiceMock
+            .Setup(x => x.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((StateSpan span, WriteOrigin _, CancellationToken _) => spans.Add(span))
+            .ReturnsAsync((StateSpan span, WriteOrigin _, CancellationToken _) => span);
+
+        await _decomposer.DecomposeBatchAsync([PulledSuspend("66f0a1b2c3d4e0f6a7b8c9d1", legacyId, "edited")], WriteOrigin.Live);
+
+        spans.Should().ContainSingle().Which.Source.Should().Be("aaps");
+    }
+
+    private static Treatment PulledSuspend(string id, string identifier, string notes) => new()
+    {
+        Id = id,
+        UpstreamIdentifier = identifier,
+        EventType = "Pump Suspend",
+        Notes = notes,
+        Mills = 1700000000000,
+        DataSource = "nightscout-connector",
+    };
+
     /// <summary>The real keys, recording what is stamped as an applied upstream edit instead of writing it.</summary>
     private sealed class SentRecordingKeys(IDecomposedTreatmentKeys keys) : IDecomposedTreatmentKeys
     {

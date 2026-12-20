@@ -26,7 +26,7 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="GlucoseType"/>
 /// <seealso cref="GlucoseUnit"/>
 [JsonSchemaFlatten]
-public class BGCheck : V4RecordBase
+public class BGCheck : V4RecordBase, ISyncIdentified
 {
     /// <summary>
     /// Glucose value as entered by the user (source of truth)
