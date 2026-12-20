@@ -73,6 +73,7 @@
     "@typescript/native-preview": "7.0.0-dev.20260513.1",
     "@vitest/browser-playwright": "^4.1.6",
     "@vitest/coverage-v8": "4.1.6",
+    "@wuchale/svelte": "^0.20.7",
     "autoprefixer": "^10.5.0",
     "bits-ui": "^2.18.2",
     "clsx": "^2.1.1",
@@ -100,7 +101,8 @@
     "vite": "^8.0.12",
     "vite-plugin-commonjs": "^0.10.4",
     "vitest": "^4.1.6",
-    "vitest-browser-svelte": "^2.1.1"
+    "vitest-browser-svelte": "^2.1.1",
+    "wuchale": "^0.25.8"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.1.0",

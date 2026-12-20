@@ -38,9 +38,6 @@ importers:
       prettier:
         specifier: ^3.7.2
         version: 3.7.2
-      runed:
-        specifier: ^0.38.0
-        version: 0.38.0(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.61.1(@typescript-eslint/types@8.59.3))(vite@8.0.12(@types/node@24.10.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(typescript@6.0.3)(vite@8.0.12(@types/node@24.10.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(zod@4.6.7)
       tsx:
         specifier: ^4.20.6
         version: 4.20.6
@@ -231,6 +228,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: 4.1.6
         version: 4.1.6(@vitest/browser@4.1.6)(vitest@4.1.6)
+      '@wuchale/svelte':
+        specifier: ^0.20.7
+        version: 0.20.7(svelte@5.61.1(@typescript-eslint/types@8.59.3))
       autoprefixer:
         specifier: ^10.5.0
         version: 10.5.0(postcss@8.5.14)
@@ -315,6 +315,9 @@ importers:
       vitest-browser-svelte:
         specifier: ^2.1.1
         version: 2.1.1(svelte@5.61.1(@typescript-eslint/types@8.59.3))(vitest@4.1.6)
+      wuchale:
+        specifier: ^0.25.8
+        version: 0.25.8
 
   packages/bot:
     dependencies:
@@ -1044,6 +1047,9 @@ importers:
       paneforge:
         specifier: ^1.0.2
         version: 1.0.2(svelte@5.61.1(@typescript-eslint/types@8.59.3))
+      runed:
+        specifier: ^0.38.0
+        version: 0.38.0(@sveltejs/kit@3.5.3(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.3.1(svelte@5.61.1(@typescript-eslint/types@8.59.3))(vite@8.0.12(@types/node@24.10.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(typescript@6.0.3)(vite@8.0.12(@types/node@24.10.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)))(svelte@5.61.1(@typescript-eslint/types@8.59.3))(zod@4.6.7)
       svelte:
         specifier: 5.61.1
         version: 5.61.1(@typescript-eslint/types@8.59.3)

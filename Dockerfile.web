@@ -81,10 +81,12 @@ COPY --from=builder /app/packages/app/build ./build
 # Copy custom server that integrates WebSocket bridge, and the modules it imports
 COPY --from=builder /app/packages/app/server.js ./server.js
 COPY --from=builder /app/packages/app/server-origin-warning.js ./server-origin-warning.js
+COPY --from=builder /app/packages/app/server-imports.js ./server-imports.js
 
-# Smoke test critical runtime imports used by SvelteKit server chunks, the canvas the report image
-# worker draws on (a native addon: the musl build must load on alpine) and the worker bundle itself.
-RUN node -e "import('zod'); import('@nocturne/bridge'); import('./server-origin-warning.js'); import('@napi-rs/canvas').then((c) => c.createCanvas(2, 2).toBuffer('image/png')); import('./build/report-image-worker/worker.mjs')"
+# Smoke test the runtime imports: every bare module the server build and server.js import has to
+# resolve from the production install, the canvas the report image worker draws on (a native addon:
+# the musl build must load on alpine) has to load, and so does the worker bundle itself.
+RUN node -e "import('zod'); import('@nocturne/bridge'); import('./server-origin-warning.js'); import('./server-imports.js').then((m) => m.assertServerImportsResolve()); import('@napi-rs/canvas').then((c) => c.createCanvas(2, 2).toBuffer('image/png')); import('./build/report-image-worker/worker.mjs')"
 
 ENV NODE_ENV=production
 ENV PORT=5173
