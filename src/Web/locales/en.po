@@ -65263,3 +65263,30 @@ msgstr "Unknown device event"
 #: src/lib/components/treatments/edit-dialog/DeviceEventFormFields.svelte
 msgid "This device event has a type that this version does not know. You cannot change it."
 msgstr "This device event has a type that this version does not know. You cannot change it."
+
+#: src/routes/(authenticated)/notifications/+page.svelte
+msgid "Could not load the notifications and tracker alerts. Reload the page to try again."
+msgstr "Could not load the notifications and tracker alerts. Reload the page to try again."
+
+#: src/lib/components/layout/SidebarNotifications.svelte
+#: src/routes/(authenticated)/notifications/+page.svelte
+#: src/routes/(authenticated)/notifications/+page.svelte
+msgid "Could not load the notifications. Reload the page to try again."
+msgstr "Could not load the notifications. Reload the page to try again."
+
+#: src/routes/(authenticated)/notifications/+page.svelte
+#: src/routes/(authenticated)/notifications/+page.svelte
+msgid "Could not load the tracker alerts. Reload the page to try again."
+msgstr "Could not load the tracker alerts. Reload the page to try again."
+
+#: src/lib/components/dashboard/RecentTreatmentsCard.svelte
+msgid "Could not load the recent entries. Reload the page to try again."
+msgstr "Could not load the recent entries. Reload the page to try again."
+
+#: src/lib/components/dashboard/widgets/MealsWidget.svelte
+msgid "Could not load the recent meals. Reload the page to try again."
+msgstr "Could not load the recent meals. Reload the page to try again."
+
+#: src/lib/components/dashboard/widgets/TrackersWidget.svelte
+msgid "Could not load the trackers. Reload the page to try again."
+msgstr "Could not load the trackers. Reload the page to try again."
