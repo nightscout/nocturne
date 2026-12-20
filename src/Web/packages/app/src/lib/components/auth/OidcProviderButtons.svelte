@@ -4,12 +4,14 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import type { OidcProviderInfo } from "@nocturne/api-client";
   import { brandColors } from "./brand-colors";
+  import { choiceKey } from "./provider-choice";
 
   interface Props {
     providers: OidcProviderInfo[];
     disabled?: boolean;
-    onLogin: (providerId: string) => void;
+    onLogin: (provider: OidcProviderInfo) => void;
     isRedirecting?: boolean;
+    /** The key (`choiceKey`) of the choice that was clicked. */
     selectedProvider?: string | null;
     dividerText?: string;
     showDivider?: boolean;
@@ -27,7 +29,7 @@
 </script>
 
 <div class="space-y-3">
-  {#each providers as provider (provider.id)}
+  {#each providers as provider (choiceKey(provider))}
     {@const brand = brandColors(provider)}
     <Button
       variant={brand ? "brand" : "outline"}
@@ -35,9 +37,9 @@
       size="lg"
       class="w-full relative"
       {disabled}
-      onclick={() => provider.id && onLogin(provider.id)}
+      onclick={() => provider.id && onLogin(provider)}
     >
-      {#if isRedirecting && selectedProvider === provider.id}
+      {#if isRedirecting && selectedProvider === choiceKey(provider)}
         <Loader2 class="mr-2 h-4 w-4 animate-spin" />
         Redirecting...
       {:else}

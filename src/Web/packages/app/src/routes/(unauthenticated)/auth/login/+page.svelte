@@ -97,7 +97,9 @@
             {#if tenantless}
               Nocturne has no account for that sign-in. To get an account, use an invite link.
             {:else}
-              You are not a member of this site. Ask the site owner for access.
+              Nocturne has no member with this sign-in. If this is your site, sign in another way
+              and add this sign-in under Account, Linked sign-in methods. Otherwise ask the site
+              owner for an invite link.
             {/if}
           </Alert.Description>
         </Alert.Root>

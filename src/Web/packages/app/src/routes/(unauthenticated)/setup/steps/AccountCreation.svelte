@@ -30,6 +30,8 @@
   } from "#lib/components/auth/passkey-errors.js";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
   import OidcProviderButtons from "#lib/components/auth/OidcProviderButtons.svelte";
+  import { choiceKey } from "#lib/components/auth/provider-choice.js";
+  import type { OidcProviderInfo } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
 
@@ -76,10 +78,11 @@
   let selectedProvider = $state<string | null>(null);
   let oidcError = $state<string | null>(null);
 
-  async function loginWithProvider(providerId: string) {
-    if (!canSubmit) return;
+  async function loginWithProvider(provider: OidcProviderInfo) {
+    const providerId = provider.id;
+    if (!canSubmit || !providerId) return;
     isRedirecting = true;
-    selectedProvider = providerId;
+    selectedProvider = choiceKey(provider);
     oidcError = null;
 
     try {

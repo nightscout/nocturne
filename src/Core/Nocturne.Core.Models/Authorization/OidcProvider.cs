@@ -138,4 +138,10 @@ public class OidcDiscoveryDocument
     public List<string> ScopesSupported { get; set; } = new();
 
     public List<string> IdTokenSigningAlgValuesSupported { get; set; } = new();
+
+    /// <summary>
+    /// The upstream providers a broker federates (<c>idps_supported</c>), as Nocturne Relay publishes
+    /// them; null when the document does not list them.
+    /// </summary>
+    public List<string>? IdpsSupported { get; set; }
 }

@@ -1,6 +1,8 @@
+using System.Text.Json;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Models.Relay;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
 
 namespace Nocturne.API.Services.Relay;
@@ -41,12 +43,16 @@ public interface IRelaySignIn
 /// on every sign-in, so this only keeps a button off the page that the relay would refuse; nothing
 /// here is needed for a passkey or another provider to work. The row is enabled exactly while sign-in
 /// is offered, so a relay identity counts as a way in (<c>WorkingOidcIdentityFilter</c>) only then.
+/// While it is offered, the row's cached discovery document is kept fresh, since the sign-in page
+/// reads the upstream providers it lists (<see cref="RelayUpstreams.Offered"/>) from it without
+/// asking the relay.
 /// </remarks>
 public class RelaySignIn(
     IRelayRegistrationStore store,
     RelayEntitlements entitlements,
     IOidcProviderRepository providers,
     IRelaySignInSwitch signInSwitch,
+    IHttpClientFactory httpClients,
     IOptions<RelayOptions> options,
     IOptions<BaseDomainOptions> baseDomain,
     TimeProvider time,
@@ -55,7 +61,14 @@ public class RelaySignIn(
     /// <summary>The entitlement feature that turns sign-in on.</summary>
     public const string Feature = "signin";
 
+    /// <summary>How often the relay's discovery document is read again while sign-in is offered.</summary>
+    internal static readonly TimeSpan DiscoveryRefresh = TimeSpan.FromHours(1);
+
+    /// <summary>How soon a discovery read that failed is tried again.</summary>
+    internal static readonly TimeSpan DiscoveryRetry = TimeSpan.FromMinutes(5);
+
     private (string Issuer, string? ClientId, bool Enabled)? _saved;
+    private DateTimeOffset _nextDiscoveryAt = DateTimeOffset.MinValue;
 
     /// <inheritdoc/>
     public string Issuer => options.Value.SignInIssuer;
@@ -120,22 +133,51 @@ public class RelaySignIn(
             && Offer(registration.InstanceId, registration.Problem, entitlements.Stored(registration), time.GetUtcNow()) is not null
             && await signInSwitch.IsOnAsync(ct);
         var wanted = (Issuer, clientId, offered);
-        if (_saved == wanted)
-            return;
-
-        await providers.SaveNocturneRelayAsync(Issuer, clientId, offered, time.GetUtcNow().UtcDateTime, ct);
-        if (_saved?.Enabled != offered)
+        if (_saved != wanted)
         {
-            logger.LogInformation(
-                offered ? "Sign-in through Nocturne Relay is on" : "Sign-in through Nocturne Relay is off");
+            await providers.SaveNocturneRelayAsync(Issuer, clientId, offered, time.GetUtcNow().UtcDateTime, ct);
+            if (_saved?.Enabled != offered)
+            {
+                logger.LogInformation(
+                    offered ? "Sign-in through Nocturne Relay is on" : "Sign-in through Nocturne Relay is off");
+            }
+
+            _saved = wanted;
         }
 
-        _saved = wanted;
+        if (offered)
+            await RefreshDiscoveryAsync(ct);
+    }
+
+    /// <summary>
+    /// Reads the relay's discovery document into the row's cache, at most every
+    /// <see cref="DiscoveryRefresh"/>, and every <see cref="DiscoveryRetry"/> while the read fails.
+    /// </summary>
+    private async Task RefreshDiscoveryAsync(CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        if (now < _nextDiscoveryAt)
+            return;
+
+        if (await providers.FindNocturneRelayAsync(Issuer, ct) is not { } row)
+            return;
+
+        // Bounded well inside the socket lease, which the worker's tick renews.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(RelayClient.Timeout);
+        var document = await OidcProviderService.FetchDiscoveryDocumentAsync(httpClients, row.IssuerUrl, logger, timeout.Token);
+        if (document is not null)
+            await providers.CacheDiscoveryDocumentAsync(row.Id, JsonSerializer.Serialize(document), now.UtcDateTime, ct);
+        _nextDiscoveryAt = now + (document is null ? DiscoveryRetry : DiscoveryRefresh);
     }
 
     /// <summary>
     /// Forgets what this process last wrote, for when another process acts for the instance: the row
     /// may change under it, and the next <see cref="ReconcileProviderAsync"/> then writes it again.
     /// </summary>
-    public void ForgetSaved() => _saved = null;
+    public void ForgetSaved()
+    {
+        _saved = null;
+        _nextDiscoveryAt = DateTimeOffset.MinValue;
+    }
 }

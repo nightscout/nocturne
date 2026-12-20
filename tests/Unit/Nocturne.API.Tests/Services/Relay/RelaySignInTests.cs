@@ -256,6 +256,65 @@ public class RelaySignInTests : IAsyncLifetime
             Times.Once);
     }
 
+    [Fact]
+    public async Task WhileSignInIsOfferedTheRelaysDiscoveryIsCachedOnItsRowWithTheUpstreamsItLists()
+    {
+        await _rig.ConnectAsync();
+        var relayRow = Guid.NewGuid();
+        _rig.Providers.Setup(p => p.FindNocturneRelayAsync(_rig.SignIn.Issuer, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Row(relayRow, OidcProvider.NocturneRelayType));
+        string? cached = null;
+        _rig.Providers
+            .Setup(p => p.CacheDiscoveryDocumentAsync(relayRow, It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Callback((Guid _, string json, DateTime _, CancellationToken _) => cached = json)
+            .ReturnsAsync(true);
+
+        await _rig.SignIn.ReconcileProviderAsync(_rig.Store.Current, CancellationToken.None);
+
+        _rig.Discovery.Requests.Should().ContainSingle()
+            .Which.Should().Be(new Uri(_rig.SignIn.Issuer + "/.well-known/openid-configuration"));
+        System.Text.Json.JsonSerializer.Deserialize<OidcDiscoveryDocument>(cached!)!.IdpsSupported
+            .Should().Equal("github", "discord");
+    }
+
+    [Fact]
+    public async Task TheRelaysDiscoveryIsReadAgainHourlyAndAfterAFailureSooner()
+    {
+        await _rig.ConnectAsync();
+        _rig.Providers.Setup(p => p.FindNocturneRelayAsync(_rig.SignIn.Issuer, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Row(Guid.NewGuid(), OidcProvider.NocturneRelayType));
+        _rig.Discovery.Body = null;
+
+        await _rig.SignIn.ReconcileProviderAsync(_rig.Store.Current, CancellationToken.None);
+        await _rig.SignIn.ReconcileProviderAsync(_rig.Store.Current, CancellationToken.None);
+        _rig.Discovery.Requests.Should().HaveCount(1, "a failed read waits before it is tried again");
+
+        _rig.Discovery.Body = """{"issuer":"x","idps_supported":["github"]}""";
+        _rig.Time.Advance(RelaySignIn.DiscoveryRetry);
+        await _rig.SignIn.ReconcileProviderAsync(_rig.Store.Current, CancellationToken.None);
+        await _rig.SignIn.ReconcileProviderAsync(_rig.Store.Current, CancellationToken.None);
+        _rig.Discovery.Requests.Should().HaveCount(2);
+        _rig.Providers.Verify(
+            p => p.CacheDiscoveryDocumentAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+
+        _rig.Time.Advance(RelaySignIn.DiscoveryRefresh);
+        await _rig.SignIn.ReconcileProviderAsync(_rig.Store.Current, CancellationToken.None);
+        _rig.Discovery.Requests.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task WhileSignInIsNotOfferedTheRelaysDiscoveryIsNotRead()
+    {
+        await _rig.ConnectAsync(new FakeRelay.TokenShape(RelayEntitlementState.Ended));
+        _rig.Providers.Setup(p => p.FindNocturneRelayAsync(_rig.SignIn.Issuer, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Row(Guid.NewGuid(), OidcProvider.NocturneRelayType));
+
+        await _rig.SignIn.ReconcileProviderAsync(_rig.Store.Current, CancellationToken.None);
+
+        _rig.Discovery.Requests.Should().BeEmpty();
+    }
+
     private OidcProviderRecord Row(Guid id, string type) => new(
         id, "Nocturne Relay", type, null, _rig.SignIn.Issuer, "client", null, null, null, ["openid"], "{}", [],
         true, 0, null, null, DateTime.UtcNow, DateTime.UtcNow);

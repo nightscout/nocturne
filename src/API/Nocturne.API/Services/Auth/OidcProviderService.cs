@@ -386,20 +386,25 @@ public class OidcProviderService : IOidcProviderService
         return result;
     }
 
+    private Task<OidcDiscoveryDocument?> FetchDiscoveryDocumentAsync(string issuerUrl) =>
+        FetchDiscoveryDocumentAsync(_httpClientFactory, issuerUrl, _logger, CancellationToken.None);
+
     /// <summary>
-    /// Fetch the OIDC discovery document from the provider
+    /// Fetch the OIDC discovery document from the provider. Null, with a warning logged, when it
+    /// cannot be read.
     /// </summary>
-    private async Task<OidcDiscoveryDocument?> FetchDiscoveryDocumentAsync(string issuerUrl)
+    internal static async Task<OidcDiscoveryDocument?> FetchDiscoveryDocumentAsync(
+        IHttpClientFactory httpClientFactory, string issuerUrl, ILogger logger, CancellationToken ct)
     {
         try
         {
-            var httpClient = _httpClientFactory.CreateClient("OidcProvider");
+            var httpClient = httpClientFactory.CreateClient("OidcProvider");
             var wellKnownUrl = $"{OidcIssuer.Stored(issuerUrl)}/.well-known/openid-configuration";
 
-            var response = await httpClient.GetAsync(wellKnownUrl);
+            var response = await httpClient.GetAsync(wellKnownUrl, ct);
             response.EnsureSuccessStatusCode();
 
-            var json = await response.Content.ReadAsStringAsync();
+            var json = await response.Content.ReadAsStringAsync(ct);
             var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
 
@@ -420,11 +425,14 @@ public class OidcProviderService : IOidcProviderService
                     root,
                     "id_token_signing_alg_values_supported"
                 ),
+                IdpsSupported = root.TryGetProperty("idps_supported", out var idps) && idps.ValueKind == JsonValueKind.Array
+                    ? GetStringArrayOrDefault(root, "idps_supported")
+                    : null,
             };
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(
+            logger.LogWarning(
                 ex,
                 "Failed to fetch OIDC discovery document from {IssuerUrl}",
                 issuerUrl

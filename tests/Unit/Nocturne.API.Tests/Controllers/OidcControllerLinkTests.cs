@@ -97,7 +97,7 @@ public class OidcControllerLinkTests
         SetAuthenticated(subjectId);
 
         _authService
-            .Setup(s => s.GenerateLinkAuthorizationUrlAsync(providerId, subjectId, "/settings/account"))
+            .Setup(s => s.GenerateLinkAuthorizationUrlAsync(providerId, subjectId, "/settings/account", null, null))
             .ReturnsAsync(new OidcAuthorizationRequest
             {
                 AuthorizationUrl = "https://idp.example/auth?x=1",
@@ -126,7 +126,7 @@ public class OidcControllerLinkTests
 
         result.Should().BeOfType<ChallengeResult>();
         _authService.Verify(
-            s => s.GenerateLinkAuthorizationUrlAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<string?>()),
+            s => s.GenerateLinkAuthorizationUrlAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()),
             Times.Never);
         _controller.HttpContext.Response.Headers.SetCookie.ToString()
             .Should().NotContain(_options.Cookie.LinkStateCookieName);

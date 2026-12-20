@@ -83,10 +83,17 @@ public class OidcController : ControllerBase
     }
 
     /// <summary>
-    /// Get available OIDC providers for login.
+    /// Get the sign-in choices: each enabled OIDC provider, with Nocturne Relay as one choice for each upstream provider it offers.
     /// </summary>
-    /// <returns>List of enabled <see cref="OidcProviderInfo"/> for display on the login page.</returns>
-    /// <response code="200">List of enabled OIDC providers.</response>
+    /// <returns>List of <see cref="OidcProviderInfo"/> for display on the login page.</returns>
+    /// <remarks>
+    /// Nocturne Relay is listed only while this instance's plan includes sign-in through it
+    /// (<see cref="IOidcProviderService.GetEnabledProvidersAsync"/>), and then once per upstream in
+    /// <see cref="RelayUpstreams.Offered"/>: an upstream that a directly configured provider signs in
+    /// with is left out, so the direct one is the only choice for it. While the relay's cached discovery
+    /// document lists no upstreams, the relay is one choice that leads to its own chooser.
+    /// </remarks>
+    /// <response code="200">The sign-in choices.</response>
     [HttpGet("providers")]
     [AllowAnonymous]
     [AllowDuringSetup]
@@ -94,9 +101,24 @@ public class OidcController : ControllerBase
     public async Task<ActionResult<List<OidcProviderInfo>>> GetProviders()
     {
         var providers = await _providerService.GetEnabledProvidersAsync();
+        var direct = providers.Where(p => !p.IsNocturneRelay).ToList();
 
-        var result = providers
-            .Select(p => new OidcProviderInfo
+        var result = new List<OidcProviderInfo>();
+        foreach (var p in providers)
+        {
+            if (p.IsNocturneRelay && RelayUpstreams.Offered(p, direct) is { } upstreams)
+            {
+                result.AddRange(upstreams.Select(upstream => new OidcProviderInfo
+                {
+                    Id = p.Id,
+                    Name = RelayUpstreams.NameOf(upstream)!,
+                    IsNocturneRelay = true,
+                    Upstream = upstream,
+                }));
+                continue;
+            }
+
+            result.Add(new OidcProviderInfo
             {
                 Id = p.Id,
                 Name = p.Name,
@@ -104,8 +126,8 @@ public class OidcController : ControllerBase
                 ButtonColor = p.ButtonColor,
                 ButtonForegroundColor = ButtonColorContrast.ForegroundFor(p.ButtonColor),
                 IsNocturneRelay = p.IsNocturneRelay,
-            })
-            .ToList();
+            });
+        }
 
         return Ok(result);
     }
@@ -124,6 +146,10 @@ public class OidcController : ControllerBase
     /// </summary>
     /// <param name="provider">Provider ID (optional, uses default if not specified)</param>
     /// <param name="returnUrl">URL to return to after login</param>
+    /// <param name="upstream">
+    /// For Nocturne Relay, the upstream provider of the choice (<see cref="OidcProviderInfo.Upstream"/>).
+    /// A provider that is not offered now, the relay after its plan ended included, is refused with 400.
+    /// </param>
     /// <returns>Redirect to OIDC provider</returns>
     [HttpGet("login")]
     [AllowAnonymous]
@@ -132,7 +158,8 @@ public class OidcController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Login(
         [FromQuery] Guid? provider = null,
-        [FromQuery] string? returnUrl = null
+        [FromQuery] string? returnUrl = null,
+        [FromQuery] string? upstream = null
     )
     {
         if (!string.IsNullOrEmpty(returnUrl) && !_baseDomain.IsValidReturnUrl(returnUrl))
@@ -143,7 +170,8 @@ public class OidcController : ControllerBase
         try
         {
             var tenantSlug = (HttpContext.GetTenantContext())?.Slug;
-            var authRequest = await _authService.GenerateAuthorizationUrlAsync(provider, returnUrl, tenantSlug: tenantSlug);
+            var authRequest = await _authService.GenerateAuthorizationUrlAsync(
+                provider, returnUrl, tenantSlug: tenantSlug, upstream: upstream);
 
             // Store state in a secure cookie for verification on callback
             SetStateCookie(authRequest.State, authRequest.ExpiresAt);
@@ -328,7 +356,8 @@ public class OidcController : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> Link(
         [FromQuery] Guid provider,
-        [FromQuery] string? returnUrl = null)
+        [FromQuery] string? returnUrl = null,
+        [FromQuery] string? upstream = null)
     {
         var auth = HttpContext.GetAuthContext();
         if (auth == null || !auth.IsAuthenticated || !auth.SubjectId.HasValue)
@@ -344,7 +373,7 @@ public class OidcController : ControllerBase
         {
             var tenantSlug = (HttpContext.GetTenantContext())?.Slug;
             var req = await _authService.GenerateLinkAuthorizationUrlAsync(
-                provider, auth.SubjectId.Value, returnUrl, tenantSlug);
+                provider, auth.SubjectId.Value, returnUrl, tenantSlug, upstream);
             SetLinkStateCookie(req.State, req.ExpiresAt);
 
             _logger.LogInformation(
@@ -583,7 +612,9 @@ public class OidcController : ControllerBase
             {
                 Id = i.Id,
                 ProviderId = i.ProviderId,
-                ProviderName = i.ProviderName,
+                ProviderName = i.IsNocturneRelay && RelayUpstreams.NameOf(i.UpstreamProvider) is { } upstreamName
+                    ? upstreamName
+                    : i.ProviderName,
                 ProviderIcon = i.ProviderIcon,
                 ProviderButtonColor = i.ProviderButtonColor,
                 Email = i.Email,
@@ -1042,6 +1073,13 @@ public class OidcProviderInfo
     /// which an owner links only beside a passkey.
     /// </summary>
     public bool IsNocturneRelay { get; set; }
+
+    /// <summary>
+    /// For Nocturne Relay, the upstream provider this choice signs in with (<c>github</c>,
+    /// <c>discord</c>, ...), which the sign-in start takes as <c>upstream</c>; <see cref="Name"/> is
+    /// that provider's. Null for the relay's own chooser, and for every other provider.
+    /// </summary>
+    public string? Upstream { get; set; }
 }
 
 /// <summary>The provider a recovery session links, and where to return after signing in with it.</summary>
@@ -1187,6 +1225,11 @@ public class LinkedOidcIdentityDto
 {
     public Guid Id { get; set; }
     public Guid ProviderId { get; set; }
+
+    /// <summary>
+    /// The provider's name; for Nocturne Relay, the upstream provider's (<see cref="UpstreamProvider"/>)
+    /// when this instance knows it.
+    /// </summary>
     public string ProviderName { get; set; } = string.Empty;
     public string? ProviderIcon { get; set; }
     public string? ProviderButtonColor { get; set; }

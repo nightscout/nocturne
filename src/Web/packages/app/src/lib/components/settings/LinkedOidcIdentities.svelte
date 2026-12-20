@@ -23,6 +23,7 @@
   import ProviderAccountName from "#lib/components/auth/ProviderAccountName.svelte";
   import { isRecord } from "#lib/utils/type-guards.js";
   import { getProvidersInfo } from "#routes/(unauthenticated)/auth/auth.remote.js";
+  import { choiceKey, choiceQuery } from "#lib/components/auth/provider-choice.js";
 
   interface Props {
     primaryAuthFactorCount: number;
@@ -54,29 +55,36 @@
 
   const canRemove = $derived(primaryAuthFactorCount > 1);
 
-  /** A Nocturne Relay link that needs linking again leaves the relay free to pick. */
-  const linkedProviderIds = $derived(
+  /**
+   * The choices already linked, by `choiceKey`. A relay link that needs linking again is left out, so
+   * its upstream is offered again.
+   */
+  const linkedChoices = $derived(
     new Set(
       identities
         .filter((i) => !i.needsRelink)
-        .map((i) => i.providerId)
-        .filter((id): id is string => Boolean(id))
+        .map((i) =>
+          choiceKey({
+            id: i.providerId,
+            upstream: i.isNocturneRelay ? i.upstreamProvider : undefined,
+          })
+        )
     )
   );
 
-  const upstreamNames: Record<string, string> = {
-    google: "Google",
-    microsoft: "Microsoft",
-    github: "GitHub",
-    discord: "Discord",
-  };
-
-  function upstreamName(code: string | null | undefined): string | undefined {
-    return code ? (upstreamNames[code] ?? code) : undefined;
-  }
-
+  /**
+   * A person links one account of each provider, so a linked choice is not offered again. Nocturne
+   * Relay is one choice for each upstream provider it offers, so linking one leaves the others; while
+   * it lists none, it is one choice that leads to its own chooser and stays offered.
+   */
   const availableProviders = $derived(
-    (providersQuery.current?.providers ?? []).filter((p) => p.id && !linkedProviderIds.has(p.id))
+    (providersQuery.current?.providers ?? []).filter(
+      (p) =>
+        p.id && ((p.isNocturneRelay && !p.upstream) || !linkedChoices.has(choiceKey(p)))
+    )
+  );
+  const relayChoiceNeedsPasskey = $derived(
+    relayNeedsPasskey && availableProviders.some((p) => p.isNocturneRelay)
   );
 
   const removeTargetAccount = $derived(removeTarget?.loginName ?? removeTarget?.email);
@@ -126,11 +134,14 @@
     showPickerDialog = true;
   }
 
-  function pickProvider(providerId: string | undefined) {
-    if (!providerId) return;
+  function pickProvider(provider: { id?: string; upstream?: string }) {
+    if (!provider.id) return;
     showPickerDialog = false;
-    const returnUrl = encodeURIComponent("/settings/account");
-    window.location.href = `/api/auth/oidc/link?provider=${encodeURIComponent(providerId)}&returnUrl=${returnUrl}`;
+    const params = new URLSearchParams({
+      ...choiceQuery(provider),
+      returnUrl: "/settings/account",
+    });
+    window.location.href = `/api/auth/oidc/link?${params.toString()}`;
   }
 </script>
 
@@ -179,10 +190,8 @@
           <div class="space-y-1 flex-1 min-w-0">
             <p class="flex flex-wrap items-center gap-2 text-sm font-medium">
               {identity.providerName ?? "Unknown provider"}
-              {#if identity.isNocturneRelay && upstreamName(identity.upstreamProvider)}
-                <span class="font-normal text-muted-foreground">
-                  with {upstreamName(identity.upstreamProvider)}
-                </span>
+              {#if identity.isNocturneRelay}
+                <span class="text-xs font-normal text-muted-foreground">via Nocturne Relay</span>
               {/if}
               {#if identity.id === justAddedId}
                 <Badge variant="secondary" size="sm">Added just now</Badge>
@@ -309,23 +318,27 @@
           title="No providers available to link"
         />
       {:else}
-        {#each availableProviders as provider (provider.id)}
-          {@const needsPasskey = provider.isNocturneRelay && relayNeedsPasskey}
+        {#each availableProviders as provider (choiceKey(provider))}
           <Button
             variant="outline"
             class="w-full justify-start"
-            disabled={needsPasskey}
-            onclick={() => pickProvider(provider.id)}
+            disabled={provider.isNocturneRelay && relayNeedsPasskey}
+            onclick={() => pickProvider(provider)}
           >
             <Link2 class="mr-2 h-4 w-4" />
             {provider.name ?? provider.id}
+            {#if provider.isNocturneRelay && provider.upstream}
+              <span class="ml-auto text-xs font-normal text-muted-foreground">
+                via Nocturne Relay
+              </span>
+            {/if}
           </Button>
-          {#if needsPasskey}
-            <p class="text-xs text-muted-foreground">
-              You own a site. Add a passkey before you link Nocturne Relay sign-in.
-            </p>
-          {/if}
         {/each}
+        {#if relayChoiceNeedsPasskey}
+          <p class="text-xs text-muted-foreground">
+            You own a site. Add a passkey before you link a sign-in through Nocturne Relay.
+          </p>
+        {/if}
       {/if}
     </div>
     <Dialog.Footer>

@@ -15,7 +15,7 @@
   import * as InputOTP from "#lib/components/ui/input-otp/index.js";
   import { FormError, FormField, useSubmission } from "#lib/forms/index.js";
   import { signInFailedError } from "#lib/forms/submit-messages.svelte.js";
-  import type { PasskeyLoginCompleteResponse } from "@nocturne/api-client";
+  import type { OidcProviderInfo, PasskeyLoginCompleteResponse } from "@nocturne/api-client";
   import { WebAuthnAbortService } from "@simplewebauthn/browser";
   import {
     getOidcProviders,
@@ -41,7 +41,8 @@
   import { completePasskeySignIn, settleSignIn } from "./sign-in-result";
   import { lateSignIn } from "./late-sign-in.svelte";
   import { brandColors } from "./brand-colors";
-  import { isLastUsed, withLastUsedFirst } from "./last-sign-in";
+  import { isLastUsed, isLastUsedChoice, withLastUsedFirst } from "./last-sign-in";
+  import { choiceKey, choiceQuery } from "./provider-choice";
   import { signInMethodLabels } from "./labels";
 
   interface Props {
@@ -95,7 +96,9 @@
   const hasOidc = $derived((oidcQuery.current?.enabled ?? false) && providers.length > 0);
   const orderedProviders = $derived(withLastUsedFirst(providers, lastSignIn));
   /** Whether an identity provider leads the form, ahead of the passkey controls. */
-  const providerFirst = $derived(isLastUsed(lastSignIn, "oidc", orderedProviders[0]?.id));
+  const providerFirst = $derived(
+    isLastUsedChoice(lastSignIn, orderedProviders[0], orderedProviders)
+  );
   const passkeyLastUsed = $derived(isLastUsed(lastSignIn, "passkey"));
 
   /** How long the API trusts a device for. 0 when it does not offer to, so nothing is shown. */
@@ -302,12 +305,12 @@
     return () => WebAuthnAbortService.cancelCeremony();
   });
 
-  function loginWithProvider(providerId: string) {
+  function loginWithProvider(provider: OidcProviderInfo) {
     isRedirecting = true;
-    selectedProvider = providerId;
+    selectedProvider = choiceKey(provider);
 
     const params = new URLSearchParams({
-      provider: providerId,
+      ...choiceQuery(provider),
       ...(returnUrl && returnUrl !== "/" ? { returnUrl } : {}),
     });
 
@@ -345,6 +348,13 @@
   {:else if name && name.toLowerCase().includes("github")}
     <img
       src="/logos/github.png"
+      alt=""
+      class="mr-2 h-4 w-4 shrink-0 object-contain"
+      aria-hidden="true"
+    />
+  {:else if name && name.toLowerCase().includes("discord")}
+    <img
+      src="/logos/discord.png"
       alt=""
       class="mr-2 h-4 w-4 shrink-0 object-contain"
       aria-hidden="true"
@@ -405,7 +415,7 @@
 
 {#snippet providerButtons()}
   <div class="space-y-3">
-    {#each orderedProviders as provider (provider.id)}
+    {#each orderedProviders as provider (choiceKey(provider))}
       {@const brand = brandColors(provider)}
       <Button
         variant={brand ? "brand" : "outline"}
@@ -413,15 +423,15 @@
         size="lg"
         class="w-full relative"
         disabled={isLoading || isRedirecting || !provider.id}
-        onclick={() => provider.id && loginWithProvider(provider.id)}
+        onclick={() => provider.id && loginWithProvider(provider)}
       >
-        {#if isRedirecting && selectedProvider === provider.id}
+        {#if isRedirecting && selectedProvider === choiceKey(provider)}
           <Loader2 class="mr-2 h-4 w-4 animate-spin" />
           Redirecting...
         {:else}
           {@render providerIcon(provider.name)}
           Sign in with {provider.name}
-          {#if isLastUsed(lastSignIn, "oidc", provider.id)}
+          {#if isLastUsedChoice(lastSignIn, provider, orderedProviders)}
             {@render lastUsedBadge()}
           {/if}
         {/if}

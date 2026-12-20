@@ -121,7 +121,8 @@ public class OidcAuthService : IOidcAuthService
     public async Task<OidcAuthorizationRequest> GenerateAuthorizationUrlAsync(
         Guid? providerId,
         string? returnUrl = null,
-        string? tenantSlug = null
+        string? tenantSlug = null,
+        string? upstream = null
     )
     {
         OidcProvider provider;
@@ -164,14 +165,20 @@ public class OidcAuthService : IOidcAuthService
             TenantSlug = tenantSlug,
         };
 
-        return await BuildAuthorizationUrlAsync(provider, stateData, returnUrl);
+        return await BuildAuthorizationUrlAsync(provider, stateData, returnUrl, upstream: upstream);
     }
 
+    /// <remarks>
+    /// <c>upstream</c> is, for Nocturne Relay, the upstream provider (<see cref="RelayUpstreams"/>) to
+    /// send the person straight to, past the relay's chooser. It is refused for any other provider, and
+    /// for one the relay's discovery document does not list.
+    /// </remarks>
     private async Task<OidcAuthorizationRequest> BuildAuthorizationUrlAsync(
         OidcProvider provider,
         OidcStateData stateData,
         string? returnUrl,
-        string callbackPath = LoginCallbackPath
+        string callbackPath = LoginCallbackPath,
+        string? upstream = null
     )
     {
         var discoveryDoc =
@@ -179,6 +186,9 @@ public class OidcAuthService : IOidcAuthService
             ?? throw new InvalidOperationException(
                 $"Could not fetch OIDC discovery document for {provider.Name}"
             );
+
+        if (upstream is not null && !(provider.IsNocturneRelay && RelayUpstreams.IsListed(discoveryDoc, upstream)))
+            throw new InvalidOperationException($"{provider.Name} does not offer sign-in with {upstream}");
 
         if (provider.IsNocturneRelay)
             stateData.CodeVerifier = GenerateRandomString(32);
@@ -193,7 +203,8 @@ public class OidcAuthService : IOidcAuthService
             stateData.Nonce,
             stateData.CodeVerifier is { } verifier ? CodeChallengeOf(verifier) : null,
             // Apple sends the code back as a form POST whenever a scope is asked for.
-            responseMode: provider.ProviderType == OidcProviderType.Apple ? "form_post" : null
+            responseMode: provider.ProviderType == OidcProviderType.Apple ? "form_post" : null,
+            idp: upstream
         );
 
         return new OidcAuthorizationRequest
@@ -828,16 +839,16 @@ public class OidcAuthService : IOidcAuthService
 
     /// <inheritdoc />
     public Task<OidcAuthorizationRequest> GenerateLinkAuthorizationUrlAsync(
-        Guid providerId, Guid subjectId, string? returnUrl = null, string? tenantSlug = null) =>
-        GenerateLinkAuthorizationUrlAsync(providerId, subjectId, returnUrl, tenantSlug, LinkIntent);
+        Guid providerId, Guid subjectId, string? returnUrl = null, string? tenantSlug = null, string? upstream = null) =>
+        GenerateLinkAuthorizationUrlAsync(providerId, subjectId, returnUrl, tenantSlug, LinkIntent, upstream);
 
     /// <inheritdoc />
     public Task<OidcAuthorizationRequest> GenerateRecoveryLinkAuthorizationUrlAsync(
         Guid providerId, Guid subjectId, string? returnUrl = null, string? tenantSlug = null) =>
-        GenerateLinkAuthorizationUrlAsync(providerId, subjectId, returnUrl, tenantSlug, RecoveryIntent);
+        GenerateLinkAuthorizationUrlAsync(providerId, subjectId, returnUrl, tenantSlug, RecoveryIntent, upstream: null);
 
     private async Task<OidcAuthorizationRequest> GenerateLinkAuthorizationUrlAsync(
-        Guid providerId, Guid subjectId, string? returnUrl, string? tenantSlug, string intent)
+        Guid providerId, Guid subjectId, string? returnUrl, string? tenantSlug, string intent, string? upstream)
     {
         var provider =
             await _providerService.GetProviderByIdAsync(providerId)
@@ -865,7 +876,7 @@ public class OidcAuthService : IOidcAuthService
             TenantSlug = tenantSlug,
         };
 
-        return await BuildAuthorizationUrlAsync(provider, stateData, returnUrl, callbackPath: LinkCallbackPath);
+        return await BuildAuthorizationUrlAsync(provider, stateData, returnUrl, callbackPath: LinkCallbackPath, upstream: upstream);
     }
 
     /// <inheritdoc />
@@ -1138,6 +1149,7 @@ public class OidcAuthService : IOidcAuthService
     /// <param name="nonce">Replay-prevention nonce embedded in the ID token.</param>
     /// <param name="codeChallenge">The S256 PKCE challenge, sent only to Nocturne Relay.</param>
     /// <param name="responseMode">The <c>response_mode</c>, or null for the provider's default (query).</param>
+    /// <param name="idp">For Nocturne Relay, the upstream provider to go straight to, or null for its chooser.</param>
     /// <returns>The fully assembled authorization URL string.</returns>
     private static string BuildAuthorizationUrl(
         string authorizationEndpoint,
@@ -1147,7 +1159,8 @@ public class OidcAuthService : IOidcAuthService
         string state,
         string? nonce,
         string? codeChallenge,
-        string? responseMode = null
+        string? responseMode = null,
+        string? idp = null
     )
     {
         var url = new UriBuilder(authorizationEndpoint);
@@ -1173,6 +1186,11 @@ public class OidcAuthService : IOidcAuthService
         {
             query["code_challenge"] = codeChallenge;
             query["code_challenge_method"] = "S256";
+        }
+
+        if (idp is not null)
+        {
+            query["idp"] = idp;
         }
 
         url.Query = query.ToString();

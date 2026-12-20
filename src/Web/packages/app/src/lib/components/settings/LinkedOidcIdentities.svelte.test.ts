@@ -3,9 +3,18 @@ import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
+const ACME = "7c1d2e3f-0000-4000-8000-000000000001";
+const RELAY = "7c1d2e3f-0000-4000-8000-000000000002";
+
+const relayChoices = [
+  { id: RELAY, name: "GitHub", isNocturneRelay: true, upstream: "github" },
+  { id: RELAY, name: "Discord", isNocturneRelay: true, upstream: "discord" },
+];
+
 const state = vi.hoisted(() => ({
   relayNeedsPasskey: false,
   identities: [] as Record<string, unknown>[],
+  providers: [] as Record<string, unknown>[],
 }));
 
 vi.mock("#lib/api/generated/oidcs.generated.remote.js", () => ({
@@ -18,17 +27,7 @@ vi.mock("#lib/api/generated/oidcs.generated.remote.js", () => ({
 }));
 
 vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", () => ({
-  getProvidersInfo: () =>
-    remoteQuery(() => ({
-      providers: [
-        { id: "7c1d2e3f-0000-4000-8000-000000000001", name: "Acme ID" },
-        {
-          id: "7c1d2e3f-0000-4000-8000-000000000002",
-          name: "Nocturne Relay",
-          isNocturneRelay: true,
-        },
-      ],
-    })),
+  getProvidersInfo: () => remoteQuery(() => ({ providers: state.providers })),
 }));
 
 vi.mock("water-ui", async (importOriginal) => ({
@@ -47,37 +46,45 @@ describe("LinkedOidcIdentities", () => {
   beforeEach(() => {
     state.relayNeedsPasskey = false;
     state.identities = [];
+    state.providers = [{ id: ACME, name: "Acme ID" }, ...relayChoices];
   });
 
-  it("disables Nocturne Relay for an owner without a passkey and says why", async () => {
+  const relayButton = (name: string) =>
+    page.getByRole("button", { name: `${name} via Nocturne Relay` });
+
+  it("disables each Nocturne Relay choice for an owner without a passkey and says why once", async () => {
     state.relayNeedsPasskey = true;
 
     await openPicker();
 
-    await expect.element(page.getByRole("button", { name: "Nocturne Relay" })).toBeDisabled();
+    await expect.element(relayButton("GitHub")).toBeDisabled();
+    await expect.element(relayButton("Discord")).toBeDisabled();
     await expect
       .element(
-        page.getByText("You own a site. Add a passkey before you link Nocturne Relay sign-in.")
+        page.getByText(
+          "You own a site. Add a passkey before you link a sign-in through Nocturne Relay."
+        )
       )
       .toBeVisible();
     await expect.element(page.getByRole("button", { name: "Acme ID" })).toBeEnabled();
   });
 
-  it("offers Nocturne Relay when nothing stops the link", async () => {
+  it("offers each upstream Nocturne Relay offers as its own choice when nothing stops the link", async () => {
     await openPicker();
 
-    await expect.element(page.getByRole("button", { name: "Nocturne Relay" })).toBeEnabled();
+    await expect.element(relayButton("GitHub")).toBeEnabled();
+    await expect.element(relayButton("Discord")).toBeEnabled();
     await expect
       .element(page.getByText("Add a passkey before you link", { exact: false }))
       .not.toBeInTheDocument();
   });
 
-  it("names the account a relay link uses and offers the relay again for a link that stopped working", async () => {
+  it("names a relay link by its upstream and offers that upstream again when the link stopped working", async () => {
     state.identities = [
       {
         id: "a",
-        providerId: "7c1d2e3f-0000-4000-8000-000000000002",
-        providerName: "Nocturne Relay",
+        providerId: RELAY,
+        providerName: "GitHub",
         isNocturneRelay: true,
         upstreamProvider: "github",
         needsRelink: true,
@@ -86,16 +93,60 @@ describe("LinkedOidcIdentities", () => {
 
     await openPicker();
 
-    await expect.element(page.getByText("with GitHub")).toBeVisible();
+    await expect.element(page.getByText("via Nocturne Relay").first()).toBeVisible();
     await expect.element(page.getByText("Link again", { exact: true })).toBeVisible();
+    await expect.element(relayButton("GitHub")).toBeEnabled();
+  });
+
+  it("after a relay link through one upstream, still offers the others", async () => {
+    state.identities = [
+      {
+        id: "a",
+        providerId: RELAY,
+        providerName: "GitHub",
+        isNocturneRelay: true,
+        upstreamProvider: "github",
+      },
+    ];
+
+    await openPicker();
+
+    await expect.element(relayButton("Discord")).toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Acme ID" })).toBeEnabled();
+    expect(relayButton("GitHub").elements()).toHaveLength(0);
+  });
+
+  it("keeps offering the relay's own chooser, when it lists no upstreams, after a relay link", async () => {
+    state.providers = [{ id: RELAY, name: "Nocturne Relay", isNocturneRelay: true }];
+    state.identities = [
+      {
+        id: "a",
+        providerId: RELAY,
+        providerName: "GitHub",
+        isNocturneRelay: true,
+        upstreamProvider: "github",
+      },
+    ];
+
+    await openPicker();
+
     await expect.element(page.getByRole("button", { name: "Nocturne Relay" })).toBeEnabled();
+  });
+
+  it("does not offer a provider that holds one account once it is linked", async () => {
+    state.identities = [{ id: "a", providerId: ACME, providerName: "Acme ID" }];
+
+    await openPicker();
+
+    await expect.element(relayButton("GitHub")).toBeEnabled();
+    expect(page.getByRole("button", { name: "Acme ID" }).elements()).toHaveLength(0);
   });
 
   it("keeps the sign-in method an owner needs beside the relay and says why", async () => {
     state.identities = [
       {
         id: "a",
-        providerId: "7c1d2e3f-0000-4000-8000-000000000001",
+        providerId: ACME,
         providerName: "Acme ID",
         keptForOwnerSignIn: true,
       },
