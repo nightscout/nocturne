@@ -14,8 +14,11 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// SocketIOClient ends its receive loop on a Close frame without reporting a disconnect, and has no
 /// Engine.IO ping timeout of its own, so a Close frame the peer sent throws from <see cref="ReceiveAsync"/>
 /// and a peer that goes silent fails the receive through the WebSocket's own keep-alive. Either makes the
-/// client report a transport error, which the listener reconnects. The echo of a Close this side sent
-/// is returned, not thrown, so a disconnect this service starts is not reported as a lost connection.
+/// client report a transport error, which the listener reconnects. A Close frame that arrives once this
+/// side has started its own close (the echo, or the site's Close crossing it) is returned, not thrown,
+/// so a disconnect this service starts is not reported as a lost connection. That is decided by this
+/// side's own close, not by <see cref="ClientWebSocket.State"/>: the socket marks its Close as sent only after
+/// the send completes, so an echo read before then finds the state <see cref="WebSocketState.CloseReceived"/>.
 /// </remarks>
 internal sealed class ConnectorClientWebSocket : IWebSocketClient
 {
@@ -29,6 +32,7 @@ internal sealed class ConnectorClientWebSocket : IWebSocketClient
     private readonly ClientWebSocket _ws = new();
     private readonly IHttpMessageHandlerFactory _handlers;
     private readonly string _clientName;
+    private volatile bool _closing;
 
     public ConnectorClientWebSocket(
         IHttpMessageHandlerFactory handlers,
@@ -62,15 +66,18 @@ internal sealed class ConnectorClientWebSocket : IWebSocketClient
     public async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
     {
         var result = await _ws.ReceiveAsync(buffer, cancellationToken);
-        return result.MessageType == WebSocketMessageType.Close && _ws.State != WebSocketState.Closed
+        return result.MessageType == WebSocketMessageType.Close && !_closing
             ? throw new WebSocketException(
                 WebSocketError.ConnectionClosedPrematurely,
                 $"The site closed the WebSocket ({result.CloseStatus}).")
             : result;
     }
 
-    public Task CloseAsync(WebSocketCloseStatus closeStatus, string desc, CancellationToken cancellationToken) =>
-        _ws.CloseAsync(closeStatus, desc, cancellationToken);
+    public Task CloseAsync(WebSocketCloseStatus closeStatus, string desc, CancellationToken cancellationToken)
+    {
+        _closing = true;
+        return _ws.CloseAsync(closeStatus, desc, cancellationToken);
+    }
 
     public void SetDefaultHeader(string name, string value) => _ws.Options.SetRequestHeader(name, value);
 

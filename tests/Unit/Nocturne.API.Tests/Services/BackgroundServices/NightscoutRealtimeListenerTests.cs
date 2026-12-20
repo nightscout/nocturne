@@ -446,8 +446,7 @@ public class NightscoutRealtimeListenerTests
         using var accepted = await silent.AcceptTcpClientAsync().WaitAsync(Eventually.DefaultPatience);
         Assert.False(start.IsCompleted);
 
-        clock.Advance(TimeSpan.FromHours(1));
-        await start.WaitAsync(Eventually.DefaultPatience);
+        await GiveUpAsync(start, clock);
 
         logger.Entries.Should().Contain(e => e.Message.Contains("Failed to connect Socket.IO"));
         Assert.Empty(SocketClients(sut));
@@ -483,8 +482,7 @@ public class NightscoutRealtimeListenerTests
         using var reader = new StreamReader(accepted.GetStream());
         var requestLine = await reader.ReadLineAsync().WaitAsync(Eventually.DefaultPatience);
 
-        clock.Advance(TimeSpan.FromHours(1));
-        await start.WaitAsync(Eventually.DefaultPatience);
+        await GiveUpAsync(start, clock);
 
         requestLine.Should().StartWith("GET /AGYLdvgzOeq24CB8XwYVaZDkXyxFxPGI/socket.io/");
         requestLine.Should().Contain("&token=reader-abc123&key=a+b%2Bc ",
@@ -536,8 +534,7 @@ public class NightscoutRealtimeListenerTests
         using var reader = new StreamReader(accepted.GetStream());
         var requestLine = await reader.ReadLineAsync().WaitAsync(Eventually.DefaultPatience);
 
-        clock.Advance(TimeSpan.FromHours(1));
-        await start.WaitAsync(Eventually.DefaultPatience);
+        await GiveUpAsync(start, clock);
 
         requestLine.Should().StartWith($"GET /{pathSecret}/socket.io/").And.Contain("token=reader-abc123");
     }
@@ -592,15 +589,13 @@ public class NightscoutRealtimeListenerTests
         using var reader = new StreamReader(accepted.GetStream());
         var requestLine = await reader.ReadLineAsync().WaitAsync(Eventually.DefaultPatience);
 
-        clock.Advance(TimeSpan.FromHours(1));
-        await start.WaitAsync(Eventually.DefaultPatience);
+        await GiveUpAsync(start, clock);
 
         requestLine.Should().StartWith($"GET /{sitePath}/socket.io/");
     }
 
     /// <summary>
-    /// SocketIOClient does not fall back to polling when the WebSocket upgrade fails, so a site behind
-    /// a proxy that refuses the handshake would never connect without the listener's own fallback.
+    /// A site behind a proxy that refuses the WebSocket handshake is listened to on polling.
     /// </summary>
     [Fact]
     public async Task StartRealtimeListenersAsync_SiteRefusingTheWebSocketUpgrade_ListensOnPolling()
@@ -624,16 +619,14 @@ public class NightscoutRealtimeListenerTests
             ConnectTimeout = TimeSpan.FromHours(1),
         };
 
-        var start = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
-        await Eventually.UntilAsync("the WebSocket handshake to be refused", () => site.WebSocketRequests > 0);
-        clock.Advance(TimeSpan.FromHours(1));
-        await start.WaitAsync(Eventually.DefaultPatience);
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
 
         try
         {
             var client = SocketClients(sut).Values.Should().ContainSingle().Subject;
             client.Connected.Should().BeTrue();
             client.Options.Transport.Should().Be(TransportProtocol.Polling);
+            site.WebSocketRequests.Should().Be(1);
             logger.Entries.Should().Contain(e => e.Message.Contains("WebSocket upgrade failed"));
             logger.Entries.Should().NotContain(e => e.Message.Contains("Failed to connect Socket.IO"));
             AssertEachRequestWentThroughTheRealtimeClient(site, sent);
@@ -660,7 +653,7 @@ public class NightscoutRealtimeListenerTests
 
         try
         {
-            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site);
             var client = SocketClients(sut).Values.Should().ContainSingle().Subject;
             client.Connected.Should().BeTrue();
 
@@ -689,8 +682,9 @@ public class NightscoutRealtimeListenerTests
     }
 
     /// <summary>
-    /// A site that answers the handshake 400 fails the connect at once, and is asked again only after
-    /// a hold that doubles with each failure in a row, not on every supervision pass.
+    /// A site that answers the handshake 400, on a WebSocket and then on polling, fails the connect at
+    /// once, and is asked again only after a hold that doubles with each failure in a row, not on every
+    /// supervision pass.
     /// </summary>
     [Fact]
     public async Task StartRealtimeListenersAsync_SiteRefusingTheHandshake_IsAskedAgainOnlyAfterAGrowingHold()
@@ -710,18 +704,18 @@ public class NightscoutRealtimeListenerTests
             return site.Requests.Count - before;
         }
 
-        (await PassAsync()).Should().Be(1);
+        (await PassAsync()).Should().Be(2);
         (await PassAsync()).Should().Be(0);
 
         clock.Advance(RealtimeReconnectBackoff.FirstDelay / 2 - TimeSpan.FromSeconds(1));
         (await PassAsync()).Should().Be(0);
         clock.Advance(RealtimeReconnectBackoff.FirstDelay / 2 + TimeSpan.FromSeconds(1));
-        (await PassAsync()).Should().Be(1);
+        (await PassAsync()).Should().Be(2);
 
         clock.Advance(RealtimeReconnectBackoff.FirstDelay - TimeSpan.FromSeconds(1));
         (await PassAsync()).Should().Be(0);
         clock.Advance(RealtimeReconnectBackoff.FirstDelay + TimeSpan.FromSeconds(1));
-        (await PassAsync()).Should().Be(1);
+        (await PassAsync()).Should().Be(2);
 
         SocketClients(sut).Should().BeEmpty();
     }
@@ -744,7 +738,7 @@ public class NightscoutRealtimeListenerTests
 
         try
         {
-            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site);
             var lost = SocketClients(sut).Values.Should().ContainSingle().Subject;
             clock.Advance(RealtimeReconnectBackoff.StableConnection);
 
@@ -781,7 +775,7 @@ public class NightscoutRealtimeListenerTests
 
         try
         {
-            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site);
             var lost = SocketClients(sut).Values.Should().ContainSingle().Subject;
             clock.Advance(RealtimeReconnectBackoff.StableConnection);
 
@@ -824,7 +818,7 @@ public class NightscoutRealtimeListenerTests
 
         try
         {
-            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site);
             clock.Advance(RealtimeReconnectBackoff.StableConnection);
 
             site.Restart(refuseHandshakes: true);
@@ -862,7 +856,7 @@ public class NightscoutRealtimeListenerTests
 
         try
         {
-            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site);
             var current = SocketClients(sut).Values.Should().ContainSingle().Subject;
 
             for (var cut = 0; cut < 3; cut++)
@@ -971,7 +965,7 @@ public class NightscoutRealtimeListenerTests
 
         try
         {
-            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site);
             var client = SocketClients(sut).Values.Should().ContainSingle().Subject;
             client.Connected.Should().BeTrue();
 
@@ -1001,16 +995,17 @@ public class NightscoutRealtimeListenerTests
         var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
         var clock = new FakeTimeProvider();
         var sut = NewRefusedUpgradeService(db, config, clock);
+        site.HoldWebSockets();
 
         try
         {
             var first = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
-            await Eventually.UntilAsync("the WebSocket handshake to be refused", () => site.WebSocketRequests > 0);
+            await Eventually.UntilAsync("the WebSocket handshake to be held", () => site.WebSocketRequests > 0);
 
             await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
             first.IsCompleted.Should().BeFalse();
 
-            clock.Advance(sut.ConnectTimeout);
+            site.ReleaseWebSockets();
             await first.WaitAsync(Eventually.DefaultPatience);
 
             site.WebSocketRequests.Should().Be(1);
@@ -1038,7 +1033,7 @@ public class NightscoutRealtimeListenerTests
 
         try
         {
-            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site);
             await InvokeStopRealtimeListenersAsync(sut);
             var upgradeAttempts = site.WebSocketRequests;
 
@@ -1076,7 +1071,7 @@ public class NightscoutRealtimeListenerTests
 
         try
         {
-            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site);
             await InvokeStopRealtimeListenersAsync(sut);
             var upgradeAttempts = site.WebSocketRequests;
 
@@ -1085,7 +1080,7 @@ public class NightscoutRealtimeListenerTests
             else
                 config.Url = $"{url}/proxied";
 
-            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock, upgradeAttempts);
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site, upgradeAttempts);
 
             site.WebSocketRequests.Should().BeGreaterThan(upgradeAttempts);
             SocketClients(sut).Values.Should().ContainSingle().Which.Connected.Should().BeTrue();
@@ -1112,12 +1107,12 @@ public class NightscoutRealtimeListenerTests
 
         try
         {
-            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock);
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site);
             await InvokeStopRealtimeListenersAsync(sut);
             var upgradeAttempts = site.WebSocketRequests;
 
             clock.Advance(NightscoutConnectorBackgroundService.UpgradeRetryPeriod);
-            await StartAfterTheUpgradeIsRefusedAsync(sut, site, clock, upgradeAttempts);
+            await StartAfterTheUpgradeIsRefusedAsync(sut, site, upgradeAttempts);
 
             site.WebSocketRequests.Should().BeGreaterThan(upgradeAttempts);
             SocketClients(sut).Values.Should().ContainSingle().Which.Connected.Should().BeTrue();
@@ -1129,8 +1124,8 @@ public class NightscoutRealtimeListenerTests
     }
 
     /// <summary>
-    /// Every request the site receives, over polling and for the WebSocket, went out through the
-    /// connector's realtime client.
+    /// The listener dials the WebSocket transport itself, through the connector's realtime client,
+    /// rather than upgrading from polling.
     /// </summary>
     [Fact]
     public async Task StartRealtimeListenersAsync_SiteAcceptingTheUpgrade_ListensOnAWebSocketThroughTheConnectorClient()
@@ -1152,7 +1147,8 @@ public class NightscoutRealtimeListenerTests
             client.Connected.Should().BeTrue();
             client.Options.Transport.Should().Be(TransportProtocol.WebSocket);
             site.WebSocketRequests.Should().Be(1);
-            site.WebSocketUserAgent.Should().StartWith("Nocturne").And.Be(site.PollingUserAgent);
+            site.WebSocketUserAgent.Should().StartWith("Nocturne");
+            site.PollingUserAgent.Should().BeNull("the listener dials the WebSocket, not polling to upgrade from");
             AssertEachRequestWentThroughTheRealtimeClient(site, sent);
         }
         finally
@@ -1222,10 +1218,8 @@ public class NightscoutRealtimeListenerTests
             ConnectTimeout = TimeSpan.FromHours(1),
         };
 
-        var start = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
-        await Eventually.UntilAsync("the WebSocket handshake to be refused", () => Volatile.Read(ref refusedUpgrades) > 0);
-        clock.Advance(sut.ConnectTimeout);
-        await start.WaitAsync(Eventually.DefaultPatience);
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+        Volatile.Read(ref refusedUpgrades).Should().Be(1);
 
         try
         {
@@ -1276,16 +1270,13 @@ public class NightscoutRealtimeListenerTests
     }
 
     /// <summary>
-    /// A client dials polling first, a WebSocket first once it has upgraded, and polling alone after
-    /// an upgrade that failed. None of the three sends through a client that is not a connector
-    /// client.
+    /// A client dials a WebSocket, or polling where its WebSocket failed. Neither sends through a
+    /// client that is not a connector client.
     /// </summary>
     [Theory]
-    [InlineData(TransportProtocol.Polling, true)]
-    [InlineData(TransportProtocol.Polling, false)]
-    [InlineData(TransportProtocol.WebSocket, true)]
-    public async Task NewClient_RealtimeClientNotRegistered_ConnectsOnNoTransport(
-        TransportProtocol firstTransport, bool upgrade)
+    [InlineData(TransportProtocol.WebSocket)]
+    [InlineData(TransportProtocol.Polling)]
+    public async Task NewClient_RealtimeClientNotRegistered_ConnectsOnNoTransport(TransportProtocol transport)
     {
         var site = new EngineIoSite();
         await using var app = await site.StartAsync();
@@ -1295,8 +1286,7 @@ public class NightscoutRealtimeListenerTests
             NightscoutAddress.Resolve(app.Urls.Single()),
             http.GetRequiredService<IHttpClientFactory>(),
             http.GetRequiredService<IHttpMessageHandlerFactory>(),
-            upgrade);
-        client.Options.Transport = firstTransport;
+            transport);
         using var deadline = new CancellationTokenSource(Eventually.DefaultPatience);
 
         var connect = () => client.ConnectAsync(deadline.Token);
@@ -1525,7 +1515,8 @@ public class NightscoutRealtimeListenerTests
     private static Task QuickRetryScheduledAsync(ListLogger logger, int attempt, int occurrence = 1) =>
         Eventually.UntilAsync(
             $"retry {attempt + 1} to be scheduled",
-            () => logger.Messages.Count(m => m.Contains("again in") && m.Contains($"(attempt {attempt + 1})")) >= occurrence);
+            () => logger.Messages.Count(m => m.Contains("again in") && m.Contains($"(attempt {attempt + 1})")) >= occurrence,
+            lastSeen: () => string.Join(" | ", logger.Described));
 
     /// <summary>
     /// The tenant's listener once a client other than <paramref name="lost"/> is connected. A timeout
@@ -1543,20 +1534,28 @@ public class NightscoutRealtimeListenerTests
     }
 
     /// <summary>
-    /// Starts the listeners against a site that refuses the upgrade: waits for a WebSocket request
-    /// past <paramref name="upgradeAttempts"/>, then passes the connect cap that the refused upgrade
-    /// waits out.
+    /// Starts the listeners against a site that refuses the WebSocket handshake, which fails at once,
+    /// and checks that the start dialled a WebSocket past <paramref name="upgradeAttempts"/> before it
+    /// settled on polling.
     /// </summary>
     private static async Task StartAfterTheUpgradeIsRefusedAsync(
         NightscoutConnectorBackgroundService sut,
         EngineIoSite site,
-        FakeTimeProvider clock,
         int upgradeAttempts = 0)
     {
-        var start = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
-        await Eventually.UntilAsync("the WebSocket handshake to be refused", () => site.WebSocketRequests > upgradeAttempts);
-        clock.Advance(sut.ConnectTimeout);
-        await start.WaitAsync(Eventually.DefaultPatience);
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+        site.WebSocketRequests.Should().BeGreaterThan(upgradeAttempts);
+    }
+
+    /// <summary>
+    /// Moves the clock past the connect cap until <paramref name="start"/> has given up on a site that
+    /// never answers: once for the WebSocket, and again for polling.
+    /// </summary>
+    private static async Task GiveUpAsync(Task start, FakeTimeProvider clock)
+    {
+        await Eventually.UntilAsync(
+            "the listener to give up", () => start.IsCompleted, eachStep: () => clock.Advance(TimeSpan.FromHours(1)));
+        await start;
     }
 
     /// <summary>
