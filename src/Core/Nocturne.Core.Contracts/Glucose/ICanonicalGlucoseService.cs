@@ -40,13 +40,13 @@ public interface ICanonicalGlucoseService
     /// <summary>
     /// Canonical readings timestamped at or after <paramref name="since"/> and no later than
     /// <see cref="Nocturne.Core.Models.DeviceClockSkew.LatestCredible"/>, newest first, under the
-    /// same source filtering as <see cref="GetLatestAsync"/>.
+    /// same source filtering as <see cref="GetLatestAsync(DateTime, CancellationToken)"/>.
     /// </summary>
     Task<IReadOnlyList<SensorGlucose>> GetRecentAsync(DateTime since, CancellationToken ct = default);
 
     /// <summary>
     /// Every canonical reading timestamped in [<paramref name="since"/>, <paramref name="to"/>], newest first, under the
-    /// same source filtering as <see cref="GetLatestAsync"/>. Unlike <see cref="GetRecentAsync"/> it is
+    /// same source filtering as <see cref="GetLatestAsync(DateTime, CancellationToken)"/>. Unlike <see cref="GetRecentAsync"/> it is
     /// not capped, so it serves windows of hours or days.
     /// </summary>
     Task<IReadOnlyList<SensorGlucose>> GetWindowAsync(DateTime since, DateTime to, CancellationToken ct = default);
