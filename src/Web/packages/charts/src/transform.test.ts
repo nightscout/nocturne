@@ -1,6 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { transformChartData } from "./transform";
-import { BasalDeliveryOrigin, DeviceEventType, MissingTherapySetting } from "./enums";
+import {
+  BasalDeliveryOrigin,
+  DeviceEventType,
+  LegacyConsumableKind,
+  MissingTherapySetting,
+} from "./enums";
 
 const noLimits = { maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0 };
 
@@ -110,7 +115,9 @@ describe("transformChartData", () => {
           fillColor: "insulin-temp-basal",
         },
       ],
-      deviceEventMarkers: [{ time: 0, eventType: DeviceEventType.SiteChange }],
+      deviceEventMarkers: [
+        { time: 0, eventType: DeviceEventType.PodChange, renewal: LegacyConsumableKind.Site },
+      ],
       pumpModeSpans: [{ startMills: 0, state: "Automatic", color: "pump-mode-automatic" }],
     });
 
@@ -120,6 +127,7 @@ describe("transformChartData", () => {
       origin: "Algorithm",
     });
     expect(data.deviceEventMarkers[0].color).toBe("var(--muted-foreground)");
+    expect(data.deviceEventMarkers[0].renewal).toBe(LegacyConsumableKind.Site);
     expect(data.pumpModeSpans[0]).toMatchObject({
       startTime: new Date(0),
       endTime: null,

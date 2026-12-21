@@ -78,15 +78,13 @@ export const DeviceEventType = {
 } as const;
 export type DeviceEventType = (typeof DeviceEventType)[keyof typeof DeviceEventType];
 
-/** The legacy Nightscout event-type strings a device event may still carry. */
-export const NightscoutDeviceEventType = {
-  SiteChange: "Site Change",
-  SensorStart: "Sensor Start",
-  SensorChange: "Sensor Change",
-  SensorStop: "Sensor Stop",
-  PumpBatteryChange: "Pump Battery Change",
-  InsulinChange: "Insulin Change",
+export const LegacyConsumableKind = {
+  Sensor: "Sensor",
+  Site: "Site",
+  Reservoir: "Reservoir",
+  PumpBattery: "PumpBattery",
 } as const;
+export type LegacyConsumableKind = (typeof LegacyConsumableKind)[keyof typeof LegacyConsumableKind];
 
 export const TrackerCategory = {
   Consumable: "Consumable",

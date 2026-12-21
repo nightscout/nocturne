@@ -259,7 +259,10 @@ public class ClockFaceDataServiceTests
                 GlucoseData = [new GlucosePointDto { Time = 1, Sgv = 120, DataSource = "xdrip", Direction = "Flat", StartsRun = true }],
                 BolusMarkers = [new BolusMarkerDto { Time = 1, Insulin = 2, TreatmentId = "t1", DataSource = "loop" }],
                 CarbMarkers = [new CarbMarkerDto { Time = 1, Carbs = 40, Label = "Pizza at Joe's", TreatmentId = "t2" }],
-                DeviceEventMarkers = [new DeviceEventMarkerDto { Time = 1, Notes = "Site on left arm", TreatmentId = "t3" }],
+                DeviceEventMarkers = [new DeviceEventMarkerDto
+                {
+                    Time = 1, Notes = "Site on left arm", TreatmentId = "t3", Renewal = LegacyConsumableKind.Site,
+                }],
                 BgCheckMarkers = [new BgCheckMarkerDto { Time = 1, Glucose = 110 }],
                 SystemEventMarkers = [new SystemEventMarkerDto { Id = "s1", Code = "E12" }],
                 PumpModeSpans = [new ChartStateSpanDto { Id = "p1", State = "Suspended" }],
@@ -290,6 +293,7 @@ public class ClockFaceDataServiceTests
         chart.BolusMarkers[0].DataSource.Should().BeNull();
         chart.CarbMarkers.Should().ContainSingle().Which.Label.Should().BeNull();
         chart.DeviceEventMarkers.Should().ContainSingle().Which.Notes.Should().BeNull();
+        chart.DeviceEventMarkers[0].Renewal.Should().Be(LegacyConsumableKind.Site);
         chart.BgCheckMarkers.Should().BeEmpty();
         chart.SystemEventMarkers.Should().BeEmpty();
         chart.PumpModeSpans.Should().BeEmpty();

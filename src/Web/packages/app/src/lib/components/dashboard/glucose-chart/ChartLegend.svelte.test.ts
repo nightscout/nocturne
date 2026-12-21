@@ -2,7 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
 import { ChartLegend } from "@nocturne/charts";
-import { SystemEventType } from "#lib/api/index.js";
+import { LegacyConsumableKind, SystemEventType } from "#lib/api/index.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { glucoseChartLabels } from "./chart-labels.svelte";
 
@@ -99,15 +99,57 @@ describe("ChartLegend", () => {
     await expect.element(page.getByText("Activity")).toBeVisible();
   });
 
-  it("shows device event legend for Sensor when SensorStart markers present", async () => {
+  it("shows each renewal's entry for any marker that renews it", async () => {
     render(
       ChartLegend,
       createDefaultProps({
-        deviceEventMarkers: [{ eventType: "SensorStart" }],
+        deviceEventMarkers: [
+          { renewal: LegacyConsumableKind.Sensor, color: "var(--glucose-in-range)" },
+          { renewal: LegacyConsumableKind.Site, color: "var(--insulin-bolus)" },
+          { renewal: LegacyConsumableKind.Reservoir, color: "var(--insulin-basal)" },
+          { renewal: LegacyConsumableKind.PumpBattery, color: "var(--carbs)" },
+        ],
       })
     );
 
     await expect.element(page.getByText("Sensor")).toBeVisible();
+    await expect.element(page.getByText("Site")).toBeVisible();
+    await expect.element(page.getByText("Reservoir")).toBeVisible();
+    await expect.element(page.getByText("Battery")).toBeVisible();
+  });
+
+  it("shows only the entry of what the markers renew", async () => {
+    render(
+      ChartLegend,
+      createDefaultProps({
+        deviceEventMarkers: [
+          { renewal: LegacyConsumableKind.Site, color: "var(--insulin-bolus)" },
+          { color: "var(--glucose-low)" },
+        ],
+      })
+    );
+
+    await expect.element(page.getByText("Site")).toBeVisible();
+    await expect.element(page.getByText("Sensor")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Reservoir")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Battery")).not.toBeInTheDocument();
+  });
+
+  it("draws a renewal's entry in the colour served with its markers", async () => {
+    const { container } = render(
+      ChartLegend,
+      createDefaultProps({
+        deviceEventMarkers: [{ renewal: LegacyConsumableKind.Site, color: "var(--glucose-high)" }],
+      })
+    );
+
+    await expect.element(page.getByText("Site")).toBeVisible();
+    const entry = [...container.querySelectorAll("span")].find((s) => s.textContent === "Site");
+    const fills = [...(entry?.parentElement?.querySelectorAll("path") ?? [])].map((p) =>
+      p.getAttribute("fill")
+    );
+    expect(fills).not.toHaveLength(0);
+    expect(new Set(fills)).toEqual(new Set(["var(--glucose-high)"]));
   });
 
   it("does not show device event legends when no relevant markers", async () => {
