@@ -9498,11 +9498,8 @@ msgstr "Last 24h"
 msgid "No 90-day data available"
 msgstr "No 90-day data available"
 
-#: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
-#: src/lib/components/dashboard/widgets/TddWidget.svelte
-#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
-msgid "Failed to load data"
-msgstr "Failed to load data"
+#~ msgid "Failed to load data"
+#~ msgstr "Failed to load data"
 
 #~ msgid "Day Details"
 #~ msgstr "Day Details"
@@ -35663,11 +35660,8 @@ msgstr "Blood glucose <0/>"
 msgid "Recent meals"
 msgstr "Recent meals"
 
-#: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
-#: src/lib/components/dashboard/widgets/TddWidget.svelte
-#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
-msgid "Try again."
-msgstr "Try again."
+#~ msgid "Try again."
+#~ msgstr "Try again."
 
 #. 0: spread
 #: src/lib/components/reports/hourly-patterns/HourlyGlance.svelte
@@ -65272,3 +65266,23 @@ msgid "# record was not added because a record from another source has the same 
 msgid_plural "# records were not added because records from another source have the same IDs. Nocturne keeps the records from the other source."
 msgstr[0] "# record was not added because a record from another source has the same ID. Nocturne keeps the record from the other source."
 msgstr[1] "# records were not added because records from another source have the same IDs. Nocturne keeps the records from the other source."
+
+#: src/lib/components/dashboard/RecentEntriesCard.svelte
+msgid "Could not load the glucose readings. Reload the page to try again."
+msgstr "Could not load the glucose readings. Reload the page to try again."
+
+#: src/lib/components/shared/GlucoseUnavailable.svelte
+msgid "Could not load the glucose readings."
+msgstr "Could not load the glucose readings."
+
+#: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
+msgid "Could not load the daily summary. Reload the page to try again."
+msgstr "Could not load the daily summary. Reload the page to try again."
+
+#: src/lib/components/dashboard/widgets/TddWidget.svelte
+msgid "Could not load the total daily dose. Reload the page to try again."
+msgstr "Could not load the total daily dose. Reload the page to try again."
+
+#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
+msgid "Could not load the time in range. Reload the page to try again."
+msgstr "Could not load the time in range. Reload the page to try again."

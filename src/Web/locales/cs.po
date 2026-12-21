@@ -9498,11 +9498,8 @@ msgstr "Posledních 24 h"
 msgid "No 90-day data available"
 msgstr "Nejsou k dispozici data za 90 dní"
 
-#: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
-#: src/lib/components/dashboard/widgets/TddWidget.svelte
-#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
-msgid "Failed to load data"
-msgstr "Data se nepodařilo načíst"
+#~ msgid "Failed to load data"
+#~ msgstr "Data se nepodařilo načíst"
 
 #~ msgid "Day Details"
 #~ msgstr ""
@@ -35698,11 +35695,8 @@ msgstr "Glykémie <0/>"
 msgid "Recent meals"
 msgstr "Nedávná jídla"
 
-#: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
-#: src/lib/components/dashboard/widgets/TddWidget.svelte
-#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
-msgid "Try again."
-msgstr "Zkuste to znovu."
+#~ msgid "Try again."
+#~ msgstr "Zkuste to znovu."
 
 #. 0: spread
 #: src/lib/components/reports/hourly-patterns/HourlyGlance.svelte
@@ -65317,3 +65311,23 @@ msgid "# record was not added because a record from another source has the same 
 msgid_plural "# records were not added because records from another source have the same IDs. Nocturne keeps the records from the other source."
 msgstr[0] ""
 msgstr[1] ""
+
+#: src/lib/components/dashboard/RecentEntriesCard.svelte
+msgid "Could not load the glucose readings. Reload the page to try again."
+msgstr ""
+
+#: src/lib/components/shared/GlucoseUnavailable.svelte
+msgid "Could not load the glucose readings."
+msgstr ""
+
+#: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
+msgid "Could not load the daily summary. Reload the page to try again."
+msgstr ""
+
+#: src/lib/components/dashboard/widgets/TddWidget.svelte
+msgid "Could not load the total daily dose. Reload the page to try again."
+msgstr ""
+
+#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
+msgid "Could not load the time in range. Reload the page to try again."
+msgstr ""
