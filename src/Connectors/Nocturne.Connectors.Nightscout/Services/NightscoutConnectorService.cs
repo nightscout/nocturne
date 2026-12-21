@@ -1088,7 +1088,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     private GoneUpstream EntriesGoneUpstream(IConnectorPublisher publisher) => new(
         "entries",
         (from, to, ct) => publisher.Glucose.GetStoredEntryIdsAsync(ConnectorSource, from, to, ct),
-        IsObjectId,
+        MongoObjectId.IsObjectIdAnyCase,
         EntryExistsUpstreamAsync,
         (ids, ct) => publisher.Glucose.DeleteEntriesAsync(ConnectorSource, ids, ct),
         EntryFoundAroundAsync);
@@ -1097,7 +1097,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     private GoneUpstream ActivityGoneUpstream(IConnectorPublisher publisher) => new(
         "activity",
         (from, to, ct) => publisher.Metadata.GetStoredActivityIdsAsync(ConnectorSource, from, to, ct),
-        IsObjectId,
+        MongoObjectId.IsObjectIdAnyCase,
         ActivityExistsUpstreamAsync,
         (ids, ct) => publisher.Metadata.DeleteActivityAsync(ConnectorSource, ids, ct),
         ActivityFoundAroundAsync);
@@ -1229,9 +1229,9 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         var known = present.ToList();
         try
         {
-            foreach (var kind in missing.GroupBy(m => IsObjectId(m.Id)))
+            foreach (var kind in missing.GroupBy(m => MongoObjectId.IsObjectIdAnyCase(m.Id)))
             {
-                if (known.FirstOrDefault(p => IsObjectId(p.Id) == kind.Key) is not { Id: not null } canary)
+                if (known.FirstOrDefault(p => MongoObjectId.IsObjectIdAnyCase(p.Id) == kind.Key) is not { Id: not null } canary)
                     continue;
 
                 if (!await canaryExistsAsync(canary.Id, canary.At, cancellationToken))
@@ -1320,7 +1320,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ///     names <paramref name="id"/>, or none.
     /// </summary>
     private async Task<Treatment[]> FindTreatmentUpstreamAsync(string id, DateTime at, CancellationToken cancellationToken) =>
-        IsObjectId(id) && await FindTreatmentByObjectIdAsync(id, at, cancellationToken) is { Length: > 0 } byId
+        MongoObjectId.IsObjectIdAnyCase(id) && await FindTreatmentByObjectIdAsync(id, at, cancellationToken) is { Length: > 0 } byId
             ? byId
             : await FindTreatmentByClientKeysAsync(id, at, cancellationToken);
 
@@ -1353,8 +1353,6 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
 
         return await FetchDataAsync<Treatment[]>(url, operation, cancellationToken) ?? throw FetchFailed(operation);
     }
-
-    private static bool IsObjectId(string id) => id.Length == 24 && id.All(char.IsAsciiHexDigit);
 
     /// <summary>
     ///     The site's profile documents: every one when <paramref name="wholeHistory"/>, else the
