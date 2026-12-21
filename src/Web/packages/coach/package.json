@@ -24,12 +24,12 @@
     "@nocturne/ui": "workspace:*",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "eslint": "^10.3.0",
-    "svelte-check": "^4.7.7",
+    "svelte-check-native": "2.0.0",
     "typescript": "^6.0.3",
     "vite": "^8.0.12"
   },
   "scripts": {
-    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "check": "svelte-check-native --external-components --tsconfig ./tsconfig.json",
     "lint": "eslint .",
     "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error"
   }
