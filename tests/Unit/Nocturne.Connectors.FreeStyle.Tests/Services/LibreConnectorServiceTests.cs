@@ -15,6 +15,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.FreeStyle.Tests.Services;
@@ -70,8 +71,8 @@ public class LibreConnectorServiceTests
 
         result.Success.Should().BeFalse();
         result.Errors.Should().Contain(reason);
-        logger.Invocations.Select(i => i.Arguments[2]!.ToString())
-            .Should().Contain(m => m!.Contains("The connections lookup was not sent"));
+        logger.Invocations.Select(i => LoggedState.Text(i.Arguments[2]))
+            .Should().Contain(m => m.Contains("The connections lookup was not sent"));
         logger.Invocations.Any(i => i.Arguments[0] is LogLevel.Error && i.Arguments[3] is Exception)
             .Should().BeFalse("a refusal is not logged with a stack trace");
     }

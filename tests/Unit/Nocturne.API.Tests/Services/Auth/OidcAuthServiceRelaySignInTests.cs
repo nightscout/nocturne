@@ -289,7 +289,10 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
         var query = HttpUtility.ParseQueryString(new Uri(request.AuthorizationUrl).Query);
         query["code_challenge_method"].Should().Be("S256");
         query["client_id"].Should().Be(_relay.ClientId);
-        return (query["code_challenge"]!, request.State, request.Nonce);
+        return (
+            query["code_challenge"] ?? throw new InvalidOperationException("the authorization URL has no code_challenge"),
+            request.State,
+            request.Nonce ?? throw new InvalidOperationException("the link request has no nonce"));
     }
 
     private JsonObject Claims(string nonce) => new()

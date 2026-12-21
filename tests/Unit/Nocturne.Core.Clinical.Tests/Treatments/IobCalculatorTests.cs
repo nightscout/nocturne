@@ -1190,7 +1190,8 @@ public class IobCalculatorTests
         BolusAt(Now, 1.0, new TreatmentInsulinContext { Dia = dia, Peak = peak });
 
     private IobContribution MinutesAfter(Bolus bolus, double minutes) =>
-        _calculator.CalcBolus(bolus, MatchingSnapshot(), bolus.Mills + (long)Math.Round(minutes * Minute));
+        _calculator.CalcBolus(bolus, MatchingSnapshot(), bolus.Mills + (long)Math.Round(minutes * Minute))
+        ?? throw new InvalidOperationException("the bolus has no contribution");
 
     public static TheoryData<int, double> RecordPeaksAndDias()
     {

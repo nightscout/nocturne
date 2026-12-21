@@ -30,6 +30,7 @@ using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Tests.Shared.Logging;
 using Npgsql;
 
 namespace Nocturne.API.Tests.Controllers;
