@@ -13,6 +13,7 @@ using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Tests.Infrastructure;
 using Microsoft.Extensions.Configuration;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
@@ -220,7 +221,7 @@ public sealed class ShareLinkServiceTests : IDisposable
 
         logger.Verify(l => l.Log(
             LogLevel.Warning, It.IsAny<EventId>(),
-            It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("Stored share token did not decrypt")),
+            It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains("Stored share token did not decrypt")),
             null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 
@@ -241,7 +242,7 @@ public sealed class ShareLinkServiceTests : IDisposable
         (await _db.Tenants.AsNoTracking().FirstAsync(t => t.Id == TenantId)).ShareTokenEncrypted.Should().BeNull();
         logger.Verify(l => l.Log(
             LogLevel.Warning, It.IsAny<EventId>(),
-            It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("Could not keep a recoverable copy")),
+            It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains("Could not keep a recoverable copy")),
             It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 

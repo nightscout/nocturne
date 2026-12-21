@@ -630,7 +630,7 @@ public class SignalRBroadcastServiceTests
 
         var payload = _mockDataGroupProxy.Invocations
             .Where(i => i.Method.Name == "SendCoreAsync" && (string)i.Arguments[0] == "notificationArchived")
-            .Select(i => ((object[])i.Arguments[1])[0])
+            .Select(i => Assert.IsType<object[]>(i.Arguments[1])[0])
             .First();
         var wire = JsonSerializer.SerializeToElement(
             payload,
@@ -690,7 +690,7 @@ public class SignalRBroadcastServiceTests
         var options = new JsonHubProtocolOptions().PayloadSerializerOptions;
         var wires = _mockDataGroupProxy.Invocations
             .Where(i => i.Method.Name == "SendCoreAsync")
-            .Select(i => JsonSerializer.SerializeToElement(((object[])i.Arguments[1])[0], options))
+            .Select(i => JsonSerializer.SerializeToElement(Assert.IsType<object[]>(i.Arguments[1])[0], options))
             .ToList();
         var pushes = wires
             .Select(wire => wire.TryGetProperty("notification", out var inner) ? inner : wire)

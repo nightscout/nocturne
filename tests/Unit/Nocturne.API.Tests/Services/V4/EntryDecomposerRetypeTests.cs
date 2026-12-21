@@ -332,7 +332,7 @@ public class EntryDecomposerRetypeTests
         result.SkippedUnsupported.Should().Be(1);
         logger.Verify(
             l => l.Log(
-                LogLevel.Warning, It.IsAny<EventId>(), It.Is<It.IsAnyType>((v, _) => v.ToString()!.Contains("weird")),
+                LogLevel.Warning, It.IsAny<EventId>(), It.Is<It.IsAnyType>((v, _) => LoggedState.Text(v).Contains("weird")),
                 It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
     }

@@ -76,7 +76,7 @@ public class RefusalFilterPipelineTests : IClassFixture<GoldenFileWebAppFactory>
         problem!.Status.Should().Be(400);
         problem.Title.Should().Be("Bad Request");
         problem.Detail.Should().Be(V4Problems.SecretEncryptionNotConfiguredDetail);
-        problem.Extensions[ProblemCodeExtensions.CodeExtension].ToString().Should().Be(V4Problems.SecretEncryptionNotConfiguredCode);
+        Convert.ToString(problem.Extensions[ProblemCodeExtensions.CodeExtension]).Should().Be(V4Problems.SecretEncryptionNotConfiguredCode);
         body.Should().NotContain("instance key");
     }
 

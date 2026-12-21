@@ -36,7 +36,6 @@ public class TandemPositionTests
     {
         var position = new TandemPosition(0, 1, At, [Running]);
 
-        position.Equals(null).Should().BeFalse();
         position.Equals(new TandemPosition(1, 1, At, [Running])).Should().BeFalse();
         position.Equals(new TandemPosition(0, 2, At, [Running])).Should().BeFalse();
         position.Equals(new TandemPosition(0, 1, At.AddSeconds(1), [Running])).Should().BeFalse();
@@ -44,6 +43,7 @@ public class TandemPositionTests
         position.Equals(new TandemPosition(0, 1, At, [Running, Running])).Should().BeFalse();
         position.Equals(position with { Unanswered = new TandemFailedSyncs("2026-03-29", 1) }).Should().BeFalse();
         position.Equals(position with { NotBefore = At }).Should().BeFalse();
+        position.Equals(null).Should().BeFalse();
     }
 
     [Fact]

@@ -140,7 +140,7 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
             Id = rule, TenantId = tenant, Name = "Low", ConditionType = AlertConditionType.Threshold,
             ConditionParams = """{"schema_version":2,"operator":"<","value":70}""", Severity = severity,
             ScopeClass = RuleScopeClass.Low, IsEnabled = true, CreatedAt = Now.AddHours(-1), UpdatedAt = Now.AddHours(-1),
-            ClientConfiguration = clientConfiguration,
+            ClientConfiguration = clientConfiguration ?? "{}",
         });
         db.AlertExcursions.Add(new AlertExcursionEntity
         {

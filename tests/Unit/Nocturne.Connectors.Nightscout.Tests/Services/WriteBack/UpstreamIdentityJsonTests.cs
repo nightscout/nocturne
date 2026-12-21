@@ -272,6 +272,24 @@ public class UpstreamIdentityJsonTests
     }
 
     [Fact]
+    public void A_treatment_with_a_record_and_no_legacy_id_is_not_looked_for_under_its_id_as_it_is()
+    {
+        var treatment = new Treatment { Id = "key-as-served", RecordId = Guid.Parse(RecordUuid), EventType = "Temp Basal" };
+
+        UpstreamIdentityJson.TreatmentWireForms(treatment).Should().Equal(
+            MongoObjectId.Coerce(treatment.Id), RecordPrefix, RecordUuid);
+    }
+
+    [Fact]
+    public void A_treatment_with_no_record_and_no_legacy_id_is_looked_for_under_its_id_as_it_is()
+    {
+        var treatment = new Treatment { Id = "key-as-served", EventType = "Temp Basal" };
+
+        UpstreamIdentityJson.TreatmentWireForms(treatment).Should().Equal(
+            MongoObjectId.Coerce(treatment.Id), treatment.Id);
+    }
+
+    [Fact]
     public void A_status_is_written_with_its_own_key_as_its_identifier()
     {
         var json = JsonSerializer.SerializeToElement(new DeviceStatus { Id = "loop_status_42", Device = "loop" }, UpstreamIdentityJson.Options);

@@ -22,7 +22,7 @@ public class GlookoProfileMapperBolusTests
     private int Logged(string fragment, LogLevel level = LogLevel.Information) => _logger.Invocations.Count(i =>
         i.Method.Name == nameof(ILogger.Log)
         && i.Arguments[0] is LogLevel l && l == level
-        && i.Arguments[2].ToString()!.Contains(fragment));
+        && i.Arguments[2]?.ToString()?.Contains(fragment) == true);
 
     private static GlookoV3BasalProfile Basal(string name) => new()
     {

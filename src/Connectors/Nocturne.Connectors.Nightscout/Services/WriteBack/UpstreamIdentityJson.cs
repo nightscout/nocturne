@@ -83,11 +83,12 @@ internal static class UpstreamIdentityJson
     /// </summary>
     public static IReadOnlyList<string> TreatmentWireForms(Treatment treatment)
     {
+        IEnumerable<string?> withoutLegacyId = [treatment.RecordId?.ToString() ?? treatment.Id];
         string?[] forms =
         [
             TreatmentWireKey(treatment),
             treatment.RecordId is { } recordId ? MongoObjectId.FromGuid(recordId) : null,
-            .. treatment.LegacyId is { } legacyId ? LegacyIdCase.UpstreamForms(legacyId) : [treatment.RecordId?.ToString() ?? treatment.Id],
+            .. treatment.LegacyId is { } legacyId ? LegacyIdCase.UpstreamForms(legacyId) : withoutLegacyId,
             treatment.RecordId?.ToString(),
         ];
         return forms.OfType<string>().Where(f => f.Length > 0).Distinct(StringComparer.Ordinal).ToList();
