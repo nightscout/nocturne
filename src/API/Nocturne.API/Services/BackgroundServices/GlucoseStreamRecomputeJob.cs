@@ -36,7 +36,7 @@ internal sealed class GlucoseStreamRecomputeJob(ILogger<GlucoseStreamRecomputeJo
         if (changed > 0)
             logger.LogInformation(
                 "Recomputed the glucose streams of tenant {TenantSlug}: {Changed} readings changed",
-                run.Tenant?.Slug, changed);
+                run.RequiredTenant.Slug, changed);
 
         return JobOutcome.Resume(null, run.StartedAt + Interval);
     }

@@ -51,7 +51,7 @@ internal sealed class RefoldCareLinkPumpClockSpansJob(
 
             var (last, written) = await statuses.CorrectCareLinkClocksAsync(after, clocksPerRun, ct);
             logger.LogInformation(
-                "Corrected {Count} CareLink pump clock(s) for tenant {TenantId}", written, run.Tenant!.TenantId);
+                "Corrected {Count} CareLink pump clock(s) for tenant {TenantId}", written, run.RequiredTenant.TenantId);
             return JobOutcome.Resume(new JobCursor(Id: last, Page: startMinute), run.StartedAt);
         }
 

@@ -101,12 +101,12 @@ internal static class PumpModeSpanRefold
     {
         foreach (var job in jobs)
         {
-            if (!await run.Services.GetRequiredService<IJobLedger>().IsPendingAsync(job, run.Tenant!.TenantId, ct))
+            if (!await run.Services.GetRequiredService<IJobLedger>().IsPendingAsync(job, run.RequiredTenant.TenantId, ct))
                 continue;
 
             logger.LogWarning(
                 "Pump-mode spans for tenant {TenantId} wait for {Job} to finish; checking again in {Recheck}",
-                run.Tenant.TenantId, job, PendingRecheck);
+                run.RequiredTenant.TenantId, job, PendingRecheck);
             return JobOutcome.Resume(null, run.StartedAt + PendingRecheck);
         }
 
@@ -175,7 +175,7 @@ internal static class PumpModeSpanRefold
 
         logger.LogInformation(
             "Folded {Folded} of {Count} pump-mode record(s) again from {From} for tenant {TenantId}",
-            folded, inputs.Count, from, run.Tenant!.TenantId);
+            folded, inputs.Count, from, run.RequiredTenant.TenantId);
         if (more)
             return JobOutcome.Resume(new JobCursor(At: new DateTimeOffset(StoredAt(inputs[^1])), Page: startMinute), run.StartedAt);
 

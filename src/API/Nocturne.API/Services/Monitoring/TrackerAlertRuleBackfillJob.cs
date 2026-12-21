@@ -27,7 +27,7 @@ internal sealed class TrackerAlertRuleBackfillJob(ILogger<TrackerAlertRuleBackfi
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var tenantId = run.Tenant!.TenantId;
+        var tenantId = run.RequiredTenant.TenantId;
 
         var definitionIds = await run.Services.GetRequiredService<ITrackerRepository>()
             .GetDefinitionsWithUnlinkedThresholdsAsync(ct);

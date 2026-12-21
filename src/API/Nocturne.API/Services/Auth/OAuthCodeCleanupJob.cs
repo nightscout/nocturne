@@ -44,7 +44,7 @@ public class OAuthCodeCleanupJob(ILogger<OAuthCodeCleanupJob> logger) : ISchedul
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var tenantId = run.Tenant!.TenantId;
+        var tenantId = run.RequiredTenant.TenantId;
         var now = run.StartedAt.UtcDateTime;
 
         var codes = await run.Services.GetRequiredService<IOAuthTokenRepository>()

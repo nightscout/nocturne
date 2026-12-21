@@ -58,7 +58,7 @@ public class SoftDeleteCleanupJob(
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var tenantId = run.Tenant!.TenantId;
+        var tenantId = run.RequiredTenant.TenantId;
         var contexts = run.Services.GetRequiredService<INocturneDbContextFactory>();
 
         IReadOnlyList<PurgeTable> tables;

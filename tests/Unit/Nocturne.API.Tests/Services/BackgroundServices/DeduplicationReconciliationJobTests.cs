@@ -55,14 +55,6 @@ public class DeduplicationReconciliationJobTests
     }
 
     [Fact]
-    public async Task A_run_with_no_tenant_finishes_and_comes_due_an_interval_later()
-    {
-        var outcome = await RunAsync(active: true, tenant: false);
-
-        outcome.Should().Be(JobOutcome.Resume(null, Now + DeduplicationReconciliationJob.Interval));
-    }
-
-    [Fact]
     public async Task A_failed_reconcile_fails_the_run_before_the_repair_and_the_prune()
     {
         _dedup
@@ -92,10 +84,10 @@ public class DeduplicationReconciliationJobTests
     public void An_inactive_tenants_row_is_not_claimed() =>
         new DeduplicationReconciliationJob(NullLogger<DeduplicationReconciliationJob>.Instance).SkipsInactiveTenants.Should().BeTrue();
 
-    private async Task<JobOutcome> RunAsync(bool active, int attempts = 0, bool tenant = true)
+    private async Task<JobOutcome> RunAsync(bool active, int attempts = 0)
     {
         await using var services = new ServiceCollection().AddSingleton(_dedup.Object).BuildServiceProvider();
-        var context = tenant ? new TenantContext(Guid.CreateVersion7(), "t", "T", active, IsDemo: false) : null;
+        var context = new TenantContext(Guid.CreateVersion7(), "t", "T", active, IsDemo: false);
         return await new DeduplicationReconciliationJob(_logger)
             .RunAsync(new JobRun(context, null, attempts, services, Now), CancellationToken.None);
     }
