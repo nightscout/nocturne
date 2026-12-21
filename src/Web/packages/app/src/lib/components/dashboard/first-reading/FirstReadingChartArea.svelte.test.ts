@@ -8,6 +8,7 @@ import FirstReadingChartArea from "./FirstReadingChartArea.svelte";
 import CoachHarness from "./FirstReadingCoachHarness.test.svelte";
 import { motion } from "#lib/test-stubs/reduced-motion.svelte.js";
 import {
+  artworkLoaded,
   releaseWatercolour,
   resetWatercolour,
 } from "#lib/test-stubs/watercolour-deferral.svelte.js";
@@ -188,12 +189,7 @@ describe("FirstReadingChartArea", () => {
         hasRecentHistory: false,
       });
       await expect.element(page.getByTestId("first-reading-empty-state")).toBeVisible();
-      // The sunrise module was requested after the painting chunk, so once the painting is drawn
-      // one more task lets the sunrise import settle too.
-      await expect
-        .poll(() => document.querySelector('[data-testid="first-reading-empty-state"] canvas'))
-        .not.toBeNull();
-      await new Promise((resolve) => setTimeout(resolve));
+      await artworkLoaded();
       return screen;
     }
 
