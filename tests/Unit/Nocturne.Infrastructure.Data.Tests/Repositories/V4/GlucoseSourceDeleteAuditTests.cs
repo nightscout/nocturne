@@ -285,7 +285,7 @@ public class SensorGlucoseRepositorySourceDeleteTests : GlucoseSourceDeleteAudit
             contextFactory,
             new Mock<IDuplicateLinker>().Object,
             auditContext,
-            Logger<SensorGlucoseRepository>(),
+            Logger<SensorGlucoseRepository>(), TimeProvider.System,
             entrySink: EntrySink.Object);
 
     protected override SensorGlucoseEntity NewRow(Guid id, DateTime timestamp, string? dataSource, string? device) =>

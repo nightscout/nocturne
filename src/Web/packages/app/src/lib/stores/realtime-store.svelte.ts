@@ -123,14 +123,18 @@ export async function loadInitialGlucose(
   sensorGlucose: SensorGlucoseClient,
   from: string
 ): Promise<Entry[]> {
-  const recent = ((await sensorGlucose.getTrusted(from, undefined, ENTRY_CAP)).data ?? []).map(
+  const recent = pageRows(await sensorGlucose.getTrusted(from, undefined, ENTRY_CAP)).map(
     sensorGlucoseToEntry
   );
   if (recent.length >= RECENT_READINGS) return recent;
-  const latest = (
-    (await sensorGlucose.getTrusted(undefined, undefined, RECENT_READINGS)).data ?? []
+  const latest = pageRows(
+    await sensorGlucose.getTrusted(undefined, undefined, RECENT_READINGS)
   ).map(sensorGlucoseToEntry);
   return [...recent, ...unseenEntries(recent, latest)];
+}
+
+function pageRows<T>(page: { data?: T[] }): T[] {
+  return page.data ?? [];
 }
 
 function newestFirst<T extends { mills?: number }>(records: T[]): T[] {
@@ -243,11 +247,7 @@ async function answerOf<T>(name: string, read: Promise<T>, refused: T): Promise<
 
 /** A backfill read's rows, or null for a failure. */
 function backfillRows<T>(name: string, read: Promise<{ data?: T[] }>): Promise<T[] | null> {
-  return answerOf(
-    `${name} backfill`,
-    read.then((r) => r.data ?? []),
-    []
-  );
+  return answerOf(`${name} backfill`, read.then(pageRows), []);
 }
 
 // Module-level singleton instance
@@ -314,7 +314,7 @@ export class RealtimeStore {
   private readList(list: RowList, from: string, to: string): Promise<() => void> {
     const day = <T>(client: {
       getAll(from: string, to: string, limit: number): Promise<{ data?: T[] }>;
-    }) => client.getAll(from, to, CARE_RECORD_CAP).then((r) => r.data ?? []);
+    }) => client.getAll(from, to, CARE_RECORD_CAP).then(pageRows);
     switch (list) {
       case "notifications":
         return this.landing(list, notificationsClient().getNotifications(), (rows) =>
@@ -353,9 +353,7 @@ export class RealtimeStore {
       case "apsSnapshots":
         return this.landing(
           list,
-          apsSnapshotClient()
-            .getAll(from, to, APS_SNAPSHOT_CAP)
-            .then((r) => r.data ?? []),
+          apsSnapshotClient().getAll(from, to, APS_SNAPSHOT_CAP).then(pageRows),
           (rows) => (this.apsSnapshots = withUnseen(this.apsSnapshots, rows, APS_SNAPSHOT_CAP))
         );
     }
@@ -963,13 +961,11 @@ export class RealtimeStore {
 
     this.markEventReceived();
 
-    // Merge new entries with existing ones, avoiding duplicates
+    if (holdsUnseenRow(this.entries, event.data, unseenEntries)) this.markLoaded("glucose");
     const entries = withUnseenEntries(this.entries, event.data, ENTRY_CAP);
-
     if (entries !== this.entries) {
       this.advanceBackfillCursor();
       this.entries = entries;
-      this.markLoaded("glucose");
     }
   }
 
@@ -983,7 +979,7 @@ export class RealtimeStore {
     ): T[] => {
       const next = withRecordEvent<T>(records, action, event, windowStart, cap);
       if (next !== records) {
-        if (unseenById(records, next).length > 0) this.markLoaded(list);
+        if (holdsUnseenRow(records, next, unseenById)) this.markLoaded(list);
         this.treatmentRevision++;
         if (action !== "delete") this.advanceBackfillCursor();
       }
@@ -1058,13 +1054,12 @@ export class RealtimeStore {
     const pending = [...this.pendingEntryCreates.values()];
     this.pendingEntryCreates.clear();
 
-    const additions = unseenEntries(this.entries, pending);
+    if (!holdsUnseenRow(this.entries, pending, unseenEntries)) return;
 
-    if (additions.length > 0) {
-      this.advanceBackfillCursor();
-      this.entries = newestCapped([...additions.reverse(), ...this.entries], ENTRY_CAP);
-      this.markLoaded("glucose");
-    }
+    this.advanceBackfillCursor();
+    const additions = unseenEntries(this.entries, pending);
+    this.entries = newestCapped([...additions.reverse(), ...this.entries], ENTRY_CAP);
+    this.markLoaded("glucose");
   }
 
   /** Handle storage update events */
@@ -1640,8 +1635,7 @@ export class RealtimeStore {
   private async refreshLatestApsSnapshot(): Promise<void> {
     try {
       const { from, to } = untilNow(Date.now() - 5 * 60 * 1000);
-      const result = await apsSnapshotClient().getAll(from, to, 5);
-      const snapshots = result.data ?? [];
+      const snapshots = pageRows(await apsSnapshotClient().getAll(from, to, 5));
       if (snapshots.length === 0) return;
       this.apsSnapshots = withUnseen(this.apsSnapshots, snapshots, APS_SNAPSHOT_CAP);
     } catch {
@@ -1688,7 +1682,7 @@ export class RealtimeStore {
             "glucose backfill",
             sensorGlucoseClient()
               .getTrusted(backfillFromDate, nowDate, ENTRY_CAP)
-              .then((r) => (r.data ?? []).map(sensorGlucoseToEntry)),
+              .then((r) => pageRows(r).map(sensorGlucoseToEntry)),
             []
           ),
           backfillRows("boluses", bolusClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)),
@@ -1832,6 +1826,18 @@ export class RealtimeStore {
   private newestMills(records: readonly { mills?: number }[]): number {
     return records.reduce((newest, record) => Math.max(newest, record.mills ?? 0), 0);
   }
+}
+
+/**
+ * Whether `rows` hold one the list `held` lacks, by the list's own identity. Only such a row
+ * answers a failed read: a delete or an update of a held row brings none.
+ */
+function holdsUnseenRow<T>(
+  held: readonly T[],
+  rows: readonly T[],
+  unseen: (known: readonly T[], pending: readonly T[]) => T[]
+): boolean {
+  return unseen(held, rows).length > 0;
 }
 
 /** The pending records whose `id` is not among the known ones. */

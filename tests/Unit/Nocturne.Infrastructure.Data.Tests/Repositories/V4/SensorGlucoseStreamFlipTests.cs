@@ -57,7 +57,7 @@ public class SensorGlucoseStreamFlipTests : IDisposable
             new TestNocturneDbContextFactory(_context),
             DeduplicationModules.Linker(dedupContext.AsFactory()),
             new TestAuditActor(),
-            NullLogger<SensorGlucoseRepository>.Instance,
+            NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System,
             _changes,
             _sink);
     }
@@ -597,7 +597,7 @@ public class SensorGlucoseStreamFlipTests : IDisposable
 
     private sealed class Announcer(INocturneDbContextFactory contexts, IRecordChangePublisher changes, IDataEventSink<Entry> sink)
         : SensorGlucoseRepository(
-            contexts, Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<SensorGlucoseRepository>.Instance, changes, sink)
+            contexts, Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System, changes, sink)
     {
         public Task AnnounceAsync(IReadOnlyCollection<Guid> ids) => AnnouncePromotedAsync(ids, [], WriteOrigin.Live, CancellationToken.None);
     }

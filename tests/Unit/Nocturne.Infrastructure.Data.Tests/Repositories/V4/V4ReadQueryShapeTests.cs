@@ -59,7 +59,7 @@ public class V4ReadQueryShapeTests
         await Default(new CarbIntakeRepository(_factory, _linker, _audit, NullLogger<CarbIntakeRepository>.Instance), 'c');
         await Default(new DeviceEventRepository(_factory, _linker, _audit, NullLogger<DeviceEventRepository>.Instance), 'd', tenant: DeviceEventTenant);
         await Default(new NoteRepository(_factory, _linker, _audit, NullLogger<NoteRepository>.Instance), 'n');
-        await Default(new SensorGlucoseRepository(_factory, _linker, _audit, NullLogger<SensorGlucoseRepository>.Instance), 's');
+        await Default(new SensorGlucoseRepository(_factory, _linker, _audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System), 's');
         await Default(new TempBasalRepository(_factory, _linker, _audit, NullLogger<TempBasalRepository>.Instance), 't');
     }
 
@@ -111,7 +111,7 @@ public class V4ReadQueryShapeTests
     [Fact]
     public async Task SensorGlucoseRead_WithPatientDeviceStreamsAndCursor_AppliesEachOnce()
     {
-        var repo = new SensorGlucoseRepository(_factory, _linker, _audit, NullLogger<SensorGlucoseRepository>.Instance);
+        var repo = new SensorGlucoseRepository(_factory, _linker, _audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
 
         await ((ISensorGlucoseRepository)repo).GetAsync(
             From, To, "dev", "src", 50, 0, true, From, CursorId, default, PatientDeviceId,
@@ -126,7 +126,7 @@ public class V4ReadQueryShapeTests
     [Fact]
     public async Task SensorGlucoseByValueRead_OrdersByValueThenObservationOrder()
     {
-        var repo = new SensorGlucoseRepository(_factory, _linker, _audit, NullLogger<SensorGlucoseRepository>.Instance);
+        var repo = new SensorGlucoseRepository(_factory, _linker, _audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
 
         await ((ISensorGlucoseRepository)repo).GetForEntriesByValueAsync(From, To, "src", 20, 0, true);
 
