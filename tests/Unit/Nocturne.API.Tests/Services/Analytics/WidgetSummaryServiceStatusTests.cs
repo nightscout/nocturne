@@ -177,6 +177,24 @@ public class WidgetSummaryServiceStatusTests
         summary.History.Should().ContainSingle().Which.Sgv.Should().Be(118);
     }
 
+    [Fact]
+    public async Task Current_isNotAReadingDatedHoursAhead()
+    {
+        var summary = await NewService(Reading(300, minutesAgo: -180), Reading(130, minutesAgo: 5))
+            .GetSummaryAsync(hours: 1);
+
+        summary.Current!.Sgv.Should().Be(130);
+        summary.History.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Current_isAReadingDatedFourMinutesAhead()
+    {
+        var summary = await NewService(Reading(150, minutesAgo: -4), Reading(130, minutesAgo: 5)).GetSummaryAsync();
+
+        summary.Current!.Sgv.Should().Be(150);
+    }
+
     private static Entry Reading(double sgv, int minutesAgo) => new()
     {
         Id = Guid.NewGuid().ToString(),
@@ -206,10 +224,10 @@ public class WidgetSummaryServiceStatusTests
     private WidgetSummaryService NewService(bool failingContext, bool isShare, params Entry[] newestFirst)
     {
         var entries = new Mock<IEntryService>();
-        entries.Setup(e => e.GetEntriesAsync(
-                It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string? type, int count, int _, CancellationToken _) =>
-                newestFirst.Where(e => type is null || e.Type == type).Take(count));
+        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((EntryQuery q, CancellationToken _) => newestFirst
+                .Where(e => (q.Type is null || e.Type == q.Type) && e.Mills <= (q.ToMills ?? long.MaxValue))
+                .Take(q.Count));
 
         var trackers = new Mock<ITrackerRepository>();
         trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>()))

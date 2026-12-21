@@ -64,8 +64,7 @@ public class WidgetSummaryServiceBasalInjectionTests
         var time = new FakeTimeProvider(Now);
         var entries = new Mock<IEntryService>();
         entries
-            .Setup(e => e.GetEntriesAsync(
-                It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         var trackers = new Mock<ITrackerRepository>();
         trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);

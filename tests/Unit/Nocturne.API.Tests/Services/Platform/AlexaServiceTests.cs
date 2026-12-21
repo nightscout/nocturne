@@ -313,6 +313,20 @@ public class AlexaServiceTests
     }
 
     [Fact]
+    public async Task MetricNow_Bg_AsksForTheNewestReadingNoLaterThanTheClockSkewBound()
+    {
+        EntryQuery? asked = null;
+        _mockEntryService
+            .Setup(x => x.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
+            .Callback<EntryQuery, CancellationToken>((q, _) => asked = q)
+            .ReturnsAsync(Array.Empty<Entry>());
+
+        await MetricNow(ResolvedMetric("bg", "bg"));
+
+        Assert.Equal(Now.AddMinutes(5).ToUnixTimeMilliseconds(), asked!.ToMills);
+    }
+
+    [Fact]
     public async Task MetricNow_Bg_WithoutReadings_SpeaksUnknownValue()
     {
         _mockEntryService
