@@ -428,6 +428,19 @@ public class TreatmentEditKeyTests : IDisposable
         WritesByMode().Should().Be((0, 1));
     }
 
+    [Theory]
+    [InlineData(true, 0, 1)]
+    [InlineData(false, 1, 0)]
+    public async Task A_v1_create_is_written_as_an_upload_for_a_post_and_as_an_edit_for_a_put(
+        bool upload, int edits, int uploads)
+    {
+        DecomposeBeginsEachTreatment();
+
+        await _service.CreateV1TreatmentsAsync([PreBolusMealTreatment()], upload: upload);
+
+        WritesByMode().Should().Be((edits, uploads));
+    }
+
     [Fact]
     public async Task An_update_by_id_the_v3_put_and_the_socket_send_is_written_as_an_edit()
     {

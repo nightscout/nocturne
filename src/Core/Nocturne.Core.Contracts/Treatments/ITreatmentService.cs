@@ -103,7 +103,15 @@ public interface ITreatmentService
     /// meal matches. Only a preBolus meal is matched; a hidden treatment of another type re-sent without an
     /// id is stored again (#5305).
     /// </summary>
-    Task<Treatment?> ReplaceHiddenSameEventAsync(Treatment treatment, CancellationToken cancellationToken = default);
+    /// <param name="treatment">The meal sent without an id.</param>
+    /// <param name="upload">
+    /// Whether the replace is an upload (a POST), which claims a stored meal that names no source or an import
+    /// label, as <see cref="ReplaceV1TreatmentAsync"/> does, or an edit (a PUT), which claims none, as
+    /// <see cref="UpdateV1TreatmentAsync"/> does.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the replace.</param>
+    Task<Treatment?> ReplaceHiddenSameEventAsync(
+        Treatment treatment, bool upload, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Get treatments modified since a given timestamp, including StateSpan-derived temp basals.
@@ -147,7 +155,8 @@ public interface ITreatmentService
     /// <summary>
     /// <see cref="CreateTreatmentsAsync"/> for treatments written through the v1 API, where a meal with a
     /// <c>preBolus</c> is stored as a bolus and its carbs at the preBolus offset, as Nightscout's
-    /// POST stores it. Both halves are returned, the bolus first.
+    /// POST stores it. Both halves are returned, the bolus first. A POST is an <paramref name="upload"/>, which
+    /// claims a stored record that names no source or an import label; a PUT is an edit, which claims none.
     /// </summary>
     /// <exception cref="TreatmentBatchFailedException">
     /// The batch could not be stored. <see cref="TreatmentBatchFailedException.Written"/> names the
@@ -156,6 +165,7 @@ public interface ITreatmentService
     Task<BulkWrite<Treatment>> CreateV1TreatmentsAsync(
         IEnumerable<Treatment> treatments,
         WriteOrigin origin = WriteOrigin.Live,
+        bool upload = true,
         CancellationToken cancellationToken = default
     );
 

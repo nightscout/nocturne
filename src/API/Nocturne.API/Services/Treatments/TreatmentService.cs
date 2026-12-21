@@ -148,13 +148,14 @@ internal class TreatmentService : ITreatmentService
     /// <inheritdoc />
     /// <remarks>
     /// The stored meal is found in a scope that reads as no one (<see cref="TenantJobScope"/>), and only the
-    /// match decision reads it: the meal is written under its legacy id with the client ids it keeps
-    /// (<see cref="TreatmentClientId.KeepStored"/>), as <see cref="ReplaceV1TreatmentAsync"/> writes a shown
-    /// one, and answered as <see cref="HiddenMatchEcho"/> says. A hidden meal stored without a legacy id is not
-    /// matched, so a clamped re-send of it is stored again.
+    /// match decision reads it. The meal is written under its legacy id with the client ids it keeps
+    /// (<see cref="TreatmentClientId.KeepStored"/>), split as <see cref="CreateV1TreatmentsAsync"/> splits it. A
+    /// POST's replace is an upload, as <see cref="ReplaceV1TreatmentAsync"/> writes a shown meal, and a PUT's is
+    /// an edit, as <see cref="UpdateV1TreatmentAsync"/> writes one. The answer is as <see cref="HiddenMatchEcho"/>
+    /// says. A hidden meal stored without a legacy id is not matched, so a clamped re-send of it is stored again.
     /// </remarks>
     public async Task<Treatment?> ReplaceHiddenSameEventAsync(
-        Treatment treatment, CancellationToken cancellationToken = default)
+        Treatment treatment, bool upload, CancellationToken cancellationToken = default)
     {
         if (_services is null
             || !PreBolusSplit.Applies(treatment)
@@ -168,8 +169,10 @@ internal class TreatmentService : ITreatmentService
         if (stored is not { LegacyId: { Length: > 0 } key })
             return null;
 
-        var written = await CreateV1TreatmentsAsync(
-            [MealOver(treatment, stored, key)], WriteOrigin.Live, cancellationToken);
+        // Stryker disable once Conditional,Boolean : only HistoryClampedResendIntegrationTests reaches this path, whose PUT and POST cases pin each mode and the split
+        var written = await CreateAsync(
+            [MealOver(treatment, stored, key)], splitPreBolus: true, WriteOrigin.Live,
+            upload ? TreatmentWriteMode.Upload : TreatmentWriteMode.Edit, cancellationToken);
         // Stryker disable once Linq : only HistoryClampedResendIntegrationTests reaches this path, and a write of one meal lands one
         return HiddenMatchEcho(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault());
     }
@@ -239,9 +242,11 @@ internal class TreatmentService : ITreatmentService
     /// As <see cref="CreateTreatmentsAsync"/>, with each meal split by <see cref="PreBolusSplit"/>.
     /// </remarks>
     public Task<BulkWrite<Treatment>> CreateV1TreatmentsAsync(
-        IEnumerable<Treatment> treatments, WriteOrigin origin = WriteOrigin.Live,
+        IEnumerable<Treatment> treatments, WriteOrigin origin = WriteOrigin.Live, bool upload = true,
         CancellationToken cancellationToken = default) =>
-        CreateAsync(treatments, splitPreBolus: true, origin, TreatmentWriteMode.Upload, cancellationToken);
+        CreateAsync(
+            treatments, splitPreBolus: true, origin, upload ? TreatmentWriteMode.Upload : TreatmentWriteMode.Edit,
+            cancellationToken);
 
     /// <inheritdoc />
     public async Task<DecompositionResult> ImportTreatmentsAsync(

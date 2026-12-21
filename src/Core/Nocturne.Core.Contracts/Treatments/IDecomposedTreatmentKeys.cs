@@ -24,8 +24,11 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     /// <summary>
     /// The live rows of the decomposed tables stored under <paramref name="legacyIds"/>, whether or not the
     /// caller's history clamp shows them. They decide only which group a re-sent treatment is written
-    /// under and which of its kinds it no longer writes, and are never answered. Null, read with no query,
-    /// when the clamp does not limit the caller, whose own reads then hold every row.
+    /// under, which of its kinds it no longer writes, and the sync key each of its parts is written with,
+    /// and are never answered. Null, read with no query, when the clamp does not limit the caller, whose own
+    /// reads then hold every row. In no order: a table holds one live row per legacy id
+    /// (<c>ix_&lt;table&gt;_tenant_legacy_id</c>), so a reader that picks a row by table and legacy id finds at
+    /// most one.
     /// </summary>
     Task<IReadOnlyList<StoredGroupRow>?> GetStoredGroupRowsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
@@ -93,8 +96,13 @@ public sealed record HeldLegacyIds(IReadOnlySet<string> Held, IReadOnlySet<strin
 /// </summary>
 public sealed record HeldClientIds(string LegacyId, bool Live, IReadOnlyList<string?> ClientIds);
 
-/// <summary>A live row a treatment was decomposed into, as the model type its table is served as.</summary>
-public sealed record StoredGroupRow(Type Model, string LegacyId, Guid? CorrelationId);
+/// <summary>
+/// A live row a treatment was decomposed into, as the model type its table is served as, with the sync key
+/// <c>(data_source, sync_identifier)</c> it is stored under; <paramref name="SyncIdentifier"/> is null for a
+/// table that keeps none.
+/// </summary>
+public sealed record StoredGroupRow(
+    Type Model, string LegacyId, Guid? CorrelationId, string? DataSource, string? SyncIdentifier);
 
 /// <summary>A treatment delivered under <paramref name="ClientId"/> with its own <paramref name="Id"/>.</summary>
 public sealed record ClientIdEquivalent(string ClientId, string Id, long Mills);
