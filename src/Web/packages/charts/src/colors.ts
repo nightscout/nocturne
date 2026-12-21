@@ -160,7 +160,7 @@ function blendColorStops(
 ): string {
   const upper = stops.findIndex(({ mgdl: anchor }) => mgdl <= anchor);
 
-  // Above every anchor (no match) or at/below the first one — clamp to an end stop.
+  // Above every anchor (no match) or at/below the first one: clamp to an end stop.
   if (upper === -1) return stops[stops.length - 1].color;
   if (upper === 0) return stops[0].color;
   // An exact anchor is its own colour; blending would nest a 0%-weighted mix of it.
