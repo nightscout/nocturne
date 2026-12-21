@@ -264,6 +264,17 @@ public interface ITreatmentService
     );
 
     /// <summary>
+    /// <see cref="UpdateV1TreatmentAsync"/> for a POST that replaces the stored treatment its document matches
+    /// by its time and event type. A POST is an upload, so the replace claims a stored treatment that names no
+    /// source or an import label, as any upload does; a PUT is an edit and never claims.
+    /// </summary>
+    Task<Treatment?> ReplaceV1TreatmentAsync(
+        string id,
+        Treatment treatment,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Partially update a treatment via JSON merge-patch with StateSpan awareness.
     /// If the treatment is a temp basal backed by a StateSpan, the StateSpan is also updated.
     /// Only a <c>created_at</c> the patch names moves the treatment, as a classic socket update moves

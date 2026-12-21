@@ -13,10 +13,9 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// no one uploader (<see cref="DataSources.NamesOneUploader"/>), so a row a Nightscout import stored with no
 /// source or under its own label follows the uploader that sends it again. A row with no source takes any
 /// upload's pair. An import's label gives way only to an upload that names an uploader, so no upload erases it.
-/// A state span uploaded with no source is stored under who entered it, which names an uploader and is kept, or
-/// with none, which the next uploader to send it claims, unless a Nightscout pull edits one write-back may have sent
-/// (<see cref="Repositories.StateSpanRepository"/>). An edit by id
-/// (<see cref="EditKeepingSyncKey(ISourcedEntity, Action)"/>) never claims.
+/// A state span uploaded with no source is stored with none, as a row of a table is, which the next uploader to send it
+/// claims, unless a Nightscout pull edits one write-back may have sent (<see cref="Repositories.StateSpanRepository"/>).
+/// An edit by id (<see cref="EditKeepingSyncKey(ISourcedEntity, Action)"/>) never claims.
 /// </remarks>
 public static class StoredDataSourceExtensions
 {
@@ -54,15 +53,21 @@ public static class StoredDataSourceExtensions
     /// <summary>
     /// The sync key a part added to a stored record takes from its siblings, or <see langword="null"/> when it
     /// keeps the upload's own: the key of the first stored sibling that names a source, unless the upload claims
-    /// it (<see cref="UpsertClaims"/>), which is the key that sibling ends with after the upsert.
+    /// it (<see cref="UpsertClaims"/>), which is the key that sibling ends with after the upsert. An
+    /// <paramref name="edit"/> never claims, so the part takes that key, or no source when no sibling names one,
+    /// and keeps the upload's own only when there is no sibling.
     /// <paramref name="stored"/> lists the siblings' keys in a fixed order. The pair
     /// <c>(data_source, sync_identifier)</c> is taken whole. Siblings that already disagree leave the record
     /// under more than one source, and the order says which one the new part follows.
     /// </summary>
     public static (string? DataSource, string? SyncIdentifier)? SyncKeyOfAddedPart(
-        IEnumerable<(string? DataSource, string? SyncIdentifier)> stored, string? uploadedSource)
+        IEnumerable<(string? DataSource, string? SyncIdentifier)> stored, string? uploadedSource, bool edit = false)
     {
-        var sibling = stored.FirstOrDefault(k => !string.IsNullOrEmpty(k.DataSource));
+        var siblings = stored.ToList();
+        var sibling = siblings.FirstOrDefault(k => !string.IsNullOrEmpty(k.DataSource));
+        if (edit)
+            return siblings.Count == 0 ? null : sibling;
+
         return UpsertClaims(sibling.DataSource, uploadedSource) ? null : sibling;
     }
 

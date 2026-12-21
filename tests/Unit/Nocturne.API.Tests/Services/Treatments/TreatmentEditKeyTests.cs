@@ -41,6 +41,10 @@ public class TreatmentEditKeyTests : IDisposable
     private const string PreBolusMeal =
         """{"eventType":"Meal Bolus","created_at":"2026-08-01T12:00:00Z","carbs":30,"insulin":2,"preBolus":15}""";
 
+    private static Treatment PreBolusMealTreatment() =>
+        JsonSerializer.Deserialize<Treatment>(PreBolusMeal)
+        ?? throw new InvalidOperationException("PreBolusMeal did not deserialize.");
+
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
     private readonly TempBasalRepository _tempBasals;
@@ -53,6 +57,18 @@ public class TreatmentEditKeyTests : IDisposable
 
     public TreatmentEditKeyTests()
     {
+        _decomposer
+            .Setup(d => d.EditBatchAsync(
+                It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<TreatmentDecomposition?>(),
+                It.IsAny<CancellationToken>()))
+            .Returns((IReadOnlyList<Treatment> treatments, WriteOrigin origin, TreatmentDecomposition? into, CancellationToken ct) =>
+                _decomposer.Object.DecomposeBatchAsync(treatments, origin, ct, into));
+        _decomposer
+            .Setup(d => d.DecomposeBatchAsync(
+                It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(),
+                It.IsAny<TreatmentDecomposition>()))
+            .Returns((IReadOnlyList<Treatment> _, WriteOrigin _, CancellationToken _, TreatmentDecomposition? into) =>
+                Task.FromResult(into ?? new TreatmentDecomposition()));
         _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
         _context = _db.CreateContext();
 
@@ -343,6 +359,93 @@ public class TreatmentEditKeyTests : IDisposable
 
         await act.Should().ThrowAsync<InvalidOperationException>();
         (await StoredLegacyIdAsync(row.Id)).Should().Be("loop-1");
+    }
+
+    /// <summary>How many writes reached the decomposer as an edit, and how many as an upload.</summary>
+    private (int Edits, int Uploads) WritesByMode()
+    {
+        int Calls(string method) => _decomposer.Invocations.Count(i => i.Method.Name == method);
+        var edits = Calls(nameof(ITreatmentDecomposer.EditBatchAsync));
+        // An edit is answered through the upload setup too, so its call is counted there once more.
+        return (edits, Calls(nameof(ITreatmentDecomposer.DecomposeBatchAsync)) - edits);
+    }
+
+    private void DecomposeBeginsEachTreatment() =>
+        _decomposer
+            .Setup(d => d.DecomposeBatchAsync(
+                It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(),
+                It.IsAny<TreatmentDecomposition>()))
+            .Returns((IReadOnlyList<Treatment> treatments, WriteOrigin _, CancellationToken _, TreatmentDecomposition? decomposition) =>
+            {
+                decomposition ??= new TreatmentDecomposition();
+                decomposition.Begin([.. treatments.Select(_ => Guid.CreateVersion7())]);
+                return Task.FromResult(decomposition);
+            });
+
+    private async Task<string> SeedBolusAsync() =>
+        MongoObjectId.FromGuid((await _boluses.CreateAsync(
+            new V4Models.Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2 }, WriteOrigin.Live)).Id);
+
+    [Fact]
+    public async Task A_v1_put_of_a_treatment_is_written_as_an_edit()
+    {
+        await SeedTempBasalAsync(legacyId: "loop-1");
+
+        await _service.UpdateV1TreatmentAsync("loop-1", ATempBasalPut());
+
+        WritesByMode().Should().Be((1, 0));
+    }
+
+    [Fact]
+    public async Task A_v1_put_of_a_pre_bolus_meal_is_written_as_an_edit()
+    {
+        var id = await SeedBolusAsync();
+        DecomposeBeginsEachTreatment();
+
+        await _service.UpdateV1TreatmentAsync(id, PreBolusMealTreatment());
+
+        WritesByMode().Should().Be((1, 0));
+    }
+
+    [Fact]
+    public async Task A_v1_post_replacing_the_same_event_is_written_as_an_upload()
+    {
+        await SeedTempBasalAsync(legacyId: "loop-1");
+
+        await _service.ReplaceV1TreatmentAsync("loop-1", ATempBasalPut());
+
+        WritesByMode().Should().Be((0, 1));
+    }
+
+    [Fact]
+    public async Task A_v1_post_replacing_a_pre_bolus_meal_writes_it_as_an_upload()
+    {
+        var id = await SeedBolusAsync();
+        DecomposeBeginsEachTreatment();
+
+        await _service.ReplaceV1TreatmentAsync(id, PreBolusMealTreatment());
+
+        WritesByMode().Should().Be((0, 1));
+    }
+
+    [Fact]
+    public async Task An_update_by_id_the_v3_put_and_the_socket_send_is_written_as_an_edit()
+    {
+        await SeedTempBasalAsync(legacyId: "loop-1");
+
+        await _service.UpdateTreatmentAsync("loop-1", ATempBasalPut());
+
+        WritesByMode().Should().Be((1, 0));
+    }
+
+    [Fact]
+    public async Task A_patch_by_id_is_written_as_an_edit()
+    {
+        await SeedTempBasalAsync(legacyId: "loop-1");
+
+        await _service.PatchTreatmentAsync("loop-1", JsonSerializer.Deserialize<JsonElement>("""{"data_source":"loop"}"""));
+
+        WritesByMode().Should().Be((1, 0));
     }
 
     [Fact]

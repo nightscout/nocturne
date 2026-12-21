@@ -38,4 +38,21 @@ public class StoredDataSourceExtensionsTests
     [Fact]
     public void NoSiblings_LeaveThePartWithTheUploadsKey() =>
         StoredDataSourceExtensions.SyncKeyOfAddedPart([], "loop").Should().BeNull();
+
+    [Theory]
+    [InlineData("nightscout-api-import")]
+    [InlineData("mongodb-import")]
+    [InlineData("aaps")]
+    public void AnEditNeverClaimsASiblingThatNamesASource(string stored) =>
+        StoredDataSourceExtensions.SyncKeyOfAddedPart([(stored, "stored-id")], "loop", edit: true).Should().Be((stored, "stored-id"));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void AnEditNeverClaimsASiblingThatNamesNone_SoThePartTakesNoSource(string? stored) =>
+        StoredDataSourceExtensions.SyncKeyOfAddedPart([(stored, "stored-id")], "loop", edit: true).Should().Be(((string?)null, (string?)null));
+
+    [Fact]
+    public void AnEditWithNoSiblings_LeavesThePartWithTheUploadsKey() =>
+        StoredDataSourceExtensions.SyncKeyOfAddedPart([], "loop", edit: true).Should().BeNull();
 }

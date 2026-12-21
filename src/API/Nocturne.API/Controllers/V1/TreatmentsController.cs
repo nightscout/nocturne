@@ -426,7 +426,7 @@ public class TreatmentsController : ControllerBase
         }
 
         if (string.IsNullOrWhiteSpace(prepared.Id)
-            && await ReplaceSameEventAsync(prepared, cancellationToken) is { } replaced)
+            && await ReplaceSameEventAsync(prepared, upload: false, cancellationToken) is { } replaced)
             return Ok(replaced);
 
         foreach (var key in keys)
@@ -482,7 +482,7 @@ public class TreatmentsController : ControllerBase
 
             await FlushAsync();
 
-            if (await ReplaceSameEventAsync(treatment, cancellationToken) is { } replaced)
+            if (await ReplaceSameEventAsync(treatment, upload: true, cancellationToken) is { } replaced)
             {
                 results.Add(replaced);
                 continue;
@@ -500,9 +500,11 @@ public class TreatmentsController : ControllerBase
     /// Replaces the stored treatment a document without an identity matches by its
     /// <see cref="TreatmentFallbackKey"/>, which Nightscout's upsert matches, and answers what the replace
     /// served; null when none is replaced. A meal the writer's history clamp hides is matched too
-    /// (<see cref="ITreatmentService.ReplaceHiddenSameEventAsync"/>).
+    /// (<see cref="ITreatmentService.ReplaceHiddenSameEventAsync"/>). A POST's replace is an upload and
+    /// claims a stored treatment that names no source or an import label; a PUT's is an edit and never does.
     /// </summary>
-    private async Task<Treatment?> ReplaceSameEventAsync(Treatment treatment, CancellationToken cancellationToken)
+    private async Task<Treatment?> ReplaceSameEventAsync(
+        Treatment treatment, bool upload, CancellationToken cancellationToken)
     {
         // NIGHTSCOUT-COMPAT: Nightscout replaces that document with one sent with isValid: false,
         // which deletes it. A time and an event type do not name a treatment, and a dose deleted by
@@ -511,7 +513,9 @@ public class TreatmentsController : ControllerBase
             return null;
 
         return await _treatmentService.FindSameEventIdAsync(treatment, cancellationToken) is { } id
-            ? await _treatmentService.UpdateV1TreatmentAsync(id, treatment, cancellationToken)
+            ? await (upload
+                ? _treatmentService.ReplaceV1TreatmentAsync(id, treatment, cancellationToken)
+                : _treatmentService.UpdateV1TreatmentAsync(id, treatment, cancellationToken))
             : await _treatmentService.ReplaceHiddenSameEventAsync(treatment, cancellationToken);
     }
 
