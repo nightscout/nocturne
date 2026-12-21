@@ -638,7 +638,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         EndTimestamp = treatment.Duration is > 0
             ? (treatment.Mills + (long)(treatment.Duration.Value * 60 * 1000)).ToUtcDateTime()
             : null,
-        Source = SpanSource(treatment),
+        Source = treatment.DataSource,
         OriginalId = treatment.Id,
         Metadata = BuildOverrideMetadata(treatment)
     };
@@ -651,7 +651,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         // With no duration it ends where it starts: an open span would run, in every later window, as
         // exercise that never stopped.
         EndTimestamp = (treatment.Mills + (long)(Math.Max(treatment.Duration ?? 0, 0) * 60 * 1000)).ToUtcDateTime(),
-        Source = SpanSource(treatment),
+        Source = treatment.DataSource,
         OriginalId = treatment.Id,
         Metadata = BuildExerciseMetadata(treatment)
     };
@@ -673,21 +673,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             EndTimestamp = !isCancelled && treatment.Duration is > 0
                 ? (treatment.Mills + (long)(treatment.Duration.Value * 60 * 1000)).ToUtcDateTime()
                 : null,
-            Source = SpanSource(treatment),
+            Source = treatment.DataSource,
             OriginalId = treatment.Id,
             Metadata = BuildTemporaryTargetMetadata(treatment)
         };
     }
-
-    /// <summary>
-    /// Who wrote a treatment's span: its data source, else its uploader, else the <c>app</c> a v3
-    /// upload names (AAPS sends no <c>enteredBy</c> there), else no one, so the uploader that sends the
-    /// span again claims it (<see cref="StoredDataSourceExtensions"/>).
-    /// </summary>
-    private static string? SpanSource(Treatment treatment) =>
-        treatment.DataSource
-        ?? treatment.EnteredBy
-        ?? UploadedAppFields.AppOf(treatment);
 
     #endregion
 
@@ -1575,9 +1565,26 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// more than once is written as its last version that writes anything, which is what one at a time
     /// leaves.
     /// </remarks>
-    public async Task<TreatmentDecomposition> DecomposeBatchAsync(
+    public Task<TreatmentDecomposition> DecomposeBatchAsync(
         IReadOnlyList<Treatment> treatments, WriteOrigin origin, CancellationToken ct = default,
-        TreatmentDecomposition? into = null)
+        TreatmentDecomposition? into = null) =>
+        WriteBatchAsync(treatments, origin, editing: false, into, ct);
+
+    /// <inheritdoc />
+    public Task<TreatmentDecomposition> EditBatchAsync(
+        IReadOnlyList<Treatment> treatments, WriteOrigin origin, TreatmentDecomposition? into = null,
+        CancellationToken ct = default) =>
+        WriteBatchAsync(treatments, origin, editing: true, into, ct);
+
+    /// <summary>
+    /// The body of <see cref="DecomposeBatchAsync"/> and <see cref="EditBatchAsync"/>. A batch that is
+    /// <c>editing</c> stored treatments keeps the sync key of every part already stored and gives a part it adds
+    /// the key of the stored ones, so no write claims a stored treatment
+    /// (<see cref="StoredDataSourceExtensions.EditKeepingSyncKey(ISourcedEntity, Action)"/>).
+    /// </summary>
+    private async Task<TreatmentDecomposition> WriteBatchAsync(
+        IReadOnlyList<Treatment> treatments, WriteOrigin origin, bool editing, TreatmentDecomposition? into,
+        CancellationToken ct)
     {
         var result = into ?? new TreatmentDecomposition();
         if (treatments.Count == 0)
@@ -1590,7 +1597,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var storedCorrelations = stored.CorrelationIds();
         var correlationIds = new Dictionary<string, Guid>(storedCorrelations, StringComparer.Ordinal);
         var batch = treatments
-            .Select((t, i) => new BatchTreatment(i, t, ClassifyTreatment(t), CorrelationIdFor(t.Id, correlationIds)))
+            .Select((t, i) => new BatchTreatment(i, t, ClassifyTreatment(t), CorrelationIdFor(t.Id, correlationIds)) { Edits = editing })
             .ToList();
         result.Begin([.. batch.Select(b => b.CorrelationId)]);
         result.CorrelationId = (batch.FirstOrDefault(b => !b.Classification.ProducesNothing) ?? batch[0]).CorrelationId;
@@ -1943,8 +1950,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         public DateTime Start => Treatment.Mills.ToUtcDateTime();
 
-        /// <summary>The source a span of this treatment with no stored row takes, set by <see cref="Build"/>.</summary>
+        /// <summary>
+        /// The source a span of this treatment with no stored row takes, set by <see cref="Build"/> or, for a
+        /// stored event folded again, the one it holds.
+        /// </summary>
         public string? AddedSpanSource { get; set; }
+
+        /// <summary>Whether the treatment is written as an edit, which never claims a stored part.</summary>
+        public bool Edits { get; init; }
     }
 
     /// <summary>The models a batch builds, before any is written.</summary>
@@ -2112,7 +2125,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         /// correlation id, then its state span, so which sibling decides does not depend on the
         /// order a read returned the tables' rows in. Rows the caller's history clamp hides are not read.
         /// </summary>
-        public (string? DataSource, string? SyncIdentifier)? SyncKeyOfAddedPart(string? legacyId, string? uploadedSource)
+        public (string? DataSource, string? SyncIdentifier)? SyncKeyOfAddedPart(string? legacyId, string? uploadedSource, bool edit)
         {
             if (legacyId is null)
                 return null;
@@ -2122,8 +2135,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 .Where(r => r.LegacyId == legacyId)
                 .Select(r => (r.DataSource, (r as V4Models.ISyncIdentified)?.SyncIdentifier));
             var spans = SpanRows.GetValueOrDefault(legacyId, []).Select(r => (r.Source, (string?)null));
-            return StoredDataSourceExtensions.SyncKeyOfAddedPart([.. tables, .. spans], uploadedSource);
+            return StoredDataSourceExtensions.SyncKeyOfAddedPart([.. tables, .. spans], uploadedSource, edit);
         }
+
+        /// <summary>
+        /// The source of the live span stored under <paramref name="legacyId"/>, whatever its category: an edit may
+        /// change it.
+        /// </summary>
+        public string? SourceOfSpan(string legacyId) => SpanRows[legacyId][0].Source;
+
+        /// <summary>Whether a live treatment span is stored under <paramref name="legacyId"/>, of any category.</summary>
+        public bool HoldsSpan(string legacyId) => SpanRows.ContainsKey(legacyId);
 
         /// <summary>The live rows read from the table of <typeparamref name="TRecord"/>.</summary>
         public IEnumerable<TRecord> Of<TRecord>() where TRecord : V4Models.IV4Record =>
@@ -2326,7 +2348,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         var treatment = LegacyTreatmentTables.ProjectDeviceEvent(deviceEvent);
         treatment.Id = deviceEvent.LegacyId;
-        return new BatchTreatment(index, treatment, ClassifyTreatment(treatment), deviceEvent.CorrelationId!.Value);
+        return new BatchTreatment(index, treatment, ClassifyTreatment(treatment), deviceEvent.CorrelationId!.Value)
+        {
+            AddedSpanSource = treatment.DataSource,
+        };
     }
 
     /// <summary>
@@ -2501,10 +2526,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var isStored = id is not null && storedCorrelations.ContainsKey(id);
         var deviceId = devices.GetValueOrDefault(batched.Index);
         var patientDeviceId = links.Resolve(deviceId, treatment.Mills);
-        var added = stored.SyncKeyOfAddedPart(id, treatment.DataSource);
-        var uploadedSpanSource = SpanSource(treatment);
-        var addedSpanSource = batched.AddedSpanSource =
-            stored.SyncKeyOfAddedPart(id, uploadedSpanSource)?.DataSource ?? uploadedSpanSource;
+        var edit = batched.Edits;
+        var added = stored.SyncKeyOfAddedPart(id, treatment.DataSource, edit)
+            ?? (edit && treatment.PreBolusMealId is { Length: > 0 } mealId
+                ? stored.SyncKeyOfAddedPart(mealId, treatment.DataSource, edit)
+                : null);
+        var addedSpanSource = batched.AddedSpanSource = added is { } addedKey ? addedKey.DataSource : treatment.DataSource;
 
         void TakeAddedKey(V4Models.IV4Record model)
         {
@@ -2514,6 +2541,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             model.DataSource = key.DataSource;
             if (model is V4Models.ISyncIdentified keyed)
                 keyed.SyncIdentifier = key.SyncIdentifier;
+        }
+
+        void TakeStoredKey(V4Models.IV4Record model, V4Models.IV4Record storedRow)
+        {
+            model.DataSource = storedRow.DataSource;
+            if (model is V4Models.ISyncIdentified keyed)
+                keyed.SyncIdentifier = (storedRow as V4Models.ISyncIdentified)?.SyncIdentifier;
         }
 
         // A re-resolution that has since become ambiguous cannot displace the stored link.
@@ -2535,7 +2569,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 bolus.Automatic = true;
             }
             Attributed(bolus, stored.Of<V4Models.Bolus>(), (m, d) => m.DeviceId = d);
-            if (StoredUnder(stored.Of<V4Models.Bolus>(), id) is null)
+            if (StoredUnder(stored.Of<V4Models.Bolus>(), id) is { } storedBolus)
+            {
+                if (edit)
+                    TakeStoredKey(bolus, storedBolus);
+            }
+            else
                 TakeAddedKey(bolus);
         }
 
@@ -2545,7 +2584,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (c.Writes<V4Models.CarbIntake>())
         {
             carbs = Mapped(() => MapToCarbIntake(treatment, correlationId, c.KeepsUploadedEventType));
-            if (StoredUnder(stored.Of<V4Models.CarbIntake>(), id) is null && !(isStored && mealCarbs.ContainsKey(id!)))
+            if (StoredUnder(stored.Of<V4Models.CarbIntake>(), id) is { } storedCarbs)
+            {
+                if (edit)
+                    TakeStoredKey(carbs, storedCarbs);
+            }
+            else if (!(isStored && mealCarbs.ContainsKey(id!)))
                 TakeAddedKey(carbs);
             if (isStored && StoredUnder(stored.Of<V4Models.CarbIntake>(), id) is null && mealCarbs.GetValueOrDefault(id!) is { Record: var meal } paired)
             {
@@ -2563,6 +2607,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     carbs.LegacyId = string.IsNullOrEmpty(meal.LegacyId) ? id : meal.LegacyId;
                     if (!string.IsNullOrEmpty(meal.SyncIdentifier))
                         carbs.SyncIdentifier = meal.SyncIdentifier;
+                    if (edit)
+                        TakeStoredKey(carbs, meal);
                 }
             }
         }
@@ -2570,7 +2616,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         [return: NotNullIfNotNull(nameof(model))]
         TRecord? Added<TRecord>(TRecord? model) where TRecord : class, V4Models.IV4Record
         {
-            if (model is not null && StoredUnder(stored.Of<TRecord>(), id) is null)
+            if (model is null)
+                return model;
+
+            if (StoredUnder(stored.Of<TRecord>(), id) is { } storedRow)
+            {
+                if (edit)
+                    TakeStoredKey(model, storedRow);
+            }
+            else
                 TakeAddedKey(model);
             return model;
         }
@@ -2597,8 +2651,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             : c.IsTemporaryTarget ? Mapped(() => BuildTemporaryTargetSpan(treatment))
             : c.IsExercise ? Mapped(() => BuildExerciseSpan(treatment))
             : null;
-        if (span is not null && !(id is not null && stored.SpanKeys.GetValueOrDefault(id)?.Contains(span.Category.ToString()) == true))
-            span.Source = addedSpanSource;
+        if (span is not null)
+        {
+            var category = span.Category.ToString();
+            if (edit && id is not null && stored.HoldsSpan(id))
+                span.Source = stored.SourceOfSpan(id);
+            else if (id is null || stored.SpanKeys.GetValueOrDefault(id)?.Contains(category) != true)
+                span.Source = addedSpanSource;
+        }
 
         if (bolus is not null) models.Boluses.Add(bolus);
         if (carbs is not null && hiddenMeal is { } mealRow)
@@ -2959,7 +3019,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     State = suspended,
                     StartTimestamp = start,
                     EndTimestamp = null,
-                    Source = batched.AddedSpanSource ?? SpanSource(treatment),
+                    Source = batched.Edits && keyed is not null ? keyed.Source : batched.AddedSpanSource,
                     OriginalId = keyed?.OriginalId ?? forms[0],
                     CreatedAt = transition.ArrivedAt,
                 };
@@ -3054,9 +3114,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             var forms = LegacyIdCase.LookupForms([.. bySource.Select(s => s.OriginalId!)]);
             var served = db.StateSpans.IncludingDeleted().Where(s => s.Source == bySource.Key && forms.Contains(s.LegacyId!));
+            // Stryker disable once String,NullCoalescing : the audit scope is free text that only the Postgres audit trail records, which no unit test reads
+            var scope = $"notes_served_with_spans,data_source={bySource.Key ?? "null"}";
             deleted += await db.AuditedSoftDeleteAsync(
                 LegacyTreatmentTables.NotesDeletedWithSpans(db, bySource.Key, served),
-                _auditContext, $"notes_served_with_spans,data_source={bySource.Key}", DuplicateDelete.EveryCopy, ct);
+                _auditContext, scope, DuplicateDelete.EveryCopy, ct);
         }
 
         if (deleted > 0)

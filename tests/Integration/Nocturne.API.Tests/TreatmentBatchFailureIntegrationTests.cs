@@ -100,7 +100,7 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
         {
             new
             {
-                eventType = "Temporary Target", enteredBy = new string('e', 60), duration = 60,
+                eventType = "Temporary Target", _id = new string('e', 300), duration = 60,
                 targetTop = 140, targetBottom = 120, units = "mg/dl", created_at = "2026-09-30T02:00:00.000Z",
             },
             new { eventType = "Note", notes = "after the target", created_at = "2026-09-30T02:05:00.000Z" },

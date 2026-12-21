@@ -109,15 +109,14 @@ internal static class PerTreatmentDecomposerExtensions
     /// <summary>
     /// Answers <see cref="ITreatmentDecomposer.DecomposeBatchAsync"/> treatment by treatment: a refusal
     /// rejects only its treatment, any other failure ends the batch with what the treatments before it
-    /// committed, and each treatment's records join its own group.
+    /// committed, and each treatment's records join its own group. An edit is answered as an upload is, by its
+    /// own call, so a test reads which one was made.
     /// </summary>
     public static Mock<IPerTreatmentDecomposer> AnswersBatchPerTreatment(
         this Mock<IPerTreatmentDecomposer> mock)
     {
-        mock.Setup(d => d.DecomposeBatchAsync(
-                It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(),
-                It.IsAny<TreatmentDecomposition?>()))
-            .Returns(async (IReadOnlyList<Treatment> treatments, WriteOrigin origin, CancellationToken ct, TreatmentDecomposition? into) =>
+        Func<IReadOnlyList<Treatment>, WriteOrigin, CancellationToken, TreatmentDecomposition?, Task<TreatmentDecomposition>> answer =
+            async (treatments, origin, ct, into) =>
             {
                 var result = into ?? new TreatmentDecomposition();
                 var groups = new List<Guid>();
@@ -152,7 +151,16 @@ internal static class PerTreatmentDecomposerExtensions
                 }
 
                 return result;
-            });
+            };
+        mock.Setup(d => d.DecomposeBatchAsync(
+                It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(),
+                It.IsAny<TreatmentDecomposition?>()))
+            .Returns(answer);
+        mock.Setup(d => d.EditBatchAsync(
+                It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<TreatmentDecomposition?>(),
+                It.IsAny<CancellationToken>()))
+            .Returns((IReadOnlyList<Treatment> treatments, WriteOrigin origin, TreatmentDecomposition? into, CancellationToken ct) =>
+                answer(treatments, origin, ct, into));
         return mock;
     }
 

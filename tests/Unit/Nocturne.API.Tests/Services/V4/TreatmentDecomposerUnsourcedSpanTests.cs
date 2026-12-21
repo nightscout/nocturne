@@ -19,9 +19,9 @@ using Nocturne.Tests.Shared.Infrastructure;
 namespace Nocturne.API.Tests.Services.V4;
 
 /// <summary>
-/// A span uploaded with no data source, uploader or app is stored with no source, so the Nightscout connector
-/// claims it when it sends the span and its later edits and deletes upstream reach it. A span stored under an
-/// uploader keeps it.
+/// A span uploaded with no data source is stored with no source, so the Nightscout connector
+/// claims it when it sends the span and its later edits and deletes upstream reach it. An <c>enteredBy</c> or an
+/// app is not a source. A span sent under a data source keeps it.
 /// </summary>
 [Trait("Category", "Unit")]
 public class TreatmentDecomposerUnsourcedSpanTests : IDisposable
@@ -90,7 +90,7 @@ public class TreatmentDecomposerUnsourcedSpanTests : IDisposable
 
     [Theory]
     [MemberData(nameof(SpanEventTypes))]
-    public async Task ASpanSentWithNoSourceUploaderOrApp_IsStoredWithNoSource(string eventType)
+    public async Task ASpanSentWithNoDataSource_IsStoredWithNoSource(string eventType)
     {
         await SendAsync(Span(eventType));
 
@@ -98,14 +98,73 @@ public class TreatmentDecomposerUnsourcedSpanTests : IDisposable
     }
 
     [Fact]
-    public async Task ASpanSentWithAnApp_IsStoredUnderTheApp()
+    public async Task ASpanSentWithAnAppButNoSource_IsStoredWithNoSource()
     {
         var treatment = Span("Temporary Target");
         treatment.AdditionalProperties = new Dictionary<string, object> { ["app"] = "AAPS" };
 
         await SendAsync(treatment);
 
-        (await SpanAsync()).Source.Should().Be("AAPS");
+        (await SpanAsync()).Source.Should().BeNull();
+    }
+
+    public static TheoryData<string, bool> SpanEventTypesByUploaderField()
+    {
+        var data = new TheoryData<string, bool>();
+        foreach (var eventType in SpanEventTypes)
+        {
+            data.Add(eventType, false);
+            data.Add(eventType, true);
+        }
+        return data;
+    }
+
+    /// <summary>
+    /// A resend in the category already stored keeps the span its builder makes, so the builder alone decides
+    /// whether an <c>enteredBy</c> or an app claims it.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SpanEventTypesByUploaderField))]
+    public async Task AnImportedSpanSentAgainWithAnUploaderButNoSource_KeepsNoSource(string eventType, bool viaApp)
+    {
+        Treatment FromTheUploader()
+        {
+            var treatment = Span(eventType, enteredBy: viaApp ? null : "xDrip");
+            if (viaApp)
+                treatment.AdditionalProperties = new Dictionary<string, object> { ["app"] = "AAPS" };
+            return treatment;
+        }
+
+        await ImportAsync(FromTheUploader());
+        await SendAsync(FromTheUploader());
+
+        (await SpanAsync()).Source.Should().BeNull();
+    }
+
+    /// <summary>
+    /// An <c>enteredBy</c> names who entered the span, not who sent it, so the span is stored with no source, as
+    /// the parts of its treatment are, and v1 reads still serve the <c>enteredBy</c>. The connector claims an
+    /// imported one; one written live, which write-back may have sent, keeps no source.
+    /// </summary>
+    [Theory]
+    [InlineData(WriteOrigin.Live, null, 0)]
+    [InlineData(WriteOrigin.Backfill, Connector, 1)]
+    public async Task ASpanSentWithAnEnteredByButNoSource_IsStoredWithNoSource_AsItsPartsAre(
+        WriteOrigin origin, string? sourceAfterThePull, int deletedByTheConnector)
+    {
+        await SendAsync(Span("Temporary Target", enteredBy: "xDrip"), origin);
+        var stored = await SpanAsync();
+        stored.Source.Should().BeNull();
+        var table = LegacyTreatmentTables.StateSpanTables.Single(t => t.Category.ToString() == stored.Category);
+        table.Project(stored, CarbFoodIndex.Empty).EnteredBy.Should().Be("xDrip");
+
+        await SendFromTheConnectorAsync(Span("Temporary Target", source: Connector, enteredBy: "xDrip"));
+        (await SpanAsync()).Source.Should().Be(sourceAfterThePull);
+
+        int deleted;
+        using (NightscoutPull.Begin())
+            deleted = await _decomposer.DeleteFromSourceAsync(Connector, new HashSet<string> { ObjectId });
+        deleted.Should().Be(deletedByTheConnector);
     }
 
     [Theory]
@@ -156,9 +215,9 @@ public class TreatmentDecomposerUnsourcedSpanTests : IDisposable
     [Theory]
     [InlineData(WriteOrigin.Live)]
     [InlineData(WriteOrigin.Backfill)]
-    public async Task ASpanSentWithAnUploader_KeepsItsSource_AndTheConnectorsEditAndDeleteDoNotReachIt(WriteOrigin origin)
+    public async Task ASpanSentWithADataSource_KeepsIt_AndTheConnectorsEditAndDeleteDoNotReachIt(WriteOrigin origin)
     {
-        await SendAsync(Span("Temporary Target", enteredBy: "xDrip"), origin);
+        await SendAsync(Span("Temporary Target", source: "xDrip"), origin);
 
         await SendFromTheConnectorAsync(Span("Temporary Target", source: Connector));
         (await SpanAsync()).Source.Should().Be("xDrip");
