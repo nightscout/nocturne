@@ -15,6 +15,10 @@ const store = vi.hoisted(() => ({
   connectionUnavailable: false,
   currentReadingLoaded: true,
   entries: [] as unknown[],
+  glucoseFailed: false,
+  readFailed(...lists: string[]) {
+    return this.glucoseFailed && lists.includes("glucose");
+  },
 }));
 
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
@@ -52,6 +56,7 @@ function reading(mgdl: number) {
 
 describe("SidebarGlucoseWidget", () => {
   beforeEach(() => {
+    store.glucoseFailed = false;
     store.currentEntry = null;
     store.currentBG = 0;
     store.bgDelta = null;
@@ -75,6 +80,17 @@ describe("SidebarGlucoseWidget", () => {
 
     await expect.element(page.getByText("No glucose reading").first()).toBeInTheDocument();
     expect(page.getByText("0", { exact: true }).elements()).toHaveLength(0);
+  });
+
+  it("says the readings did not load, not that there is no reading, when their read failed", async () => {
+    store.glucoseFailed = true;
+
+    render(SidebarGlucoseWidget);
+
+    await expect
+      .element(page.getByText("Could not load the glucose readings.").first())
+      .toBeInTheDocument();
+    expect(page.getByText("No glucose reading").elements()).toHaveLength(0);
   });
 
   it("shows no reading, not 0, when there are no readings", async () => {

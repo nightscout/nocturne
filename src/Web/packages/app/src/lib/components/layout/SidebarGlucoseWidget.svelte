@@ -10,7 +10,7 @@
     chartLineColorMode,
     glucoseUnits,
   } from "#lib/stores/appearance-store.svelte.js";
-  import { GlucoseValueIndicator } from "#lib/components/shared/index.js";
+  import { GlucoseUnavailable, GlucoseValueIndicator } from "#lib/components/shared/index.js";
   import { createChartDataEngine } from "#lib/components/dashboard/glucose-chart/engine/chart-data-engine.svelte.js";
   import GlucoseChartShell from "#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte";
   import { GlucoseTrack, ThresholdRules } from "@nocturne/charts";
@@ -82,7 +82,11 @@
   <div class="flex flex-col justify-center gap-2">
     <div class="flex items-center justify-center gap-2">
       {#if !hasData && !isLoading}
-        <span class="sr-only">No glucose reading</span>
+        <GlucoseUnavailable
+          class="sr-only"
+          failed={glucose.readFailed}
+          empty="No glucose reading"
+        />
       {/if}
       <GlucoseValueIndicator
         displayValue={displayBG}
@@ -140,7 +144,7 @@
 <!-- Collapsed state: BG + small arrow + delta -->
 <div class="hidden group-data-[collapsible=icon]:flex flex-col items-center gap-0.5">
   {#if !hasData && !isLoading}
-    <span class="sr-only">No glucose reading</span>
+    <GlucoseUnavailable class="sr-only" failed={glucose.readFailed} empty="No glucose reading" />
   {/if}
   <GlucoseValueIndicator
     displayValue={displayBG}

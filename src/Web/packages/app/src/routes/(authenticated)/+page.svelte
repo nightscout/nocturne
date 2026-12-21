@@ -43,7 +43,12 @@
   // for it.
   const hasInitialGlucose = $derived((data.initialChartData?.glucoseData?.length ?? 0) > 0);
   const hasRecentHistory = $derived(realtimeStore?.entries.length ? true : false);
-  const recentHistoryReady = $derived(realtimeStore?.currentReadingLoaded ?? true);
+  const currentReadingLoaded = $derived(realtimeStore?.currentReadingLoaded ?? true);
+  // A failed glucose read leaves `entries` empty without saying the instance has no readings, so
+  // the check stays in loading and the chart stays up instead of the first-reading empty state.
+  const recentHistoryReady = $derived(
+    currentReadingLoaded && !realtimeStore?.readFailed("glucose")
+  );
   const hasDataNow = $derived(
     hasInitialGlucose || hasRecentHistory || (realtimeStore ? realtimeStore.currentBG > 0 : false)
   );
@@ -125,7 +130,7 @@
               initialPredictionsAvailable={data.initialPredictionsAvailable}
               defaultFocusHours={focusHours}
               initialChartData={data.initialChartData}
-              deferDrawing={data.canViewRealtimeData && !recentHistoryReady}
+              deferDrawing={data.canViewRealtimeData && !currentReadingLoaded}
               initialWindowStart={data.initialWindowStart}
               streamedHistoricalData={data.streamed?.historicalChartData}
               plotSnapshot={data.plotSnapshot}

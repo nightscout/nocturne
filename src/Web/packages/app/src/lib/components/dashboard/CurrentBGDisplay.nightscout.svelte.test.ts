@@ -51,6 +51,7 @@ const { now, store, settings, summary } = vi.hoisted(() => {
       legacyFallbacks: [] as unknown[],
       isReady: true,
       noteTreatmentWrite: () => {},
+      readFailed: () => false,
       refreshTrackers: () => {},
     },
     settings: { features: { trackerPills: { enabled: false } } },

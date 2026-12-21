@@ -28,6 +28,10 @@ const { now, store, settings } = vi.hoisted(() => {
       legacyFallbacks: [] as unknown[],
       timeSinceReading: Symbol("derived sentinel"),
       noteTreatmentWrite: () => {},
+      glucoseFailed: false,
+      readFailed(...lists: string[]) {
+        return this.glucoseFailed && lists.includes("glucose");
+      },
     },
     settings: { features: { trackerPills: { enabled: false } } },
   };
@@ -75,6 +79,7 @@ describe("CurrentBGDisplay", () => {
     store.trackerDefinitions = [];
     store.currentBG = 123;
     store.currentEntry = { mills: now, sgv: 123 };
+    store.glucoseFailed = false;
     settings.features.trackerPills.enabled = false;
     summary.current = undefined;
     resetWatercolour();
@@ -143,6 +148,19 @@ describe("CurrentBGDisplay", () => {
     await expect.element(page.getByText("No glucose reading")).toBeInTheDocument();
     await expect.element(page.getByText("—", { exact: true })).toBeInTheDocument();
     expect(page.getByText("0", { exact: true }).elements()).toHaveLength(0);
+  });
+
+  it("says the readings did not load, not that there is no reading, when their read failed", async () => {
+    dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
+    store.currentBG = 0;
+    store.currentEntry = null as never;
+    store.glucoseFailed = true;
+    render(CurrentBGDisplay, { showPills: false });
+
+    await expect
+      .element(page.getByText("Could not load the glucose readings."))
+      .toBeInTheDocument();
+    expect(page.getByText("No glucose reading").elements()).toHaveLength(0);
   });
 
   it("hands the reading to the Current glucose widget when the grid shows it", async () => {

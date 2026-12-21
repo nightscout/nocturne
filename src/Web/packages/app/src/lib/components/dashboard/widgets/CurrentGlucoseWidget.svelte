@@ -2,7 +2,7 @@
   import WidgetCard from "./WidgetCard.svelte";
   import { trackUnwashedFill } from "../glucose-tile-wash-state.svelte";
   import { stillArtwork } from "#lib/watercolour-deferral.svelte.js";
-  import { GlucoseValueIndicator } from "#lib/components/shared/index.js";
+  import { GlucoseUnavailable, GlucoseValueIndicator } from "#lib/components/shared/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
@@ -165,7 +165,11 @@
       {@attach coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])}
     >
       {#if glucose.value === null && !isLoading}
-        <span class="sr-only">No glucose reading</span>
+        <GlucoseUnavailable
+          class="sr-only"
+          failed={glucose.readFailed}
+          empty="No glucose reading"
+        />
       {/if}
       <GlucoseValueIndicator
         displayValue={glucose.value === null ? "\u2014" : bgText(glucose.value, units)}

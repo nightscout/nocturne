@@ -5,7 +5,7 @@
   import { Badge } from "#lib/components/ui/badge/index.js";
   import StatusRail from "#lib/components/status-pills/StatusRail.svelte";
   import { effectiveRail } from "#lib/components/status-pills/rail.js";
-  import { GlucoseValueIndicator } from "#lib/components/shared/index.js";
+  import { GlucoseUnavailable, GlucoseValueIndicator } from "#lib/components/shared/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import {
     dashboardRail,
@@ -292,7 +292,11 @@
       {#if !readingInWidget}
         <div class="flex shrink-0 items-center gap-3">
           {#if value === null && !isLoading}
-            <span class="sr-only">No glucose reading</span>
+            <GlucoseUnavailable
+              class="sr-only"
+              failed={glucose.readFailed}
+              empty="No glucose reading"
+            />
           {/if}
           <GlucoseValueIndicator
             displayValue={displayCurrentBG}
