@@ -47,7 +47,7 @@ public class SensorGlucoseEntryReadTests(V4GoldenFixture fixture)
         LegacyJson(CanonicalGlucoseStream.Select(slim, [primary])).Should()
             .Be(LegacyJson(CanonicalGlucoseStream.Select(full, [primary])));
         slim.Should().OnlyContain(r => r.SmoothedMgdl == null);
-        slim.Select(r => r.AdditionalProperties?["units"].ToString()).Should().AllBe("mg/dl");
+        slim.Select(r => r.AdditionalProperties?["units"]?.ToString()).Should().AllBe("mg/dl");
 
         // The stored stream decision reads back as the rule over the whole window.
         var canonical = await repo.GetForEntriesAsync(start, start.AddMinutes(25), null, null, 100,

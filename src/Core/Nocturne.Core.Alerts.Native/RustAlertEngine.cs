@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
 namespace Nocturne.Core.Alerts.Native;
@@ -174,7 +175,7 @@ public static partial class RustAlertEngine
         Require(response.Timers is not null, "evaluate", "timers");
         Require(response.NotTrue is not null, "evaluate", "not_true");
         Require(response.Tracker is not null, "evaluate", "tracker");
-        Require(response.Tracker!.State is null || response.Tracker.UpdatedAt is not null, "evaluate", "tracker.updated_at");
+        Require(response.Tracker.State is null || response.Tracker.UpdatedAt is not null, "evaluate", "tracker.updated_at");
         return response;
     }
 
@@ -217,7 +218,7 @@ public static partial class RustAlertEngine
         RustRuleResult? result;
         try
         {
-            result = response.Result!.Value.Deserialize<RustRuleResult>(AlertEnvelopeJson.Options);
+            result = response.Result.Value.Deserialize<RustRuleResult>(AlertEnvelopeJson.Options);
         }
         catch (JsonException ex)
         {
@@ -225,7 +226,7 @@ public static partial class RustAlertEngine
                 $"Rust alert engine returned an unparseable evaluate result at {ex.Path ?? "$"}", ex);
         }
         Require(result is not null, "evaluate", "result");
-        if (result!.Skipped)
+        if (result.Skipped)
             return result;
 
         Require(result.Root is not null, "evaluate", "result.root");
@@ -318,7 +319,7 @@ public static partial class RustAlertEngine
 
         var response = ParseResponse<RustClassifyResponse>(AlertsInterop.Classify(Serialize(request)), "classify");
         Require(response.ScopeClass is not null, "classify", "scope_class");
-        return response.ScopeClass!;
+        return response.ScopeClass;
     }
 
     /// <summary>
@@ -336,7 +337,7 @@ public static partial class RustAlertEngine
         var response = ParseResponse<RustWallClockResponse>(
             AlertsInterop.ReferencesWallClock(Serialize(request)), "references_wall_clock");
         Require(response.ReferencesWallClock is not null, "references_wall_clock", "references_wall_clock");
-        return response.ReferencesWallClock!.Value;
+        return response.ReferencesWallClock.Value;
     }
 
     /// <summary>
@@ -354,7 +355,7 @@ public static partial class RustAlertEngine
         var response = ParseResponse<RustRuleReadsResponse>(
             AlertsInterop.RuleReads(Serialize(request)), "rule_reads");
         Require(response.Reads is not null, "rule_reads", "reads");
-        return response.Reads!;
+        return response.Reads;
     }
 
     /// <summary>
@@ -465,7 +466,7 @@ public static partial class RustAlertEngine
         return response;
     }
 
-    private static void Require(bool present, string operation, string field)
+    private static void Require([DoesNotReturnIf(false)] bool present, string operation, string field)
     {
         if (!present)
             throw new RustAlertEngineException($"Rust alert engine {operation} response is missing '{field}'");

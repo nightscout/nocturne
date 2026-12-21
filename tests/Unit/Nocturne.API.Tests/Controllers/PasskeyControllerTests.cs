@@ -3245,7 +3245,7 @@ public class PasskeyControllerTests : IDisposable
         _logger.Verify(
             l => l.Log(
                 LogLevel.Warning, It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state.ToString() == "Passkey registration for MemberInvite was refused"),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state) == "Passkey registration for MemberInvite was refused"),
                 refusal, It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
     }
@@ -3863,7 +3863,7 @@ public class PasskeyControllerTests : IDisposable
         _logger.Verify(
             l => l.Log(
                 level, It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains(text)),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains(text)),
                 failure, It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
 
@@ -4410,7 +4410,11 @@ public class PasskeyControllerTests : IDisposable
             "the hint is the last cookie either answer writes");
     }
 
-    private static string CookieName(string? setCookie) => setCookie![..setCookie.IndexOf('=')];
+    private static string CookieName(string? setCookie)
+    {
+        ArgumentNullException.ThrowIfNull(setCookie);
+        return setCookie[..setCookie.IndexOf('=')];
+    }
 
     private static string WithoutExpiry(string? setCookie)
     {

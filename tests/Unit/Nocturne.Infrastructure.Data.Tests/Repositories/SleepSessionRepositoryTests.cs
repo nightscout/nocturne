@@ -26,9 +26,11 @@ public class SleepSessionRepositoryTests : IDisposable
         var dbName = $"sleep_session_tests_{Guid.NewGuid()}";
         _context = TestDbContextFactory.CreateInMemoryContext(dbName);
         _context.TenantId = TenantA;
-        _changes = new ReadAtPublishRecordChanges<int>(() => _repository.CountSessionsAsync());
+        _changes = new ReadAtPublishRecordChanges<int>(CountSessions);
         _repository = new SleepSessionRepository(new TestNocturneDbContextFactory(_context), changes: _changes, time: TimeProvider.System);
     }
+
+    private Task<int> CountSessions() => _repository.CountSessionsAsync();
 
     public void Dispose()
     {

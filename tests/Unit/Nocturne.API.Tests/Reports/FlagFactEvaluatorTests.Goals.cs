@@ -927,6 +927,7 @@ public partial class FlagFactEvaluatorTests
         var row = await harness.ReportAsync(person, GlucoseStatisticsParameters.Name, 14 * 24);
         var analysis = (await harness.RangeAnalyticsAsync(person, Start.AddDays(-14), Start)).Analysis;
 
+        Assert.NotNull(analysis.GlycemicVariability);
         var shown = figure switch
         {
             "target" => analysis.TimeInRange.Percentages.Target,
