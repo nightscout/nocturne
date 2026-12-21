@@ -42,7 +42,11 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// The transaction it opens is retried with no <c>verifySucceeded</c>: a commit that reported failure
 /// but landed is replayed, and its client-generated keys then fail with 23505 rather than writing
 /// twice, as an unlifted save retried by the execution strategy does. A check of the landed rows
-/// would run clamped and miss the backdated rows it looks for.
+/// would run clamped and miss the backdated rows it looks for. A judged transaction the write opens
+/// would join that one and go unjudged, so a write whose answer a replay would change opens its
+/// transaction first, with
+/// <see cref="RetryingTransactionExtensions.ExecuteInTransactionJudgedByCommitAsync{T}"/>, and lifts
+/// inside it. That judgement asks whether the transaction committed, and reads no row the clamp hides.
 /// </para>
 /// </remarks>
 internal static class HistoryClampLiftExtensions

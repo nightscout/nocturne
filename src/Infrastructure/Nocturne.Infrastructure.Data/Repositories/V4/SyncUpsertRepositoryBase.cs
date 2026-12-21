@@ -94,8 +94,11 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 WriteSyncUpsert(existing, model, hidden);
                 List<Guid> promoted = [];
                 if (hidden)
-                    await ctx.WriteWithHistoryClampLiftedAsync(
-                        token => SaveWriteAsync(ctx, existing, before.Timestamp, promoted, token), ct);
+                    await ctx.ExecuteInTransactionJudgedByCommitAsync(
+                        token => ctx.WriteWithHistoryClampLiftedAsync(
+                            lifted => SaveWriteAsync(ctx, existing, before.Timestamp, promoted, lifted), token),
+                        standsWithoutCheck: _ => false,
+                        ct: ct);
                 else
                     await SaveWriteAsync(ctx, existing, before.Timestamp, promoted, ct);
                 var upserted = hidden ? AsSent(entity, existing) : ToDomain(existing);
