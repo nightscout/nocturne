@@ -4,8 +4,8 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * The package draws from props alone. ESLint's no-restricted-imports enforces this per import;
- * this reads every source's specifiers, so a rule that stops matching fails here too.
+ * The package draws from props alone. ESLint's no-restricted-imports enforces this per import; this
+ * reads every source's specifiers, so a rule that stops matching fails here too.
  */
 const root = fileURLToPath(new URL(".", import.meta.url));
 
@@ -42,7 +42,8 @@ function sources(dir: string): string[] {
   });
 }
 
-const SPECIFIER = /(?:import|export)\s[^"']*?from\s*["']([^"']+)["']|import\s*\(\s*["']([^"']+)["']\s*\)|import\s+["']([^"']+)["']/g;
+const SPECIFIER =
+  /(?:import|export)\s[^"']*?from\s*["']([^"']+)["']|import\s*\(\s*["']([^"']+)["']\s*\)|import\s+["']([^"']+)["']/g;
 
 describe("@nocturne/charts imports", () => {
   const files = sources(root);
@@ -57,11 +58,16 @@ describe("@nocturne/charts imports", () => {
       for (const match of readFileSync(file, "utf8").matchAll(SPECIFIER)) {
         const specifier = match[1] ?? match[2] ?? match[3];
         if (/^@nocturne\/ui(\/|$)/.test(specifier) && !UI_ALLOWED.has(specifier)) {
-          found.push(`${relative(root, file)}: ${specifier} (only ${[...UI_ALLOWED].join(", ")} of @nocturne/ui)`);
+          found.push(
+            `${relative(root, file)}: ${specifier} (only ${[...UI_ALLOWED].join(", ")} of @nocturne/ui)`
+          );
         }
         const hit = FORBIDDEN.find((f) => f.pattern.test(specifier));
         if (hit) found.push(`${relative(root, file)}: ${specifier} (${hit.reason})`);
-        if (specifier.startsWith(".") && relative(root, resolve(dirname(file), specifier)).startsWith("..")) {
+        if (
+          specifier.startsWith(".") &&
+          relative(root, resolve(dirname(file), specifier)).startsWith("..")
+        ) {
           found.push(`${relative(root, file)}: ${specifier} (outside the package)`);
         }
       }
@@ -72,10 +78,20 @@ describe("@nocturne/charts imports", () => {
   it("draw a report's charts with layerchart's marks only, no raw SVG", () => {
     const raw =
       /<(svg|g|path|rect|circle|ellipse|line|text|tspan|polygon|polyline|defs|linearGradient|radialGradient|stop|clipPath|mask|pattern|use|image|foreignObject)(?=[\s/>])/;
-    for (const tag of ["<rect/>", "<stop offset=\"0\" />", "<clipPath id=\"c\">", "<use href=\"#a\"/>", "<g>"]) expect(raw.test(tag), tag).toBe(true);
-    for (const tag of ["<Rect x={0} />", "<Line />", "<Spline />"]) expect(raw.test(tag), tag).toBe(false);
+    for (const tag of [
+      "<rect/>",
+      '<stop offset="0" />',
+      '<clipPath id="c">',
+      '<use href="#a"/>',
+      "<g>",
+    ])
+      expect(raw.test(tag), tag).toBe(true);
+    for (const tag of ["<Rect x={0} />", "<Line />", "<Spline />"])
+      expect(raw.test(tag), tag).toBe(false);
     const found = files
-      .filter((file) => file.endsWith(".svelte") && relative(root, file).split(/[\\/]/)[0] === "report")
+      .filter(
+        (file) => file.endsWith(".svelte") && relative(root, file).split(/[\\/]/)[0] === "report"
+      )
       .filter((file) => raw.test(readFileSync(file, "utf8")))
       .map((file) => relative(root, file));
     expect(found).toEqual([]);

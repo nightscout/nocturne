@@ -28,5 +28,10 @@
     tickLabelProps={{ class: "text-2xs fill-foreground" }}
   />
 {:else}
-  <Axis placement="right" {scale} ticks={2} tickLabelProps={{ class: "text-2xs fill-muted-foreground" }} />
+  <Axis
+    placement="right"
+    {scale}
+    ticks={2}
+    tickLabelProps={{ class: "text-2xs fill-muted-foreground" }}
+  />
 {/if}

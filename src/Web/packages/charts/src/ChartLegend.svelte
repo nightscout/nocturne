@@ -219,26 +219,15 @@
     <div class="w-2 h-1.5 bg-insulin-basal"></div>
     <div class="w-2 h-2.5 bg-insulin-temp-basal border border-insulin-bolus"></div>
   </div>{/snippet}
-{#snippet iobIcon()}<div
-    class="w-3 h-2 bg-iob-basal border border-insulin"
-  ></div>{/snippet}
+{#snippet iobIcon()}<div class="w-3 h-2 bg-iob-basal border border-insulin"></div>{/snippet}
 {#snippet cobIcon()}<div
     class="w-3 h-2 bg-carbs/40 border border-carbs {bgPatternClass('carbs')}"
   ></div>{/snippet}
 {#snippet bolusIconSnippet()}<BolusIcon size={16} />{/snippet}
 {#snippet carbsIconSnippet()}<CarbsIcon size={16} />{/snippet}
-{#snippet sensorIcon()}<SensorIcon
-    size={16}
-    color={ink("var(--glucose-in-range)")}
-  />{/snippet}
-{#snippet siteIcon()}<SiteChangeIcon
-    size={16}
-    color={ink("var(--insulin-bolus)")}
-  />{/snippet}
-{#snippet reservoirIcon()}<ReservoirIcon
-    size={16}
-    color={ink("var(--insulin-basal)")}
-  />{/snippet}
+{#snippet sensorIcon()}<SensorIcon size={16} color={ink("var(--glucose-in-range)")} />{/snippet}
+{#snippet siteIcon()}<SiteChangeIcon size={16} color={ink("var(--insulin-bolus)")} />{/snippet}
+{#snippet reservoirIcon()}<ReservoirIcon size={16} color={ink("var(--insulin-basal)")} />{/snippet}
 {#snippet batteryIcon()}<BatteryIcon size={16} color={ink("var(--carbs)")} />{/snippet}
 
 <!-- Paper-only keys, for marks the screen names in a tooltip. -->
@@ -248,12 +237,26 @@
     <span>{label}</span>
   </div>
 {/snippet}
-{#snippet rangeLimitSwatch()}<TextureSwatch texture="target-range-limit" color="currentColor" shape="line" />{/snippet}
-{#snippet targetSwatch()}<TextureSwatch texture="glucose-target" color="currentColor" shape="line" />{/snippet}
-{#snippet scheduledBasalSwatch()}<TextureSwatch texture="insulin-scheduled-basal" color="currentColor" shape="line" />{/snippet}
+{#snippet rangeLimitSwatch()}<TextureSwatch
+    texture="target-range-limit"
+    color="currentColor"
+    shape="line"
+  />{/snippet}
+{#snippet targetSwatch()}<TextureSwatch
+    texture="glucose-target"
+    color="currentColor"
+    shape="line"
+  />{/snippet}
+{#snippet scheduledBasalSwatch()}<TextureSwatch
+    texture="insulin-scheduled-basal"
+    color="currentColor"
+    shape="line"
+  />{/snippet}
 {#snippet bgCheckSwatch()}<BgCheckSwatch />{/snippet}
 {#snippet sensorErrorSwatch()}<SensorErrorSwatch />{/snippet}
-{#snippet excludedTimeSwatch()}<div class="h-3 w-3 rounded-sm bg-muted-foreground/15"></div>{/snippet}
+{#snippet excludedTimeSwatch()}<div
+    class="h-3 w-3 rounded-sm bg-muted-foreground/15"
+  ></div>{/snippet}
 {#snippet hatchSwatch()}<TextureSwatch texture="basal-unreported" color="transparent" />{/snippet}
 {#snippet overrideIcon()}<div
     class="w-3 h-2 rounded border border-pump-mode-boost bg-pump-mode-boost opacity-30"
@@ -262,12 +265,8 @@
     class="w-3 h-2 rounded border border-chart-1 bg-chart-1 opacity-20"
   ></div>{/snippet}
 {#snippet activityIcon()}<div class="flex items-center gap-0.5">
-    <div
-      class="w-2 h-2 rounded bg-pump-mode-sleep"
-    ></div>
-    <div
-      class="w-2 h-2 rounded bg-pump-mode-exercise"
-    ></div>
+    <div class="w-2 h-2 rounded bg-pump-mode-sleep"></div>
+    <div class="w-2 h-2 rounded bg-pump-mode-exercise"></div>
   </div>{/snippet}
 
 <!-- Compact below @md: at a phone's width the full-size legend wraps to three
@@ -276,9 +275,17 @@
   class="flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs @md:gap-4 @md:text-sm text-muted-foreground pt-2"
 >
   <!-- Glucose range indicators -->
-  {@render glucoseRangeIndicator("bg-glucose-in-range", labels.inRange, glucoseEdges(lowThreshold, highThreshold, glucoseUnits, locale))}
+  {@render glucoseRangeIndicator(
+    "bg-glucose-in-range",
+    labels.inRange,
+    glucoseEdges(lowThreshold, highThreshold, glucoseUnits, locale)
+  )}
   {#if glucoseData.some((d) => d.sgv > veryHighThreshold)}
-    {@render glucoseRangeIndicator("bg-glucose-very-high", labels.veryHigh, `>${glucose(veryHighThreshold)}`)}
+    {@render glucoseRangeIndicator(
+      "bg-glucose-very-high",
+      labels.veryHigh,
+      `>${glucose(veryHighThreshold)}`
+    )}
   {/if}
   {#if glucoseData.some((d) => d.sgv > highThreshold && d.sgv <= veryHighThreshold)}
     {@render glucoseRangeIndicator("bg-glucose-high", labels.high, `>${glucose(highThreshold)}`)}
@@ -287,9 +294,16 @@
     {@render glucoseRangeIndicator("bg-glucose-low", labels.low, `<${glucose(lowThreshold)}`)}
   {/if}
   {#if glucoseData.some((d) => d.sgv < veryLowThreshold)}
-    {@render glucoseRangeIndicator("bg-glucose-very-low", labels.veryLow, `<${glucose(veryLowThreshold)}`)}
+    {@render glucoseRangeIndicator(
+      "bg-glucose-very-low",
+      labels.veryLow,
+      `<${glucose(veryLowThreshold)}`
+    )}
   {/if}
-  {@render printKey(rangeLimitSwatch, labels.rangeLimits(glucose(lowThreshold), glucose(highThreshold)))}
+  {@render printKey(
+    rangeLimitSwatch,
+    labels.rangeLimits(glucose(lowThreshold), glucose(highThreshold))
+  )}
   {#if targetLabel}
     {@render printKey(targetSwatch, labels.target(targetLabel))}
   {/if}
@@ -342,56 +356,54 @@
 
   <!-- Pump mode toggle with expandable dropdown -->
   {#if !omitted.includes("pumpModes")}
-  <div class={cn("relative flex items-center", !showPumpModes && "print:hidden")}>
-    <!-- eslint-disable-next-line no-restricted-syntax -- chart legend series toggle -->
-    <button
-      type="button"
-      class={cn(
-        "flex items-center gap-1 cursor-pointer hover:bg-accent/50 px-1.5 py-0.5 rounded-l transition-colors print:px-0",
-        !showPumpModes && "opacity-50"
-      )}
-      onclick={onTogglePumpModes}
-    >
-      <PumpModeIcon
-        state={currentPumpMode ?? PumpModeState.Automatic}
-        size={14}
-        class={showPumpModes ? "opacity-70" : "opacity-40"}
-      />
-      <span class={cn(!showPumpModes && "line-through")}>
-        {pumpModeName(currentPumpMode ?? PumpModeState.Automatic)}
-      </span>
-    </button>
-    {#if uniquePumpModes.length > 1 && showPumpModes}
+    <div class={cn("relative flex items-center", !showPumpModes && "print:hidden")}>
       <!-- eslint-disable-next-line no-restricted-syntax -- chart legend series toggle -->
       <button
         type="button"
-        class="flex items-center cursor-pointer hover:bg-accent/50 px-0.5 py-0.5 rounded-r transition-colors print:hidden"
-        onclick={onToggleExpandedPumpModes}
+        class={cn(
+          "flex items-center gap-1 cursor-pointer hover:bg-accent/50 px-1.5 py-0.5 rounded-l transition-colors print:px-0",
+          !showPumpModes && "opacity-50"
+        )}
+        onclick={onTogglePumpModes}
       >
-        <ChevronDown
-          size={12}
-          class={cn("transition-transform", expandedPumpModes && "rotate-180")}
+        <PumpModeIcon
+          state={currentPumpMode ?? PumpModeState.Automatic}
+          size={14}
+          class={showPumpModes ? "opacity-70" : "opacity-40"}
         />
+        <span class={cn(!showPumpModes && "line-through")}>
+          {pumpModeName(currentPumpMode ?? PumpModeState.Automatic)}
+        </span>
       </button>
-    {/if}
-    {#if expandedPumpModes && uniquePumpModes.length > 1}
-      <div
-        class="absolute top-full left-0 mt-1 bg-background border border-border rounded shadow-lg z-50 py-1 min-w-[120px] print:hidden"
-      >
-        {#each uniquePumpModes as state (state)}
-          {@const span = pumpModeSpans.find((s) => s.state === state)}
-          {#if span}
-            <div
-              class="flex items-center gap-2 px-2 py-1 text-xs hover:bg-accent/50"
-            >
-              <PumpModeIcon state={state ?? ""} size={14} color={ink(span.color ?? "")} />
-              <span>{state}</span>
-            </div>
-          {/if}
-        {/each}
-      </div>
-    {/if}
-  </div>
+      {#if uniquePumpModes.length > 1 && showPumpModes}
+        <!-- eslint-disable-next-line no-restricted-syntax -- chart legend series toggle -->
+        <button
+          type="button"
+          class="flex items-center cursor-pointer hover:bg-accent/50 px-0.5 py-0.5 rounded-r transition-colors print:hidden"
+          onclick={onToggleExpandedPumpModes}
+        >
+          <ChevronDown
+            size={12}
+            class={cn("transition-transform", expandedPumpModes && "rotate-180")}
+          />
+        </button>
+      {/if}
+      {#if expandedPumpModes && uniquePumpModes.length > 1}
+        <div
+          class="absolute top-full left-0 mt-1 bg-background border border-border rounded shadow-lg z-50 py-1 min-w-[120px] print:hidden"
+        >
+          {#each uniquePumpModes as state (state)}
+            {@const span = pumpModeSpans.find((s) => s.state === state)}
+            {#if span}
+              <div class="flex items-center gap-2 px-2 py-1 text-xs hover:bg-accent/50">
+                <PumpModeIcon state={state ?? ""} size={14} color={ink(span.color ?? "")} />
+                <span>{state}</span>
+              </div>
+            {/if}
+          {/each}
+        </div>
+      {/if}
+    </div>
   {/if}
 
   {#if showPumpModes && uniquePumpModes.length > 1 && !omitted.includes("pumpModes")}
@@ -408,9 +420,7 @@
 
   <!-- System event legend items -->
   {#if systemEvents.length > 0}
-    {@const uniqueEventTypes = [
-      ...new Set(systemEvents.map((e) => e.eventType)),
-    ]}
+    {@const uniqueEventTypes = [...new Set(systemEvents.map((e) => e.eventType))]}
     <!-- eslint-disable-next-line no-restricted-syntax -- chart legend series toggle -->
     <button
       type="button"
@@ -426,7 +436,9 @@
           <SystemEventIcon
             {eventType}
             size={14}
-            color={showAlarms ? (event.color ?? "var(--muted-foreground)") : "var(--muted-foreground)"}
+            color={showAlarms
+              ? (event.color ?? "var(--muted-foreground)")
+              : "var(--muted-foreground)"}
           />
         {/if}
       {/each}
@@ -447,12 +459,7 @@
       )}
       onclick={onToggleScheduledTrackers}
     >
-      <Clock
-        size={14}
-        class={showScheduledTrackers
-          ? "text-primary"
-          : "text-muted-foreground"}
-      />
+      <Clock size={14} class={showScheduledTrackers ? "text-primary" : "text-muted-foreground"} />
       <span class={cn(!showScheduledTrackers && "line-through")}>
         {labels.scheduledTrackers(scheduledTrackerMarkers.length)}
       </span>

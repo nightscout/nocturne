@@ -18,12 +18,7 @@
     {#each events as event, i (markerKey(event.id, event.time, i))}
       {@const xPos = chartCtx.xScale(event.time)}
       {@const yPos = chartCtx.yScale(lowY)}
-      <SystemEventMarker
-        {xPos}
-        {yPos}
-        eventType={event.eventType}
-        color={event.color}
-      />
+      <SystemEventMarker {xPos} {yPos} eventType={event.eventType} color={event.color} />
     {/each}
   </ChartClipPath>
 {/if}

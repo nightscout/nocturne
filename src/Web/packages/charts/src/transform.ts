@@ -3,13 +3,13 @@ import { resolveChartColor, getGlucoseColor } from "./colors.js";
 import { resolveChartThresholds } from "./thresholds.js";
 
 /**
- * Transform the API's DashboardChartData into the shape consumed by chart
- * components. Converts mills timestamps to Date objects and resolves chart
- * colors to CSS variables. Glucose values are kept in mg/dL — unit conversion
- * to mmol/L is applied at the display layer (Y-axis labels, tooltips).
+ * Transform the API's DashboardChartData into the shape consumed by chart components. Converts
+ * mills timestamps to Date objects and resolves chart colors to CSS variables. Glucose values are
+ * kept in mg/dL — unit conversion to mmol/L is applied at the display layer (Y-axis labels,
+ * tooltips).
  *
- * This is the single source of truth for API → chart component transformation.
- * Used by both the remote function (client-side fetch) and SSR page load.
+ * This is the single source of truth for API → chart component transformation. Used by both the
+ * remote function (client-side fetch) and SSR page load.
  */
 export function transformChartData(data: DashboardChartDataDto) {
   const mapSpans = (spans: typeof data.pumpModeSpans) =>

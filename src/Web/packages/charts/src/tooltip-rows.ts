@@ -46,7 +46,9 @@ export function invalidReadingTooltipRow(
   hovered: GlucosePoint
 ): TooltipRow | undefined {
   const { finders } = chart.view;
-  const reading = finders.isInvalidReading(hovered) ? hovered : finders.findNearbyInvalidGlucose(hovered.time);
+  const reading = finders.isInvalidReading(hovered)
+    ? hovered
+    : finders.findNearbyInvalidGlucose(hovered.time);
   if (!reading) return undefined;
   return {
     label: chart.labels.sensorError,

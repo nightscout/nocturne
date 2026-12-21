@@ -24,7 +24,7 @@
   label: string,
   backgroundClass: string,
   spanClass: string,
-  start: Snippet<[DisplaySpan, number, number]>,
+  start: Snippet<[DisplaySpan, number, number]>
 )}
   <ChartClipPath>
     <Rect
@@ -103,7 +103,7 @@
     ctx.labels.mode,
     "opacity-20",
     "opacity-60",
-    pumpModeStart,
+    pumpModeStart
   )}
 {/if}
 
@@ -114,7 +114,7 @@
     ctx.labels.override,
     "opacity-20",
     "opacity-50",
-    overrideStart,
+    overrideStart
   )}
 {/if}
 
@@ -125,7 +125,7 @@
     ctx.labels.profile,
     "opacity-20",
     "opacity-30",
-    profileStart,
+    profileStart
   )}
 {/if}
 
@@ -137,6 +137,6 @@
     ctx.labels.activity,
     "opacity-10",
     "opacity-50",
-    activityStart,
+    activityStart
   )}
 {/if}

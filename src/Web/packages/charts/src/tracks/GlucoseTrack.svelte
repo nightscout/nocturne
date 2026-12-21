@@ -19,31 +19,25 @@
     getGlucoseColorContinuous,
     type GlucoseRangePalette,
   } from "../colors.js";
-  import {
-    lineStopsFor,
-    fillStopsFor,
-    areaY0Accessor,
-  } from "../view/glucose-gradient-stops.js";
+  import { lineStopsFor, fillStopsFor, areaY0Accessor } from "../view/glucose-gradient-stops.js";
   import { AreaMode, LineColorMode } from "../enums.js";
 
   /**
    * GlucoseTrack renders the glucose line/area/points layer of a chart.
    *
    * Customisation is composable across four feature axes:
-   *   - `lineColorMode` (default `"continuous"`): line strokes along the
-   *     oklch glucose spectrum unless overridden to `"threshold"` (one colour
-   *     per bucket: very-low/low/in-range/high/very-high) or `"single"`
-   *     (flat `lineColor`).
-   *   - `areaMode` (default `"off"`): adds a filled area below the line
-   *     extending to the chart bottom, at flat opacity (`"full"`) or fading
-   *     out toward the bottom (`"baseline"`), or only where the line
-   *     deviates outside `[low, high]` (`"deviation"`).
-   *   - Points (`showPoints` / `pointColorMode` / `pointColor`): mirror
-   *     the line by default, but can diverge. Passing `pointColor` alone
-   *     (without `pointColorMode`) implicitly switches points to
-   *     `"single"` mode using that colour.
-   *   - `areaOpacity` (default 0.5): top of the vertical opacity fade;
-   *     the fill always fades to transparent at the chart bottom.
+   *
+   * - `lineColorMode` (default `"continuous"`): line strokes along the oklch glucose spectrum unless
+   *   overridden to `"threshold"` (one colour per bucket: very-low/low/in-range/high/very-high) or
+   *   `"single"` (flat `lineColor`).
+   * - `areaMode` (default `"off"`): adds a filled area below the line extending to the chart bottom,
+   *   at flat opacity (`"full"`) or fading out toward the bottom (`"baseline"`), or only where the
+   *   line deviates outside `[low, high]` (`"deviation"`).
+   * - Points (`showPoints` / `pointColorMode` / `pointColor`): mirror the line by default, but can
+   *   diverge. Passing `pointColor` alone (without `pointColorMode`) implicitly switches points to
+   *   `"single"` mode using that colour.
+   * - `areaOpacity` (default 0.5): top of the vertical opacity fade; the fill always fades to
+   *   transparent at the chart bottom.
    */
   interface Props {
     showAxis?: boolean;
@@ -54,12 +48,15 @@
     pointColorMode?: LineColorMode;
     pointColor?: string;
     areaOpacity?: number;
-    /** The range palette the continuous colours follow; the chart context's when omitted, and the theme's own when that has none. */
+    /**
+     * The range palette the continuous colours follow; the chart context's when omitted, and the
+     * theme's own when that has none.
+     */
     rangePalette?: GlucoseRangePalette;
     /**
-     * Draw only the readings in the chart's x domain. Two more on each side keep the curve and
-     * the points at its edges as the whole series draws them: a monotone curve's segment reads
-     * the readings either side of it.
+     * Draw only the readings in the chart's x domain. Two more on each side keep the curve and the
+     * points at its edges as the whole series draws them: a monotone curve's segment reads the
+     * readings either side of it.
      */
     visibleOnly?: boolean;
     /** Draw the line (or area); off leaves only the points, as Nightscout draws readings. */
@@ -69,8 +66,8 @@
     /** Classes for the points. */
     pointClass?: string;
     /**
-     * Where the glucose axis sits: "left" in the gutter, or "inside-right" with its labels
-     * just inside the plot's right edge, as cgm-remote-monitor draws it.
+     * Where the glucose axis sits: "left" in the gutter, or "inside-right" with its labels just
+     * inside the plot's right edge, as cgm-remote-monitor draws it.
      */
     axisPlacement?: "left" | "inside-right";
     /** Fixed tick values in mg/dL, in place of the scale's own. */
@@ -118,38 +115,25 @@
   const effectiveShowPoints = $derived(showPoints ?? pointDensity < 0.5);
   // A run of one reading has no line or area, so it stays a point wherever points are hidden.
   const pointData = $derived(
-    effectiveShowPoints ? drawnData : showLine ? loneRunPoints(drawnData) : [],
+    effectiveShowPoints ? drawnData : showLine ? loneRunPoints(drawnData) : []
   );
 
   const effectivePointMode = $derived(
-    pointColorMode ?? (pointColor !== undefined ? LineColorMode.Single : lineColorMode),
+    pointColorMode ?? (pointColor !== undefined ? LineColorMode.Single : lineColorMode)
   );
   const effectivePointColor = $derived(pointColor ?? lineColor);
 
-  const y0 = $derived(
-    areaMode === AreaMode.Off ? undefined : areaY0Accessor(areaMode, thresholds),
-  );
+  const y0 = $derived(areaMode === AreaMode.Off ? undefined : areaY0Accessor(areaMode, thresholds));
 
   const rangeStops = $derived(
-    distinctRangeStops(
-      rangePalette ?? ctx.rangePalette ?? "theme",
-      thresholds,
-    ),
+    distinctRangeStops(rangePalette ?? ctx.rangePalette ?? "theme", thresholds)
   );
 
   const lineStops = $derived(
-    lineStopsFor(
-      lineColorMode,
-      thresholds,
-      glucoseAxisScale,
-      chartCtx.height,
-      rangeStops,
-    ),
+    lineStopsFor(lineColorMode, thresholds, glucoseAxisScale, chartCtx.height, rangeStops)
   );
 
-  const fillStops = $derived(
-    fillStopsFor(areaMode, lineStops, lineColor, areaOpacity),
-  );
+  const fillStops = $derived(fillStopsFor(areaMode, lineStops, lineColor, areaOpacity));
 
   function pointFill(sgv: number): string {
     if (effectivePointMode === LineColorMode.Single) return effectivePointColor;

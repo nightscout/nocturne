@@ -1,11 +1,10 @@
 <script lang="ts">
   /**
-   * Bolus marker icon — the lower half of the chart's meal diamond, sized to
-   * its own icon box rather than to the chart's baseline. Used for bolus
-   * treatment markers in legends and stat cards; the chart draws the same shape
-   * from <see>marker-shapes</see>. When isOverride is true it is taller,
-   * echoing the chart's manual-override marker — scaled to the icon box rather
-   * than sharing the chart's pixel height.
+   * Bolus marker icon — the lower half of the chart's meal diamond, sized to its own icon box
+   * rather than to the chart's baseline. Used for bolus treatment markers in legends and stat
+   * cards; the chart draws the same shape from <see>marker-shapes</see>. When isOverride is true it
+   * is taller, echoing the chart's manual-override marker — scaled to the icon box rather than
+   * sharing the chart's pixel height.
    */
   import type { IconProps } from "./types.js";
   import { trianglePoints } from "./marker-shapes.js";
@@ -36,8 +35,5 @@
   class={className}
   {...rest}
 >
-  <polygon
-    points={trianglePoints("down", radius, height, size / 2, size / 2 + 2)}
-    fill={color}
-  />
+  <polygon points={trianglePoints("down", radius, height, size / 2, size / 2 + 2)} fill={color} />
 </svg>

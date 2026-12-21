@@ -6,16 +6,19 @@ export function markerHoverPoint(time: Date): GlucosePoint {
   return { time, sgv: 0, color: "var(--muted-foreground)" };
 }
 
-/** Whether a tooltip datum carries a glucose reading, as the plot's own hover does and a marker's hover does not. */
+/**
+ * Whether a tooltip datum carries a glucose reading, as the plot's own hover does and a marker's
+ * hover does not.
+ */
 export function hasReading(point: GlucosePoint | null | undefined): point is GlucosePoint {
   return point != null && point.sgv !== 0;
 }
 
 /**
  * Handlers that open the chart's tooltip for a marker's time where no reading in the plot's hover
- * data is within the proximity window of it. Where one is, or the host has no view of readings,
- * the handlers do nothing, so the host's own search keeps the tooltip. `pointermove` stops here
- * when they take over, so the plot's search does not replace the tooltip.
+ * data is within the proximity window of it. Where one is, or the host has no view of readings, the
+ * handlers do nothing, so the host's own search keeps the tooltip. `pointermove` stops here when
+ * they take over, so the plot's search does not replace the tooltip.
  */
 export function markerHover(
   chart: { tooltip: { show: (e: PointerEvent, data: GlucosePoint) => void } },

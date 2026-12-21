@@ -15,7 +15,12 @@
   import type { ChartFormat } from "../format.js";
   import type { ChartLabels } from "../labels.js";
   import { LineColorMode } from "../enums.js";
-  import { inkPattern, inkPatternId, textureBackground, type InkPattern } from "../print/patterns.js";
+  import {
+    inkPattern,
+    inkPatternId,
+    textureBackground,
+    type InkPattern,
+  } from "../print/patterns.js";
   import CategoryBars from "./CategoryBars.svelte";
   import LayeredPlot from "./layered/LayeredPlot.svelte";
   import { formatAxisValue, formatPointerValue } from "./layered/axis-format.js";
@@ -45,7 +50,14 @@
     xExtent,
     xFieldOf,
   } from "./layered/layered-layout.js";
-  import { formatReportValue, formatReportValueWithUnit, type ReportField, type ReportPanel, type ReportRow, type ReportXKind } from "./types.js";
+  import {
+    formatReportValue,
+    formatReportValueWithUnit,
+    type ReportField,
+    type ReportPanel,
+    type ReportRow,
+    type ReportXKind,
+  } from "./types.js";
 
   interface Props {
     /** The panel as the API gave it; the chart draws it with the horizon, if any. */
@@ -53,23 +65,36 @@
     format: ChartFormat;
     /** The report's glucose colouring, from the API. */
     lineColorMode?: Exclude<LineColorMode, typeof LineColorMode.Single>;
-    /** The chart's words, which treatment markers write their amounts with; no markers are drawn without them. */
+    /**
+     * The chart's words, which treatment markers write their amounts with; no markers are drawn
+     * without them.
+     */
     labels?: ChartLabels;
-    /** The plot's height, in pixels, for one track of normal height; a chart of more tracks is taller. */
+    /**
+     * The plot's height, in pixels, for one track of normal height; a chart of more tracks is
+     * taller.
+     */
     trackHeight?: number;
     /** Draw the key of the layers under the plot; a host that names the layers itself leaves it out. */
     legend?: boolean;
-    /** Values each track's sides cover beyond their own, by track id, so small multiples share one scale. */
+    /**
+     * Values each track's sides cover beyond their own, by track id, so small multiples share one
+     * scale.
+     */
     valueExtents?: Record<string, SharedSides>;
     /** Said where the chart has no values and the panel has no sentence that says why. */
     emptyText?: string;
-    /** How a keyboard reads the values, said when the plot takes focus; the plot takes no focus without it. */
+    /**
+     * How a keyboard reads the values, said when the plot takes focus; the plot takes no focus
+     * without it.
+     */
     keysHint?: string;
     /**
-     * Draw the plot in the server's render too. No box is measured there, so it is drawn at {@link SERVER_WIDTH} and its
-     * own height; the browser draws it at its box's size once it has one. Until then the plot is shown only where
-     * the chart's own box is wide enough for that width (a `@3xl` container, 768 px), and the box keeps its height
-     * where it is narrower, so no reader gets a plot wider than its card and nothing moves when the browser draws it.
+     * Draw the plot in the server's render too. No box is measured there, so it is drawn at
+     * {@link SERVER_WIDTH} and its own height; the browser draws it at its box's size once it has
+     * one. Until then the plot is shown only where the chart's own box is wide enough for that
+     * width (a `@3xl` container, 768 px), and the box keeps its height where it is narrower, so no
+     * reader gets a plot wider than its card and nothing moves when the browser draws it.
      */
     ssr?: boolean;
     /** Time after the panel's range that a time axis shows; see {@link ChartHorizon}. */
@@ -104,7 +129,9 @@
   const kind = $derived(groups[0]?.kind ?? panel.xKind ?? "time");
   const weight = $derived(panel.tracks.reduce((sum, t) => sum + t.height, 0));
   const axes = $derived(AXIS_ROOM * Math.max(0, groups.length - 1));
-  const height = $derived(Math.round(Math.min(560, Math.max(trackHeight, trackHeight * 0.75 * weight + 40)) + axes));
+  const height = $derived(
+    Math.round(Math.min(560, Math.max(trackHeight, trackHeight * 0.75 * weight + 40)) + axes)
+  );
   /** The width the server draws a plot at: about a card's on a wide page. */
   const SERVER_WIDTH = 720;
   let mounted = $state(false);
@@ -114,31 +141,43 @@
   /** The size given to the chart in place of its box's, until there is a box to measure. */
   const fixed = $derived(ssr && !mounted ? { width: SERVER_WIDTH, height } : undefined);
   const hasRight = $derived(panel.tracks.some((t) => t.layers.some((l) => l.side === "right")));
-  /** The room over the plot: more with a horizon, whose words sit over the plot so that no mark runs through them. */
+  /**
+   * The room over the plot: more with a horizon, whose words sit over the plot so that no mark runs
+   * through them.
+   */
   const top = $derived(horizon ? 22 : 8);
   const extent = $derived(xExtent(groups[0]?.panel ?? panel));
-  const points = $derived(slots(groups[0]?.panel ?? panel).map((raw) => ({ raw, x: toDomain(kind, raw) })));
+  const points = $derived(
+    slots(groups[0]?.panel ?? panel).map((raw) => ({ raw, x: toDomain(kind, raw) }))
+  );
   const anyRows = $derived(slots(panel).length > 0 && hasValues(panel));
   /** The room at the left for the value axis, or for the longest lane name where that needs more. */
   const left = $derived(Math.max(52, ...laneNames(panel).map(laneNameWidth)));
-  /** Each group's match under the pointer: a row is the slot's within the widest gap between the group's slots. */
+  /**
+   * Each group's match under the pointer: a row is the slot's within the widest gap between the
+   * group's slots.
+   */
   const matches = $derived(
     groups.map((group) => {
       const xs = slots(group.panel);
       let gap = 0;
       for (let i = 1; i < xs.length; i++) gap = Math.max(gap, xs[i] - xs[i - 1]);
       return rowMatch(group.panel, gap || 1);
-    }),
+    })
   );
   /** The ink-only textures the panel's series are hatched with; drawn on screen and on paper alike. */
-  const inks = $derived(panelTextures(panel).map(inkPattern).filter((p): p is InkPattern => p !== null));
+  const inks = $derived(
+    panelTextures(panel)
+      .map(inkPattern)
+      .filter((p): p is InkPattern => p !== null)
+  );
   const entries = $derived(legend(panel));
   /** The field each group's tracks lie along: its first drawn layer's x. */
   const xFields = $derived(
     groups.map((group): ReportField | undefined => {
       const first = group.panel.tracks.flatMap((t) => drawnLayers(t))[0];
       return first?.fields.find((f) => f.name === xFieldOf(first));
-    }),
+    })
   );
   const xField = $derived(xFields[0]);
   /** The words for the chart as one image: its layers, each with its unit. */
@@ -173,19 +212,25 @@
   }
 
   const tick = (value: unknown, along: ReportXKind = kind) => formatAxisValue(along, value, format);
-  const pointer = (value: unknown, along: ReportXKind = kind) => formatPointerValue(along, value, format);
+  const pointer = (value: unknown, along: ReportXKind = kind) =>
+    formatPointerValue(along, value, format);
   const valueText = (value: ReportRow[string], field: ReportField, unit: boolean) =>
-    unit ? formatReportValueWithUnit(value, field, format) : formatReportValue(value, field, format);
+    unit
+      ? formatReportValueWithUnit(value, field, format)
+      : formatReportValue(value, field, format);
 
-  /** The tooltip at the focus: where on its group's axis it is, and each drawn layer's entries there. */
+  /**
+   * The tooltip at the focus: where on its group's axis it is, and each drawn layer's entries
+   * there.
+   */
   interface TipSection {
     heading: string;
     entries: TipEntry[];
   }
 
   /**
-   * Where the focus is, in words: the time; or for minutes from an event, a scatter's value or a lag, the axis's name
-   * and the value, with a scatter value's unit.
+   * Where the focus is, in words: the time; or for minutes from an event, a scatter's value or a
+   * lag, the axis's name and the value, with a scatter value's unit.
    */
   function headingAt(g: number, raw: number): string {
     const kind = groups[g].kind;
@@ -201,7 +246,9 @@
       heading: headingAt(at.group, at.raw),
       entries: group.panel.tracks
         .flatMap((track) => drawnLayers(track))
-        .flatMap((layer) => tipEntries(layer, rowsAt(layer, at.raw, matches[at.group]).slice(0, 4), valueText)),
+        .flatMap((layer) =>
+          tipEntries(layer, rowsAt(layer, at.raw, matches[at.group]).slice(0, 4), valueText)
+        ),
     };
   }
 
@@ -209,7 +256,10 @@
   const readout = $derived.by(() => {
     if (!keyed || !focus) return "";
     const section = sectionAt(focus);
-    return [section.heading, ...section.entries.map((e) => `${e.label}: ${e.value}${e.range ? ` (${e.range})` : ""}`)].join(". ");
+    return [
+      section.heading,
+      ...section.entries.map((e) => `${e.label}: ${e.value}${e.range ? ` (${e.range})` : ""}`),
+    ].join(". ");
   });
   /** The readout once the crosshair stops: a held arrow key says only where it comes to rest. */
   let announced = $state("");
@@ -225,48 +275,68 @@
 </script>
 
 {#snippet plotArea()}
-    <Svg role={keysHint ? undefined : "img"} aria-label={keysHint ? undefined : description} aria-hidden={keysHint ? "true" : undefined}>
-      {#each inks as ink (ink.id)}
-        <Pattern id={ink.id} size={ink.size} lines={ink.lines} circles={ink.circles} />
-      {/each}
-      <LayeredPlot
-        bind:this={plot}
-        onfocus={(next) => (focus = next)}
-        {panel}
-        {labels}
-        {lineColorMode}
-        paint={(css) => css}
-        tickLabels={{ class: "text-xs fill-muted-foreground", fontSize: 11 }}
-        text={{ muted: { class: "fill-muted-foreground" }, strong: { class: "fill-foreground font-semibold" } }}
-        {format}
-        formatTick={(value, along) => tick(value, along)}
-        {valueExtents}
-        {horizon}
-        texture={(key) => `url(#${inkPatternId(key)})`}
-        hover
-      />
-    </Svg>
-    <Tooltip.Root class="z-50 max-w-96 rounded-lg border border-border text-xs shadow-md">
-        {#if focus}
-          {@const section = sectionAt(focus)}
-          <p class="mb-1 border-b border-border pb-1 font-semibold" data-testid="report-tooltip-axis">{section.heading}</p>
-          <div class="grid grid-cols-[auto_1fr_auto] items-baseline gap-x-2 gap-y-1" data-testid="report-tooltip-entries">
-            {#each section.entries as entry (entry.key)}
-              <span class="size-2 self-center rounded-full bg-(--swatch)" style:--swatch={entry.color ?? "transparent"}></span>
-              <span class="text-muted-foreground">{entry.label}</span>
-              <span class="text-right whitespace-nowrap tabular-nums" data-testid="report-tooltip-value">
-                <span class="font-medium text-foreground">{entry.value}</span>
-                {#if entry.range}
-                  <span class="ml-1 text-muted-foreground" data-testid="report-tooltip-range">{entry.range}</span>
-                {/if}
-              </span>
-              {#each entry.notes as note, i (i)}
-                <p class="col-span-2 col-start-2 text-pretty text-muted-foreground/80">{note}</p>
-              {/each}
-            {/each}
-          </div>
-        {/if}
-    </Tooltip.Root>
+  <Svg
+    role={keysHint ? undefined : "img"}
+    aria-label={keysHint ? undefined : description}
+    aria-hidden={keysHint ? "true" : undefined}
+  >
+    {#each inks as ink (ink.id)}
+      <Pattern id={ink.id} size={ink.size} lines={ink.lines} circles={ink.circles} />
+    {/each}
+    <LayeredPlot
+      bind:this={plot}
+      onfocus={(next) => (focus = next)}
+      {panel}
+      {labels}
+      {lineColorMode}
+      paint={(css) => css}
+      tickLabels={{ class: "text-xs fill-muted-foreground", fontSize: 11 }}
+      text={{
+        muted: { class: "fill-muted-foreground" },
+        strong: { class: "fill-foreground font-semibold" },
+      }}
+      {format}
+      formatTick={(value, along) => tick(value, along)}
+      {valueExtents}
+      {horizon}
+      texture={(key) => `url(#${inkPatternId(key)})`}
+      hover
+    />
+  </Svg>
+  <Tooltip.Root class="z-50 max-w-96 rounded-lg border border-border text-xs shadow-md">
+    {#if focus}
+      {@const section = sectionAt(focus)}
+      <p class="mb-1 border-b border-border pb-1 font-semibold" data-testid="report-tooltip-axis">
+        {section.heading}
+      </p>
+      <div
+        class="grid grid-cols-[auto_1fr_auto] items-baseline gap-x-2 gap-y-1"
+        data-testid="report-tooltip-entries"
+      >
+        {#each section.entries as entry (entry.key)}
+          <span
+            class="size-2 self-center rounded-full bg-(--swatch)"
+            style:--swatch={entry.color ?? "transparent"}
+          ></span>
+          <span class="text-muted-foreground">{entry.label}</span>
+          <span
+            class="text-right whitespace-nowrap tabular-nums"
+            data-testid="report-tooltip-value"
+          >
+            <span class="font-medium text-foreground">{entry.value}</span>
+            {#if entry.range}
+              <span class="ml-1 text-muted-foreground" data-testid="report-tooltip-range"
+                >{entry.range}</span
+              >
+            {/if}
+          </span>
+          {#each entry.notes as note, i (i)}
+            <p class="col-span-2 col-start-2 text-pretty text-muted-foreground/80">{note}</p>
+          {/each}
+        {/each}
+      </div>
+    {/if}
+  </Tooltip.Root>
 {/snippet}
 
 {#if kind === "category"}
@@ -289,58 +359,58 @@
   -->
   <!-- The container the server's plot is measured against; see `ssr`. -->
   <div class="@container" data-testid="report-layered-chart-box">
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <div
-    class={[
-      "h-(--plot-height) w-full rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-      fixed && "overflow-hidden @max-3xl:invisible",
-    ]}
-    data-server-size={fixed ? "" : undefined}
-    style:--plot-height="{height}px"
-    data-testid="report-layered-chart"
-    data-tracks={panel.tracks.length}
-    tabindex={keysHint ? 0 : undefined}
-    role={keysHint ? "application" : undefined}
-    aria-label={keysHint ? description : undefined}
-    aria-describedby={keysHint ? `${uid}-keys` : undefined}
-    onkeydown={keysHint ? onkeydown : undefined}
-    onblur={() => {
-      if (keyed) plot?.clear();
-      keyed = false;
-    }}
-  >
-    {#if isTimeAxis(kind)}
-      <Chart
-        {ssr}
-        width={fixed?.width}
-        height={fixed?.height}
-        data={points}
-        x="x"
-        xScale={scaleTime()}
-        xDomain={[toDomain(kind, extent[0]), toDomain(kind, extent[1])]}
-        yDomain={[0, 1]}
-        padding={{ left, right: hasRight ? 52 : 12, top, bottom: 24 }}
-        tooltipContext={{ mode: "bisect-x" }}
-      >
-        {@render plotArea()}
-      </Chart>
-    {:else}
-      <Chart
-        {ssr}
-        width={fixed?.width}
-        height={fixed?.height}
-        data={points}
-        x="x"
-        xScale={scaleLinear()}
-        xDomain={[toDomain(kind, extent[0]), toDomain(kind, extent[1])]}
-        yDomain={[0, 1]}
-        padding={{ left, right: hasRight ? 52 : 12, top, bottom: 24 }}
-        tooltipContext={{ mode: "bisect-x" }}
-      >
-        {@render plotArea()}
-      </Chart>
-    {/if}
-  </div>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div
+      class={[
+        "h-(--plot-height) w-full rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        fixed && "overflow-hidden @max-3xl:invisible",
+      ]}
+      data-server-size={fixed ? "" : undefined}
+      style:--plot-height="{height}px"
+      data-testid="report-layered-chart"
+      data-tracks={panel.tracks.length}
+      tabindex={keysHint ? 0 : undefined}
+      role={keysHint ? "application" : undefined}
+      aria-label={keysHint ? description : undefined}
+      aria-describedby={keysHint ? `${uid}-keys` : undefined}
+      onkeydown={keysHint ? onkeydown : undefined}
+      onblur={() => {
+        if (keyed) plot?.clear();
+        keyed = false;
+      }}
+    >
+      {#if isTimeAxis(kind)}
+        <Chart
+          {ssr}
+          width={fixed?.width}
+          height={fixed?.height}
+          data={points}
+          x="x"
+          xScale={scaleTime()}
+          xDomain={[toDomain(kind, extent[0]), toDomain(kind, extent[1])]}
+          yDomain={[0, 1]}
+          padding={{ left, right: hasRight ? 52 : 12, top, bottom: 24 }}
+          tooltipContext={{ mode: "bisect-x" }}
+        >
+          {@render plotArea()}
+        </Chart>
+      {:else}
+        <Chart
+          {ssr}
+          width={fixed?.width}
+          height={fixed?.height}
+          data={points}
+          x="x"
+          xScale={scaleLinear()}
+          xDomain={[toDomain(kind, extent[0]), toDomain(kind, extent[1])]}
+          yDomain={[0, 1]}
+          padding={{ left, right: hasRight ? 52 : 12, top, bottom: 24 }}
+          tooltipContext={{ mode: "bisect-x" }}
+        >
+          {@render plotArea()}
+        </Chart>
+      {/if}
+    </div>
   </div>
   {#if keysHint}
     <p class="sr-only" id="{uid}-keys">{keysHint}</p>
@@ -352,9 +422,17 @@
     </p>
   {/if}
   {#if showLegend && (entries.length > 1 || entries.some((e) => e.context))}
-    <ul class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" data-testid="report-legend">
+    <ul
+      class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
+      data-testid="report-legend"
+    >
       {#each entries as entry (entry.id)}
-        <li class={["flex flex-wrap items-center gap-x-1.5 gap-y-0.5", entry.parts.length > 0 && "basis-full"]}>
+        <li
+          class={[
+            "flex flex-wrap items-center gap-x-1.5 gap-y-0.5",
+            entry.parts.length > 0 && "basis-full",
+          ]}
+        >
           {#if entry.parts.length > 0}
             <!-- A band's parts carry its swatches. -->
           {:else if entry.color && entry.texture}
@@ -374,10 +452,16 @@
             <span data-testid="report-legend-group">· {entry.group}</span>
           {/if}
           {#if entry.context}
-            <span class="text-muted-foreground/80" data-testid="report-legend-context">· {entry.context}</span>
+            <span class="text-muted-foreground/80" data-testid="report-legend-context"
+              >· {entry.context}</span
+            >
           {/if}
           {#each entry.parts as part (part.key)}
-            <span class="ml-2 inline-flex items-center gap-1 text-muted-foreground/80" data-testid="report-legend-part" data-shape={part.shape}>
+            <span
+              class="ml-2 inline-flex items-center gap-1 text-muted-foreground/80"
+              data-testid="report-legend-part"
+              data-shape={part.shape}
+            >
               {#if part.shape === "fill"}
                 {@const hatch = entry.texture ? textureBackground(entry.texture) : null}
                 <span
@@ -387,7 +471,8 @@
                   style:--hatch-size={hatch?.size ?? "auto"}
                 ></span>
               {:else if part.color}
-                <span class="inline-block h-0.5 w-3 bg-(--swatch)" style:--swatch={part.color}></span>
+                <span class="inline-block h-0.5 w-3 bg-(--swatch)" style:--swatch={part.color}
+                ></span>
               {:else}
                 <!-- A middle line coloured by glucose: its swatch runs through the glucose colours. -->
                 <span

@@ -36,7 +36,14 @@
 </script>
 
 {#if panel.kind === "chart"}
-  <StaticLayeredChart {still} {panel} format={zoned} lineColorMode={colorMode} {labels} title={panel.title ?? ""} />
+  <StaticLayeredChart
+    {still}
+    {panel}
+    format={zoned}
+    lineColorMode={colorMode}
+    {labels}
+    title={panel.title ?? ""}
+  />
 {:else if panel.kind === "comparison"}
   <ComparisonChart {panel} format={zoned} emptyText={noData} static={still} {moreRows} />
 {/if}
