@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Glucose;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Treatments;
@@ -37,6 +38,7 @@ public class WidgetSummaryServiceStatusTests
             .Options;
 
     private TrackerInstance[] _running = [];
+    private readonly Mock<ICanonicalGlucoseService> _canonical = new();
 
     [Fact]
     public async Task Trackers_areThoseTheScheduleShowsAtTheirVisibilityNow()
@@ -195,6 +197,64 @@ public class WidgetSummaryServiceStatusTests
         summary.Current!.Sgv.Should().Be(150);
     }
 
+    [Theory]
+    [InlineData(5, -40.0)]
+    [InlineData(10, -20.0)]
+    public async Task Current_withoutADelta_comparesTheReadingBeforeItOnItsStream(int gapMinutes, double expected)
+    {
+        var current = Reading(120, minutesAgo: 1);
+        current.Direction = "DoubleDown";
+        SeedStream(current, previousSgv: 160, TimeSpan.FromMinutes(gapMinutes));
+
+        var summary = await NewService(current).GetSummaryAsync();
+
+        summary.Current!.Delta.Should().Be(expected);
+        summary.Current.Direction.Should().Be(Direction.DoubleDown);
+    }
+
+    [Fact]
+    public async Task Current_withNoReadingBeforeItWithinTheTrendGap_hasNoDelta()
+    {
+        var current = Reading(120, minutesAgo: 1);
+        var latest = SeedStream(current, previousSgv: null, TimeSpan.Zero);
+
+        var summary = await NewService(current).GetSummaryAsync();
+
+        summary.Current!.Delta.Should().BeNull();
+        _canonical.Verify(c => c.GetStreamPredecessorAsync(
+            latest, latest.Timestamp - TimeSpan.FromMinutes(15), It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task Current_hasNoDelta_whenTheReadingBeforeItIsTooCloseToCompare()
+    {
+        var current = Reading(120, minutesAgo: 1);
+        SeedStream(current, previousSgv: 160, TimeSpan.FromSeconds(10));
+
+        var summary = await NewService(current).GetSummaryAsync();
+
+        summary.Current!.Delta.Should().BeNull();
+    }
+
+    private SensorGlucose SeedStream(Entry current, double? previousSgv, TimeSpan gap)
+    {
+        var latest = new SensorGlucose
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(current.Mills).UtcDateTime,
+            Mgdl = current.Sgv!.Value,
+        };
+        _canonical.Setup(c => c.GetLatestTrustedAsync(It.IsAny<CancellationToken>())).ReturnsAsync(latest);
+        if (previousSgv is { } mgdl)
+        {
+            _canonical.Setup(c => c.GetStreamPredecessorAsync(
+                    latest, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new SensorGlucose { Id = Guid.NewGuid(), Timestamp = latest.Timestamp - gap, Mgdl = mgdl });
+        }
+
+        return latest;
+    }
+
     private static Entry Reading(double sgv, int minutesAgo) => new()
     {
         Id = Guid.NewGuid().ToString(),
@@ -243,6 +303,7 @@ public class WidgetSummaryServiceStatusTests
 
         return new WidgetSummaryService(
             entries.Object,
+            _canonical.Object,
             TestIobCobReader.Empty(),
             InsulinDeliveryReaders.Over(),
             Mock.Of<IApsSnapshotRepository>(),

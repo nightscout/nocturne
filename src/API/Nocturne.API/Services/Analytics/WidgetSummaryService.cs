@@ -1,13 +1,17 @@
 using System.Text.Json;
 using Nocturne.API.Reports;
+using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Projections;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Widget;
 using Nocturne.Core.Contracts.Repositories;
@@ -26,6 +30,7 @@ namespace Nocturne.API.Services.Analytics;
 public class WidgetSummaryService : IWidgetSummaryService
 {
     private readonly IEntryService _entryService;
+    private readonly ICanonicalGlucoseService _canonicalGlucose;
     private readonly IIobCobReader _iobCobReader;
     private readonly InsulinDeliveryReader _insulinDelivery;
     private readonly IApsSnapshotRepository _apsSnapshots;
@@ -49,6 +54,7 @@ public class WidgetSummaryService : IWidgetSummaryService
 
     public WidgetSummaryService(
         IEntryService entryService,
+        ICanonicalGlucoseService canonicalGlucose,
         IIobCobReader iobCobReader,
         InsulinDeliveryReader insulinDelivery,
         IApsSnapshotRepository apsSnapshots,
@@ -63,6 +69,7 @@ public class WidgetSummaryService : IWidgetSummaryService
     {
         _time = timeProvider;
         _entryService = entryService;
+        _canonicalGlucose = canonicalGlucose;
         _iobCobReader = iobCobReader;
         _insulinDelivery = insulinDelivery;
         _apsSnapshots = apsSnapshots;
@@ -103,6 +110,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         // Process glucose readings
         ProcessGlucoseReadings(response, entries, hours, currentTime);
         await ClassifyCurrentReadingAsync(response, currentTime, cancellationToken);
+        await FillCurrentDeltaAsync(response, cancellationToken);
 
         // Calculate IOB and COB using v4 types
         await CalculateIobCobAsync(response, cancellationToken);
@@ -196,6 +204,35 @@ public class WidgetSummaryService : IWidgetSummaryService
         {
             _logger.LogWarning(ex, "Error classifying current glucose for widget summary");
         }
+    }
+
+    /// <summary>
+    /// Gives a current reading that carries no delta the change from the reading before it, paired as
+    /// <see cref="ReadingTrend"/> pairs readings and calculated by <see cref="DirectionService.CalculateDelta"/>.
+    /// </summary>
+    private async Task FillCurrentDeltaAsync(V4SummaryResponse response, CancellationToken cancellationToken)
+    {
+        if (response.Current is not { Delta: null } current)
+        {
+            return;
+        }
+
+        var latest = await _canonicalGlucose.GetLatestTrustedAsync(cancellationToken);
+        if (latest is null || latest.Mills != current.Mills || !AlertReadings.HasValue(latest))
+        {
+            return;
+        }
+
+        var previous = await _canonicalGlucose.GetStreamPredecessorAsync(
+            latest, latest.Timestamp - ReadingTrend.MaxGap, cancellationToken);
+        if (previous is null || latest.Timestamp - previous.Timestamp < ReadingTrend.MinGap)
+        {
+            return;
+        }
+
+        current.Delta = DirectionService.CalculateDelta(
+            [EntryProjection.FromSensorGlucose(latest), EntryProjection.FromSensorGlucose(previous)],
+            GlucoseUnitDefaults.MgDl)?.Mgdl;
     }
 
     /// <summary>

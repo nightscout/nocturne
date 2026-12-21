@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Glucose;
@@ -71,6 +72,7 @@ public class WidgetSummaryServiceBasalInjectionTests
 
         var service = new WidgetSummaryService(
             entries.Object,
+            Mock.Of<ICanonicalGlucoseService>(),
             TestIobCobReader.Empty(),
             InsulinDeliveryReaders.Over(_tempBasals.Object, _injections.Object, time),
             Mock.Of<IApsSnapshotRepository>(),
