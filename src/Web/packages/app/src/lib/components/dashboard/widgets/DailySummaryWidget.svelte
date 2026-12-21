@@ -3,7 +3,7 @@
   import WidgetCard from "./WidgetCard.svelte";
   import WidgetStatSkeleton from "./WidgetStatSkeleton.svelte";
   import { getMultiPeriodStatistics } from "#lib/api/generated/statistics.generated.remote.js";
-  import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import { ReadFailed } from "#lib/components/shared/index.js";
   import { GlycemicVariabilityStatus } from "#lib/api/index.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getUnitLabel, bgText, wholePercent } from "#lib/utils/formatting.js";
@@ -98,11 +98,11 @@
           <p class="text-xs">No data in the last 24h</p>
         </div>
       {/if}
-    {:catch err}
-      <div class="flex flex-col items-center justify-center text-muted-foreground py-4">
-        <p class="text-xs">Failed to load data</p>
-        <p class="text-xs text-destructive">{remoteErrorMessage(err, "Try again.")}</p>
-      </div>
+    {:catch}
+      <ReadFailed
+        compact
+        message="Could not load the daily summary. Reload the page to try again."
+      />
     {/await}
   {/if}
 </WidgetCard>
