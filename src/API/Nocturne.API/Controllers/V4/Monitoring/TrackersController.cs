@@ -221,7 +221,7 @@ public class TrackersController : ControllerBase, IWriteScopedController
     [HttpPut("definitions/{id:guid}")]
     [RequireDeclaredWriteScope]
     [Authorize]
-    [RemoteForm(Invalidates = ["GetDefinitions", "GetDefinition", "GetActiveInstances", "GetInstanceHistory", "GetPresets"])]
+    [RemoteForm(Invalidates = ["GetDefinitions", "GetActiveInstances", "GetInstanceHistory", "GetPresets"])]
     [ProducesResponseType(typeof(TrackerDefinitionDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<TrackerDefinitionDto>> UpdateDefinition(
         Guid id,

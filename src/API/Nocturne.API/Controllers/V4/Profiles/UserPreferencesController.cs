@@ -91,7 +91,7 @@ public class UserPreferencesController : ControllerBase
     /// <returns>Updated preferences</returns>
     [HttpPatch]
     [DenyDemoSubject]
-    [RemoteCommand(Invalidates = ["GetPreferences"])]
+    [RemoteCommand]
     [ProducesResponseType(typeof(UserPreferencesResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

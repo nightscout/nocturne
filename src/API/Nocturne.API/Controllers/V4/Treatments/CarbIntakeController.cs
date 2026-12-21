@@ -58,19 +58,19 @@ public class CarbIntakeController(
     /// Overridden, as are <see cref="Update"/> and <see cref="Delete"/>, only to name the queries its
     /// generated remote function refreshes, which the base actions leave undeclared.
     /// </remarks>
-    [RemoteForm(Invalidates = ["GetAll"])]
+    [RemoteForm]
     public override Task<ActionResult<CarbIntake>> Create(
         [FromBody] CreateCarbIntakeRequest request, CancellationToken ct = default)
         => base.Create(request, ct);
 
     /// <inheritdoc/>
-    [RemoteForm(Invalidates = ["GetAll", "GetById"])]
+    [RemoteForm]
     public override Task<ActionResult<CarbIntake>> Update(
         Guid id, [FromBody] UpdateCarbIntakeRequest request, CancellationToken ct = default)
         => base.Update(id, request, ct);
 
     /// <inheritdoc/>
-    [RemoteCommand(Invalidates = ["GetAll"])]
+    [RemoteCommand]
     public override Task<ActionResult> Delete(Guid id, CancellationToken ct = default)
         => base.Delete(id, ct);
 

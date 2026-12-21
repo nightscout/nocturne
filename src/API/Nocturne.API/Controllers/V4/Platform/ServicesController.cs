@@ -497,14 +497,7 @@ public class ServicesController : ControllerBase
     [RequireScope(Scope.ConnectorsReadWrite)]
     [LimitDelegatedConnectorSync]
     [DenyDemoSubject]
-    [RemoteCommand(
-        Invalidates = [
-            "GetServicesOverview",
-            "GetActiveDataSources",
-            "GetConnectorDataSummary",
-            "GetConnectorSyncStatus",
-        ]
-    )]
+    [RemoteCommand(Invalidates = ["GetServicesOverview", "GetActiveDataSources", "GetConnectorDataSummary"])]
     [ProducesResponseType(typeof(Nocturne.Connectors.Core.Models.SyncResult), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(409)]
@@ -556,14 +549,7 @@ public class ServicesController : ControllerBase
     [RequireScope(Scope.ConnectorsReadWrite)]
     [LimitDelegatedConnectorSync]
     [DenyDemoSubject]
-    [RemoteCommand(
-        Invalidates = [
-            "GetServicesOverview",
-            "GetActiveDataSources",
-            "GetConnectorDataSummary",
-            "GetConnectorSyncStatus",
-        ]
-    )]
+    [RemoteCommand(Invalidates = ["GetServicesOverview", "GetActiveDataSources", "GetConnectorDataSummary"])]
     [ProducesResponseType(typeof(Nocturne.Connectors.Core.Models.SyncResult), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(409)]
