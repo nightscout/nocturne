@@ -193,7 +193,8 @@ internal class TreatmentReadService : ITreatmentStore
         IReadOnlyList<Treatment> treatments,
         WriteOrigin origin,
         CancellationToken ct = default,
-        ICollection<StoredTreatment>? stored = null)
+        ICollection<StoredTreatment>? stored = null,
+        TreatmentWriteMode mode = TreatmentWriteMode.Upload)
     {
         var decomposition = new TreatmentDecomposition();
         IReadOnlyDictionary<int, Treatment> servedBefore = new Dictionary<int, Treatment>();
@@ -206,7 +207,9 @@ internal class TreatmentReadService : ITreatmentStore
                 {
                     if (stored is not null)
                         servedBefore = await ServedBeforeInvalidAsync(treatments, ct);
-                    return await _decomposer.DecomposeBatchAsync(treatments, origin, ct, decomposition);
+                    return mode == TreatmentWriteMode.Edit
+                        ? await _decomposer.EditBatchAsync(treatments, origin, decomposition, ct)
+                        : await _decomposer.DecomposeBatchAsync(treatments, origin, ct, decomposition);
                 },
                 i => (storedAt ??= decomposition.Stored()).Contains(i) || decomposition.Invalidated.Contains(i),
                 ct);
@@ -408,8 +411,9 @@ internal class TreatmentReadService : ITreatmentStore
         [.. decomposition.Rejected.OrderBy(r => r.Key).Select(r => TreatmentRefusal.Reject(_logger, r.Key, treatments[r.Key], r.Value))];
 
     /// <inheritdoc />
-    public async Task<Treatment?> UpdateAsync(string id, Treatment treatment, CancellationToken ct = default) =>
-        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.UpdateAsync(treatment, ct) : null;
+    public async Task<Treatment?> UpdateAsync(
+        string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken ct = default) =>
+        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.UpdateAsync(treatment, mode, ct) : null;
 
     /// <inheritdoc />
     public async Task<TreatmentDeletion?> DeleteAsync(string id, bool findUpstreamCopies, CancellationToken ct = default) =>

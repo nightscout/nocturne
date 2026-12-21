@@ -36,6 +36,15 @@ internal interface ITreatmentDecomposer
         TreatmentDecomposition? into = null);
 
     /// <summary>
+    /// Writes <paramref name="treatments"/> as edits of the treatments stored under their ids, as
+    /// <see cref="DecomposeBatchAsync"/> writes them, except that no part of a stored treatment is claimed: each
+    /// part keeps the sync key it holds, and a part an edit adds takes the key of the stored ones.
+    /// </summary>
+    Task<TreatmentDecomposition> EditBatchAsync(
+        IReadOnlyList<Treatment> treatments, WriteOrigin origin, TreatmentDecomposition? into = null,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Gives each treatment that carries no <c>_id</c> the id it is stored under, or will be, as
     /// decomposition keys it: its <c>syncIdentifier</c>, else a synthetic id. Settled once, the id is kept.
     /// </summary>

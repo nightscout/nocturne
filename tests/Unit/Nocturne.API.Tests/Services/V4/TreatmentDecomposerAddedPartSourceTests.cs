@@ -319,7 +319,7 @@ public class TreatmentDecomposerAddedPartSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task ASpanTheUploadAddsWithNoSource_IsClaimedByItsUploaderAndSoIsThePumpSpan()
+    public async Task ASpanTheUploadAddsWithNoSource_TakesTheStoredSourceAndSoDoesThePumpSpan()
     {
         await SeedAsync(bolus: "mongodb-import", id: "x-1");
         await SendAsync(new Treatment { Id = "x-1", EventType = "Exercise", Mills = At, Duration = 30, EnteredBy = "AAPS" });
@@ -331,7 +331,7 @@ public class TreatmentDecomposerAddedPartSourceTests : IDisposable
         suspend.EnteredBy = "AAPS";
         await SendAsync(suspend);
 
-        (await _context.StateSpans.AsNoTracking().Select(s => s.Source).ToListAsync()).Should().BeEquivalentTo("AAPS", "AAPS");
+        (await _context.StateSpans.AsNoTracking().Select(s => s.Source).ToListAsync()).Should().Equal("mongodb-import", "mongodb-import");
     }
 
     [Fact]
