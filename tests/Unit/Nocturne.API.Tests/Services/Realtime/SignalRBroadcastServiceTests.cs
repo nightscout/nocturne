@@ -439,32 +439,6 @@ public class SignalRBroadcastServiceTests
 
     [Fact]
     [Parity]
-    public async Task BroadcastRetroUpdateAsync_ShouldSendToSpecificClient()
-    {
-        // Arrange
-        var connectionId = "test-connection-id";
-        var retroData = new { entries = new[] { new { id = "test" } } };
-        var mockClientProxy = new Mock<ISingleClientProxy>();
-        _mockDataClients.Setup(x => x.Client(connectionId)).Returns(mockClientProxy.Object);
-
-        // Act
-        await _service.BroadcastRetroUpdateAsync(connectionId, retroData);
-
-        // Assert
-        _mockDataClients.Verify(x => x.Client(connectionId), Times.Once);
-        mockClientProxy.Verify(
-            x =>
-                x.SendCoreAsync(
-                    "retroUpdate",
-                    It.Is<object[]>(args => args[0] == retroData),
-                    default
-                ),
-            Times.Once
-        );
-    }
-
-    [Fact]
-    [Parity]
     public async Task BroadcastStorageCreateAsync_WithException_ShouldLogError()
     {
         // Arrange

@@ -1471,40 +1471,12 @@ export class RealtimeStore {
     return results;
   }
 
-  /** Authenticate with API secret */
-  authenticate(apiSecret: string): void {
-    this.websocketClient.authenticate(apiSecret);
-  }
-
-  /** Join specific data rooms for targeted updates */
-  joinRoom(room: string): void {
-    this.websocketClient.joinRoom(room);
-  }
-
-  /** Get connection info */
-  getConnectionInfo() {
-    return this.websocketClient.getConnectionInfo();
-  }
-
   /** Manual reconnection */
   reconnect(): void {
     this.websocketClient.disconnect();
     setTimeout(() => {
       this.websocketClient.connect();
     }, 1000);
-  }
-
-  /** Manual sync - fetch data since last update (exposed for UI trigger) */
-  async syncData(): Promise<void> {
-    const startTime = Date.now();
-    await this.performBackfillIfNeeded(true);
-
-    // Ensure syncing state shows for at least 1 second for visual feedback
-    const elapsed = Date.now() - startTime;
-    const minDisplayTime = 1000;
-    if (elapsed < minDisplayTime) {
-      await new Promise((resolve) => setTimeout(resolve, minDisplayTime - elapsed));
-    }
   }
 
   private clearDisconnectNotice(): void {
