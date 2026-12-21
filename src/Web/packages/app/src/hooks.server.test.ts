@@ -196,7 +196,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("hooks — the sign-in address a remote function reads from locals", () => {
+describe("hooks: the sign-in address a remote function reads from locals", () => {
   const loginFor = (page: string) => `/auth/login?returnUrl=${encodeURIComponent(page)}`;
 
   /**
@@ -410,7 +410,7 @@ function thrownBy(answer: () => never): unknown {
   throw new Error("the answer returned without throwing");
 }
 
-describe("hooks — the status probe", () => {
+describe("hooks: the status probe", () => {
   it("starts the status probe and the session check together", async () => {
     const session = deferred<unknown>();
     const status = deferred<unknown>();
@@ -694,7 +694,7 @@ describe("hooks: the host the setup wizard's calls name", () => {
   });
 });
 
-describe("hooks — the origin the API is told", () => {
+describe("hooks: the origin the API is told", () => {
   it("is the browser's own, beside the host and scheme it browsed to", async () => {
     getStatus.mockResolvedValue(ready);
     const host = freshHost();
@@ -720,7 +720,7 @@ describe("hooks — the origin the API is told", () => {
   });
 });
 
-describe("hooks — the wrapped host", () => {
+describe("hooks: the wrapped host", () => {
   const WRAPPED = "wrapped.nocturne.test";
   const PAGE_ROUTE = "/(wrapped-public)/wrapped-link/[token=wrappedToken]";
   const TOKEN = "0123456789abcdef";
@@ -986,7 +986,7 @@ describe("hooks — the wrapped host", () => {
   });
 });
 
-describe("hooks — response headers", () => {
+describe("hooks: response headers", () => {
   it("puts the security headers on a page and on a redirect", async () => {
     getStatus.mockResolvedValue(ready);
     const page = await run(requestEvent(freshHost(), "/", signedIn));
@@ -1034,7 +1034,7 @@ describe("hooks — response headers", () => {
   });
 });
 
-describe("hooks — demo sign-in within the request", () => {
+describe("hooks: demo sign-in within the request", () => {
   const demoStatus = { status: "ok", tenantSlug: "demo", anonymousReadAccess: false, isDemo: true };
   const expires = "Wed, 28 Oct 2026 12:00:00 GMT";
   const apiSetCookies = [
@@ -1215,7 +1215,7 @@ describe("hooks — demo sign-in within the request", () => {
   });
 });
 
-describe("hooks — handleError", () => {
+describe("hooks: handleError", () => {
   const event = {
     request: new Request("https://sleepy.nocturne.test/reports/agp"),
   } as unknown as RequestEvent;
