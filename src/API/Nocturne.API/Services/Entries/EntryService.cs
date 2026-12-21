@@ -83,28 +83,6 @@ internal class EntryService : IEntryService
     }
 
     /// <inheritdoc />
-    public async Task<IEnumerable<Entry>> GetEntriesAsync(
-        string? type,
-        int count,
-        int skip,
-        CancellationToken cancellationToken)
-    {
-        var query = new EntryQuery
-        {
-            Type = type,
-            Count = count,
-            Skip = skip
-        };
-
-        var cached = await _cache.GetOrComputeAsync(
-            query,
-            () => _store.QueryAsync(query, cancellationToken),
-            cancellationToken);
-
-        return cached ?? await _store.QueryAsync(query, cancellationToken);
-    }
-
-    /// <inheritdoc />
     public async Task<Entry?> GetEntryByIdAsync(
         string id,
         CancellationToken cancellationToken = default)

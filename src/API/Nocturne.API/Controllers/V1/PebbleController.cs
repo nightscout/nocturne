@@ -13,7 +13,6 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
-using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Infrastructure.Data;
@@ -118,8 +117,15 @@ public class PebbleController : ControllerBase
             count = Math.Clamp(count, 1, MaxCount);
 
             // Fetch required data in parallel
-            var entriesTask = _entryService.GetEntriesAsync(type: "sgv", count: count + 1, skip: 0, cancellationToken);
-            var calsTask = _entryService.GetEntriesAsync(type: "cal", count: count, skip: 0, cancellationToken);
+            // NIGHTSCOUT-COMPAT: Nightscout 15.0.9 serves the newest sgvs and cals with no upper bound; one dated
+            // hours ahead is left out here so it is not the current one.
+            var latestCredible = DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime).ToMills();
+            var entriesTask = _entryService.QueryEntriesAsync(
+                new EntryQuery { Type = "sgv", Count = count + 1, ToMills = latestCredible },
+                cancellationToken);
+            var calsTask = _entryService.QueryEntriesAsync(
+                new EntryQuery { Type = "cal", Count = count, ToMills = latestCredible },
+                cancellationToken);
             var iobCobTask = ReadIobCobAsync(cancellationToken);
             var batteryTask = ReadBatteryAsync(cancellationToken);
 

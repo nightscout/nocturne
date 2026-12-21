@@ -485,8 +485,15 @@ public class AlexaService : IAlexaService
 
     private async Task<string?> SpeakBgAsync(SpeechRequest request)
     {
+        // NIGHTSCOUT-COMPAT: Nightscout 15.0.9 speaks the newest sgv with no upper bound; a reading dated
+        // hours ahead is left out here so it is not the current one.
         var entries = await _entries.QueryEntriesAsync(
-            new EntryQuery { Type = "sgv", Count = 1 },
+            new EntryQuery
+            {
+                Type = "sgv",
+                Count = 1,
+                ToMills = DeviceClockSkew.LatestCredible(request.Now.UtcDateTime).ToMills(),
+            },
             request.CancellationToken
         );
         var latest = entries.FirstOrDefault();

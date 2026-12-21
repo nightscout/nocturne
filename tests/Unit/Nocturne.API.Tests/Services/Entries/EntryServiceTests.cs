@@ -70,35 +70,6 @@ public class EntryServiceTests
             x => x.QueryAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    [Trait("Category", "Parity")]
-    public async Task GetEntriesAsync_WithType_CacheHit_ReturnsFromCacheWithoutCallingStore()
-    {
-        // Arrange
-        var cachedEntries = new List<Entry>
-        {
-            new() { Id = "1", Type = "sgv", Sgv = 120, Mills = 1234567890 },
-        };
-
-        _cache
-            .Setup(x => x.GetOrComputeAsync(
-                It.IsAny<EntryQuery>(),
-                It.IsAny<Func<Task<IReadOnlyList<Entry>>>>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(cachedEntries);
-
-        // Act
-        var result = await _sut.GetEntriesAsync("sgv", 10, 0, CancellationToken.None);
-
-        // Assert
-        Assert.Single(result);
-        _store.Verify(
-            x => x.QueryAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
-
     #endregion
 
     #region Read — Cache Miss

@@ -183,8 +183,7 @@ public class WidgetSummaryServiceIobCobTests
     private WidgetSummaryService NewService(IIobCobReader iobCobReader)
     {
         var entries = new Mock<IEntryService>();
-        entries.Setup(e => e.GetEntriesAsync(
-                It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         var trackers = new Mock<ITrackerRepository>();
