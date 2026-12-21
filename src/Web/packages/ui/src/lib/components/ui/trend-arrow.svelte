@@ -16,16 +16,16 @@
 </script>
 
 {#if rotation === null}
-  <span class="leading-none" style="font-size: {size}px;">
+  <span class="text-(length:--arrow-size) leading-none" style="--arrow-size: {size}px">
     {directionGlyph(direction)}
   </span>
 {:else}
   {#each arrowIndices as index (index)}
     <ArrowUp
-      style="width: {size}px; height: {size}px; transform: rotate({rotation}deg);{index <
-      arrowCount - 1
-        ? ` margin-right: -${size * 0.3}px;`
+      class="size-(--arrow-size) rotate-(--arrow-angle) {index < arrowCount - 1
+        ? 'mr-(--arrow-overlap)'
         : ''}"
+      style="--arrow-size: {size}px; --arrow-angle: {rotation}deg; --arrow-overlap: {-0.3 * size}px"
     />
   {/each}
 {/if}
