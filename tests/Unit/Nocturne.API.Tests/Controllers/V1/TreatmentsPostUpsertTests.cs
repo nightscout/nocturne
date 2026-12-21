@@ -460,6 +460,55 @@ public class TreatmentsPostUpsertTests : IDisposable
     [Theory]
     [InlineData(null)]
     [InlineData(ImportLabel)]
+    public async Task A_v1_put_that_splits_a_meal_stored_whole_keeps_every_part_under_the_stored_source(string? stored)
+    {
+        await _service.CreateTreatmentsAsync([new Treatment
+        {
+            EventType = "Meal Bolus",
+            CreatedAt = At,
+            Mills = DateTimeOffset.Parse(At).ToUnixTimeMilliseconds(),
+            Carbs = 30,
+            Insulin = 2,
+            DataSource = stored,
+        }]);
+        (await PartSourcesAsync()).Should().HaveCount(2).And.OnlyContain(s => s == stored);
+        var bolusId = await StoredBolusIdAsync();
+        var meal = Fields(null, null, carbs: 30, insulin: 2, preBolus: 15);
+        meal["_id"] = bolusId;
+        meal["data_source"] = Loop;
+
+        await SendAsync(Route.Put, meal);
+
+        (await PartSourcesAsync()).Should().HaveCount(2).And.OnlyContain(s => s == stored);
+        var bolusLegacyId = (await _context.Boluses.AsNoTracking().SingleAsync()).LegacyId;
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync()).LegacyId.Should().NotBe(bolusLegacyId, "the PUT split the meal");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ImportLabel)]
+    public async Task A_v1_post_that_splits_a_meal_stored_whole_claims_both_halves_for_the_uploader(string? stored)
+    {
+        await _service.CreateTreatmentsAsync([new Treatment
+        {
+            EventType = "Meal Bolus",
+            CreatedAt = At,
+            Mills = DateTimeOffset.Parse(At).ToUnixTimeMilliseconds(),
+            Carbs = 30,
+            Insulin = 2,
+            DataSource = stored,
+        }]);
+        var meal = Fields(null, null, carbs: 30, insulin: 2, preBolus: 15);
+        meal["data_source"] = Loop;
+
+        await SendAsync(Route.Post, meal);
+
+        (await PartSourcesAsync()).Should().HaveCount(2).And.OnlyContain(s => s == Loop);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ImportLabel)]
     public async Task A_v1_put_of_a_treatment_by_id_names_a_source_and_claims_none_of_its_parts(string? stored)
     {
         var fields = Fields(null, null, carbs: 20, notes: "first");

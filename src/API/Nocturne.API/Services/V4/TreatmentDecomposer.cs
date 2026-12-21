@@ -2526,7 +2526,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var deviceId = devices.GetValueOrDefault(batched.Index);
         var patientDeviceId = links.Resolve(deviceId, treatment.Mills);
         var edit = batched.Edits;
-        var added = stored.SyncKeyOfAddedPart(id, treatment.DataSource, edit);
+        var added = stored.SyncKeyOfAddedPart(id, treatment.DataSource, edit)
+            ?? (edit && treatment.PreBolusMealId is { Length: > 0 } mealId
+                ? stored.SyncKeyOfAddedPart(mealId, treatment.DataSource, edit)
+                : null);
         var addedSpanSource = batched.AddedSpanSource = added is { } addedKey ? addedKey.DataSource : treatment.DataSource;
 
         void TakeAddedKey(V4Models.IV4Record model)
