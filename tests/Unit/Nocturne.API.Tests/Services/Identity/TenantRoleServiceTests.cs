@@ -97,6 +97,28 @@ public class TenantRoleServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ValidateRoleGrantAsync_refuses_a_role_of_another_tenant_with_its_code_and_reason()
+    {
+        var validation = await _service.ValidateRoleGrantAsync(_tenantId, [Guid.CreateVersion7()], [Scope.FullAccess]);
+
+        validation.Ok.Should().BeFalse();
+        validation.Refusal.Should().Be(new RoleGrantRefusal(
+            RoleGrantValidation.ForeignRole, "One or more role IDs do not belong to this tenant."));
+    }
+
+    [Fact]
+    public async Task ValidateRoleGrantAsync_refuses_a_role_wider_than_the_granter_with_the_ceilings_reason()
+    {
+        await _service.SeedRolesForTenantAsync(_tenantId);
+        var owner = (await _service.GetRolesAsync(_tenantId, [Scope.FullAccess])).Single(r => r.Slug == RoleSeeds.Owner);
+
+        var validation = await _service.ValidateRoleGrantAsync(_tenantId, [owner.Id], [Scope.GlucoseRead]);
+
+        validation.Refusal.Should().Be(new RoleGrantRefusal(
+            RoleGrantValidation.ExceedsGranter, "Cannot grant '*' because the caller does not hold it."));
+    }
+
+    [Fact]
     public async Task GetRolesAsync_ListsARoleTheCallerCannotGrantAsNotGrantable()
     {
         await _service.SeedRolesForTenantAsync(_tenantId);

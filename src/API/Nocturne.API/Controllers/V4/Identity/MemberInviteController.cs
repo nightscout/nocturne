@@ -608,7 +608,7 @@ public class MemberInviteController : ControllerBase
 
         var roleGrant = await _tenantRoleService.ValidateRoleGrantAsync(tenantId, added, grantedScopes, ct);
         if (!roleGrant.Ok)
-            return RoleGrantProblem(roleGrant);
+            return RoleGrantProblem(roleGrant.Refusal);
 
         if (!(await _tenantRoleService.ValidateRoleGrantAsync(tenantId, removed, grantedScopes, ct)).Ok)
             return Problem(detail: UngrantableRoleRemovalDetail, statusCode: 403);
@@ -986,10 +986,10 @@ public class MemberInviteController : ControllerBase
     /// <summary>
     /// A foreign role id is malformed input; a role conferring more than the caller holds is a refusal.
     /// </summary>
-    private ObjectResult RoleGrantProblem(RoleGrantValidation validation) =>
-        validation.ErrorCode == RoleGrantValidation.ForeignRole
-            ? this.BadRequestProblem(validation.ErrorDescription)
-            : Problem(detail: validation.ErrorDescription, statusCode: 403);
+    private ObjectResult RoleGrantProblem(RoleGrantRefusal refusal) =>
+        refusal.Code == RoleGrantValidation.ForeignRole
+            ? this.BadRequestProblem(refusal.Description)
+            : Problem(detail: refusal.Description, statusCode: 403);
 
     /// <summary>
     /// Why <paramref name="member"/> may not be edited here, or null when it may be.

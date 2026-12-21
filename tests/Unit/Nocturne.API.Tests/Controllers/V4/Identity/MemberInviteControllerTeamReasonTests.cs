@@ -29,6 +29,7 @@ public sealed class MemberInviteControllerTeamReasonTests
     private static readonly Guid CaretakerRole = Guid.CreateVersion7();
     private static readonly Guid OwnerRole = Guid.CreateVersion7();
     private static readonly Guid AdminRole = Guid.CreateVersion7();
+    private static readonly Guid ForeignRole = Guid.CreateVersion7();
     private static readonly DateTime Now = new(2026, 11, 22, 9, 0, 0, DateTimeKind.Utc);
 
     private readonly Mock<ITenantService> _tenantService = new();
@@ -89,9 +90,11 @@ public sealed class MemberInviteControllerTeamReasonTests
         roles.Setup(r => r.ValidateRoleGrantAsync(
                 It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid _, IReadOnlyCollection<Guid> roleIds, IReadOnlyCollection<string> granter, CancellationToken _) =>
-                roleIds.SelectMany(PermissionsOf).All(p => Scope.Satisfies(granter, p))
+                roleIds.Contains(ForeignRole)
+                    ? RoleGrantValidation.Refused(RoleGrantValidation.ForeignRole, "A role is not in the tenant.")
+                : roleIds.SelectMany(PermissionsOf).All(p => Scope.Satisfies(granter, p))
                     ? RoleGrantValidation.Valid
-                    : new RoleGrantValidation(false, RoleGrantValidation.ExceedsGranter, "The role gives more than the granter holds."));
+                    : RoleGrantValidation.Refused(RoleGrantValidation.ExceedsGranter, "The role gives more than the granter holds."));
         roles.Setup(r => r.GetRolePermissionsAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         roles.Setup(r => r.GetEffectivePermissionsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
@@ -191,6 +194,20 @@ public sealed class MemberInviteControllerTeamReasonTests
             It.Is<IReadOnlyCollection<Guid>>(removed => removed.SequenceEqual(new[] { ViewerRole })),
             It.Is<IReadOnlyCollection<Guid>>(added => added.SequenceEqual(new[] { CaretakerRole })),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Giving_a_member_a_role_from_another_tenant_is_refused_as_a_bad_request_with_the_refusals_reason()
+    {
+        var member = Given(Member(Guid.CreateVersion7(), [Viewer], [Direct([Viewer])]));
+
+        var result = await Controller().SetMemberRoles(
+            member.Id, new SetMemberRolesRequest([ViewerRole, ForeignRole]), TestPublicAccessCache.Create(), CancellationToken.None);
+
+        var problem = result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be("A role is not in the tenant.");
+        NothingWasWritten();
     }
 
     [Fact]
