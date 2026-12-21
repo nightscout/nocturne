@@ -3,6 +3,7 @@ using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -109,9 +110,36 @@ public sealed class AlertChannelStates
     }
 
     /// <summary>
+    /// <see cref="LoadAsync"/>, or <see cref="Unread"/> when the store fails, for a caller whose other
+    /// alerts and channels must not wait on the members: a fire, and a device's snapshot of its alerts.
+    /// </summary>
+    public static async Task<AlertChannelStates> LoadOrUnreadAsync(
+        IEnumerable<AlertRuleChannelSnapshot> channels,
+        Guid tenantId,
+        DateTime now,
+        ITenantMembershipRepository members,
+        INocturneDbContextFactory contexts,
+        IRelayChannelGate relay,
+        ILogger logger,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await LoadAsync(channels, tenantId, now, members, contexts, relay, ct);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogError(ex,
+                "The members of tenant {TenantId} could not be read; alert channels that go to a member are not confirmed",
+                tenantId);
+            return Unread(now, await RelayChannels.LoadAsync(relay, ct));
+        }
+    }
+
+    /// <summary>
     /// The states when the members and chat links could not be read. A channel judged from its
     /// own row is judged as ever; a channel that goes to a member is not confirmed, so it is not
-    /// sent. Only delivery reads this, so that a failed read does not hold back the rest of a fire.
+    /// sent. Read through <see cref="LoadOrUnreadAsync"/>.
     /// </summary>
     public static AlertChannelStates Unread(DateTime now, RelayChannels relay) =>
         new(null, new Dictionary<(string, string), Guid>(), now, relay);

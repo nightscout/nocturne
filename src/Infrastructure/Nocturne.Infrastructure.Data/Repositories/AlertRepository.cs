@@ -327,7 +327,8 @@ public class AlertRepository : IAlertRepository
                     .SetProperty(i => i.SnoozedUntil, (DateTime?)null)
                     .SetProperty(i => i.RenotifiedAt, at)
                     .SetProperty(i => i.RenotifyLevel, level)
-                    .SetProperty(i => i.RenotifyCause, AlertRenotifyCauses.SnoozeLapse), token);
+                    .SetProperty(i => i.RenotifyCause, AlertRenotifyCauses.SnoozeLapse)
+                    .SetProperty(i => i.SuppressionReason, (string?)null), token);
             if (ended == 0)
                 return (QuietEnd.Lost, null);
             if (at is null)
@@ -571,7 +572,8 @@ public class AlertRepository : IAlertRepository
                     .SetProperty(i => i.RenotifyCount, count)
                     .SetProperty(i => i.RenotifyLevel, level)
                     .SetProperty(i => i.RenotifyCause, AlertRenotifyCauses.Interval)
-                    .SetProperty(i => i.RenotifiedAt, at), token);
+                    .SetProperty(i => i.RenotifiedAt, at)
+                    .SetProperty(i => i.SuppressionReason, (string?)null), token);
             // The clock above has moved by now, and a replay re-checks it and returns Lost again, so a
             // Lost here needs no check of the commit. The moved clock stays, so whenever the instance changed
             // after the read (for example it resolved, its snooze moved either way, or the sweep ended a lapsed
@@ -643,7 +645,8 @@ public class AlertRepository : IAlertRepository
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(i => i.RenotifiedAt, at)
                     .SetProperty(i => i.RenotifyLevel, level)
-                    .SetProperty(i => i.RenotifyCause, AlertRenotifyCauses.Release), token);
+                    .SetProperty(i => i.RenotifyCause, AlertRenotifyCauses.Release)
+                    .SetProperty(i => i.SuppressionReason, (string?)null), token);
             if (from is not null)
                 await context.AlertExcursions.OfCondition()
                     .Where(e => e.Id == excursionId)

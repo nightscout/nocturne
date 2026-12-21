@@ -58,6 +58,11 @@ internal sealed class ExcursionOpenedHandler(
     ILogger<ExcursionOpenedHandler> logger)
     : IExcursionOpenedHandler
 {
+    /// <summary>
+    /// Who acknowledged an info alert that was acknowledged as it was sent. No person answered it.
+    /// </summary>
+    internal const string AutoAcknowledgedBy = "system:auto-ack-on-trigger";
+
     public async Task HandleOpenedAsync(
         AlertRuleSnapshot rule, Guid excursionId, DateTime owedAt, SensorContext context, Guid tenantId, bool late,
         IReadOnlyList<AlertMetPoint> metBy, bool callerCloses, CancellationToken ct)
@@ -104,7 +109,7 @@ internal sealed class ExcursionOpenedHandler(
             if (rule.Severity == AlertRuleSeverity.Info && suppressingScope is null)
             {
                 await acknowledgementService.AcknowledgeExcursionAsync(
-                    tenantId, excursionId, "system:auto-ack-on-trigger", AlertAcknowledgementAuthority.System,
+                    tenantId, excursionId, AutoAcknowledgedBy, AlertAcknowledgementAuthority.System,
                     broadcast: false, ct);
             }
 
