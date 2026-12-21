@@ -112,7 +112,7 @@ export interface DisplayedGlucose {
   readonly direction: string;
   readonly status: GlucoseStatus | undefined;
   /**
-   * Whether the first read of the readings failed and nothing has answered it since, so a surface
+   * Whether the latest read of the readings failed and nothing has answered it since, so a surface
    * with no value says the readings did not load rather than that there is no reading.
    */
   readonly readFailed: boolean;
