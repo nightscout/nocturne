@@ -290,12 +290,15 @@ const statusProbeHandle: Handle = async ({ event, resolve }) => {
   return resolve(event);
 };
 
-/** The tenant the API resolves on `host` itself, or null when its status cannot be read. */
+/**
+ * The tenant the API resolves on `host` itself (its status's `tenantSlug`): null or undefined when
+ * it resolves none, or when its status cannot be read.
+ */
 async function hostTenantSlug(host: string, request: Request): Promise<string | null | undefined> {
   const cached = cachedReadyStatus(host);
   if (cached) return cached.tenantSlug;
   const apiBaseUrl = getApiBaseUrl();
-  // Stryker disable next-line ConditionalExpression: equivalent; without a base URL the status call fails into the same null
+  // Stryker disable next-line ConditionalExpression: its false variant is equivalent (without a base URL the status call fails into the same null); the true variant fails the single-site test, but Stryker cannot waive one variant alone
   if (!apiBaseUrl) return null;
   const answer = await fetchStatus(apiBaseUrl, host, getOriginalProto(request));
   return answer.ok ? answer.body.tenantSlug : null;
