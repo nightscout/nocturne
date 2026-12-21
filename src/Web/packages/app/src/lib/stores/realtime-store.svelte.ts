@@ -1054,13 +1054,12 @@ export class RealtimeStore {
     const pending = [...this.pendingEntryCreates.values()];
     this.pendingEntryCreates.clear();
 
-    const additions = unseenEntries(this.entries, pending);
+    if (!holdsUnseenRow(this.entries, pending, unseenEntries)) return;
 
-    if (additions.length > 0) {
-      this.advanceBackfillCursor();
-      this.entries = newestCapped([...additions.reverse(), ...this.entries], ENTRY_CAP);
-      this.markLoaded("glucose");
-    }
+    this.advanceBackfillCursor();
+    const additions = unseenEntries(this.entries, pending);
+    this.entries = newestCapped([...additions.reverse(), ...this.entries], ENTRY_CAP);
+    this.markLoaded("glucose");
   }
 
   /** Handle storage update events */
