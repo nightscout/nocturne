@@ -384,7 +384,8 @@ public class TreatmentsController : ControllerBase
     /// Nightscout's save is an upsert. The treatment replaces the stored one its id names, else the
     /// one its <c>syncIdentifier</c> names, else, when it carries no id, the one its
     /// <see cref="TreatmentFallbackKey"/> matches (<see cref="ReplaceSameEventAsync"/>). Anything else goes
-    /// through the create path, which keeps the client's id.
+    /// through the create path, which keeps the client's id. Every write of a PUT is an edit, so it claims no
+    /// stored record, including one the writer's history clamp hides.
     /// </summary>
     /// <remarks>
     /// A treatment the user deleted is not brought back: the save answers 200 with an empty array, as
@@ -435,7 +436,8 @@ public class TreatmentsController : ControllerBase
                 return NothingSaved(key);
         }
 
-        var created = await _treatmentService.CreateV1TreatmentsAsync([prepared], cancellationToken: cancellationToken);
+        var created = await _treatmentService.CreateV1TreatmentsAsync(
+            [prepared], upload: false, cancellationToken: cancellationToken);
         if (created.SkippedDeleted > 0)
             return NothingSaved(prepared.Id);
 
@@ -516,7 +518,7 @@ public class TreatmentsController : ControllerBase
             ? await (upload
                 ? _treatmentService.ReplaceV1TreatmentAsync(id, treatment, cancellationToken)
                 : _treatmentService.UpdateV1TreatmentAsync(id, treatment, cancellationToken))
-            : await _treatmentService.ReplaceHiddenSameEventAsync(treatment, cancellationToken);
+            : await _treatmentService.ReplaceHiddenSameEventAsync(treatment, upload, cancellationToken);
     }
 
     private static Treatment? ReadTreatment(JsonElement document) =>

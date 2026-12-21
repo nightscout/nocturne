@@ -5,6 +5,7 @@ using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -334,6 +335,31 @@ public class DecomposedTreatmentKeysTests : IDisposable
 
         rekey.Should().Be(new ClientIdRekey(3, Written: true));
         (await BolusesAsync(_tenant)).Select(b => b.LegacyId).Should().BeEquivalentTo(["server", OtherUuid]);
+    }
+
+    [Fact]
+    public async Task AClampedWritersGroupRows_CarryEachRowsSourceAndTheSyncIdOfATableThatKeepsOne()
+    {
+        var bolus = Bolus("t-1", Connector);
+        bolus.SyncIdentifier = "s-1";
+        await StoreAsync(_tenant, bolus, Bolus("t-2", Connector), new BolusCalculationEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Timestamp = Stamp,
+            DataSource = Uploader,
+            LegacyId = "t-1",
+        });
+        var clamped = new CategoryReadContext();
+        clamped.ClampMemberHistory();
+        var keys = new DecomposedTreatmentKeys(
+            new TestNocturneDbContextFactory(_db.CreateContext(_tenant).ReadingFrom(reader: clamped)), TimeProvider.System);
+
+        var rows = await keys.GetStoredGroupRowsAsync(["t-1"]);
+
+        rows.Should().BeEquivalentTo([
+            new StoredGroupRow(typeof(Nocturne.Core.Models.V4.Bolus), "t-1", null, Connector, "s-1"),
+            new StoredGroupRow(typeof(Nocturne.Core.Models.V4.BolusCalculation), "t-1", null, Uploader, null),
+        ]);
     }
 
     private static StateSpanEntity Exercise(string legacyId, string? fingerprint) => new()

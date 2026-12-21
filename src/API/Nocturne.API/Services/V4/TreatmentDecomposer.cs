@@ -1610,6 +1610,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             [.. treatments.Select(t => t.Id), .. mealCarbs.Values.Select(c => c.Record.LegacyId)]);
 
         var models = new BatchModels();
+        using var sentKeys = new SentKeyAnswer(result, models);
         var upstreamEdits = new List<(BatchTreatment Treatment, PlannedIdentity Edit)>();
         foreach (var treatment in writing)
         {
@@ -1999,6 +2000,63 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         public List<V4Models.CarbIntake> UnkeyedMealCarbs { get; } = [];
 
         public List<(Treatment Treatment, TreatmentClassification Classification)> Classified { get; } = [];
+
+        /// <summary>
+        /// The parts written with a sync key no row the caller's history clamp shows holds, by model and legacy id
+        /// (a span by <see cref="StateSpan"/>, with its source alone), which the batch answers with the key the
+        /// upload sent (<see cref="SentKeyAnswer"/>).
+        /// </summary>
+        public Dictionary<(Type Model, string LegacyId), HiddenKey> HiddenKeys { get; } = [];
+    }
+
+    /// <summary>
+    /// The sync key a part was <paramref name="Written"/> with, as the part holds it, read from a hidden row, and the
+    /// one the upload <paramref name="Sent"/>. A part of a table that keeps no sync identifier holds the hidden
+    /// row's source alone.
+    /// </summary>
+    private readonly record struct HiddenKey(
+        (string? DataSource, string? SyncIdentifier) Written, (string? DataSource, string? SyncIdentifier) Sent);
+
+    /// <summary>
+    /// Puts the key the upload sent back on each record of <paramref name="result"/> written with a key of
+    /// <see cref="BatchModels.HiddenKeys"/>, when disposed, whether the batch committed or threw. The answer
+    /// and the treatment announcement (<see cref="LegacyTreatmentStore.SourceOf"/>) read those records, and a
+    /// hidden row's key is the writer's only to decide the key its parts are stored under. The live broadcast
+    /// a repository sends of an inserted row is not covered: a history-clamped credential receives none
+    /// (<see cref="Hubs.HubAuthorization.MayReceiveCategory"/>).
+    /// </summary>
+    private sealed class SentKeyAnswer(TreatmentDecomposition result, BatchModels models) : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var record in result.StoredRecords)
+            {
+                switch (record)
+                {
+                    case StateSpan { OriginalId: { } id } span
+                        when models.HiddenKeys.TryGetValue((typeof(StateSpan), id), out var spanKey)
+                            && span.Source == spanKey.Written.DataSource:
+                        span.Source = spanKey.Sent.DataSource;
+                        break;
+                    case V4Models.IV4Record { LegacyId: { } id } part
+                        when models.HiddenKeys.TryGetValue((part.GetType(), id), out var key)
+                            && KeyHeldBy(part) == key.Written:
+                        SetKey(part, key.Sent);
+                        break;
+                }
+            }
+        }
+    }
+
+    /// <summary>The sync key <paramref name="model"/> holds, with no sync identifier for a table that keeps none.</summary>
+    private static (string? DataSource, string? SyncIdentifier) KeyHeldBy(V4Models.IV4Record model) =>
+        (model.DataSource, (model as V4Models.ISyncIdentified)?.SyncIdentifier);
+
+    private static void SetKey(V4Models.IV4Record model, (string? DataSource, string? SyncIdentifier) key)
+    {
+        model.DataSource = key.DataSource;
+        if (model is V4Models.ISyncIdentified keyed)
+            keyed.SyncIdentifier = key.SyncIdentifier;
     }
 
     /// <summary>
@@ -2105,7 +2163,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// The live rows stored under the batch's legacy ids, one query per table, the span keys among them,
     /// and the rows of the groups they are in, which hold the rows the caller's history clamp hides too
     /// (<see cref="IDecomposedTreatmentKeys.GetStoredGroupRowsAsync"/>). <c>Clamped</c> is whether that clamp
-    /// limits the caller, so the rest may leave rows out.
+    /// limits the caller, so the rest may leave rows out. The sync keys of the parts a treatment is written
+    /// as are read from the group rows (<see cref="KeyOf{TRecord}"/>, <see cref="SyncKeyOfAddedPart"/>), so a
+    /// clamped writer's parts take the keys an unclamped writer's would.
     /// </summary>
     private sealed record StoredRows(
         IReadOnlyDictionary<Type, IReadOnlyList<V4Models.IV4Record>> Records,
@@ -2120,22 +2180,61 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         /// <summary>
         /// The sync key a part added to the treatment stored under <paramref name="legacyId"/> takes
         /// (<see cref="StoredDataSourceExtensions.SyncKeyOfAddedPart"/>). The stored siblings are read table by table
-        /// in the order of <see cref="LegacyTreatmentTables.ByCorrelationPrecedence"/>, the one that names the group's
+        /// in <see cref="LegacyTreatmentTables.CorrelationRank"/> order, the one that names the group's
         /// correlation id, then its state span, so which sibling decides does not depend on the
-        /// order a read returned the tables' rows in. Rows the caller's history clamp hides are not read.
+        /// order a read returned the tables' rows in. A sibling the caller's history clamp hides counts, as
+        /// the upsert that writes the treatment reaches it; a span it hides is not read.
         /// </summary>
-        public (string? DataSource, string? SyncIdentifier)? SyncKeyOfAddedPart(string? legacyId, string? uploadedSource, bool edit)
+        public (string? DataSource, string? SyncIdentifier)? SyncKeyOfAddedPart(string? legacyId, string? uploadedSource, bool edit) =>
+            SyncKeyOfAddedPartAmong(
+                Group.Select(r => (r.Model, (string?)r.LegacyId, r.DataSource, r.SyncIdentifier)), legacyId, uploadedSource, edit);
+
+        /// <summary>As <see cref="SyncKeyOfAddedPart"/>, from the rows the caller's history clamp shows only.</summary>
+        public (string? DataSource, string? SyncIdentifier)? SyncKeyOfAddedPartFromShownRows(
+            string legacyId, string? uploadedSource, bool edit) =>
+            SyncKeyOfAddedPartAmong(
+                Records.SelectMany(table => table.Value.Select(r => (table.Key, r.LegacyId, r.DataSource, (r as V4Models.ISyncIdentified)?.SyncIdentifier))),
+                legacyId, uploadedSource, edit);
+
+        private (string? DataSource, string? SyncIdentifier)? SyncKeyOfAddedPartAmong(
+            IEnumerable<(Type Model, string? LegacyId, string? DataSource, string? SyncIdentifier)> rows,
+            string? legacyId, string? uploadedSource, bool edit)
         {
             if (legacyId is null)
                 return null;
 
-            var tables = LegacyTreatmentTables.ByCorrelationPrecedence
-                .SelectMany(table => Records[table.Model])
+            var tables = rows
                 .Where(r => r.LegacyId == legacyId)
-                .Select(r => (r.DataSource, (r as V4Models.ISyncIdentified)?.SyncIdentifier));
+                .OrderBy(r => LegacyTreatmentTables.CorrelationRank(r.Model))
+                .Select(r => (r.DataSource, r.SyncIdentifier));
             var spans = SpanRows.GetValueOrDefault(legacyId, []).Select(r => (r.Source, (string?)null));
             return StoredDataSourceExtensions.SyncKeyOfAddedPart([.. tables, .. spans], uploadedSource, edit);
         }
+
+        /// <summary>
+        /// The sync key of the live <typeparamref name="TRecord"/> stored under <paramref name="legacyId"/>, whether
+        /// or not the caller's history clamp shows it, or <see langword="null"/> when none is.
+        /// </summary>
+        public (string? DataSource, string? SyncIdentifier)? KeyOf<TRecord>(string? legacyId)
+            where TRecord : V4Models.IV4Record =>
+            Group.FirstOrDefault(r => r.Model == typeof(TRecord) && r.LegacyId == legacyId) is { } row
+                ? (row.DataSource, row.SyncIdentifier)
+                : null;
+
+        /// <summary>
+        /// Whether the caller's history clamp limits it and no live row it shows under <paramref name="legacyId"/>
+        /// holds <paramref name="key"/>, so the key is read from a row it hides.
+        /// </summary>
+        public bool HidesKey(string legacyId, (string? DataSource, string? SyncIdentifier) key) =>
+            Clamped && !Records.Values.SelectMany(rows => rows).Any(r => r.LegacyId == legacyId && KeyHeldBy(r) == key);
+
+        /// <summary>
+        /// As <see cref="HidesKey"/>, for the source alone, as a span stores it, whether a row or a span holds it.
+        /// </summary>
+        public bool HidesSource(string legacyId, string? source) =>
+            Clamped
+            && !Records.Values.SelectMany(rows => rows).Any(r => r.LegacyId == legacyId && r.DataSource == source)
+            && !SpanRows.GetValueOrDefault(legacyId, []).Any(r => r.Source == source);
 
         /// <summary>
         /// The source of the live span stored under <paramref name="legacyId"/>, whatever its category: an edit may
@@ -2208,7 +2307,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         IReadOnlyList<StoredGroupRow> group = lifted
             ?? [.. records.SelectMany(table => table.Value
                 .Where(r => r.LegacyId is not null)
-                .Select(r => new StoredGroupRow(table.Key, r.LegacyId!, r.CorrelationId)))];
+                .Select(r => new StoredGroupRow(
+                    table.Key, r.LegacyId!, r.CorrelationId, r.DataSource, (r as V4Models.ISyncIdentified)?.SyncIdentifier)))];
 
         return new StoredRows(records, group, Clamped: lifted is not null, spanRows);
     }
@@ -2526,27 +2626,42 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var deviceId = devices.GetValueOrDefault(batched.Index);
         var patientDeviceId = links.Resolve(deviceId, treatment.Mills);
         var edit = batched.Edits;
-        var added = stored.SyncKeyOfAddedPart(id, treatment.DataSource, edit)
-            ?? (edit && treatment.PreBolusMealId is { Length: > 0 } mealId
-                ? stored.SyncKeyOfAddedPart(mealId, treatment.DataSource, edit)
-                : null);
-        var addedSpanSource = batched.AddedSpanSource = added is { } addedKey ? addedKey.DataSource : treatment.DataSource;
-
-        void TakeAddedKey(V4Models.IV4Record model)
+        var added = stored.SyncKeyOfAddedPart(id, treatment.DataSource, edit);
+        var addedFrom = id;
+        if (added is null && edit && treatment.PreBolusMealId is { Length: > 0 } mealId)
         {
-            if (added is not { } key)
-                return;
-
-            model.DataSource = key.DataSource;
-            if (model is V4Models.ISyncIdentified keyed)
-                keyed.SyncIdentifier = key.SyncIdentifier;
+            // A split's new half can lie inside the window its meal is hidden before, and whoever reads the half
+            // reads its key, so it takes the key of a meal row the clamp shows only.
+            added = stored.SyncKeyOfAddedPartFromShownRows(mealId, treatment.DataSource, edit);
+            addedFrom = mealId;
         }
 
-        void TakeStoredKey(V4Models.IV4Record model, V4Models.IV4Record storedRow)
+        var addedSpanSource = batched.AddedSpanSource = added is { } addedKey ? addedKey.DataSource : treatment.DataSource;
+        if (id is not null && added is { } spanKey && stored.HidesSource(addedFrom!, spanKey.DataSource))
+            models.HiddenKeys[(typeof(StateSpan), id)] = new((spanKey.DataSource, null), (treatment.DataSource, null));
+
+        void TakeKey(V4Models.IV4Record model, (string? DataSource, string? SyncIdentifier)? key, string? from)
         {
-            model.DataSource = storedRow.DataSource;
-            if (model is V4Models.ISyncIdentified keyed)
-                keyed.SyncIdentifier = (storedRow as V4Models.ISyncIdentified)?.SyncIdentifier;
+            if (key is not { } taken)
+                return;
+
+            var sent = KeyHeldBy(model);
+            SetKey(model, taken);
+            if (id is not null && stored.HidesKey(from!, taken))
+                models.HiddenKeys[(model.GetType(), id)] = new(KeyHeldBy(model), sent);
+        }
+
+        // A stored part keeps its key in an edit, which the claiming upsert would otherwise give the upload's;
+        // the key comes from the group rows, so a part the writer's history clamp hides keeps it too.
+        void TakeStoredOrAddedKey<TRecord>(TRecord model) where TRecord : V4Models.IV4Record
+        {
+            if (stored.KeyOf<TRecord>(id) is { } storedKey)
+            {
+                if (edit)
+                    TakeKey(model, storedKey, id);
+            }
+            else
+                TakeKey(model, added, addedFrom);
         }
 
         // A re-resolution that has since become ambiguous cannot displace the stored link.
@@ -2568,13 +2683,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 bolus.Automatic = true;
             }
             Attributed(bolus, stored.Of<V4Models.Bolus>(), (m, d) => m.DeviceId = d);
-            if (StoredUnder(stored.Of<V4Models.Bolus>(), id) is { } storedBolus)
-            {
-                if (edit)
-                    TakeStoredKey(bolus, storedBolus);
-            }
-            else
-                TakeAddedKey(bolus);
+            TakeStoredOrAddedKey(bolus);
         }
 
         V4Models.CarbIntake? carbs = null;
@@ -2583,13 +2692,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (c.Writes<V4Models.CarbIntake>())
         {
             carbs = Mapped(() => MapToCarbIntake(treatment, correlationId, c.KeepsUploadedEventType));
-            if (StoredUnder(stored.Of<V4Models.CarbIntake>(), id) is { } storedCarbs)
+            if (stored.KeyOf<V4Models.CarbIntake>(id) is { } storedCarbs)
             {
                 if (edit)
-                    TakeStoredKey(carbs, storedCarbs);
+                    TakeKey(carbs, storedCarbs, id);
             }
             else if (!(isStored && mealCarbs.ContainsKey(id!)))
-                TakeAddedKey(carbs);
+                TakeKey(carbs, added, addedFrom);
             if (isStored && StoredUnder(stored.Of<V4Models.CarbIntake>(), id) is null && mealCarbs.GetValueOrDefault(id!) is { Record: var meal } paired)
             {
                 // The keys of carbs the clamp hides are not the writer's to read: the write names their row, or
@@ -2607,7 +2716,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     if (!string.IsNullOrEmpty(meal.SyncIdentifier))
                         carbs.SyncIdentifier = meal.SyncIdentifier;
                     if (edit)
-                        TakeStoredKey(carbs, meal);
+                        SetKey(carbs, (meal.DataSource, meal.SyncIdentifier));
                 }
             }
         }
@@ -2617,13 +2726,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (model is null)
                 return model;
 
-            if (StoredUnder(stored.Of<TRecord>(), id) is { } storedRow)
-            {
-                if (edit)
-                    TakeStoredKey(model, storedRow);
-            }
-            else
-                TakeAddedKey(model);
+            TakeStoredOrAddedKey(model);
             return model;
         }
 

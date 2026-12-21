@@ -177,7 +177,7 @@ public class LegacyIdCaseDerivedKeysIntegrationTests : ApiIntegrationTestBase
     {
         await using var scope = Scope(tenant);
         await scope.ServiceProvider.GetRequiredService<ITreatmentService>()
-            .CreateV1TreatmentsAsync(treatments, WriteOrigin.Live, default);
+            .CreateV1TreatmentsAsync(treatments, WriteOrigin.Live);
     }
 
     private async Task<List<Treatment>> ReadTreatmentsAsync(TenantContext tenant)

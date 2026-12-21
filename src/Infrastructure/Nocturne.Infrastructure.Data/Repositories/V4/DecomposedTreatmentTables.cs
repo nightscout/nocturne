@@ -186,6 +186,8 @@ internal sealed class DecomposedTreatmentTable<T>(
     Func<NocturneDbContext, IQueryable<T>, CancellationToken, Task<DuplicateDelete>>? personsDelete) : DecomposedTreatmentTable(model)
     where T : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent
 {
+    private static readonly bool IsSyncKeyed = typeof(ISyncDedupable).IsAssignableFrom(typeof(T));
+
     public override async Task<AuditedSoftDeleteResult<Guid>> SoftDeleteAsync(
         NocturneDbContext db, string[] legacyIds, string? source, IAuditContext audit, string scope,
         DuplicateDelete duplicates, CancellationToken ct)
@@ -207,11 +209,14 @@ internal sealed class DecomposedTreatmentTable<T>(
     }
 
     internal override async Task<List<StoredGroupRow>> LiveUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
-        => (await Under(db, legacyIds).AsNoTracking()
-                .Select(e => new { e.LegacyId, e.CorrelationId })
-                .ToListAsync(ct))
-            .Select(e => new StoredGroupRow(Model, e.LegacyId!, e.CorrelationId))
-            .ToList();
+    {
+        var rows = Under(db, legacyIds).AsNoTracking();
+        var keyed = IsSyncKeyed
+            ? rows.Select(e => new { e.LegacyId, e.CorrelationId, e.DataSource, SyncIdentifier = EF.Property<string?>(e, nameof(ISyncDedupable.SyncIdentifier)) })
+            : rows.Select(e => new { e.LegacyId, e.CorrelationId, e.DataSource, SyncIdentifier = (string?)null });
+        return [.. (await keyed.ToListAsync(ct))
+            .Select(e => new StoredGroupRow(Model, e.LegacyId!, e.CorrelationId, e.DataSource, e.SyncIdentifier))];
+    }
 
     public override Task<int> SoftDeleteInWindowAsync(
         NocturneDbContext db, DateTime? from, DateTime? to, IAuditContext audit, string scope, CancellationToken ct)
