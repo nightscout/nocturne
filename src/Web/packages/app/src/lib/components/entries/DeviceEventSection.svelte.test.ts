@@ -28,7 +28,7 @@ describe("DeviceEventSection", () => {
       deviceEvent: { eventType: DeviceEventType.TransmitterSensorInsert },
     });
 
-    await expect.element(page.getByText("Transmitter/sensor insert")).toBeVisible();
+    await expect.element(page.getByText("Transmitter and sensor insert")).toBeVisible();
   });
 
   it("renders notes textarea", async () => {

@@ -2,8 +2,10 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Devices;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Models.Responses;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -365,5 +367,54 @@ public class DeviceEventControllerTests
             null, null, "pump-a", "tandem", patientDeviceId,
             It.Is<IReadOnlyCollection<DeviceEventType>?>(t => t!.SequenceEqual(expected)),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetRenewals_ReadsTheRenewingKindsOldestFirst_AndServesWhatEachRenews()
+    {
+        IReadOnlyCollection<DeviceEventType>? asked = null;
+        bool? descending = null;
+        var pod = new DeviceEvent { Id = Guid.NewGuid(), Timestamp = DateTime.UnixEpoch.AddSeconds(1), EventType = DeviceEventType.PodActivated };
+        var sensor = new DeviceEvent { Id = Guid.NewGuid(), Timestamp = DateTime.UnixEpoch.AddSeconds(2), EventType = DeviceEventType.SensorStart };
+        var suspend = new DeviceEvent { Id = Guid.NewGuid(), Timestamp = DateTime.UnixEpoch.AddSeconds(3), EventType = DeviceEventType.PumpSuspend };
+        _repoMock
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<Guid?>(),
+                It.IsAny<IReadOnlyCollection<DeviceEventType>?>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<DateTime?, DateTime?, string?, string?, int, int, bool, Guid?, IReadOnlyCollection<DeviceEventType>?, CancellationToken>(
+                (_, _, _, _, _, _, d, _, types, _) => (descending, asked) = (d, types))
+            .ReturnsAsync([pod, sensor, suspend]);
+
+        var result = await CreateController().GetRenewals(from: null, to: null);
+
+        asked.Should().BeEquivalentTo(
+        [
+            DeviceEventType.SensorStart, DeviceEventType.SensorChange,
+            DeviceEventType.SiteChange, DeviceEventType.CannulaChange, DeviceEventType.PodChange, DeviceEventType.PodActivated,
+            DeviceEventType.InsulinChange, DeviceEventType.ReservoirChange,
+            DeviceEventType.PumpBatteryChange,
+        ]);
+        descending.Should().BeFalse();
+        ((OkObjectResult)result.Result!).Value.Should().BeOfType<List<DeviceRenewalEvent>>().Subject.Should().BeEquivalentTo(
+            [
+                new DeviceRenewalEvent { Id = pod.Id, Mills = 1_000, EventType = DeviceEventType.PodActivated, Renewal = LegacyConsumableKind.Site },
+                new DeviceRenewalEvent { Id = sensor.Id, Mills = 2_000, EventType = DeviceEventType.SensorStart, Renewal = LegacyConsumableKind.Sensor },
+            ],
+            o => o.WithStrictOrdering());
+    }
+
+    [Fact]
+    public async Task GetRenewals_RejectsATooWideRange_WithoutReading()
+    {
+        var from = DateTime.UtcNow.AddDays(-(V4ReadLimits.MaxDateSpanDays + 1));
+
+        var result = await CreateController().GetRenewals(from, DateTime.UtcNow);
+
+        result.Result.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        _repoMock.VerifyNoOtherCalls();
     }
 }

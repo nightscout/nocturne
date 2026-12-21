@@ -1,6 +1,5 @@
 using Nocturne.Core.Clinical.Devices;
 using Nocturne.Core.Clinical.LoopAnalysis;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
 
@@ -15,12 +14,8 @@ public static class WrappedKit
 {
     public const int MinimumSensors = 1;
 
-    /// <summary>The device events that mark a site change, as Loop Analysis reads them.</summary>
-    public static readonly IReadOnlyCollection<DeviceEventType> SiteChangeTypes =
-        [DeviceEventType.SiteChange, DeviceEventType.CannulaChange, DeviceEventType.PodChange, DeviceEventType.PodActivated];
-
     /// <summary>
-    /// A sensor is a run of session events (<see cref="SensorSessionInference.DistinctSessions"/>, which includes the
+    /// A sensor is a run of sensor renewals (<see cref="DeviceRenewals.Sensor"/>, through <see cref="SensorSessionInference.DistinctSessions"/>, which includes the
     /// starts the inference wrote) merged as <see cref="EventAnchors.SensorStarts"/> merges them; a site is a change
     /// merged as <see cref="EventAnchors.Merged"/> merges them. Each is counted where its first record falls in
     /// <c>[from, to)</c>. Null with fewer than <see cref="MinimumSensors"/> sensors.
@@ -28,9 +23,9 @@ public static class WrappedKit
     public static WrappedKitResult? Calculate(IEnumerable<DeviceEvent> events, long from, long to)
     {
         var list = events.ToList();
-        var sensors = EventAnchors.SensorStarts(SensorSessionInference.DistinctSessions(list).Select(e => e.Mills))
+        var sensors = EventAnchors.SensorStarts(SensorSessionInference.DistinctSessions(list.Where(e => DeviceRenewals.Sensor.Contains(e.EventType))).Select(e => e.Mills))
             .Count(a => a.Mills >= from && a.Mills < to);
-        var sites = EventAnchors.Merged(list.Where(e => SiteChangeTypes.Contains(e.EventType)).Select(e => e.Mills), EventAnchorKind.SiteChange)
+        var sites = EventAnchors.Merged(list.Where(e => DeviceRenewals.Site.Contains(e.EventType)).Select(e => e.Mills), EventAnchorKind.SiteChange)
             .Count(a => a.Mills >= from && a.Mills < to);
         return sensors >= MinimumSensors ? new WrappedKitResult(sensors, sites) : null;
     }

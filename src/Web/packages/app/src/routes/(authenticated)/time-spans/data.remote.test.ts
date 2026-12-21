@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { DeviceEventType, StateSpanCategory } from "#lib/api/index.js";
+import { DeviceEventType, LegacyConsumableKind, StateSpanCategory } from "#lib/api/index.js";
 
 const from = new Date(2026, 0, 10).getTime();
 const hour = 3_600_000;
@@ -37,12 +37,21 @@ const apiClient = {
     })),
   },
   deviceEvent: {
-    getAll: vi.fn(async () => ({
-      data: [
-        { id: "site", mills: from + hour, eventType: DeviceEventType.SiteChange },
-        { id: "prime", mills: from + 2 * hour, eventType: DeviceEventType.Priming },
-      ],
-    })),
+    getRenewals: vi.fn(async () => [
+      {
+        id: "site",
+        mills: from + hour,
+        eventType: DeviceEventType.SiteChange,
+        renewal: LegacyConsumableKind.Site,
+      },
+      { id: "no-renewal", mills: from + 2 * hour, eventType: DeviceEventType.SiteChange },
+      {
+        mills: from + 3 * hour,
+        eventType: DeviceEventType.PodActivated,
+        renewal: LegacyConsumableKind.Site,
+      },
+      { id: "no-time", eventType: DeviceEventType.SiteChange, renewal: LegacyConsumableKind.Site },
+    ]),
   },
 };
 
@@ -80,9 +89,21 @@ describe("therapy timeline reads", () => {
     ]);
   });
 
-  it("draws only the device changes that start a new sensor, site, reservoir, pod or battery", async () => {
+  it("draws each renewal the API serves with what it renews", async () => {
     const data = await stage({ from, to });
 
-    expect(data.deviceEvents?.map((e) => e.id)).toEqual(["site"]);
+    expect(apiClient.deviceEvent.getRenewals).toHaveBeenCalledWith(
+      new Date(from).toISOString(),
+      new Date(to).toISOString(),
+      1000
+    );
+    expect(data.deviceEvents).toEqual([
+      { id: "site", mills: from + hour, renewal: LegacyConsumableKind.Site },
+      {
+        id: `event-${from + 3 * hour}-1`,
+        mills: from + 3 * hour,
+        renewal: LegacyConsumableKind.Site,
+      },
+    ]);
   });
 });

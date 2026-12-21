@@ -6,16 +6,22 @@
    */
   import { scaleTime } from "d3-scale";
   import {
-    DeviceEventType,
+    LegacyConsumableKind,
     ProfileAttribute,
     type BasalDeliverySpanDto,
+    type DeviceRenewalEvent,
     type GlucoseTracePoint,
     type ProfileChange,
     type ProfileLaneStep,
     type ProfileLanes,
   } from "#lib/api/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { DeviceEventIcon } from "#lib/components/icons/index.js";
+  import {
+    BatteryIcon,
+    ReservoirIcon,
+    SensorIcon,
+    SiteChangeIcon,
+  } from "#lib/components/icons/index.js";
   import {
     bgLabel,
     formatDateTimeCompact,
@@ -43,12 +49,6 @@
     color: string;
   }
 
-  interface LaneMarker {
-    id: string;
-    mills: number;
-    eventType: DeviceEventType;
-  }
-
   export type LaneGroup = "profile" | "glucose" | "pump" | "life" | "devices";
 
   interface Props {
@@ -60,7 +60,7 @@
     overrides: LaneSpan[] | null;
     activities: LaneSpan[] | null;
     sleep: LaneSpan[] | null;
-    deviceEvents: LaneMarker[] | null;
+    deviceEvents: Required<Pick<DeviceRenewalEvent, "id" | "mills" | "renewal">>[] | null;
     changes: ProfileChange[];
     selectedChange: number | null;
     hidden: ReadonlySet<LaneGroup>;
@@ -204,27 +204,40 @@
     return isMidnight(tick) ? formatShortDate(tick) : hourLabel(tick);
   }
 
-  const DEVICE_LABELS: Partial<Record<DeviceEventType, string>> = {
-    [DeviceEventType.SensorStart]: "Sensor change",
-    [DeviceEventType.SensorChange]: "Sensor change",
-    [DeviceEventType.TransmitterSensorInsert]: "Sensor change",
-    [DeviceEventType.SiteChange]: "Site change",
-    [DeviceEventType.CannulaChange]: "Site change",
-    [DeviceEventType.InsulinChange]: "Reservoir change",
-    [DeviceEventType.ReservoirChange]: "Reservoir change",
-    [DeviceEventType.PodChange]: "Pod change",
-    [DeviceEventType.PumpBatteryChange]: "Pump battery change",
-  };
+  function renewalTitle(renewal: LegacyConsumableKind): string {
+    switch (renewal) {
+      case LegacyConsumableKind.Sensor:
+        return "Sensor change";
+      case LegacyConsumableKind.Site:
+        return "Site change";
+      case LegacyConsumableKind.Reservoir:
+        return "Reservoir change";
+      case LegacyConsumableKind.PumpBattery:
+        return "Pump battery change";
+    }
+  }
+
+  function renewalIcon(renewal: LegacyConsumableKind) {
+    switch (renewal) {
+      case LegacyConsumableKind.Sensor:
+        return SensorIcon;
+      case LegacyConsumableKind.Site:
+        return SiteChangeIcon;
+      case LegacyConsumableKind.Reservoir:
+        return ReservoirIcon;
+      case LegacyConsumableKind.PumpBattery:
+        return BatteryIcon;
+    }
+  }
 
   const deviceMarkers = $derived(
     (deviceEvents ?? []).map((e) => ({
       id: e.id,
       mills: e.mills,
-      title: DEVICE_LABELS[e.eventType] ?? "",
-      eventType: e.eventType,
+      title: renewalTitle(e.renewal),
     }))
   );
-  const eventTypeOf = $derived(new Map(deviceMarkers.map((m) => [m.id, m.eventType])));
+  const iconOf = $derived(new Map((deviceEvents ?? []).map((e) => [e.id, renewalIcon(e.renewal)])));
 
   let plot = $state<HTMLDivElement | null>(null);
   let hoverAt = $state<number | null>(null);
@@ -512,7 +525,10 @@
     {#if !hidden.has("devices") && deviceEvents !== null}
       <SpanLane label="Devices" xDomain={stageWindow} markers={deviceMarkers}>
         {#snippet marker(point)}
-          <DeviceEventIcon eventType={eventTypeOf.get(point.id)} size={12} />
+          {@const Icon = iconOf.get(point.id)}
+          {#if Icon}
+            <Icon size={12} />
+          {/if}
         {/snippet}
       </SpanLane>
     {/if}

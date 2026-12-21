@@ -513,7 +513,7 @@ public class ChartDataServiceTests
             result[2].EventType.Should().Be(DeviceEventType.CannulaChange);
             result[2].Color.Should().Be(ChartColor.InsulinBolus);
             result[3].EventType.Should().Be(DeviceEventType.TransmitterSensorInsert);
-            result[3].Color.Should().Be(ChartColor.GlucoseInRange);
+            result[3].Color.Should().Be(ChartColor.MutedForeground);
         }
     }
 
@@ -1263,7 +1263,8 @@ public class ChartDataServiceTests
         [InlineData(DeviceEventType.PodChange, ChartColor.InsulinBolus)]
         [InlineData(DeviceEventType.ReservoirChange, ChartColor.InsulinBasal)]
         [InlineData(DeviceEventType.CannulaChange, ChartColor.InsulinBolus)]
-        [InlineData(DeviceEventType.TransmitterSensorInsert, ChartColor.GlucoseInRange)]
+        [InlineData(DeviceEventType.PodActivated, ChartColor.InsulinBolus)]
+        [InlineData(DeviceEventType.TransmitterSensorInsert, ChartColor.MutedForeground)]
         public void FromDeviceEvent_AllTypes(DeviceEventType type, ChartColor expected)
         {
             ChartColorMapper.FromDeviceEvent(type).Should().Be(expected);

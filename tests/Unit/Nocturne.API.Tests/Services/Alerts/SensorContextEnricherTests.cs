@@ -691,6 +691,29 @@ public class SensorContextEnricherTests
         asked.Should().Contain([DeviceEventType.SiteChange, DeviceEventType.PodChange, DeviceEventType.PodActivated]);
     }
 
+    /// <summary>A replay reads the site change as it stood at its tick; a live pass reads the latest.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SiteAge_reads_the_site_change_as_of_a_replay_tick(bool replay)
+    {
+        var enricher = BuildEnricher();
+        var tick = new DateTime(2026, 3, 21, 6, 0, 0, DateTimeKind.Utc);
+        DateTime? asOf = DateTime.MinValue;
+        _deviceEventRepository.Setup(r => r.GetLatestOfAnyTypeAsync(
+                It.IsAny<IReadOnlyCollection<DeviceEventType>>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyCollection<DeviceEventType> _, DateTime? at, CancellationToken _) => asOf = at)
+            .ReturnsAsync((DeviceEvent?)null);
+        var rule = MakeRule(AlertConditionType.SiteAge, """{"schema_version":2,"operator":">","minutes":4320}""");
+
+        if (replay)
+            await enricher.EnrichAsOfAsync(BaseContext(), [rule], tick, CancellationToken.None);
+        else
+            await enricher.EnrichAsync(BaseContext(), [rule], CancellationToken.None);
+
+        asOf.Should().Be(replay ? tick : null);
+    }
+
     [Fact]
     public async Task ActiveAlerts_pulled_only_when_alert_state_referenced()
     {

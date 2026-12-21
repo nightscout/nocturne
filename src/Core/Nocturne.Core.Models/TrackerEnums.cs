@@ -330,7 +330,8 @@ public enum NotificationCategory
 }
 
 /// <summary>
-/// A consumable whose age legacy Nightscout shows as a pill (SAGE, CAGE, IAGE, BAGE), which a
+/// A consumable a device event can renew. <see cref="V4.DeviceRenewals"/> names the event kinds that
+/// renew each one. Legacy Nightscout shows each one's age as a pill (SAGE, CAGE, IAGE, BAGE), which a
 /// tenant with no tracker for it still sees as a fallback.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<LegacyConsumableKind>))]
