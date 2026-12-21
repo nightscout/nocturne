@@ -22,13 +22,9 @@ describe("FALLBACK_GLUCOSE_THRESHOLDS", () => {
   it("does not colour hypoglycaemia as in-range", () => {
     // 55-69 mg/dL is hypoglycaemia; a `low` of 55 painted this band green.
     for (const mgdl of [55, 60, 65, 69]) {
-      expect(getGlucoseColor(mgdl, FALLBACK_GLUCOSE_THRESHOLDS)).toBe(
-        "var(--glucose-low)"
-      );
+      expect(getGlucoseColor(mgdl, FALLBACK_GLUCOSE_THRESHOLDS)).toBe("var(--glucose-low)");
     }
-    expect(getGlucoseColor(70, FALLBACK_GLUCOSE_THRESHOLDS)).toBe(
-      "var(--glucose-in-range)"
-    );
+    expect(getGlucoseColor(70, FALLBACK_GLUCOSE_THRESHOLDS)).toBe("var(--glucose-in-range)");
   });
 });
 
@@ -68,29 +64,29 @@ describe("resolveChartThresholds", () => {
 
   it("treats a supplied 0 cut-point as absent", () => {
     // The API sends 0 for a tenant with no profile yet.
-    expect(
-      resolveChartThresholds({ veryLow: 0, low: 0, high: 0, veryHigh: 0 })
-    ).toEqual(FALLBACK_CHART_THRESHOLDS);
-  });
-
-  it("keeps supplied 0 targets", () => {
-    expect(
-      resolveChartThresholds({ targetLow: 0, targetHigh: 0 })
-    ).toMatchObject({ targetLow: 0, targetHigh: 0 });
-  });
-
-  it("falls back entirely for null or undefined", () => {
-    expect(resolveChartThresholds(null)).toEqual(FALLBACK_CHART_THRESHOLDS);
-    expect(resolveChartThresholds(undefined)).toEqual(
+    expect(resolveChartThresholds({ veryLow: 0, low: 0, high: 0, veryHigh: 0 })).toEqual(
       FALLBACK_CHART_THRESHOLDS
     );
   });
 
+  it("keeps supplied 0 targets", () => {
+    expect(resolveChartThresholds({ targetLow: 0, targetHigh: 0 })).toMatchObject({
+      targetLow: 0,
+      targetHigh: 0,
+    });
+  });
+
+  it("falls back entirely for null or undefined", () => {
+    expect(resolveChartThresholds(null)).toEqual(FALLBACK_CHART_THRESHOLDS);
+    expect(resolveChartThresholds(undefined)).toEqual(FALLBACK_CHART_THRESHOLDS);
+  });
+
   it("is what the dashboard chart carries", () => {
     const supplied = { high: 160, targetLow: 90 };
-    expect(transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0, thresholds: supplied }).thresholds).toEqual(
-      resolveChartThresholds(supplied)
-    );
+    expect(
+      transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0, thresholds: supplied })
+        .thresholds
+    ).toEqual(resolveChartThresholds(supplied));
   });
 });
 

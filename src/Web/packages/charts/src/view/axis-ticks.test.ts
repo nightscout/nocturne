@@ -18,9 +18,7 @@ describe("hourTicks", () => {
       const ticks = hourTicks(window(hours));
       expect(ticks.length, `${hours}h`).toBeGreaterThan(0);
       for (const t of ticks) {
-        expect([t.getMinutes(), t.getSeconds(), t.getMilliseconds()]).toEqual([
-          0, 0, 0,
-        ]);
+        expect([t.getMinutes(), t.getSeconds(), t.getMilliseconds()]).toEqual([0, 0, 0]);
       }
     }
   });

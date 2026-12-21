@@ -21,18 +21,12 @@ describe("placeCenteredLabels", () => {
 
   it("drops the smaller amount when two labels would overlap", () => {
     // 12px apart: a five-minute SMB cadence on a two-hour phone chart.
-    const visible = placeCenteredLabels([
-      amount("smb", 100, 0.05),
-      amount("meal", 112, 2.0),
-    ]);
+    const visible = placeCenteredLabels([amount("smb", 100, 0.05), amount("meal", 112, 2.0)]);
     expect(visible).toEqual(new Set(["meal"]));
   });
 
   it("keeps the leftmost of two equal amounts", () => {
-    const visible = placeCenteredLabels([
-      amount("later", 112, 0.1),
-      amount("earlier", 100, 0.1),
-    ]);
+    const visible = placeCenteredLabels([amount("later", 112, 0.1), amount("earlier", 100, 0.1)]);
     expect(visible).toEqual(new Set(["earlier"]));
   });
 
@@ -57,10 +51,7 @@ describe("placeCenteredLabels", () => {
   });
 
   it("respects obstacles such as the track's own name", () => {
-    const visible = placeCenteredLabels(
-      [amount("edge", 10, 5)],
-      [{ left: 0, right: 44 }]
-    );
+    const visible = placeCenteredLabels([amount("edge", 10, 5)], [{ left: 0, right: 44 }]);
     expect(visible.size).toBe(0);
   });
 });

@@ -36,8 +36,7 @@ describe("getGlucoseColorContinuous", () => {
 
 describe("getGlucoseHeatmapFill", () => {
   const first = GLUCOSE_HEATMAP_LEGEND_STOPS[0];
-  const last =
-    GLUCOSE_HEATMAP_LEGEND_STOPS[GLUCOSE_HEATMAP_LEGEND_STOPS.length - 1];
+  const last = GLUCOSE_HEATMAP_LEGEND_STOPS[GLUCOSE_HEATMAP_LEGEND_STOPS.length - 1];
 
   it("references only theme variables, never a literal colour", () => {
     for (let mgdl = 20; mgdl <= 500; mgdl += 7) {
@@ -63,9 +62,7 @@ describe("getGlucoseHeatmapFill", () => {
 
   it("weights the lower stop less the closer the value sits to the upper one", () => {
     const share = (fill: string) => Number(fill.match(/ ([\d.]+)%/)![1]);
-    expect(share(getGlucoseHeatmapFill(75))).toBeGreaterThan(
-      share(getGlucoseHeatmapFill(95))
-    );
+    expect(share(getGlucoseHeatmapFill(75))).toBeGreaterThan(share(getGlucoseHeatmapFill(95)));
   });
 
   it("mixes the pair bracketing the value", () => {
@@ -73,7 +70,6 @@ describe("getGlucoseHeatmapFill", () => {
       "color-mix(in srgb, var(--glucose-heatmap-3) 50.00%, var(--glucose-heatmap-4))"
     );
   });
-
 });
 
 describe("getGlucoseColorByMode", () => {
@@ -120,11 +116,15 @@ describe("the distinct range palette's continuous colour", () => {
   });
 
   it("places in-range at the middle of the target range", () => {
-    expect(glucoseRangeStops(thresholds).find((s) => s.color === "var(--glucose-in-range)")?.mgdl).toBe(125);
+    expect(
+      glucoseRangeStops(thresholds).find((s) => s.color === "var(--glucose-in-range)")?.mgdl
+    ).toBe(125);
   });
 
   it("sorts thresholds given out of order by value", () => {
-    const mgdl = glucoseRangeStops({ veryLow: 80, low: 70, high: 180, veryHigh: 100 }).map((s) => s.mgdl);
+    const mgdl = glucoseRangeStops({ veryLow: 80, low: 70, high: 180, veryHigh: 100 }).map(
+      (s) => s.mgdl
+    );
     expect(mgdl).toEqual([...mgdl].sort((a, b) => a - b));
   });
 

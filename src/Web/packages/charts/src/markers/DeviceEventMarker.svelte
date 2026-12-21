@@ -14,16 +14,21 @@
     onMarkerClick?: (treatmentId: string) => void;
   }
 
-  let { xPos, yPos, eventType, color, treatmentId, isInferred = false, onMarkerClick }: Props =
-    $props();
+  let {
+    xPos,
+    yPos,
+    eventType,
+    color,
+    treatmentId,
+    isInferred = false,
+    onMarkerClick,
+  }: Props = $props();
 
   const chart = getGlucoseChartContext();
   const ink = $derived(markerInk(chart, color));
 
   const handleClick = $derived(
-    treatmentId && onMarkerClick
-      ? () => onMarkerClick(treatmentId)
-      : undefined,
+    treatmentId && onMarkerClick ? () => onMarkerClick(treatmentId) : undefined
   );
 </script>
 

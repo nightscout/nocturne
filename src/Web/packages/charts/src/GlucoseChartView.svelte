@@ -109,7 +109,7 @@
   const legend = $derived(legendProp ?? ownLegend);
 
   const legendSystemEvents = $derived(
-    view.displaySystemEvents.map((e) => ({ id: e.id, eventType: e.eventType, color: e.color })),
+    view.displaySystemEvents.map((e) => ({ id: e.id, eventType: e.eventType, color: e.color }))
   );
 
   // The focus range Nightscout sizes its dots by: the window shown, forecast excluded.
@@ -123,13 +123,13 @@
   const drawnPredictions = $derived(
     variant === "nightscout" && predictions?.displayMode === PredictionDisplayMode.Cone
       ? { ...predictions, displayMode: PredictionDisplayMode.Main }
-      : predictions,
+      : predictions
   );
 
   const hasUnreportedBasal = $derived(
     legend.basal &&
       (view.staleBasalData != null ||
-        view.basalData.some((p) => p.origin === BasalDeliveryOrigin.Inferred)),
+        view.basalData.some((p) => p.origin === BasalDeliveryOrigin.Inferred))
   );
 </script>
 
@@ -180,21 +180,21 @@
           <BgCheckMarkers />
           <ChartHighlight />
         {:else}
-        <BasalTrack />
-        <SwimLaneTrack />
-        <DataExclusionTrack />
-        <ThresholdRules />
-        <TemporaryTargetTrack />
-        <GlucoseTrack {...appearance} />
-        <PredictionTrack />
-        <IobCobTrack {onMarkerClick} />
-        <DeviceEventMarkers {onMarkerClick} />
-        <SystemEventMarkers />
-        <TrackerMarkers />
-        <BasalInjectionMarkers />
-        <BgCheckMarkers />
-        <FluidMarkers />
-        <ChartHighlight />
+          <BasalTrack />
+          <SwimLaneTrack />
+          <DataExclusionTrack />
+          <ThresholdRules />
+          <TemporaryTargetTrack />
+          <GlucoseTrack {...appearance} />
+          <PredictionTrack />
+          <IobCobTrack {onMarkerClick} />
+          <DeviceEventMarkers {onMarkerClick} />
+          <SystemEventMarkers />
+          <TrackerMarkers />
+          <BasalInjectionMarkers />
+          <BgCheckMarkers />
+          <FluidMarkers />
+          <ChartHighlight />
         {/if}
       {/snippet}
       {#snippet overlays()}
@@ -209,53 +209,53 @@
 {@render belowPlot?.()}
 
 {#if variant === "default" && showLegend}
-<ChartLegend
-  omitted={omittedTracks}
-  {glucoseUnits}
-  locale={format.locale}
-  {labels}
-  {printing}
-  glucoseData={view.glucoseData}
-  highThreshold={view.thresholds.high}
-  lowThreshold={view.thresholds.low}
-  veryHighThreshold={view.thresholds.veryHigh}
-  veryLowThreshold={view.thresholds.veryLow}
-  showBasal={legend.basal}
-  showIob={legend.iob}
-  showCob={legend.cob}
-  showBolus={legend.bolus}
-  showCarbs={legend.carbs}
-  showPumpModes={legend.pumpModes}
-  showAlarms={legend.alarms}
-  showScheduledTrackers={legend.scheduledTrackers}
-  showOverrideSpans={legend.overrideSpans}
-  showProfileSpans={legend.profileSpans}
-  showActivitySpans={legend.activitySpans}
-  onToggleBasal={() => legend.toggle("basal")}
-  onToggleIob={() => legend.toggle("iob")}
-  onToggleCob={() => legend.toggle("cob")}
-  onToggleBolus={() => legend.toggle("bolus")}
-  onToggleCarbs={() => legend.toggle("carbs")}
-  onTogglePumpModes={() => legend.toggle("pumpModes")}
-  onToggleAlarms={() => legend.toggle("alarms")}
-  onToggleScheduledTrackers={() => legend.toggle("scheduledTrackers")}
-  onToggleOverrideSpans={() => legend.toggle("overrideSpans")}
-  onToggleProfileSpans={() => legend.toggle("profileSpans")}
-  onToggleActivitySpans={() => legend.toggle("activitySpans")}
-  deviceEventMarkers={view.deviceEventMarkers}
-  systemEvents={legendSystemEvents}
-  pumpModeSpans={view.displayPumpModeSpans}
-  scheduledTrackerMarkers={view.displayTrackerMarkers}
-  currentPumpMode={view.currentPumpMode}
-  uniquePumpModes={view.uniquePumpModes}
-  expandedPumpModes={legend.expandedPumpModes}
-  hasBgChecks={view.bgCheckMarkers.length > 0}
-  hasInvalidReadings={view.invalidGlucoseData.length > 0}
-  hasExcludedTime={view.displayDataExclusionSpans.length > 0}
-  {hasUnreportedBasal}
-  hasScheduledBasal={legend.basal && view.hasScheduledBasal}
-  targetLow={view.thresholds.targetLow}
-  targetHigh={view.thresholds.targetHigh}
-  onToggleExpandedPumpModes={() => legend.toggle("expandedPumpModes")}
-/>
+  <ChartLegend
+    omitted={omittedTracks}
+    {glucoseUnits}
+    locale={format.locale}
+    {labels}
+    {printing}
+    glucoseData={view.glucoseData}
+    highThreshold={view.thresholds.high}
+    lowThreshold={view.thresholds.low}
+    veryHighThreshold={view.thresholds.veryHigh}
+    veryLowThreshold={view.thresholds.veryLow}
+    showBasal={legend.basal}
+    showIob={legend.iob}
+    showCob={legend.cob}
+    showBolus={legend.bolus}
+    showCarbs={legend.carbs}
+    showPumpModes={legend.pumpModes}
+    showAlarms={legend.alarms}
+    showScheduledTrackers={legend.scheduledTrackers}
+    showOverrideSpans={legend.overrideSpans}
+    showProfileSpans={legend.profileSpans}
+    showActivitySpans={legend.activitySpans}
+    onToggleBasal={() => legend.toggle("basal")}
+    onToggleIob={() => legend.toggle("iob")}
+    onToggleCob={() => legend.toggle("cob")}
+    onToggleBolus={() => legend.toggle("bolus")}
+    onToggleCarbs={() => legend.toggle("carbs")}
+    onTogglePumpModes={() => legend.toggle("pumpModes")}
+    onToggleAlarms={() => legend.toggle("alarms")}
+    onToggleScheduledTrackers={() => legend.toggle("scheduledTrackers")}
+    onToggleOverrideSpans={() => legend.toggle("overrideSpans")}
+    onToggleProfileSpans={() => legend.toggle("profileSpans")}
+    onToggleActivitySpans={() => legend.toggle("activitySpans")}
+    deviceEventMarkers={view.deviceEventMarkers}
+    systemEvents={legendSystemEvents}
+    pumpModeSpans={view.displayPumpModeSpans}
+    scheduledTrackerMarkers={view.displayTrackerMarkers}
+    currentPumpMode={view.currentPumpMode}
+    uniquePumpModes={view.uniquePumpModes}
+    expandedPumpModes={legend.expandedPumpModes}
+    hasBgChecks={view.bgCheckMarkers.length > 0}
+    hasInvalidReadings={view.invalidGlucoseData.length > 0}
+    hasExcludedTime={view.displayDataExclusionSpans.length > 0}
+    {hasUnreportedBasal}
+    hasScheduledBasal={legend.basal && view.hasScheduledBasal}
+    targetLow={view.thresholds.targetLow}
+    targetHigh={view.thresholds.targetHigh}
+    onToggleExpandedPumpModes={() => legend.toggle("expandedPumpModes")}
+  />
 {/if}

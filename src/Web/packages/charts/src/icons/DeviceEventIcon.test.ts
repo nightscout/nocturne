@@ -3,14 +3,11 @@ import { describe, expect, it } from "vitest";
 import { DeviceEventType } from "../enums.js";
 import DeviceEventIcon from "./DeviceEventIcon.svelte";
 
-const markup = (eventType: string) =>
-  render(DeviceEventIcon, { props: { eventType } }).body;
+const markup = (eventType: string) => render(DeviceEventIcon, { props: { eventType } }).body;
 
 describe("DeviceEventIcon", () => {
   it("draws a stored kind this version does not know as a question mark", () => {
-    expect(markup(DeviceEventType.Unknown)).toContain(
-      "lucide-circle-question-mark",
-    );
+    expect(markup(DeviceEventType.Unknown)).toContain("lucide-circle-question-mark");
   });
 
   it("draws no other kind as a question mark", () => {

@@ -12,7 +12,10 @@
     x: (raw: number) => number;
     y: (value: number) => number;
     paint: (css: string) => string;
-    /** The paint of a texture's ink laid over a mark's own fill; none where the layer cannot draw one (a canvas). */
+    /**
+     * The paint of a texture's ink laid over a mark's own fill; none where the layer cannot draw
+     * one (a canvas).
+     */
     texture?: (key: TextureKey) => string | undefined;
   }
 
@@ -37,5 +40,10 @@
   {#if ink}
     <Path pathData={fill} fill={ink} stroke="none" class="pointer-events-none" />
   {/if}
-  <Path pathData={linePath(layer.rows, xName, field, x, y)} stroke={paint(color)} strokeWidth={1.5} fill="none" />
+  <Path
+    pathData={linePath(layer.rows, xName, field, x, y)}
+    stroke={paint(color)}
+    strokeWidth={1.5}
+    fill="none"
+  />
 {/each}

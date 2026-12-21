@@ -27,13 +27,23 @@
   <div class="w-full text-sm font-medium @2xl:w-auto">{label}</div>
   <div class="text-sm tabular-nums text-muted-foreground @2xl:text-right">{aText}</div>
   <div class="text-sm font-semibold tabular-nums @2xl:text-right">{bText}</div>
-  <div class="relative order-last h-2 w-full overflow-hidden rounded-full bg-muted @2xl:order-none @2xl:w-auto">
+  <div
+    class="relative order-last h-2 w-full overflow-hidden rounded-full bg-muted @2xl:order-none @2xl:w-auto"
+  >
     <div class="absolute top-0 bottom-0 left-1/2 w-px bg-border"></div>
     <div
       class={[
         "absolute top-0 bottom-0 rounded-full transition-all duration-200",
-        verdict === "better" ? "bg-status-normal" : verdict === "worse" ? "bg-status-critical" : "bg-foreground",
-        bar === "flat" ? "left-[calc(50%-1px)] w-0.5" : bar === "up" ? "left-1/2 w-(--bar-w)" : "right-1/2 w-(--bar-w)",
+        verdict === "better"
+          ? "bg-status-normal"
+          : verdict === "worse"
+            ? "bg-status-critical"
+            : "bg-foreground",
+        bar === "flat"
+          ? "left-[calc(50%-1px)] w-0.5"
+          : bar === "up"
+            ? "left-1/2 w-(--bar-w)"
+            : "right-1/2 w-(--bar-w)",
       ]}
       style:--bar-w="{barWidth}%"
       data-testid="comparison-bar"

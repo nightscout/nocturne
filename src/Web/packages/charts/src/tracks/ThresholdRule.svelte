@@ -9,7 +9,11 @@
     strokeDasharray?: string;
   }
 
-  let { level, class: className = "", strokeDasharray = dashOf("target-range-limit") }: Props = $props();
+  let {
+    level,
+    class: className = "",
+    strokeDasharray = dashOf("target-range-limit"),
+  }: Props = $props();
 
   const ctx = getGlucoseChartContext();
   // Use the same glucose scale as GlucoseTrack's Spline — maps threshold

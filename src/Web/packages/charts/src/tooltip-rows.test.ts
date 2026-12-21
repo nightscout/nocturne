@@ -23,7 +23,12 @@ function chartWithCheck(glucoseUnits: GlucoseUnits, mgdl = 126, locale = "en-US"
     }),
     range: { from: at(0), to: at(60) },
   });
-  return { view, glucoseUnits, format: { ...format, locale }, labels: { fingerstickBg: "Fingerstick BG" } as ChartLabels };
+  return {
+    view,
+    glucoseUnits,
+    format: { ...format, locale },
+    labels: { fingerstickBg: "Fingerstick BG" } as ChartLabels,
+  };
 }
 
 describe("bgCheckTooltipRow", () => {
@@ -36,13 +41,21 @@ describe("bgCheckTooltipRow", () => {
   });
 
   it("keeps the trailing zero and the decimal mark of the locale in mmol/L", () => {
-    expect(bgCheckTooltipRow(chartWithCheck("mmol", 180, "en-US"), at(31))?.value).toBe("10.0 mmol/L");
-    expect(bgCheckTooltipRow(chartWithCheck("mmol", 180, "de-DE"), at(31))?.value).toBe("10,0 mmol/L");
+    expect(bgCheckTooltipRow(chartWithCheck("mmol", 180, "en-US"), at(31))?.value).toBe(
+      "10.0 mmol/L"
+    );
+    expect(bgCheckTooltipRow(chartWithCheck("mmol", 180, "de-DE"), at(31))?.value).toBe(
+      "10,0 mmol/L"
+    );
   });
 
   it("colours the row by the range the reading falls in", () => {
-    expect(bgCheckTooltipRow(chartWithCheck("mg/dl", 126), at(30))?.color).toBe("var(--glucose-in-range)");
-    expect(bgCheckTooltipRow(chartWithCheck("mg/dl", 300), at(30))?.color).toBe("var(--glucose-very-high)");
+    expect(bgCheckTooltipRow(chartWithCheck("mg/dl", 126), at(30))?.color).toBe(
+      "var(--glucose-in-range)"
+    );
+    expect(bgCheckTooltipRow(chartWithCheck("mg/dl", 300), at(30))?.color).toBe(
+      "var(--glucose-very-high)"
+    );
   });
 
   it("has no row when no check is near", () => {
@@ -63,7 +76,12 @@ describe("bgCheckTooltipRow", () => {
       }),
       range: { from: at(0), to: at(60) },
     });
-    const chart = { view, glucoseUnits: "mg/dl" as const, format, labels: { fingerstickBg: "Fingerstick BG" } as ChartLabels };
+    const chart = {
+      view,
+      glucoseUnits: "mg/dl" as const,
+      format,
+      labels: { fingerstickBg: "Fingerstick BG" } as ChartLabels,
+    };
 
     expect(bgCheckTooltipRow(chart, at(30))?.value).toBe("110 mg/dL");
     expect(bgCheckTooltipRow(chart, at(29.5))?.value).toBe("100 mg/dL");
@@ -116,6 +134,12 @@ describe("invalidReadingTooltipRow", () => {
 
   it("has no row when no invalid reading is near", () => {
     const outOfReach = new Date(at(30).getTime() + TREATMENT_PROXIMITY_MS);
-    expect(invalidReadingTooltipRow(chartWithInvalidReading("mg/dl"), { time: outOfReach, sgv: 100, color: "" })).toBeUndefined();
+    expect(
+      invalidReadingTooltipRow(chartWithInvalidReading("mg/dl"), {
+        time: outOfReach,
+        sgv: 100,
+        color: "",
+      })
+    ).toBeUndefined();
   });
 });

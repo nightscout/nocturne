@@ -15,7 +15,16 @@
     showTime?: boolean;
   }
 
-  let { xPos, lineTop, lineBottom, basalTrackTop, time, category, color, showTime = true }: Props = $props();
+  let {
+    xPos,
+    lineTop,
+    lineBottom,
+    basalTrackTop,
+    time,
+    category,
+    color,
+    showTime = true,
+  }: Props = $props();
 
   const ctx = getGlucoseChartContext();
 </script>
@@ -53,12 +62,7 @@
   </foreignObject>
   {#if showTime}
     <!-- Time label -->
-    <text
-      x={3}
-      y={0}
-      text-anchor="start"
-      class="text-4xs fill-muted-foreground font-medium"
-    >
+    <text x={3} y={0} text-anchor="start" class="text-4xs fill-muted-foreground font-medium">
       {formatClockTime(time, ctx.format)}
     </text>
   {/if}

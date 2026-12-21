@@ -20,9 +20,9 @@
 
   interface Props {
     /**
-     * Optional extra rows rendered after the built-in tooltip items. Receives
-     * the hovered time so callers (e.g. the alert replay simulator) can show
-     * events near that instant without forking the tooltip.
+     * Optional extra rows rendered after the built-in tooltip items. Receives the hovered time so
+     * callers (e.g. the alert replay simulator) can show events near that instant without forking
+     * the tooltip.
      */
     tooltipExtras?: import("svelte").Snippet<[{ time: Date }]>;
     /** Makes the time label a link; the app passes `openDayInReview`. */
@@ -35,12 +35,9 @@
   const chartCtx = getChartContext<GlucosePoint>();
 
   // Finders — bind the generic two-arg finders to their series data
-  const findBasal = (time: Date) =>
-    ctx.view.finders.findBasalValue(ctx.view.basalData, time);
-  const findIob = (time: Date) =>
-    ctx.view.finders.findSeriesValue(ctx.view.iobData, time);
-  const findCob = (time: Date) =>
-    ctx.view.finders.findSeriesValue(ctx.view.cobData, time);
+  const findBasal = (time: Date) => ctx.view.finders.findBasalValue(ctx.view.basalData, time);
+  const findIob = (time: Date) => ctx.view.finders.findSeriesValue(ctx.view.iobData, time);
+  const findCob = (time: Date) => ctx.view.finders.findSeriesValue(ctx.view.cobData, time);
 
   // Single-arg finders from the view
   const {
@@ -204,14 +201,11 @@
             label={basalLabel}
             value={activeBasal.rate}
             format="decimal"
-            color={isAdjusted ||
-            activeBasal.origin === BasalDeliveryOrigin.Suspended
+            color={isAdjusted || activeBasal.origin === BasalDeliveryOrigin.Suspended
               ? "var(--insulin-temp-basal)"
               : "var(--insulin-basal)"}
             class={cn(
-              staleBasalData && data.time >= staleBasalData.start
-                ? "text-warning font-bold"
-                : ""
+              staleBasalData && data.time >= staleBasalData.start ? "text-warning font-bold" : ""
             )}
           />
           {#if isAdjusted && activeBasal.scheduledRate != null}
@@ -239,14 +233,11 @@
             label={basalLabel}
             value={activeBasalDelivery.rate ?? 0}
             format="decimal"
-            color={isAdjusted ||
-            activeBasalDelivery.origin === BasalDeliveryOrigin.Suspended
+            color={isAdjusted || activeBasalDelivery.origin === BasalDeliveryOrigin.Suspended
               ? "var(--insulin-temp-basal)"
               : "var(--insulin-basal)"}
             class={cn(
-              staleBasalData && data.time >= staleBasalData.start
-                ? "text-warning font-bold"
-                : ""
+              staleBasalData && data.time >= staleBasalData.start ? "text-warning font-bold" : ""
             )}
           />
         {:else if activeTempBasal && activeTempBasal.rate != null}
@@ -277,7 +268,9 @@
         {@const value = targetValue(activeTemporaryTarget.low, activeTemporaryTarget.high)}
         <Tooltip.Item
           label={labels.temporaryTarget}
-          value={activeTemporaryTarget.reason ? `${value} · ${activeTemporaryTarget.reason}` : value}
+          value={activeTemporaryTarget.reason
+            ? `${value} · ${activeTemporaryTarget.reason}`
+            : value}
           color="var(--foreground)"
           class="font-medium"
         />
@@ -300,9 +293,7 @@
       {#if showActivitySpans}
         {#each activeActivities as activity (activity.id)}
           <Tooltip.Item
-            label={activity.kind === ChartSpanKind.Sleep
-              ? labels.sleep
-              : (activity.category ?? "")}
+            label={activity.kind === ChartSpanKind.Sleep ? labels.sleep : (activity.category ?? "")}
             value={activity.state}
             color={activity.color}
             class="font-medium"
