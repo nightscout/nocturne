@@ -2973,16 +2973,127 @@ describe("RealtimeStore starting reads", () => {
       store.destroy();
     });
 
-    it("keeps a loaded list and its rows through a backfill that fails", async () => {
-      const store = await start();
-      expect(store.boluses).toEqual([record]);
-      api.emptyPage.mockRejectedValue(offline());
+    describe("a backfill that fails", () => {
+      /**
+       * The emptyPage reads of one backfill, in the order it starts them: glucose, then the
+       * records.
+       */
+      const BACKFILL_ORDER = ["glucose", ...RECORD_LISTS] as const;
 
-      await store.performBackfillIfNeeded(true);
+      /** Fails the backfill's read of one list and answers the rest with `rows`. */
+      function failBackfillRead(list: (typeof BACKFILL_ORDER)[number] | "apsSnapshots", rows = []) {
+        let read = 0;
+        api.emptyPage.mockImplementation(() =>
+          BACKFILL_ORDER[read++] === list
+            ? Promise.reject(offline())
+            : Promise.resolve({ data: rows })
+        );
+        api.apsGetAll.mockImplementation(() =>
+          list === "apsSnapshots" ? Promise.reject(offline()) : Promise.resolve({ data: rows })
+        );
+      }
 
-      expect(failedLists(store)).toEqual([]);
-      expect(store.boluses).toEqual([record]);
-      store.destroy();
+      it.each([...BACKFILL_ORDER, "apsSnapshots"] as const)(
+        "reads only %s as failed and keeps the rows it holds",
+        async (list) => {
+          const error = quiet();
+          const store = await start();
+          const held = list === "glucose" ? store.entries : store[list];
+          expect(held.length).toBeGreaterThan(0);
+          failBackfillRead(list);
+
+          await store.performBackfillIfNeeded(true);
+
+          expect(failedLists(store)).toEqual([list]);
+          expect(list === "glucose" ? store.entries : store[list]).toEqual(held);
+          expect(error).toHaveBeenCalledWith(`Failed to load ${list} backfill:`, expect.any(Error));
+          error.mockRestore();
+          store.destroy();
+        }
+      );
+
+      it("counts the lists that answered, and not the one that failed", async () => {
+        const error = quiet();
+        const store = await start();
+        const missed = { id: "rec-2", mills: 2_000 };
+        let read = 0;
+        api.emptyPage.mockImplementation(() =>
+          BACKFILL_ORDER[read++] === "boluses"
+            ? Promise.reject(offline())
+            : Promise.resolve({ data: read === 3 ? [missed] : [] })
+        );
+        api.apsGetAll.mockResolvedValue({ data: [] });
+
+        await store.performBackfillIfNeeded(true);
+
+        expect(store.carbIntakes).toContainEqual(missed);
+        expect(error).toHaveBeenCalledWith("Failed to load boluses backfill:", expect.any(Error));
+        expect(toast.success).toHaveBeenCalledWith("Synced 1 missed data points");
+        error.mockRestore();
+        store.destroy();
+      });
+
+      it.each([401, 403])(
+        "reads a %i refusal as loaded and empty, and logs nothing",
+        async (status) => {
+          const error = quiet();
+          const store = await start();
+          api.emptyPage.mockRejectedValue(refusal(status));
+          api.apsGetAll.mockRejectedValue(refusal(status));
+
+          await store.performBackfillIfNeeded(true);
+
+          expect(failedLists(store)).toEqual([]);
+          expect(error).not.toHaveBeenCalled();
+          expect(toast.success).not.toHaveBeenCalled();
+          error.mockRestore();
+          store.destroy();
+        }
+      );
+
+      it("clears the failed mark when a later backfill brings rows", async () => {
+        const error = quiet();
+        const store = await start();
+        failBackfillRead("notes");
+        await store.performBackfillIfNeeded(true);
+        expect(store.readFailed("notes")).toBe(true);
+        api.emptyPage.mockResolvedValue({ data: [record] });
+        api.apsGetAll.mockResolvedValue({ data: [] });
+
+        await store.performBackfillIfNeeded(true);
+
+        expect(failedLists(store)).toEqual([]);
+        expect(store.notes).toEqual([record]);
+        error.mockRestore();
+        store.destroy();
+      });
+
+      it("reads the failed list again when the page returns to view", async () => {
+        const error = quiet();
+        const { store, show } = await startOnPage();
+        failBackfillRead("boluses");
+        await store.performBackfillIfNeeded(true);
+        expect(store.readFailed("boluses")).toBe(true);
+        // A note dated now keeps the backfill to minutes, so only the re-read reaches a day back.
+        store.handleCreate({
+          recordType: "note",
+          doc: { id: "n-now", mills: Date.now() },
+        } as StorageEvent);
+        api.emptyPage.mockClear();
+        const isOneDayRead = (from: unknown) =>
+          Date.now() - Date.parse(String(from)) > 12 * 3_600_000;
+        api.emptyPage.mockImplementation((from: unknown) =>
+          Promise.resolve({ data: isOneDayRead(from) ? [record] : [] })
+        );
+        api.apsGetAll.mockResolvedValue({ data: [] });
+
+        await show();
+
+        expect(api.emptyPage.mock.calls.some(([from]) => isOneDayRead(from))).toBe(true);
+        expect(store.readFailed("boluses")).toBe(false);
+        error.mockRestore();
+        store.destroy();
+      });
     });
 
     it.each([
@@ -3030,6 +3141,63 @@ describe("RealtimeStore starting reads", () => {
       expect(store.readFailed("boluses")).toBe(true);
       error.mockRestore();
       store.destroy();
+    });
+
+    describe("a list whose backfill failed", () => {
+      const held = { id: "b-1", mills: Date.now() };
+      async function startBackfillFailed(): Promise<TestStore> {
+        const store = await start();
+        store.handleCreate({ recordType: "bolus", doc: held } as StorageEvent);
+        api.emptyPage.mockRejectedValue(offline());
+        await store.performBackfillIfNeeded(true);
+        expect(store.readFailed("boluses")).toBe(true);
+        expect(store.boluses).toContainEqual(held);
+        return store;
+      }
+
+      it.each([
+        [
+          "a delete",
+          (store: TestStore) =>
+            store.handleDelete({ recordType: "bolus", id: "other" } as StorageEvent),
+        ],
+        [
+          "a delete of a row it holds",
+          (store: TestStore) =>
+            store.handleDelete({ recordType: "bolus", id: "b-1" } as StorageEvent),
+        ],
+        [
+          "an update of a row it holds",
+          (store: TestStore) =>
+            store.handleUpdate({
+              recordType: "bolus",
+              doc: { ...held, mills: held.mills + 1 },
+            } as StorageEvent),
+        ],
+      ])("stays failed through %s", async (_event, send) => {
+        const error = quiet();
+        const store = await startBackfillFailed();
+
+        send(store);
+
+        expect(store.readFailed("boluses")).toBe(true);
+        error.mockRestore();
+        store.destroy();
+      });
+
+      it("clears when an event brings a row it did not hold", async () => {
+        const error = quiet();
+        const store = await startBackfillFailed();
+
+        store.handleCreate({
+          recordType: "bolus",
+          doc: { id: "b-2", mills: Date.now() },
+        } as StorageEvent);
+
+        expect(store.readFailed("boluses")).toBe(false);
+        error.mockRestore();
+        store.destroy();
+      });
     });
 
     it("keeps a failed notifications list failed when a pushed notification's read fails", async () => {
@@ -3298,6 +3466,7 @@ describe("RealtimeStore starting reads", () => {
         const error = quiet();
         glucoseRead(() => Promise.reject(offline()));
         const store = await start();
+        glucoseRead(() => Promise.resolve({ data: [] }));
 
         await store.performBackfillIfNeeded(true);
 

@@ -241,6 +241,15 @@ async function answerOf<T>(name: string, read: Promise<T>, refused: T): Promise<
   }
 }
 
+/** A backfill read's rows, or null for a failure. */
+function backfillRows<T>(name: string, read: Promise<{ data?: T[] }>): Promise<T[] | null> {
+  return answerOf(
+    `${name} backfill`,
+    read.then((r) => r.data ?? []),
+    []
+  );
+}
+
 // Module-level singleton instance
 let singletonStore: RealtimeStore | null = null;
 
@@ -272,13 +281,14 @@ export class RealtimeStore {
   isReady = $state(false);
 
   /**
-   * Whether each list's first read failed, with no entry until it answers. A failed read leaves the
-   * list empty, which a page must not draw as "none": it asks {@link readFailed}. A later read or
-   * live update that lands clears it.
+   * Whether each list's latest read failed, with no entry until it answers. A failed first read
+   * leaves the list empty, which a page must not draw as "none": it asks {@link readFailed}. A
+   * failed backfill leaves the rows the list holds, which are then known to lack what it missed. A
+   * later read or live update that lands clears it.
    */
   private failed = $state<Partial<Record<ReadList, boolean>>>({});
 
-  /** True when the first read of any of these lists failed and nothing has answered it since. */
+  /** True when the latest read of any of these lists failed and nothing has answered it since. */
   readFailed(...lists: ReadList[]): boolean {
     return lists.some((list) => this.failed[list]);
   }
@@ -290,6 +300,11 @@ export class RealtimeStore {
   /** A read that fails after something answered the list does not undo the answer. */
   private markFailed(list: ReadList): void {
     this.failed[list] ??= true;
+  }
+
+  /** A backfill misses data the list holds nothing of, so it fails a list that had answered. */
+  private markBackfillFailed(list: ReadList): void {
+    this.failed[list] = true;
   }
 
   /**
@@ -400,7 +415,7 @@ export class RealtimeStore {
   }
 
   /**
-   * Reads again every list whose first read failed. The rows merge with any a live update brought
+   * Reads again every list whose latest read failed. The rows merge with any a live update brought
    * meanwhile, as do the readings. The notifications are replaced rather than merged, so their
    * re-read lands only while the list is still failed: a newer read may have loaded it, with a push
    * or a mark-read the older answer lacks. The trackers are re-read by `refreshTrackers` beside
@@ -967,8 +982,8 @@ export class RealtimeStore {
       cap: number
     ): T[] => {
       const next = withRecordEvent<T>(records, action, event, windowStart, cap);
-      if (next.length > 0) this.markLoaded(list);
       if (next !== records) {
+        if (unseenById(records, next).length > 0) this.markLoaded(list);
         this.treatmentRevision++;
         if (action !== "delete") this.advanceBackfillCursor();
       }
@@ -1669,22 +1684,36 @@ export class RealtimeStore {
       const reservoirRefresh = this.refreshCurrentTherapyState();
       const [entries, boluses, carbIntakes, bgChecks, notes, devEvents, newApsSnapshots] =
         await Promise.all([
-          sensorGlucoseClient()
-            .getTrusted(backfillFromDate, nowDate, ENTRY_CAP)
-            .then((r) => (r.data ?? []).map(sensorGlucoseToEntry))
-            .catch((): Entry[] => []),
-          this.backfillRead(bolusClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)),
-          this.backfillRead(carbIntakeClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)),
-          this.backfillRead(bgCheckClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)),
-          this.backfillRead(noteClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)),
-          this.backfillRead(deviceEventClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)),
-          this.backfillRead(apsSnapshotClient().getAll(backfillFromDate, nowDate, 20)),
+          answerOf(
+            "glucose backfill",
+            sensorGlucoseClient()
+              .getTrusted(backfillFromDate, nowDate, ENTRY_CAP)
+              .then((r) => (r.data ?? []).map(sensorGlucoseToEntry)),
+            []
+          ),
+          backfillRows("boluses", bolusClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)),
+          backfillRows(
+            "carbIntakes",
+            carbIntakeClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
+          ),
+          backfillRows(
+            "bgChecks",
+            bgCheckClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
+          ),
+          backfillRows("notes", noteClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)),
+          backfillRows(
+            "deviceEvents",
+            deviceEventClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
+          ),
+          backfillRows("apsSnapshots", apsSnapshotClient().getAll(backfillFromDate, nowDate, 20)),
         ]);
       await reservoirRefresh;
 
       let backfilledCount = 0;
 
-      if (entries.length > 0) {
+      if (entries === null) {
+        this.markBackfillFailed("glucose");
+      } else if (entries.length > 0) {
         this.markLoaded("glucose");
         backfilledCount += unseenEntries(this.entries, entries).length;
         this.entries = withUnseenEntries(this.entries, entries, ENTRY_CAP);
@@ -1749,23 +1778,26 @@ export class RealtimeStore {
     }
   }
 
-  /** Merges a backfill's rows into a held array and returns how many the array did not hold. */
+  /**
+   * Merges a backfill's rows into a held array and returns how many the array did not hold. A
+   * failed read (null) marks the list failed and merges nothing. An empty answer covers only the
+   * backfill's window, not what a failed read missed, so it leaves a failed mark in place.
+   */
   private backfillList<T extends { id?: string; mills?: number }>(
     list: RowList,
     held: T[],
-    read: T[],
+    read: T[] | null,
     cap: number,
     hold: (rows: T[]) => void
   ): number {
+    if (read === null) {
+      this.markBackfillFailed(list);
+      return 0;
+    }
     if (read.length === 0) return 0;
     this.markLoaded(list);
     hold(withUnseen(held, read, cap));
     return unseenById(held, read).length;
-  }
-
-  /** A backfill read's rows. A failed read brings none, which leaves the list as it was. */
-  private backfillRead<T>(read: Promise<{ data?: T[] }>): Promise<T[]> {
-    return read.then((r) => r.data ?? []).catch((): T[] => []);
   }
 
   /** Any realtime event, whether or not it changed a held array. */
