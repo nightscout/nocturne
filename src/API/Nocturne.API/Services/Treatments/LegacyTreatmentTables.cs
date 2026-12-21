@@ -996,10 +996,11 @@ internal static class LegacyTreatmentTables
     /// <summary>
     /// The Notes beside one of <paramref name="spans"/> that a delete of the span takes with it: those of
     /// <paramref name="source"/> (<see cref="NotesServedWithSpans"/>) and those with no data source, which
-    /// is what a v1 upload that sent none stores beside a span sourced from its <c>enteredBy</c>.
+    /// is what a v1 upload that sent none stores beside a span sourced from its <c>enteredBy</c> or stored
+    /// with no source.
     /// </summary>
     internal static IQueryable<NoteEntity> NotesDeletedWithSpans(
-        NocturneDbContext context, string source, IQueryable<StateSpanEntity> spans) =>
+        NocturneDbContext context, string? source, IQueryable<StateSpanEntity> spans) =>
         NotesKeyedBy(context.Notes.Where(n => n.DataSource == source || n.DataSource == null), spans.Select(s => s.LegacyId!));
 
     /// <summary>

@@ -680,13 +680,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// Who wrote a treatment's span: its data source, else its uploader, else the <c>app</c> a v3
-    /// upload names (AAPS sends no <c>enteredBy</c> there).
+    /// upload names (AAPS sends no <c>enteredBy</c> there), else no one, so the uploader that sends the
+    /// span again claims it (<see cref="StoredDataSourceExtensions"/>).
     /// </summary>
-    private static string SpanSource(Treatment treatment) =>
+    private static string? SpanSource(Treatment treatment) =>
         treatment.DataSource
         ?? treatment.EnteredBy
-        ?? UploadedAppFields.AppOf(treatment)
-        ?? "nightscout";
+        ?? UploadedAppFields.AppOf(treatment);
 
     #endregion
 
@@ -3048,8 +3048,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         await using var db = await _contexts.CreateAsync(ct);
         var deleted = 0;
-        foreach (var bySource in spans.Where(s => s.Source is not null && s.OriginalId is not null)
-                     .GroupBy(s => s.Source!))
+        foreach (var bySource in spans.Where(s => s.OriginalId is not null).GroupBy(s => s.Source))
         {
             var forms = LegacyIdCase.LookupForms([.. bySource.Select(s => s.OriginalId!)]);
             var served = db.StateSpans.IncludingDeleted().Where(s => s.Source == bySource.Key && forms.Contains(s.LegacyId!));

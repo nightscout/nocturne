@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
@@ -713,6 +714,8 @@ public class StateSpanRepository : IStateSpanRepository
                     governing.State = sent.State ?? string.Empty;
                     governing.StartTimestamp = sent.StartTimestamp;
                 }
+                else if (EditedUpstream(governing))
+                    governing.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(governing, sent));
                 else
                     governing.UpsertKeepingSyncKey(() => StateSpanMapper.UpdateEntity(governing, sent));
 
@@ -866,6 +869,15 @@ public class StateSpanRepository : IStateSpanRepository
         : row.Source != span.Source ? KeyedWrite.Nothing
         : row.Category != span.Category.ToString() ? KeyedWrite.TimesAndState
         : KeyedWrite.Whole;
+
+    /// <summary>
+    /// Whether a Nightscout pull writing over <paramref name="row"/> applies an edit made upstream to a record
+    /// write-back may have sent, which keeps the record's own source and so never claims it. The pull writes only
+    /// the edits of such a record, never its echoes (<see cref="LegacyWireIdLookups.MaySend"/>).
+    /// </summary>
+    private static bool EditedUpstream(StateSpanEntity row) =>
+        NightscoutPull.IsUnderWay
+        && LegacyWireIdLookups.MaySend(row.WriteBackSentFingerprint, row.WrittenLive, row.Source, DataSources.NightscoutConnector);
 
     /// <summary><paramref name="row"/> as <see cref="KeyedWrite.TimesAndState"/> leaves it once <paramref name="span"/> is written.</summary>
     private static StateSpan TimesAndStateOf(StateSpanEntity row, StateSpan span)

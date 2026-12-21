@@ -42,9 +42,30 @@ public class ActivityStateSpanMapperSourceTests
     }
 
     [Fact]
-    public void ToStateSpan_falls_back_to_nightscout_when_neither_is_present()
+    public void ToStateSpan_stores_no_source_when_neither_is_present()
     {
-        ActivityStateSpanMapper.ToStateSpan(Exercise()).Source.Should().Be("nightscout");
+        ActivityStateSpanMapper.ToStateSpan(Exercise()).Source.Should().BeNull();
+    }
+
+    [Fact]
+    public void ToActivity_serves_a_span_with_no_source_as_entered_by_nightscout()
+    {
+        var span = ActivityStateSpanMapper.ToStateSpan(Exercise());
+        span.Metadata = new Dictionary<string, object> { ["notes"] = "morning walk" };
+
+        var activity = ActivityStateSpanMapper.ToActivity(span)!;
+
+        activity.EnteredBy.Should().Be("nightscout");
+        activity.DataSource.Should().BeNull();
+    }
+
+    [Fact]
+    public void ToActivity_serves_a_span_with_no_source_and_no_metadata_as_entered_by_nightscout()
+    {
+        var span = ActivityStateSpanMapper.ToStateSpan(Exercise());
+
+        span.Metadata.Should().BeNull("the metadata read block is skipped, so the initializer serves the name");
+        ActivityStateSpanMapper.ToActivity(span)!.EnteredBy.Should().Be("nightscout");
     }
 
     [Fact]
