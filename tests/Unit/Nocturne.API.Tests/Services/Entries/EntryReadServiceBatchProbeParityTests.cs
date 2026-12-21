@@ -49,7 +49,7 @@ public class EntryReadServiceBatchProbeParityTests : IDisposable
         _sut = new EntryReadService(
             new SensorGlucoseRepository(
                 factory, new Mock<IDuplicateLinker>().Object, audit,
-                NullLogger<SensorGlucoseRepository>.Instance),
+                NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System),
             new MeterGlucoseRepository(factory, audit, NullLogger<MeterGlucoseRepository>.Instance),
             new CalibrationRepository(factory, audit, NullLogger<CalibrationRepository>.Instance),
             new DemoReadScope(demoMode.Object, new SettableTenantAccessor()), Mock.Of<IDecomposedEntryKeys>(),

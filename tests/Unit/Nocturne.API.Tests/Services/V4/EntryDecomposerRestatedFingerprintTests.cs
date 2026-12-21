@@ -36,7 +36,7 @@ public class EntryDecomposerRestatedFingerprintTests : IDisposable
         var audit = new TestAuditActor();
         _decomposer = EntryDecomposerDoubles.Build(
             sensorGlucose: new SensorGlucoseRepository(
-                factory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance),
+                factory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System),
             meterGlucose: new MeterGlucoseRepository(factory, audit, NullLogger<MeterGlucoseRepository>.Instance),
             calibration: new CalibrationRepository(factory, audit, NullLogger<CalibrationRepository>.Instance),
             audit: audit);

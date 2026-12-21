@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
@@ -30,6 +31,7 @@ public class SensorGlucoseRepositoryLastReadingTests : IDisposable
     private static readonly Guid TestTenantId = Guid.Parse("00000000-0000-0000-0000-000000000002");
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 8, 2, 0, 0, 0, TimeSpan.Zero));
     private readonly SensorGlucoseRepository _repo;
 
     public SensorGlucoseRepositoryLastReadingTests()
@@ -42,7 +44,7 @@ public class SensorGlucoseRepositoryLastReadingTests : IDisposable
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
             new TestAuditActor(),
-            NullLogger<SensorGlucoseRepository>.Instance);
+            NullLogger<SensorGlucoseRepository>.Instance, _clock);
     }
 
     public void Dispose()
@@ -121,18 +123,15 @@ public class SensorGlucoseRepositoryLastReadingTests : IDisposable
     }
 
     [Fact]
-    public async Task FutureDatedReadings_ClampToWallClock()
+    public async Task FutureDatedReadings_ClampToTheClock()
     {
         // Advance-only would let one future-dated reading (device clock skew, a double-applied
         // timezone offset) pin the column ahead of now for good — silently disabling the
         // staleness and signal-loss evaluators that compare "now - LastReadingAt".
-        var before = DateTime.UtcNow;
-        await _repo.BulkCreateAsync([Reading(before.AddYears(1))], WriteOrigin.Live);
-        var after = DateTime.UtcNow;
+        var now = _clock.GetUtcNow().UtcDateTime;
 
-        var lastReading = TenantLastReading();
-        lastReading.Should().NotBeNull();
-        lastReading!.Value.Should().BeOnOrAfter(before).And.BeOnOrBefore(after,
-            "a future reading timestamp must clamp to the wall clock");
+        await _repo.BulkCreateAsync([Reading(now.AddYears(1))], WriteOrigin.Live);
+
+        TenantLastReading().Should().Be(now);
     }
 }

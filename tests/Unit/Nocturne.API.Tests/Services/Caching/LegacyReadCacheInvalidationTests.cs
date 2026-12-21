@@ -314,6 +314,7 @@ public class LegacyReadCacheInvalidationTests : IDisposable
             .AddSingleton<INocturneDbContextFactory>(new TestNocturneDbContextFactory(_context))
             .AddSingleton(Mock.Of<IDuplicateLinker>())
             .AddSingleton<IAuditContext>(new SystemAuditContext())
+            .AddSingleton(TimeProvider.System)
             .AddSingleton<ILegacyReadCacheInvalidation>(_written)
             .AddSingleton(_written.AsRecordChanges())
             .BuildServiceProvider();

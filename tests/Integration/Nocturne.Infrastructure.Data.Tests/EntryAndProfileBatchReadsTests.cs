@@ -264,7 +264,7 @@ public class EntryAndProfileBatchReadsTests(RlsCompletenessFixture fx)
     };
 
     private static SensorGlucoseRepository Readings(Store store) =>
-        new(store.Factory, Mock.Of<IDuplicateLinker>(), new SystemAuditContext(), NullLogger<SensorGlucoseRepository>.Instance);
+        new(store.Factory, Mock.Of<IDuplicateLinker>(), new SystemAuditContext(), NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
 
     private static SensorGlucose Reading(string? legacyId, int minute, double mgdl = 100, Guid? correlationId = null) => new()
     {

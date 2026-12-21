@@ -41,7 +41,7 @@ public class ReadingArrivalTests : IDisposable
             new TestNocturneDbContextFactory(_context),
             Mock.Of<IDuplicateLinker>(),
             new TestAuditActor(),
-            NullLogger<SensorGlucoseRepository>.Instance);
+            NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
     }
 
     public void Dispose()
