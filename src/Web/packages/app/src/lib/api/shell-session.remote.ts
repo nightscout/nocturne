@@ -1,5 +1,6 @@
 import { query, getRequestEvent } from "$app/server";
 import { error } from "@sveltejs/kit";
+import { getStatus } from "#lib/api/generated/status.generated.remote.js";
 import { isApiOutage } from "#lib/server/api-outage.js";
 import { readPermissions } from "#lib/server/resolve-permissions.js";
 
@@ -20,7 +21,7 @@ export const getShellSession = query(async () => {
   try {
     const [permissions, status] = await Promise.all([
       readPermissions(locals),
-      locals.isShareHost ? readShareStatus(locals) : null,
+      locals.isShareHost ? readShareStatus() : null,
     ]);
 
     return {
@@ -37,9 +38,9 @@ export const getShellSession = query(async () => {
   }
 });
 
-async function readShareStatus(locals: App.Locals) {
+async function readShareStatus() {
   try {
-    return await locals.apiClient.status.getStatus();
+    return await getStatus();
   } catch (e) {
     if (isApiOutage(e)) throw e;
     return { anonymousReadAccess: false };
