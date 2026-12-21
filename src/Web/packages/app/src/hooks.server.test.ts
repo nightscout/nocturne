@@ -3,6 +3,7 @@ import type { RequestEvent } from "@sveltejs/kit";
 // @ts-expect-error SvelteKit publishes no types for this entry point.
 import * as kitInternal from "@sveltejs/kit/internal/server";
 import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
+import { SETUP_TENANT_COOKIE } from "#lib/server/request-host.js";
 import { clearSessionCache } from "#lib/server/session-cache.js";
 import type { ServerHttpClientOptions } from "#lib/server/api-client-factory.js";
 
@@ -63,6 +64,8 @@ vi.mock("$app/env/private", () => ({
 
 const getSession = vi.fn();
 const getStatus = vi.fn();
+const getUploaderSetup = vi.fn();
+const getServicesOverview = vi.fn();
 const clientOptions: (ServerHttpClientOptions | undefined)[] = [];
 
 // Every API client the hooks build (session, status probe, per-request) answers from these. Raw
@@ -74,7 +77,11 @@ vi.mock("#lib/server/api-client-factory.js", async (importOriginal) => ({
     clientOptions.push(options);
     return {
       oidc: { getSession: () => getSession() },
-      status: { getStatus: () => getStatus() },
+      status: { getStatus: () => getStatus(options) },
+      services: {
+        getUploaderSetup: () => getUploaderSetup(options),
+        getServicesOverview: () => getServicesOverview(options),
+      },
     };
   },
 }));
@@ -172,6 +179,8 @@ beforeEach(() => {
   clearSessionCache();
   getSession.mockReset();
   getStatus.mockReset();
+  getUploaderSetup.mockReset();
+  getServicesOverview.mockReset();
   getSession.mockResolvedValue({ isAuthenticated: true, subjectId: "s1", name: "Sam" });
   clientOptions.length = 0;
   cookieWrites.length = 0;
@@ -533,12 +542,155 @@ describe("hooks — the status probe", () => {
     expect(getStatus).toHaveBeenCalledTimes(1);
   });
 
+  it("names no forwarded host when the request names none", async () => {
+    getStatus.mockResolvedValue({ status: "setup_required", tenantSlug: null });
+    const event = Object.assign(requestEvent(freshHost(), "/", signedIn), {
+      request: new Request("https://internal/"),
+    });
+
+    await run(event);
+
+    expect(getStatus).toHaveBeenCalledWith({ extraHeaders: { "X-Forwarded-Proto": "https" } });
+  });
+
   it("does not probe the pages a failed probe redirects to", async () => {
     getStatus.mockRejectedValue({ status: 503, response: "{}" });
 
     const { response } = await run(requestEvent(freshHost(), "/setup", signedIn));
 
     expect(response.status).toBe(200);
+  });
+});
+
+describe("hooks: the host the setup wizard's calls name", () => {
+  const SETUP_TENANT = "acme";
+  const inSetup = { ...signedIn, [SETUP_TENANT_COOKIE]: SETUP_TENANT };
+
+  const forwardedHost = (options: ServerHttpClientOptions | undefined) =>
+    options?.extraHeaders?.["X-Forwarded-Host"];
+
+  /** The status the API answers on each host, as the tenant it resolves there. */
+  function apiResolves(tenantOn: (host: string | undefined) => string | null) {
+    getStatus.mockImplementation(async (options?: ServerHttpClientOptions) => ({
+      status: "ok",
+      tenantSlug: tenantOn(forwardedHost(options)),
+    }));
+  }
+
+  /** A wizard step's remote call for the uploader setup and the services overview. */
+  async function wizardCall(host: string, cookies: Record<string, string> = inSetup) {
+    const event = Object.assign(
+      requestEvent(
+        host,
+        "/_app/remote/abc123/getUploaderSetup",
+        cookies,
+        "/(unauthenticated)/setup"
+      ),
+      { isRemoteRequest: true }
+    );
+    const state = {
+      tracing: { record_span: ({ fn }: { fn: (span: unknown) => unknown }) => fn({}) },
+    };
+    await withRequestStore({ event, state }, () =>
+      handle({
+        event,
+        resolve: async (resolved) => {
+          await resolved.locals.apiClient.services.getUploaderSetup("xdrip");
+          await resolved.locals.apiClient.services.getServicesOverview();
+          return new Response("{}");
+        },
+      })
+    );
+    return {
+      uploaderSetup: forwardedHost(getUploaderSetup.mock.calls.at(-1)?.[0]),
+      servicesOverview: forwardedHost(getServicesOverview.mock.calls.at(-1)?.[0]),
+    };
+  }
+
+  it("names the apex of a single-site install, which already resolves the new tenant", async () => {
+    const apex = freshHost();
+    apiResolves((host) => (host === apex ? SETUP_TENANT : null));
+
+    const called = await wizardCall(apex);
+
+    expect(called).toEqual({ uploaderSetup: apex, servicesOverview: apex });
+  });
+
+  it("names the new tenant's host on a multi-site install, whose apex resolves no tenant", async () => {
+    const apex = freshHost();
+    apiResolves((host) => (host === `${SETUP_TENANT}.${apex}` ? SETUP_TENANT : null));
+
+    const called = await wizardCall(apex);
+
+    const tenantHost = `${SETUP_TENANT}.${apex}`;
+    expect(called).toEqual({ uploaderSetup: tenantHost, servicesOverview: tenantHost });
+  });
+
+  it("names the new tenant's host when the apex resolves another tenant", async () => {
+    const apex = freshHost();
+    apiResolves(() => "other");
+
+    expect((await wizardCall(apex)).uploaderSetup).toBe(`${SETUP_TENANT}.${apex}`);
+  });
+
+  it("names the new tenant's host while the apex status cannot be read", async () => {
+    // The apex answers 503 setup_required until the new tenant's owner is registered.
+    const apex = freshHost();
+    getStatus.mockRejectedValue({ status: 503, response: '{"error":"setup_required"}' });
+
+    expect((await wizardCall(apex)).uploaderSetup).toBe(`${SETUP_TENANT}.${apex}`);
+  });
+
+  it("asks the apex for its status, as no one", async () => {
+    const apex = freshHost();
+    apiResolves(() => SETUP_TENANT);
+
+    await wizardCall(apex);
+
+    const asked = getStatus.mock.calls.map(([options]) => options as ServerHttpClientOptions);
+    expect(asked).toEqual([
+      { extraHeaders: { "X-Forwarded-Host": apex, "X-Forwarded-Proto": "https" } },
+    ]);
+  });
+
+  it("answers the next wizard call from the apex's ready status within the TTL", async () => {
+    const apex = freshHost();
+    apiResolves(() => SETUP_TENANT);
+    await wizardCall(apex);
+    getStatus.mockClear();
+
+    const called = await wizardCall(apex);
+
+    expect(getStatus).not.toHaveBeenCalled();
+    expect(called.uploaderSetup).toBe(apex);
+  });
+
+  it("asks no status without the setup cookie", async () => {
+    const apex = freshHost();
+
+    const called = await wizardCall(apex, signedIn);
+
+    expect(getStatus).not.toHaveBeenCalled();
+    expect(called.uploaderSetup).toBe(apex);
+  });
+
+  it("asks no status on a share host, and names it unchanged", async () => {
+    const share = "k7m2q9x4r3wt.share.nocturne.test";
+
+    const called = await wizardCall(share);
+
+    expect(getStatus).not.toHaveBeenCalled();
+    expect(called.uploaderSetup).toBe(share);
+  });
+
+  it("makes one status call for a page on a single-site apex, shared with the probe", async () => {
+    const apex = freshHost();
+    apiResolves(() => SETUP_TENANT);
+
+    const { layoutStatus } = await run(requestEvent(apex, "/", inSetup));
+
+    expect(getStatus).toHaveBeenCalledTimes(1);
+    expect(layoutStatus).toMatchObject({ tenantSlug: SETUP_TENANT });
   });
 });
 
