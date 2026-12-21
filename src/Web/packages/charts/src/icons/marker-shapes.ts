@@ -3,7 +3,7 @@
  * cannot drift apart.
  *
  * A triangle from trianglePoints is anchored on its apex, which is what a marker points at. The
- * treatment pair is the exception and anchors on the base — see <see>CARB_MARKER_POINTS</see>.
+ * treatment pair is the exception and anchors on the base; see <see>CARB_MARKER_POINTS</see>.
  */
 export type MarkerDirection = "down" | "up" | "right";
 
@@ -33,8 +33,8 @@ export const MARKER_HEIGHT = 8;
 export const MARKER_HEIGHT_OVERRIDE = 12;
 
 /**
- * The chart's carb and bolus markers rest their bases on the one shared baseline — carbs rise above
- * it, a bolus hangs below — so a meal's pair composes into a single diamond.
+ * The chart's carb and bolus markers rest their bases on the one shared baseline (carbs rise above
+ * it, a bolus hangs below), so a meal's pair composes into a single diamond.
  */
 export const CARB_MARKER_POINTS = trianglePoints(
   "up",
@@ -51,7 +51,7 @@ export function bolusMarkerPoints(height: number): string {
 
 /**
  * Rows for the two amount labels, the carb amount nearest the diamond. They rise clear of every
- * treatment glyph, over the glucose track above — the IOB/COB track is a fifth of the chart
+ * treatment glyph, over the glucose track above: the IOB/COB track is a fifth of the chart
  * (<see>computeTrackLayout</see>), too shallow to hold them.
  *
  * They may not go below the baseline: that track is the chart's last, so its bottom edge is where

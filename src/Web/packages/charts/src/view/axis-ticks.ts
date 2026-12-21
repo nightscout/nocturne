@@ -3,7 +3,7 @@ import { timeHour } from "d3-time";
 /**
  * The part of a scale this needs. Written structurally rather than as layerchart's `AnyScale`,
  * which the package does not export from its root, and loosely enough that `AnyScale` is assignable
- * to it — a `ticks` prop is called with the scale, so a narrower parameter would not typecheck.
+ * to it: a `ticks` prop is called with the scale, so a narrower parameter would not typecheck.
  */
 type TickScale = {
   range: () => unknown[];
@@ -14,7 +14,7 @@ type TickScale = {
  * Ticks for an hour-labelled time axis: the scale's own ticks, thinned to the ones that land on an
  * hour.
  *
- * layerchart derives this itself from `format="hour"`, but only for its built-in format names —
+ * layerchart derives this itself from `format="hour"`, but only for its built-in format names:
  * `filterTicksByFormat` hands a custom formatter's ticks back untouched, so an hour label would
  * repeat on every sub-hour tick. `spacing` mirrors Axis's own default for a bottom placement.
  *
