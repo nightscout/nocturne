@@ -3,6 +3,7 @@ import {
   type BasalDeliveryOrigin,
   type MissingTherapySetting,
   type DeviceEventType,
+  type LegacyConsumableKind,
   type SystemEventType,
   type StateSpanCategory,
   type ChartSpanKind,
@@ -74,6 +75,7 @@ export interface CarbMarkerData {
 export interface DeviceEventMarkerData {
   time: Date;
   eventType?: DeviceEventType;
+  renewal?: LegacyConsumableKind;
   color: string;
   treatmentId?: string;
   isInferred?: boolean;

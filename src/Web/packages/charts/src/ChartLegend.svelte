@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { DeviceEventType, PumpModeState, type SystemEventType } from "./enums.js";
+  import { LegacyConsumableKind, PumpModeState, type SystemEventType } from "./enums.js";
   import TextureSwatch from "./print/TextureSwatch.svelte";
   import BgCheckSwatch from "./legend/BgCheckSwatch.svelte";
   import SensorErrorSwatch from "./legend/SensorErrorSwatch.svelte";
@@ -10,10 +10,7 @@
   import type { LegendToggle } from "./options.js";
   import SystemEventIcon from "./icons/SystemEventIcon.svelte";
   import PumpModeIcon from "./icons/PumpModeIcon.svelte";
-  import SensorIcon from "./icons/SensorIcon.svelte";
-  import SiteChangeIcon from "./icons/SiteChangeIcon.svelte";
-  import ReservoirIcon from "./icons/ReservoirIcon.svelte";
-  import BatteryIcon from "./icons/BatteryIcon.svelte";
+  import { renewalIcons } from "./icons/renewal-icons.js";
   import BolusIcon from "./icons/BolusIcon.svelte";
   import CarbsIcon from "./icons/CarbsIcon.svelte";
   import Clock from "@lucide/svelte/icons/clock";
@@ -21,7 +18,8 @@
   import { bgPatternClass } from "./print/patterns.js";
 
   interface DeviceEventMarker {
-    eventType?: string;
+    renewal?: LegacyConsumableKind;
+    color: string;
   }
 
   interface SystemEvent {
@@ -225,10 +223,14 @@
   ></div>{/snippet}
 {#snippet bolusIconSnippet()}<BolusIcon size={16} />{/snippet}
 {#snippet carbsIconSnippet()}<CarbsIcon size={16} />{/snippet}
-{#snippet sensorIcon()}<SensorIcon size={16} color={ink("var(--glucose-in-range)")} />{/snippet}
-{#snippet siteIcon()}<SiteChangeIcon size={16} color={ink("var(--insulin-bolus)")} />{/snippet}
-{#snippet reservoirIcon()}<ReservoirIcon size={16} color={ink("var(--insulin-basal)")} />{/snippet}
-{#snippet batteryIcon()}<BatteryIcon size={16} color={ink("var(--carbs)")} />{/snippet}
+{#snippet renewalIndicator(renewal: LegacyConsumableKind, label: string)}
+  {@const marker = deviceEventMarkers.find((m) => m.renewal === renewal)}
+  {#if marker}
+    {@const Icon = renewalIcons[renewal]}
+    {#snippet icon()}<Icon size={16} color={ink(marker.color)} />{/snippet}
+    {@render legendIndicator(icon, label)}
+  {/if}
+{/snippet}
 
 <!-- Paper-only keys, for marks the screen names in a tooltip. -->
 {#snippet printKey(swatch: Snippet, label: string)}
@@ -341,18 +343,10 @@
   {/if}
 
   <!-- Device event legend items (only show if present in current view) -->
-  {#if deviceEventMarkers.some((m) => m.eventType === DeviceEventType.SensorStart || m.eventType === DeviceEventType.SensorChange)}
-    {@render legendIndicator(sensorIcon, labels.sensor)}
-  {/if}
-  {#if deviceEventMarkers.some((m) => m.eventType === DeviceEventType.SiteChange)}
-    {@render legendIndicator(siteIcon, labels.site)}
-  {/if}
-  {#if deviceEventMarkers.some((m) => m.eventType === DeviceEventType.InsulinChange)}
-    {@render legendIndicator(reservoirIcon, labels.reservoir)}
-  {/if}
-  {#if deviceEventMarkers.some((m) => m.eventType === DeviceEventType.PumpBatteryChange)}
-    {@render legendIndicator(batteryIcon, labels.battery)}
-  {/if}
+  {@render renewalIndicator(LegacyConsumableKind.Sensor, labels.sensor)}
+  {@render renewalIndicator(LegacyConsumableKind.Site, labels.site)}
+  {@render renewalIndicator(LegacyConsumableKind.Reservoir, labels.reservoir)}
+  {@render renewalIndicator(LegacyConsumableKind.PumpBattery, labels.battery)}
 
   <!-- Pump mode toggle with expandable dropdown -->
   {#if !omitted.includes("pumpModes")}

@@ -285,7 +285,8 @@ public sealed class ClockFaceDataService(
             [
                 .. read.DeviceEventMarkers.Select(m => new DeviceEventMarkerDto
                 {
-                    Time = m.Time, EventType = m.EventType, Color = m.Color, IsInferred = m.IsInferred,
+                    Time = m.Time, EventType = m.EventType, Color = m.Color, Renewal = m.Renewal,
+                    IsInferred = m.IsInferred,
                 }),
             ];
         }

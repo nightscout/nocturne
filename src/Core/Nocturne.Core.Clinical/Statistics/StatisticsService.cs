@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
+using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.Statistics;
@@ -3660,15 +3661,10 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             BucketSizeMinutes = bucketSizeMinutes,
         };
 
-        // Filter for site changes and pod changes
-        var siteChanges = deviceEvents
-            .Where(e =>
-                e.EventType == DeviceEventType.SiteChange
-                || e.EventType == DeviceEventType.PodChange
-                || e.EventType == DeviceEventType.CannulaChange
-            )
-            .OrderBy(e => e.Mills)
-            .ToList();
+        var siteChanges = EventAnchors.Merged(
+            deviceEvents.Where(e => DeviceRenewals.Site.Contains(e.EventType)).Select(e => e.Mills),
+            EventAnchorKind.SiteChange
+        );
 
         result.SiteChangeCount = siteChanges.Count;
 

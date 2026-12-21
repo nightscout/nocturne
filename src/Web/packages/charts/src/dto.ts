@@ -5,6 +5,7 @@ import type {
   MissingTherapySetting,
   ChartSpanKind,
   DeviceEventType,
+  LegacyConsumableKind,
   MealPeriod,
   StateSpanCategory,
   SystemEventCategory,
@@ -72,6 +73,7 @@ export interface DeviceEventMarkerDto {
   notes?: string | undefined;
   treatmentId?: string | undefined;
   color?: ChartColor;
+  renewal?: LegacyConsumableKind | undefined;
   isInferred?: boolean;
 }
 

@@ -515,6 +515,24 @@ public class ChartDataServiceTests
             result[3].EventType.Should().Be(DeviceEventType.TransmitterSensorInsert);
             result[3].Color.Should().Be(ChartColor.MutedForeground);
         }
+
+        [Theory]
+        [InlineData(DeviceEventType.PodChange, LegacyConsumableKind.Site)]
+        [InlineData(DeviceEventType.SensorChange, LegacyConsumableKind.Sensor)]
+        [InlineData(DeviceEventType.ReservoirChange, LegacyConsumableKind.Reservoir)]
+        [InlineData(DeviceEventType.PumpBatteryChange, LegacyConsumableKind.PumpBattery)]
+        [InlineData(DeviceEventType.SensorStop, null)]
+        public void DeviceEvent_CarriesWhatItRenews(DeviceEventType kind, LegacyConsumableKind? renewal)
+        {
+            var deviceEvents = new List<DeviceEvent>
+            {
+                new() { EventType = kind, Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(TestMills).UtcDateTime },
+            };
+
+            var result = ChartDataService.BuildDeviceEventMarkers(deviceEvents);
+
+            result.Should().ContainSingle().Which.Renewal.Should().Be(renewal);
+        }
     }
 
     #endregion

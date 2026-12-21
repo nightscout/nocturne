@@ -16,12 +16,7 @@
     type ProfileLanes,
   } from "#lib/api/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
-  import {
-    BatteryIcon,
-    ReservoirIcon,
-    SensorIcon,
-    SiteChangeIcon,
-  } from "#lib/components/icons/index.js";
+  import { renewalIcons } from "@nocturne/charts/icons";
   import {
     bgLabel,
     formatDateTimeCompact,
@@ -217,19 +212,6 @@
     }
   }
 
-  function renewalIcon(renewal: LegacyConsumableKind) {
-    switch (renewal) {
-      case LegacyConsumableKind.Sensor:
-        return SensorIcon;
-      case LegacyConsumableKind.Site:
-        return SiteChangeIcon;
-      case LegacyConsumableKind.Reservoir:
-        return ReservoirIcon;
-      case LegacyConsumableKind.PumpBattery:
-        return BatteryIcon;
-    }
-  }
-
   const deviceMarkers = $derived(
     (deviceEvents ?? []).map((e) => ({
       id: e.id,
@@ -237,7 +219,9 @@
       title: renewalTitle(e.renewal),
     }))
   );
-  const iconOf = $derived(new Map((deviceEvents ?? []).map((e) => [e.id, renewalIcon(e.renewal)])));
+  const iconOf = $derived(
+    new Map((deviceEvents ?? []).map((e) => [e.id, renewalIcons[e.renewal]]))
+  );
 
   let plot = $state<HTMLDivElement | null>(null);
   let hoverAt = $state<number | null>(null);
