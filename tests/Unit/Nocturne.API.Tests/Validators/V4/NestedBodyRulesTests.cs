@@ -38,6 +38,13 @@ public class NestedBodyRulesTests
     }
 
     [Fact]
+    public void An_entry_with_no_food_has_no_food_to_refuse()
+    {
+        Errors(new ConnectorFoodEntryImportValidator(), new ConnectorFoodEntryImport { Food = null })
+            .Should().BeEmpty();
+    }
+
+    [Fact]
     public void A_forwarded_discrepancy_detail_longer_than_its_column_is_refused()
     {
         var forwarded = new ForwardedDiscrepancyDto
