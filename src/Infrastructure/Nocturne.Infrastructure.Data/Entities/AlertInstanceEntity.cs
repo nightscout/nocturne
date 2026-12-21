@@ -103,10 +103,9 @@ public class AlertInstanceEntity : ITenantScoped
     public string? RenotifyCause { get; set; }
 
     /// <summary>
-    /// Why delivery for this instance was suppressed at fire time, if applicable.
-    /// One of: <c>dnd</c> (tenant Do Not Disturb mode active and the rule was not allowed
-    /// through). Null when delivery proceeded normally. Used by Replay/History so the user
-    /// can see what they would have been notified of had DND been off.
+    /// The Do Not Disturb scope that silenced the opening (<c>dnd:lows</c>, <c>dnd:highs</c> or
+    /// <c>dnd:all</c>), while nothing has been sent for the instance. Null once a re-notification is
+    /// recorded, and on an instance that was never silenced.
     /// </summary>
     [Column("suppression_reason")]
     [MaxLength(32)]

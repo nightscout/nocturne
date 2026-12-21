@@ -2093,7 +2093,9 @@ channels of one type and destination reach the same place. A row that matches no
 is settled as removed. An unmute does not revive a settled row: a later re-notification writes a
 fresh row when the channel is owed. A row already delivered, failed or expired is left alone, and a
 report of the send that lands first keeps its outcome. A lapse and a release record their level and
-cause in their own writes the same way.
+cause in their own writes the same way. Each of the three writes also clears the mark of an opening
+that Do Not Disturb silenced (`suppression_reason`), so the alert sounds in the app and on a clock
+face once it is sent.
 
 Do Not Disturb, a rule disabled or unreadable, and building the payload gate the send. For a repeat
 they are checked before the write, so a repeat they stop is not recorded: nothing is owed for a send

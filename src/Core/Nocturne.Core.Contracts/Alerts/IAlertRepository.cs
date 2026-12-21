@@ -325,14 +325,20 @@ public interface IAlertRepository
 
     /// <summary>
     /// Marks an alert instance as suppressed at fire time without dispatching deliveries.
-    /// Writes <paramref name="reason"/> to <c>alert_instances.suppression_reason</c> so Replay
-    /// and History can display "would have fired but suppressed" rows. The reasons are the Do Not
-    /// Disturb scopes (<c>DndSuppressionGate.SuppressionReason</c>).
+    /// Writes <paramref name="reason"/> to <c>alert_instances.suppression_reason</c>, which keeps the
+    /// instance out of every alarm that sounds. The reasons are the Do Not Disturb scopes
+    /// (<c>DndSuppressionGate.SuppressionReason</c>).
     /// </summary>
     /// <remarks>
+    /// The mark stands until the instance is sent: each write that records a re-notification
+    /// (<see cref="RecordRepeatAsync"/>, <see cref="EndLapsedSnoozeAsync"/> and
+    /// <see cref="EndSilenceAsync"/> with a <c>renotifyAt</c>) clears it. A re-notification Do Not
+    /// Disturb covers is not recorded, so it leaves the mark.
+    /// <para>
     /// Does nothing to an instance with a delivery row: its dispatch may have reached a channel, and
     /// a late run of its opening (the sweep finishing an opening or a snooze's re-notification that
     /// died) that meets a scope begun since must not record it as silenced, nor drop it from the alarm.
+    /// </para>
     /// </remarks>
     Task MarkInstanceSuppressedAsync(Guid instanceId, string reason, CancellationToken ct);
 

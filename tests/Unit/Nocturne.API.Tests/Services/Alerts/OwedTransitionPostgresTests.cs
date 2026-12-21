@@ -223,6 +223,31 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
                 Rule, excursion, Opened, new SensorContext { LatestValue = 52, LatestTimestamp = Opened, TrendRate = null, LastReadingAt = Opened },
                 Id, late: false, metBy: [], callerCloses: false, CancellationToken.None);
 
+        /// <summary>As <see cref="HandleOpenedAsync"/>, with <paramref name="scope"/> of Do Not Disturb active.</summary>
+        public Task HandleOpenedUnderAsync(IServiceProvider process, Guid excursion, DndScope scope) =>
+            process.GetRequiredService<IExcursionOpenedHandler>().HandleOpenedAsync(
+                Rule, excursion, Opened,
+                new SensorContext
+                {
+                    LatestValue = 52,
+                    LatestTimestamp = Opened,
+                    TrendRate = null,
+                    LastReadingAt = Opened,
+                    ActiveDndScopes = new HashSet<DndScope> { scope },
+                },
+                Id, late: false, metBy: [], callerCloses: false, CancellationToken.None);
+
+        /// <summary>Whether a clock face sounds the excursion.</summary>
+        public async Task<bool> SoundsOnAClockAsync(Guid excursion)
+        {
+            await using var db = Context();
+            var row = await db.AlertExcursions.AsNoTracking()
+                .Include(e => e.AlertRule)
+                .Include(e => e.Instances)
+                .SingleAsync(e => e.Id == excursion);
+            return EngineAlarmRelay.IsAlarming(row, Time.GetUtcNow().UtcDateTime);
+        }
+
         public Task SweepAsync(IServiceProvider process, DateTimeOffset at) =>
             new AlertSweepJob(NullLogger<AlertSweepJob>.Instance).RunAsync(process, Id, at);
 
@@ -560,7 +585,10 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             db.Subjects.Add(new SubjectEntity { Id = muter, Name = "Member" });
             db.AlertExcursionMutes.Add(new AlertExcursionMuteEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant.Id, SubjectId = muter, AlertExcursionId = excursion,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant.Id,
+                SubjectId = muter,
+                AlertExcursionId = excursion,
                 CreatedAt = Opened,
             });
             await db.SaveChangesAsync();
@@ -604,6 +632,52 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
 
         (await tenant.InstancesAsync(excursion)).Single().RenotifyCount.Should().Be(0);
         tenant.Sends.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_alert_opened_under_Do_Not_Disturb_sounds_once_a_repeat_is_sent_after_it_ends()
+    {
+        var tenant = await SeedAsync(AlertRuleSeverity.Warning);
+        await tenant.RenotifyAsync("""{"interval_minutes":5}""");
+        var excursion = await tenant.OpenAsync(renotifyFrom: Opened);
+        var process = tenant.Process();
+        await tenant.HandleOpenedUnderAsync(process, excursion, DndScope.All);
+        tenant.Dnd = new HashSet<DndScope> { DndScope.All };
+
+        tenant.Time.SetUtcNow(Opened.AddMinutes(5));
+        await tenant.CheckRepeatsAsync(process);
+
+        tenant.Sends.Should().Be(0);
+        (await tenant.AlarmingAsync()).Should().BeNull("Do Not Disturb still covers the alert");
+        (await tenant.SoundsOnAClockAsync(excursion)).Should().BeFalse();
+
+        tenant.Dnd = new HashSet<DndScope>();
+        tenant.Time.SetUtcNow(Opened.AddMinutes(6));
+        await tenant.CheckRepeatsAsync(process);
+
+        tenant.Sends.Should().Be(1);
+        (await tenant.AlarmingAsync()).Should().NotBeNull("the alert has been sent");
+        (await tenant.SoundsOnAClockAsync(excursion)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_repeat_of_an_alert_opened_under_Do_Not_Disturb_that_dies_before_its_rows_is_sent_by_the_sweep()
+    {
+        var tenant = await SeedAsync(AlertRuleSeverity.Warning);
+        var excursion = await tenant.OpenAsync();
+        var process = tenant.Process();
+        await tenant.HandleOpenedUnderAsync(process, excursion, DndScope.All);
+        var instance = (await tenant.InstancesAsync(excursion)).Single();
+        instance.SuppressionReason.Should().Be("dnd:all");
+        await tenant.LapseSnoozeAsync(instance.Id);
+        (await tenant.Repository().EndLapsedSnoozeAsync(
+                instance.Id, Opened, silencedAt: null, renotifyAt: Opened, level: 0, renotifyFrom: null, CancellationToken.None))
+            .Should().Be(QuietEnd.EndedHoldingOpening);
+
+        await tenant.SweepAsync(process, AfterLease);
+
+        tenant.Sends.Should().Be(1);
+        (await tenant.AlarmingAsync()).Should().NotBeNull();
     }
 
     [Fact]
@@ -914,13 +988,22 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             var high = Guid.CreateVersion7();
             db.AlertRules.Add(new AlertRuleEntity
             {
-                Id = high, TenantId = tenant.Id, Name = "High", ConditionType = AlertConditionType.Threshold,
-                ConditionParams = """{"schema_version":2,"operator":">","value":250}""", Severity = AlertRuleSeverity.Warning,
-                IsEnabled = true, CreatedAt = Opened, UpdatedAt = Opened,
+                Id = high,
+                TenantId = tenant.Id,
+                Name = "High",
+                ConditionType = AlertConditionType.Threshold,
+                ConditionParams = """{"schema_version":2,"operator":">","value":250}""",
+                Severity = AlertRuleSeverity.Warning,
+                IsEnabled = true,
+                CreatedAt = Opened,
+                UpdatedAt = Opened,
             });
             db.AlertExcursions.Add(new AlertExcursionEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant.Id, AlertRuleId = high, StartedAt = Opened.AddMinutes(-30),
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant.Id,
+                AlertRuleId = high,
+                StartedAt = Opened.AddMinutes(-30),
             });
             await db.SaveChangesAsync();
         }
@@ -1288,8 +1371,12 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         {
             db.AlertRuleChannels.Add(new AlertRuleChannelEntity
             {
-                Id = inApp.Id, TenantId = tenant.Id, AlertRuleId = tenant.Rule.Id,
-                ChannelType = ChannelType.InApp, Destination = inApp.Destination, SortOrder = 1,
+                Id = inApp.Id,
+                TenantId = tenant.Id,
+                AlertRuleId = tenant.Rule.Id,
+                ChannelType = ChannelType.InApp,
+                Destination = inApp.Destination,
+                SortOrder = 1,
             });
             await db.SaveChangesAsync();
         }
