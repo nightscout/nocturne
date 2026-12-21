@@ -67,9 +67,9 @@ public class TreatmentDecomposerOneSourceTests : IDisposable
         DataSource = source,
     };
 
-    private async Task SendSuspendStoredUnderAsync(string? source)
+    private async Task SendSuspendStoredUnderAsync(string? source, string? enteredBy = null)
     {
-        await _decomposer.DecomposeOneAsync(Suspend(source), WriteOrigin.Live);
+        await _decomposer.DecomposeOneAsync(Suspend(source, enteredBy), WriteOrigin.Live);
         await _context.StateSpans.IgnoreQueryFilters().ExecuteDeleteAsync();
         _context.ChangeTracker.Clear();
     }
@@ -304,7 +304,7 @@ public class TreatmentDecomposerOneSourceTests : IDisposable
     [InlineData("aaps")]
     public async Task AReplayedPumpSuspension_GivesItsSpanTheSourceOfItsStoredEvent(string? stored)
     {
-        await SendSuspendStoredUnderAsync(stored);
+        await SendSuspendStoredUnderAsync(stored, enteredBy: "AAPS");
         var eventId = await _context.DeviceEvents.AsNoTracking().Select(e => e.Id).SingleAsync();
 
         await _decomposer.ReplayPumpSuspensionsAsync([eventId], WriteOrigin.Backfill);

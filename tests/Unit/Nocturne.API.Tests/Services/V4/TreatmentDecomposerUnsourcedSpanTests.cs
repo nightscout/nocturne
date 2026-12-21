@@ -108,6 +108,39 @@ public class TreatmentDecomposerUnsourcedSpanTests : IDisposable
         (await SpanAsync()).Source.Should().BeNull();
     }
 
+    public static TheoryData<string, bool> SpanEventTypesByUploaderField()
+    {
+        var data = new TheoryData<string, bool>();
+        foreach (var eventType in SpanEventTypes)
+        {
+            data.Add(eventType, false);
+            data.Add(eventType, true);
+        }
+        return data;
+    }
+
+    /// <summary>
+    /// A resend in the category already stored keeps the span its builder makes, so the builder alone decides
+    /// whether an <c>enteredBy</c> or an app claims it.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SpanEventTypesByUploaderField))]
+    public async Task AnImportedSpanSentAgainWithAnUploaderButNoSource_KeepsNoSource(string eventType, bool viaApp)
+    {
+        Treatment FromTheUploader()
+        {
+            var treatment = Span(eventType, enteredBy: viaApp ? null : "xDrip");
+            if (viaApp)
+                treatment.AdditionalProperties = new Dictionary<string, object> { ["app"] = "AAPS" };
+            return treatment;
+        }
+
+        await ImportAsync(FromTheUploader());
+        await SendAsync(FromTheUploader());
+
+        (await SpanAsync()).Source.Should().BeNull();
+    }
+
     /// <summary>
     /// An <c>enteredBy</c> names who entered the span, not who sent it, so the span is stored with no source, as
     /// the parts of its treatment are, and v1 reads still serve the <c>enteredBy</c>. The connector claims an
