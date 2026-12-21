@@ -339,51 +339,14 @@ public sealed class NocturneClient : IAsyncDisposable
 
     private void HandleDataUpdate(JsonElement data)
     {
-        if (data.TryGetProperty("sgvs", out var sgvs) && sgvs.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var entry in sgvs.EnumerateArray())
-            {
-                var reading = ParseSignalRReading(entry);
-                if (reading is not null) OnGlucoseReading?.Invoke(reading);
-            }
-        }
-
-        if (data.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var entry in data.EnumerateArray())
-            {
-                var reading = ParseSignalRReading(entry);
-                if (reading is not null) OnGlucoseReading?.Invoke(reading);
-            }
-        }
+        foreach (var reading in GlucoseHubEvents.ReadingsFromDataUpdate(data))
+            OnGlucoseReading?.Invoke(reading);
     }
 
     private void HandleStorageCreate(JsonElement data)
     {
-        var reading = ParseSignalRReading(data);
+        var reading = GlucoseHubEvents.ReadingFromCreate(data);
         if (reading is not null) OnGlucoseReading?.Invoke(reading);
-    }
-
-    private static V4GlucoseReading? ParseSignalRReading(JsonElement entry)
-    {
-        if (!entry.TryGetProperty("sgv", out var sgvProp)) return null;
-
-        var direction = Direction.NONE;
-        if (entry.TryGetProperty("direction", out var dirProp) && dirProp.ValueKind == JsonValueKind.String)
-        {
-            if (Enum.TryParse<Direction>(dirProp.GetString(), true, out var parsed))
-                direction = parsed;
-        }
-
-        return new V4GlucoseReading
-        {
-            Sgv = sgvProp.GetDouble(),
-            Direction = direction,
-            TrendRate = entry.TryGetProperty("trendRate", out var rate) ? rate.GetDouble() : null,
-            Delta = entry.TryGetProperty("delta", out var delta) ? delta.GetDouble() : null,
-            Mills = entry.TryGetProperty("mills", out var mills) ? mills.GetInt64()
-                  : entry.TryGetProperty("date", out var date) ? date.GetInt64() : 0,
-        };
     }
 
     private void StartPolling(CancellationToken cancellationToken)
