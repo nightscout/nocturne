@@ -227,7 +227,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                       .Select((form, i) => $"&find[_id][$in][{i}]={Uri.EscapeDataString(form)}"));
         var found = (await FetchDataAsync<Treatment[]>(url, operation, cancellationToken) ?? throw FetchFailed(operation)).ToList();
 
-        foreach (var span in open.Where(span => IsObjectId(span.LegacyId) && !found.Any(t => Names(t, span.LegacyId))))
+        foreach (var span in open.Where(span => MongoObjectId.IsObjectIdAnyCase(span.LegacyId) && !found.Any(t => Names(t, span.LegacyId))))
             found.AddRange(await FindTreatmentByObjectIdAsync(span.LegacyId, span.At, cancellationToken));
 
         return found;

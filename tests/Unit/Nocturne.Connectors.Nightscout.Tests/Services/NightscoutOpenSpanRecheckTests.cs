@@ -634,6 +634,37 @@ public class NightscoutOpenSpanRecheckTests
         harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([StoredGone]);
     }
 
+    /// <summary>An ObjectId stored in upper case is still an ObjectId, so the lookup asks for it and finds the source's copy.</summary>
+    [Fact]
+    public async Task A_stored_treatment_under_an_upper_case_object_id_is_looked_up_by_id_and_kept()
+    {
+        var upper = StoredHidden.ToUpperInvariant();
+        var harness = new Harness("15.0.8");
+        harness.Upstream.Add(Override1, Now.AddMinutes(-10), Carbs);
+        harness.Upstream.Add(StoredHidden, StoredAt, Carbs);
+        harness.Stored = [Override1, upper, StoredGone];
+
+        var result = await harness.SyncAsync();
+
+        result.Success.Should().BeTrue();
+        harness.Upstream.IdReads.Should().Contain(q => q.Contains($"find[_id]={upper}"));
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([StoredGone]);
+    }
+
+    /// <summary>An open span whose id is an upper-case ObjectId is read again by id when the batch read misses it.</summary>
+    [Fact]
+    public async Task An_override_under_an_upper_case_object_id_is_read_again_by_id()
+    {
+        var upper = Override1.ToUpperInvariant();
+        var harness = new Harness("15.0.6");
+        harness.Upstream.Add(Override1, DaysAgo, t => { Indefinite(t); Ended(t); });
+        harness.Open.Add(new StoredTreatmentKey(upper, DaysAgo.UtcDateTime));
+
+        await harness.SyncAsync();
+
+        harness.Upstream.IdReads.Should().Contain(q => q.Contains($"find[_id]={upper}"));
+    }
+
     [Fact]
     public async Task A_stored_treatment_the_range_read_cannot_confirm_gone_is_not_deleted()
     {

@@ -15,15 +15,28 @@ namespace Nocturne.Core.Models;
 /// </summary>
 public static class MongoObjectId
 {
-    /// <summary>The 24-character lowercase-hex shape AAPS's <c>isObjectId()</c> accepts.</summary>
-    public static bool IsObjectId(string? value)
+    /// <summary>
+    /// The 24-character lowercase-hex shape AAPS's <c>isObjectId()</c> accepts. For an id Nocturne
+    /// puts on the wire or sends upstream; an upstream id of another case is matched with
+    /// <see cref="IsObjectIdAnyCase"/>.
+    /// </summary>
+    public static bool IsObjectId(string? value) => IsHex24(value, lowerOnly: true);
+
+    /// <summary>
+    /// The 24-character hex shape in either case, for matching an id an upstream Nightscout or an
+    /// imported document holds, which may be upper or mixed case. An id sent to AAPS is held to
+    /// <see cref="IsObjectId"/>.
+    /// </summary>
+    public static bool IsObjectIdAnyCase(string? value) => IsHex24(value, lowerOnly: false);
+
+    private static bool IsHex24(string? value, bool lowerOnly)
     {
         if (value is null || value.Length != 24)
             return false;
 
         foreach (var c in value)
         {
-            var isHex = c is >= '0' and <= '9' or >= 'a' and <= 'f';
+            var isHex = c is >= '0' and <= '9' or >= 'a' and <= 'f' || (!lowerOnly && c is >= 'A' and <= 'F');
             if (!isHex)
                 return false;
         }
