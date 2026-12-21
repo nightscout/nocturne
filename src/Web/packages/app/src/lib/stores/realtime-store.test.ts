@@ -3200,6 +3200,49 @@ describe("RealtimeStore starting reads", () => {
       });
     });
 
+    describe("a live event, for the readings and a record list alike", () => {
+      async function startFailedHoldingOneEach(): Promise<TestStore> {
+        const store = await start();
+        store.handleCreate({
+          recordType: "bolus",
+          doc: { id: "b-1", mills: Date.now() },
+        } as StorageEvent);
+        setFailed(store, "glucose");
+        setFailed(store, "boluses");
+        return store;
+      }
+
+      const stillFailed = (store: TestStore) => [
+        store.readFailed("glucose"),
+        store.readFailed("boluses"),
+      ];
+
+      it("keeps both failed when it brings only a row each holds", async () => {
+        const store = await startFailedHoldingOneEach();
+
+        store.handleDataUpdate({ data: [store.entries[0]] });
+        store.handleCreate({ recordType: "bolus", doc: store.boluses[0] } as StorageEvent);
+
+        expect(stillFailed(store)).toEqual([true, true]);
+        store.destroy();
+      });
+
+      it("clears both when it brings a row each lacked", async () => {
+        const store = await startFailedHoldingOneEach();
+
+        store.handleDataUpdate({
+          data: [{ _id: "live-2", type: "sgv", sgv: 151, mills: Date.now() }],
+        });
+        store.handleCreate({
+          recordType: "bolus",
+          doc: { id: "b-2", mills: Date.now() },
+        } as StorageEvent);
+
+        expect(stillFailed(store)).toEqual([false, false]);
+        store.destroy();
+      });
+    });
+
     it("keeps a failed notifications list failed when a pushed notification's read fails", async () => {
       const error = quiet();
       api.emptyList.mockRejectedValue(offline());
