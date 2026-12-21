@@ -2,8 +2,7 @@
   import { createTestRealtimeStore, setListRead } from "#lib/test-stubs/test-realtime-store.js";
   import MealsWidget from "./MealsWidget.svelte";
 
-  let { failed = false, grams = [] }: { failed?: boolean; grams?: number[] } =
-    $props();
+  let { failed = false, grams = [] }: { failed?: boolean; grams?: number[] } = $props();
 
   const store = createTestRealtimeStore();
   // svelte-ignore state_referenced_locally
