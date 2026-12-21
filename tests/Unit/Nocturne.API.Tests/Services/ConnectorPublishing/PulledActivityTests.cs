@@ -30,6 +30,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -174,15 +175,56 @@ public class PulledActivityTests : IDisposable
         Writes().Should().ContainSingle();
     }
 
+    /// <summary>
+    /// A Nightscout import stores an activity that names no source, uploader or app with no source, which the
+    /// connector claims when it sends the activity, so the connector's edits and deletes reach it.
+    /// </summary>
+    [Fact]
+    public async Task AnImportedActivityWithNoSource_IsClaimedByThePull_FollowsAnUpstreamEdit_AndGoesWithAnUpstreamDelete()
+    {
+        await _activities.CreateActivitiesAsync([Activity("act-1", 30, source: null)], WriteOrigin.Backfill);
+        (await StoredAsync()).Source.Should().BeNull();
+
+        await PullAsync(30);
+        (await StoredAsync()).Source.Should().Be(Source);
+
+        (await PullRecentAsync(45)).Should().Be(1);
+        Minutes(await StoredAsync()).Should().Be(45);
+
+        var stored = await _publisher.GetStoredActivityIdsAsync(Source, DateTime.MinValue, DateTime.MaxValue);
+        (await _publisher.DeleteActivityAsync(Source, new HashSet<string>(stored.Keys))).Should().Be(1);
+        _context.ChangeTracker.Clear();
+        (await _context.StateSpans.IgnoreQueryFilters().AsNoTracking().SingleAsync(s => s.LegacyId == "act-1"))
+            .DeletedAt.Should().NotBeNull();
+    }
+
+    /// <summary>
+    /// Write-back sent the activity, so Nightscout serves it under the <c>enteredBy</c> a client is served for an
+    /// activity no uploader named, which names no one who sent it to Nocturne.
+    /// </summary>
+    [Fact]
+    public async Task AnActivityWithNoSourceThatWriteBackSent_TakesAnUpstreamEdit_AndKeepsNoSource()
+    {
+        await _activities.CreateActivitiesAsync([Activity("act-1", 30, source: null)], WriteOrigin.Live);
+        Writes().Should().ContainSingle();
+
+        await _publisher.PublishActivityAsync(
+            [Activity("act-1", 45, Source, enteredBy: ActivityStateSpanMapper.UnsourcedEnteredBy)], Source, WriteOrigin.Live);
+
+        var stored = await StoredAsync();
+        (Minutes(stored), stored.Source).Should().Be((45, null));
+    }
+
     private List<RecordedRequest> Writes() => [.. _upstream.Requests.Where(r => r.Method != HttpMethod.Get)];
 
-    private static Activity Activity(string id, double minutes, string source) => new()
+    private static Activity Activity(string id, double minutes, string? source, string? enteredBy = null) => new()
     {
         Id = id,
         Type = "exercise",
         CreatedAt = "2026-03-01T09:00:00.000Z",
         Duration = minutes,
         DataSource = source,
+        EnteredBy = enteredBy,
     };
 
     private Task UploadAsync(double minutes, WriteOrigin origin) =>

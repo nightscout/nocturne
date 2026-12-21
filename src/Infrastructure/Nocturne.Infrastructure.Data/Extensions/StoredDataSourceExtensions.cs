@@ -13,9 +13,10 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// no one uploader (<see cref="DataSources.NamesOneUploader"/>), so a row a Nightscout import stored with no
 /// source or under its own label follows the uploader that sends it again. A row with no source takes any
 /// upload's pair. An import's label gives way only to an upload that names an uploader, so no upload erases it.
-/// A state span uploaded with no source is stored under who entered it or <c>nightscout</c>, each of which names
-/// an uploader, so it is kept. An edit by id (<see cref="EditKeepingSyncKey(ISourcedEntity, Action)"/>) never
-/// claims.
+/// A state span uploaded with no source is stored under who entered it, which names an uploader and is kept, or
+/// with none, which the next uploader to send it claims, unless a Nightscout pull edits one write-back may have sent
+/// (<see cref="Repositories.StateSpanRepository"/>). An edit by id
+/// (<see cref="EditKeepingSyncKey(ISourcedEntity, Action)"/>) never claims.
 /// </remarks>
 public static class StoredDataSourceExtensions
 {

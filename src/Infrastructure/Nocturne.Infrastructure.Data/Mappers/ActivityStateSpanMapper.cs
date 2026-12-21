@@ -20,6 +20,11 @@ public static class ActivityStateSpanMapper
     private const string MotionClassKey = "class";
 
     /// <summary>
+    /// The <c>enteredBy</c> a Nightscout client is served for an activity span that no uploader named.
+    /// </summary>
+    public const string UnsourcedEnteredBy = "nightscout";
+
+    /// <summary>
     /// Activity type strings that map to Exercise category
     /// </summary>
     private static readonly string[] ExerciseTypes =
@@ -188,7 +193,7 @@ public static class ActivityStateSpanMapper
             EndTimestamp = CalculateEndTimestamp(activity),
             // DataSource is the connector a resume watermark is scoped by; EnteredBy is the
             // uploader name, and stays the fallback for activities posted through the v1 API.
-            Source = activity.DataSource ?? activity.EnteredBy ?? "nightscout",
+            Source = activity.DataSource ?? activity.EnteredBy,
             OriginalId = activity.Id,
             Metadata = BuildMetadata(activity)
         };
@@ -212,7 +217,7 @@ public static class ActivityStateSpanMapper
             Id = stateSpan.OriginalId ?? stateSpan.Id,
             Mills = stateSpan.StartMills,
             Type = isMotion ? MotionClassType : stateSpan.State,
-            EnteredBy = stateSpan.Source,
+            EnteredBy = stateSpan.Source ?? UnsourcedEnteredBy,
             DataSource = stateSpan.Source,
             Duration = isMotion ? null : CalculateDuration(stateSpan)
         };
@@ -223,7 +228,7 @@ public static class ActivityStateSpanMapper
             activity.Description = GetMetadataString(stateSpan.Metadata, "description");
             activity.Notes = GetMetadataString(stateSpan.Metadata, "notes");
             activity.Name = GetMetadataString(stateSpan.Metadata, "name");
-            activity.EnteredBy = GetMetadataString(stateSpan.Metadata, UploadedAppFields.EnteredByKey) ?? stateSpan.Source;
+            activity.EnteredBy = GetMetadataString(stateSpan.Metadata, UploadedAppFields.EnteredByKey) ?? activity.EnteredBy;
             activity.Intensity = GetMetadataString(stateSpan.Metadata, "intensity");
             activity.DateString = GetMetadataString(stateSpan.Metadata, "dateString");
             activity.CreatedAt = GetMetadataString(stateSpan.Metadata, "createdAt");

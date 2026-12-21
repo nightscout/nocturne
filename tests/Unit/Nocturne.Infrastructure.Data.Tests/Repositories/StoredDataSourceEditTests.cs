@@ -382,6 +382,34 @@ public class StoredDataSourceEditTests : IDisposable
         _context.StateSpans.AsNoTracking().Single().Source.Should().Be("adopter");
     }
 
+    /// <summary>
+    /// A Nightscout pull reaches a span write-back may have sent only with an edit made upstream, which keeps the
+    /// span's own source. Any other span stored with no source is claimed, by a pull as by any upsert.
+    /// </summary>
+    [Theory]
+    [InlineData(WriteOrigin.Live, "sent", true, null)]
+    [InlineData(WriteOrigin.Live, null, true, null)]
+    [InlineData(WriteOrigin.Backfill, "sent", true, null)]
+    [InlineData(WriteOrigin.Backfill, null, true, "adopter")]
+    [InlineData(WriteOrigin.Live, "sent", false, "adopter")]
+    public async Task AStateSpanUpsert_ClaimsASpanStoredWithNoSource_UnlessAPullEditsOneWriteBackMayHaveSent(
+        WriteOrigin storedBy, string? sentFingerprint, bool isPull, string? source)
+    {
+        await StateSpans().UpsertStateSpanAsync(Span(null), storedBy);
+        var stored = _context.StateSpans.Single();
+        stored.WriteBackSentFingerprint = sentFingerprint;
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        var resent = Span("adopter");
+        resent.State = "Cycling";
+
+        using (isPull ? NightscoutPull.Begin() : null)
+            await StateSpans().BulkUpsertAsync([resent], WriteOrigin.Live);
+
+        var row = _context.StateSpans.AsNoTracking().Single();
+        (row.State, row.Source).Should().Be(("Cycling", source));
+    }
+
     [Theory]
     [InlineData("someone-else")]
     [InlineData(null)]
