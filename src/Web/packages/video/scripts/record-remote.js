@@ -34,21 +34,23 @@ export async function recordRemote(page, { label, transform = (encoded) => encod
     const text = await response.text();
     await intercepted.fulfill({ response, body: text });
     const body = response.ok() ? JSON.parse(text) : null;
-    if (body?.type !== "result") {
+    // `data` encodes `{ _: result, q: { [key]: { v } | { e } } }`: the answer and the queries a
+    // command refreshed in its own response (SvelteKit's single-flight mutation). The page never
+    // asks for those again, so they are recorded as answers of this phase.
+    const data = body?.type === "result" ? parse(body.data) : null;
+    if (!data || !("_" in data)) {
       console.warn(`${label}: ${fn} answered ${response.status()} ${body?.type ?? ""}; not recorded`);
       return;
     }
     answers[fn] ??= {};
-    answers[fn][payload] = transform(body.result);
-    // A command refreshes the queries it changes in its own response (SvelteKit's single-flight
-    // mutation), so the page never asks for them again: record them as answers of this phase.
-    for (const [key, entry] of Object.entries(body.refreshes ? parse(body.refreshes) : {})) {
-      if (entry?.type !== "result") continue;
+    answers[fn][payload] = transform(stringify(data._));
+    for (const [key, entry] of Object.entries(data.q ?? {})) {
+      if (entry.e) continue;
       const [, query, refreshed = ""] = key.split("/");
       asked[query] ??= [];
       if (!asked[query].includes(refreshed)) asked[query].push(refreshed);
       answers[query] ??= {};
-      answers[query][refreshed] = transform(stringify(entry.data));
+      answers[query][refreshed] = transform(stringify(entry.v));
     }
   };
   await page.route(isRemote, record);
