@@ -92,7 +92,7 @@ jobs:
               - 'skills/**'
               - '.vale.ini'
               - '.vale/**'
-            # The report films bundle the app's pages and every package they import, so a change to any can break a build.
+            # The report and feature films bundle the app's pages and every package they import, so a change to any can break a build.
             video:
               - *shared
               - 'src/Web/packages/video/**'
@@ -101,6 +101,7 @@ jobs:
               - 'src/Web/packages/ui/**'
               - 'src/Web/packages/coach/**'
               - 'src/Web/packages/cms/**'
+              - 'src/Web/packages/locales/**'
               - 'src/Web/vendor/water-ui/**'
               - 'src/Web/pnpm-lock.yaml'
             e2e:
@@ -659,8 +660,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The report films' bundles. No other job builds the package, and a render needs a browser and a
-  # running stack, so this only bundles every film, which is where an alias or an import breaks.
+  # The report films' and the feature films' bundles. No other job builds the package, and a render
+  # needs a browser and a running stack, so this only bundles every film, which is where an alias or
+  # an import breaks.
   video-build:
     needs: [changes, build]
     if: needs.changes.outputs.video == 'true'
@@ -675,9 +677,12 @@ jobs:
         with:
           name: api-client
           path: src/Web/packages
-      - name: Build the films
+      - name: Build the report films
         working-directory: src/Web
         run: pnpm --filter @nocturne/video run build
+      - name: Build the feature films
+        working-directory: src/Web
+        run: pnpm --filter @nocturne/video run build:features
 
   # The docs alert simulator runs the alert engine compiled to WebAssembly from crates/. This builds
   # it as the portal build does and runs the simulator's condition trees through it
