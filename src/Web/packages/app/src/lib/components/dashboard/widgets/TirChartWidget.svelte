@@ -7,7 +7,7 @@
   import { getMultiPeriodStatistics } from "#lib/api/generated/statistics.generated.remote.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
-  import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import { ReadFailed } from "#lib/components/shared/index.js";
 
   // Toggle between today and 90-day average
   let showAverage = $state(false);
@@ -101,11 +101,11 @@
           <p class="text-xs">{showAverage ? "No 90-day data available" : "No data available"}</p>
         </div>
       {/if}
-    {:catch err}
-      <div class="flex flex-col items-center justify-center text-muted-foreground py-4">
-        <p class="text-xs">Failed to load data</p>
-        <p class="text-xs text-destructive">{remoteErrorMessage(err, "Try again.")}</p>
-      </div>
+    {:catch}
+      <ReadFailed
+        compact
+        message="Could not load the time in range. Reload the page to try again."
+      />
     {/await}
   {/if}
 </WidgetCard>
