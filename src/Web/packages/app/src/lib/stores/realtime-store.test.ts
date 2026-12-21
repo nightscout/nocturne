@@ -105,6 +105,7 @@ type TestStore = StoreInternals &
     | "trackerHistoryRevision"
     | "connectionPresentation"
     | "currentReservoir"
+    | "currentLinkBatteryVoltage"
     | "chartThresholds"
     | "entries"
     | "boluses"
@@ -1955,6 +1956,270 @@ describe("RealtimeStore merging", () => {
   });
 });
 
+describe("RealtimeStore capped merging", () => {
+  const BASE = Date.parse("2026-10-20T12:00:00Z");
+
+  /** `count` rows, `row(0)` the newest, a second apart. */
+  const rows = <T>(count: number, row: (i: number, mills: number) => T): T[] =>
+    Array.from({ length: count }, (_, i) => row(i, BASE - i * 1_000));
+  const care = (i: number, mills: number) => ({ id: `r${i}`, mills });
+  const reading = (i: number, mills: number) => ({ id: `s${i}`, mills, mgdl: 100 + (i % 50) });
+  /** The ids of rows `from` to `to` of a newest-first run. */
+  const ids = (prefix: string, from: number, to: number) =>
+    Array.from({ length: to - from }, (_, i) => `${prefix}${from + i}`);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE);
+    api.getProfileSummary.mockResolvedValue(null);
+    api.getCurrentTherapyState.mockResolvedValue({ reservoir: null });
+    api.apsGetAll.mockResolvedValue({ data: [] });
+    api.emptyList.mockResolvedValue([]);
+    api.emptyPage.mockResolvedValue({ data: [] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+    api.emptyPage.mockReset();
+  });
+
+  async function start(): Promise<TestStore> {
+    const store = makeStore("http://localhost");
+    store.websocketClient.connect = vi.fn();
+    store.websocketClient.prefetchTicket = vi.fn();
+    const initialized = store.initialize();
+    await vi.advanceTimersByTimeAsync(0);
+    await initialized;
+    return store;
+  }
+
+  describe("on the first read", () => {
+    it("keeps the newest 500 of a care list that returns more, in the order the server sent", async () => {
+      const served = rows(600, care);
+      api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
+        Promise.resolve({ data: limit === 500 ? [...served].reverse() : [] })
+      );
+      const store = await start();
+
+      expect(store.boluses.map((bolus) => bolus.id)).toEqual(ids("r", 0, 500));
+      store.destroy();
+    });
+
+    it("keeps the newest 50 of the APS snapshots", async () => {
+      api.apsGetAll.mockResolvedValue({ data: rows(60, care) });
+      const store = await start();
+
+      expect(store.apsSnapshots.map((snapshot) => snapshot.id)).toEqual(ids("r", 0, 50));
+      store.destroy();
+    });
+
+    it("keeps the newest 1000 of the readings", async () => {
+      api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
+        Promise.resolve({ data: limit === 1000 ? rows(1100, reading).reverse() : [] })
+      );
+      const store = await start();
+
+      expect(store.entries).toHaveLength(1000);
+      expect(store.entries[0].mills).toBe(BASE);
+      expect(store.entries[999].mills).toBe(BASE - 999_000);
+      store.destroy();
+    });
+  });
+
+  describe("in a backfill", () => {
+    const heldAt = (count: number, offset: number) =>
+      rows(count, (i, mills) => ({ id: `h${i}`, mills: mills - offset }));
+
+    it("keeps the newest 500 of a care list, dropping the oldest held rows", async () => {
+      const store = makeStore();
+      store.boluses = heldAt(500, 10_000) as typeof store.boluses;
+      const fresh = rows(10, (i, mills) => ({ id: `n${i}`, mills }));
+      api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
+        Promise.resolve({ data: limit === 500 ? fresh : [] })
+      );
+
+      await store.performBackfillIfNeeded(true);
+
+      expect(store.boluses).toHaveLength(500);
+      expect(store.boluses.slice(0, 10).map((bolus) => bolus.id)).toEqual(ids("n", 0, 10));
+      expect(store.boluses[499].id).toBe("h489");
+      store.destroy();
+    });
+
+    it("keeps the newest 50 of the APS snapshots", async () => {
+      const store = makeStore();
+      store.apsSnapshots = heldAt(50, 10_000) as typeof store.apsSnapshots;
+      api.apsGetAll.mockResolvedValue({
+        data: rows(5, (i, mills) => ({ id: `n${i}`, mills })),
+      });
+
+      await store.performBackfillIfNeeded(true);
+
+      expect(store.apsSnapshots).toHaveLength(50);
+      expect(store.apsSnapshots.slice(0, 5).map((snapshot) => snapshot.id)).toEqual(ids("n", 0, 5));
+      expect(store.apsSnapshots[49].id).toBe("h44");
+      store.destroy();
+    });
+
+    it("keeps the newest 1000 of the readings", async () => {
+      const store = makeStore();
+      store.entries = rows(1000, (i, mills) => ({
+        _id: `h${i}`,
+        type: "sgv",
+        sgv: 100,
+        mills: mills - 10_000,
+      }));
+      api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
+        Promise.resolve({ data: limit === 1000 ? rows(10, reading) : [] })
+      );
+
+      await store.performBackfillIfNeeded(true);
+
+      expect(store.entries).toHaveLength(1000);
+      expect(store.entries[0].mills).toBe(BASE);
+      expect(store.entries[999].mills).toBe(BASE - 10_000 - 989_000);
+      store.destroy();
+    });
+
+    it("counts the rows it added, not the rows the cap dropped", async () => {
+      const store = makeStore();
+      store.boluses = heldAt(500, 10_000) as typeof store.boluses;
+      api.emptyPage
+        .mockResolvedValueOnce({ data: [] })
+        .mockResolvedValueOnce({ data: rows(3, (i, mills) => ({ id: `n${i}`, mills })) });
+
+      await store.performBackfillIfNeeded(true);
+
+      expect(toast.success).toHaveBeenCalledWith("Synced 3 missed data points");
+      store.destroy();
+    });
+
+    it("counts every list's new rows and holds them in that list", async () => {
+      const store = makeStore();
+      const some = (count: number, prefix: string) =>
+        rows(count, (i, mills) => ({ id: `${prefix}${i}`, mills, mgdl: 100 + i }));
+      api.emptyPage
+        .mockResolvedValueOnce({ data: some(1, "e") })
+        .mockResolvedValueOnce({ data: some(2, "b") })
+        .mockResolvedValueOnce({ data: some(3, "c") })
+        .mockResolvedValueOnce({ data: some(4, "g") })
+        .mockResolvedValueOnce({ data: some(5, "n") })
+        .mockResolvedValueOnce({ data: some(6, "d") });
+
+      await store.performBackfillIfNeeded(true);
+
+      expect(toast.success).toHaveBeenCalledWith("Synced 21 missed data points");
+      expect(store.entries).toHaveLength(1);
+      expect(store.boluses).toHaveLength(2);
+      expect(store.carbIntakes).toHaveLength(3);
+      expect(store.bgChecks).toHaveLength(4);
+      expect(store.notes).toHaveLength(5);
+      expect(store.deviceEvents).toHaveLength(6);
+      store.destroy();
+    });
+
+    it("reads a readings page without rows as none", async () => {
+      const store = makeStore();
+      api.emptyPage.mockResolvedValue({});
+
+      await store.performBackfillIfNeeded(true);
+
+      expect(store.entries).toEqual([]);
+      expect(toast.error).not.toHaveBeenCalled();
+      store.destroy();
+    });
+
+    it("says nothing was synced when every row is already held", async () => {
+      const store = makeStore();
+      const held = heldAt(5, 0);
+      store.boluses = held as typeof store.boluses;
+      api.emptyPage.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ data: held });
+
+      await store.performBackfillIfNeeded(true);
+
+      expect(toast.success).not.toHaveBeenCalled();
+      store.destroy();
+    });
+  });
+
+  describe("when the latest snapshots are read", () => {
+    it("leaves the held array in place when it holds them all", async () => {
+      const store = makeStore() as TestStore & { refreshLatestApsSnapshot(): Promise<void> };
+      const held = rows(3, care);
+      store.apsSnapshots = held as typeof store.apsSnapshots;
+      api.apsGetAll.mockResolvedValue({ data: rows(3, care) });
+
+      await store.refreshLatestApsSnapshot();
+
+      expect(store.apsSnapshots).toBe(held);
+      store.destroy();
+    });
+
+    it("adds the ones it does not hold, newest first, within the cap", async () => {
+      const store = makeStore() as TestStore & { refreshLatestApsSnapshot(): Promise<void> };
+      store.apsSnapshots = rows(50, (i, mills) => ({
+        id: `h${i}`,
+        mills: mills - 10_000,
+      })) as typeof store.apsSnapshots;
+      api.apsGetAll.mockResolvedValue({ data: rows(2, care) });
+
+      await store.refreshLatestApsSnapshot();
+
+      expect(store.apsSnapshots).toHaveLength(50);
+      expect(store.apsSnapshots.slice(0, 2).map((snapshot) => snapshot.id)).toEqual(["r0", "r1"]);
+      store.destroy();
+    });
+  });
+
+  describe("on a live update", () => {
+    it("keeps the newest 1000 of the readings a push brings", () => {
+      const store = makeStore();
+      store.entries = rows(1000, (i, mills) => ({ _id: `h${i}`, type: "sgv", sgv: 100, mills }));
+
+      store.handleDataUpdate({
+        data: [{ _id: "new", type: "sgv", sgv: 101, mills: BASE + 1_000 }],
+      });
+
+      expect(store.entries).toHaveLength(1000);
+      expect(store.entries[0]._id).toBe("new");
+      expect(store.entries[999]._id).toBe("h998");
+      store.destroy();
+    });
+
+    it("keeps the newest 1000 of the readings a created batch brings", async () => {
+      const store = makeStore();
+      store.entries = rows(1000, (i, mills) => ({ _id: `h${i}`, type: "sgv", sgv: 100, mills }));
+
+      store.handleCreate({
+        colName: "entries",
+        doc: { _id: "new", type: "sgv", sgv: 101, mills: BASE + 1_000 },
+      });
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(store.entries).toHaveLength(1000);
+      expect(store.entries[0]._id).toBe("new");
+      expect(store.entries[999]._id).toBe("h998");
+      store.destroy();
+    });
+
+    it("keeps the newest 100 of the device statuses", () => {
+      const store = makeStore() as TestStore & { deviceStatuses: { _id?: string }[] };
+      store.deviceStatuses = rows(100, (i, mills) => ({ _id: `h${i}`, mills }));
+
+      store.handleCreate({
+        colName: "devicestatus",
+        doc: { _id: "new", mills: BASE + 1_000, pump: {} },
+      });
+
+      expect(store.deviceStatuses).toHaveLength(100);
+      expect(store.deviceStatuses[0]._id).toBe("new");
+      expect(store.deviceStatuses[99]._id).toBe("h98");
+      store.destroy();
+    });
+  });
+});
+
 describe("RealtimeStore backfill cursor", () => {
   const NOW = Date.parse("2026-10-20T12:00:00Z");
   const MINUTE = 60_000;
@@ -2270,7 +2535,8 @@ describe("RealtimeStore starting reads", () => {
     await initialized;
 
     expect(store.chartThresholds).toBeNull();
-    expect(error).toHaveBeenCalledWith("Failed to load currentTherapyState:", expect.any(Error));
+    expect(store.readFailed("therapyState")).toBe(true);
+    expect(error).toHaveBeenCalledWith("Failed to load current therapy state:", expect.any(Error));
     error.mockRestore();
     store.destroy();
   });
@@ -2426,6 +2692,8 @@ describe("RealtimeStore starting reads", () => {
     const offline = () => new Error("offline");
     const refusal = (status: number) => new ApiException("Refused", status, "", {}, null);
     const failedLists = (store: TestStore) => READ_LISTS.filter((list) => store.readFailed(list));
+    const setFailed = (store: TestStore, list: (typeof READ_LISTS)[number]) =>
+      ((store as unknown as { failed: Record<string, boolean> }).failed[list] = true);
     /** The day-record lists in the order the first load reads them. */
     const RECORD_LISTS = ["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const;
     const ROW_LISTS = [...RECORD_LISTS, "apsSnapshots"] as const;
@@ -2451,7 +2719,9 @@ describe("RealtimeStore starting reads", () => {
     /** Fails the first load of every day-record list and of the APS snapshots. */
     function failRowReads(): void {
       api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
-        limit === 1000 ? Promise.resolve({ data: [reading] }) : Promise.reject(offline())
+        limit === 1000 || limit === RECENT_READINGS
+          ? Promise.resolve({ data: [reading] })
+          : Promise.reject(offline())
       );
       api.apsGetAll.mockRejectedValue(offline());
     }
@@ -2910,6 +3180,305 @@ describe("RealtimeStore starting reads", () => {
       store.destroy();
     });
 
+    describe("the glucose readings", () => {
+      const glucoseRead = (outcome: () => Promise<unknown>) =>
+        api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
+          limit === 1000 ? outcome() : Promise.resolve({ data: [] })
+        );
+      const liveReading = { _id: "live-1", type: "sgv", sgv: 150, mills: Date.now() };
+
+      it("reads only the glucose as failed when its read failed", async () => {
+        const error = quiet();
+        glucoseRead(() => Promise.reject(offline()));
+        const store = await start();
+
+        expect(failedLists(store)).toEqual(["glucose"]);
+        expect(store.entries).toEqual([]);
+        expect(store.currentReadingLoaded).toBe(true);
+        expect(error).toHaveBeenCalledWith("Failed to load glucose readings:", expect.any(Error));
+        error.mockRestore();
+        store.destroy();
+      });
+
+      it("reads a failed top-up of a sparse window as a failed read", async () => {
+        const error = quiet();
+        api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
+          limit === 1000
+            ? Promise.resolve({ data: [] })
+            : limit === RECENT_READINGS
+              ? Promise.reject(offline())
+              : Promise.resolve({ data: [] })
+        );
+        const store = await start();
+
+        expect(store.readFailed("glucose")).toBe(true);
+        error.mockRestore();
+        store.destroy();
+      });
+
+      it("reads a window with no readings as loaded", async () => {
+        glucoseRead(() => Promise.resolve({ data: [] }));
+        const store = await start();
+
+        expect(failedLists(store)).toEqual([]);
+        expect(store.entries).toEqual([]);
+        store.destroy();
+      });
+
+      it.each([401, 403])("reads a %s refusal as loaded and empty", async (status) => {
+        const error = quiet();
+        glucoseRead(() => Promise.reject(refusal(status)));
+        const store = await start();
+
+        expect(failedLists(store)).toEqual([]);
+        expect(store.entries).toEqual([]);
+        expect(error).not.toHaveBeenCalled();
+        error.mockRestore();
+        store.destroy();
+      });
+
+      it("reads again when the page returns to view, and holds the readings", async () => {
+        const error = quiet();
+        glucoseRead(() => Promise.reject(offline()));
+        const { store, show } = await startOnPage();
+        expect(store.readFailed("glucose")).toBe(true);
+        api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
+          Promise.resolve({ data: limit === 1000 ? [reading] : [] })
+        );
+        // The backfill the same return starts asks first; only the re-read answers.
+        api.emptyPage.mockRejectedValueOnce(offline());
+
+        await show();
+
+        expect(store.readFailed("glucose")).toBe(false);
+        expect(store.entries.map((entry) => entry.sgv)).toEqual([120]);
+        error.mockRestore();
+        store.destroy();
+      });
+
+      it("does not read again a read that answered", async () => {
+        const { store, show } = await startOnPage();
+        api.emptyPage.mockClear();
+        api.emptyPage.mockRejectedValue(offline());
+
+        await show();
+
+        const glucoseReads = api.emptyPage.mock.calls.filter(([, , limit]) => limit === 1000);
+        expect(glucoseReads).toHaveLength(1);
+        store.destroy();
+      });
+
+      it("keeps a failed read failed when its re-read fails", async () => {
+        const error = quiet();
+        glucoseRead(() => Promise.reject(offline()));
+        const { store, show } = await startOnPage();
+
+        await show();
+
+        expect(store.readFailed("glucose")).toBe(true);
+        error.mockRestore();
+        store.destroy();
+      });
+
+      it("clears the failure when a backfill brings readings", async () => {
+        const error = quiet();
+        glucoseRead(() => Promise.reject(offline()));
+        const store = await start();
+        glucoseRead(() => Promise.resolve({ data: [reading] }));
+
+        await store.performBackfillIfNeeded(true);
+
+        expect(store.readFailed("glucose")).toBe(false);
+        expect(store.entries.map((entry) => entry.sgv)).toEqual([120]);
+        error.mockRestore();
+        store.destroy();
+      });
+
+      it("keeps the failure when a backfill brings nothing", async () => {
+        const error = quiet();
+        glucoseRead(() => Promise.reject(offline()));
+        const store = await start();
+
+        await store.performBackfillIfNeeded(true);
+
+        expect(store.readFailed("glucose")).toBe(true);
+        error.mockRestore();
+        store.destroy();
+      });
+
+      it("clears the failure when a live reading arrives", async () => {
+        const error = quiet();
+        glucoseRead(() => Promise.reject(offline()));
+        const store = await start();
+
+        store.handleDataUpdate({ data: [liveReading] });
+
+        expect(store.readFailed("glucose")).toBe(false);
+        error.mockRestore();
+        store.destroy();
+      });
+
+      it("clears the failure when a reading is created", async () => {
+        const error = quiet();
+        glucoseRead(() => Promise.reject(offline()));
+        const store = await start();
+
+        store.handleCreate({ colName: "entries", doc: liveReading } as StorageEvent);
+        await vi.advanceTimersByTimeAsync(100);
+
+        expect(store.readFailed("glucose")).toBe(false);
+        error.mockRestore();
+        store.destroy();
+      });
+
+      it("keeps the failure when a reading already held arrives again", async () => {
+        const store = await start();
+        const held = store.entries[0];
+        setFailed(store, "glucose");
+
+        store.handleDataUpdate({ data: [held] });
+
+        expect(store.readFailed("glucose")).toBe(true);
+        store.destroy();
+      });
+
+      it("keeps a live reading that arrived while the re-read was in flight", async () => {
+        const error = quiet();
+        glucoseRead(() => Promise.reject(offline()));
+        const { store, show } = await startOnPage();
+        const reread = deferred<unknown>();
+        glucoseRead(() => reread.promise);
+
+        await show();
+        store.handleDataUpdate({ data: [liveReading] });
+        reread.resolve({ data: [reading] });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(store.entries.map((entry) => entry.sgv)).toEqual([150, 120]);
+        error.mockRestore();
+        store.destroy();
+      });
+    });
+
+    describe("the therapy state", () => {
+      it("reads it as failed, and leaves the values null, when its read failed", async () => {
+        const error = quiet();
+        api.getCurrentTherapyState.mockRejectedValue(offline());
+        const store = await start();
+
+        expect(failedLists(store)).toEqual(["therapyState"]);
+        expect(store.currentReservoir).toBeNull();
+        expect(store.chartThresholds).toBeNull();
+        error.mockRestore();
+        store.destroy();
+      });
+
+      it("holds the reservoir, the link battery and the thresholds it read", async () => {
+        api.getCurrentTherapyState.mockResolvedValue({
+          reservoir: 42,
+          linkBatteryVoltage: 3.1,
+          thresholds,
+        });
+        const store = await start();
+
+        expect(store.currentReservoir).toBe(42);
+        expect(store.currentLinkBatteryVoltage).toBe(3.1);
+        expect(store.chartThresholds).toEqual(thresholds);
+        store.destroy();
+      });
+
+      it("reads a refusal as loaded", async () => {
+        const error = quiet();
+        api.getCurrentTherapyState.mockRejectedValue(refusal(403));
+        const store = await start();
+
+        expect(failedLists(store)).toEqual([]);
+        expect(error).not.toHaveBeenCalled();
+        error.mockRestore();
+        store.destroy();
+      });
+
+      it("reads a state the server has none of as loaded", async () => {
+        api.getCurrentTherapyState.mockResolvedValue(null);
+        const store = await start();
+
+        expect(failedLists(store)).toEqual([]);
+        store.destroy();
+      });
+
+      it("never reads it on a share host, so it is not failed", async () => {
+        api.getProfileSummary.mockResolvedValue(null);
+        const store = makeStore("http://localhost", true);
+        store.websocketClient.connect = vi.fn();
+        store.websocketClient.prefetchTicket = vi.fn();
+        const initialized = store.initialize();
+        await vi.advanceTimersByTimeAsync(0);
+        await initialized;
+
+        expect(api.getCurrentTherapyState).not.toHaveBeenCalled();
+        expect(store.readFailed("therapyState")).toBe(false);
+        store.destroy();
+      });
+
+      it("reads again when the page returns to view, and holds the values", async () => {
+        const error = quiet();
+        api.getCurrentTherapyState.mockRejectedValue(offline());
+        const { store, show } = await startOnPage();
+        expect(store.readFailed("therapyState")).toBe(true);
+
+        await show();
+        expect(store.readFailed("therapyState")).toBe(true);
+        api.getCurrentTherapyState.mockClear();
+        api.getCurrentTherapyState.mockResolvedValue({ reservoir: 42, thresholds });
+        await show();
+
+        expect(store.readFailed("therapyState")).toBe(false);
+        expect(store.currentReservoir).toBe(42);
+        expect(store.chartThresholds).toEqual(thresholds);
+        expect(api.getCurrentTherapyState).toHaveBeenCalledTimes(2);
+        error.mockRestore();
+        store.destroy();
+      });
+
+      it("reads it once, with the backfill, when the page returns to view and it answered", async () => {
+        const { store, show } = await startOnPage();
+        api.getCurrentTherapyState.mockClear();
+
+        await show();
+
+        expect(api.getCurrentTherapyState).toHaveBeenCalledTimes(1);
+        store.destroy();
+      });
+
+      it("keeps the values and the answer through a later refresh that fails", async () => {
+        const error = quiet();
+        const store = await start();
+        expect(store.currentReservoir).toBe(42);
+        api.getCurrentTherapyState.mockRejectedValue(offline());
+
+        await store.performBackfillIfNeeded(true);
+
+        expect(store.readFailed("therapyState")).toBe(false);
+        expect(store.currentReservoir).toBe(42);
+        error.mockRestore();
+        store.destroy();
+      });
+
+      it("clears the failure when a refresh answers", async () => {
+        const error = quiet();
+        api.getCurrentTherapyState.mockRejectedValueOnce(offline());
+        const store = await start();
+        api.getCurrentTherapyState.mockResolvedValue({ reservoir: 7 });
+
+        await store.performBackfillIfNeeded(true);
+
+        expect(store.readFailed("therapyState")).toBe(false);
+        expect(store.currentReservoir).toBe(7);
+        error.mockRestore();
+        store.destroy();
+      });
+    });
+
     it("marks every list that never answered as failed when the starting reads throw", async () => {
       const error = quiet();
       api.getProfileSummary.mockResolvedValue(null);
@@ -3013,9 +3582,25 @@ describe("loadInitialGlucose", () => {
     expect(entries.map((e) => e.sgv)).toEqual([140]);
   });
 
-  it("returns no readings when the request fails", async () => {
+  it("rejects when the request fails, so a failed read is not a window with no readings", async () => {
     const getTrusted = vi.fn().mockRejectedValue(new Error("offline"));
 
+    await expect(loadInitialGlucose(clientWith(getTrusted), FROM)).rejects.toThrow("offline");
+  });
+
+  it("reads a page without rows as no readings, in the window and in the top-up", async () => {
+    const getTrusted = vi.fn().mockResolvedValueOnce({}).mockResolvedValueOnce({});
+
     await expect(loadInitialGlucose(clientWith(getTrusted), FROM)).resolves.toEqual([]);
+    expect(getTrusted).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects when only the top-up request fails", async () => {
+    const getTrusted = vi
+      .fn()
+      .mockResolvedValueOnce({ data: [] })
+      .mockRejectedValueOnce(new Error("offline"));
+
+    await expect(loadInitialGlucose(clientWith(getTrusted), FROM)).rejects.toThrow("offline");
   });
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { GlucoseUnavailable } from "#lib/components/shared/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { formatGlucoseDelta, bgText } from "#lib/utils/formatting.js";
@@ -48,6 +49,6 @@
       {statusText}
     </span>
   {:else}
-    <span class="text-muted-foreground">No data</span>
+    <GlucoseUnavailable class="text-muted-foreground" failed={glucose.readFailed} empty="No data" />
   {/if}
 </div>

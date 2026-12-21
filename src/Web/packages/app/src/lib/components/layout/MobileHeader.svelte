@@ -5,7 +5,7 @@
   import { formatGlucoseDelta, relativeAge, bgText } from "#lib/utils/formatting.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
-  import { GlucoseValueIndicator } from "#lib/components/shared/index.js";
+  import { GlucoseUnavailable, GlucoseValueIndicator } from "#lib/components/shared/index.js";
   import * as Sidebar from "#lib/components/ui/sidebar/index.js";
   import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
@@ -86,7 +86,11 @@
   {#if realtimeStore}
     <div class="flex items-center gap-2">
       {#if value === null && !isLoading}
-        <span class="sr-only">No glucose reading</span>
+        <GlucoseUnavailable
+          class="sr-only"
+          failed={glucose.readFailed}
+          empty="No glucose reading"
+        />
       {/if}
       <GlucoseValueIndicator
         displayValue={displayCurrentBG}

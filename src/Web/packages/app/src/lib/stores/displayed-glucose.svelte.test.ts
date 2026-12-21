@@ -29,6 +29,8 @@ const source = $state({
   currentBG: 0,
   bgDelta: 0 as number | null,
   direction: "",
+  glucoseFailed: false,
+  readFailed: (list: string) => list === "glucose" && source.glucoseFailed,
 });
 
 const roots: Array<() => void> = [];
@@ -66,6 +68,7 @@ beforeEach(() => {
   summaryState.current = undefined;
   source.currentEntry = null;
   source.currentBG = 0;
+  source.glucoseFailed = false;
 });
 
 afterEach(() => {
@@ -76,6 +79,28 @@ afterEach(() => {
 });
 
 describe("displayedGlucose", () => {
+  it("says the readings did not load while the store's glucose read is failed", () => {
+    const pair = mount();
+    expect(pair.readFailed).toBe(false);
+
+    source.glucoseFailed = true;
+    flushSync();
+
+    expect(pair.readFailed).toBe(true);
+    expect(pair.value).toBeNull();
+  });
+
+  it("does not say the readings failed when there is no store", () => {
+    let pair!: ReturnType<typeof displayedGlucose>;
+    roots.push(
+      $effect.root(() => {
+        pair = displayedGlucose(null);
+      })
+    );
+
+    expect(pair.readFailed).toBe(false);
+  });
+
   it("shows the first reading with no status until its summary lands", () => {
     const pair = mount();
     reading(1_000_000, 100);

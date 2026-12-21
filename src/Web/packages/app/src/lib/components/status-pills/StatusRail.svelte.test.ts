@@ -26,6 +26,7 @@ const { now, store, settings } = vi.hoisted(() => {
       trackerDefinitions: [] as unknown[],
       legacyFallbacks: [] as unknown[],
       refreshTrackers: () => Promise.resolve(),
+      readFailed: () => false,
     },
     settings: { features: { trackerPills: { enabled: true } } },
   };

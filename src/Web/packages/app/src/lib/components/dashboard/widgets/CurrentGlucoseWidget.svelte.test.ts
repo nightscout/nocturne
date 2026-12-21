@@ -55,6 +55,10 @@ const store = $state({
   entries: [{ mills: 0, sgv: 123 }],
   direction: "Flat",
   currentReadingLoaded: true,
+  glucoseFailed: false,
+  readFailed(...lists: string[]) {
+    return this.glucoseFailed && lists.includes("glucose");
+  },
 });
 mocked.store = store;
 
@@ -71,6 +75,7 @@ const tile = () => page.getByTestId("current-glucose-tile");
 
 describe("CurrentGlucoseWidget", () => {
   beforeEach(() => {
+    store.glucoseFailed = false;
     store.currentBG = 123;
     store.currentEntry = { mills: now - 2 * 60_000 };
     store.lastUpdated = now - 2 * 60_000;
@@ -142,6 +147,17 @@ describe("CurrentGlucoseWidget", () => {
 
     await expect.element(tile()).toHaveTextContent(/^No glucose reading\s*—$/);
     await expect.element(page.getByText("+4", { exact: true })).not.toBeInTheDocument();
+  });
+
+  it("says the readings did not load, not that there is no reading, when their read failed", async () => {
+    store.currentBG = 0;
+    store.glucoseFailed = true;
+    render(CurrentGlucoseWidget);
+
+    await expect
+      .element(tile())
+      .toHaveTextContent(/^Could not load the glucose readings\.\s*\u2014$/);
+    expect(page.getByText("No glucose reading").elements()).toHaveLength(0);
   });
 
   it("drops the trend and change of a stale reading but keeps its age", async () => {

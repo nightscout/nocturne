@@ -111,6 +111,11 @@ export interface DisplayedGlucose {
   readonly bgDelta: number | null;
   readonly direction: string;
   readonly status: GlucoseStatus | undefined;
+  /**
+   * Whether the first read of the readings failed and nothing has answered it since, so a surface
+   * with no value says the readings did not load rather than that there is no reading.
+   */
+  readonly readFailed: boolean;
 }
 
 interface GlucoseSource {
@@ -118,6 +123,7 @@ interface GlucoseSource {
   readonly currentBG: number;
   readonly bgDelta: number | null;
   readonly direction: string;
+  readFailed(list: "glucose"): boolean;
 }
 
 /**
@@ -130,7 +136,7 @@ interface GlucoseSource {
  */
 export function displayedGlucose(store: GlucoseSource | null | undefined): DisplayedGlucose {
   let lastPaired = $state.raw<
-    Omit<DisplayedGlucose, "status" | "value"> & {
+    Omit<DisplayedGlucose, "status" | "value" | "readFailed"> & {
       mills: number;
       status: GlucoseStatus;
     }
@@ -230,6 +236,11 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
     },
     get status() {
       return held()?.status ?? currentGlucoseStatus(store?.currentEntry?.mills);
+    },
+    // Stryker disable next-line BlockStatement: only browser tests mount displayedGlucose; displayed-glucose.svelte.test.ts "says the readings did not load while the store's glucose read is failed" fails on it
+    get readFailed() {
+      // Stryker disable next-line LogicalOperator,OptionalChaining,StringLiteral,BooleanLiteral: only browser tests mount displayedGlucose; the two readFailed tests in displayed-glucose.svelte.test.ts fail on each
+      return store?.readFailed("glucose") ?? false;
     },
   };
 }
