@@ -18169,8 +18169,6 @@ msgid "Carbs 52g · oatmeal"
 msgstr "Sacharidy 52 g · ovesná kaše"
 
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Sensor change"
 msgstr "Výměna senzoru"
@@ -19671,7 +19669,6 @@ msgstr "V noci 84 % času v cílovém rozmezí · bez nízkých hodnot"
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/reports/SiteChangeImpactChart.svelte
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Site change"
@@ -33321,12 +33318,10 @@ msgstr "Výměna inzulinu"
 msgid "Pump battery change"
 msgstr "Výměna baterie pumpy"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pod change"
 msgstr "Výměna podu"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Reservoir change"
@@ -33336,17 +33331,14 @@ msgstr "Výměna zásobníku"
 msgid "Cannula change"
 msgstr "Výměna kanyly"
 
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Transmitter/sensor insert"
-msgstr "Zavedení vysílače/senzoru"
+#~ msgid "Transmitter/sensor insert"
+#~ msgstr "Zavedení vysílače/senzoru"
 
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Pod activated"
-msgstr "Pod aktivován"
+#~ msgid "Pod activated"
+#~ msgstr "Pod aktivován"
 
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Pod deactivated"
-msgstr "Pod deaktivován"
+#~ msgid "Pod deactivated"
+#~ msgstr "Pod deaktivován"
 
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pump suspend"
@@ -33364,21 +33356,17 @@ msgstr "Naplnění hadičky"
 msgid "Needle priming"
 msgstr "Naplnění jehly"
 
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Date changed"
-msgstr "Změna data"
+#~ msgid "Date changed"
+#~ msgstr "Změna data"
 
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Time changed"
-msgstr "Změna času"
+#~ msgid "Time changed"
+#~ msgstr "Změna času"
 
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Bolus max changed"
-msgstr "Změna maximálního bolusu"
+#~ msgid "Bolus max changed"
+#~ msgstr "Změna maximálního bolusu"
 
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Basal max changed"
-msgstr "Změna maximálního bazálu"
+#~ msgid "Basal max changed"
+#~ msgstr "Změna maximálního bazálu"
 
 #: src/lib/components/therapy-timeline/ChangeDetail.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
@@ -65330,4 +65318,32 @@ msgstr ""
 
 #: src/lib/components/dashboard/widgets/TirChartWidget.svelte
 msgid "Could not load the time in range. Reload the page to try again."
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Transmitter and sensor insert"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Pod start"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Pod stop"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Pump date change"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Pump time change"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Maximum bolus change"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Maximum basal change"
 msgstr ""

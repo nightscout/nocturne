@@ -18169,8 +18169,6 @@ msgid "Carbs 52g · oatmeal"
 msgstr ""
 
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Sensor change"
 msgstr ""
@@ -19671,7 +19669,6 @@ msgstr ""
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/reports/SiteChangeImpactChart.svelte
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Site change"
@@ -33286,12 +33283,10 @@ msgstr ""
 msgid "Pump battery change"
 msgstr ""
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pod change"
 msgstr ""
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Reservoir change"
@@ -33301,17 +33296,14 @@ msgstr ""
 msgid "Cannula change"
 msgstr ""
 
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Transmitter/sensor insert"
-msgstr ""
+#~ msgid "Transmitter/sensor insert"
+#~ msgstr ""
 
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Pod activated"
-msgstr ""
+#~ msgid "Pod activated"
+#~ msgstr ""
 
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Pod deactivated"
-msgstr ""
+#~ msgid "Pod deactivated"
+#~ msgstr ""
 
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pump suspend"
@@ -33329,21 +33321,17 @@ msgstr ""
 msgid "Needle priming"
 msgstr ""
 
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Date changed"
-msgstr ""
+#~ msgid "Date changed"
+#~ msgstr ""
 
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Time changed"
-msgstr ""
+#~ msgid "Time changed"
+#~ msgstr ""
 
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Bolus max changed"
-msgstr ""
+#~ msgid "Bolus max changed"
+#~ msgstr ""
 
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Basal max changed"
-msgstr ""
+#~ msgid "Basal max changed"
+#~ msgstr ""
 
 #: src/lib/components/therapy-timeline/ChangeDetail.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
@@ -65285,4 +65273,32 @@ msgstr ""
 
 #: src/lib/components/dashboard/widgets/TirChartWidget.svelte
 msgid "Could not load the time in range. Reload the page to try again."
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Transmitter and sensor insert"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Pod start"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Pod stop"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Pump date change"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Pump time change"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Maximum bolus change"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Maximum basal change"
 msgstr ""
