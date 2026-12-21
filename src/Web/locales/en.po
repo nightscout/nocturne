@@ -65302,3 +65302,8 @@ msgstr "Maximum bolus change"
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Maximum basal change"
 msgstr "Maximum basal change"
+
+#. 0: name
+#: src/lib/stores/realtime-store.svelte.ts
+msgid "{0} backfill"
+msgstr "{0} backfill"

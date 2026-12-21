@@ -66241,3 +66241,8 @@ msgstr ""
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Maximum basal change"
 msgstr ""
+
+#. 0: name
+#: src/lib/stores/realtime-store.svelte.ts
+msgid "{0} backfill"
+msgstr ""
