@@ -8,7 +8,7 @@
              some of its parameters documents all of them (CS1573). -->
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <NoWarn>$(NoWarn);1591</NoWarn>
-        <WarningsAsErrors>$(WarningsAsErrors);CS1573</WarningsAsErrors>
+        <WarningsAsErrors>$(WarningsAsErrors);CS1573;CS8601;CS8602;CS8604;CS8620;CS8629</WarningsAsErrors>
     </PropertyGroup>
     <ItemGroup>
         <InternalsVisibleTo Include="Nocturne.Infrastructure.Data.Tests" />

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Nocturne.Core.Constants;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -2721,6 +2722,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
         }
 
+        [return: NotNullIfNotNull(nameof(model))]
         TRecord? Added<TRecord>(TRecord? model) where TRecord : class, V4Models.IV4Record
         {
             if (model is null)
