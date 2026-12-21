@@ -221,6 +221,87 @@ public class HomeAssistantHubTests
         (await StatusOfAsync(stopped)).Should().Be("failed");
     }
 
+    [Fact]
+    public async Task Subscribe_does_not_replay_an_alert_a_person_acknowledged()
+    {
+        var acknowledged = await SeedFailedDeliveryAsync("kitchen-ha", (excursion, _) =>
+        {
+            excursion.AcknowledgedAt = DateTime.UtcNow.AddMinutes(-1);
+            excursion.AcknowledgedBy = "Member";
+        });
+        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+
+        await connection.Hub.Subscribe("kitchen-ha");
+
+        connection.SentToCaller.Should().BeEmpty();
+        (await StatusOfAsync(acknowledged)).Should().Be("failed");
+    }
+
+    [Fact]
+    public async Task Subscribe_replays_an_info_alert_that_was_acknowledged_as_it_was_sent()
+    {
+        await SeedFailedDeliveryAsync("kitchen-ha", (excursion, _) =>
+        {
+            excursion.AcknowledgedAt = DateTime.UtcNow.AddMinutes(-1);
+            excursion.AcknowledgedBy = ExcursionOpenedHandler.AutoAcknowledgedBy;
+        });
+        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+
+        await connection.Hub.Subscribe("kitchen-ha");
+
+        connection.SentToCaller.Should().ContainSingle();
+    }
+
+    /// <summary>Adds a later send of the alert <paramref name="deliveryId"/> belongs to, at an escalation level.</summary>
+    private async Task SeedRepeatAsync(Guid deliveryId, int level, string status)
+    {
+        await using var db = await _contexts.CreateDbContextAsync();
+        var opening = await db.AlertDeliveries.IgnoreQueryFilters()
+            .Include(d => d.AlertInstance)
+            .SingleAsync(d => d.Id == deliveryId);
+        db.AlertDeliveries.Add(new AlertDeliveryEntity
+        {
+            Id = Guid.NewGuid(),
+            TenantId = Tenant,
+            AlertInstanceId = opening.AlertInstanceId,
+            ChannelType = ChannelType.HomeAssistant,
+            Destination = opening.Destination,
+            Payload = JsonSerializer.Serialize(
+                Payload(opening.AlertInstance!.AlertExcursionId, opening.AlertInstanceId) with { Level = level }),
+            Status = status,
+            LastError = status == "failed" ? HomeAssistantProvider.NotConnected : null,
+            CreatedAt = opening.CreatedAt.AddMinutes(5 * level),
+        });
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Subscribe_replays_an_alert_that_repeated_while_offline_once_with_its_latest_send()
+    {
+        var opening = await SeedFailedDeliveryAsync("kitchen-ha");
+        await SeedRepeatAsync(opening, level: 1, "failed");
+        await SeedRepeatAsync(opening, level: 2, "failed");
+        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+
+        await connection.Hub.Subscribe("kitchen-ha");
+        await connection.Hub.Subscribe("kitchen-ha");
+
+        connection.SentToCaller.Should().ContainSingle("a second connection finds the alert announced")
+            .Which[0].Should().BeOfType<AlertPayload>().Which.Level.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Subscribe_does_not_replay_a_failed_send_that_a_later_one_overtook()
+    {
+        var opening = await SeedFailedDeliveryAsync("kitchen-ha");
+        await SeedRepeatAsync(opening, level: 1, "delivered");
+        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+
+        await connection.Hub.Subscribe("kitchen-ha");
+
+        connection.SentToCaller.Should().BeEmpty();
+    }
+
     /// <summary>Dispatches one alert to the <c>kitchen-ha</c> channel through <paramref name="hub"/>.</summary>
     private async Task SendToKitchenAsync(IHubContext<HomeAssistantHub> hub)
     {

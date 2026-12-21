@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Alerts;
@@ -31,8 +32,8 @@ public class HomeAssistantHub(HomeAssistantConnections connections) : TenantAwar
 
     /// <summary>
     /// Subscribe the calling connection to its instance's alert dispatches, the tenant's resolved
-    /// and acknowledged alert events and, when it may read glucose, the glucose relay. Replays the
-    /// instance's failed deliveries to it.
+    /// and acknowledged alert events and, when it may read glucose, the glucose relay. Replays to
+    /// it the latest failed delivery of each alert that nobody has answered.
     /// </summary>
     /// <param name="instanceId">
     /// The Home Assistant instance, which is the OAuth client the connection's token was issued to
@@ -130,7 +131,8 @@ public class HomeAssistantHub(HomeAssistantConnections connections) : TenantAwar
         // Find HA deliveries for this instance that failed in transport (not connected, or the send
         // threw), that belong to open excursions, or to a notice that a rule cannot be evaluated while
         // it stands, and are neither under an AlertSnooze nor silent (the resume dispatch or the
-        // release re-sends those once it ends)
+        // release re-sends those once it ends), nor acknowledged by a person, nor followed by a later
+        // send that did not fail
         var ofOpenExcursions = db.AlertInstances.OfCondition(includeTest: true)
             .Where(i => i.AlertExcursion!.EndedAt == null)
             .Select(i => i.Id);
@@ -147,10 +149,21 @@ public class HomeAssistantHub(HomeAssistantConnections connections) : TenantAwar
                         && d.AlertInstance != null
                         && (ofOpenExcursions.Contains(d.AlertInstanceId) || ofStandingNotices.Contains(d.AlertInstanceId))
                         && (d.AlertInstance.SnoozedUntil == null || d.AlertInstance.SnoozedUntil <= now)
-                        && d.AlertInstance.AlertExcursion!.SilencedAt == null)
+                        && d.AlertInstance.AlertExcursion!.SilencedAt == null
+                        && (d.AlertInstance.AlertExcursion!.AcknowledgedAt == null
+                            || d.AlertInstance.AlertExcursion!.AcknowledgedBy == ExcursionOpenedHandler.AutoAcknowledgedBy)
+                        && !db.AlertDeliveries.Any(later => later.AlertInstanceId == d.AlertInstanceId
+                            && later.ChannelType == ChannelType.HomeAssistant
+                            && later.Destination == instanceId
+                            && later.Status != "failed"
+                            && later.CreatedAt > d.CreatedAt))
             .ToListAsync(ct);
 
-        foreach (var delivery in failedDeliveries)
+        var latestOfEachAlert = failedDeliveries
+            .GroupBy(d => d.AlertInstanceId)
+            .Select(sends => sends.OrderBy(d => d.CreatedAt).ThenBy(d => d.Id).Last())
+            .OrderBy(d => d.CreatedAt);
+        foreach (var delivery in latestOfEachAlert)
         {
             try
             {
