@@ -197,46 +197,104 @@ public class WidgetSummaryServiceStatusTests
         summary.Current!.Sgv.Should().Be(150);
     }
 
+    [Fact]
+    public async Task Current_onAOneMinuteStream_takesTheChangeBetweenFiveMinuteBuckets()
+    {
+        var current = Reading(120, minutesAgo: 1);
+        current.Direction = "DoubleDown";
+        SeedStream(current, (1, 123), (2, 126), (3, 129), (4, 132), (5, 135), (6, 138), (7, 141));
+
+        var summary = await NewService(current).GetSummaryAsync();
+
+        // Mean of 120, 123, 126 against mean of 129, 132, 135, 138, 141.
+        summary.Current!.Delta.Should().Be(-12);
+        summary.Current.Direction.Should().Be(Direction.DoubleDown);
+    }
+
     [Theory]
     [InlineData(5, -40.0)]
     [InlineData(10, -20.0)]
     public async Task Current_withoutADelta_comparesTheReadingBeforeItOnItsStream(int gapMinutes, double expected)
     {
         var current = Reading(120, minutesAgo: 1);
-        current.Direction = "DoubleDown";
-        SeedStream(current, previousSgv: 160, TimeSpan.FromMinutes(gapMinutes));
+        SeedStream(current, (gapMinutes, 160));
 
         var summary = await NewService(current).GetSummaryAsync();
 
         summary.Current!.Delta.Should().Be(expected);
-        summary.Current.Direction.Should().Be(Direction.DoubleDown);
     }
 
     [Fact]
     public async Task Current_withNoReadingBeforeItWithinTheTrendGap_hasNoDelta()
     {
         var current = Reading(120, minutesAgo: 1);
-        var latest = SeedStream(current, previousSgv: null, TimeSpan.Zero);
+        var latest = SeedStream(current, (16, 160));
 
         var summary = await NewService(current).GetSummaryAsync();
 
         summary.Current!.Delta.Should().BeNull();
-        _canonical.Verify(c => c.GetStreamPredecessorAsync(
+        _canonical.Verify(c => c.GetStreamSeriesAsync(
             latest, latest.Timestamp - TimeSpan.FromMinutes(15), It.IsAny<CancellationToken>()));
     }
 
     [Fact]
-    public async Task Current_hasNoDelta_whenTheReadingBeforeItIsTooCloseToCompare()
+    public async Task Current_afterOnlyAnErrorCodeReading_hasNoDelta()
     {
         var current = Reading(120, minutesAgo: 1);
-        SeedStream(current, previousSgv: 160, TimeSpan.FromSeconds(10));
+        SeedStream(current, (5, 10));
 
         var summary = await NewService(current).GetSummaryAsync();
 
         summary.Current!.Delta.Should().BeNull();
     }
 
-    private SensorGlucose SeedStream(Entry current, double? previousSgv, TimeSpan gap)
+    [Fact]
+    public async Task Current_thatIsAnErrorCode_hasNoDelta()
+    {
+        var current = Reading(10, minutesAgo: 1);
+        SeedStream(current, (1, 160), (6, 150));
+
+        var summary = await NewService(current).GetSummaryAsync();
+
+        summary.Current!.Delta.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Current_keepsTheDeltaItCarries()
+    {
+        var current = Reading(120, minutesAgo: 1);
+        current.Delta = 12;
+        SeedStream(current, (5, 135));
+
+        var summary = await NewService(current).GetSummaryAsync();
+
+        summary.Current!.Delta.Should().Be(12);
+    }
+
+    [Fact]
+    public async Task Current_hasNoDelta_whenTheLatestStreamReadingIsAnotherOne()
+    {
+        var current = Reading(120, minutesAgo: 1);
+        SeedStream(Reading(120, minutesAgo: 2), (5, 135));
+
+        var summary = await NewService(current).GetSummaryAsync();
+
+        summary.Current!.Delta.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Current_isServedWithoutADelta_whenTheStreamCannotBeRead()
+    {
+        _canonical.Setup(c => c.GetLatestTrustedAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("boom"));
+
+        var summary = await NewService(Reading(120, minutesAgo: 1)).GetSummaryAsync();
+
+        summary.Current!.Sgv.Should().Be(120);
+        summary.Current.Delta.Should().BeNull();
+    }
+
+    private SensorGlucose SeedStream(Entry current, params (int MinutesBefore, double Mgdl)[] earlier)
     {
         var latest = new SensorGlucose
         {
@@ -244,13 +302,21 @@ public class WidgetSummaryServiceStatusTests
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(current.Mills).UtcDateTime,
             Mgdl = current.Sgv!.Value,
         };
+        var stream = earlier
+            .Select(e => new SensorGlucose
+            {
+                Id = Guid.NewGuid(),
+                Timestamp = latest.Timestamp.AddMinutes(-e.MinutesBefore),
+                Mgdl = e.Mgdl,
+            })
+            .Append(latest)
+            .ToList();
         _canonical.Setup(c => c.GetLatestTrustedAsync(It.IsAny<CancellationToken>())).ReturnsAsync(latest);
-        if (previousSgv is { } mgdl)
-        {
-            _canonical.Setup(c => c.GetStreamPredecessorAsync(
-                    latest, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new SensorGlucose { Id = Guid.NewGuid(), Timestamp = latest.Timestamp - gap, Mgdl = mgdl });
-        }
+        _canonical.Setup(c => c.GetStreamSeriesAsync(latest, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((SensorGlucose _, DateTime since, CancellationToken _) => stream
+                .Where(r => r.Timestamp >= since)
+                .Select(r => (r, (Guid?)null))
+                .ToList());
 
         return latest;
     }

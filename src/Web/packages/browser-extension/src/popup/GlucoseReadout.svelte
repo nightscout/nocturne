@@ -34,7 +34,7 @@
       />
       {#if !isStale}
         <div class="flex items-center gap-1 {deltaColorClass(direction)}">
-          {#if direction}<TrendArrow {direction} size={24} />{/if}
+          {#if direction}<span class="inline-flex items-center"><TrendArrow {direction} size={24} /></span>{/if}
           <span class="text-xl font-medium">{formatGlucoseDelta(reading.delta, units, "en")}</span>
         </div>
       {/if}
