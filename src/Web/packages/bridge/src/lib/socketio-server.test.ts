@@ -681,6 +681,33 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     await server.stop();
   });
 
+  it('puts a reading flagged beyond the clock-skew bound in the delta, without the flag', async () => {
+    admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    server.setRelayState('rhys', true);
+    const relay = new MessageTranslator(server, 'rhys');
+
+    const { updates, deltasArrived } = await loopFollow(port, TOKEN);
+    relay.handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', type: 'sgv', sgv: 120, date: 1000 } });
+    relay.handleStorageCreate({
+      colName: 'entries',
+      beyondClockSkew: true,
+      doc: { _id: 'e2', type: 'sgv', sgv: 124, date: 99999999 },
+    });
+    await deltasArrived(1);
+
+    expect(updates).toEqual([
+      {
+        delta: true,
+        sgvs: [
+          { _id: 'e1', type: 'sgv', sgv: 120, date: 1000, mills: 1000, mgdl: 120 },
+          { _id: 'e2', type: 'sgv', sgv: 124, date: 99999999, mills: 99999999, mgdl: 124 },
+        ],
+      },
+    ]);
+    await server.stop();
+  });
+
   it('names the collection of a native V4 write that carries no v1 document', async () => {
     admitting(FULL_GRANT);
     const { server, port } = await listening();
@@ -2116,6 +2143,25 @@ describe('SocketIOServer storage category fan-out', () => {
     }
   });
 
+  it.each(['create', 'update'] as const)(
+    'withholds a %s flagged beyond the clock-skew bound from the web app and sends the rest as before',
+    async (eventType) => {
+      const { server, port } = await listening();
+      try {
+        const member = await browser(port, grant(true, { categories: ['entries'] }));
+        const credible = { colName: 'entries', doc: { sgv: 120 } };
+
+        server.broadcastStorageEvent(eventType, { colName: 'entries', beyondClockSkew: true, doc: { sgv: 300 } }, 'rhys');
+        server.broadcastStorageEvent(eventType, credible, 'rhys');
+
+        await latestIs(member, eventType, credible);
+        expect(member).toEqual([{ event: eventType, payload: credible }]);
+      } finally {
+        await server.stop();
+      }
+    },
+  );
+
   /** Every event the bridge relays to a tenant, storage events of each category and the tenant-wide ones. */
   function broadcastEverything(server: SocketIOServer) {
     server.broadcastStorageEvent('create', bolus, 'rhys');
@@ -2382,6 +2428,19 @@ describe('SocketIOServer v3 /storage broadcast fan-out', () => {
       { room: 'storage:rhys:food', payload: { colName: 'food', doc: {} } },
       { room: 'storage:rhys:foods', payload: { colName: 'foods', doc: {} } },
     ]);
+    server.getIO()!.close();
+  });
+
+  it('fans a flagged event out to /storage without the flag', async () => {
+    const server = await startedServer();
+    const storageNsp = server.getIO()!.of('/storage');
+
+    const emitted: unknown[] = [];
+    vi.spyOn(storageNsp, 'to').mockReturnValue({ emit: (_event: string, payload: unknown) => emitted.push(payload) } as never);
+
+    server.broadcastStorageEvent('create', { colName: 'entries', beyondClockSkew: true, doc: { sgv: 300 } }, 'rhys');
+
+    expect(emitted).toEqual([{ colName: 'entries', doc: { sgv: 300 } }]);
     server.getIO()!.close();
   });
 

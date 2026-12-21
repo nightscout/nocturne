@@ -17,7 +17,14 @@ export type LegacyFamily = 'entries' | 'treatments' | 'devicestatus' | 'profiles
 
 export type DeltaKey = 'sgvs' | 'mbgs' | 'cals' | 'treatments' | 'devicestatus' | 'profiles' | 'food';
 
-type StorageEventType = 'create' | 'update' | 'delete';
+export type StorageEventType = 'create' | 'update' | 'delete';
+
+/**
+ * The field the API sets on a storage event whose record is dated past its clock-skew bound
+ * (`StorageDocumentEvent.BeyondClockSkew`). The web app's room does not receive such an event;
+ * classic and v3 clients receive it without the field.
+ */
+export const BEYOND_CLOCK_SKEW_FIELD = 'beyondClockSkew';
 
 /**
  * Each API broadcast category's v1 collection. A V4 category answers to the same read scope as

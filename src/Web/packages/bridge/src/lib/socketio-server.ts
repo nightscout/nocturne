@@ -13,7 +13,7 @@ import {
   type RealtimeGrant,
 } from './handshake-ticket.js';
 import { isRecord, stringField, type Payload } from './payload.js';
-import { DEFAULT_KEY, LegacyDeltaBuffer, legacyFamilies, ddataDocuments, type LegacyFamily } from './legacy-delta.js';
+import { BEYOND_CLOCK_SKEW_FIELD, DEFAULT_KEY, LegacyDeltaBuffer, legacyFamilies, ddataDocuments, type LegacyFamily, type StorageEventType } from './legacy-delta.js';
 
 /** What a socket carries from its handshake to its handlers. */
 interface BridgeSocketData {
@@ -1242,8 +1242,9 @@ class SocketIOServer {
 
   /** Emit a storage event to the sockets granted its category, read from `colName`. An event naming
    *  no category reaches no default-namespace socket: the tenant room holds members whose scopes
-   *  do not cover every category. */
-  broadcastStorageEvent(eventType: 'create' | 'update' | 'delete', data: Payload, tenantSlug?: string): void {
+   *  do not cover every category. An event flagged {@link BEYOND_CLOCK_SKEW_FIELD} skips those
+   *  sockets alone: classic deltas and v3 `/storage` clients get it without the flag. */
+  broadcastStorageEvent(eventType: StorageEventType, payload: Payload, tenantSlug?: string): void {
     if (!this.io) return;
     if (!tenantSlug) {
       logger.warn('Refusing to broadcast without a tenant slug');
@@ -1260,10 +1261,11 @@ class SocketIOServer {
       logger.debug('No Socket.IO clients connected - event will not be delivered to frontend');
     }
 
+    const { [BEYOND_CLOCK_SKEW_FIELD]: beyondClockSkew, ...data } = payload;
     const broadcastCollection = stringField(data, 'colName') ?? stringField(data, 'collection');
     if (!broadcastCollection) return;
 
-    this.io.to(categoryRoom(tenantSlug, broadcastCollection)).emit(eventType, data);
+    if (beyondClockSkew !== true) this.io.to(categoryRoom(tenantSlug, broadcastCollection)).emit(eventType, data);
     this.legacyDeltas.add(tenantSlug, eventType, data);
 
     // Fan out to v3 `/storage` namespace clients (AAPS, xDrip+, ...). Each
