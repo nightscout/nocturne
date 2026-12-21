@@ -11,7 +11,7 @@
 
 export type Texture =
   | { kind: "solid" }
-  /** Parallel strokes. `angle` in degrees: 0 = "|", 90 = "—", 45 = "/", -45 = "". */
+  /** Parallel strokes. `angle` in degrees: 0 = `|`, 90 = `—`, 45 = `/`, -45 = `\`. */
   | { kind: "lines"; angle: number; gap: number }
   | { kind: "grid"; gap: number }
   | { kind: "dots"; gap: number };
@@ -43,7 +43,7 @@ const ORDINAL: readonly Texture[] = [
 ];
 
 /**
- * Glucose bands read as a density scale out from in-range: "" for lows, "/" for highs, denser the
+ * Glucose bands read as a density scale out from in-range: `\` for lows, `/` for highs, denser the
  * further out. Keep that pairing when adding keys so a reader learns it once.
  */
 const VERY_LOW = lines(-45, 4);
@@ -303,8 +303,8 @@ export interface InkPattern {
 
 /**
  * The key's texture in ink alone, with no colour under it, laid over a mark that keeps its own
- * fill; null for a solid key. layerchart turns its lines by a different rule: 0 is "—", 90 is "|"
- * and a positive turn is "".
+ * fill; null for a solid key. layerchart turns its lines by a different rule: 0 is `—`, 90 is `|`
+ * and a positive turn is `\`.
  */
 export function inkPattern(key: TextureKey): InkPattern | null {
   const spec: TextureSpec = CHART_TEXTURES[key];
