@@ -146,6 +146,29 @@ public class WrappedDataReaderTests
     }
 
     [Fact]
+    public async Task TheKitReadAsksForTheSensorAndSiteRenewalsOnly()
+    {
+        var harness = new Harness();
+        IReadOnlyCollection<DeviceEventType>? asked = null;
+        harness.DeviceEvents
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<Guid?>(),
+                It.IsAny<IReadOnlyCollection<DeviceEventType>?>(), It.IsAny<CancellationToken>()))
+            .Callback<DateTime?, DateTime?, string?, string?, int, int, bool, Guid?, IReadOnlyCollection<DeviceEventType>?, CancellationToken>(
+                (_, _, _, _, _, _, _, _, types, _) => asked = types)
+            .ReturnsAsync([]);
+
+        await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.DevicesRead));
+
+        asked.Should().BeEquivalentTo(
+        [
+            DeviceEventType.SensorStart, DeviceEventType.SensorChange,
+            DeviceEventType.SiteChange, DeviceEventType.CannulaChange, DeviceEventType.PodChange, DeviceEventType.PodActivated,
+        ]);
+    }
+
+    [Fact]
     public async Task AMemberWhoMayNotListMembersGetsNoCrew()
     {
         var harness = new Harness();

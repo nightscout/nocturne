@@ -2,17 +2,12 @@ using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Analytics;
 
 internal sealed partial class LoopAnalysisService
 {
-    private static readonly DeviceEventType[] SensorStartTypes = [DeviceEventType.SensorStart, DeviceEventType.SensorChange];
-
-    private static readonly DeviceEventType[] SiteChangeTypes =
-        [DeviceEventType.SiteChange, DeviceEventType.CannulaChange, DeviceEventType.PodChange, DeviceEventType.PodActivated];
-
-
     /// <summary>
     /// How far past the window's end each load reads, so an anchor at the end of a range has the
     /// carbs after it that decide a correction bolus or a rise, and the climb that shows a rise.
@@ -66,6 +61,10 @@ internal sealed partial class LoopAnalysisService
         };
     }
 
+    /// <summary>The times of the <paramref name="events"/> whose kind is in <paramref name="renewals"/>.</summary>
+    internal static IReadOnlyList<long> RenewalMills(IEnumerable<Core.Models.V4.DeviceEvent> events, IReadOnlySet<DeviceEventType> renewals) =>
+        [.. events.Where(e => renewals.Contains(e.EventType)).Select(e => e.Mills)];
+
     /// <summary>The reads beyond the Daily profile's that the cohorts' anchors need.</summary>
     private sealed record EventReads(bool SensorStarts, bool SiteChanges, bool Sleep);
 
@@ -104,8 +103,8 @@ internal sealed partial class LoopAnalysisService
             MealFoods = foods,
             Series = loaded.Inputs,
             Sources = loaded.Sources,
-            SensorStarts = reads.SensorStarts ? [.. deviceEvents.Where(e => SensorStartTypes.Contains(e.EventType)).Select(e => e.Mills)] : [],
-            SiteChanges = reads.SiteChanges ? [.. deviceEvents.Where(e => SiteChangeTypes.Contains(e.EventType)).Select(e => e.Mills)] : [],
+            SensorStarts = RenewalMills(deviceEvents, DeviceRenewals.Sensor),
+            SiteChanges = RenewalMills(deviceEvents, DeviceRenewals.Site),
             SleepSessions = [.. (await sleepTask).Select(s => new MillsInterval(s.StartTime.ToMills(), s.EndTime.ToMills()))],
             HistoryVisibleFrom = loaded.Inputs.HistoryVisibleFrom,
             Now = filter.Now.ToMills(),

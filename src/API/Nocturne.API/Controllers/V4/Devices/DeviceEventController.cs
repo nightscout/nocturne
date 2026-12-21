@@ -4,6 +4,7 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Devices;
 using Nocturne.Core.Contracts.Devices;
@@ -109,6 +110,44 @@ public class DeviceEventController(
         var pagination = await PaginationInfo.ForPageAsync(limit, offset, data.Count, includeTotal,
             () => Repository.CountAsync(from, to, device, source, patientDeviceId, eventType, ct));
         return Ok(new PaginatedResponse<DeviceEvent> { Data = data, Pagination = pagination });
+    }
+
+    /// <summary>
+    /// Lists the device events in a range that renew a sensor, site, reservoir or pump battery, oldest
+    /// first, each with what it renews. An event that renews nothing is left out.
+    /// </summary>
+    /// <remarks>
+    /// What an event renews is served here and not on <see cref="DeviceEvent"/>, which is also the
+    /// response to an upload: an uploader built on an older generated Java SDK throws on a response
+    /// field it does not know. `limit` is capped at <see cref="V4ReadLimits.MaxPageSize"/>, and a
+    /// `from`/`to` range wider than <see cref="V4ReadLimits.MaxDateSpanDays"/> days is rejected with
+    /// `400 Bad Request`.
+    /// </remarks>
+    /// <param name="from">Inclusive start of the date range filter.</param>
+    /// <param name="to">Inclusive end of the date range filter.</param>
+    /// <param name="limit">Maximum number of events to return. Defaults to `100`.</param>
+    /// <param name="ct">Cancellation token.</param>
+    [HttpGet("renewals")]
+    [ProducesResponseType(typeof(List<DeviceRenewalEvent>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<List<DeviceRenewalEvent>>> GetRenewals(
+        [FromQuery] DateTime? from, [FromQuery] DateTime? to,
+        [FromQuery] int limit = 100,
+        CancellationToken ct = default)
+    {
+        var offset = 0;
+        if (PrepareListQuery(from, to, "timestamp_asc", ref limit, ref offset, out var descending) is { } error)
+            return error;
+
+        var events = await Repository.GetAsync(from, to, device: null, source: null, limit, offset, descending,
+            eventTypes: DeviceRenewals.All, ct: ct);
+        List<DeviceRenewalEvent> renewals = [];
+        foreach (var e in events)
+        {
+            if (DeviceRenewals.KindOf(e.EventType) is { } renewal)
+                renewals.Add(new DeviceRenewalEvent { Id = e.Id, Mills = e.Mills, EventType = e.EventType, Renewal = renewal });
+        }
+        return Ok(renewals);
     }
 
     /// <summary>The base list action, withdrawn so the overload with the device event filters is the only route.</summary>

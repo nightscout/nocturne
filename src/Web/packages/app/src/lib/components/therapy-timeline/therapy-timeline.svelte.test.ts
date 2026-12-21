@@ -1,13 +1,21 @@
 import { render } from "vitest-browser-svelte";
 import { describe, it, expect, vi } from "vitest";
+import type { Component } from "svelte";
 import {
-  DeviceEventType,
+  LegacyConsumableKind,
   ProfileAttribute,
   type ProfileChange,
   type ProfileVersion,
 } from "#lib/api/index.js";
 import ChangeDetail from "./ChangeDetail.svelte";
 import TimelineStage from "./TimelineStage.svelte";
+import {
+  BatteryIcon,
+  ReservoirIcon,
+  SensorIcon,
+  SiteChangeIcon,
+  type IconProps,
+} from "#lib/components/icons/index.js";
 import VersionList from "./VersionList.svelte";
 import VersionRibbon from "./VersionRibbon.svelte";
 
@@ -125,7 +133,13 @@ function stageProps(overrides: Record<string, unknown> = {}) {
         color: "var(--pump-mode-sleep)",
       },
     ],
-    deviceEvents: [{ id: "site", mills: from + 5 * hour, eventType: DeviceEventType.SiteChange }],
+    deviceEvents: [
+      {
+        id: "site",
+        mills: from + 5 * hour,
+        renewal: LegacyConsumableKind.Site,
+      },
+    ],
     changes: [edit],
     selectedChange: null,
     hidden: new Set<never>(),
@@ -135,6 +149,50 @@ function stageProps(overrides: Record<string, unknown> = {}) {
 }
 
 describe("therapy timeline stage", () => {
+  it("titles and draws each device marker by what the event renews, a pod start as a site change", async () => {
+    const screen = render(
+      TimelineStage,
+      stageProps({
+        deviceEvents: [
+          {
+            id: "pod",
+            mills: from + 2 * hour,
+            renewal: LegacyConsumableKind.Site,
+          },
+          {
+            id: "battery",
+            mills: from + 3 * hour,
+            renewal: LegacyConsumableKind.PumpBattery,
+          },
+          {
+            id: "sensor",
+            mills: from + 4 * hour,
+            renewal: LegacyConsumableKind.Sensor,
+          },
+          {
+            id: "insulin",
+            mills: from + 6 * hour,
+            renewal: LegacyConsumableKind.Reservoir,
+          },
+        ],
+      })
+    );
+
+    const shapeOf = (icon: Component<IconProps>) =>
+      render(icon).container.querySelector("svg")?.innerHTML;
+    for (const [title, icon] of [
+      ["Site change", SiteChangeIcon],
+      ["Pump battery change", BatteryIcon],
+      ["Sensor change", SensorIcon],
+      ["Reservoir change", ReservoirIcon],
+    ] as const) {
+      const marker = screen.getByTitle(new RegExp(`^${title},`));
+      await expect.element(marker).toBeInTheDocument();
+      expect(marker.element().querySelector("svg")?.innerHTML).toBe(shapeOf(icon));
+    }
+    expect(shapeOf(SiteChangeIcon)).not.toBe(shapeOf(SensorIcon));
+  });
+
   it("draws a lane for each schedule, the glucose and the context data, and a mark for the change", async () => {
     const onSelectChange = vi.fn();
     const screen = render(TimelineStage, stageProps({ onSelectChange }));

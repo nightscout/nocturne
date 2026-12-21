@@ -1,6 +1,7 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Analytics;
 
@@ -43,7 +44,7 @@ internal sealed partial class LoopAnalysisService
                 range.To.ToUtcDateTime(), null, null, int.MaxValue, descending: false, ct: ct)
             : Task.FromResult(Enumerable.Empty<Core.Models.V4.DeviceEvent>());
         var loaded = await LoadDailyProfileAsync(padded, zone, filter, ct);
-        var changes = (await deviceTask).Where(e => SiteChangeTypes.Contains(e.EventType)).Select(e => e.Mills);
+        var changes = (await deviceTask).Where(e => DeviceRenewals.Site.Contains(e.EventType)).Select(e => e.Mills);
 
         return new RecurringEventsLoaded(
             RecurringEventsInputs.Of(

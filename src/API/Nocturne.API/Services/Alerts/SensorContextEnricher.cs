@@ -2,7 +2,6 @@ using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Glucose;
-using Nocturne.API.Services.Monitoring;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
@@ -155,7 +154,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         if (needs.NeedsSiteAge)
         {
             var lastSiteChange = (await _deps.DeviceEvents.GetLatestOfAnyTypeAsync(
-                ConsumableTrackerSpecs.EventTypes(LegacyConsumableKind.Site), isReplay ? now : null, ct))?.Timestamp;
+                DeviceRenewals.Site, isReplay ? now : null, ct))?.Timestamp;
             enriched = enriched with { LastSiteChangeAt = lastSiteChange };
         }
 

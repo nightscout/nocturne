@@ -43,6 +43,7 @@ public class LoopAnalysisServiceReadTests
     private readonly List<StateSpan> _pumpModeSpans = [];
     private readonly List<long> _timelineStarts = [];
     private readonly Mock<ISleepSessionRepository> _sleep = new();
+    private readonly Mock<IDeviceEventRepository> _deviceEvents = new();
     private readonly Mock<IStatisticsService> _statistics = new();
 
     public LoopAnalysisServiceReadTests()
@@ -126,7 +127,7 @@ public class LoopAnalysisServiceReadTests
             patientRecordRepository: patientRecords ?? Mock.Of<IPatientRecordRepository>(),
             aidSystemMetrics: MetricsReader(),
             deviceDates: DeviceDateClockDoubles.Utc(),
-            deviceEventRepository: Mock.Of<IDeviceEventRepository>(),
+            deviceEventRepository: _deviceEvents.Object,
             treatmentFoodRepository: Mock.Of<ITreatmentFoodRepository>(),
             sleepSessionRepository: _sleep.Object,
             exerciseTime: new ExerciseTimeReader(_spans.Object, Mock.Of<IExerciseAdjustmentRepository>()));
@@ -411,6 +412,45 @@ public class LoopAnalysisServiceReadTests
             .Should().Equal(new ApsLoopState(at.ToMills(), closed));
         LoopAnalysisService.LoopStates([SeriesPoints.Aps(at, null, closedLoop: closedLoop)])
             .Should().Equal(new ApsLoopState(at.ToMills(), closed));
+    }
+
+    [Fact]
+    public void RenewalMills_AreTheTimesOfTheEventsThatRenewTheKind_ATransmitterInsertNotASensor()
+    {
+        Core.Models.V4.DeviceEvent At(int minutes, DeviceEventType type) => new() { Timestamp = From.AddMinutes(minutes), EventType = type };
+        List<Core.Models.V4.DeviceEvent> events =
+        [
+            At(1, DeviceEventType.SensorStart),
+            At(2, DeviceEventType.TransmitterSensorInsert),
+            At(3, DeviceEventType.SensorChange),
+            At(4, DeviceEventType.PodActivated),
+        ];
+
+        LoopAnalysisService.RenewalMills(events, DeviceRenewals.Sensor)
+            .Should().Equal(From.AddMinutes(1).ToMills(), From.AddMinutes(3).ToMills());
+        LoopAnalysisService.RenewalMills(events, DeviceRenewals.Site)
+            .Should().Equal(From.AddMinutes(4).ToMills());
+    }
+
+    [Theory]
+    [InlineData(EventAnchorKind.SensorStart, DeviceEventType.SensorStart)]
+    [InlineData(EventAnchorKind.SiteChange, DeviceEventType.PodActivated)]
+    public async Task EventResponse_AnchorsACohortOnTheRenewalsOfItsKind(EventAnchorKind anchor, DeviceEventType renewal)
+    {
+        _deviceEvents
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<Guid?>(),
+                It.IsAny<IReadOnlyCollection<DeviceEventType>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new Core.Models.V4.DeviceEvent { Timestamp = From.AddHours(2), EventType = renewal },
+                new Core.Models.V4.DeviceEvent { Timestamp = From.AddHours(8), EventType = DeviceEventType.TransmitterSensorInsert },
+            ]);
+
+        var report = await Service().GetEventResponseAsync(new LoopAnalysisFilter { From = From, To = To, Now = To },
+            new EventResponseDefinition { Cohorts = [new EventCohortDefinition { Cohort = 1, Anchor = anchor }] }, Utc);
+
+        report.Primary.Cohorts.Single().Anchors.Should().Be(1);
     }
 
     [Theory]

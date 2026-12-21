@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Connectors;
-using Nocturne.Core.Clinical.Devices;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Wrapped;
@@ -136,7 +135,7 @@ public sealed class WrappedDataReader(
     private const int MaxSleepSessions = 2 * WrappedLimits.MaxReadSpanDays;
 
     private static readonly IReadOnlyCollection<DeviceEventType> KitEventTypes =
-        [.. SensorSessionInference.SessionEventTypes.Union(WrappedKit.SiteChangeTypes)];
+        [.. DeviceRenewals.Sensor.Union(DeviceRenewals.Site)];
 
     /// <summary>
     /// Whether the window has the data a story needs
