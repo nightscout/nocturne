@@ -43,7 +43,7 @@ public sealed class TenantClockResolver(
 
     /// <param name="storedPatientRecords">
     /// When given, the patient's own zone is read from it first, uncached, for a report whose result outlives the
-    /// short profile cache. A reader that sees no patient record, such as a share, takes the resolver's order.
+    /// short profile cache. A share sees no patient record and reads the zone uncached through <see cref="IShareClockReader"/>.
     /// </param>
     /// <param name="ct">Cancels the lookups; a cancellation is not a failed lookup.</param>
     public async Task<TenantClock> ResolveAsync(IPatientRecordRepository? storedPatientRecords, CancellationToken ct)
@@ -55,9 +55,11 @@ public sealed class TenantClockResolver(
                     (await storedPatientRecords.GetAsync(ct))?.Timezone, out var stored))
                 return new TenantClock(stored, null);
 
-            var id = categoryReadContext.IsShare
-                ? await shareClockReader.ReadTimezoneAsync(ct)
-                : await therapySettingsResolver.GetTimezoneAsync(ct: ct);
+            var id = !categoryReadContext.IsShare
+                ? await therapySettingsResolver.GetTimezoneAsync(ct: ct)
+                : storedPatientRecords is null
+                    ? await shareClockReader.ReadTimezoneAsync(ct)
+                    : await shareClockReader.ReadCurrentTimezoneAsync(ct);
             if (TimeZoneHelper.TryGetTimeZoneInfoFromId(id, out var tz))
                 return new TenantClock(tz, null);
 

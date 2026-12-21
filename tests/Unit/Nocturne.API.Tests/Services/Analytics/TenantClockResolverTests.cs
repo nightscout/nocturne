@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
 
@@ -38,5 +39,39 @@ public class TenantClockResolverTests
 
         clock.Zone!.Id.Should().Be("Australia/Sydney");
         clock.Reason.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AShareWithStoredRecords_ReadsTheZoneUncached_NotThroughTheCachedRead()
+    {
+        var reader = new Mock<IShareClockReader>(MockBehavior.Strict);
+        reader.Setup(r => r.ReadCurrentTimezoneAsync(It.IsAny<CancellationToken>())).ReturnsAsync("Australia/Perth");
+        var share = new CategoryReadContext();
+        share.MarkShare();
+
+        var clock = await new TenantClockResolver(
+                Mock.Of<ITherapySettingsResolver>(MockBehavior.Strict), share, reader.Object,
+                NullLogger<TenantClockResolver>.Instance)
+            .ResolveAsync(Mock.Of<IPatientRecordRepository>(), CancellationToken.None);
+
+        clock.Zone!.Id.Should().Be("Australia/Perth");
+        reader.Verify(r => r.ReadTimezoneAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AShareWithoutStoredRecords_StillReadsTheCachedZone()
+    {
+        var reader = new Mock<IShareClockReader>(MockBehavior.Strict);
+        reader.Setup(r => r.ReadTimezoneAsync(It.IsAny<CancellationToken>())).ReturnsAsync("Australia/Sydney");
+        var share = new CategoryReadContext();
+        share.MarkShare();
+
+        var clock = await new TenantClockResolver(
+                Mock.Of<ITherapySettingsResolver>(MockBehavior.Strict), share, reader.Object,
+                NullLogger<TenantClockResolver>.Instance)
+            .ResolveAsync(null, CancellationToken.None);
+
+        clock.Zone!.Id.Should().Be("Australia/Sydney");
+        reader.Verify(r => r.ReadCurrentTimezoneAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 }
