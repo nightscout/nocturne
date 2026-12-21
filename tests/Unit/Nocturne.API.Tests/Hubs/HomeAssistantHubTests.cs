@@ -142,6 +142,7 @@ public class HomeAssistantHubTests
             Payload = JsonSerializer.Serialize(Payload(excursion.Id, instance.Id)),
             Status = "failed",
             LastError = lastError,
+            CreatedAt = excursion.StartedAt,
         };
         shape?.Invoke(excursion, instance);
         db.AlertExcursions.Add(excursion);
@@ -238,6 +239,21 @@ public class HomeAssistantHubTests
     }
 
     [Fact]
+    public async Task Subscribe_replays_a_late_opening_that_was_sent_after_the_alert_was_acknowledged()
+    {
+        await SeedFailedDeliveryAsync("kitchen-ha", (excursion, _) =>
+        {
+            excursion.AcknowledgedAt = excursion.StartedAt.AddMinutes(-1);
+            excursion.AcknowledgedBy = "Member";
+        });
+        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+
+        await connection.Hub.Subscribe("kitchen-ha");
+
+        connection.SentToCaller.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Subscribe_replays_an_info_alert_that_was_acknowledged_as_it_was_sent()
     {
         await SeedFailedDeliveryAsync("kitchen-ha", (excursion, _) =>
@@ -288,6 +304,21 @@ public class HomeAssistantHubTests
 
         connection.SentToCaller.Should().ContainSingle("a second connection finds the alert announced")
             .Which[0].Should().BeOfType<AlertPayload>().Which.Level.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("pending")]
+    [InlineData("expired")]
+    public async Task Subscribe_replays_a_failed_send_that_a_later_undelivered_one_followed(string status)
+    {
+        var opening = await SeedFailedDeliveryAsync("kitchen-ha");
+        await SeedRepeatAsync(opening, level: 1, status);
+        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+
+        await connection.Hub.Subscribe("kitchen-ha");
+
+        connection.SentToCaller.Should().ContainSingle();
+        (await StatusOfAsync(opening)).Should().Be("delivered");
     }
 
     [Fact]

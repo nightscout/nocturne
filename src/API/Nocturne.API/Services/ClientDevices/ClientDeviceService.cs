@@ -278,18 +278,41 @@ public class ClientDeviceService : IClientDeviceService
 
         var channelsOf = excursions.ToDictionary(
             e => e.Id, e => e.AlertRule!.Channels.Select(c => AlertRuleMapper.ToSnapshot(c)).ToList());
-        // The states only move a send above its own level, so they are read only for a device channel above it.
-        var states = excursions.Any(e => channelsOf[e.Id].Any(c => IsForDevice(c) && c.FromLevel > LevelOf(e)))
-            ? await AlertChannelStates.LoadAsync(
-                channelsOf.Values.SelectMany(c => c), db.TenantId, now, _members, _contexts, _relay, cancellationToken)
+        // Only a device channel above its alert's level needs the states, which can move a send above its
+        // own level, and the rows, which tell where it went before a channel or a member changed.
+        var aboveLevel = excursions
+            .Where(e => channelsOf[e.Id].Any(c => IsForDevice(c) && c.FromLevel > LevelOf(e)))
+            .Select(e => e.Id)
+            .ToList();
+        var states = aboveLevel.Count > 0
+            ? await AlertChannelStates.LoadOrUnreadAsync(
+                aboveLevel.SelectMany(id => channelsOf[id]), db.TenantId, now, _members, _contexts, _relay, _logger,
+                cancellationToken)
             : null;
+        // Matched on the kind, not the channel's id, which a rule save replaces.
+        var latestSendWentToKind = aboveLevel.Count > 0
+            ? await db.AlertDeliveries
+                .AsNoTracking()
+                .Where(d => d.ChannelType == ChannelType.DeviceAction && d.Destination == kind
+                    && aboveLevel.Contains(d.AlertInstance!.AlertExcursionId)
+                    && (d.AlertInstance!.RenotifiedAt == null || d.CreatedAt >= d.AlertInstance!.RenotifiedAt))
+                .Select(d => d.AlertInstance!.AlertExcursionId)
+                .Distinct()
+                .ToHashSetAsync(cancellationToken)
+            : [];
 
         var intents = new List<DeviceActionIntent>(excursions.Count);
         foreach (var e in excursions)
         {
             var level = LevelOf(e);
             var sentAt = states is null ? level : AlertSendLevel.SentAt(channelsOf[e.Id], level, states);
-            var reached = channelsOf[e.Id].Where(c => IsForDevice(c) && c.FromLevel <= sentAt).ToList();
+            var forDevice = channelsOf[e.Id].Where(IsForDevice).ToList();
+            if (latestSendWentToKind.Contains(e.Id))
+            {
+                sentAt = Math.Max(sentAt, forDevice.Min(c => c.FromLevel));
+            }
+
+            var reached = forDevice.Where(c => c.FromLevel <= sentAt).ToList();
             if (reached.Count == 0)
             {
                 continue;
@@ -303,9 +326,10 @@ public class ClientDeviceService : IClientDeviceService
 
             // A mute is the owner's own acknowledgement, so their devices read it as one.
             var acknowledged = e.AcknowledgedAt is not null || mutedByOwner.Contains(e.Id);
-            var snoozed = e.Instances.Any(i => i.ResolvedAt == null && AlertSnooze.IsSnoozed(i.SnoozedUntil, now));
+            var unresolved = e.Instances.Where(i => i.ResolvedAt == null).ToList();
+            var snoozed = unresolved.Any(i => AlertSnooze.IsSnoozed(i.SnoozedUntil, now));
             var silenced = e.SilencedAt is not null
-                || e.Instances.Any(i => i.ResolvedAt == null && i.SuppressionReason != null);
+                || (unresolved.Count > 0 && unresolved.All(i => i.SuppressionReason != null));
 
             intents.Add(new DeviceActionIntent
             {

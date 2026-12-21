@@ -131,8 +131,9 @@ public class HomeAssistantHub(HomeAssistantConnections connections) : TenantAwar
         // Find HA deliveries for this instance that failed in transport (not connected, or the send
         // threw), that belong to open excursions, or to a notice that a rule cannot be evaluated while
         // it stands, and are neither under an AlertSnooze nor silent (the resume dispatch or the
-        // release re-sends those once it ends), nor acknowledged by a person, nor followed by a later
-        // send that did not fail
+        // release re-sends those once it ends), nor acknowledged by a person since the send (a late
+        // opening is sent although its alert is acknowledged), nor followed by a later send that was
+        // delivered (a pending one can still fail)
         var ofOpenExcursions = db.AlertInstances.OfCondition(includeTest: true)
             .Where(i => i.AlertExcursion!.EndedAt == null)
             .Select(i => i.Id);
@@ -151,11 +152,12 @@ public class HomeAssistantHub(HomeAssistantConnections connections) : TenantAwar
                         && (d.AlertInstance.SnoozedUntil == null || d.AlertInstance.SnoozedUntil <= now)
                         && d.AlertInstance.AlertExcursion!.SilencedAt == null
                         && (d.AlertInstance.AlertExcursion!.AcknowledgedAt == null
-                            || d.AlertInstance.AlertExcursion!.AcknowledgedBy == ExcursionOpenedHandler.AutoAcknowledgedBy)
+                            || d.AlertInstance.AlertExcursion!.AcknowledgedBy == ExcursionOpenedHandler.AutoAcknowledgedBy
+                            || d.CreatedAt > d.AlertInstance.AlertExcursion!.AcknowledgedAt)
                         && !db.AlertDeliveries.Any(later => later.AlertInstanceId == d.AlertInstanceId
                             && later.ChannelType == ChannelType.HomeAssistant
                             && later.Destination == instanceId
-                            && later.Status != "failed"
+                            && later.Status == "delivered"
                             && later.CreatedAt > d.CreatedAt))
             .ToListAsync(ct);
 

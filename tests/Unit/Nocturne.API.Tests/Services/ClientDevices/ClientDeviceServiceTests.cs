@@ -12,6 +12,7 @@ using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 using Xunit;
 using Nocturne.Infrastructure.Data.Repositories;
 
@@ -23,9 +24,9 @@ public class ClientDeviceServiceTests
     private static readonly IReadOnlySet<string> FullDeviceScopes =
         new HashSet<string> { Scope.DeviceNotify, Scope.DeviceActuate };
 
-    private static ClientDeviceService CreateService(NocturneDbContext ctx)
+    private static ClientDeviceService CreateService(NocturneDbContext ctx, ITenantMembershipRepository? members = null)
         => new(ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()),
-            Mock.Of<ITenantMembershipRepository>(), TestRelayGate.Off, TimeProvider.System, NullLogger<ClientDeviceService>.Instance);
+            members ?? Mock.Of<ITenantMembershipRepository>(), TestRelayGate.Off, TimeProvider.System, NullLogger<ClientDeviceService>.Instance);
 
     private static NocturneDbContext CreateContext()
     {
@@ -451,6 +452,82 @@ public class ClientDeviceServiceTests
 
         intents.Should().ContainSingle().Which.Intent.Should().Be("opened",
             "the opening went to the lowest level with a channel that sends");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetActiveIntentsAsync_keeps_an_alert_its_latest_send_took_to_the_device_after_a_lower_channel_is_added(
+        bool sinceTheLatestSend)
+    {
+        using var ctx = CreateContext();
+        var (svc, deviceId, subject) = await CompanionWithExcursionAsync(
+            ctx, fromLevel: 2, sentAgainAtLevel: sinceTheLatestSend ? null : 1);
+        ctx.AlertDeliveries.Add(new AlertDeliveryEntity
+        {
+            Id = Guid.NewGuid(),
+            AlertInstanceId = ctx.AlertInstances.Single().Id,
+            AlertRuleChannelId = null,
+            ChannelType = ChannelType.DeviceAction,
+            Destination = DeviceKinds.Companion,
+            Status = "delivered",
+            CreatedAt = DateTime.UtcNow.AddMinutes(-5),
+        });
+        await ctx.SaveChangesAsync();
+
+        var intents = await svc.GetActiveIntentsAsync(deviceId, subject);
+
+        if (sinceTheLatestSend)
+            intents.Should().ContainSingle().Which.Intent.Should().Be("opened");
+        else
+            intents.Should().BeEmpty("the latest send went to the lower channel");
+    }
+
+    [Fact]
+    public async Task GetActiveIntentsAsync_returns_the_other_alerts_when_the_members_cannot_be_read()
+    {
+        using var ctx = CreateContext();
+        var (_, deviceId, subject) = await CompanionWithExcursionAsync(ctx);
+        var reached = ctx.AlertExcursions.Single().Id;
+        SeedDeviceActionExcursion(ctx, DeviceKinds.Companion, "{\"capabilities\":[\"notify\"]}", fromLevel: 2);
+        await ctx.SaveChangesAsync();
+        var later = ctx.AlertExcursions.Single(e => e.Id != reached);
+        ctx.AlertRuleChannels.Add(new AlertRuleChannelEntity
+        {
+            Id = Guid.NewGuid(),
+            AlertRuleId = later.AlertRuleId,
+            ChannelType = ChannelType.InApp,
+            Destination = Guid.NewGuid().ToString(),
+        });
+        await ctx.SaveChangesAsync();
+        var members = new Mock<ITenantMembershipRepository>();
+        members
+            .Setup(m => m.ListLivePeopleAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NpgsqlException("The members cannot be read"));
+
+        var intents = await CreateService(ctx, members.Object).GetActiveIntentsAsync(deviceId, subject);
+
+        intents.Should().ContainSingle().Which.ExcursionId.Should().Be(reached);
+        members.Verify(
+            m => m.ListLivePeopleAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetActiveIntentsAsync_opens_the_intent_while_one_unresolved_instance_is_not_silenced()
+    {
+        using var ctx = CreateContext();
+        var (svc, deviceId, subject) = await CompanionWithExcursionAsync(ctx, suppressionReason: "dnd:all");
+        ctx.AlertInstances.Add(new AlertInstanceEntity
+        {
+            Id = Guid.NewGuid(),
+            AlertExcursionId = ctx.AlertExcursions.Single().Id,
+            TriggeredAt = DateTime.UtcNow,
+        });
+        await ctx.SaveChangesAsync();
+
+        var intents = await svc.GetActiveIntentsAsync(deviceId, subject);
+
+        intents.Should().ContainSingle().Which.Intent.Should().Be("opened");
     }
 
     [Fact]
