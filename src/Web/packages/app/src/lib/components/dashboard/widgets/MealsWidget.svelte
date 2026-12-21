@@ -2,7 +2,7 @@
   import WidgetCard from "./WidgetCard.svelte";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-  import { formatCarbDisplay, time } from "#lib/utils/formatting.js";
+  import { time } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { EmptyState, ReadFailed } from "#lib/components/shared/index.js";
 
@@ -17,7 +17,9 @@
   });
 
   // Total carbs in the period
-  const totalCarbs = $derived(windowMeals.reduce((sum, c) => sum + (c.carbs ?? 0), 0));
+  const totalCarbs = $derived(
+    Number(windowMeals.reduce((sum, c) => sum + (c.carbs ?? 0), 0).toFixed(1))
+  );
 
   // Last meal time
   const lastMealTime = $derived(windowMeals[0]?.mills);
@@ -27,7 +29,7 @@
   {#if windowMeals.length > 0}
     <div class="space-y-2">
       <div class="flex items-center justify-between">
-        <span class="text-2xl font-bold">{formatCarbDisplay(totalCarbs)}g</span>
+        <span class="text-2xl font-bold">{totalCarbs}g</span>
         <Badge variant="secondary">
           {plural(windowMeals.length, ["# meal", "# meals"])}
         </Badge>

@@ -2346,7 +2346,7 @@ describe('SocketIOServer storage category fan-out', () => {
       relay.handleStorageUpdate({ colName: 'entries', doc: { _id: 'e1', sgv: 121 } });
       relay.handleStorageDelete({ colName: 'entries', doc: { _id: 'e1' } });
       relay.handleStorageCreate({ colName: 'settings', doc: { _id: 's1' } });
-      server.broadcastConfigChanged(status, 'rhys');
+      relay.handleConfigChanged(status);
       server.broadcastOverviewUpdate(OTHER_TENANT_ID);
 
       await latestIs(overview, 'overviewUpdate', { tenantId: OTHER_TENANT_ID });

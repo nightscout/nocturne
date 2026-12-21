@@ -1619,7 +1619,7 @@ export class RealtimeStore {
    * Check if backfill is needed and perform it. Called on visibility change (wake from sleep) and
    * WebSocket reconnection.
    *
-   * @param force If true, skip the time threshold check (for manual sync)
+   * @param force If true, skip the time threshold check
    */
   private async performBackfillIfNeeded(force = false): Promise<void> {
     // Skip if already syncing

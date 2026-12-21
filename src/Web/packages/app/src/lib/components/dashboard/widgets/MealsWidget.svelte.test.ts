@@ -22,6 +22,12 @@ describe("MealsWidget", () => {
     expect(page.getByText("10g", { exact: true }).elements()).toHaveLength(3);
   });
 
+  it("keeps a tenth of a gram in the total, as the badges do", async () => {
+    render(Harness, { grams: [7.5, 0.1, 0.2] });
+
+    await expect.element(page.getByText("7.8g", { exact: true })).toBeVisible();
+  });
+
   it("shows the empty state when the carbs loaded with none", async () => {
     render(Harness, {});
 
