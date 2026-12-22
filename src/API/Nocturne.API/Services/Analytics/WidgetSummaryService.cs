@@ -119,7 +119,6 @@ public class WidgetSummaryService : IWidgetSummaryService
                 ToMills = DeviceClockSkew.LatestCredible(currentTime.ToUtcDateTime()).ToMills(),
             },
             cancellationToken)).ToList();
-        var trackerInstances = await _trackerRepository.GetActiveInstancesAsync(cancellationToken);
 
         // Process glucose readings
         ProcessGlucoseReadings(response, entries, hours, currentTime);
@@ -138,7 +137,13 @@ public class WidgetSummaryService : IWidgetSummaryService
 
         await ReadBasalInjectionAsync(response, currentTime, cancellationToken);
 
+        if (_categoryReadContext.IsShare)
+        {
+            return response;
+        }
+
         // Process tracker statuses
+        var trackerInstances = await _trackerRepository.GetActiveInstancesAsync(cancellationToken);
         response.Trackers = TrackerStatusCondenser.Condense(trackerInstances, _time.GetUtcNow().UtcDateTime);
 
         // Get alarm state
@@ -278,7 +283,9 @@ public class WidgetSummaryService : IWidgetSummaryService
         {
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
 
-            var reading = await _iobCobReader.ReadFreshTotalAsync(now, cancellationToken);
+            var reading = _categoryReadContext.IsShare
+                ? await _iobCobReader.ReadDeviceTotalsAsync(now, cancellationToken)
+                : await _iobCobReader.ReadFreshTotalAsync(now, cancellationToken);
             var onBoard = OnBoardFigures.Of(reading);
             response.IobKnown = onBoard.Insulin is not null;
             response.NoInsulinActionTime = reading.NoInsulinActionTime;
@@ -381,6 +388,14 @@ public class WidgetSummaryService : IWidgetSummaryService
     /// uploads no temp basal records, else the schedule. Null when none of them gives a rate, and when the piece
     /// that covers now has none: its delivery is unknown (<see cref="TempBasal.Rate"/>).
     /// </summary>
+    /// <remarks>
+    /// A share is served the piece of a temp basal record or nothing. The database hides the suspensions and the
+    /// schedule from it, so an enacted temp could be one the pump did not run, and a time no record covers is unknown.
+    /// A suspension fills only the time no record covers, so the piece of a record is the one its owner is served.
+    /// A share limited to the last 24 hours does not see a record that began before them. Where two sources overlap,
+    /// that can change which one <see cref="StatisticsService.ClipOverlappingTempBasals"/> ranks first, so its rate
+    /// can be the other source's, as for a history-clamped member.
+    /// </remarks>
     private async Task<V4BasalStatus?> ReadBasalAsync(
         IobCobInputs inputs,
         ApsSnapshot? newestCycle,
@@ -399,20 +414,24 @@ public class WidgetSummaryService : IWidgetSummaryService
             }
 
             var holdLimit = now + DeviceReportedValues.RecencyThresholdMs;
+            if (_categoryReadContext.IsShare)
+            {
+                if (piece is null)
+                {
+                    return null;
+                }
+
+                var recorded = BasalOfRecord(piece, pumpRate!.Value, inputs.TempBasals);
+                recorded.HoldsUntilMills = Math.Min(recorded.EndMills ?? long.MaxValue, holdLimit);
+                return recorded;
+            }
+
             var schedule = await _insulinDelivery.ReadBasalScheduleAsync(
                 now.ToUtcDateTime(), (holdLimit + 1).ToUtcDateTime(), cancellationToken);
             var scheduled = new ScheduledBasal(schedule.Segments, schedule.Overrides);
 
             var basal = pumpRate is { } delivered
-                ? new V4BasalStatus
-                {
-                    Rate = delivered,
-                    Origin = piece!.Origin.ToDeliveryOrigin(),
-                    ScheduledRate = scheduled.Under(piece, now),
-                    StartMills = piece.RecordStartMills,
-                    EndMills = inputs.TempBasals
-                        .Find(t => t.Id == piece.Id && t.StartMills == piece.RecordStartMills)?.EndMills,
-                }
+                ? BasalOfRecord(piece!, delivered, inputs.TempBasals)
                 : await ReadEnactedTempAsync(inputs, newestCycle, now, cancellationToken) is { } enacted
                     ? new V4BasalStatus
                     {
@@ -430,6 +449,11 @@ public class WidgetSummaryService : IWidgetSummaryService
                 return null;
             }
 
+            if (piece is not null)
+            {
+                basal.ScheduledRate = scheduled.Under(piece, now);
+            }
+
             basal.Rate = ScaledRounding.Round(basal.Rate, 3);
             basal.ScheduledRate = basal.ScheduledRate is { } own ? ScaledRounding.Round(own, 3) : null;
             basal.ProfileName = ProfileAt(schedule, now);
@@ -443,6 +467,15 @@ public class WidgetSummaryService : IWidgetSummaryService
             return null;
         }
     }
+
+    private static V4BasalStatus BasalOfRecord(TempBasal piece, double rate, List<TempBasal> records) =>
+        new()
+        {
+            Rate = ScaledRounding.Round(rate, 3),
+            Origin = piece.Origin.ToDeliveryOrigin(),
+            StartMills = piece.RecordStartMills,
+            EndMills = records.Find(t => t.Id == piece.Id && t.StartMills == piece.RecordStartMills)?.EndMills,
+        };
 
     private static string? ProfileAt(ProfileBasalSchedule schedule, long mills) =>
         schedule.Segments.FirstOrDefault(s => s.StartMills <= mills && s.EndMills > mills).ProfileName;

@@ -78,6 +78,34 @@ internal static class RedactionCoverage
         }
     }
 
+    /// <summary>The properties under <paramref name="root"/> that hold a value anywhere, as <c>Type.Property</c>.</summary>
+    public static IReadOnlySet<string> Held(object root)
+    {
+        var held = new HashSet<string>(StringComparer.Ordinal);
+        Walk(root);
+        return held;
+
+        void Walk(object? value)
+        {
+            if (value is null || IsScalar(value.GetType()))
+                return;
+            if (value is IEnumerable items)
+            {
+                foreach (var item in items)
+                    Walk(item);
+                return;
+            }
+
+            foreach (var property in Served(value.GetType()))
+            {
+                var child = property.GetValue(value);
+                if (Holds(child))
+                    held.Add($"{value.GetType().Name}.{property.Name}");
+                Walk(child);
+            }
+        }
+    }
+
     private static bool Holds(object? value) => value switch
     {
         null => false,
@@ -91,7 +119,7 @@ internal static class RedactionCoverage
     /// Every property the serialiser can write out: get-only and computed ones included, and those
     /// ignored only when null or default, which are served whenever they hold something.
     /// </summary>
-    private static IEnumerable<PropertyInfo> Served(Type type) =>
+    internal static IEnumerable<PropertyInfo> Served(Type type) =>
         type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Where(p => p.CanRead && p.GetIndexParameters().Length == 0
                 && p.GetCustomAttribute<JsonIgnoreAttribute>()?.Condition is not JsonIgnoreCondition.Always);

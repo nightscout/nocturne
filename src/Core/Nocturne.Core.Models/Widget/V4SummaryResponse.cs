@@ -30,7 +30,8 @@ public class V4SummaryResponse
 
     /// <summary>
     /// Whether <see cref="Iob"/> is a calculated value. False when no insulin stood in the window,
-    /// the calculation failed, or the caller may not read treatments, so a 0 there is not a real zero.
+    /// the calculation failed, or the caller may not read treatments, so a 0 there is not a real zero. On a
+    /// public share only a value a device reported is known.
     /// </summary>
     [JsonPropertyName("iobKnown")]
     public bool IobKnown { get; set; }
@@ -51,7 +52,7 @@ public class V4SummaryResponse
     /// <summary>
     /// Whether <see cref="Cob"/> is a calculated value. False when no carbs stood in the window and no
     /// device reported a total, the calculation failed, or the caller may not read treatments, so a 0
-    /// there is not a real zero.
+    /// there is not a real zero. On a public share only a value a device reported is known.
     /// </summary>
     [JsonPropertyName("cobKnown")]
     public bool CobKnown { get; set; }
@@ -77,7 +78,8 @@ public class V4SummaryResponse
 
     /// <summary>
     /// The basal rate now, from the pump's records or the schedule. Null when neither gives one, the
-    /// read failed, or the caller may not read treatments: that is unknown, not zero.
+    /// read failed, or the caller may not read treatments: that is unknown, not zero. On a public share it is a
+    /// pump's temp basal record that covers now, else null.
     /// </summary>
     [JsonPropertyName("basal")]
     public V4BasalStatus? Basal { get; set; }

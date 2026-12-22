@@ -832,7 +832,15 @@ public partial class AnalyticsReadScopeGuardTests
         data.Loop.EventualBg.Should().BeNull();
         data.IobDetail.Should().BeNull();
         data.CobDetail.Should().BeNull();
+        data.IobKnown.Should().BeFalse();
+        data.CobKnown.Should().BeFalse();
         data.Basal.Should().BeNull();
+        data.BasalInjection.Should().BeNull();
+        data.Current.Should().BeNull();
+        data.History.Should().BeEmpty();
+        data.Thresholds.Should().BeNull();
+        data.Predictions.Should().BeNull();
+        data.Alarm.Should().BeNull();
     }
 
     [Fact]
