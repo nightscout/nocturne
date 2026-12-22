@@ -2435,7 +2435,6 @@ msgstr "Datos eliminados correctamente"
 #: src/lib/components/reports/custom/workspace/EventGroups.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
-#: src/lib/components/status-pills/COBPill.svelte
 #: src/lib/components/treatments/FoodSearchCombobox.svelte
 #: src/lib/components/treatments/TreatmentFoodSelectorDialog.svelte
 #: src/lib/components/treatments/TreatmentFoodSelectorDialog.svelte
@@ -3931,8 +3930,6 @@ msgstr "Rebobinado"
 #: src/lib/components/patient/InsulinFormFields.svelte
 #: src/lib/components/patient/PatientDeviceManager.svelte
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
-#: src/lib/components/status-pills/COBPill.svelte
-#: src/lib/components/status-pills/IOBPill.svelte
 #: src/lib/components/treatments/edit-dialog/BasalInjectionFormFields.svelte
 #: src/lib/components/treatments/edit-dialog/DeviceEventFormFields.svelte
 #: src/lib/constants/entry-category-labels.svelte.ts
@@ -4113,6 +4110,7 @@ msgstr "Ejercicio"
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
+#: src/lib/components/status-pills/BasalPill.svelte
 msgid "Suspended"
 msgstr "Suspendido"
 
@@ -6930,7 +6928,6 @@ msgid "Basal IOB"
 msgstr "IOB basal"
 
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
-#: src/lib/components/status-pills/IOBPill.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/profile-icon-labels.svelte.ts
 #: src/lib/utils/data-type-labels.svelte.ts
@@ -10461,7 +10458,6 @@ msgstr "{0} por {1}"
 #~ msgstr "Destino seleccionado"
 
 #: src/lib/components/reports/ApsStateCard.svelte
-#: src/lib/components/status-pills/LoopPill.svelte
 #: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
 msgid "Reason"
@@ -11512,6 +11508,7 @@ msgstr "CGM"
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/tools/packing/packing-labels.svelte.ts
 #: src/lib/components/wrapped/slides/names.svelte.ts
+#: src/lib/stores/status-pills.svelte.ts
 msgid "Pump"
 msgstr "Bomba"
 
@@ -15240,12 +15237,14 @@ msgstr "Total: {0} registros eliminados"
 #. 0: d.scheduledBasalRate.toFixed(2)
 #. 0: data.injection.estimatedRate
 #. 0: data.scheduledBasal.toFixed(3)
+#. 0: data.scheduledBasal.toFixed(3)
 #. 0: attributeValue(ProfileAttribute.Basal, basal.value)
 #: src/lib/components/alerts/leafValueText.svelte.ts
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #: src/lib/components/reports/InsulinDeliveryChart.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
+#: src/lib/components/status-pills/BasalPill.svelte
 #: src/lib/components/status-pills/BasalPill.svelte
 #: src/lib/components/status-pills/BasalPill.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
@@ -23164,11 +23163,9 @@ msgstr "<0/> No se pudo cargar el registro de cambios"
 msgid "Temp basal"
 msgstr "Basal temporal"
 
-#. 0: label
-#: src/lib/components/status-pills/BasalPill.svelte
 #, python-brace-format
-msgid "{0} · combo"
-msgstr "{0} · combinada"
+#~ msgid "{0} · combo"
+#~ msgstr "{0} · combinada"
 
 #. 0: at; 1: bgText(data.eventualBG); 2: bgLabel()
 #: src/lib/components/status-pills/LoopPill.svelte
@@ -34854,6 +34851,7 @@ msgstr "Duración de la basal temporal activa"
 msgid "Active temp basal remaining"
 msgstr "Tiempo restante de la basal temporal activa"
 
+#: src/lib/components/status-pills/BasalPill.svelte
 #: src/lib/components/status-pills/BasalPill.svelte
 msgid "Basal profile value"
 msgstr "Valor del perfil basal"
@@ -53434,10 +53432,9 @@ msgctxt "loop-status"
 msgid "enacted"
 msgstr "aplicado"
 
-#: src/lib/components/status-pills/LoopPill.svelte
-msgctxt "loop-status"
-msgid "suggested"
-msgstr "sugerido"
+#~ msgctxt "loop-status"
+#~ msgid "suggested"
+#~ msgstr "sugerido"
 
 #: src/lib/components/status-pills/LoopPill.svelte
 msgctxt "loop-status"
@@ -61917,8 +61914,9 @@ msgstr "Administración automatizada de insulina para iOS"
 #~ msgid "AndroidAPS automated insulin dosing"
 #~ msgstr "Administración automatizada de insulina mediante AndroidAPS"
 
-#~ msgid "Rockit"
-#~ msgstr "Rockit"
+#: src/lib/stores/status-pills.svelte.ts
+msgid "Rockit"
+msgstr "Rockit"
 
 #: src/lib/utils/uploader-labels.svelte.ts
 msgid "Automated insulin dosing"
@@ -66356,3 +66354,19 @@ msgid "# dose of insulin was left out because Nocturne could not read the amount
 msgid_plural "# doses of insulin were left out because Nocturne could not read the amounts from Nightscout."
 msgstr[0] ""
 msgstr[1] ""
+
+#: src/lib/stores/status-pills.svelte.ts
+msgid "Calculated"
+msgstr ""
+
+#: src/lib/components/status-pills/BasalPill.svelte
+msgid "Suspended since"
+msgstr ""
+
+#: src/lib/components/status-pills/LoopPill.svelte
+msgid "The pump did not receive the command"
+msgstr ""
+
+#: src/lib/components/status-pills/LoopPill.svelte
+msgid "The loop gave no reason"
+msgstr ""
