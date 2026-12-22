@@ -108,6 +108,16 @@ describe("UploaderSetupView", () => {
     });
   });
 
+  it("tells the user to scan from Rockit itself", async () => {
+    renderView(
+      { id: "rockit", name: "Rockit", platform: UploaderPlatform.Mobile },
+      { connectUrl: "https://demo.example/connect/rockit" }
+    );
+
+    await expect.element(page.getByText(words("Select Scan a QR code instead"))).toBeVisible();
+    await expect.element(page.getByText(words("with your phone's camera"))).not.toBeInTheDocument();
+  });
+
   // The key request is held pending, so the view stays on its generating state.
   describe("manual setup", () => {
     beforeEach(() => {

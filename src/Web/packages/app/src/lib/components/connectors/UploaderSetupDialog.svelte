@@ -12,6 +12,7 @@
   import TabletSmartphone from "@lucide/svelte/icons/tablet-smartphone";
   import XdripQuickConnect from "#lib/components/XdripQuickConnect.svelte";
   import PreludeQuickConnect from "#lib/components/PreludeQuickConnect.svelte";
+  import RockitQuickConnect from "#lib/components/RockitQuickConnect.svelte";
   import AapsClientSetupCode from "#lib/components/AapsClientSetupCode.svelte";
   import type { UploaderApp } from "@nocturne/api-client";
   import KeyRound from "@lucide/svelte/icons/key-round";
@@ -119,13 +120,9 @@
           <div class="border-b pb-4 mb-4">
             <AapsClientSetupCode instanceUrl={window.location.origin} />
           </div>
-        {:else if selectedUploader?.id === "rockit"}
+        {:else if selectedUploader?.id === "rockit" && typeof window !== "undefined"}
           <div class="border-b pb-4 mb-4">
-            <p class="text-sm text-muted-foreground">
-              In Rockit, open Uploads, select Add an upload, then select Nocturne. Enter the
-              Nocturne URL below in Your Nocturne's address. Rockit opens your browser. Sign in
-              there and allow Rockit.
-            </p>
+            <RockitQuickConnect instanceUrl={window.location.origin} />
           </div>
         {/if}
 
