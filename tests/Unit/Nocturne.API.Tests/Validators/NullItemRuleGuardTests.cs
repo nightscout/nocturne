@@ -11,8 +11,9 @@ namespace Nocturne.API.Tests.Validators;
 /// one the null passes.
 /// </summary>
 /// <remarks>
-/// The scan reads one call chain at a time. It does not see a list with no <c>RuleForEach</c>, or child rules
-/// given through <c>RuleFor(...).ForEach(...)</c>.
+/// The scan reads one call chain at a time. It does not see child rules given through
+/// <c>RuleFor(...).ForEach(...)</c>, or a list with no <c>RuleForEach</c>, which
+/// <see cref="V4.NullItemInBodyGuardTests"/> finds in the V4 bodies.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
