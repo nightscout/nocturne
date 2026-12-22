@@ -1459,9 +1459,10 @@ public static class ServiceRegistrationExtensions
         // scheduled poller agree on which (tenant, connector) keys are in flight.
         services.TryAddSingleton<TenantRunGuard>();
         services.TryAddSingleton<ConnectorResponseCaptureStore>();
-        // Singleton: holds the in-memory job registry so a reset started by one request can be
-        // polled by later requests. Creates its own DI scopes for the scoped reset engine.
+        // Singleton: holds the resets this process is running, so a cancel request stops one at once.
         services.AddSingleton<IConnectorCursorResetJobService, ConnectorCursorResetJobService>();
+        // Stryker disable once Statement : only ScheduledJobRegistrationTests resolves the registrations, an integration test Stryker.NET does not run
+        services.AddScheduledJob<ConnectorCursorResetJob>();
 
         // Connector runtime
         services.AddBaseConnectorServices();

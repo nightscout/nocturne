@@ -4,11 +4,8 @@ using System.ComponentModel.DataAnnotations.Schema;
 namespace Nocturne.Infrastructure.Data.Entities;
 
 /// <summary>
-/// PostgreSQL entity recording a platform-admin connector cursor reset job. The job itself runs on
-/// a detached in-process task and cannot survive an API restart, but its record must: without a
-/// persisted row, a restart mid-run leaves the operator polling a 404 with no way to tell "job id
-/// never existed" from "the work was killed partway". Rows are written at every lifecycle
-/// transition; startup marks any row still Pending/Running as Interrupted.
+/// PostgreSQL entity recording a platform-admin connector cursor reset job
+/// (<see cref="Nocturne.Core.Contracts.Connectors.IConnectorResetJobRepository"/>).
 /// </summary>
 /// <remarks>
 /// Operator metadata, not tenant data: rows carry a <see cref="TenantId"/> for filtering but the
@@ -64,4 +61,22 @@ public class ConnectorResetJobEntity
     /// <summary>Serialized per-connector progress snapshot (the status endpoint's Connectors list).</summary>
     [Column("connectors_json", TypeName = "jsonb")]
     public string? ConnectorsJson { get; set; }
+
+    /// <summary>
+    /// The lower bound and data types asked for, serialized, and nothing else. Null on a row an older
+    /// version stored, which only the process that stored it can run.
+    /// </summary>
+    [Column("request_json", TypeName = "jsonb")]
+    public string? RequestJson { get; set; }
+
+    /// <summary>
+    /// Counts the writes to this row. A holder writes only over the revision it last wrote, so one
+    /// whose lease was lost cannot overwrite the next.
+    /// </summary>
+    [Column("revision")]
+    public int Revision { get; set; }
+
+    /// <summary>The runs in a row that were cut off part way through a connector and could not store it.</summary>
+    [Column("interruptions")]
+    public int Interruptions { get; set; }
 }
