@@ -15,9 +15,6 @@ import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
  */
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 
-/** Files another pull request corrects. An entry fails once its file has no such text left. */
-const OPEN_PR = ["routes/(authenticated)/settings/profile/+page.svelte"];
-
 const relativePath = (path: string) => relative(SRC, path).replaceAll("\\", "/");
 
 /** The texts found in the first of some made-up files, each named by its path under `src`. */
@@ -38,9 +35,7 @@ describe("lower-case text put into a sentence", () => {
         extensions: [".svelte", ".ts"],
         skip: ["generated", "test-stubs", "test-utils", "test-fixtures"],
       }).filter(
-        (path) =>
-          !/\.(?:test|spec)\.|test-harness|test-stub|\.d\.ts$/.test(basename(path)) &&
-          !OPEN_PR.includes(relativePath(path))
+        (path) => !/\.(?:test|spec)\.|test-harness|test-stub|\.d\.ts$/.test(basename(path))
       );
       expect(files.length).toBeGreaterThan(1000);
 
@@ -55,8 +50,6 @@ describe("lower-case text put into a sentence", () => {
       );
 
       expect([...offences]).toEqual([]);
-      const corrected = OPEN_PR.filter((path) => partsOf(join(SRC, path)).length === 0);
-      expect(corrected, "remove these from OPEN_PR").toEqual([]);
     },
     TREE_SCAN_TIMEOUT_MS
   );
