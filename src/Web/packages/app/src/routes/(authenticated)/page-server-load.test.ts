@@ -169,7 +169,26 @@ describe("dashboard page load", () => {
       const loading = runLoad(vi.fn().mockResolvedValue({}));
       await vi.advanceTimersByTimeAsync(1500);
 
-      expect(await loading).toMatchObject({ initialUiSettings: null, plotSnapshot: null });
+      expect(await loading).toMatchObject({
+        initialUiSettings: null,
+        initialPredictionsAvailable: true,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the settings when only the prediction status is slow", async () => {
+    vi.useFakeTimers();
+    getStatus.mockImplementationOnce(() => new Promise(() => {}));
+    try {
+      const loading = runLoad(vi.fn().mockResolvedValue({}));
+      await vi.advanceTimersByTimeAsync(1500);
+
+      expect(await loading).toMatchObject({
+        initialUiSettings: { features: { display: { focusHours: 6 } } },
+        initialPredictionsAvailable: null,
+      });
     } finally {
       vi.useRealTimers();
     }

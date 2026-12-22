@@ -916,6 +916,30 @@ describe("hooks: the wrapped host", () => {
     expect(app).not.toContain("data-wrapped-host");
   });
 
+  it("sends a page's modulepreloads after its content", async () => {
+    getStatus.mockResolvedValue(ready);
+    const event = requestEvent(freshHost(), "/", signedIn);
+    const state = {
+      tracing: { record_span: ({ fn }: { fn: (span: unknown) => unknown }) => fn({}) },
+    };
+    let html = "";
+    await withRequestStore({ event, state }, () =>
+      handle({
+        event,
+        resolve: async (_event, opts) => {
+          html =
+            (await opts?.transformPageChunk?.({
+              html: '<html lang="en"><head><link href="./a.js" rel="modulepreload"></head><body><main>104</main><script>{__sveltekit_1 = {}}</script></body></html>',
+              done: true,
+            })) ?? "";
+          return new Response("page");
+        },
+      })
+    );
+
+    expect(html).toContain('<main>104</main><link href="./a.js" rel="modulepreload"><script>');
+  });
+
   it("takes the token out of the URL on SvelteKit's root trace span", async () => {
     getStatus.mockResolvedValue(ready);
     const setAttribute = vi.fn();

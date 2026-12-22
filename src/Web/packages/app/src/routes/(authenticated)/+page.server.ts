@@ -42,7 +42,7 @@ export const load: PageServerLoad = async ({ locals, request, parent, cookies, i
   // A document's first render draws the chart as it will stay: the window the tenant set and
   // the forecast's room, not the defaults the client queries would correct a second later. A
   // client navigation reads them from those queries' cache.
-  const chartSettings = chart && !isDataRequest ? withinLimit(loadChartSettings(apiClient)) : null;
+  const chartSettings = chart && !isDataRequest ? loadChartSettings(apiClient) : null;
   const summary =
     chart && !isDataRequest && !locals.isShareHost ? withinLimit(readSummary()) : null;
   const statistics = summary && !locals.isGuestSession ? readStatistics(locals, cookies) : null;
@@ -128,22 +128,26 @@ function ifSettled<T>(promise: Promise<T>): Promise<T | typeof PENDING> {
 
 /**
  * The tenant's dashboard settings and whether forecasts can be made, as the page's `getUiSettings`
- * and the chart's `getPredictionStatus` would answer. Each is null when it cannot be read; the
- * client queries then decide, as before.
+ * and the chart's `getPredictionStatus` would answer. Each is null when it cannot be read in time;
+ * the client queries then decide, as before.
  */
 async function loadChartSettings(apiClient: App.Locals["apiClient"]) {
   const [uiSettings, predictionsAvailable] = await Promise.all([
-    apiClient.uiSettings.getUISettings().catch((err: unknown) => {
-      console.error("Error loading UI settings:", err);
-      return null;
-    }),
-    apiClient.predictions
-      .getStatus()
-      .then((status) => status.available ?? false)
-      .catch((err: unknown) => {
-        console.error("Error checking prediction status:", err);
+    withinLimit(
+      apiClient.uiSettings.getUISettings().catch((err: unknown) => {
+        console.error("Error loading UI settings:", err);
         return null;
-      }),
+      })
+    ),
+    withinLimit(
+      apiClient.predictions
+        .getStatus()
+        .then((status) => status.available ?? false)
+        .catch((err: unknown) => {
+          console.error("Error checking prediction status:", err);
+          return null;
+        })
+    ),
   ]);
   return { uiSettings, predictionsAvailable };
 }
