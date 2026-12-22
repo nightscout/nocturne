@@ -21,7 +21,8 @@ public enum UnreadDoses
     /// <summary>
     /// The rate of a temp basal: an <c>absolute</c> that is not a number or, with no <c>absolute</c>, a <c>percent</c>
     /// that is not one with no <c>rate</c> that is, or a <c>rate</c> that is not one with no <c>percent</c> that is. Not
-    /// set for a cancel, whose <c>duration</c> is zero.
+    /// set for a cancel, whose <c>duration</c> is zero. Also set for a <c>duration</c> that is not a number with no
+    /// <c>durationInMilliseconds</c>: how long the rate ran is part of the dose.
     /// </summary>
     Rate = 4,
 }

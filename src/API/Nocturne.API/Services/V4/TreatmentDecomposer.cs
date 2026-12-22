@@ -725,15 +725,22 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// A Temp Basal with no duration ends where it starts: Nightscout reads one as a cancel, which
-    /// ends the temp before it and delivers nothing.
+    /// ends the temp before it and delivers nothing. One whose duration cannot be read has no end and no rate:
+    /// how long it ran is unknown, and at the sent rate it would read as known delivery until the next temp. A
+    /// suspend is the exception and ends where it starts.
     /// </summary>
     internal static V4Models.TempBasal MapToTempBasal(
         Treatment treatment, Guid? correlationId, V4Models.TempBasal? stored = null)
     {
         var startTimestamp = treatment.Mills.ToUtcDateTime();
-        var durationMs = (treatment.DurationInMilliseconds ?? (long?)((treatment.Duration ?? 0) * 60 * 1000)) ?? 0;
-        var percent = treatment.Absolute is null ? treatment.Percent : null;
+        var durationMs = SentTempBasalMills(treatment);
         var (origin, evidence) = MapTempBasalOrigin(treatment, stored);
+        // A suspend's rate is known, so with an open end a length nobody sent would withhold basal as known
+        if (origin == V4Models.TempBasalOrigin.Suspended)
+            durationMs ??= 0;
+        var delivery = durationMs is { } length
+            ? SentDelivery(treatment, origin, isCancel: length == 0)
+            : default;
 
         return new V4Models.TempBasal
         {
@@ -746,22 +753,50 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     ?? (evidence is V4Models.TempBasalOriginEvidence.Reported ? TempBasalAutomaticFlag.Of(origin) : null)),
                 treatment),
             StartTimestamp = startTimestamp,
-            EndTimestamp = (treatment.Mills + Math.Max(durationMs, 0)).ToUtcDateTime(),
+            EndTimestamp = durationMs is { } ms ? (treatment.Mills + ms).ToUtcDateTime() : null,
             UtcOffset = treatment.UtcOffset,
             Device = UploadedDevice(treatment),
             App = UploadedAppFields.AppOf(treatment),
             DataSource = treatment.DataSource,
             CorrelationId = correlationId,
-            Rate = percent is null ? treatment.Absolute ?? 0 : treatment.Rate,
-            // An uploaded rate is the scheduled rate the uploader saw, changed by the percent
-            ScheduledRate = percent is { } p && treatment.Rate is { } rate && p > -100
-                ? rate * 100 / (100 + p)
-                : null,
-            Percent = percent,
+            Rate = delivery.Rate,
+            ScheduledRate = delivery.ScheduledRate,
+            Percent = delivery.Percent,
             Origin = origin,
             OriginEvidence = evidence,
             PumpRecordId = treatment.PumpId?.ToString(),
         };
+    }
+
+    /// <summary>What a temp basal delivers; the default is unknown.</summary>
+    private readonly record struct TempBasalDelivery(double? Rate, double? ScheduledRate, double? Percent);
+
+    /// <summary>The length a temp basal was sent with, zero when it was sent with none; null when it cannot be read.</summary>
+    private static long? SentTempBasalMills(Treatment treatment) =>
+        treatment.DurationInMilliseconds is null && treatment.DurationIsUnread
+            ? null
+            : Math.Max(treatment.DurationInMilliseconds ?? (long)((treatment.Duration ?? 0) * 60 * 1000), 0);
+
+    /// <summary>
+    /// What a temp basal was sent to deliver. With no rate and no percent it is unknown, but for a cancel or a
+    /// suspend, which deliver nothing.
+    /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout draws the scheduled basal for a temp basal with a length and no absolute or
+    /// percent it can read. What the pump delivered is not known, so no rate is stored and none is served.
+    /// </remarks>
+    private static TempBasalDelivery SentDelivery(Treatment treatment, V4Models.TempBasalOrigin origin, bool isCancel)
+    {
+        if (treatment.Absolute is null && treatment.Percent is { } percent)
+        {
+            // An uploaded rate is the scheduled rate the uploader saw, changed by the percent
+            var scheduled = treatment.Rate is { } rate && percent > -100 ? rate * 100 / (100 + percent) : (double?)null;
+            return new(treatment.Rate, scheduled, percent);
+        }
+
+        return treatment.Absolute is { } absolute ? new(absolute, null, null)
+            : origin == V4Models.TempBasalOrigin.Suspended || (isCancel && !treatment.RateIsUnread) ? new(0, null, null)
+            : default;
     }
 
     private static (V4Models.TempBasalOrigin, V4Models.TempBasalOriginEvidence) MapTempBasalOrigin(
@@ -822,21 +857,97 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// What an edit echoes back of the stored row, settled for a PUT, a PATCH and a batch alike: the rate
-    /// the edit did not change, the scheduled rate and device it does not state, and the origin as
-    /// <see cref="SettleEchoedTempBasalOrigin"/> reads it. An origin an edit reports in place of the
-    /// stored one restates the kept <c>reason</c> and <c>automatic</c> flag to agree with it.
+    /// What an edit echoes back of the stored row, settled for a PUT, a PATCH and a batch alike: the length and
+    /// rate it sent that cannot be read, the rate the edit did not change, the scheduled rate and device it does
+    /// not state, and the origin as <see cref="SettleEchoedTempBasalOrigin"/> reads it. An origin an edit reports
+    /// in place of the stored one restates the kept <c>reason</c> and <c>automatic</c> flag to agree with it.
     /// </summary>
     internal static void SettleAgainstStored(V4Models.TempBasal model, Treatment treatment, V4Models.TempBasal? stored)
     {
+        KeepStoredEnd(model, treatment, stored);
+        KeepStoredRate(model, treatment, stored);
         RelativeTempBasalRates.ForgetEchoedRate(model, stored);
         KeepStoredScheduledRate(model, stored);
         KeepStoredDevice(model, treatment, stored);
         SettleEchoedTempBasalOrigin(model, treatment, stored);
+        // As in MapToTempBasal: the open end kept from the stored row says how long the temp ran, not the suspend
+        if (stored is { EndTimestamp: null, Origin: not V4Models.TempBasalOrigin.Suspended }
+            && model is { EndTimestamp: null, Origin: V4Models.TempBasalOrigin.Suspended })
+            (model.EndTimestamp, model.Rate, model.Percent) = (model.StartTimestamp, 0, null);
+        if (stored is { Origin: V4Models.TempBasalOrigin.Suspended })
+            KeepSuspendApartFromTemp(model, treatment);
         if (stored is not null
             && model.OriginEvidence is V4Models.TempBasalOriginEvidence.Reported
             && model.Origin != stored.Origin)
             model.AdditionalProperties = TempBasalUploadedFields.Restate(model.AdditionalProperties, model.Origin);
+    }
+
+    /// <summary>
+    /// The open end and the zero of a stored suspend are the suspend's. An edit that makes it a temp basal gives
+    /// neither a length nor a rate by echoing them, so an open temp is known only at 0 U/h, and a zero beside a
+    /// rate that cannot be read is unknown. A suspend that stays one delivers nothing, whatever rate the edit sends.
+    /// </summary>
+    private static void KeepSuspendApartFromTemp(V4Models.TempBasal model, Treatment treatment)
+    {
+        var isOpen = model.EndTimestamp is null;
+        if (model.Origin == V4Models.TempBasalOrigin.Suspended)
+        {
+            if (isOpen)
+                (model.Rate, model.Percent) = (0, null);
+        }
+        else if (model.Rate is 0d ? treatment.RateIsUnread : isOpen)
+            (model.Rate, model.Percent) = (null, null);
+    }
+
+    /// <summary>
+    /// An edit whose duration cannot be read keeps the stored length. A row with no end is served as
+    /// <c>duration</c> 0, so an edit that sends no duration keeps it open, and so does one that sends that 0 back
+    /// with no rate over a row whose rate is unknown too.
+    /// </summary>
+    private static void KeepStoredEnd(V4Models.TempBasal model, Treatment treatment, V4Models.TempBasal? stored)
+    {
+        if (stored is null)
+            return;
+
+        var length = SentTempBasalMills(treatment);
+        var sendsRate = treatment.Absolute is not null || treatment.Percent is not null || treatment.RateIsUnread;
+        var echoesOpenEnd = stored.EndTimestamp is null
+            && length == 0
+            && treatment.DurationInMilliseconds is null
+            && (!treatment.DurationIsSent || (stored.Rate is null && !sendsRate));
+        if (length is not null && !echoesOpenEnd)
+            return;
+
+        model.EndTimestamp = model.StartTimestamp + (stored.EndTimestamp - stored.StartTimestamp);
+
+        // With the length still unknown, a sent rate would read as delivered until the next temp
+        var delivery = stored is { EndTimestamp: null, Rate: null }
+            ? default
+            : SentDelivery(treatment, model.Origin, isCancel: stored.EndTimestamp == stored.StartTimestamp);
+        (model.Rate, model.ScheduledRate, model.Percent) = (delivery.Rate, delivery.ScheduledRate, delivery.Percent);
+    }
+
+    /// <summary>
+    /// An edit whose rate cannot be read keeps the stored one, unless its percent states another. The zero of a
+    /// stored suspend is the suspend's, so an edit that makes the row a temp basal does not take it.
+    /// </summary>
+    private static void KeepStoredRate(V4Models.TempBasal model, Treatment treatment, V4Models.TempBasal? stored)
+    {
+        if (stored is null
+            || !treatment.RateIsUnread
+            || model.Rate is not null
+            || stored.Origin == V4Models.TempBasalOrigin.Suspended
+            || (model.Percent is { } percent && percent != stored.Percent))
+            return;
+
+        model.Percent = stored.Percent;
+        // A rate taken from the schedule is taken again, at the start the edit gives
+        if (stored.RateFromSchedule)
+            return;
+
+        model.Rate = stored.Rate;
+        if (stored.Percent is not null)
+            model.ScheduledRate = stored.ScheduledRate;
     }
 
     /// <summary>
