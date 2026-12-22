@@ -162,7 +162,11 @@ public sealed class DirectMembership(
         ChangeAsync(tenantId, memberId, at: null, allows, async (writers, _, now, token) =>
             (await writers.Members.ReplaceRolesUnlessLastOwnerAsync(tenantId, memberId, removedRoleIds, addedRoleIds, now, token), []), ct);
 
-    /// <summary>Changes a member who holds a direct reason, named by the membership, which another join never reuses.</summary>
+    /// <summary>Changes the direct reason of the member <paramref name="memberId"/> names.</summary>
+    /// <remarks>
+    /// While a team keeps the membership, a direct reason given after the caller read the member is on the same
+    /// id, so the change may act on that one. <paramref name="allows"/> judges the reason the locks hold still.
+    /// </remarks>
     private async Task<OwnerGuardedChange> ChangeAsync(
         Guid tenantId,
         Guid memberId,

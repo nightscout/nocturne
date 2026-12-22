@@ -300,6 +300,9 @@ public sealed class MemberInviteControllerTeamReasonTests
     public async Task A_mixed_members_direct_reason_may_be_limited_although_the_team_gives_what_exempts_from_the_limit()
     {
         var member = Given(Member(Guid.CreateVersion7(), [Viewer, Admin], [Direct([Viewer]), TeamGiving(Admin)]));
+        _members.Setup(m => m.SetLimitTo24HoursAsync(
+                TenantId, member.Id, true, It.IsAny<DateTime>(), It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
 
         var result = await Controller().SetMemberLimitTo24Hours(
             member.Id, new SetMemberLimitTo24HoursRequest(true), TestPublicAccessCache.Create(), CancellationToken.None);

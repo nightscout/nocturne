@@ -629,13 +629,13 @@ public class MembershipAccessEndPostgresTests(MembershipAccessEndPostgresTests.D
             new TenantMembershipRepository(seeded.Contexts, AccountLinkRoutes.Off),
             staleInvites ? new StaleInviteReads(seeded.Contexts) : new MemberInviteRepository(seeded.Contexts),
             new SubjectRepository(seeded.Contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
-            seeded.Contexts,
             Mock.Of<IJwtService>(),
             Mock.Of<ITenantRoleService>(),
             new FakeTimeProvider(Now),
             NullLogger<MemberInviteService>.Instance,
-            AccountLinkRoutes.Off,
-            new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer());
+            TestDirectMembership.Build(
+                seeded.Contexts, new FakeTimeProvider(Now),
+                new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions()))));
 
     private async Task<(string Token, Guid Link)> InviteAndLinkOfEndedMemberAsync(
         Seeded seeded, Guid dataOwner, GuestSessionCacheService sessions, bool claimLastUse)

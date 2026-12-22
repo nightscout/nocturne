@@ -376,6 +376,7 @@ public partial class TenantService : ITenantService
         {
             DirectJoin.Joined => true,
             DirectJoin.AlreadyMember => false,
+            DirectJoin.SubjectGone => throw new RemoteAccountAccessException(subjectId),
             var refused => throw new InvalidOperationException($"Subject {subjectId} could not be added to tenant {tenantId}: {refused}."),
         };
 

@@ -196,13 +196,13 @@ public class MemberInviteController : ControllerBase
             return judge.Refusal!;
 
         var result = await _tenantService.RemoveMemberAsync(_tenantAccessor.TenantId, subjectId, judge.Allows, ct);
-        if (judge.Refusal is { } refusal)
-            return refusal;
+        if (result.Ok)
+            return NoContent();
         if (result.AccessFromTeam)
             return AccessFromTeamProblem();
-        return result.Ok
-            ? NoContent()
-            : this.BadRequestProblem(result.ErrorDescription);
+        return result.ErrorDescription is { } reason
+            ? this.BadRequestProblem(reason)
+            : judge.Refusal!;
     }
 
     /// <summary>
@@ -637,6 +637,8 @@ public class MemberInviteController : ControllerBase
         {
             case OwnerGuardedChange.NotAllowed:
                 return judge.Refusal!;
+            case OwnerGuardedChange.NotFound:
+                return NotFound();
             case OwnerGuardedChange.LastOwner:
                 return this.BadRequestProblem(TenantOwnerFilter.LastOwnerRefusal);
             case OwnerGuardedChange.OwnerAccessEnds:
@@ -707,6 +709,7 @@ public class MemberInviteController : ControllerBase
                 tenantId, member.Id, removed.Select(r => r.RoleId).ToList(), assigned ? [caretaker] : [], judge.Allows, ct) switch
         {
             OwnerGuardedChange.NotAllowed => judge.Refusal!,
+            OwnerGuardedChange.NotFound => NotFound(),
             OwnerGuardedChange.LastOwner => this.BadRequestProblem(TenantOwnerFilter.LastOwnerRefusal),
             OwnerGuardedChange.FromTeam => AccessFromTeamProblem(),
             _ => NoContent(),
@@ -873,9 +876,8 @@ public class MemberInviteController : ControllerBase
         if (!request.LimitTo24Hours && ceiling.HistoryClamped)
             return Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: 403);
 
-        await _members.SetLimitTo24HoursAsync(tenantId, member.Id, request.LimitTo24Hours, DateTime.UtcNow, judge.Allows, ct);
-        if (judge.Refusal is { } refusal)
-            return refusal;
+        if (!await _members.SetLimitTo24HoursAsync(tenantId, member.Id, request.LimitTo24Hours, DateTime.UtcNow, judge.Allows, ct))
+            return judge.Refusal is { } refusal ? refusal : NotFound();
 
         if (member.IsPublicSubject())
             publicAccessCache.Evict(tenantId);

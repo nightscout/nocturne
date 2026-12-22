@@ -99,8 +99,12 @@ public interface ITenantService
     /// Adds <paramref name="subjectId"/> to the tenant with its roles in one save. A person whose direct
     /// access has ended is added again, with nothing of what it gave. False when the subject was let in
     /// directly and that access has not ended, including when another request let them in in the meantime;
-    /// any other failure throws, a subject that does not exist included.
+    /// any other failure throws.
     /// </summary>
+    /// <exception cref="Nocturne.Core.Models.Authorization.RemoteAccountAccessException">
+    /// The subject has no account on this server and is given more than data access, or does not exist: an
+    /// account that is not found is read as another server's (<see cref="Nocturne.Core.Models.Authorization.AccountOfThisServer"/>), whatever it is given.
+    /// </exception>
     Task<bool> AddMemberAsync(Guid tenantId, Guid subjectId, List<Guid> roleIds, List<string>? directPermissions = null, string? label = null, bool limitTo24Hours = false, CancellationToken ct = default);
 
     /// <summary>

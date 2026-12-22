@@ -513,13 +513,16 @@ public class DirectMembershipPostgresTests(DirectMembershipPostgresTests.Databas
         (await PersonAsync(s)).Should().BeNull();
     }
 
-    [Fact]
-    public async Task Adding_an_account_that_does_not_exist_is_an_error()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Adding_an_account_that_does_not_exist_is_refused_as_another_servers_whatever_the_role(bool runsTheSite)
     {
         var s = await SeedAsync("no-account", Held.Nothing);
 
-        await FluentActions.Awaiting(() => Tenants(s).AddMemberAsync(s.Tenant, Guid.CreateVersion7(), [s.Viewer]))
-            .Should().ThrowAsync<InvalidOperationException>();
+        await FluentActions.Awaiting(() => Tenants(s).AddMemberAsync(
+                s.Tenant, Guid.CreateVersion7(), [runsTheSite ? s.Admin : s.Viewer]))
+            .Should().ThrowAsync<RemoteAccountAccessException>();
     }
 
     [Theory]
