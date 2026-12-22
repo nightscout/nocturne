@@ -62,7 +62,7 @@ public class TargetRangeScheduleValidator : ProfileRecordValidator<TargetRangeSc
 
 /// <summary>
 /// Validates the <see cref="TherapySettings"/> body of the V4 profile endpoints, and caps Timezone,
-/// Units, EnteredBy and StartDate at their columns.
+/// Units, EnteredBy and StartDate at their columns. It refuses a null Loop override preset.
 /// </summary>
 public class TherapySettingsValidator : ProfileRecordValidator<TherapySettings>
 {
@@ -72,5 +72,6 @@ public class TherapySettingsValidator : ProfileRecordValidator<TherapySettings>
         RuleFor(x => x.Units).MaximumLength(ColumnLengths.TherapySettings.Units);
         RuleFor(x => x.EnteredBy).MaximumLength(ColumnLengths.TherapySettings.EnteredBy);
         RuleFor(x => x.StartDate).MaximumLength(ColumnLengths.TherapySettings.StartDate);
+        RuleForEach(x => x.LoopSettings!.OverridePresets).NotNull().When(x => x.LoopSettings is not null);
     }
 }

@@ -1,11 +1,16 @@
 using FluentAssertions;
 using FluentValidation;
 using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Controllers.V4.PlatformAdmin;
+using Nocturne.API.Controllers.V4.Profiles;
+using Nocturne.API.Services.V4;
 using Nocturne.API.Validators.Admin;
 using Nocturne.API.Validators.Alerts;
 using Nocturne.API.Validators.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -91,6 +96,34 @@ public class NestedBodyRulesTests
         { new CarbRatioScheduleValidator(), new CarbRatioSchedule { Entries = [new(), null!] }, "Entries[1]" },
         { new SensitivityScheduleValidator(), new SensitivitySchedule { Entries = [new(), null!] }, "Entries[1]" },
         { new TargetRangeScheduleValidator(), new TargetRangeSchedule { Entries = [new(), null!] }, "Entries[1]" },
+        {
+            new TherapySettingsValidator(),
+            new TherapySettings { LoopSettings = new LoopProfileSettings { OverridePresets = [new(), null!] } },
+            "LoopSettings.OverridePresets[1]"
+        },
+        { new SetGlucoseProcessingSourceDefaultsRequestValidator(), new SetGlucoseProcessingSourceDefaultsRequest { Rules = [SourceDefault("xDrip", "device"), null!] }, "Rules[1]" },
+        { new TestFireDryRunRequestValidator(), new TestFireDryRunRequest("Low", AlertRuleSeverity.Warning, [new(), null!]), "Channels[1]" },
+        { new AddMemberRequestValidator(), new AddMemberRequest(Guid.NewGuid(), [], ["glucose.read", null!]), "DirectPermissions[1]" },
+        { new FeatureSettingsValidator(), new FeatureSettings { Widgets = [new(), null!] }, "Widgets[1]" },
+        { new AlarmProfileConfigurationValidator(), ProfileWithANullRange(), "Schedule.ActiveRanges[1]" },
+        { new UserAlarmConfigurationValidator(), new UserAlarmConfiguration { Profiles = [new(), null!] }, "Profiles[1]" },
+        { new UserAlarmConfigurationValidator(), new UserAlarmConfiguration { CustomSounds = [new(), null!] }, "CustomSounds[1]" },
+        { new UserAlarmConfigurationValidator(), new UserAlarmConfiguration { EmergencyContacts = [new(), null!] }, "EmergencyContacts[1]" },
+        {
+            new NotificationSettingsValidator(),
+            new NotificationSettings { AlarmConfiguration = new UserAlarmConfiguration { Profiles = [ProfileWithANullRange()] } },
+            "AlarmConfiguration.Profiles[0].Schedule.ActiveRanges[1]"
+        },
+        {
+            new UISettingsConfigurationValidator(),
+            new UISettingsConfiguration { Features = new FeatureSettings { Widgets = [new(), null!] } },
+            "Features.Widgets[1]"
+        },
+        {
+            new UISettingsConfigurationValidator(),
+            new UISettingsConfiguration { Notifications = new NotificationSettings { AlarmConfiguration = new UserAlarmConfiguration { EmergencyContacts = [new(), null!] } } },
+            "Notifications.AlarmConfiguration.EmergencyContacts[1]"
+        },
     };
 
     [Theory]
@@ -99,6 +132,32 @@ public class NestedBodyRulesTests
     {
         validator.Validate(new ValidationContext<object>(body)).Errors.Select(f => f.PropertyName).Should().Contain(place);
     }
+
+    [Theory]
+    [InlineData("", "device", "Rules[0].Match")]
+    [InlineData(null, "device", "Rules[0].Match")]
+    [InlineData("xDrip", "", "Rules[0].Field")]
+    [InlineData("xDrip", null, "Rules[0].Field")]
+    public void A_source_default_with_no_prefix_or_no_field_is_refused(string? match, string? field, string place)
+    {
+        Errors(new SetGlucoseProcessingSourceDefaultsRequestValidator(), new SetGlucoseProcessingSourceDefaultsRequest { Rules = [SourceDefault(match, field)] })
+            .Should().Equal(place);
+    }
+
+    [Fact]
+    public void Settings_with_a_section_left_null_have_no_list_to_refuse()
+    {
+        Errors(new UISettingsConfigurationValidator(), new UISettingsConfiguration { Notifications = null }).Should().BeEmpty();
+        Errors(new AlarmProfileConfigurationValidator(), new AlarmProfileConfiguration { Schedule = null! }).Should().BeEmpty();
+        Errors(new TherapySettingsValidator(), new TherapySettings { LoopSettings = null })
+            .Should().NotContain(place => place.StartsWith("LoopSettings"));
+    }
+
+    private static GlucoseProcessingSourceDefault SourceDefault(string? match, string? field) =>
+        new() { Match = match!, Field = field!, Processing = GlucoseProcessing.Smoothed };
+
+    private static AlarmProfileConfiguration ProfileWithANullRange() =>
+        new() { Schedule = new AlarmScheduleSettings { ActiveRanges = [new(), null!] } };
 
     private static ForwardedDiscrepancyDto Forwarded(string sourceId, string summary) =>
         new() { SourceId = sourceId, Analysis = new DiscrepancyAnalysisDto { Summary = summary } };
