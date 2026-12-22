@@ -99,6 +99,39 @@ public static class TandemProcessorPortTests
             records.Should().ContainSingle().Which.PumpRecordId.Should().Be("447435");
         }
 
+        private static TandemPumpEvent WithoutRate(int sequence, string pumpDateTime, string rate = "") =>
+            Ev($$$"""{"eventCode": 279, "sequenceGroup": 0, "sequenceNumber": {{{sequence}}}, "pumpDateTime": "{{{pumpDateTime}}}", "eventProperties": {"commandedRateSource": 3, {{{rate}}}"profileBasalRate": 1000}}""");
+
+        [Theory]
+        [InlineData("", false)]
+        [InlineData("", true)]
+        [InlineData("\"commandedRate\": null, ", true)]
+        [InlineData("\"commandedRate\": \"none\", ", true)]
+        [InlineData("\"commandedRate\": \"NaN\", ", true)]
+        [InlineData("\"commandedRate\": -5, ", true)]
+        public void An_event_without_a_readable_rate_is_unknown_and_ends_the_span_before_it(string rate, bool ignoreZero)
+        {
+            var records = _mapper.Map(
+                [Run[0], WithoutRate(441336, "2026-05-14T00:06:00", rate), Run[2]],
+                Utc(2026, 5, 14, 4, 16, 0), ignoreZero).Spans;
+
+            records.Select(record => record.Rate).Should().Equal(1.28, null, 0.99);
+            records[0].EndTimestamp.Should().Be(Utc(2026, 5, 14, 4, 6, 0));
+            records[1].EndTimestamp.Should().Be(Utc(2026, 5, 14, 4, 11, 0));
+            records[1].Origin.Should().Be(TempBasalOrigin.Algorithm);
+        }
+
+        [Fact]
+        public void An_event_without_a_rate_that_ran_no_time_does_not_hide_the_known_one_at_its_start()
+        {
+            var records = _mapper.Map(
+                [Run[0], WithoutRate(441340, "2026-05-14T00:11:00"), Run[2]],
+                Utc(2026, 5, 14, 4, 16, 0), ignoreZeroUnitBasal: false).Spans;
+
+            records.Select(record => record.Rate).Should().Equal(1.28, 0.99);
+            records[0].EndTimestamp.Should().Be(Utc(2026, 5, 14, 4, 11, 0));
+        }
+
         [Fact]
         public void Last_event_extends_to_window_end_beyond_one_day()
         {

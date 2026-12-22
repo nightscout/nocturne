@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.Serializers;
 
 namespace Nocturne.Connectors.Glooko.Models;
 
@@ -289,6 +290,7 @@ public class GlookoV3BasalDataPoint : GlookoV3DataPointBase
     ///     Basal rate (U/hr)
     /// </summary>
     [JsonPropertyName("y")]
+    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
     public double? Y { get; set; }
 
     /// <summary>

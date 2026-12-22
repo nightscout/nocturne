@@ -148,6 +148,31 @@ public class StateSpanMapperTests
         tempBasals[0].Origin.Should().Be(TempBasalOrigin.Manual);
     }
 
+    [Theory]
+    [InlineData("""{"Percentage": 50, "Minutes": 30}""", null)]
+    [InlineData("""{"ValueInUperH": "none", "Minutes": 30}""", null)]
+    [InlineData("""{"ValueInUperH": -1, "Minutes": 30}""", null)]
+    [InlineData("""{"ValueInUperH": 0, "Minutes": 30}""", 0.0)]
+    public void MapTempBasals_TempBasalProgramWithoutAReadableRate_IsUnknownAndNotZero(string info, double? expected)
+    {
+        var start = new DateTime(2026, 12, 3, 10, 0, 0, DateTimeKind.Utc);
+        var ev = new MyLifeEvent
+        {
+            EventTypeId = MyLifeEventType.TempBasal,
+            EventDateTime = ToMyLifeTicks(start),
+            InformationFromDevice = info,
+            PatientId = "test-patient",
+            DeviceId = "test-device",
+            CRC32Checksum = 12346
+        };
+
+        var record = MyLifeStateSpanMapper.MapTempBasals([ev], false, 0).Should().ContainSingle().Subject;
+
+        record.Rate.Should().Be(expected);
+        record.Origin.Should().Be(TempBasalOrigin.Manual);
+        record.EndTimestamp.Should().Be(start.AddMinutes(30));
+    }
+
     [Fact]
     public void MapTempBasals_TempBasalEvent_SetsOriginToManual()
     {

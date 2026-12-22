@@ -24,7 +24,8 @@ public readonly record struct TandemBasalSpans(List<TempBasal> Spans, DateTime? 
 /// spans. Each span runs from one delivery event to the next the pump logged, by its sequence rather
 /// than its wall clock, which a set of the pump clock moves back; the final span ends at the point the
 /// fetch is complete through. Mirrors <c>tconnectsync</c>'s <c>process_basal.py</c>,
-/// including the <c>IGNORE_ZERO_UNIT_BASAL</c> behaviour.
+/// including the <c>IGNORE_ZERO_UNIT_BASAL</c> behaviour, except that an event with no rate is a span of
+/// unknown rate, not a zero one.
 /// </summary>
 public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock, TandemPumpKey pump)
 {
@@ -53,7 +54,9 @@ public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock, Tan
         {
             var (ev, (start, utcOffset)) = ordered[i];
 
-            var rate = TandemMapHelpers.MilliunitsToUnits(ev.Num("Commanded Rate") ?? 0);
+            double? rate = ReportedBasalRate.Known(ev.Num("Commanded Rate")) is { } milliunits
+                ? TandemMapHelpers.MilliunitsToUnits(milliunits)
+                : null;
             if (ignoreZeroUnitBasal && rate < 0.01)
                 continue;
 
@@ -63,6 +66,10 @@ public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock, Tan
                 unclosedFrom = start;
                 continue;
             }
+
+            // It ran for no time, and stored with no end it would hide the known span that starts with it.
+            if (rate is null && end == start)
+                continue;
 
             records.Add(new TempBasal
             {
