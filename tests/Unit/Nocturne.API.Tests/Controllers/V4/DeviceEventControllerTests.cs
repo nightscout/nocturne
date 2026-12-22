@@ -466,16 +466,33 @@ public class DeviceEventControllerTests
     [Fact]
     public async Task GetRenewalIntervals_CountsEveryChange_PastFiveHundredEvents()
     {
-        // 600 changes 3 hours apart, then one 10 days after the last of them.
-        var stored = Enumerable.Range(0, 600).Select(i => Change(i / 8.0, DeviceEventType.SiteChange))
-            .Append(Change(599 / 8.0 + 10, DeviceEventType.SiteChange));
-        SetupStored([.. stored]);
+        // 500 changes an eighth of a day apart, then 100 a quarter of a day apart.
+        var stored = Enumerable.Range(0, 500).Select(i => i / 8.0)
+            .Concat(Enumerable.Range(1, 100).Select(i => 499 / 8.0 + i / 4.0));
+        SetupStored([.. stored.Select(day => Change(day, DeviceEventType.SiteChange))]);
 
         var site = Intervals(await CreateController().GetRenewalIntervals(ChangesFrom, ChangesTo))
             .Single(i => i.Renewal == LegacyConsumableKind.Site);
 
-        site.IntervalCount.Should().Be(600);
-        site.AverageDays.Should().BeApproximately((599 / 8.0 + 10) / 600, 1e-6);
+        site.IntervalCount.Should().Be(599);
+        site.AverageDays.Should().BeApproximately((499 / 8.0 + 25) / 599, 1e-6);
+    }
+
+    [Fact]
+    public async Task GetRenewalIntervals_LeavesAPauseOutOfTheKindThatHasIt()
+    {
+        SetupStored(
+        [
+            .. new[] { 0, 3, 6, 46, 49 }.Select(day => Change(day, DeviceEventType.SiteChange)),
+            .. new[] { 0, 20, 40, 60 }.Select(day => Change(day, DeviceEventType.ReservoirChange)),
+        ]);
+
+        var intervals = Intervals(await CreateController().GetRenewalIntervals(ChangesFrom, ChangesTo));
+
+        intervals.Single(i => i.Renewal == LegacyConsumableKind.Site).Should().BeEquivalentTo(
+            new DeviceRenewalInterval { Renewal = LegacyConsumableKind.Site, AverageDays = 3, IntervalCount = 3 });
+        intervals.Single(i => i.Renewal == LegacyConsumableKind.Reservoir).Should().BeEquivalentTo(
+            new DeviceRenewalInterval { Renewal = LegacyConsumableKind.Reservoir, AverageDays = 20, IntervalCount = 3 });
     }
 
     [Fact]

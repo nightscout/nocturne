@@ -91,6 +91,82 @@ public class DeviceChangesTests
         DeviceChanges.AverageInterval([At(1, 8)]).Should().Be(new ChangeInterval(null, 0));
     }
 
+    private static long[] Days(params int[] days) => [.. days.Select(d => At(d, 0))];
+
+    /// <summary>One pod change on day 5, a break, and a site change every 3 days from day 60 to 90.</summary>
+    private static readonly DeviceEvent[] SitesAfterABreak =
+    [
+        Event(At(5, 0), DeviceEventType.PodChange),
+        .. Enumerable.Range(0, 11).Select(i => Event(At(60 + 3 * i, 0), DeviceEventType.SiteChange)),
+    ];
+
+    [Fact]
+    public void ABreakBetweenTwoKindsOfSiteChangeIsAPause()
+    {
+        var changes = DeviceChanges.Of(LegacyConsumableKind.Site, SitesAfterABreak);
+
+        DeviceChanges.AverageIntervalWithoutPauses(changes).Should().Be(new ChangeInterval(3, 10));
+    }
+
+    [Fact]
+    public void ABreakBetweenTwoKindsOfSensorRecordIsAPause()
+    {
+        var changes = DeviceChanges.Of(LegacyConsumableKind.Sensor,
+        [
+            Event(At(5, 0), DeviceEventType.SensorChange),
+            .. new[] { 60, 70, 80, 90 }.Select(day => Event(At(day, 0), DeviceEventType.SensorStart)),
+        ]);
+
+        DeviceChanges.AverageIntervalWithoutPauses(changes).Should().Be(new ChangeInterval(10, 3));
+    }
+
+    [Fact]
+    public void TheSiteChangeReportKeepsAPauseInItsAverage()
+    {
+        var report = new StatisticsService(TimeProvider.System).CalculateSiteChangeImpact([], SitesAfterABreak);
+
+        report.AverageDaysBetweenChanges.Should().Be(7.7);
+    }
+
+    [Fact]
+    public void AGapOfTwiceTheMedianCountsAndALongerOneDoesNot()
+    {
+        DeviceChanges.AverageIntervalWithoutPauses(Days(0, 3, 6, 9, 15)).Should().Be(new ChangeInterval(3.75, 4));
+        DeviceChanges.AverageIntervalWithoutPauses(Days(0, 3, 6, 9, 16)).Should().Be(new ChangeInterval(3, 3));
+    }
+
+    [Fact]
+    public void AShortGapAlwaysCounts() =>
+        DeviceChanges.AverageIntervalWithoutPauses([At(0, 0), At(4, 0), At(8, 0), At(8, 12), At(12, 12)])
+            .Should().Be(new ChangeInterval(3.125, 4));
+
+    [Fact]
+    public void OneOrdinaryGapShowsAPause() =>
+        DeviceChanges.AverageIntervalWithoutPauses(Days(5, 84, 87)).Should().Be(new ChangeInterval(3, 1));
+
+    [Fact]
+    public void TwoGapsOfWhichOneIsTwiceTheOtherBothCount() =>
+        DeviceChanges.AverageIntervalWithoutPauses(Days(0, 7, 21)).Should().Be(new ChangeInterval(10.5, 2));
+
+    [Fact]
+    public void AHalfOfLongGapsIsLeftOut() =>
+        DeviceChanges.AverageIntervalWithoutPauses(Days(0, 30, 33, 63, 66)).Should().Be(new ChangeInterval(3, 2));
+
+    [Fact]
+    public void RegularChangesHaveTheSameAverageWithAndWithoutPauses()
+    {
+        var changes = Days(0, 3, 6, 10, 12, 15);
+
+        DeviceChanges.AverageIntervalWithoutPauses(changes).Should().Be(DeviceChanges.AverageInterval(changes));
+    }
+
+    [Fact]
+    public void FewerThanTwoChangesHaveNoAverageWithoutPausesEither()
+    {
+        DeviceChanges.AverageIntervalWithoutPauses([]).Should().Be(new ChangeInterval(null, 0));
+        DeviceChanges.AverageIntervalWithoutPauses(Days(1)).Should().Be(new ChangeInterval(null, 0));
+    }
+
     [Fact]
     public void WrappedAndTheSiteChangeReportCountOneHistoryAsTheyDidApart()
     {

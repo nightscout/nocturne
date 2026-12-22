@@ -15,8 +15,8 @@ const CHANGE_HISTORY_DAYS = 90;
 
 /**
  * Get packing hints: the average TDD of the complete days in the 14 days before today, and the
- * average days between changes over the last 90 days. `avgTdd` is null when no day is complete, when the
- * read failed (`doseHistoryFailed`), and when there is no time zone to cut days in
+ * average days between changes over the last 90 days. `avgTdd` is null when no day is complete,
+ * when the read failed (`doseHistoryFailed`), and when there is no time zone to cut days in
  * (`timeZoneUnavailableReason`).
  */
 export const getPackingHints = query(async () => {

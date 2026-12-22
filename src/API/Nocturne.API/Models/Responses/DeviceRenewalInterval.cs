@@ -9,8 +9,9 @@ public sealed class DeviceRenewalInterval
     public LegacyConsumableKind Renewal { get; init; }
 
     /// <summary>
-    /// The average elapsed days between one change and the next, not rounded. Null when the range holds
-    /// fewer than two changes, and for a caller limited to the last 24 hours.
+    /// The average elapsed days between one change and the next, not rounded. An interval longer than twice
+    /// the median one is a pause in logging and is left out. Null when the range holds fewer than two
+    /// changes, and for a caller limited to the last 24 hours.
     /// </summary>
     public double? AverageDays { get; init; }
 

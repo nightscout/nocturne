@@ -158,26 +158,53 @@ describe("packing calculator page", () => {
     expect(entries.map((entry) => entry.i)).toContain("rapid-pens");
   });
 
-  it("packs by the average change interval of each kind, and by the default where there is none", async () => {
+  it("packs each supply by the average change interval of its own kind", async () => {
     answer({
       ...DOSE_HISTORY,
       renewalIntervals: [
+        { renewal: LegacyConsumableKind.Sensor, averageDays: 3.5, intervalCount: 20 },
         { renewal: LegacyConsumableKind.Site, averageDays: 1.96, intervalCount: 40 },
-        { renewal: LegacyConsumableKind.Sensor, averageDays: undefined, intervalCount: 0 },
+        { renewal: LegacyConsumableKind.Reservoir, averageDays: 1.5, intervalCount: 50 },
+      ],
+    });
+    render(PackingCalculatorPage, {});
+    await page.getByText("Pump cartridges/reservoirs").click();
+
+    await expect
+      .element(page.getByText("Your average change interval is 3.5 days"))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByText("Your average change interval is 1.5 days"))
+      .toBeInTheDocument();
+    // Infusion sets and cannulas both follow the site.
+    expect(page.getByText("Your average change interval is 2 days").elements()).toHaveLength(2);
+
+    // 7 days, with 1 spare each: 2 sensors, 4 sites, 5 reservoirs.
+    const entries = await packedEntries();
+    expect(entries).toContainEqual(expect.objectContaining({ i: "sensors", q: 3 }));
+    expect(entries).toContainEqual(expect.objectContaining({ i: "infusion-sets", q: 5 }));
+    expect(entries).toContainEqual(expect.objectContaining({ i: "cannulas", q: 5 }));
+    expect(entries).toContainEqual(expect.objectContaining({ i: "pump-reservoirs", q: 6 }));
+  });
+
+  it("packs by the default interval, and names no average, for a kind that has none", async () => {
+    answer({
+      ...DOSE_HISTORY,
+      renewalIntervals: [
+        { renewal: LegacyConsumableKind.Sensor, averageDays: 3.5, intervalCount: 20 },
+        { renewal: LegacyConsumableKind.Site, averageDays: undefined, intervalCount: 0 },
       ],
     });
     render(PackingCalculatorPage, {});
 
-    // Infusion sets and cannulas both follow the site.
     await expect
-      .poll(() => page.getByText("Your average change interval is 2 days").elements().length)
-      .toBe(2);
-    expect(page.getByText("Your average change interval is").elements()).toHaveLength(2);
+      .element(page.getByText("Your average change interval is 3.5 days"))
+      .toBeInTheDocument();
+    expect(page.getByText("Your average change interval is").elements()).toHaveLength(1);
 
-    // 7 days: a site every 2 days is 4 and 1 spare, a sensor every 10 days (the default) is 1 and 1 spare.
+    // A site every 3 days by default: 3 for 7 days, and 1 spare.
     const entries = await packedEntries();
-    expect(entries).toContainEqual(expect.objectContaining({ i: "infusion-sets", q: 5 }));
-    expect(entries).toContainEqual(expect.objectContaining({ i: "cannulas", q: 5 }));
-    expect(entries).toContainEqual(expect.objectContaining({ i: "sensors", q: 2 }));
+    expect(entries).toContainEqual(expect.objectContaining({ i: "infusion-sets", q: 4 }));
+    expect(entries).toContainEqual(expect.objectContaining({ i: "cannulas", q: 4 }));
   });
 });

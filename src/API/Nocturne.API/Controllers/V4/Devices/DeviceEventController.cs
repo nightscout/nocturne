@@ -154,7 +154,8 @@ public class DeviceEventController(
 
     /// <summary>
     /// Gives the average days between changes of the sensor, site, reservoir and pump battery in a range,
-    /// one row for each. Records of one change count once, and every change in the range counts.
+    /// one row for each. Records of one change count once. An interval longer than twice the median one is a
+    /// pause in logging and is left out.
     /// </summary>
     /// <remarks>
     /// `from` and `to` are required, and a range wider than <see cref="V4ReadLimits.MaxDateSpanDays"/> days is
@@ -182,7 +183,7 @@ public class DeviceEventController(
 
         return Ok(Enum.GetValues<LegacyConsumableKind>().Select(kind =>
         {
-            var interval = DeviceChanges.AverageInterval(DeviceChanges.Of(kind, events));
+            var interval = DeviceChanges.AverageIntervalWithoutPauses(DeviceChanges.Of(kind, events));
             return new DeviceRenewalInterval { Renewal = kind, AverageDays = interval.AverageDays, IntervalCount = interval.Count };
         }).ToList());
     }
