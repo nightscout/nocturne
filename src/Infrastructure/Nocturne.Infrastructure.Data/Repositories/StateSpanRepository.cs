@@ -1043,22 +1043,76 @@ public class StateSpanRepository : IStateSpanRepository
         return entity == null ? [] : await SoftDeleteWithCopiesAsync(db, entity, origin, cancellationToken);
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// The copy is saved as a tracked row, so it is audited, attributed and announced as an unlinked span's delete is.
+    /// Its group is locked before its flag is read, since a relink or a repick can hide or show it at any time, and is
+    /// given a live primary after (<see cref="DuplicateGroupPrimaries.RepointAwayFromAsync"/>).
+    /// </remarks>
+    public async Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
+        string id,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var entity = await FindByIdAsync(db.StateSpans, id, cancellationToken);
+        if (entity == null)
+            return [];
+
+        var (withdrawn, shown) = await db.ExecuteInTransactionAsync<(IReadOnlyList<StateSpan>, IReadOnlyList<StateSpan>)>(
+            async token =>
+            {
+                await DuplicateGroupPrimaries.LockGroupsOfAsync(db, RecordType.StateSpan, [entity.Id], token);
+                var hidden = await db.StateSpans.AsNoTracking()
+                    .Where(s => s.Id == entity.Id)
+                    .Select(s => (bool?)s.IsDuplicate)
+                    .SingleOrDefaultAsync(token);
+                if (hidden is null)
+                    return ([], []);
+                if (hidden is false)
+                    return (await SoftDeleteGroupAsync(db, entity, token), []);
+
+                var deletedAt = db.NowAtStoredPrecision();
+                entity.DeletedAt = deletedAt;
+                await db.SaveChangesAsync(token);
+                await db.ReopenSupersededAsync([entity.Id], StateSpanSupersessionExtensions.ReleaseCause.Deleted, token);
+                var repoint = await DuplicateGroupPrimaries.RepointAwayFromAsync(
+                    db, RecordType.StateSpan, [entity.Id], deletedAt.AddMilliseconds(1), token);
+                Guid[] promoted = [.. repoint.Promoted];
+                List<StateSpanEntity> primaries = promoted.Length == 0
+                    ? []
+                    : await db.StateSpans.AsNoTracking().Where(s => promoted.Contains(s.Id)).ToListAsync(token);
+                return ([StateSpanMapper.ToDomainModel(entity)], [.. primaries.Select(StateSpanMapper.ToDomainModel)]);
+            }, ct: cancellationToken);
+
+        if (withdrawn.Count > 0)
+            await PublishAsync(origin, updated: shown, deleted: withdrawn);
+        return withdrawn;
+    }
+
     private async Task<IReadOnlyList<StateSpan>> SoftDeleteWithCopiesAsync(
         NocturneDbContext db, StateSpanEntity entity, WriteOrigin origin, CancellationToken cancellationToken)
     {
-        var deleted = await db.ExecuteInTransactionAsync<IReadOnlyList<StateSpan>>(async token =>
-        {
-            var (saved, copies, copyIds, _) = await DuplicateGroupPrimaries.SoftDeleteAsync(
-                db, entity, RecordType.StateSpan, token);
-            if (saved == 0)
-                return [];
-
-            await db.ReopenSupersededAsync([entity.Id, .. copyIds], StateSpanSupersessionExtensions.ReleaseCause.Deleted, token);
-            return [StateSpanMapper.ToDomainModel(entity), .. copies.Select(StateSpanMapper.ToDomainModel)];
-        }, ct: cancellationToken);
+        var deleted = await db.ExecuteInTransactionAsync(
+            token => SoftDeleteGroupAsync(db, entity, token), ct: cancellationToken);
         if (deleted.Count > 0)
             await PublishAsync(origin, deleted: deleted);
         return deleted;
+    }
+
+    /// <summary>Soft-deletes <paramref name="entity"/> with its group's other copies, in the caller's transaction.</summary>
+    /// <returns>The spans deleted, <paramref name="entity"/> first.</returns>
+    private static async Task<IReadOnlyList<StateSpan>> SoftDeleteGroupAsync(
+        NocturneDbContext db, StateSpanEntity entity, CancellationToken ct)
+    {
+        var (saved, copies, copyIds, _) = await DuplicateGroupPrimaries.SoftDeleteAsync(
+            db, entity, RecordType.StateSpan, ct);
+        if (saved == 0)
+            return [];
+
+        await db.ReopenSupersededAsync([entity.Id, .. copyIds], StateSpanSupersessionExtensions.ReleaseCause.Deleted, ct);
+        return [StateSpanMapper.ToDomainModel(entity), .. copies.Select(StateSpanMapper.ToDomainModel)];
     }
 
     /// <inheritdoc />
@@ -1507,6 +1561,21 @@ public class StateSpanRepository : IStateSpanRepository
         }
 
         return resolved;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> GetTakenKeysAsync(
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var forms = LegacyIdCase.LookupForms(originalIds);
+        var taken = await db.StateSpans.IncludingDeleted().AsNoTracking()
+            .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId)
+                && (s.DeletedAt == null || EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty)))
+            .Select(s => s.LegacyId)
+            .ToListAsync(cancellationToken);
+        return taken.Select(LegacyIdCase.Stored).OfType<string>().ToHashSet(StringComparer.Ordinal);
     }
 
     /// <inheritdoc />
