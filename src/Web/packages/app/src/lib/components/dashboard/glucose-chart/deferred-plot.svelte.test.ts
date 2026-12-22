@@ -52,6 +52,42 @@ describe("GlucoseChartCard deferred drawing", () => {
     await vi.waitFor(() => expect(plotArea().childElementCount).toBeGreaterThan(0));
   });
 
+  // Marks of the glucose line and of the bolus, which are drawn in different steps.
+  const glucoseMarks = () => plotArea().querySelectorAll("svg circle").length;
+  const layers = () => ({
+    snapshot: plotArea().querySelector("[data-testid=plot-snapshot]") !== null,
+    shown: [...plotArea().querySelectorAll(".lc-root-container")].some((chart) =>
+      chart.checkVisibility({ visibilityProperty: true })
+    ),
+    marks: plotArea().querySelectorAll("svg *").length,
+  });
+
+  it("draws the plot in several tasks, under the server's picture until the last", async () => {
+    let setDeferred!: (deferred: boolean) => void;
+    render(Harness, {
+      props: {
+        initiallyDeferred: true,
+        plotSnapshot: "<p>picture</p>",
+        bolusMarkers: [{ time: Date.now() - 8 * 60 * 1000, insulin: 2 }],
+        onready: (set) => (setDeferred = set),
+      },
+    });
+    await expect.element(page.getByText("picture")).toBeVisible();
+
+    const seen: ReturnType<typeof layers>[] = [];
+    const observer = new MutationObserver(() => seen.push(layers()));
+    observer.observe(plotArea(), { childList: true, subtree: true });
+    setDeferred(false);
+    await vi.waitFor(() => expect(layers()).toMatchObject({ snapshot: false, shown: true }));
+    observer.disconnect();
+
+    const covered = seen.filter((state) => state.snapshot);
+    expect(covered.every((state) => !state.shown)).toBe(true);
+    expect(new Set(covered.map((state) => state.marks)).size).toBeGreaterThan(2);
+    expect(seen.every((state) => state.snapshot || state.shown)).toBe(true);
+    expect(glucoseMarks()).toBeGreaterThan(0);
+  });
+
   it("draws the plot straight away when nothing defers it", async () => {
     render(Harness, { props: { initiallyDeferred: false, onready: () => {} } });
 

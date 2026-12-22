@@ -1,5 +1,13 @@
 import type { Rolldown } from "vite";
 
+/**
+ * Has Chromium compile a file's functions on a background thread as it downloads. Left out, each is
+ * compiled on the main thread when hydration first calls it, which on a slow phone is a large part
+ * of the time a page takes no input. Browsers that do not know it read a comment.
+ * https://v8.dev/blog/explicit-compile-hints
+ */
+export const COMPILE_HINT = "//# allFunctionsCalledOnLoad\n";
+
 // The lookahead takes the last node_modules in the path, the package the module itself belongs to.
 const FRAMEWORK =
   /\/node_modules\/(?:svelte|runed|svelte-toolbelt|clsx|esm-env|devalue|tailwind-merge|tailwind-variants)\/(?!.*\/node_modules\/)/;

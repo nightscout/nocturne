@@ -138,6 +138,10 @@
   },
   "imports": {
     "#lib/*": "./src/lib/*",
+    "#still-markup": {
+      "browser": "./src/lib/utils/still-markup.browser.ts",
+      "default": "./src/lib/server/still-markup.ts"
+    },
     "#routes/*": "./src/routes/*"
   }
 }

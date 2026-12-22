@@ -52,6 +52,7 @@ import { locales } from "@nocturne/translations/data.js";
 import supportedLocales from "@nocturne/locales";
 import { renderRootClasses } from "#lib/server/root-class-html.js";
 import { earlyHintsLink } from "#lib/server/link-header.js";
+import { catalogPreload } from "#lib/server/locale-catalog.js";
 import { preloadsAfterContent } from "#lib/server/preload-order.js";
 import { LANGUAGE_COOKIE_NAME, resolveLanguage } from "#lib/stores/appearance-store.svelte.js";
 
@@ -632,6 +633,7 @@ function resolveLocale(event: Parameters<Handle>[0]["event"]): string {
 
 export const locale: Handle = async ({ event, resolve }) => {
   const locale = resolveLocale(event);
+  event.locals.locale = locale;
   return await runWithLocale(locale, () => resolve(event));
 };
 
@@ -709,7 +711,11 @@ const rootClassHandle: Handle = async ({ event, resolve }) => {
     preload: ({ type, path }) => type === "js" || (type === "font" && path.includes("cabin-latin")),
     transformPageChunk: ({ html }) => {
       link ||= earlyHintsLink(html, event.url);
-      const rendered = renderRootClasses(preloadsAfterContent(html), cookies, event.locals);
+      const rendered = renderRootClasses(
+        preloadsAfterContent(html, catalogPreload(event.locals.locale)),
+        cookies,
+        event.locals
+      );
       if (marked || !rendered.includes("<html ")) return rendered;
       marked = true;
       return markWrappedHostDocument(rendered);

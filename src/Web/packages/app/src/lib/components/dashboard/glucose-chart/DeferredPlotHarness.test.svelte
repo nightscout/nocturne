@@ -21,6 +21,7 @@
     bolusMarkers?: { time: number; insulin: number }[];
     /** The readings in the window; none leaves a plot with nothing for the pointer to find. */
     glucoseData?: { time: number; sgv: number }[];
+    plotSnapshot?: string;
     /** Hands the test the setter for `deferDrawing`. */
     onready: (setDeferred: (deferred: boolean) => void) => void;
   }
@@ -38,6 +39,7 @@
       { time: Date.now() - 10 * 60 * 1000, sgv: 110 },
       { time: Date.now() - 5 * 60 * 1000, sgv: 120 },
     ],
+    plotSnapshot,
     onready,
   }: Props = $props();
 
@@ -67,6 +69,7 @@
     {showPredictions}
     {externalPredictionData}
     {glucoseUnits}
+    {plotSnapshot}
     deferDrawing={deferred}
   />
 </div>

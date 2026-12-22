@@ -98,6 +98,8 @@
 
   // svelte-ignore state_referenced_locally
   let plotDrawn = $state(!deferDrawing);
+  // svelte-ignore state_referenced_locally
+  const drawnInSteps = !plotDrawn;
   $effect(() => {
     if (deferDrawing || plotDrawn) return;
     // Whatever ended the deferral paints before the plot is drawn.
@@ -307,6 +309,17 @@
   });
 </script>
 
+{#snippet snapshot()}
+  <div
+    class="first-reading h-full w-full overflow-hidden"
+    data-testid="plot-snapshot"
+    aria-hidden="true"
+  >
+    <!-- eslint-disable-next-line svelte/no-at-html-tags -- the server's own render of this chart's components, no user input -->
+    {@html plotSnapshot}
+  </div>
+{/snippet}
+
 {#snippet chartBody()}
   {#if !nightscout}
     <CardHeader class="pb-2 px-1 @2xl/chart-card:px-6">
@@ -362,6 +375,8 @@
       heightClass={heightClass ?? (nightscout ? "h-(--ns-focus-height)" : undefined)}
       variant={nightscout ? "nightscout" : "default"}
       draw={plotDrawn}
+      scheduleStep={drawnInSteps ? afterNextPaint : undefined}
+      placeholder={plotSnapshot ? snapshot : undefined}
       bind:plotWidth
       bind:plotHeight
       appearance={{
@@ -377,18 +392,6 @@
       onMarkerClick={handleMarkerClick}
       onTimeClick={openDayInReview}
     >
-      {#snippet placeholder()}
-        {#if plotSnapshot}
-          <div
-            class="first-reading h-full w-full overflow-hidden"
-            data-testid="plot-snapshot"
-            aria-hidden="true"
-          >
-            <!-- eslint-disable-next-line svelte/no-at-html-tags -- the server's own render of this chart's components, no user input -->
-            {@html plotSnapshot}
-          </div>
-        {/if}
-      {/snippet}
       {#snippet belowPlot()}
         {#if engine.glucoseData.length > 0}
           <MiniOverviewChart

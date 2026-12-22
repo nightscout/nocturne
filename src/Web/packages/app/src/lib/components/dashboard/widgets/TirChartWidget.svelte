@@ -2,6 +2,7 @@
   import { formatNumber, onePlacePercent, wholePercent } from "#lib/utils/formatting.js";
   import WidgetCard from "./WidgetCard.svelte";
   import WidgetStatSkeleton from "./WidgetStatSkeleton.svelte";
+  import LateHydration from "#lib/components/shared/LateHydration.svelte";
   import TIRStackedChart from "#lib/components/reports/TIRStackedChart.svelte";
   import { tileStatistics } from "../tile-statistics.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -57,10 +58,16 @@
         <!-- Sized by WidgetGrid's @container: vertical while the widgets stack, a bar once they
            share a row. -->
         <div class="mb-2 h-32 @2xl:hidden">
-          <TIRStackedChart {percentages} orientation="vertical" showLabels compact />
+          <LateHydration
+            component={TIRStackedChart}
+            props={{ percentages, orientation: "vertical", showLabels: true, compact: true }}
+          />
         </div>
         <div class="mb-2 hidden h-6 @2xl:block">
-          <TIRStackedChart {percentages} orientation="horizontal" showLabels={false} compact />
+          <LateHydration
+            component={TIRStackedChart}
+            props={{ percentages, orientation: "horizontal", showLabels: false, compact: true }}
+          />
         </div>
 
         <div class="flex items-baseline justify-between gap-2">

@@ -43,6 +43,8 @@ declare global {
     type StatusProbe = { ok: true; body: TenantStatusResponse } | { ok: false; error: unknown };
     interface Locals {
       apiClient: ApiClient;
+      /** The language the page is rendered in. Unset for a response made before it is resolved. */
+      locale?: string;
       /** Whether this request arrived on a public share host ({token}.share.{base-domain}). */
       isShareHost: boolean;
       /** Whether this request arrived on the public year-in-review host (wrapped.{base-domain}). */
