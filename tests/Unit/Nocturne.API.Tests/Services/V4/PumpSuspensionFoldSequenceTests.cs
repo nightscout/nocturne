@@ -140,8 +140,8 @@ public class PumpSuspensionFoldSequenceTests
     /// <summary>
     /// The spans of an upload that holds a late resume and other events. A stored suspend opens nothing past the cut,
     /// where a later resume of the upload would end it. At one instant the resume folds first, in either order of the
-    /// upload, whether a resume or the store ended the suspension that was cut. The last upload cuts nothing: of its
-    /// two suspends before a stored suspension, the first ends where the second starts.
+    /// upload, whether a resume or the store ended the suspension that was cut. A suspend of the upload inside what a
+    /// stored suspend opened again adds nothing, and one after that ended opens its own.
     /// </summary>
     [Theory]
     [InlineData("S0 | R60 | S50 | S55 | R40 R90", "0-40 50-60")]
@@ -151,7 +151,8 @@ public class PumpSuspensionFoldSequenceTests
     [InlineData("S0 | R60 | R40 S55 R55", "0-40 55-60")]
     [InlineData("S0 | R60 | R40 R55 S55", "0-40 55-60")]
     [InlineData("S0 | S60 | R90 | S50 | S55 | R40 R57", "0-40 50-55 55-57 60-90")]
-    [InlineData("S70 | S10 S20 R40", "10-20 20-40 70-open")]
+    [InlineData("S0 | R80 | S30 | R20 S50 R100", "0-20 30-80")]
+    [InlineData("S0 | R80 | S30 | R20 R40 S50", "0-20 30-40 50-80")]
     public async Task ALateUploadOfSeveralEvents_GivesTheseSpans(string uploads, string expected)
     {
         using var pump = new Pump(Source.Treatments);

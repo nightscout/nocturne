@@ -1767,6 +1767,112 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     }
 
     /// <summary>
+    /// A suspended status inside a suspension that a resume with a fast pump clock ended when it arrived. After a late
+    /// resume cuts that suspension, the backfill from the status runs to its own resume, not to the end of the cut one.
+    /// </summary>
+    [Fact]
+    public async Task AResume_BackfillsPastTheEndOfASuspensionItsUploadCut()
+    {
+        await FoldAsync(
+            T.AddMinutes(61),
+            Suspension("suspend", T.AddMinutes(10), suspended: true),
+            Suspension("fast-resume", T.AddMinutes(40), suspended: false, clock: T.AddMinutes(70)),
+            Suspension("suspend-again", T.AddMinutes(60), suspended: true));
+
+        await FoldAsync(
+            T.AddMinutes(81),
+            Suspension("late-resume", T.AddMinutes(20), suspended: false),
+            Suspension("resume", T.AddMinutes(80), suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [(T.AddMinutes(10), (DateTime?)T.AddMinutes(20)), (T.AddMinutes(60), (DateTime?)T.AddMinutes(80))]);
+    }
+
+    /// <summary>
+    /// One upload from a pump whose clock moves. A backfill ends only at a stored suspension, so the one the last
+    /// resume opens runs over the suspension of the same upload it is dated before.
+    /// </summary>
+    [Fact]
+    public async Task AResume_PastASuspensionOfItsOwnUpload_BackfillsPastIt()
+    {
+        await FoldAsync(
+            T.AddMinutes(120),
+            Suspension("suspend", T.AddMinutes(20), suspended: true),
+            Suspension("resume", T.AddMinutes(25), suspended: false, clock: T.AddMinutes(40)),
+            Suspension("suspend-again", T.AddMinutes(30), suspended: true),
+            Suspension("clock-back", T.AddMinutes(45), suspended: true, clock: T.AddMinutes(15)),
+            Suspension("resume-again", T.AddMinutes(65), suspended: false, clock: T));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [(T.AddMinutes(15), (DateTime?)T.AddMinutes(65)), (T.AddMinutes(20), (DateTime?)T.AddMinutes(40))]);
+    }
+
+    /// <summary>
+    /// A resume backfills from a suspend whose span a person deleted, and the store refuses that span, so it does not
+    /// end the next backfill of the upload.
+    /// </summary>
+    [Fact]
+    public async Task AResume_PastASuspensionAPersonDeleted_BackfillsPastIt()
+    {
+        await FoldAsync(T.AddMinutes(41), Suspension("deleted", T.AddMinutes(40), suspended: true));
+        await _context.StateSpans.ExecuteUpdateAsync(u => u
+            .SetProperty(s => s.DeletedAt, T.AddMinutes(41))
+            .SetProperty(s => EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty), true));
+        _context.ChangeTracker.Clear();
+        await FoldAsync(T.AddMinutes(51), Suspension("repeated", T.AddMinutes(50), suspended: true));
+
+        await FoldAsync(
+            T.AddMinutes(71),
+            Suspension("resume", T.AddMinutes(50), suspended: false),
+            Suspension("clock-back", T.AddMinutes(60), suspended: true, clock: T.AddMinutes(30)),
+            Suspension("resume-ahead", DayAhead.AddMinutes(70), suspended: false, clock: T.AddMinutes(70)));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T.AddMinutes(30), (DateTime?)T.AddMinutes(70))]);
+    }
+
+    /// <summary>
+    /// A late suspend and resume, during an open suspension the pump dates before them. The backfill ends no suspension
+    /// before it, so a status that repeats the open one opens nothing.
+    /// </summary>
+    [Fact]
+    public async Task AResume_DuringAnOpenSuspension_BackfillsWithoutEndingIt()
+    {
+        await FoldAsync(T.AddMinutes(120), Suspension("open", T.AddMinutes(61), suspended: true, clock: T.AddMinutes(30)));
+
+        await FoldAsync(
+            T.AddMinutes(121),
+            Suspension("repeated", T.AddMinutes(60), suspended: true),
+            Suspension("late-suspend", T.AddMinutes(40), suspended: true),
+            Suspension("late-resume", T.AddMinutes(50), suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [(T.AddMinutes(30), (DateTime?)T.AddMinutes(40)), (T.AddMinutes(40), (DateTime?)T.AddMinutes(50))]);
+    }
+
+    /// <summary>
+    /// A late suspend the store ends at a stored suspension whose source was ahead, uploaded with a resume that ends
+    /// that one at its own start. The late one is then open again, and the same resume ends it.
+    /// </summary>
+    [Fact]
+    public async Task AResume_EndsASuspensionReleasedByTheOneItEndsAtItsStart()
+    {
+        await FoldAsync(T.AddMinutes(61), Suspension("ahead", T.AddMinutes(59), suspended: true, clock: T.AddMinutes(90)));
+        await FoldAsync(T.AddMinutes(72), Suspension("next", T.AddMinutes(30), suspended: true, clock: T.AddMinutes(60)));
+
+        await FoldAsync(
+            T.AddMinutes(74),
+            Suspension("resume", T.AddMinutes(60), suspended: false),
+            Suspension("late-suspend", T.AddMinutes(10), suspended: true));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+        [
+            (T.AddMinutes(10), (DateTime?)T.AddMinutes(60)),
+            (T.AddMinutes(60), (DateTime?)T.AddMinutes(60)),
+            (T.AddMinutes(90), (DateTime?)T.AddMinutes(90)),
+        ]);
+    }
+
+    /// <summary>
     /// A resume the pump dates before a suspension of the pump that ended when the resume arrived, after a
     /// suspended status that opened no suspension. That suspension starts after the resume's time, so it does not
     /// hold it, and the resume backfills the suspension from that status.

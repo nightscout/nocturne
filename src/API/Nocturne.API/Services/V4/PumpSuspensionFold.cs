@@ -39,6 +39,8 @@ internal sealed class PumpSuspensionFold
     private readonly PumpSuspensionEnds _ends;
     private readonly Func<StateSpan, PumpModeSpanClock.Transition?> _openerOf;
     private readonly IReadOnlyList<PumpTransition> _transitions;
+    private readonly HashSet<StateSpan> _reopened = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<StateSpan> _endedInThisFold = new(ReferenceEqualityComparer.Instance);
 
     private PumpSuspensionFold(
         SpanState spans, PumpSuspensionEnds ends, Func<StateSpan, PumpModeSpanClock.Transition?> openerOf,
@@ -148,9 +150,17 @@ internal sealed class PumpSuspensionFold
         if (keyed is not null && (!suspend.MayMove || _ends.EndOf(keyed) is not null))
             return new(suspend, []);
 
-        DateTime? Overtaken(StateSpan s) => PumpModeSpanClock.OvertakenEnd(s, transition, _openerOf(s));
+        // Judged by when it arrived, a stored suspend folded again would overtake spans stored since.
+        DateTime? Overtaken(StateSpan s) =>
+            suspend.OnlyInsideACut ? null : PumpModeSpanClock.OvertakenEnd(s, transition, _openerOf(s));
         var open = PumpModeSpanClock.OpenAfterRelease(_pumpModes, PumpModeLines.IsSuspension, Overtaken, _ends.EndOf);
         var overtaken = End(open, Overtaken);
+
+        // The span a stored suspend opened inside the cut covers it. Moved to that span's end, it would read a later
+        // resume as its own.
+        if (_reopened.Any(s => PumpModeSpanClock.Inside(s, transition.At, transition, _openerOf(s))))
+            return new(suspend, overtaken);
+
         if (_ends.StartPastEnded(PumpModeSpanClock.OpensAt(transition, Suspended, _pumpModes, _openerOf), transition, _openerOf)
             is not var (opensAt, resume))
             return new(suspend, overtaken);
@@ -180,6 +190,8 @@ internal sealed class PumpSuspensionFold
         if (keyed is null)
             _ends.Open(span, transition, resume);
         _spans.Open(span);
+        if (suspend.OnlyInsideACut)
+            _reopened.Add(span);
         return new(suspend, overtaken, span);
     }
 
@@ -187,7 +199,13 @@ internal sealed class PumpSuspensionFold
     {
         var transition = resume.Clock;
         var at = transition.At;
-        var endedHere = PumpModeSpanClock.LatestEnded(_pumpModes, PumpModeLines.IsSuspension, transition, _openerOf);
+
+        // Resumes of one upload dated ahead share the arrival they end a suspension at, so with no sent time an end this
+        // fold gave there does not say that this resume was folded before.
+        bool MayHaveEnded(StateSpan s) =>
+            transition.SentAt is not null || s.EndTimestamp == at || !_endedInThisFold.Contains(s);
+        var endedHere = PumpModeSpanClock.LatestEnded(
+            _pumpModes.Where(MayHaveEnded), PumpModeLines.IsSuspension, transition, _openerOf);
 
         // With no sent time a resume folded before cannot be ordered against a span stored since, so it overtakes none.
         bool MayOvertake(StateSpan s) => transition.SentAt is null
@@ -235,14 +253,17 @@ internal sealed class PumpSuspensionFold
         return new(resume, ended, Backfill(prior, opensAt, transition));
     }
 
-    /// <summary>The ended suspension of <paramref name="prior"/>, or none when <paramref name="resume"/> ends it at its start.</summary>
+    /// <summary>
+    /// The suspension of <paramref name="prior"/>, ended by <paramref name="resume"/> or at the first stored
+    /// suspension after it, whichever is sooner; none when <paramref name="resume"/> ends it at its start.
+    /// </summary>
     private StateSpan? Backfill(PumpTransition.Suspend prior, DateTime opensAt, PumpModeSpanClock.Transition resume)
     {
         var span = SpanOf(prior, opensAt, prior.Key, prior.Source);
         if (PumpModeSpanClock.EndAt(span, resume, prior.Clock) is not { } end
             || StateSpanSuccessionRule.EndsNothing(nameof(StateSpanCategory.PumpMode), opensAt, end))
             return null;
-        _ends.Open(span, prior.Clock, resume);
+        span.EndTimestamp = TimeBounds.Earlier(end, _ends.FirstStoredAfter(span));
         _spans.Open(span);
         return span;
     }
@@ -276,6 +297,7 @@ internal sealed class PumpSuspensionFold
     private void End(StateSpan span, DateTime end)
     {
         span.EndTimestamp = end;
+        _endedInThisFold.Add(span);
         _spans.Change(span);
         _ends.Ended(span);
     }

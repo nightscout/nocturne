@@ -392,17 +392,28 @@ public class PumpModeSpanClockTests
     }
 
     /// <summary>
-    /// A suspension the fold opens ends one it opened before, which the store was to end at a later suspension, where
-    /// it starts.
+    /// A suspension the fold opens inside a cut ends one it opened before, which the store was to end at a later
+    /// suspension, where it starts. Outside a cut that one keeps the end the store was to give it.
     /// </summary>
-    [Fact]
-    public void AnOpenedSuspension_EndsOneTheStoreWasToEndLater()
+    [Theory]
+    [InlineData(true, 20)]
+    [InlineData(false, 60)]
+    public void AnOpenedSuspension_EndsOneTheStoreWasToEndLater_OnlyInsideACut(bool insideACut, int firstEndMinute)
     {
         var next = Ended(Suspended);
         next.StartTimestamp = Arrived.AddMinutes(60);
         next.EndTimestamp = Arrived.AddMinutes(90);
-        var pumpModes = new List<StateSpan> { next };
+        var cutOne = Ended(Suspended);
+        cutOne.EndTimestamp = Arrived.AddMinutes(60);
+        cutOne.SupersededById = "next";
+        var pumpModes = new List<StateSpan> { cutOne, next };
         var ends = new PumpSuspensionEnds(pumpModes, [], []);
+        if (insideACut)
+        {
+            cutOne.EndTimestamp = ends.Cut(
+                cutOne, new PumpModeSpanClock.Transition(Arrived.AddMinutes(5), Arrived.AddHours(2)));
+        }
+
         var first = Span(Arrived.AddMinutes(10), Arrived.AddHours(2));
         ends.Open(first, new(first.StartTimestamp, Arrived.AddHours(2)));
         pumpModes.Add(first);
@@ -411,7 +422,7 @@ public class PumpModeSpanClockTests
         var second = Span(Arrived.AddMinutes(20), Arrived.AddHours(2));
         ends.Open(second, new(second.StartTimestamp, Arrived.AddHours(2)));
 
-        ends.EndOf(first).Should().Be(Arrived.AddMinutes(20));
+        ends.EndOf(first).Should().Be(Arrived.AddMinutes(firstEndMinute));
         ends.EndOf(second).Should().Be(Arrived.AddMinutes(60));
     }
 
