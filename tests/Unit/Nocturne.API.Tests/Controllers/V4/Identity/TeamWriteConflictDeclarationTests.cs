@@ -10,8 +10,12 @@ using Xunit;
 namespace Nocturne.API.Tests.Controllers.V4.Identity;
 
 /// <summary>
-/// Every action that can end in a <see cref="TeamWriteContendedException"/> declares its 409, so the generated
-/// client reads the code.
+/// Every action whose write goes through the attempts of <see cref="TeamReasonWrites"/> declares the 409 of a
+/// <see cref="TeamWriteContendedException"/>, so the generated client reads the code. Only a write that reads a
+/// list of staff before its locks can run out: the access approval and edit, the staff rule, the staff reach,
+/// the group deletion, additions and person removal, and the role edit. The others share the loop.
+/// An action is found by its <see cref="TeamAccessService"/> parameter, and the role edit is named by hand, so
+/// one that reaches such a write through a service its controller is constructed with is not seen.
 /// </summary>
 [Trait("Category", "Unit")]
 public class TeamWriteConflictDeclarationTests

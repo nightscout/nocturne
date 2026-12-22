@@ -141,24 +141,6 @@ describe("TeamStaffSection", () => {
     await expect.element(page.getByRole("form", { name: "Change the access of Jo" })).toBeVisible();
   });
 
-  it("keeps what the person chose when the team changed at the same time", async () => {
-    mocks.updateStaff.mockRejectedValue({
-      status: 409,
-      body: { message: "English detail", code: "team_changed_meanwhile" },
-    });
-    render(TeamStaffSection, props());
-
-    await page.getByRole("button", { name: "Edit Jo" }).click();
-    const form = page.getByRole("form", { name: "Change the access of Jo" });
-    await form.getByLabelText("Only the last 24 hours").click();
-    await form.getByRole("button", { name: "Save" }).click();
-
-    await expect
-      .element(page.getByRole("alert"))
-      .toHaveTextContent("The team changed at the same time. Try again.");
-    await expect.element(form.getByLabelText("Only the last 24 hours")).toBeChecked();
-  });
-
   it("removes a staff member only after the confirmation", async () => {
     render(TeamStaffSection, props());
 
@@ -281,5 +263,25 @@ describe("StaffReachLine", () => {
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent("Could not change the setting. Try again.");
+  });
+
+  it("keeps the dialog open with what the person chose when the team changed at the same time", async () => {
+    mocks.setStaffReach.mockRejectedValue({
+      status: 409,
+      body: { message: "English detail", code: "team_changed_meanwhile" },
+    });
+    render(StaffReachLine, { teamId, staffReach: "every_person", accessesOutsideGroups: 0 });
+
+    await page.getByRole("button", { name: "Change" }).click();
+    const theirGroups = page.getByRole("radio", {
+      name: /Staff see only the people in their groups/,
+    });
+    await theirGroups.click();
+    await page.getByRole("button", { name: "Change setting" }).click();
+
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("The team changed at the same time. Try again.");
+    await expect.element(theirGroups).toBeChecked();
   });
 });

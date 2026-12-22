@@ -275,7 +275,6 @@ describe("TeamAccessCard refusals of a staff decision", () => {
       "caller_access_from_team",
       "You have access to this site only through a team, so you cannot change the access of a team or its staff.",
     ],
-    [409, "team_changed_meanwhile", "The team changed at the same time. Try again."],
   ])("words a %i %s on the card", async (status, code, sentence) => {
     mocks.approveTeamStaff.mockRejectedValue(refusal(status, code));
     show();
@@ -301,19 +300,22 @@ describe("TeamAccessCard refusals of a staff decision", () => {
     expect(onStale).toHaveBeenCalled();
   });
 
-  it("words a refusal of the staff setting", async () => {
-    mocks.setTeamStaffRule.mockRejectedValue(refusal(403, "team_staff_decision_not_owner"));
+  it.each([
+    [
+      403,
+      "team_staff_decision_not_owner",
+      "Only an owner of this site can decide which staff of a team can see this site.",
+    ],
+    [409, "team_changed_meanwhile", "The team changed at the same time. Try again."],
+  ])("words a %i %s of the staff setting", async (status, code, sentence) => {
+    mocks.setTeamStaffRule.mockRejectedValue(refusal(status, code));
     show();
 
     await page.getByRole("radio", { name: /I trust the whole team/ }).click();
     await page.getByRole("button", { name: "Change setting" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Change setting" }).click();
 
-    await expect
-      .element(page.getByRole("alert"))
-      .toHaveTextContent(
-        "Only an owner of this site can decide which staff of a team can see this site."
-      );
+    await expect.element(page.getByRole("alert")).toHaveTextContent(sentence);
   });
 });
 
@@ -419,7 +421,6 @@ describe("TeamAccessCard stopping a staff member", () => {
       "caller_access_from_team",
       "You have access to this site only through a team, so you cannot stop a person's access through teams or let them back in.",
     ],
-    [409, "team_changed_meanwhile", "A team of this person changed at the same time. Try again."],
   ])("words a %i %s of a stop on the card", async (status, code, sentence) => {
     mocks.blockTeamStaff.mockRejectedValue(refusal(status, code));
     show();

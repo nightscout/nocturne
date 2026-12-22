@@ -334,7 +334,7 @@ public partial class TeamAccessEndPostgresTests
     public async Task An_edit_that_meets_a_new_staff_member_on_every_attempt_gives_up_and_leaves_everything_as_it_was()
     {
         var (site, team, access, staff) = await StaffWithReasonAsync("edit-contended");
-        var audited = await AuditedAtAsync(site);
+        var audited = await AuditCountAsync(site);
         var filed = _notices.All.Count;
         var joins = new BeforeStatement(
             command => command.CommandText.Contains("pg_advisory_xact_lock", StringComparison.Ordinal),
@@ -352,17 +352,11 @@ public partial class TeamAccessEndPostgresTests
             site.Tenant, team.Id, SessionOf(site.Owner), new TeamAccessTerms([site.CaretakerRole], true, null), Ct);
 
         await edit.Should().ThrowAsync<TeamWriteContendedException>();
-        joins.Fired.Should().BeGreaterThanOrEqualTo(TeamReasonWrites.Attempts);
+        joins.Fired.Should().Be(3 * TeamReasonWrites.Attempts, "each attempt takes the owners, the manager and the team access lock");
         (await ReasonAsync(site, staff, access)).Should().BeEquivalentTo(new Held([site.ViewerRole], null, false, null));
         (await Teams().ListAccessOfTenantAsync(site.Tenant, Now, Ct)).Should().ContainSingle()
             .Which.Roles.Select(r => r.Id).Should().Equal(site.ViewerRole);
-        (await AuditedAtAsync(site)).Should().Be(audited);
+        (await AuditCountAsync(site)).Should().Be(audited);
         _notices.All.Should().HaveCount(filed);
-    }
-
-    private async Task<int> AuditedAtAsync(Site site)
-    {
-        await using var db = Context(Guid.Empty, null);
-        return await db.AuthAuditLog.CountAsync(a => a.TenantId == site.Tenant, Ct);
     }
 }

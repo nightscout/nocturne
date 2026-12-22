@@ -1,7 +1,7 @@
 import type { ProblemCodeMessages } from "#lib/forms/submit-error.js";
 
 /** The sentence for a change that was not stored because the team's staff kept changing meanwhile. */
-export function teamChangedProblemMessages(): ProblemCodeMessages {
+function teamChangedProblemMessages(): ProblemCodeMessages {
   return { team_changed_meanwhile: "The team changed at the same time. Try again." };
 }
 
@@ -94,7 +94,6 @@ export function teamStaffBlockProblemMessages(): ProblemCodeMessages {
       "Only an owner of this site can stop a person's access through teams or let them back in.",
     caller_access_from_team:
       "You have access to this site only through a team, so you cannot stop a person's access through teams or let them back in.",
-    team_changed_meanwhile: "A team of this person changed at the same time. Try again.",
   };
 }
 
