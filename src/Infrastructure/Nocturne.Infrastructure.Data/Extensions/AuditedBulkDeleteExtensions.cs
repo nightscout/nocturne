@@ -141,7 +141,8 @@ public static class AuditedBulkDeleteExtensions
     /// <summary>
     /// The deletes that together soft-delete <paramref name="query"/> with <paramref name="duplicates"/> and take
     /// none of the rows <paramref name="kept"/>, neither as a row the query matches nor as a copy of one. A
-    /// matched row in a duplicate group with a kept row goes alone, and a live copy leads the group.
+    /// matched row in a duplicate group with a live kept row goes alone, and a live copy leads the group. A link
+    /// outlives its row's delete, so a deleted kept row spares no copy.
     /// </summary>
     /// <remarks>
     /// Every delete that makes room for, or follows, what an upload batch stored goes through here. Call it in the
@@ -162,7 +163,9 @@ public static class AuditedBulkDeleteExtensions
         {
             await context.PlanForEachArrayAsync(ids.Length, ct);
             var links = await DuplicateGroupPrimaries.GroupLinksAsync(context, recordType, ids, ct);
-            var shared = links.Where(l => keptIds.Contains(l.RecordId)).Select(l => l.CanonicalId).ToHashSet();
+            var live = await DuplicateGroupPrimaries.LiveIdsAsync(
+                context, recordType, [.. links.Select(l => l.RecordId).Where(keptIds.Contains).Distinct()], ct);
+            var shared = links.Where(l => live.Contains(l.RecordId)).Select(l => l.CanonicalId).ToHashSet();
             beside = [.. links.Where(l => shared.Contains(l.CanonicalId)).Select(l => l.RecordId)
                 .Intersect(ids).Where(id => !keptIds.Contains(id))];
         }

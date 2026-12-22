@@ -192,16 +192,16 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
         const long at = 1_790_100_000_000;
         await using var scope = TenantJobScope.Open(
             Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
-        var store = scope.ServiceProvider.GetRequiredService<ITreatmentDecomposer>();
+        var store = scope.ServiceProvider.GetRequiredService<ITreatmentService>();
         static Treatment Other() =>
             new() { Id = "other-dose", EventType = "Correction Bolus", Insulin = 1.5, Mills = at, DataSource = "loop" };
-        await store.DecomposeBatchAsync(
+        await store.CreateTreatmentsAsync(
             [new Treatment { Id = "retyped-dose", EventType = "Correction Bolus", Insulin = 1.5, Mills = at, DataSource = "aaps" }],
             WriteOrigin.Live);
         if (storedBefore)
-            await store.DecomposeBatchAsync([Other()], WriteOrigin.Live);
+            await store.CreateTreatmentsAsync([Other()], WriteOrigin.Live);
 
-        await store.DecomposeBatchAsync(
+        await store.CreateTreatmentsAsync(
         [
             new Treatment { Id = "retyped-dose", EventType = "Note", Notes = "re-typed", Mills = at, DataSource = "aaps" },
             Other(),
@@ -220,11 +220,11 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
         const long at = 1_790_200_000_000;
         await using var scope = TenantJobScope.Open(
             Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
-        var store = scope.ServiceProvider.GetRequiredService<ITreatmentDecomposer>();
-        await store.DecomposeBatchAsync(
+        var store = scope.ServiceProvider.GetRequiredService<ITreatmentService>();
+        await store.CreateTreatmentsAsync(
             [new Treatment { Id = "split-meal", EventType = "Meal Bolus", Insulin = 2, Carbs = 30, Mills = at }], WriteOrigin.Live);
 
-        var result = await store.DecomposeBatchAsync(
+        var result = await store.CreateTreatmentsAsync(
         [
             new Treatment { Id = "split-meal", EventType = "Meal Bolus", Insulin = 3, Mills = at },
             new Treatment
@@ -234,7 +234,7 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
             },
         ], WriteOrigin.Live);
 
-        result.Rejected.Keys.Should().Equal(1);
+        result.Rejected.Select(r => r.Index).Should().Equal(1);
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.Set<BolusEntity>().SingleAsync()).Insulin.Should().Be(3);
         var carbs = await db.Set<CarbIntakeEntity>().SingleAsync();
@@ -264,7 +264,7 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
 
         await using var scope = TenantJobScope.Open(
             Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
-        var result = await scope.ServiceProvider.GetRequiredService<ITreatmentDecomposer>().DecomposeBatchAsync(
+        var result = await scope.ServiceProvider.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync(
         [
             new Treatment { Id = "apart-meal", EventType = "Meal Bolus", Insulin = 3, Mills = at, DataSource = "loop" },
             new Treatment
@@ -274,7 +274,7 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
             },
         ], WriteOrigin.Live);
 
-        result.Rejected.Keys.Should().Equal(1);
+        result.Rejected.Select(r => r.Index).Should().Equal(1);
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.Set<CarbIntakeEntity>().SingleAsync()).LegacyId.Should().Be("apart-carbs");
         (await db.Set<NoteEntity>().CountAsync()).Should().Be(0);

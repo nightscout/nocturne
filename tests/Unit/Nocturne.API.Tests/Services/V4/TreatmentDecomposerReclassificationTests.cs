@@ -199,7 +199,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     {
         await DecomposeAsync(new Treatment { Id = "meal-1", EventType = "Meal Bolus", Mills = At, Insulin = 2, Carbs = 30 });
         var carbs = new ProxyGenerator().CreateInterfaceProxyWithTarget<ICarbIntakeRepository>(
-            new CarbIntakeRepository(_factory, _dedup, _audit, NullLogger<CarbIntakeRepository>.Instance), new RefusesReplacements());
+            new CarbIntakeRepository(_factory, _dedup, _audit, NullLogger<CarbIntakeRepository>.Instance), new Refuses(nameof(ICarbIntakeRepository.BulkUpsertReplacingAsync)));
         var decomposer = TreatmentDecomposerDoubles.Stored(
             _factory, _dedup, _audit, stateSpans: _stateSpans.Object, carbIntakes: carbs);
 
@@ -215,11 +215,11 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         (await _context.CarbIntakes.SingleAsync()).LegacyId.Should().Be("meal-1");
     }
 
-    private sealed class RefusesReplacements : Castle.DynamicProxy.IInterceptor
+    private sealed class Refuses(string method) : Castle.DynamicProxy.IInterceptor
     {
         public void Intercept(Castle.DynamicProxy.IInvocation invocation)
         {
-            if (invocation.Method.Name == nameof(ICarbIntakeRepository.BulkUpsertReplacingAsync))
+            if (invocation.Method.Name == method)
                 throw new DbUpdateException(
                     "refused", new PostgresException("value too long for type character varying(255)", "ERROR", "ERROR", "22001"));
 
@@ -326,11 +326,11 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         SourceTimestamp = At, DataSource = "aaps", IsPrimary = isPrimary, SysCreatedAt = DateTime.UtcNow,
     };
 
-    private async Task LinkAsync(RecordType type, Guid primary, Guid copy)
+    private async Task LinkAsync(RecordType type, Guid primary, params Guid[] copies)
     {
         var canonical = Guid.CreateVersion7();
         _context.LinkedRecords.AddRange(
-            Link(canonical, primary, isPrimary: true, type), Link(canonical, copy, isPrimary: false, type));
+            [Link(canonical, primary, isPrimary: true, type), .. copies.Select(copy => Link(canonical, copy, isPrimary: false, type))]);
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
     }
@@ -348,7 +348,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         _context.Boluses.AsNoTracking().Where(b => b.LegacyId == legacyId).Select(b => b.Id).SingleAsync();
 
     /// <summary>The bolus of a meal whose carbs a connector stored under <paramref name="carbsKey"/>, in its group.</summary>
-    private async Task<Guid> SeedKeyedApartMealAsync(string bolusKey, string carbsKey, string? carbsSync = null)
+    private async Task<Guid> SeedKeyedApartMealAsync(string bolusKey, string carbsKey, string? carbsSync = null, bool carbsSent = false)
     {
         var (group, carbsId) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         var at = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime;
@@ -360,7 +360,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         _context.CarbIntakes.Add(new CarbIntakeEntity
         {
             Id = carbsId, TenantId = TenantId, LegacyId = carbsKey, DataSource = "loop", SyncIdentifier = carbsSync,
-            Timestamp = at, Carbs = 40, CorrelationId = group,
+            Timestamp = at, Carbs = 40, CorrelationId = group, WrittenLive = carbsSent,
         });
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
@@ -379,7 +379,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         await DecomposeAsync(Dose("retyped", "aaps"));
         await DecomposeAsync(Dose("other", "loop"));
         var other = await BolusIdAsync("other");
-        await LinkAsync(RecordType.Bolus, primary: await BolusIdAsync("retyped"), copy: other);
+        await LinkAsync(RecordType.Bolus, primary: await BolusIdAsync("retyped"), other);
 
         await Decomposer().DecomposeBatchAsync([RetypedNote("retyped"), Dose("other", "loop", insulin)], WriteOrigin.Live);
 
@@ -400,12 +400,108 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         await first.Should().ThrowAsync<InvalidOperationException>();
         _context.ChangeTracker.Clear();
         var other = await BolusIdAsync("other");
-        await LinkAsync(RecordType.Bolus, primary: await BolusIdAsync("retyped"), copy: other);
+        await LinkAsync(RecordType.Bolus, primary: await BolusIdAsync("retyped"), other);
 
         await Decomposer().DecomposeBatchAsync(Batch(), WriteOrigin.Live);
 
         _context.ChangeTracker.Clear();
         (await _context.Boluses.AsNoTracking().SingleAsync()).Id.Should().Be(other);
+    }
+
+    private static Treatment RetypedTempBasal(string id) =>
+        new() { Id = id, EventType = "Temp Basal", Mills = At, Rate = 1.2, Absolute = 1.2, Duration = 30, DataSource = "loop" };
+
+    /// <summary>A decomposer over a store that refuses every temp basal for its data.</summary>
+    private TreatmentDecomposer RefusingTempBasals() => TreatmentDecomposerDoubles.Stored(
+        _factory, _dedup, _audit, stateSpans: _stateSpans.Object,
+        tempBasal: new ProxyGenerator().CreateInterfaceProxyWithTarget<ITempBasalRepository>(
+            new TempBasalRepository(_factory, _dedup, _audit, NullLogger<TempBasalRepository>.Instance),
+            new Refuses(nameof(ITempBasalRepository.BulkUpsertAsync))));
+
+    /// <summary>Three copies of one dose, each from its own source, the first leading their group.</summary>
+    private async Task StoreLinkedDosesAsync(string first, string second, string third)
+    {
+        await DecomposeAsync(Dose(first, "aaps"));
+        await DecomposeAsync(Dose(second, "loop"));
+        await DecomposeAsync(Dose(third, "xdrip"));
+        await LinkAsync(RecordType.Bolus, await BolusIdAsync(first), await BolusIdAsync(second), await BolusIdAsync(third));
+    }
+
+    /// <summary>The note is dropped before the temp basal is written, and the temp basal's dose after it.</summary>
+    [Fact]
+    public async Task Linked_doses_retyped_across_both_drops_leave_no_copy_of_the_dose()
+    {
+        await StoreLinkedDosesAsync("to-note", "to-temp-basal", "unsent");
+
+        await Decomposer().DecomposeBatchAsync([RetypedNote("to-note"), RetypedTempBasal("to-temp-basal")], WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        (await _context.Boluses.CountAsync()).Should().Be(0);
+        (await _context.Notes.CountAsync()).Should().Be(1);
+        (await _context.TempBasals.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_refused_retype_of_a_linked_dose_keeps_it_until_a_resend_is_accepted()
+    {
+        await StoreLinkedDosesAsync("to-note", "to-temp-basal", "unsent");
+        Treatment[] Batch() => [RetypedNote("to-note"), RetypedTempBasal("to-temp-basal")];
+
+        var result = await RefusingTempBasals().DecomposeBatchAsync(Batch(), WriteOrigin.Live);
+
+        result.Rejected.Keys.Should().Equal(1);
+        _context.ChangeTracker.Clear();
+        (await _context.Boluses.AsNoTracking().Select(b => b.LegacyId).ToListAsync())
+            .Should().BeEquivalentTo(["to-temp-basal", "unsent"]);
+
+        await Decomposer().DecomposeBatchAsync(Batch(), WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        (await _context.Boluses.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Carbs_that_take_over_a_row_leave_the_linked_carbs_of_a_retype_refused_later()
+    {
+        await DecomposeAsync(Carbs("taken-over", "aaps", "sync-1"));
+        await DecomposeAsync(Carbs("refused", "loop"));
+        var ids = await _context.CarbIntakes.AsNoTracking().ToDictionaryAsync(c => c.LegacyId!, c => c.Id);
+        await LinkAsync(RecordType.CarbIntake, ids["taken-over"], ids["refused"]);
+
+        var result = await RefusingTempBasals().DecomposeBatchAsync(
+            [RetypedNote("taken-over"), Carbs("new-carbs", "aaps", "sync-1"), RetypedTempBasal("refused")], WriteOrigin.Live);
+
+        result.Rejected.Keys.Should().Equal(2);
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.AsNoTracking().Select(c => c.LegacyId).ToListAsync())
+            .Should().BeEquivalentTo(["new-carbs", "refused"]);
+    }
+
+    /// <summary>The source still serves carbs it echoes, though it serves their meal with none.</summary>
+    [Fact]
+    public async Task Meal_carbs_keyed_apart_and_echoed_in_the_same_pull_stay()
+    {
+        await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs", carbsSent: true);
+
+        using (NightscoutPull.Begin())
+            await Decomposer().DecomposeBatchAsync(
+                [InsulinAlone("meal-keyed"), Carbs("meal-keyed-carbs", DataSources.NightscoutConnector)], WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync()).LegacyId.Should().Be("meal-keyed-carbs");
+    }
+
+    [Fact]
+    public async Task Meal_carbs_keyed_apart_go_with_the_meal_when_their_id_is_sent_with_an_unsupported_type()
+    {
+        await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs");
+
+        await Decomposer().DecomposeBatchAsync(
+            [InsulinAlone("meal-keyed"), new Treatment { Id = "meal-keyed-carbs", EventType = "Unknown Event", Mills = At }],
+            WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.CountAsync()).Should().Be(0);
     }
 
     [Fact]
@@ -414,7 +510,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         var retyped = SeedSpan("span-1");
         var other = SeedSpan("span-2", "other-source");
         await _context.SaveChangesAsync();
-        await LinkAsync(RecordType.StateSpan, primary: retyped.Id, copy: other.Id);
+        await LinkAsync(RecordType.StateSpan, primary: retyped.Id, other.Id);
 
         await Decomposer().DecomposeBatchAsync(
         [
@@ -432,7 +528,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         var mealCarbs = await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs");
         await DecomposeAsync(Carbs("other-carbs", "aaps"));
         var other = await _context.CarbIntakes.AsNoTracking().Where(c => c.LegacyId == "other-carbs").Select(c => c.Id).SingleAsync();
-        await LinkAsync(RecordType.CarbIntake, primary: mealCarbs, copy: other);
+        await LinkAsync(RecordType.CarbIntake, primary: mealCarbs, other);
 
         await Decomposer().DecomposeBatchAsync([InsulinAlone("meal-keyed"), Carbs("other-carbs", "aaps")], WriteOrigin.Live);
 

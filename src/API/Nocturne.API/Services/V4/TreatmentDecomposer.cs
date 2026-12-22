@@ -1253,15 +1253,19 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>
     /// The rows of <paramref name="model"/>'s table that no delete the batch makes takes
     /// (<see cref="AuditedBulkDeleteExtensions.SparingAsync{T}"/>): those it has stored so far, and those stored
-    /// before it under its treatments' ids that <paramref name="drop"/> does not name, such as a refused one's.
+    /// before it, under its treatments' ids or as their meal carbs, whose legacy id is not in
+    /// <paramref name="deleting"/>. Such a row may be of a treatment that is refused, now or in a later table.
     /// </summary>
-    private static Guid[] KeptRows(Type model, Drop drop, StoredRows stored, TreatmentDecomposition result)
+    private static Guid[] KeptRows(
+        Type model, IReadOnlySet<string> deleting, StoredRows stored, BatchModels models, TreatmentDecomposition result)
     {
-        HashSet<string?> dropped = [.. drop.Tables.GetValueOrDefault(model) ?? []];
+        var before = stored.Records.GetValueOrDefault(model) ?? [];
+        if (model == typeof(V4Models.CarbIntake))
+            before = [.. before, .. models.AbsentMealCarbs.Values];
         return
         [
             .. result.StoredRecords.OfType<V4Models.IV4Record>().Where(r => r.GetType() == model)
-                .Concat((stored.Records.GetValueOrDefault(model) ?? []).Where(r => !dropped.Contains(LegacyIdCase.Stored(r.LegacyId))))
+                .Concat(before.Where(r => !deleting.Contains(LegacyIdCase.Stored(r.LegacyId)!)))
                 .Select(r => r.Id).Distinct(),
         ];
     }
@@ -1281,8 +1285,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// (<see cref="IBulkUpsertRepository{TRecord}.BulkUpsertReplacingAsync"/>).
     /// </summary>
     private sealed class TakenOverRows(
-        Drop drop, StoredRows stored, TreatmentDecomposition result, Func<V4Models.IV4Record, int?> treatmentOf,
-        IReadOnlyDictionary<int, Treatment> treatments)
+        Drop drop, StoredRows stored, BatchModels models, TreatmentDecomposition result,
+        Func<V4Models.IV4Record, int?> treatmentOf, IReadOnlyDictionary<int, Treatment> treatments)
     {
         public IReadOnlyList<ReplacedRecords> By<TRecord>(IReadOnlyList<TRecord> records) where TRecord : V4Models.IV4Record
         {
@@ -1320,7 +1324,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (taken.Count == 0)
                 return [];
 
-            var kept = KeptRows(typeof(TRecord), drop, stored, result);
+            var kept = KeptRows(typeof(TRecord), taken, stored, models, result);
             return [.. taken.GroupBy(drop.CauseOf).Select(byCause => new ReplacedRecords(
                 [.. byCause], AuditReason(byCause.Key), WithCopies: DuplicatesOf(byCause.Key) == DuplicateDelete.EveryCopy, kept))];
         }
@@ -1356,6 +1360,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         /// record's write already dropped the row (<see cref="TakenOverRows"/>).
         /// </summary>
         public HashSet<Guid> Activations { get; } = [];
+
+        /// <summary>The legacy ids whose rows go from the table of <paramref name="model"/>.</summary>
+        public HashSet<string> Deleting(Type model)
+        {
+            HashSet<string> ids = [.. Tables.GetValueOrDefault(model) ?? []];
+            if (model == typeof(V4Models.CarbIntake))
+                ids.UnionWith(MealCarbs.Values.Select(c => LegacyIdCase.Stored(c.LegacyId)!));
+            return ids;
+        }
 
         public DropCause CauseOf(string legacyId) => Causes.GetValueOrDefault(LegacyIdCase.Stored(legacyId)!);
     }
@@ -1767,17 +1780,20 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             : record.CorrelationId is { } group && groups.TryGetValue(group, out index) ? index
             : null;
 
-        // Carbs whose id the batch also sends, or writes carbs under, are not dropped with their meal: a treatment
-        // sent under it, whatever its type and whether or not it is refused, decides what becomes of them.
+        // Carbs whose id the batch writes under are not dropped with their meal: the treatment sent under it decides
+        // what becomes of them, even when it is refused. An echo keeps them too, since the source still serves
+        // them. An upload that writes nothing, such as an unsupported type or an invalid one, keeps nothing.
         var sentCarbs = models.CarbIntakes.Select(c => c.LegacyId).ToHashSet();
+        var echoed = echoes.Select(e => LegacyIdCase.Stored(e.Id)).ToHashSet();
         foreach (var (meal, carbs) in models.AbsentMealCarbs.ToList())
         {
-            if (sentCarbs.Contains(carbs.LegacyId) || byLegacyId.ContainsKey(LegacyIdCase.Stored(carbs.LegacyId)!))
+            var carbsKey = LegacyIdCase.Stored(carbs.LegacyId)!;
+            if (sentCarbs.Contains(carbs.LegacyId) || byLegacyId.ContainsKey(carbsKey) || echoed.Contains(carbsKey))
                 models.AbsentMealCarbs.Remove(meal);
         }
 
         var takenOver = new TakenOverRows(
-            DropOf(models.Classified, stored, models, new HashSet<string>()), stored, result, TreatmentOf,
+            DropOf(models.Classified, stored, models, new HashSet<string>()), stored, models, result, TreatmentOf,
             writing.ToDictionary(w => w.Index, w => w.Treatment));
 
         // Device events, temp basals and spans are written after the first drop, so a tracker, a temp basal's
@@ -1798,7 +1814,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             drop = drop with
             {
                 KeptRows = drop.Tables.Keys.Append(typeof(V4Models.CarbIntake)).Distinct()
-                    .ToDictionary(model => model, model => KeptRows(model, drop, stored, result)),
+                    .ToDictionary(model => model, model => KeptRows(model, drop.Deleting(model), stored, models, result)),
                 KeptSpans = KeptSpans(drop, stored, result),
             };
             // The records that replace these rows are committed, so a cancelled request still drops them.
