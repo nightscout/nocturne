@@ -181,7 +181,9 @@ describe("ImportProgress", () => {
       .toBeVisible();
     await expect.element(page.getByText(/2 doses were not added/)).toBeVisible();
     await expect.element(page.getByText(/5 doses of insulin were left out/)).toBeVisible();
-    await expect.element(page.getByText(/3 records were not added because they have no date/)).toBeVisible();
+    await expect
+      .element(page.getByText(/3 records were not added because they have no date/))
+      .toBeVisible();
   });
 
   // A collection whose every document was dealt with is finished even when some were of a kind
