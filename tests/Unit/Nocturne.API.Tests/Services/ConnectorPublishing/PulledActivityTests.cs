@@ -176,13 +176,15 @@ public class PulledActivityTests : IDisposable
     }
 
     /// <summary>
-    /// A Nightscout import stores an activity that names no source, uploader or app with no source, which the
+    /// A Nightscout import stores an activity that names no source with none, whoever entered it, which the
     /// connector claims when it sends the activity, so the connector's edits and deletes reach it.
     /// </summary>
-    [Fact]
-    public async Task AnImportedActivityWithNoSource_IsClaimedByThePull_FollowsAnUpstreamEdit_AndGoesWithAnUpstreamDelete()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("xdrip")]
+    public async Task AnImportedActivityWithNoSource_IsClaimedByThePull_FollowsAnUpstreamEdit_AndGoesWithAnUpstreamDelete(string? enteredBy)
     {
-        await _activities.CreateActivitiesAsync([Activity("act-1", 30, source: null)], WriteOrigin.Backfill);
+        await _activities.CreateActivitiesAsync([Activity("act-1", 30, source: null, enteredBy)], WriteOrigin.Backfill);
         (await StoredAsync()).Source.Should().BeNull();
 
         await PullAsync(30);
@@ -202,10 +204,12 @@ public class PulledActivityTests : IDisposable
     /// Write-back sent the activity, so Nightscout serves it under the <c>enteredBy</c> a client is served for an
     /// activity no uploader named, which names no one who sent it to Nocturne.
     /// </summary>
-    [Fact]
-    public async Task AnActivityWithNoSourceThatWriteBackSent_TakesAnUpstreamEdit_AndKeepsNoSource()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("xdrip")]
+    public async Task AnActivityWithNoSourceThatWriteBackSent_TakesAnUpstreamEdit_AndKeepsNoSource(string? enteredBy)
     {
-        await _activities.CreateActivitiesAsync([Activity("act-1", 30, source: null)], WriteOrigin.Live);
+        await _activities.CreateActivitiesAsync([Activity("act-1", 30, source: null, enteredBy)], WriteOrigin.Live);
         Writes().Should().ContainSingle();
 
         await _publisher.PublishActivityAsync(
@@ -213,6 +217,20 @@ public class PulledActivityTests : IDisposable
 
         var stored = await StoredAsync();
         (Minutes(stored), stored.Source).Should().Be((45, null));
+    }
+
+    [Fact]
+    public async Task AWriteThatOnlyNamesWhoEnteredIt_LeavesTheStoredSource()
+    {
+        await PullAsync(30);
+
+        await _activities.UpdateActivityAsync("act-1", Activity("act-1", 40, source: null, enteredBy: "xdrip"), WriteOrigin.Live);
+        var updated = await StoredAsync();
+        await _activities.CreateActivitiesAsync([Activity("act-1", 50, source: null, enteredBy: "xdrip")], WriteOrigin.Live);
+        var sentAgain = await StoredAsync();
+
+        (Minutes(updated), updated.Source).Should().Be((40, Source));
+        (Minutes(sentAgain), sentAgain.Source).Should().Be((50, Source));
     }
 
     private List<RecordedRequest> Writes() => [.. _upstream.Requests.Where(r => r.Method != HttpMethod.Get)];

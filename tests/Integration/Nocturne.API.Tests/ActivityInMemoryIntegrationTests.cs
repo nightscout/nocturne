@@ -164,6 +164,23 @@ public class ActivityInMemoryIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task GetActivity_ThatOnlyNamesWhoEnteredIt_ServesTheNameAndNoDataSource()
+    {
+        var created = await AuthenticatedClient.PostAsJsonAsync(
+            "/api/v1/activity", new { type = "exercise", duration = 25, enteredBy = "xdrip" });
+        created.EnsureSuccessStatusCode();
+        var id = JsonNode.Parse(await created.Content.ReadAsStringAsync())![0]!["_id"]!.GetValue<string>();
+
+        var v1 = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/activity"))![0]!.AsObject();
+        var v4 = JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/activity/{id}"))!.AsObject();
+
+        v1["enteredBy"]!.GetValue<string>().Should().Be("xdrip");
+        v1.ContainsKey("data_source").Should().BeFalse();
+        v4["enteredBy"]!.GetValue<string>().Should().Be("xdrip");
+        v4["data_source"].Should().BeNull();
+    }
+
+    [Fact]
     public async Task GetActivity_WithNonExistentId_ShouldReturnNotFound()
     {
         // Arrange
