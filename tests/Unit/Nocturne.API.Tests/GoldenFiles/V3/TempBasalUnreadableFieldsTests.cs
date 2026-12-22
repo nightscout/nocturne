@@ -43,7 +43,7 @@ public class TempBasalUnreadableFieldsTests : GoldenFileTestBase
         return await db.TempBasals.AsNoTracking().SingleAsync();
     }
 
-    private static double? Minutes(TempBasalEntity temp) => (temp.EndTimestamp - temp.StartTimestamp)?.TotalMinutes;
+    private static double? Minutes(TempBasalEntity temp) => (temp.EndTimestamp - temp.Timestamp)?.TotalMinutes;
 
     private async Task<JsonElement> ServedByV1Async()
     {
@@ -142,6 +142,20 @@ public class TempBasalUnreadableFieldsTests : GoldenFileTestBase
 
         var stored = await StoredAsync();
         (stored.Rate, Minutes(stored)).Should().Be((1.2, 30d));
+    }
+
+    [Theory]
+    [InlineData("PATCH", 1.2)]
+    [InlineData("PUT", 0d)]
+    public async Task AnEditWithARateAndNoLength_LeavesATempOfUnknownLengthOpenAndUnknown(string method, double absolute)
+    {
+        object edit = method == "PATCH" ? new { absolute } : Temp(("absolute", absolute));
+
+        await PostThenWriteV3Async(
+            "treatments", Temp(("absolute", 0.8), ("duration", UnreadableDuration)), new HttpMethod(method), edit);
+
+        var stored = await StoredAsync();
+        (stored.Rate, stored.EndTimestamp).Should().Be((null, (DateTime?)null));
     }
 
     [Fact]

@@ -1,6 +1,11 @@
 using System.Text.Json;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Clinical.Treatments;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Mappers;
 using V4Models = Nocturne.Core.Models.V4;
 
@@ -57,6 +62,7 @@ public class TreatmentDecomposerUnreadableTempBasalTests
     [InlineData("\"notes\":\"cancel\"", 0d, 0d)]
     [InlineData("\"reason\":\"suspend\",\"duration\":30", 0d, 30d)]
     [InlineData("\"reason\":\"suspend\",\"rate\":\"0,8\",\"duration\":30", 0d, 30d)]
+    [InlineData("\"reason\":\"suspend\",\"duration\":\"30 min\"", 0d, 0d)]
     [InlineData("\"absolute\":0.8,\"duration\":\"30 min\"", null, null)]
     [InlineData("\"percent\":-50,\"duration\":\"30 min\"", null, null)]
     [InlineData("\"absolute\":0.8,\"duration\":\"30 min\",\"durationInMilliseconds\":1800000", 0.8, 30d)]
@@ -66,6 +72,31 @@ public class TreatmentDecomposerUnreadableTempBasalTests
         var written = Written(Sent(fields));
 
         (written.Rate, Minutes(written)).Should().Be((rate, minutes));
+    }
+
+    [Fact]
+    public void A_suspend_of_unreadable_length_withholds_no_basal_from_the_insulin_on_board()
+    {
+        const long at = Start + 3 * 60 * 60 * 1000;
+        var calculator = new IobCalculator(
+            Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<IBasalSegmentService>(),
+            Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IStateSpanRepository>());
+        var snapshot = new TherapySnapshot(4.0, 30.0, null, null, 0, null, null);
+        double? BasalIob(string duration) => calculator.FromTempBasals(
+            StatisticsService.ClipOverlappingTempBasals(
+                [Written(Sent($"\"reason\":\"suspend\",\"duration\":{duration}"))], PumpSuspensions.None, at),
+            snapshot, (_, _) => 1.0, at, at).BasalIob;
+
+        BasalIob("60").Should().BeNegative();
+        BasalIob("\"60 min\"").Should().BeNull();
+    }
+
+    [Fact]
+    public void An_unreadable_length_that_makes_an_unknown_open_temp_a_suspend_ends_it_at_its_start()
+    {
+        var written = Written(Sent("\"reason\":\"suspend\",\"duration\":\"30 min\""), Row(null, null));
+
+        (written.Rate, Minutes(written)).Should().Be((0d, 0d));
     }
 
     [Fact]
@@ -146,6 +177,26 @@ public class TreatmentDecomposerUnreadableTempBasalTests
         var written = Written(JsonSerializer.Deserialize<Treatment>(served, NightscoutJsonBody.Options)!, Row(null, null));
 
         (written.Rate, written.EndTimestamp).Should().Be((null, (DateTime?)null));
+    }
+
+    [Theory]
+    [InlineData("\"absolute\":1.2")]
+    [InlineData("\"absolute\":0")]
+    [InlineData("\"percent\":-50")]
+    [InlineData("\"absolute\":1.2,\"duration\":\"30 min\"")]
+    public void A_rate_with_no_length_over_an_unknown_open_temp_leaves_it_open_and_unknown(string fields)
+    {
+        var written = Written(Sent(fields), Row(null, null));
+
+        (written.Rate, written.Percent, written.EndTimestamp).Should().Be((null, null, (DateTime?)null));
+    }
+
+    [Fact]
+    public void An_edit_of_an_open_percent_temp_of_unknown_rate_keeps_its_percent()
+    {
+        var written = Written(Sent("\"notes\":\"edited\""), Row(null, null, percent: -50));
+
+        (written.Rate, written.Percent, written.EndTimestamp).Should().Be((null, -50d, (DateTime?)null));
     }
 
     [Theory]

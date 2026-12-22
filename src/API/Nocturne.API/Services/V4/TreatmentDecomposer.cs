@@ -726,7 +726,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>
     /// A Temp Basal with no duration ends where it starts: Nightscout reads one as a cancel, which
     /// ends the temp before it and delivers nothing. One whose duration cannot be read has no end and no rate:
-    /// how long it ran is unknown, and at the sent rate it would read as known delivery until the next temp.
+    /// how long it ran is unknown, and at the sent rate it would read as known delivery until the next temp. A
+    /// suspend is the exception and ends where it starts.
     /// </summary>
     internal static V4Models.TempBasal MapToTempBasal(
         Treatment treatment, Guid? correlationId, V4Models.TempBasal? stored = null)
@@ -734,9 +735,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var startTimestamp = treatment.Mills.ToUtcDateTime();
         var durationMs = SentTempBasalMills(treatment);
         var (origin, evidence) = MapTempBasalOrigin(treatment, stored);
+        // A suspend's rate is known, so with an open end a length nobody sent would withhold basal as known
+        if (origin == V4Models.TempBasalOrigin.Suspended)
+            durationMs ??= 0;
         var delivery = durationMs is { } length
             ? SentDelivery(treatment, origin, isCancel: length == 0)
-            : UnknownDelivery(origin);
+            : default;
 
         return new V4Models.TempBasal
         {
@@ -764,6 +768,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         };
     }
 
+    /// <summary>What a temp basal delivers; the default is unknown.</summary>
     private readonly record struct TempBasalDelivery(double? Rate, double? ScheduledRate, double? Percent);
 
     /// <summary>The length a temp basal was sent with, zero when it was sent with none; null when it cannot be read.</summary>
@@ -790,12 +795,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         return treatment.Absolute is { } absolute ? new(absolute, null, null)
-            : isCancel && !treatment.RateIsUnread ? new(0, null, null)
-            : UnknownDelivery(origin);
+            : origin == V4Models.TempBasalOrigin.Suspended || (isCancel && !treatment.RateIsUnread) ? new(0, null, null)
+            : default;
     }
-
-    private static TempBasalDelivery UnknownDelivery(V4Models.TempBasalOrigin origin) =>
-        new(origin == V4Models.TempBasalOrigin.Suspended ? 0 : null, null, null);
 
     private static (V4Models.TempBasalOrigin, V4Models.TempBasalOriginEvidence) MapTempBasalOrigin(
         Treatment treatment, V4Models.TempBasal? stored)
@@ -857,8 +859,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>
     /// What an edit echoes back of the stored row, settled for a PUT, a PATCH and a batch alike: the length and
     /// rate it sent that cannot be read, the rate the edit did not change, the scheduled rate and device it does
-    /// not state, and the origin as <see cref="SettleEchoedTempBasalOrigin"/> reads it. An origin an edit reports in place of the
-    /// stored one restates the kept <c>reason</c> and <c>automatic</c> flag to agree with it.
+    /// not state, and the origin as <see cref="SettleEchoedTempBasalOrigin"/> reads it. An origin an edit reports
+    /// in place of the stored one restates the kept <c>reason</c> and <c>automatic</c> flag to agree with it.
     /// </summary>
     internal static void SettleAgainstStored(V4Models.TempBasal model, Treatment treatment, V4Models.TempBasal? stored)
     {
@@ -868,6 +870,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         KeepStoredScheduledRate(model, stored);
         KeepStoredDevice(model, treatment, stored);
         SettleEchoedTempBasalOrigin(model, treatment, stored);
+        // As in MapToTempBasal: the unknown length kept from the stored row is not the suspend's
+        if (stored is { EndTimestamp: null, Rate: null }
+            && model is { EndTimestamp: null, Origin: V4Models.TempBasalOrigin.Suspended })
+            (model.EndTimestamp, model.Rate, model.Percent) = (model.StartTimestamp, 0, null);
         if (stored is not null
             && model.OriginEvidence is V4Models.TempBasalOriginEvidence.Reported
             && model.Origin != stored.Origin)
@@ -896,8 +902,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         model.EndTimestamp = model.StartTimestamp + (stored.EndTimestamp - stored.StartTimestamp);
 
         // With the length still unknown, a sent rate would read as delivered until the next temp
-        var delivery = length is null && stored is { EndTimestamp: null, Rate: null }
-            ? UnknownDelivery(model.Origin)
+        var delivery = stored is { EndTimestamp: null, Rate: null }
+            ? new TempBasalDelivery(null, stored.ScheduledRate, stored.Percent)
             : SentDelivery(treatment, model.Origin, isCancel: stored.EndTimestamp == stored.StartTimestamp);
         (model.Rate, model.ScheduledRate, model.Percent) = (delivery.Rate, delivery.ScheduledRate, delivery.Percent);
     }
@@ -3737,9 +3743,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             .ThenBy(s => s.LegacyId!.ToLower())
             .Select(s => new
             {
-                Id = s.LegacyId!,
-                At = s.StartTimestamp,
-                s.EndTimestamp,
+                Id = s.LegacyId!, At = s.StartTimestamp, s.EndTimestamp,
                 Trio = s.Category == nameof(StateSpanCategory.Override) && s.MetadataJson != null
                     && EF.Functions.JsonContains(s.MetadataJson, LegacyTreatmentTables.TrioExerciseJson),
             })

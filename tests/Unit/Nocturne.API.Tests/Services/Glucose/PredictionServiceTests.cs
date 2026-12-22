@@ -124,6 +124,35 @@ public class PredictionServiceTests
         service.Treatments!.Select(t => t.Rate).Should().Equal(rates);
     }
 
+    [Fact]
+    public async Task ATempBasalOfUnknownRate_EndsTheOneBeforeItAndDoesNotReachOref()
+    {
+        const long minute = 60_000;
+        SeedReading();
+        IReadOnlyList<Treatment> treatments =
+        [
+            new() { EventType = TreatmentTypes.TempBasal, Rate = 0.5, Duration = 5, Mills = 0 },
+            new() { EventType = TreatmentTypes.TempBasal, Rate = 2, Duration = 120, Mills = 10 * minute },
+            new() { EventType = TreatmentTypes.TempBasal, Duration = 30, Mills = 20 * minute },
+            new() { EventType = TreatmentTypes.TempBasal, Rate = 1, Duration = 30, Mills = 60 * minute },
+        ];
+        var service = Build(
+            "test",
+            new OrefModels.GlucoseStatus { Glucose = 150 },
+            Mock.Of<ITreatmentService>(t =>
+                t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
+                == Task.FromResult(treatments)),
+            Mock.Of<IBasalRateResolver>(b =>
+                b.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
+                == Task.FromResult<double?>(0.8)),
+            SettingsWithDia().Object);
+
+        await Assert.ThrowsAsync<StopAtIob>(() => service.GetPredictionsAsync());
+
+        service.Treatments!.Select(t => (t.Mills, t.Rate, t.Duration)).Should().Equal(
+            (0, 0.5, 5), (10 * minute, 2, 10), (60 * minute, 1, 30));
+    }
+
     private void SeedReading()
     {
         SeedCurrentEntry();

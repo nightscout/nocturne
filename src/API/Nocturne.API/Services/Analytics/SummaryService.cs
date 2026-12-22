@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Legacy;
@@ -208,6 +209,7 @@ public class SummaryService : ISummaryService
         // NIGHTSCOUT-COMPAT: Nightscout reads only absolute here and reports a percent temp as 0 U/h, a
         // suspension. A percent temp reports the rate it delivers, and any temp whose rate is unknown is
         // left out so the profile basal shows through.
+        var unknownTemps = new UnknownTempBasals(tempBasals.Where(temp => (temp.Absolute ?? temp.DeliveredRate) is null));
         var temps = tempBasals
             .Where(temp => (temp.Absolute ?? temp.DeliveredRate) is not null)
             .Select(temp => new SummaryTempBasal
@@ -216,8 +218,8 @@ public class SummaryService : ISummaryService
                     UploaderTimestamp.TryParse(temp.Created_at, out var createdAt)
                         ? createdAt.ToUnixTimeMilliseconds()
                         : temp.Mills,
-                Duration = temp.Duration.HasValue ? (int)(temp.Duration.Value * 60 * 1000) : 0,
-                Absolute = temp.Absolute ?? temp.DeliveredRate ?? 0,
+                Duration = (int)(unknownTemps.MinutesOf(temp) * 60 * 1000),
+                Absolute = (temp.Absolute ?? temp.DeliveredRate)!.Value,
             })
             .ToList();
 

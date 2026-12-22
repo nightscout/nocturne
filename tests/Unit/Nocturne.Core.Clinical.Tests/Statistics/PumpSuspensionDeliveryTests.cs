@@ -53,10 +53,27 @@ public class PumpSuspensionDeliveryTests
     }
 
     [Fact]
-    public void AnOpenTempOfUnknownRateSetDuringASuspension_EndsAtTheResume()
+    public void AnOpenTempOfUnknownRateSetDuringASuspension_LeavesItSuspendedAndEndsAtTheResume()
     {
-        Shape(Clip([Open(3, rate: null)], Span(2, 5)))
-            .Should().Equal((2, 3, 0, TempBasalOrigin.Suspended), (3, 5, null, TempBasalOrigin.Manual));
+        Shape(Clip([Open(3, rate: null)], Span(2, 5))).Should().Equal((2, 5, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public void AnOpenTempOfUnknownRateSetDuringARunningSuspension_LeavesItSuspended()
+    {
+        Shape(Clip([Open(3, rate: null)], Span(2, null))).Should().Equal((2, 24, 0, TempBasalOrigin.Suspended));
+    }
+
+    [Fact]
+    public void AnOpenTempOfUnknownRate_DoesNotHideTheKnownPieceOfAStreamItOutranks()
+    {
+        var mirrored = Temp(1, 2, 0.5, TempBasalOrigin.Manual);
+        mirrored.Device = "mirror";
+
+        Shape(Clip([Temp(0, 1, 0.7, TempBasalOrigin.Manual), Open(1, rate: null), mirrored])).Should().Equal(
+            (0, 1, 0.7, TempBasalOrigin.Manual),
+            (1, 2, 0.5, TempBasalOrigin.Manual),
+            (2, 24, null, TempBasalOrigin.Manual));
     }
 
     [Fact]

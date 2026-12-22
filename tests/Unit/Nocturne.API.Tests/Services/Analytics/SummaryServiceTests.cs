@@ -805,6 +805,27 @@ public class SummaryServiceTests
     }
 
     [Fact]
+    public void ProcessTempBasals_TempOfUnknownRate_EndsTheTempBeforeIt()
+    {
+        var profile = new ProfileData
+        {
+            Basal = new List<TimeValue> { new() { Time = "00:00", Value = 0.6 } },
+        };
+        var start = DateTimeOffset.UtcNow.AddMinutes(-60).ToUnixTimeMilliseconds();
+        var temps = new List<Treatment>
+        {
+            new() { EventType = "Temp Basal", Mills = start, Duration = 120, Absolute = 2.0 },
+            new() { EventType = "Temp Basal", Mills = start + 10 * 60 * 1000, Duration = 30 },
+        };
+
+        var result = _service.ProcessTempBasals(profile, temps, start - 1);
+
+        var known = result.Single(t => t.Absolute == 2.0);
+        (known.Start, known.Duration).Should().Be((start, 10 * 60));
+        result.Should().Contain(t => t.Absolute == 0.6).And.NotContain(t => t.Absolute == 0);
+    }
+
+    [Fact]
     public void ProcessTempBasals_PercentTempOfUnknownRate_LeavesTheProfileBasal()
     {
         var profile = new ProfileData
