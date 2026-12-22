@@ -72,7 +72,7 @@ public class V4LoopEnacted
     [JsonPropertyName("duration")]
     public int? Duration { get; set; }
 
-    /// <summary>The automatic bolus, in units.</summary>
+    /// <summary>The automatic bolus, in units. Null when there was none, or the caller may not read treatments.</summary>
     [JsonPropertyName("bolusVolume")]
     public double? BolusVolume { get; set; }
 }

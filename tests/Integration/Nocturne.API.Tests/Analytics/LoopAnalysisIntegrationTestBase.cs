@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit.Abstractions;
 
@@ -86,6 +87,28 @@ public abstract class LoopAnalysisIntegrationTestBase(ApiIntegrationTestFixture 
         var client = Fixture.CreateApexClient();
         client.DefaultRequestHeaders.Host = new Uri(link.GetProperty("url").GetString()!).Authority;
         return client;
+    }
+
+    /// <summary>A guest who has opened a new guest link of <paramref name="scopes"/>.</summary>
+    protected async Task<HttpClient> CreateGuestClientAsync(bool fullHistory, params string[] scopes)
+    {
+        using var owner = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
+        var link = await (await owner.PostAsJsonAsync("/api/v4/guest-links", new { label = "Analytics guest", scopes }))
+            .EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        if (!fullHistory)
+        {
+            await using var conn = await OpenPostgresAsync();
+            await conn.PinTenantAsync(Fixture.TenantId);
+            await conn.ExecuteAsync(
+                "UPDATE oauth_grants SET limit_to_24_hours = true WHERE id = @id",
+                ("id", link.GetProperty("info").GetProperty("id").GetGuid()));
+        }
+
+        var guest = Fixture.CreateHttpClient(new HttpClientHandler { UseCookies = true });
+        (await guest.PostAsJsonAsync("/api/v4/guest-links/activate", new { code = link.GetProperty("code").GetString() }))
+            .EnsureSuccessStatusCode();
+        return guest;
     }
 
     protected async Task<HttpClient> CreateTokenClientAsync(params string[] scopes)

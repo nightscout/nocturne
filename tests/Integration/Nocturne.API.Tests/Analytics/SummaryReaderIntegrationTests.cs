@@ -17,7 +17,7 @@ namespace Nocturne.API.Tests.Integration.Analytics;
 
 /// <summary>
 /// The basal, the loop and the insulin and carbs on board of <c>GET /api/v4/summary</c> for a token without
-/// therapy or device access, a history-clamped member and a public share, on PostgreSQL. The schedule of the
+/// therapy or device access, a history-clamped member, a guest link and a public share, on PostgreSQL. The schedule of the
 /// profile is 1 U/h.
 /// </summary>
 [Collection(ApiIntegrationShards.Five)]
@@ -69,6 +69,80 @@ public class SummaryReaderIntegrationTests(ApiIntegrationTestFixture fixture, IT
         using var _ = new AssertionScope();
         ShouldHoldOnlyTheLoop(body);
         body.GetProperty("loop").GetProperty("enacted").GetProperty("rate").GetDouble().Should().Be(2.5);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Without_the_devices_a_token_and_a_guest_read_the_reported_figures_and_not_the_uploaders_name(bool guest)
+    {
+        await SeedProfileAsync("UTC");
+        await SeedAsync(Enacting(DateTime.UtcNow.AddMinutes(-2)));
+        using var reader = guest
+            ? await CreateGuestClientAsync(true, Scope.TreatmentsRead)
+            : await CreateTokenClientAsync(Scope.TreatmentsRead);
+
+        var owner = await GetOkAsync(AuthenticatedClient, Summary);
+        var body = await GetOkAsync(reader, Summary);
+
+        using var _ = new AssertionScope();
+        foreach (var figure in new[] { "iob", "cob" })
+        {
+            var detail = body.GetProperty($"{figure}Detail");
+            var owners = owner.GetProperty($"{figure}Detail");
+            owners.GetProperty("device").GetString().Should().Be(UploaderDevice);
+            body.GetProperty(figure).GetDouble().Should().Be(owner.GetProperty(figure).GetDouble());
+            detail.GetProperty("source").GetString().Should().Be("Algorithm");
+            detail.GetProperty("algorithm").GetString().Should().Be(owners.GetProperty("algorithm").GetString());
+            Absent(detail, "device").Should().BeTrue();
+        }
+
+        Absent(body, "current").Should().BeTrue();
+        Absent(body, "loop").Should().BeTrue();
+        body.GetRawText().Should().NotContain(UploaderDevice);
+    }
+
+    [Fact]
+    public async Task A_guest_of_every_category_reads_each_of_them_and_no_trackers()
+    {
+        var now = DateTime.UtcNow;
+        await SeedProfileAsync("UTC");
+        await SeedGlucoseAsync(now.AddMinutes(-1));
+        await SeedAsync(Temp(now.AddMinutes(-10), now.AddMinutes(20), 2.5), Enacting(now.AddMinutes(-2)));
+        using var guest = await CreateGuestClientAsync(
+            true, Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead, Scope.TherapyRead, Scope.AlertsRead);
+
+        var body = await GetOkAsync(guest, Summary);
+
+        using var _ = new AssertionScope();
+        body.GetProperty("current").GetProperty("sgv").GetDouble().Should().Be(120);
+        body.GetProperty("iob").GetDouble().Should().Be(1.25);
+        body.GetProperty("iobDetail").GetProperty("device").GetString().Should().Be(UploaderDevice);
+        body.GetProperty("basal").GetProperty("rate").GetDouble().Should().Be(2.5);
+        body.GetProperty("basal").GetProperty("scheduledRate").GetDouble().Should().Be(1.0);
+        body.GetProperty("loop").GetProperty("enacted").GetProperty("bolusVolume").GetDouble().Should().Be(0.3);
+        body.GetProperty("trackers").GetArrayLength().Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_guest_reads_past_the_last_24_hours_only_without_the_limit(bool fullHistory)
+    {
+        var now = DateTime.UtcNow;
+        await SeedProfileAsync("UTC");
+        await SeedGlucoseAsync(now.AddMinutes(-1), now.AddMinutes(-6), now.AddHours(-30));
+        await SeedAsync(Temp(now.AddHours(-25), now.AddHours(1), 2.5), Cycle(now.AddMinutes(-2)));
+        using var guest = await CreateGuestClientAsync(
+            fullHistory, Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead);
+
+        var body = await GetOkAsync(guest, $"{Summary}?hours=48");
+
+        using var _ = new AssertionScope();
+        body.GetProperty("current").GetProperty("sgv").GetDouble().Should().Be(120);
+        body.GetProperty("history").GetArrayLength().Should().Be(fullHistory ? 2 : 1);
+        body.GetProperty("iob").GetDouble().Should().Be(1.25);
+        Absent(body, "basal").Should().Be(!fullHistory);
     }
 
     [Fact]
@@ -163,7 +237,6 @@ public class SummaryReaderIntegrationTests(ApiIntegrationTestFixture fixture, IT
 
         using var _ = new AssertionScope();
         ShouldHoldOnlyTheLoop(body);
-        Absent(body.GetProperty("loop").GetProperty("enacted"), "bolusVolume").Should().BeTrue();
     }
 
     [Theory]
@@ -356,6 +429,7 @@ public class SummaryReaderIntegrationTests(ApiIntegrationTestFixture fixture, IT
         loop.GetProperty("cycleMills").GetInt64().Should().BePositive();
         foreach (var other in new[] { "iob", "cob", "eventualBg" })
             Absent(loop, other).Should().BeTrue(other);
+        Absent(loop.GetProperty("enacted"), "bolusVolume").Should().BeTrue("the automatic bolus is a treatment");
         foreach (var other in new[]
                  {
                      "current", "thresholds", "iobDetail", "cobDetail", "cobMissingSettings", "basal", "basalInjection",

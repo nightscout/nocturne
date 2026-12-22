@@ -1,3 +1,4 @@
+using System.Collections;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -113,12 +114,15 @@ public class WidgetSummaryShareViewTests
         yield return [.. Scope.PublicShareScopes];
     }
 
-    /// <summary>Every property set, with a pump's figures, a rate the pump gave and a source the web app names.</summary>
+    /// <summary>
+    /// Every property set to a value of its own, with figures that devices reported, a rate the pump gave and a source
+    /// the web app names.
+    /// </summary>
     private static V4SummaryResponse Full()
     {
-        var summary = RedactionCoverage.Populated<V4SummaryResponse>();
+        var summary = RedactionCoverage.PopulatedDistinct<V4SummaryResponse>();
         summary.IobDetail!.Source = OnBoardSource.Pump;
-        summary.CobDetail!.Source = OnBoardSource.Pump;
+        summary.CobDetail!.Source = OnBoardSource.Algorithm;
         summary.Basal!.Origin = BasalDeliveryOrigin.Manual;
         summary.Loop!.DataSource = DataSources.Rockit;
         return summary;
@@ -163,6 +167,59 @@ public class WidgetSummaryShareViewTests
                 Needs[property] is { } needs && needs.All(granted.Contains),
                 $"the share holds [{string.Join(", ", granted)}]");
         }
+    }
+
+    [Fact]
+    public void AShareOfEverything_IsServedTheValueOfTheSamePropertyOfTheSummary()
+    {
+        var differing = new List<string>();
+        Compare(Full(), ShareOfEverything(Full()), nameof(V4SummaryResponse));
+
+        differing.Should().BeEmpty("each served property holds the value of its namesake");
+
+        void Compare(object? source, object? served, string path)
+        {
+            if (source is null || served is null || RedactionCoverage.IsScalar(source.GetType()))
+            {
+                if (!Equals(source, served))
+                    differing.Add($"{path}: {served ?? "null"} in place of {source ?? "null"}");
+                return;
+            }
+            if (source is IEnumerable sourceItems)
+            {
+                var expected = sourceItems.Cast<object?>().ToList();
+                var actual = ((IEnumerable)served).Cast<object?>().ToList();
+                if (expected.Count != actual.Count)
+                    differing.Add($"{path}: {actual.Count} items in place of {expected.Count}");
+                foreach (var (item, i) in expected.Zip(actual).Select((pair, i) => (pair, i)))
+                    Compare(item.First, item.Second, $"{path}[{i}]");
+                return;
+            }
+
+            foreach (var property in RedactionCoverage.Served(source.GetType()))
+            {
+                if (Needs.TryGetValue($"{source.GetType().Name}.{property.Name}", out var needs) && needs is null)
+                    continue;
+                Compare(property.GetValue(source), property.GetValue(served), $"{path}.{property.Name}");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void OneUnknownFigure_LeavesTheOtherServed(bool iobKnown, bool cobKnown)
+    {
+        var summary = Full();
+        summary.IobKnown = iobKnown;
+        summary.CobKnown = cobKnown;
+
+        var view = ShareOfEverything(summary);
+
+        view.IobKnown.Should().Be(iobKnown);
+        view.CobKnown.Should().Be(cobKnown);
+        (view.IobDetail is not null).Should().Be(iobKnown);
+        (view.CobDetail is not null).Should().Be(cobKnown);
     }
 
     [Fact]

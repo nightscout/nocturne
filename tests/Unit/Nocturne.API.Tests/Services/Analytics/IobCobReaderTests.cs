@@ -151,7 +151,8 @@ public class IobCobReaderTests
         var device = await reader.ReadDeviceTotalsAsync(NowMills);
         var live = await Live(reader);
 
-        device.Iob.Should().BeEquivalentTo(live.Iob);
+        device.Iob.Should().BeEquivalentTo(live.Iob, options => options.Excluding(iob => iob.TreatmentIob));
+        device.Iob.TreatmentIob.Should().BeNull("the boluses are not read");
         device.Cob.Should().BeEquivalentTo(live.Cob);
         device.HasIob.Should().BeTrue();
         device.HasCob.Should().BeTrue();

@@ -684,8 +684,8 @@ public partial class AnalyticsReadScopeGuardTests
         Predictions = new V4Predictions(),
         Thresholds = new V4GlucoseThresholds { UrgentLow = 55, Low = 70, High = 180, UrgentHigh = 250 },
         BasalInjection = new V4BasalInjectionStatus { Units = 18, EstimatedRate = 0.75 },
-        IobDetail = new V4OnBoardDetail { Source = OnBoardSource.Algorithm, Algorithm = AidAlgorithm.Loop, BasalIob = 0.4 },
-        CobDetail = new V4OnBoardDetail { Source = OnBoardSource.Calculated },
+        IobDetail = new V4OnBoardDetail { Source = OnBoardSource.Algorithm, Algorithm = AidAlgorithm.Loop, BasalIob = 0.4, Device = "an-uploader" },
+        CobDetail = new V4OnBoardDetail { Source = OnBoardSource.Algorithm, Algorithm = AidAlgorithm.Loop, Device = "an-uploader" },
         Basal = new V4BasalStatus { Rate = 1.4, Origin = BasalDeliveryOrigin.Algorithm, ScheduledRate = 0.9, ProfileName = "Weekday" },
         Loop = new V4LoopStatus
         {
@@ -694,7 +694,7 @@ public partial class AnalyticsReadScopeGuardTests
             EventualBg = 110,
             Iob = 2,
             Cob = 20,
-            Enacted = new V4LoopEnacted { Rate = 1.4, Duration = 30 },
+            Enacted = new V4LoopEnacted { Rate = 1.4, Duration = 30, BolusVolume = 0.3 },
         },
         Trackers = [new V4TrackerStatus()],
     };
@@ -826,7 +826,8 @@ public partial class AnalyticsReadScopeGuardTests
         var data = WidgetSummaryReadScopeGuard.Redact(Summary(), Granted(Scope.DevicesRead));
 
         data.Loop!.FailureReason.Should().Be("pump did not answer");
-        data.Loop.Enacted.Should().NotBeNull();
+        data.Loop.Enacted!.Rate.Should().Be(1.4);
+        data.Loop.Enacted.BolusVolume.Should().BeNull("the automatic bolus is a treatment");
         data.Loop.Iob.Should().BeNull();
         data.Loop.Cob.Should().BeNull();
         data.Loop.EventualBg.Should().BeNull();
@@ -861,6 +862,9 @@ public partial class AnalyticsReadScopeGuardTests
         data.Loop!.Iob.Should().Be(2);
         data.Loop.Cob.Should().Be(20);
         data.Loop.EventualBg.Should().Be(110);
+        data.Loop.Enacted!.BolusVolume.Should().Be(0.3);
+        data.IobDetail!.Device.Should().Be("an-uploader");
+        data.CobDetail!.Device.Should().Be("an-uploader");
     }
 
     /// <summary>
@@ -884,6 +888,46 @@ public partial class AnalyticsReadScopeGuardTests
 
         gate!.RequiresAll.Should().BeFalse("holding one category must admit the caller");
         gate.RequiredScopes.Should().BeEquivalentTo(WidgetSummaryReadScopeGuard.AdmissionScopes);
+    }
+
+    [Theory]
+    [InlineData(AuthType.SessionCookie)]
+    [InlineData(AuthType.Guest)]
+    public async Task WidgetSummary_Handler_KeepsTheFiguresAndDropsTheDeviceNameWithoutTheDevices(AuthType caller)
+    {
+        var service = new Mock<IWidgetSummaryService>();
+        service
+            .Setup(s => s.GetSummaryAsync(
+                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Summary());
+
+        var context = ContextWith(Granted(Scope.TreatmentsRead));
+        context.HttpContext.Items["AuthContext"] = new AuthContext
+        {
+            IsAuthenticated = true,
+            AuthType = caller,
+            SubjectId = caller == AuthType.Guest ? null : Guid.NewGuid(),
+            ActingAsSubjectId = caller == AuthType.Guest ? Guid.NewGuid() : null,
+        };
+
+        var controller = new SummaryController(service.Object, NullLogger<SummaryController>.Instance)
+        {
+            ControllerContext = context,
+        };
+
+        var result = await controller.GetSummary();
+
+        var data = result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<V4SummaryResponse>().Subject;
+        data.Iob.Should().Be(2);
+        data.Cob.Should().Be(20);
+        data.Trackers.Should().BeEmpty();
+        foreach (var detail in new[] { data.IobDetail!, data.CobDetail! })
+        {
+            detail.Source.Should().Be(OnBoardSource.Algorithm);
+            detail.Algorithm.Should().Be(AidAlgorithm.Loop);
+            detail.Device.Should().BeNull();
+        }
     }
 
     [Fact]
