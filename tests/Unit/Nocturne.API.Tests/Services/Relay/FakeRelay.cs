@@ -132,6 +132,9 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
     /// </summary>
     public bool FailSends { get; set; }
 
+    /// <summary>When true, a frame the instance sends never goes out, and its send ignores its token.</summary>
+    public bool HangSends { get; set; }
+
     /// <summary>The <c>discord</c> block of the hello, as JSON; the hello has none when null.</summary>
     public string? DiscordHello { get; set; }
 
@@ -735,7 +738,7 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
         }
     }
 
-    /// <summary>The instance's end of a socket, whose sends fail while <see cref="FailSends"/> is set.</summary>
+    /// <summary>The instance's end of a socket, whose sends fail while <see cref="FailSends"/> is set and hang while <see cref="HangSends"/> is.</summary>
     private sealed class SendFailingSocket(WebSocket inner, FakeRelay relay) : WebSocket
     {
         public override WebSocketCloseStatus? CloseStatus => inner.CloseStatus;
@@ -762,12 +765,16 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
         public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) =>
             relay.FailSends
                 ? throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely)
-                : inner.SendAsync(buffer, messageType, endOfMessage, cancellationToken);
+                : relay.HangSends
+                    ? new TaskCompletionSource().Task
+                    : inner.SendAsync(buffer, messageType, endOfMessage, cancellationToken);
 
         public override ValueTask SendAsync(ReadOnlyMemory<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) =>
             relay.FailSends
                 ? throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely)
-                : inner.SendAsync(buffer, messageType, endOfMessage, cancellationToken);
+                : relay.HangSends
+                    ? new ValueTask(new TaskCompletionSource().Task)
+                    : inner.SendAsync(buffer, messageType, endOfMessage, cancellationToken);
     }
 
     public async ValueTask DisposeAsync()

@@ -6,6 +6,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Relay;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Relay;
@@ -18,10 +19,12 @@ namespace Nocturne.API.Tests.Services.Relay;
 public sealed class RelayFailedSendTests : IAsyncDisposable
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan AskedHeartbeat = TimeSpan.FromSeconds(8);
 
     private readonly FakeTimeProvider _time = new(RelayRig.Start);
     private readonly RelayConnectionState _state;
     private readonly RelayChat _chat;
+    private readonly ListLogger _log = new();
     private readonly List<(HeldSocket Socket, Task<int?> Running)> _opened = [];
 
     public RelayFailedSendTests()
@@ -51,6 +54,7 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         (await request.WaitAsync(Wait)).Ok.Should().BeTrue();
         failing.Attempts.Should().Be(1);
         failing.State.Should().Be(WebSocketState.Aborted);
+        _log.Warnings.Should().ContainSingle().Which.Should().Contain("frame could not be sent");
     }
 
     [Fact]
@@ -151,7 +155,8 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
     public async Task AHeartbeatThatFailsBesideTheRelaysCloseKeepsItsCode(bool cancelsReceives)
     {
         var socket = Open(new HeldSocket { CancelsReceives = cancelsReceives });
-        socket.Closing = (WebSocketCloseStatus)RelayProtocol.CloseCodes.Restarting;
+        socket.ReceiveClose(RelayProtocol.CloseCodes.Restarting);
+        await socket.CloseRead.WaitAsync(Wait);
         socket.FailSends = true;
 
         _time.Advance(RelayProtocol.DefaultHeartbeat);
@@ -159,6 +164,183 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         socket.EndReceive();
 
         (await _opened[0].Running.WaitAsync(Wait)).Should().Be(RelayProtocol.CloseCodes.Restarting);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APingThatHangsEndsTheSessionAfterAHeartbeatAndItsWaitingFrameGoesAgainOnTheNext(bool ignoresToken)
+    {
+        var hung = await OpenGreetedAsync(ignoresToken);
+        var waiting = RequestAsync("alert-1");
+        (await hung.NextSentIdAsync()).Should().Be("alert-1");
+        hung.HoldSends();
+        await AdvanceUntilAsync(() => hung.Attempts == 2);
+
+        var held = await AdvanceUntilAsync(() => hung.State == WebSocketState.Aborted);
+
+        held.Should().BeGreaterThanOrEqualTo(AskedHeartbeat);
+        held.Should().BeLessThan(RelayProtocol.DefaultHeartbeat);
+        (await _opened[0].Running.WaitAsync(Wait)).Should().BeNull();
+        _log.Warnings.Should().ContainSingle().Which.Should().Contain("heartbeat could not be sent");
+        var next = Open();
+        await AnswerNextAsync(next, waiting, "alert-1");
+        hung.Attempts.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APingBehindAnotherFramesHungSendEndsTheSessionAndThatFrameGoesAgainOnTheNext(bool ignoresToken)
+    {
+        var hung = await OpenGreetedAsync(ignoresToken);
+        hung.HoldSends();
+        var first = RequestAsync("alert-1");
+
+        var held = await AdvanceUntilAsync(() => hung.State == WebSocketState.Aborted);
+
+        held.Should().BeGreaterThanOrEqualTo(RelayProtocol.DefaultHeartbeat + AskedHeartbeat);
+        (await _opened[0].Running.WaitAsync(Wait)).Should().BeNull();
+        _log.Warnings.Should().ContainSingle().Which.Should().Contain("heartbeat could not be sent");
+        var next = Open();
+        await AnswerNextAsync(next, first, "alert-1");
+        hung.Attempts.Should().Be(1, "the ping never had its turn");
+    }
+
+    [Fact]
+    public async Task AFrameWhoseSendIgnoresItsTokenFailsAsTheSessionEnds()
+    {
+        var socket = new HeldSocket { CancelsReceives = true, IgnoresSendToken = true };
+        var session = Session(socket, chat: null);
+        var running = session.RunAsync(CancellationToken.None);
+        socket.HoldSends();
+        var sending = SendOn(session, "alert-1")();
+
+        await AdvanceUntilAsync(() => socket.State == WebSocketState.Aborted);
+
+        await FluentActions.Awaiting(() => sending).Should().ThrowAsync<RelaySessionEndedException>();
+        (await running.WaitAsync(Wait)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ACallerThatCancelsASendTheSocketDoesNotGiveUpIsNotHeld()
+    {
+        var socket = new HeldSocket { IgnoresSendToken = true };
+        socket.HoldSends();
+        using var caller = new CancellationTokenSource();
+        var sending = SendOn(Session(socket, chat: null), "alert-1", caller.Token)();
+
+        await caller.CancelAsync();
+
+        await FluentActions.Awaiting(() => sending).Should().ThrowAsync<OperationCanceledException>();
+        socket.ReleaseSends();
+    }
+
+    [Fact]
+    public async Task ASlowPingThatGoesOutInsideTheHeartbeatKeepsTheSession()
+    {
+        var slow = Open();
+        slow.HoldSends();
+        await AdvanceUntilAsync(() => slow.Attempts == 1);
+
+        _time.Advance(RelayProtocol.DefaultHeartbeat - TimeSpan.FromSeconds(1));
+        slow.ReleaseSends();
+
+        (await slow.NextSentIdAsync()).Should().Be("1");
+        slow.Receive($$"""{"type":"{{RelayProtocol.Frames.Pong}}","id":"1"}""");
+        await AdvanceUntilAsync(() => slow.Attempts == 2);
+        (await slow.NextSentIdAsync()).Should().Be("2");
+        slow.State.Should().Be(WebSocketState.Open);
+        _log.Warnings.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StoppingDuringAHungPingEndsTheSessionWithoutAWarning(bool ignoresToken)
+    {
+        var socket = new HeldSocket
+        {
+            CancelsReceives = true,
+            IgnoresSendToken = ignoresToken,
+            CancelledSend = new WebSocketException(WebSocketError.ConnectionClosedPrematurely),
+        };
+        using var stop = new CancellationTokenSource();
+        var running = Session(socket, chat: null).RunAsync(stop.Token);
+        socket.HoldSends();
+        await AdvanceUntilAsync(() => socket.Attempts == 1);
+
+        await stop.CancelAsync();
+
+        (await running.WaitAsync(Wait)).Should().BeNull();
+        _log.Warnings.Should().BeEmpty();
+    }
+
+    /// <summary>The send ends the session here, before the receive that still waits can.</summary>
+    [Fact]
+    public async Task APingWhoseStopAbortsTheSocketEndsTheSessionWithoutAWarning()
+    {
+        var socket = new HeldSocket
+        {
+            CancelledSend = new WebSocketException(WebSocketError.ConnectionClosedPrematurely),
+        };
+        using var stop = new CancellationTokenSource();
+        var session = Session(socket, chat: null);
+        var running = session.RunAsync(stop.Token);
+        socket.HoldSends();
+        await AdvanceUntilAsync(() => socket.Attempts == 1);
+
+        await stop.CancelAsync();
+        await SendOn(session, "alert-1").Should().ThrowAsync<RelaySessionEndedException>();
+        socket.EndReceive();
+
+        (await running.WaitAsync(Wait)).Should().BeNull();
+        socket.Attempts.Should().Be(1);
+        _log.Warnings.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASendThatFaultsAfterTheSessionLeftItIsObserved(bool ping)
+    {
+        var marker = $"late fault {Guid.NewGuid()}";
+        var unobserved = false;
+        void OnUnobserved(object? sender, UnobservedTaskExceptionEventArgs e) =>
+            unobserved |= e.Exception.InnerExceptions.Any(inner => inner.Message == marker);
+
+        TaskScheduler.UnobservedTaskException += OnUnobserved;
+        try
+        {
+            await LeaveAHungSendThatFaultsAsync(ping, marker);
+            for (var i = 0; i < 5; i++)
+            {
+                await Task.Delay(20);
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= OnUnobserved;
+        }
+
+        unobserved.Should().BeFalse();
+    }
+
+    private async Task LeaveAHungSendThatFaultsAsync(bool ping, string marker)
+    {
+        var socket = new HeldSocket { CancelsReceives = true, IgnoresSendToken = true };
+        var session = Session(socket, chat: null);
+        var running = session.RunAsync(CancellationToken.None);
+        socket.HoldSends();
+        var sending = ping ? null : SendOn(session, "alert-1")();
+        await AdvanceUntilAsync(() => socket.State == WebSocketState.Aborted);
+        await running.WaitAsync(Wait);
+        if (sending is not null)
+            await FluentActions.Awaiting(() => sending).Should().ThrowAsync<RelaySessionEndedException>();
+
+        socket.FailHeldSends(new InvalidOperationException(marker));
     }
 
     /// <summary>A cancelled send can end in either: the cancellation, or the failure of the socket it aborted.</summary>
@@ -217,6 +399,23 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         await FluentActions.Awaiting(() => over.WaitAsync(Wait)).Should().ThrowAsync<OperationCanceledException>();
 
         await AnswerNextAsync(socket, RequestAsync("alert-1"), "alert-1");
+    }
+
+    [Fact]
+    public async Task APingCountsAgainstTheControlBudget()
+    {
+        var socket = Open();
+        _time.Advance(RelayProtocol.DefaultHeartbeat);
+        (await socket.NextSentIdAsync()).Should().Be("1");
+        for (var i = 1; i < RelayProtocol.ControlBudget.Burst; i++)
+            await AnswerNextAsync(socket, RequestAsync($"link-{i}", control: true), $"link-{i}");
+        using var caller = new CancellationTokenSource();
+
+        var over = RequestAsync("link-over", control: true, ct: caller.Token);
+
+        socket.Attempts.Should().Be(RelayProtocol.ControlBudget.Burst);
+        await caller.CancelAsync();
+        await FluentActions.Awaiting(() => over.WaitAsync(Wait)).Should().ThrowAsync<OperationCanceledException>();
     }
 
     [Fact]
@@ -344,15 +543,35 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         resume();
     }
 
-    private async Task AdvanceUntilAsync(Func<bool> condition)
+    /// <summary>Advances the clock a second at a time until <paramref name="condition"/> holds, and returns how far.</summary>
+    private async Task<TimeSpan> AdvanceUntilAsync(Func<bool> condition)
     {
         var limit = RelayProtocol.DefaultHeartbeat * (RelayProtocol.MissedPongs + 2);
-        for (var waited = TimeSpan.Zero; !condition(); waited += TimeSpan.FromSeconds(1))
+        var waited = TimeSpan.Zero;
+        for (; !condition(); waited += TimeSpan.FromSeconds(1))
         {
             waited.Should().BeLessThan(limit);
             _time.Advance(TimeSpan.FromSeconds(1));
             await Task.Delay(5);
         }
+
+        return waited;
+    }
+
+    /// <summary>
+    /// Opens a socket whose relay asked for <see cref="AskedHeartbeat"/>, which counts from its second
+    /// heartbeat on: the wait for the first has begun by then. A ping that hangs on it ends the session
+    /// before a frame sent beside it stops waiting for its answer.
+    /// </summary>
+    private async Task<HeldSocket> OpenGreetedAsync(bool ignoresSendToken)
+    {
+        var socket = Open(new HeldSocket { CancelsReceives = true, IgnoresSendToken = ignoresSendToken });
+        socket.Receive(
+            $$"""{"type":"{{RelayProtocol.Frames.Hello}}","instance_id":"instance-1","heartbeat_seconds":{{AskedHeartbeat.TotalSeconds}}}""");
+        using var timeout = new CancellationTokenSource(Wait);
+        while (!_chat.Greeted)
+            await Task.Delay(5, timeout.Token);
+        return socket;
     }
 
     private static async Task AnswerNextAsync(HeldSocket socket, Task<RelayChatAnswer> request, string id)
@@ -371,7 +590,7 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
 
     private RelaySocketSession Session(
         HeldSocket socket, IRelayChatSink? chat, Func<string, CancellationToken, Task>? onEntitlement = null) =>
-        new(socket, _state, onEntitlement ?? ((_, _) => Task.CompletedTask), "instance-1", _time, NullLogger.Instance, chat);
+        new(socket, _state, onEntitlement ?? ((_, _) => Task.CompletedTask), "instance-1", _time, _log, chat);
 
     private HeldSocket Open(HeldSocket? socket = null)
     {
@@ -424,12 +643,15 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
     /// <summary>A socket whose receive goes on waiting after an abort, until <see cref="EndReceive"/>.</summary>
     private sealed class HeldSocket : WebSocket
     {
-        private readonly Channel<(byte[] Bytes, bool End)> _received = Channel.CreateUnbounded<(byte[] Bytes, bool End)>();
+        private readonly Channel<(byte[] Bytes, bool End, WebSocketCloseStatus? Close)> _received =
+            Channel.CreateUnbounded<(byte[] Bytes, bool End, WebSocketCloseStatus? Close)>();
+        private readonly TaskCompletionSource _closeRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _closeStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _aborted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private TaskCompletionSource? _heldSends;
         private readonly Channel<string> _sent = Channel.CreateUnbounded<string>();
         private WebSocketState _state = WebSocketState.Open;
+        private WebSocketCloseStatus? _closeStatus;
         private int _attempts;
 
         public bool FailSends { get; set; }
@@ -441,11 +663,14 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
 
         public Task Aborted => _aborted.Task;
 
-        /// <summary>The code of the close the other end sent, before a receive returns it.</summary>
-        public WebSocketCloseStatus? Closing { get; set; }
+        /// <summary>Completes when a receive has read the close of <see cref="ReceiveClose"/>, which that receive does not return.</summary>
+        public Task CloseRead => _closeRead.Task;
 
         /// <summary>Whether a receive ends when its token is cancelled, as a real socket's does.</summary>
         public bool CancelsReceives { get; init; }
+
+        /// <summary>Whether a held send goes on after its token is cancelled.</summary>
+        public bool IgnoresSendToken { get; init; }
 
         /// <summary>What a held send throws when it is cancelled, once it has aborted the socket.</summary>
         public Exception? CancelledSend { get; init; }
@@ -454,6 +679,8 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
 
         public void ReleaseSends() => _heldSends?.TrySetResult();
 
+        public void FailHeldSends(Exception failure) => _heldSends?.TrySetException(failure);
+
         public int Attempts => Volatile.Read(ref _attempts);
 
         public async Task<string> NextSentIdAsync() => await _sent.Reader.ReadAsync().AsTask().WaitAsync(Wait);
@@ -461,13 +688,15 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         public void Answer(string id) =>
             Receive($$"""{"type":"send_result","id":"{{id}}","ok":true}""");
 
-        public void Receive(string frame) => _received.Writer.TryWrite((Encoding.UTF8.GetBytes(frame), true));
+        public void Receive(string frame) => _received.Writer.TryWrite((Encoding.UTF8.GetBytes(frame), true, null));
 
-        public void ReceiveOversized() => _received.Writer.TryWrite((new byte[RelaySocketSession.MaxFrameBytes], false));
+        public void ReceiveOversized() => _received.Writer.TryWrite((new byte[RelaySocketSession.MaxFrameBytes], false, null));
+
+        public void ReceiveClose(int code) => _received.Writer.TryWrite(([], true, (WebSocketCloseStatus)code));
 
         public void EndReceive() => _received.Writer.TryComplete();
 
-        public override WebSocketCloseStatus? CloseStatus => Closing;
+        public override WebSocketCloseStatus? CloseStatus => _closeStatus;
         public override string? CloseStatusDescription => null;
         public override WebSocketState State => _state;
         public override string? SubProtocol => null;
@@ -493,11 +722,21 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
 
         public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
         {
-            if (!await _received.Reader.WaitToReadAsync(CancelsReceives ? cancellationToken : CancellationToken.None))
-                throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely);
-            var (bytes, end) = await _received.Reader.ReadAsync(CancellationToken.None);
-            bytes.CopyTo(buffer.AsSpan());
-            return new WebSocketReceiveResult(bytes.Length, WebSocketMessageType.Text, end);
+            while (await _received.Reader.WaitToReadAsync(CancelsReceives ? cancellationToken : CancellationToken.None))
+            {
+                var (bytes, end, close) = await _received.Reader.ReadAsync(CancellationToken.None);
+                if (close is not null)
+                {
+                    _closeStatus = close;
+                    _closeRead.TrySetResult();
+                    continue;
+                }
+
+                bytes.CopyTo(buffer.AsSpan());
+                return new WebSocketReceiveResult(bytes.Length, WebSocketMessageType.Text, end);
+            }
+
+            throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely);
         }
 
         public override async Task SendAsync(
@@ -508,7 +747,7 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
             {
                 try
                 {
-                    await held.Task.WaitAsync(cancellationToken);
+                    await held.Task.WaitAsync(IgnoresSendToken ? CancellationToken.None : cancellationToken);
                 }
                 catch (OperationCanceledException) when (CancelledSend is not null)
                 {

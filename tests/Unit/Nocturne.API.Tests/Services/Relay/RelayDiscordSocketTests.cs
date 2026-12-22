@@ -223,6 +223,28 @@ public sealed class RelayDiscordSocketTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AfterAPingThatHangsTheWorkerOpensTheNextSocket()
+    {
+        _rig.Relay.IdleTimeout = null;
+        await _rig.ConnectAsync();
+        var peer = await OpenAsync();
+        _rig.Relay.HangSends = true;
+
+        var session = _rig.Worker.SessionTask!;
+        for (var waited = TimeSpan.Zero; !session.IsCompleted; waited += TimeSpan.FromSeconds(1))
+        {
+            waited.Should().BeLessThan(TimeSpan.FromSeconds(FakeRelay.HeartbeatSeconds * RelayProtocol.MissedPongs));
+            _rig.Time.Advance(TimeSpan.FromSeconds(1));
+            await Task.WhenAny(session, Task.Delay(10));
+        }
+
+        (await session).Should().BeNull();
+        _rig.Relay.HangSends = false;
+        await _rig.Worker.TickAsync(CancellationToken.None);
+        (await ReconnectAsync()).Should().NotBeSameAs(peer);
+    }
+
+    [Fact]
     public async Task ASendWithAnIdThatAlreadyWaitsIsRefusedAtOnceAndIsNotARelayFault()
     {
         await _rig.ConnectAsync();
