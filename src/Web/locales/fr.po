@@ -65441,3 +65441,11 @@ msgstr[1] ""
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "Set a rapid-acting insulin and its action time in the patient record."
 msgstr ""
+
+#: src/lib/teams/problem-messages.svelte.ts
+msgid "The team changed at the same time. Try again."
+msgstr ""
+
+#: src/lib/components/members/RolesSection.svelte
+msgid "A team that has this role changed at the same time. Try again."
+msgstr ""
