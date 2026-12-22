@@ -61,6 +61,7 @@
         skippedDeleted: col.recordsSkippedDeleted ?? 0,
         skippedUnsupported: col.documentsSkippedUnsupported ?? 0,
         skippedEmptyDoses: col.documentsSkippedEmptyDose ?? 0,
+        dosesNotTaken: col.dosesNotTaken ?? 0,
       };
     })
   );
@@ -136,6 +137,7 @@
         deleted={lane.skippedDeleted}
         unsupported={lane.skippedUnsupported}
         emptyDoses={lane.skippedEmptyDoses}
+        dosesNotTaken={lane.dosesNotTaken}
         class="text-xs text-muted-foreground"
       />
 

@@ -333,9 +333,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var hasNutrition = treatment.Carbs is > 0 || hasFatOrProtein;
         // A bolus read from Nightscout takes its insulin from `insulin` alone, so a dose with no insulin field and
         // no nutrition is empty: it stores nothing, and as an upstream edit a pull applies it removes its record
-        // (Writing). Explicit zero insulin or carbs count as supplied.
-        var keepsEmptyDose = !ReadFromNightscout || treatment.Insulin is not null
-            || treatment.Carbs is not null || hasFatOrProtein;
+        // (Writing). Explicit zero insulin or carbs count as supplied, but an import does not store a zero dose in
+        // place of insulin it could not take.
+        var keepsEmptyDose = !ReadFromNightscout || treatment.Insulin is not null || hasFatOrProtein
+            || (treatment.Carbs is not null && !(NightscoutImport.IsUnderWay && treatment.InsulinNotTaken));
 
         HashSet<Type> writes = [];
         void Write<TRecord>(bool when = true) where TRecord : V4Models.IV4Record
@@ -2132,7 +2133,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (c.ProducesNothing && (RemovesNothing || UpstreamEditOf(treatment.Treatment) is null))
             {
                 result.WritesNothing(treatment.Index);
-                if (c.IsEmptyDose)
+                if (treatment.Treatment.InsulinNotTaken)
+                {
+                    result.SkippedInsulinNotTaken++;
+                }
+                else if (c.IsEmptyDose)
                 {
                     result.SkippedEmptyDoses++;
                 }
@@ -2192,6 +2197,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 result.SkippedUnsupported, string.Join(", ", unsupported.Select(LogText.Sanitize)));
         if (result.SkippedEmptyDoses > 0)
             Logger.LogInformation("Skipped {Count} doses from Nightscout that name no insulin and no carbs", result.SkippedEmptyDoses);
+        if (result.SkippedInsulinNotTaken > 0)
+            Logger.LogWarning(
+                "Skipped {Count} treatments from Nightscout whose insulin could not be read", result.SkippedInsulinNotTaken);
 
         return [.. writing.Concat(last.Values).OrderBy(t => t.Index)];
     }

@@ -68,6 +68,23 @@ public class NightscoutDocumentReaderTests
     public void An_explicit_insulin_of_zero_is_read_as_zero() =>
         ReadOne<Treatment>($$"""{"_id":"{{Key}}","eventType":"Correction Bolus","insulin":0}""").Insulin.Should().Be(0);
 
+    [Theory]
+    [InlineData("Correction Bolus", "\"amount\":2", true)]
+    [InlineData("Correction Bolus", "\"amount\":\"2\"", true)]
+    [InlineData("Correction Bolus", "\"insulin\":null,\"amount\":2", true)]
+    [InlineData("Correction Bolus", "\"insulin\":\"2,5\"", true)]
+    [InlineData("Correction Bolus", "\"insulin\":{\"units\":2}", true)]
+    [InlineData("Correction Bolus", "\"insulin\":[2]", true)]
+    [InlineData("Correction Bolus", "\"insulin\":2,\"amount\":2", false)]
+    [InlineData("Correction Bolus", "\"insulin\":0,\"amount\":2", false)]
+    [InlineData("Correction Bolus", "\"amount\":0", false)]
+    [InlineData("Correction Bolus", "\"insulin\":null", false)]
+    [InlineData("Correction Bolus", "\"insulin\":\"\"", false)]
+    [InlineData("Correction Bolus", "\"carbs\":20", false)]
+    [InlineData("Temp Basal", "\"amount\":0.8", false)]
+    public void Insulin_the_document_holds_and_the_treatment_does_not_is_marked(string eventType, string fields, bool notTaken) =>
+        ReadOne<Treatment>($$"""{"_id":"{{Key}}","eventType":"{{eventType}}",{{fields}}}""").InsulinNotTaken.Should().Be(notTaken);
+
     [Fact]
     public void An_entry_takes_the_value_nightscout_shows() =>
         ReadOne<Entry>($$"""{"_id":"{{Key}}","type":"sgv","date":1770000000000,"sgv":150,"mgdl":120}""").Mgdl.Should().Be(150);
@@ -124,6 +141,23 @@ public class NightscoutDocumentReaderTests
 
         reader.Read(Page($$"""{"_id":"{{Key}}","eventType":"Note"}"""));
         reader.Applies(copy).Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_copy_awaits_the_record_it_names_until_that_record_is_served_or_known_to_be_held()
+    {
+        var reader = new NightscoutDocumentReader<Treatment>();
+        var documents = reader.Read(Page(
+            $$"""{"_id":"{{Minted}}","identifier":"{{Key}}","eventType":"Note"}""",
+            """{"_id":"65f1a2b3c4d5e6f7a8b9c0d3","identifier":"65f1a2b3c4d5e6f7a8b9c0d3","eventType":"Note"}""",
+            """{"_id":"65f1a2b3c4d5e6f7a8b9c0d4","eventType":"Note"}""")).Documents;
+
+        documents.Select(reader.AwaitedRecord).Should().Equal(Key, null, null);
+
+        reader.Serve(Key);
+
+        reader.AwaitedRecord(documents[0]).Should().BeNull();
+        reader.Applies(documents[0]).Should().BeFalse();
     }
 
     [Fact]

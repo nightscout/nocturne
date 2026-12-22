@@ -52,4 +52,10 @@ public class DecompositionResult
     /// Doses read from a Nightscout site that name neither insulin nor carbohydrates and nothing else to store.
     /// </summary>
     public int SkippedEmptyDoses { get; set; }
+
+    /// <summary>
+    /// Treatments with nothing else to store than the insulin that was not taken from them
+    /// (<see cref="Treatment.InsulinNotTaken"/>). Counted here and under no other reason.
+    /// </summary>
+    public int SkippedInsulinNotTaken { get; set; }
 }

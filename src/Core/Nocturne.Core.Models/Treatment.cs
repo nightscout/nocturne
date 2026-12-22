@@ -156,6 +156,14 @@ public class Treatment : ProcessableDocumentBase
     }
 
     /// <summary>
+    /// Whether the Nightscout document this was read from holds insulin that <see cref="Insulin"/> does not: a
+    /// non-zero <c>amount</c> with no <c>insulin</c>, or an <c>insulin</c> that is not a number. Set by the reads
+    /// of a Nightscout site alone; never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public bool InsulinNotTaken { get; set; }
+
+    /// <summary>
     /// Protein content in grams
     /// </summary>
     [JsonPropertyName("protein")]

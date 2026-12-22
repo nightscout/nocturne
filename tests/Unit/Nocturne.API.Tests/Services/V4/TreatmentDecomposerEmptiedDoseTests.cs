@@ -213,6 +213,40 @@ public class TreatmentDecomposerEmptiedDoseTests : IDisposable
         (await AllBolusesAsync()).Should().ContainSingle().Which.Insulin.Should().Be(0);
     }
 
+    /// <summary>
+    /// Insulin the import could not take is counted as that alone: not as a dose with none, nor as a kind Nocturne
+    /// does not store, and no zero dose stands in for it.
+    /// </summary>
+    [Theory]
+    [InlineData("Correction Bolus", null)]
+    [InlineData("Correction Bolus", 0d)]
+    [InlineData("Meal Bolus", 0d)]
+    [InlineData("Unlisted Kind", null)]
+    public async Task An_imported_treatment_with_nothing_but_insulin_not_taken_stores_nothing_and_says_so(string eventType, double? carbs)
+    {
+        var dose = Dose(eventType, insulin: null, carbs);
+        dose.InsulinNotTaken = true;
+
+        var result = await ImportAsync(dose);
+
+        (result.SkippedInsulinNotTaken, result.SkippedEmptyDoses, result.SkippedUnsupported).Should().Be((1, 0, 0));
+        (await _context.Boluses.CountAsync()).Should().Be(0);
+        (await _context.CarbIntakes.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_imported_meal_whose_insulin_was_not_taken_keeps_its_carbs()
+    {
+        var meal = Dose("Meal Bolus", insulin: null, carbs: 30);
+        meal.InsulinNotTaken = true;
+
+        var result = await ImportAsync(meal);
+
+        result.SkippedInsulinNotTaken.Should().Be(0, "a part of the treatment is stored");
+        (await _context.Boluses.CountAsync()).Should().Be(0);
+        (await _context.CarbIntakes.SingleAsync()).Carbs.Should().Be(30);
+    }
+
     /// <summary>The delete is the system's, so a later copy that carries a dose again stores it.</summary>
     [Fact]
     public async Task A_bolus_an_emptied_edit_deleted_is_stored_again_by_a_later_copy_with_a_dose()

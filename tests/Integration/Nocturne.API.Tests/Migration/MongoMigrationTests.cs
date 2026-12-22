@@ -352,6 +352,36 @@ public class MongoMigrationTests : ApiIntegrationTestBase, IClassFixture<Migrati
     }
 
     /// <summary>
+    /// The copy that names the record by its <c>identifier</c> is in the first batch and the record under its
+    /// <c>_id</c> in the second. The rest of the first batch is dated before the import's start.
+    /// </summary>
+    [Fact]
+    public async Task MigrateDeviceStatus_FromMongo_LeavesOutACopyWhoseRecordIsInALaterBatch()
+    {
+        const string record = "65f0000000000000000000d1";
+        const string copy = "65f0000000000000000000d2";
+        var databaseName = $"nightscout_devicestatus_{Guid.NewGuid():N}";
+        await new MongoClient(_migration.MongoConnectionString).GetDatabase(databaseName)
+            .GetCollection<BsonDocument>("devicestatus").InsertManyAsync(
+            [
+                BsonDocument.Parse($$"""{ "_id": { "$oid": "{{copy}}" }, "identifier": "{{record}}", "device": "openaps://phone", "created_at": "2026-02-02T02:40:05.123Z", "uploaderBattery": 42 }"""),
+                .. Enumerable.Range(0, MigrationJob.DeviceStatusPageSize).Select(_ => new BsonDocument
+                {
+                    ["_id"] = ObjectId.GenerateNewId(), ["device"] = "openaps://phone", ["created_at"] = "2020-01-01T00:00:00.000Z",
+                }),
+                BsonDocument.Parse($$"""{ "_id": { "$oid": "{{record}}" }, "device": "openaps://phone", "created_at": "2026-02-02T02:40:05.123Z", "uploaderBattery": 81 }"""),
+            ]);
+
+        var status = await RunMigrationToCompletionAsync(
+            MigrationMode.MongoDb, collections: ["devicestatus"],
+            startDate: new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), databaseName: databaseName);
+
+        status.CollectionProgress["devicestatus"].DocumentsFailed.Should().Be(0);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.UploaderSnapshots.Select(s => s.LegacyId).ToListAsync()).Should().Equal(record);
+    }
+
+    /// <summary>
     /// The import asks for device statuses a page of their own size at a time, and its progress counts the
     /// records stored and the deleted ones left out, as the API import's does. A document can become
     /// several records, so one whose record was deleted still counts as migrated.

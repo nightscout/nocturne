@@ -149,6 +149,7 @@ internal static class PerTreatmentDecomposerExtensions
                     result.SkippedDeleted += one.SkippedDeleted;
                     result.SkippedUnsupported += one.SkippedUnsupported;
                     result.SkippedEmptyDoses += one.SkippedEmptyDoses;
+                    result.SkippedInsulinNotTaken += one.SkippedInsulinNotTaken;
                 }
 
                 return result;

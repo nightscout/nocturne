@@ -40,19 +40,36 @@ describe("SkippedRecordsNote", () => {
       .toBeVisible();
   });
 
-  it("writes one dose with no insulin and no carbohydrates in the singular, and several in the plural", async () => {
+  it("writes one dose with no insulin and no carbs in the singular, and several in the plural", async () => {
     const { rerender } = render(SkippedRecordsNote, { emptyDoses: 1 });
 
     await expect
-      .element(
-        page.getByText("1 dose was not added because it has no insulin and no carbohydrates.")
-      )
+      .element(page.getByText("1 dose was not added because it has no insulin and no carbs."))
       .toBeVisible();
 
     await rerender({ emptyDoses: 4 });
     await expect
+      .element(page.getByText("4 doses were not added because they have no insulin and no carbs."))
+      .toBeVisible();
+  });
+
+  it("writes one dose whose insulin was not taken in the singular, and several in the plural", async () => {
+    const { rerender } = render(SkippedRecordsNote, { dosesNotTaken: 1 });
+
+    await expect
       .element(
-        page.getByText("4 doses were not added because they have no insulin and no carbohydrates.")
+        page.getByText(
+          "1 dose of insulin was left out because Nocturne could not read the amount from Nightscout."
+        )
+      )
+      .toBeVisible();
+
+    await rerender({ dosesNotTaken: 4 });
+    await expect
+      .element(
+        page.getByText(
+          "4 doses of insulin were left out because Nocturne could not read the amounts from Nightscout."
+        )
       )
       .toBeVisible();
   });

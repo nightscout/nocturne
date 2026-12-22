@@ -16,8 +16,10 @@ namespace Nocturne.Connectors.Nightscout.Services;
 ///     it again, and it publishes them after the read. Below that, as in a catch-up longer than the recent
 ///     window or a backfill, and in a sync that holds no copy back, as in an explicit ranged one, one of a family no
 ///     crawl has reached, or one from further back than a full window widens to, the crawl tests each page as it
-///     comes: an identifier copy on a page before its <c>_id</c> copy's is still published, and the
-///     <c>_id</c> copy written after it in the same read.
+///     comes: an identifier copy on a page before its <c>_id</c> copy's is still published. The <c>_id</c> copy is
+///     then written over it when the record is stored under that key, and beside it, as a second record, when it is
+///     not. An import holds such a copy back for a day of records, or asks the database it reads for the
+///     <c>_id</c>.
 /// </remarks>
 internal sealed class IdentifierCopies
 {

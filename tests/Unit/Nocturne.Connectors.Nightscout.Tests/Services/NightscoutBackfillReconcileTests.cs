@@ -285,6 +285,20 @@ public class NightscoutBackfillReconcileTests
         harness.Deleted.Should().BeEmpty();
     }
 
+    /// <summary>The source holds it, so its stored row is not missing though the document could not be read.</summary>
+    [Fact]
+    public async Task An_entry_that_cannot_be_read_is_not_missing()
+    {
+        var harness = FullReconcileWithAGoneEntry(
+            moved: $$"""{"_id":"{{GoneId}}","type":"sgv","sgv":120,"date":{{new DateTimeOffset(Now.AddDays(-2)).ToUnixTimeMilliseconds()}},"created_at":[]}""");
+
+        var result = await harness.SyncAsync(SyncDataType.Glucose);
+
+        result.ItemsUnreadable.Should().Be(1);
+        harness.Lookups.Should().BeEmpty();
+        harness.Deleted.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task A_source_that_cannot_find_what_it_just_returned_deletes_nothing()
     {
@@ -652,6 +666,20 @@ public class NightscoutBackfillReconcileTests
 
         await harness.SyncAsync(SyncDataType.Activity);
 
+        harness.Lookups.Should().BeEmpty();
+        harness.DeletedActivities.Should().BeEmpty();
+    }
+
+    /// <summary>The source holds it, so its stored row is not missing though the document could not be read.</summary>
+    [Fact]
+    public async Task An_activity_that_cannot_be_read_is_not_missing()
+    {
+        var harness = FullReconcileWithAGoneActivity(
+            moved: Workout(GoneId, Now.AddDays(-2)).Replace("\"type\":\"exercise\"", "\"type\":[]"));
+
+        var result = await harness.SyncAsync(SyncDataType.Activity);
+
+        result.ItemsUnreadable.Should().Be(1);
         harness.Lookups.Should().BeEmpty();
         harness.DeletedActivities.Should().BeEmpty();
     }

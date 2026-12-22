@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Text.Json;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services;
@@ -34,6 +36,8 @@ public sealed class NightscoutDocumentReader<T>
                 {
                     if (document is Entry entry)
                         TakeEditedReading(entry);
+                    if (document is Treatment treatment)
+                        treatment.InsulinNotTaken = HoldsUntakenInsulin(documents[i], treatment);
                     read.Add(document);
                     continue;
                 }
@@ -57,6 +61,40 @@ public sealed class NightscoutDocumentReader<T>
     ///     (<see cref="IdentifierCopies"/>). The <c>_id</c> of a document that could not be read counts as served.
     /// </summary>
     public bool Applies(T document) => document is not ProcessableDocumentBase identified || !_copies.Shadows(identified);
+
+    /// <summary>
+    ///     The <c>_id</c> of the record <paramref name="document"/> names by its <c>identifier</c>, while this read
+    ///     has not served it; null for any other document. A caller that can still be served that record keeps the
+    ///     document back, since a copy stored before its record is a second one.
+    /// </summary>
+    public string? AwaitedRecord(T document) =>
+        document is ProcessableDocumentBase identified && IdentifierCopies.NamesAnother(identified) && !_copies.Shadows(identified)
+            ? identified.UpstreamIdentifier
+            : null;
+
+    /// <summary>Counts <paramref name="id"/> as served: the source is known to hold it, though this read has not come to it.</summary>
+    public void Serve(string id) => _copies.Serve(id);
+
+    /// <summary>See <see cref="Treatment.InsulinNotTaken"/>.</summary>
+    private static bool HoldsUntakenInsulin(JsonElement document, Treatment treatment) =>
+        treatment.Insulin is null
+        && (Given(document, "insulin") is not null
+            || (!TreatmentTypes.IsTempBasal(treatment.EventType) && Given(document, "amount") is { } amount && !IsZero(amount)));
+
+    /// <summary>The field <paramref name="name"/>, or null when the document has none, or holds a null or blank text there.</summary>
+    private static JsonElement? Given(JsonElement document, string name) =>
+        document.TryGetProperty(name, out var value)
+        && value.ValueKind != JsonValueKind.Null
+        && !(value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(value.GetString()))
+            ? value
+            : null;
+
+    private static bool IsZero(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.Number => value.GetDouble() == 0,
+        JsonValueKind.String => double.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && number == 0,
+        _ => false,
+    };
 
     private static string? RawIdOf(JsonElement document) =>
         document.ValueKind == JsonValueKind.Object
