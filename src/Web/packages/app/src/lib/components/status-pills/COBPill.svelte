@@ -3,6 +3,7 @@
   import { formatCarbDisplay, formatLocale } from "#lib/utils/formatting.js";
   import StatusPill from "./StatusPill.svelte";
   import { missingSettingInfo } from "#lib/utils/missing-therapy-setting.svelte.js";
+  import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import type { MissingTherapySetting } from "@nocturne/charts";
   import type { COBPillData, PillInfoItem } from "#lib/types/status-pills.js";
 
@@ -17,7 +18,12 @@
   /** Build info items for the popover */
   const info = $derived.by((): PillInfoItem[] => {
     if (!data) {
-      return missingSettingInfo(cobMissingSettings, page.data.effectivePermissions);
+      const granted = page.data.effectivePermissions;
+      return missingSettingInfo(
+        cobMissingSettings,
+        granted,
+        activeProfileManager(cobMissingSettings, granted)
+      );
     }
 
     const items: PillInfoItem[] = [];

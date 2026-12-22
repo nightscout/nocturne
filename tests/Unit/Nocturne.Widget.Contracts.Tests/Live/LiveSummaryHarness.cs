@@ -21,6 +21,7 @@ internal sealed class LiveSummaryHarness : IAsyncDisposable
             Clock,
             Log);
         Live.ReadFinished += Reads.Enqueue;
+        Live.BasalEnded += () => BasalEnds.Enqueue(Live.LastRead?.Latest?.HeldBasal);
         Live.AlarmRaised += Alarms.Enqueue;
         Live.ConnectionChanged += Connections.Enqueue;
     }
@@ -32,6 +33,10 @@ internal sealed class LiveSummaryHarness : IAsyncDisposable
     public LiveSummary Live { get; }
 
     public ConcurrentQueue<SummaryRead> Reads { get; } = new();
+
+    /// <summary>The basal a display would still find, at each end of one.</summary>
+    public ConcurrentQueue<V4BasalStatus?> BasalEnds { get; } = new();
+
     public ConcurrentQueue<LiveAlarm> Alarms { get; } = new();
     public ConcurrentQueue<bool> Connections { get; } = new();
 

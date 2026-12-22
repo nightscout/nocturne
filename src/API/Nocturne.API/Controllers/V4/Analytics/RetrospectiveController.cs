@@ -423,15 +423,15 @@ public class RetrospectiveController : ControllerBase
 
     /// <summary>
     /// The temp basal in force at <paramref name="targetTime"/>, else <paramref name="scheduledRateAt"/>;
-    /// null when neither gives a rate.
+    /// null when neither gives a rate, or when the rate of that temp basal is unknown.
     /// </summary>
     private static BasalData? GetBasalRateAtTime(
         List<TempBasal> tempBasals, long targetTime, Func<long, double?> scheduledRateAt)
     {
         foreach (var tb in tempBasals.Where(tb => tb.EndMills is not null))
         {
-            if (targetTime >= tb.StartMills && targetTime < tb.EndMills && tb.Rate is { } rate)
-                return new BasalData { Rate = rate, IsTemp = true };
+            if (targetTime >= tb.StartMills && targetTime < tb.EndMills)
+                return tb.Rate is { } rate ? new BasalData { Rate = rate, IsTemp = true } : null;
         }
         return scheduledRateAt(targetTime) is { } scheduled
             ? new BasalData { Rate = scheduled, IsTemp = false }

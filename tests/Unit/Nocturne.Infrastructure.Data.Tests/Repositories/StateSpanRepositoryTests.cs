@@ -2969,7 +2969,7 @@ public class StateSpanRepositoryTests : IDisposable
         (await LiveRowsAsync())["pump"].EndTimestamp.Should().Be(BatchDay.AddHours(9));
 
         if (purge)
-            await new DemoDataPurgeRepository(_context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>())
+            await new DemoDataPurgeRepository(_context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>())
                 .PurgeAsync(CancellationToken.None);
         else
             await _repository.DeleteStateSpanAsync("cutter", WriteOrigin.Live);

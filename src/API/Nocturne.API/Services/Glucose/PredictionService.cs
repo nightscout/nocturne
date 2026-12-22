@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -123,8 +124,10 @@ public class PredictionService : IPredictionService
         var (profile, hasScheduledBasal) = await GetProfileAsync(profileId, nowMills, cancellationToken);
         var hasCarbRatio = profile.CarbRatio is not null;
 
-        // A percent temp basal of unknown rate gives oref no delivery to work from, and with no scheduled
+        // A temp basal of unknown rate gives oref no delivery to work from, and with no scheduled
         // basal no temp basal has a rate to be measured against, so either is left out.
+        var unknownTemps = new UnknownTempBasals(
+            treatments.Where(t => t.EventType == TreatmentTypes.TempBasal && (t.DeliveredRate ?? t.Rate) is null));
         var orefTreatments = treatments
             .Where(t => t.EventType != TreatmentTypes.TempBasal
                 || (hasScheduledBasal && (t.DeliveredRate ?? t.Rate) is not null))
@@ -135,7 +138,7 @@ public class PredictionService : IPredictionService
                 Insulin = t.Insulin,
                 Carbs = hasCarbRatio ? t.Carbs : null,
                 Rate = t.DeliveredRate ?? t.Rate,
-                Duration = (int?)(t.Duration ?? 0),
+                Duration = (int)(t.EventType == TreatmentTypes.TempBasal ? unknownTemps.MinutesOf(t) : t.Duration ?? 0),
             })
             .ToList();
 

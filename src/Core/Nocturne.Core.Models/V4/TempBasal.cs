@@ -102,9 +102,9 @@ public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, IS
     public DateTime ModifiedAt { get; set; }
 
     /// <summary>
-    /// Temporary basal rate in units per hour. Null only for a temp set by <see cref="Percent"/>
-    /// whose rate is unknown: none was uploaded and no schedule was in force at its start. Its
-    /// delivery is unknown, not zero.
+    /// Temporary basal rate in units per hour. Null when the rate is unknown: a temp set by
+    /// <see cref="Percent"/> with no uploaded rate and no schedule in force at its start, or one uploaded with a
+    /// length and no rate, or with a rate or length that could not be read. Its delivery is unknown, not zero.
     /// </summary>
     public double? Rate { get; set; }
 
