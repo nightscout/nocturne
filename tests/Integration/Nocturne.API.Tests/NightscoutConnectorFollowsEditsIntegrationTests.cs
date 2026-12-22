@@ -13,6 +13,7 @@ using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Connectors;
@@ -199,7 +200,10 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         return id;
     }
 
-    /// <summary>Every record of the meal moves in place, in the sync that first misses it.</summary>
+    /// <summary>
+    /// Every record of the meal moves in place, in the sync that first misses it. The move of 5 hours is a control: the
+    /// crawl reads a time after now and needs no lookup.
+    /// </summary>
     [Theory]
     [InlineData(-12)]
     [InlineData(-20)]
@@ -231,25 +235,75 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
             t["insulin"] = "2,5";
             MoveBy(t, TimeSpan.FromHours(-40));
         });
-        await CatchUpAsync();
+        (await CatchUpAsync()).DosesUnreadable.Should().Be(1);
 
         var after = await DosesAsync(id);
         after.Boluses.Should().ContainSingle().And.Equal(before.Boluses);
         after.Carbs.Should().ContainSingle().And.Equal(before.Carbs[0] with { At = before.Carbs[0].At.AddHours(-40) });
     }
 
+    /// <summary>The carbs are still stored, so the moved meal is looked up, found and written.</summary>
     [Fact]
-    public async Task A_treatment_the_user_deleted_stays_deleted_when_it_moves_upstream()
+    public async Task A_bolus_the_user_deleted_stays_deleted_when_the_rest_of_its_meal_moves()
     {
         var id = await StoreMealAsync();
-        (await AuthenticatedClient.DeleteAsync($"/api/v1/treatments/{id}")).IsSuccessStatusCode.Should().BeTrue();
+        var before = await DosesAsync(id);
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/insulin/boluses/{before.Boluses.Single().Id}"))
+            .IsSuccessStatusCode.Should().BeTrue();
 
         _upstream.Edit(id, t => MoveBy(t, TimeSpan.FromHours(-40)));
         await CatchUpAsync();
 
+        _upstream.IdReads.Should().Contain($"count=1&find[_id]={id}");
         var after = await DosesAsync(id);
         after.Boluses.Should().BeEmpty();
-        after.Carbs.Should().BeEmpty();
+        after.Carbs.Should().ContainSingle().And.Equal(before.Carbs[0] with { At = before.Carbs[0].At.AddHours(-40) });
+    }
+
+    /// <summary>
+    /// A bolus stored under a key that its document names only by the hash write-back sends. The store turns a hash back
+    /// only near the document's time, so the document of a far move must not be stored beside the row.
+    /// </summary>
+    [Theory]
+    [InlineData(-40)]
+    [InlineData(40)]
+    public async Task A_bolus_its_document_names_by_a_hash_is_stored_once_after_a_move(int hours)
+    {
+        const string key = "pump-history-42";
+        const string source = "nightscout-connector";
+        var at = DateTimeOffset.UtcNow.AddHours(-3);
+        await using (var scope = OpenScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments.PublishTreatmentsAsync(
+                [new Treatment { Id = key, EventType = "Correction Bolus", Insulin = 2, CreatedAt = at.ToString("O"), DataSource = source }],
+                source, WriteOrigin.Live)).Should().BeTrue();
+        }
+
+        var id = MongoObjectId.NewObjectId();
+        _upstream.Add(id, at, t =>
+        {
+            Correction(t, 2);
+            t["identifier"] = MongoObjectId.Coerce(key);
+        });
+        // A key that is not an ObjectId is looked up only beside a treatment that has another such key.
+        _upstream.Edit(AddRecentCarbs(), t => t["id"] = Guid.NewGuid().ToString());
+        await ImportAsync();
+        var before = (await BolusesAsync()).Should().ContainSingle().Subject;
+        before.LegacyId.Should().Be(key);
+
+        _upstream.Edit(id, t => MoveBy(t, TimeSpan.FromHours(hours)));
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await CatchUpAsync();
+            (await BolusesAsync()).Should().ContainSingle().Which.At.Should().Be(before.At.AddHours(hours));
+        }
+    }
+
+    /// <summary>Every live bolus of the tenant, whatever id it is stored under.</summary>
+    private async Task<List<(string? LegacyId, DateTime At)>> BolusesAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return [.. (await db.Boluses.AsNoTracking().ToListAsync()).Select(b => (b.LegacyId, b.Timestamp))];
     }
 
     private sealed record StoredDose(Guid Id, double? Amount, DateTime At, string? Source);
@@ -487,14 +541,14 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         (await DosesAsync(id)).Boluses.Should().BeEmpty();
     }
 
-    /// <summary>Only the finds that name the document by its <c>_id</c> fail; the source answers the canary.</summary>
+    /// <summary>Only the second find for the document fails, by its <c>_id</c> as a string; the source answers the first and the canary.</summary>
     [Fact]
     public async Task A_kept_dose_stays_while_the_request_for_its_document_fails()
     {
         var id = await KeepBolusFarFromItsDocumentAsync();
 
         _upstream.Remove(id);
-        _upstream.FailsWithBadGateway = query => query.Contains($"find[_id]={id}", StringComparison.Ordinal);
+        _upstream.FailsWithBadGateway = query => query.Contains($"find[_id][$in][0]={id}", StringComparison.Ordinal);
         await CatchUpAsync();
         (await DosesAsync(id)).Boluses.Should().ContainSingle();
 

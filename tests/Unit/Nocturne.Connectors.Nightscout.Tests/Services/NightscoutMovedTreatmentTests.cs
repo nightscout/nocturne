@@ -26,6 +26,8 @@ public class NightscoutMovedTreatmentTests
 {
     private const string Canary = "aaaaaaaaaaaaaaaaaaaaaaa1";
     private const string Subject = "aaaaaaaaaaaaaaaaaaaaaaa2";
+    private const string HashedKey = "pump-history-42";
+    private const string HashedUpstreamId = "bbbbbbbbbbbbbbbbbbbbbbb2";
 
     private static readonly DateTimeOffset Now = new(2026, 3, 1, 12, 30, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset StoredAt = Now.AddHours(-2);
@@ -35,6 +37,7 @@ public class NightscoutMovedTreatmentTests
         query.Contains("find[_id][$in]", StringComparison.Ordinal)
         || query.Contains("find[created_at][$gte]=1970-01-01", StringComparison.Ordinal);
 
+    /// <summary>The move of 20 hours is a control: the crawl reads a time after now and stores it without any lookup.</summary>
     [Theory]
     [InlineData("15.0.6", -12)]
     [InlineData("15.0.8", -12)]
@@ -56,7 +59,10 @@ public class NightscoutMovedTreatmentTests
         harness.Upstream.Writes.Should().BeEmpty();
     }
 
-    /// <summary>A sync with an end date deletes nothing, so the row waits for the catch-up, which reads the new time.</summary>
+    /// <summary>
+    /// A control for the lookups, which it does not reach: a sync with an end date deletes nothing, so the row waits for
+    /// the catch-up, whose crawl reads the new time.
+    /// </summary>
     [Fact]
     public async Task A_treatment_moved_past_the_end_of_a_ranged_sync_follows_in_the_catch_up_after_it()
     {
@@ -111,6 +117,56 @@ public class NightscoutMovedTreatmentTests
         harness.Deleted.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// The store cannot turn the hash back into the row's key at a time so far from the row. The row moves, and no second
+    /// one is stored under the document's own <c>_id</c>.
+    /// </summary>
+    [Fact]
+    public async Task A_moved_treatment_that_names_its_row_by_a_hash_moves_that_row()
+    {
+        var harness = new Harness();
+        harness.AddHashed(StoredAt.AddHours(-40));
+
+        await harness.SyncAsync();
+        await harness.SyncAsync();
+
+        harness.Store.Keys.Should().BeEquivalentTo(Canary, HashedKey);
+        harness.Store[HashedKey].Should().Be(StoredAt.UtcDateTime.AddHours(-40));
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>The crawl reads the new time and stores the document under its own <c>_id</c>, so the old row is one too many.</summary>
+    [Fact]
+    public async Task A_row_named_by_a_hash_goes_when_the_crawl_stored_its_moved_treatment_under_its_own_id()
+    {
+        var harness = new Harness();
+        harness.AddHashed(StoredAt.AddHours(40));
+
+        await harness.SyncAsync();
+
+        harness.Store.Keys.Should().BeEquivalentTo(Canary, HashedUpstreamId);
+        harness.Store[HashedUpstreamId].Should().Be(StoredAt.UtcDateTime.AddHours(40));
+        harness.Deleted.Should().Equal(HashedKey);
+    }
+
+    /// <summary>A find by <c>_id</c> also serves a document with no time to read, which a publish would date now.</summary>
+    [Theory]
+    [InlineData("(unknown)")]
+    [InlineData(null)]
+    public async Task A_treatment_whose_time_cannot_be_read_keeps_its_row_and_its_time(string? createdAt)
+    {
+        var harness = new Harness();
+        harness.AddBoth(Subject);
+        harness.Upstream.Edit(Subject, t => t["created_at"] = createdAt);
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Upstream.IdReads.Should().Contain(q => q.EndsWith($"find[_id]={Subject}", StringComparison.Ordinal));
+        harness.Store[Subject].Should().Be(StoredAt.UtcDateTime);
+        harness.Republished.Should().BeEmpty();
+        harness.Deleted.Should().BeEmpty();
+    }
+
     /// <summary>The searches of every date are shared, so their number follows the groups of five and not the treatments.</summary>
     [Theory]
     [InlineData(1, 3)]
@@ -132,6 +188,7 @@ public class NightscoutMovedTreatmentTests
         harness.Upstream.IdReads.Count(SearchesEveryDate).Should().Be(searches);
     }
 
+    /// <summary>A control: the lookups cost nothing while no row is missing.</summary>
     [Fact]
     public async Task A_sync_with_nothing_missing_looks_nothing_up()
     {
@@ -143,6 +200,10 @@ public class NightscoutMovedTreatmentTests
         harness.Upstream.IdReads.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// A control for the searches of every date, which are never sent here: the lookup of the canary is refused first.
+    /// <see cref="A_treatment_stays_while_only_the_search_of_every_date_fails"/> covers them.
+    /// </summary>
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.NotFound)]
@@ -277,6 +338,21 @@ public class NightscoutMovedTreatmentTests
         {
             Upstream.Add(id, StoredAt, Carbs, asObjectId);
             Store[id] = StoredAt.UtcDateTime;
+        }
+
+        /// <summary>
+        /// A row of two hours ago under <see cref="HashedKey"/>, whose document of <paramref name="at"/> names it by the
+        /// hash alone. The canary gets a uuid, since a key that is not an ObjectId is looked up only beside another.
+        /// </summary>
+        public void AddHashed(DateTimeOffset at)
+        {
+            Upstream.Edit(Canary, t => t["id"] = "5b0d6c1e-7a52-4d0e-9c1b-3f6a2e8d4c10");
+            Store[HashedKey] = StoredAt.UtcDateTime;
+            Upstream.Add(HashedUpstreamId, at, t =>
+            {
+                Carbs(t);
+                t["identifier"] = MongoObjectId.Coerce(HashedKey);
+            });
         }
 
         public Task<SyncResult> SyncAsync(SyncRequest? request = null) =>

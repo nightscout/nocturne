@@ -5,8 +5,8 @@ namespace Nocturne.Connectors.Nightscout.Services;
 public partial class NightscoutConnectorServiceBase<TConfig>
 {
     /// <summary>
-    ///     The most ids one find names. Each is sent in up to four forms, and Nightscout's query parser stops reading
-    ///     an indexed list as a list past its first twenty or so values.
+    ///     The most ids one find names. Each is sent in up to four forms, so a find lists at most 20 values. How long a
+    ///     list Nightscout's query parser accepts is not checked here.
     /// </summary>
     private const int IdsPerFind = 5;
 
@@ -47,6 +47,40 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     }
 
     /// <summary>
+    ///     <see cref="FindTreatmentsAtAnyDateAsync"/>, where a treatment this source stores under its own <c>_id</c> as
+    ///     well does not hold the row it names by a hash. The crawl stores a treatment so when it moved further than the
+    ///     store resolves a hash, and the row left at the old time would show its doses twice. One with an unread dose
+    ///     holds the row, which can be the only copy of that dose.
+    /// </summary>
+    private async Task FindMovedTreatmentsAsync(
+        Func<DateTime, DateTime, CancellationToken, Task<IReadOnlyDictionary<string, DateTime>>> storedAsync,
+        IReadOnlyCollection<string> ids, List<Treatment> found, ISet<string> held, CancellationToken cancellationToken)
+    {
+        await FindTreatmentsAtAnyDateAsync(ids, found, held, cancellationToken);
+
+        foreach (var id in ids)
+        {
+            var holding = found.Where(t => Names(t, id)).ToList();
+            var storedTwice = holding.Count > 0
+                && holding.All(t => NamesByHash(t, id) && t.UnreadDoses == UnreadDoses.None);
+            foreach (var treatment in holding)
+                storedTwice = storedTwice && await IsStoredUnderOwnIdAsync(storedAsync, treatment, cancellationToken);
+
+            if (storedTwice)
+                held.Remove(id);
+        }
+    }
+
+    /// <summary>Whether this source stores <paramref name="treatment"/> at its time under the <c>_id</c> it was served with.</summary>
+    private static async Task<bool> IsStoredUnderOwnIdAsync(
+        Func<DateTime, DateTime, CancellationToken, Task<IReadOnlyDictionary<string, DateTime>>> storedAsync,
+        Treatment treatment, CancellationToken cancellationToken) =>
+        treatment.Id is { Length: > 0 } id
+        && TreatmentTime(treatment) is { } at
+        && (await storedAsync(at - ReconcileReadMargin, at + ReconcileReadMargin, cancellationToken))
+            .ContainsKey(LegacyIdCase.Stored(id)!);
+
+    /// <summary>
     ///     The documents stored under one of <paramref name="ids"/> as a string <c>_id</c>, at whatever time.
     ///     <c>[$in]</c> matches a string on every release, except a 24-hex one on 15.0.7 and 15.0.8, which cast it.
     /// </summary>
@@ -73,25 +107,50 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     }
 
     /// <summary>
-    ///     The documents of <paramref name="found"/> that are stored under one of <paramref name="ids"/>, for the
+    ///     The documents the lookups of <paramref name="gone"/> served that are stored under one of <paramref name="ids"/>, for the
     ///     recent publish: the source holds each, but not where the window's read would have served it. Published, a
-    ///     moved one takes its rows to its new time. One that did not change is not written.
+    ///     moved one takes its rows to its new time. One that did not change is not written. One with no time that can be
+    ///     read is left out, since the publish would date it now, and so is one that names its row by a hash and is
+    ///     stored under its own <c>_id</c> as well.
     /// </summary>
-    /// <param name="found">What the lookups served (<see cref="GoneUpstream.Found"/>).</param>
+    /// <param name="gone">The delete pass, with what its lookups served (<see cref="GoneUpstream.Found"/>).</param>
     /// <param name="ids">The ids looked up and held.</param>
     /// <param name="served">The copies of the window's read.</param>
-    private List<Treatment> FoundUpstream(
-        IReadOnlyCollection<Treatment> found, IReadOnlyCollection<string> ids, IdentifierCopies? served)
+    /// <param name="cancellationToken">Cancels the reads of the store.</param>
+    private async Task<List<Treatment>> FoundUpstreamAsync(
+        GoneUpstream gone, IReadOnlyCollection<string> ids, IdentifierCopies? served, CancellationToken cancellationToken)
     {
-        var named = found
+        var named = gone.Found
             .Where(t => t.Id is { Length: > 0 } && ids.Any(id => Names(t, id)))
             .DistinctBy(t => LegacyIdCase.Stored(t.Id))
             .ToList();
         var copies = new IdentifierCopies();
         copies.Read(named);
-        named.RemoveAll(t => copies.Shadows(t) || served?.Shadows(t) == true);
+        named.RemoveAll(t => TreatmentTime(t) is null || copies.Shadows(t) || served?.Shadows(t) == true);
+
+        var publish = new List<Treatment>();
         foreach (var treatment in named)
+        {
+            if (ids.Any(id => NamesByHash(treatment, id)) && await IsStoredUnderOwnIdAsync(gone.StoredAsync, treatment, cancellationToken))
+                continue;
+
             treatment.DataSource = ConnectorSource;
-        return named;
+            publish.Add(treatment);
+        }
+
+        return publish;
+    }
+
+    /// <summary>
+    ///     Gives each of <paramref name="found"/> that names its row by a hash the id of that row. The store resolves a
+    ///     hash only among the rows timed near the document, so it would store one that moved further a second time.
+    /// </summary>
+    private static void PointAtHashedRows(IReadOnlyList<Treatment> found, IReadOnlyCollection<string> ids)
+    {
+        foreach (var treatment in found)
+        {
+            if (ids.FirstOrDefault(id => NamesByHash(treatment, id)) is { } stored)
+                treatment.Id = stored;
+        }
     }
 }

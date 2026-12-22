@@ -228,6 +228,19 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             && (LegacyIdCase.NamesUpstream(identifier, legacyId) || identifier == MongoObjectId.Coerce(legacyId)));
 
     /// <summary>
+    ///     Whether <paramref name="treatment"/> names <paramref name="legacyId"/> only by a form of it that the store
+    ///     cannot turn back without the time of the row: the hash of an id that is neither an ObjectId nor a uuid, or a
+    ///     uuid prefix that is not <see cref="MongoObjectId.IsGuidPrefixShaped"/>.
+    /// </summary>
+    private static bool NamesByHash(Treatment treatment, string legacyId) =>
+        treatment.UpstreamIdentifier is { Length: > 0 } identifier
+        && identifier == MongoObjectId.Coerce(legacyId)
+        && !LegacyIdCase.NamesUpstream(identifier, legacyId)
+        && !LegacyIdCase.NamesUpstream(treatment.Id, legacyId)
+        && !LegacyIdCase.NamesUpstream(TreatmentClientId.Of(treatment), legacyId)
+        && !(LegacyIdCase.IsUuidShaped(legacyId) && MongoObjectId.IsGuidPrefixShaped(identifier));
+
+    /// <summary>
     ///     <see cref="Names"/>, or an <c>_id</c> that differs from <paramref name="legacyId"/> in case alone. Such a
     ///     document shows the source holds the treatment, but published it would be stored beside the row.
     /// </summary>
