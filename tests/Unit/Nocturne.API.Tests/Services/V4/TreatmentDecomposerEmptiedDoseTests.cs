@@ -178,6 +178,22 @@ public class TreatmentDecomposerEmptiedDoseTests : IDisposable
         (await _context.CarbIntakes.IgnoreQueryFilters().CountAsync()).Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(10d, null)]
+    [InlineData(null, 15d)]
+    public async Task A_pulled_meal_with_only_fat_or_protein_keeps_the_intake_without_a_bolus(double? fat, double? protein)
+    {
+        var meal = Dose("Meal Bolus", insulin: null);
+        meal.Fat = fat;
+        meal.Protein = protein;
+
+        await PullAsync(meal);
+
+        (await AllBolusesAsync()).Should().BeEmpty();
+        var intake = await _context.CarbIntakes.SingleAsync();
+        (intake.FatGrams, intake.ProteinGrams).Should().Be((fat, protein));
+    }
+
     /// <summary>A pulled dose that names a zero is not empty, and stores what it names as an upload does.</summary>
     [Theory]
     [InlineData("Correction Bolus", 0d, null, true, false)]

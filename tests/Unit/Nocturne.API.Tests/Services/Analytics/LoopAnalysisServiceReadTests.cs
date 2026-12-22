@@ -157,6 +157,22 @@ public class LoopAnalysisServiceReadTests
             Microsoft.Extensions.Logging.Abstractions.NullLogger<AidSystemMetricsReader>.Instance);
     }
 
+    [Theory]
+    [InlineData("Trio", 0, 15, null, 15d)]
+    [InlineData("Trio", 12, 0, 12d, null)]
+    [InlineData("Loop", 0, 0, 0d, 0d)]
+    public void RecurringMeals_OmitTrioMacroDefaultsOnly(
+        string uploader, double fat, double protein, double? expectedFat, double? expectedProtein)
+    {
+        var entry = new CarbIntake
+        {
+            Timestamp = From, Carbs = 30, FatGrams = fat, ProteinGrams = protein,
+            AdditionalProperties = new() { [UploadedAppFields.EnteredByKey] = uploader },
+        };
+        var logged = LoopAnalysisService.LoggedMealEntry(entry);
+        logged.Should().Be(new LoggedCarbs(entry.Mills, 30, expectedFat, expectedProtein));
+    }
+
     [Fact]
     public async Task SettingsEvidence_ReadPastTheRangesEnd_StopsARunningTempAtNow()
     {

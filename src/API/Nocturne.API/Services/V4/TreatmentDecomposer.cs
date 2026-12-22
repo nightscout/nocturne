@@ -293,7 +293,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>
     /// The models of <see cref="DecomposedTreatmentTables"/> a treatment decomposes into, plus the state-span
     /// sub-kind flags and the parsed device-event type, as <see cref="ClassifyTreatment"/> reads them.
-    /// <c>IsEmptyDose</c> marks a pulled dose that names neither insulin nor carbs, whose dose tables are left out.
+    /// <c>IsEmptyDose</c> marks a pulled dose with no insulin, carbs or other nutrition to store.
     /// </summary>
     internal readonly record struct TreatmentClassification(
         IReadOnlySet<Type> Tables,
@@ -310,7 +310,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         /// <summary>
         /// True when no table was selected and no span is written, i.e. the treatment carries no recognized
-        /// event type and no insulin/carb data.
+        /// event type and no insulin or nutrition data.
         /// </summary>
         public bool ProducesNothing => Tables.Count == 0 && !WritesSpan;
 
@@ -320,7 +320,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// Classifies which v4 records a legacy <see cref="Treatment"/> decomposes into, based on its
-    /// <see cref="Treatment.EventType"/> and the insulin/carb data present. This mapping is shared
+    /// <see cref="Treatment.EventType"/> and the insulin or nutrition data present. This mapping is shared
     /// by <see cref="DecomposeBatchAsync"/> and <see cref="CanRepublish"/> so it lives in exactly
     /// one place.
     /// </summary>
@@ -329,10 +329,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var eventType = treatment.EventType?.Trim();
         var sanitizedEventTypeForLog = LogText.Sanitize(treatment.EventType);
         var hasInsulin = treatment.Insulin is > 0;
-        var hasCarbs = treatment.Carbs is > 0;
-        // The Nightscout connector reads a pulled bolus's insulin from `insulin` alone, so a dose it pulls
-        // with neither field is empty: it stores nothing, and as an upstream edit it removes its record (Writing).
-        var keepsEmptyDose = !NightscoutPull.IsUnderWay || treatment.Insulin is not null || treatment.Carbs is not null;
+        var hasFatOrProtein = treatment.Fat is > 0 || treatment.Protein is > 0;
+        var hasNutrition = treatment.Carbs is > 0 || hasFatOrProtein;
+        // A pull with no dose or nutrition can remove a stored dose. Explicit zero insulin or carbs count as supplied.
+        var keepsEmptyDose = !NightscoutPull.IsUnderWay || treatment.Insulin is not null
+            || treatment.Carbs is not null || hasFatOrProtein;
 
         HashSet<Type> writes = [];
         void Write<TRecord>(bool when = true) where TRecord : V4Models.IV4Record
@@ -382,8 +383,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             // insulin (CarbsExtension.kt, BolusExtension.kt); each half decomposes into what it
             // carries, so neither gains a zero-valued twin. A record uploaded carrying neither keeps
             // both, so it still round-trips as the Meal Bolus it was sent as.
-            Write<V4Models.Bolus>(hasInsulin || (!hasCarbs && keepsEmptyDose));
-            Write<V4Models.CarbIntake>(hasCarbs || (!hasInsulin && keepsEmptyDose));
+            Write<V4Models.Bolus>(hasInsulin || (!hasNutrition && keepsEmptyDose));
+            Write<V4Models.CarbIntake>(hasNutrition || (!hasInsulin && keepsEmptyDose));
             isEmptyDose = !keepsEmptyDose;
         }
         else if (string.Equals(eventType, TreatmentTypes.CorrectionBolus, StringComparison.OrdinalIgnoreCase)
@@ -392,16 +393,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
               || string.Equals(eventType, TreatmentTypes.Bolus, StringComparison.OrdinalIgnoreCase)
               || string.Equals(eventType, TreatmentTypes.ExternalInsulin, StringComparison.OrdinalIgnoreCase))
         {
-            // As with a meal half, a dose type carrying only carbs is a carb intake, and a Carb
+            // As with a meal half, a dose type carrying only nutrition is a carb intake, and a Carb
             // Correction carrying only insulin is a bolus, so neither drops what it was uploaded with.
-            Write<V4Models.Bolus>(hasInsulin || (!hasCarbs && keepsEmptyDose));
-            Write<V4Models.CarbIntake>(hasCarbs);
+            Write<V4Models.Bolus>(hasInsulin || (!hasNutrition && keepsEmptyDose));
+            Write<V4Models.CarbIntake>(hasNutrition);
             isEmptyDose = !keepsEmptyDose;
         }
         else if (string.Equals(eventType, TreatmentTypes.CarbCorrection, StringComparison.OrdinalIgnoreCase))
         {
             Write<V4Models.Bolus>(hasInsulin);
-            Write<V4Models.CarbIntake>(hasCarbs || !hasInsulin);
+            Write<V4Models.CarbIntake>(hasNutrition || !hasInsulin);
         }
         else if (string.Equals(eventType, TreatmentTypes.BgCheck, StringComparison.OrdinalIgnoreCase))
         {
@@ -433,9 +434,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Write<V4Models.Bolus>(hasInsulin);
         }
 
-        // Override rule: if Treatment has BOTH Insulin > 0 AND Carbs > 0,
-        // always produce both Bolus + CarbIntake regardless of EventType
-        if (hasInsulin && hasCarbs)
+        // A dose with nutrition produces both records regardless of its event type.
+        if (hasInsulin && hasNutrition)
         {
             Write<V4Models.Bolus>();
             Write<V4Models.CarbIntake>();
@@ -445,13 +445,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (writes.Count == 0 && !delegateToStateSpan)
         {
             Write<V4Models.Bolus>(hasInsulin);
-            Write<V4Models.CarbIntake>(hasCarbs);
+            Write<V4Models.CarbIntake>(hasNutrition);
 
             if (writes.Count > 0)
             {
                 Logger.LogInformation(
-                    "Unrecognized event type '{EventType}', producing records based on data (insulin={HasInsulin}, carbs={HasCarbs})",
-                    sanitizedEventTypeForLog, hasInsulin, hasCarbs);
+                    "Unrecognized event type '{EventType}', producing records based on data (insulin={HasInsulin}, nutrition={HasNutrition})",
+                    sanitizedEventTypeForLog, hasInsulin, hasNutrition);
             }
         }
 
@@ -929,6 +929,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 treatment),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Carbs = treatment.Carbs ?? 0,
+            FatGrams = treatment.Fat,
+            ProteinGrams = treatment.Protein,
             Device = UploadedDevice(treatment),
             App = UploadedAppFields.AppOf(treatment),
             DataSource = treatment.DataSource,
@@ -3010,15 +3012,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// Takes out of <paramref name="carbs"/> each one that updates a served food log (<see cref="FoodLogCarbHolds.IsServed"/>)
-    /// and edits it (<see cref="FoodLogCarbHolds.EditsTheEntry"/>), and holds that food log with the edit in place of
-    /// updating it. One that edits nothing still updates the row, under its key. A legacy treatment carries neither the
-    /// key nor fat and protein, so each keeps the stored row's.
+    /// Hold edits to a served food log via <see cref="FoodLogCarbHolds"/>. Legacy writes
+    /// retain the connector key and any omitted fat or protein values.
     /// </summary>
     private async Task HoldEditedFoodLogsAsync(
         List<V4Models.CarbIntake> carbs, IEnumerable<V4Models.CarbIntake> storedRows, TreatmentDecomposition result,
         Func<V4Models.IV4Record, int?> treatmentOf, WriteOrigin origin, CancellationToken ct)
     {
+        static bool Echoes(double? incoming, double? projected) =>
+            projected is { } grams && (incoming == grams || incoming == Math.Round(grams));
+
+        CarbFoodIndex? foods = null;
         foreach (var record in carbs.ToList())
         {
             if (OfRejected(record, treatmentOf, result)
@@ -3027,8 +3031,19 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 continue;
 
             record.SyncIdentifier = served.SyncIdentifier;
-            record.FatGrams = served.FatGrams;
-            record.ProteinGrams = served.ProteinGrams;
+            record.FatGrams ??= served.FatGrams;
+            record.ProteinGrams ??= served.ProteinGrams;
+            if (record.FatGrams != served.FatGrams || record.ProteinGrams != served.ProteinGrams)
+            {
+                // Legacy JSON rounds grams after applying any portion totals.
+                foods ??= new CarbFoodIndex(await _treatmentFoodService.GetByCarbIntakeIdsAsync(
+                    storedRows.Where(FoodLogCarbHolds.IsServed).Select(c => c.Id), ct));
+                var lines = foods.For(served.Id);
+                if (Echoes(record.FatGrams, LegacyTreatmentTables.DeriveTotalFat(lines) ?? served.FatGrams))
+                    record.FatGrams = served.FatGrams;
+                if (Echoes(record.ProteinGrams, LegacyTreatmentTables.DeriveTotalProtein(lines) ?? served.ProteinGrams))
+                    record.ProteinGrams = served.ProteinGrams;
+            }
             if (!FoodLogCarbHolds.EditsTheEntry(served, record))
                 continue;
 
