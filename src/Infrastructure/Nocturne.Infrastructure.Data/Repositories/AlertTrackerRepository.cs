@@ -275,7 +275,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         Func<T, bool> standsWithoutCheck,
         CancellationToken ct = default) =>
         CommitAsync((unit, bound) => unit.Context.ExecuteInTransactionJudgedByCommitAsync(
-            token => work(bound, token), standsWithoutCheck, ReadUnderLock, ct), ct);
+            token => work(bound, token), standsWithoutCheck, ReadUnderLock, ct: ct), ct);
 
     private async Task<T> CommitAsync<T>(
         Func<DbUnitOfWork, IAlertTrackerRepository, Task<T>> commit, CancellationToken ct)

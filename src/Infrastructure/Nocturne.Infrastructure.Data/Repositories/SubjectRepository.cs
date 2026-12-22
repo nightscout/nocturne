@@ -1324,24 +1324,21 @@ public class SubjectRepository : ISubjectRepository
         if (db.HistoryClamped || db.IsShareContext)
             return null;
 
-        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        return await db.ExecuteInTransactionJudgedByCommitAsync<Guid?>(async token =>
         {
-            db.ChangeTracker.Clear();
-            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-
             var identity = await db.SubjectOidcIdentities.AsNoTracking()
-                .FirstOrDefaultAsync(o => o.Id == identityId && o.SubjectId != subjectId, ct);
+                .FirstOrDefaultAsync(o => o.Id == identityId && o.SubjectId != subjectId, token);
             if (identity is null)
-                return (Guid?)null;
+                return null;
 
             var holder = await Unclaimed(db, identityId, ownerOf: null)
-                .FirstOrDefaultAsync(s => s.Id == identity.SubjectId, ct);
-            if (holder is null || await NamedByTenantRowsAsync(db, holder.Id, ct))
+                .FirstOrDefaultAsync(s => s.Id == identity.SubjectId, token);
+            if (holder is null || await NamedByTenantRowsAsync(db, holder.Id, token))
                 return null;
 
             db.Subjects.Remove(holder);
             AuthAuditRows.StageSubjectDeleted(db, holder.Id, actorId: subjectId);
-            await db.SaveChangesAsync(ct);
+            await db.SaveChangesAsync(token);
 
             var takenId = StageOidcIdentity(
                 db,
@@ -1350,11 +1347,12 @@ public class SubjectRepository : ISubjectRepository
                     UpstreamProvider: identity.UpstreamProvider),
                 identity.ClientId,
                 audit);
-            await db.SaveChangesAsync(ct);
-
-            await tx.CommitAsync(ct);
+            await db.SaveChangesAsync(token);
             return takenId;
-        });
+        },
+        standsWithoutCheck: taken => taken is null,
+        isolationLevel: IsolationLevel.Serializable,
+        ct: ct);
     }
 
     /// <summary>
