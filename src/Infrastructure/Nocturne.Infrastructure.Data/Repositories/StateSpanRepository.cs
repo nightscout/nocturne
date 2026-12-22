@@ -1429,6 +1429,16 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
+    public async Task<(DateTime Start, DateTime? End)?> GetResetPumpModeSpanAsync(
+        string key, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return (await DeletedRowsAsync(db, [key], cancellationToken)).TryGetValue(key, out var row)
+            ? (row.Start, row.End)
+            : null;
+    }
+
+    /// <inheritdoc />
     public async Task<int> KeepPumpModeSpanEndsAsync(
         DateTime from,
         WriteOrigin origin,
