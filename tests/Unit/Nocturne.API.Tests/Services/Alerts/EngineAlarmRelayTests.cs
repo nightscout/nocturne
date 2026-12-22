@@ -553,4 +553,16 @@ public class EngineAlarmRelayTests
         (await DisplayedAsync(Guid.NewGuid()))!.IsSilenced.Should().BeFalse();
         (await DisplayedAsync())!.IsSilenced.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task A_muted_alarm_does_not_sound_again_for_the_muter_when_its_snooze_ends()
+    {
+        var muter = Guid.NewGuid();
+        var until = AlarmTestTenant.Now.AddMinutes(10);
+        var snoozed = await _tenant.SeedAsync(snoozedUntil: until);
+        await _tenant.MuteAsync(snoozed.ExcursionId, muter);
+
+        (await DisplayedAsync(muter))!.SilenceExpiresMills.Should().BeNull();
+        (await DisplayedAsync())!.SilenceExpiresMills.Should().Be(new DateTimeOffset(until).ToUnixTimeMilliseconds());
+    }
 }

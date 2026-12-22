@@ -31,7 +31,8 @@ public sealed class SummarySnapshot
     public TimeSpan Age => _time.GetElapsedTime(_askedAt);
 
     /// <summary>
-    /// The alarm to show, or null: the one of this summary while it is not silenced. When the server could not
+    /// The alarm to show, or null: the one of this summary while it is not silenced, or once its silence has run
+    /// out on the server's clock. When the server could not
     /// say (<see cref="V4SummaryResponse.AlarmKnown"/>), the one it last sent over the same link, until that
     /// answer is stale (<see cref="TimeAgoHelper.IsStaleMilliseconds"/>), so that a failed read clears no alarm.
     /// </summary>
@@ -39,7 +40,8 @@ public sealed class SummarySnapshot
     {
         get
         {
-            if (_alarmRead is not { Summary.Alarm: { IsSilenced: false } alarm } read)
+            if (_alarmRead is not { Summary.Alarm: { } alarm } read
+                || (alarm.IsSilenced && !(alarm.SilenceExpiresMills <= read.ServerNowMills)))
                 return null;
 
             var held = read != this;

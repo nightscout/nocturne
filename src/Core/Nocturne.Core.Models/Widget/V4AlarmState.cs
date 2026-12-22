@@ -38,7 +38,7 @@ public class V4AlarmState
 
     /// <summary>
     /// Whether the alarm does not sound now: it is acknowledged, snoozed, held back by Do Not Disturb or
-    /// by another rule, or muted by the caller.
+    /// by another rule, muted by the caller, or its rule was turned off while it was open.
     /// </summary>
     [JsonPropertyName("isSilenced")]
     public bool IsSilenced { get; set; }

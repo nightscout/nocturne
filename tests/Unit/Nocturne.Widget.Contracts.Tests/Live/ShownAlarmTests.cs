@@ -84,6 +84,19 @@ public class ShownAlarmTests
         (await ReadAsync(h)).ShownAlarm.Should().BeNull();
     }
 
+    [Fact]
+    public async Task A_snoozed_alarm_is_shown_again_once_the_snooze_ends_on_the_servers_clock()
+    {
+        await using var h = await WithAlarmShownAsync();
+        h.Source.Alarm = High(silenced: true);
+        var snoozed = await ReadAsync(h);
+        snoozed.Summary.Alarm!.SilenceExpiresMills = snoozed.Summary.ServerMills + 300_000;
+
+        snoozed.ShownAlarm.Should().BeNull();
+        h.Clock.Advance(TimeSpan.FromMinutes(5));
+        snoozed.ShownAlarm!.Alarm.Message.Should().Be("High");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
