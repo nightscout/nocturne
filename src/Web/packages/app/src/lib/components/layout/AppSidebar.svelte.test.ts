@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { page as pageState } from "$app/state";
+import { GLUCOSE_NEUTRAL_COLOR } from "@nocturne/charts/core";
 import { createQueryResource, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { flushIdle, resetIdle } from "#lib/test-stubs/when-idle.js";
 import { chartLineColorMode } from "#lib/stores/appearance-store.svelte.js";
@@ -315,17 +316,15 @@ describe("AppSidebar", () => {
     );
   });
 
-  it("draws the glucose sparkline in the viewer's line colour mode, with no therapy state in the store", async () => {
+  it("draws the glucose sparkline in one neutral colour, with no therapy state in the store", async () => {
     chartLineColorMode.current = "threshold";
     try {
       const { container } = render(Harness, {});
 
-      await vi.waitFor(() => {
-        const stopColors = [...container.querySelectorAll("linearGradient stop")].map((stop) =>
-          stop.getAttribute("stop-color")
-        );
-        expect(stopColors).toContain("var(--glucose-in-range)");
-      });
+      await vi.waitFor(() =>
+        expect(container.querySelector(`path[stroke="${GLUCOSE_NEUTRAL_COLOR}"]`)).not.toBeNull()
+      );
+      expect(container.querySelectorAll("linearGradient")).toHaveLength(0);
     } finally {
       chartLineColorMode.current = "continuous";
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { transformChartData } from "@nocturne/charts/core";
+import { GLUCOSE_NEUTRAL_COLOR, transformChartData } from "@nocturne/charts/core";
 import type { Entry } from "#lib/websocket/types.js";
 import { mergeRealtimeGlucose } from "./merge-glucose";
 
@@ -24,6 +24,16 @@ describe("mergeRealtimeGlucose", () => {
       [1_000, 60, "var(--glucose-low)"],
       [2_000, 120, "var(--glucose-in-range)"],
       [3_000, 300, "var(--glucose-very-high)"],
+    ]);
+  });
+
+  it("draws the readings in one neutral colour while the given thresholds are not known", () => {
+    const points = mergeRealtimeGlucose(null, entries, 1_000, 3_000, null);
+
+    expect(points.map((p) => [p.sgv, p.color])).toEqual([
+      [60, GLUCOSE_NEUTRAL_COLOR],
+      [120, GLUCOSE_NEUTRAL_COLOR],
+      [300, GLUCOSE_NEUTRAL_COLOR],
     ]);
   });
 

@@ -28,8 +28,8 @@
      */
     day?: { startMills: number; endMills: number };
     /**
-     * Overrides the realtime store's tenant thresholds; the glucose cut-points fall back to the
-     * shared set when neither is present.
+     * Overrides the realtime store's tenant thresholds. While neither is known the trace draws in
+     * one neutral colour, with no range and no threshold lines.
      */
     thresholds?: ChartThresholdsDto | null;
     /**
@@ -97,7 +97,7 @@
   const glucoseYMax = $derived(
     ceiling !== undefined
       ? ceiling
-      : glucoseAxisMax(highestGlucose(glucoseData.map((p) => p.sgv)), thresholds.veryHigh)
+      : glucoseAxisMax(highestGlucose(glucoseData.map((p) => p.sgv)), thresholds?.veryHigh)
   );
 
   const layout = $derived(
@@ -147,7 +147,7 @@
         {((chartHeight = context.height), "")}
         <Svg>
           {#if chartHeight > 0}
-            {#if rangeBand}
+            {#if rangeBand && thresholds}
               {@const top = context.yScale(layout.glucose.scale(thresholds.high))}
               <Rect
                 x={0}

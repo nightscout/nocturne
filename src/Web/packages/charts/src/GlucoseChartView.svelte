@@ -254,10 +254,7 @@
     {labels}
     {printing}
     glucoseData={view.glucoseData}
-    highThreshold={view.thresholds.high}
-    lowThreshold={view.thresholds.low}
-    veryHighThreshold={view.thresholds.veryHigh}
-    veryLowThreshold={view.thresholds.veryLow}
+    thresholds={view.thresholds}
     showBasal={legend.basal}
     showIob={legend.iob}
     showCob={legend.cob}
@@ -292,8 +289,6 @@
     hasExcludedTime={view.displayDataExclusionSpans.length > 0}
     {hasUnreportedBasal}
     hasScheduledBasal={legend.basal && view.hasScheduledBasal}
-    targetLow={view.thresholds.targetLow}
-    targetHigh={view.thresholds.targetHigh}
     onToggleExpandedPumpModes={() => legend.toggle("expandedPumpModes")}
   />
 {/if}

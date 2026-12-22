@@ -1619,11 +1619,11 @@ export function tryGetRealtimeStore(): RealtimeStore | null {
 }
 
 /**
- * The tenant's chart thresholds with the shared fallbacks laid over whatever the realtime store has
- * not loaded. Call during component initialisation, like {@link tryGetRealtimeStore}; `current` is
- * reactive.
+ * The tenant's chart thresholds: null while the realtime store does not know them, and the shared
+ * fallbacks where there is no store to ask. Call during component initialisation, like
+ * {@link tryGetRealtimeStore}; `current` is reactive.
  */
-export function tenantChartThresholds(): { readonly current: ChartThresholds } {
+export function tenantChartThresholds(): { readonly current: ChartThresholds | null } {
   const store = tryGetRealtimeStore();
   return {
     get current() {

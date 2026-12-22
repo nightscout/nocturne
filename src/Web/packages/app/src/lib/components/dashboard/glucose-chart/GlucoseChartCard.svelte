@@ -458,8 +458,7 @@
       previousGlucoseValue={inspection.context.previousGlucoseValue}
       dataSource={inspection.context.dataSource}
       glucoseData={engine.glucoseData}
-      highThreshold={engine.thresholds.high}
-      lowThreshold={engine.thresholds.low}
+      thresholds={engine.thresholds}
       iob={inspection.context.iob}
       noInsulinActionTime={inspection.context.noInsulinActionTime}
       cobMissingSettings={inspection.context.cobMissingSettings}
@@ -498,8 +497,7 @@
       isStaleBasal={inspection.context.isStaleBasal}
       dataSource={inspection.context.dataSource}
       glucoseData={engine.glucoseData}
-      highThreshold={engine.thresholds.high}
-      lowThreshold={engine.thresholds.low}
+      thresholds={engine.thresholds}
       hasGlucoseContext={true}
       hasTreatmentContext={inspection.context.nearbyBolus != null ||
         inspection.context.nearbyCarbs != null}
@@ -527,8 +525,7 @@
       cob={inspection.context.cob}
       glucoseValue={inspection.glucosePoint.invalid ? undefined : inspection.glucosePoint.sgv}
       glucoseData={engine.glucoseData}
-      highThreshold={engine.thresholds.high}
-      lowThreshold={engine.thresholds.low}
+      thresholds={engine.thresholds}
       hasGlucoseContext={true}
       hasDeliveryContext={inspection.context.basalRate != null}
       onClose={closeAllInspections}
