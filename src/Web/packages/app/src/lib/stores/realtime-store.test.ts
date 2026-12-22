@@ -111,8 +111,6 @@ type TestStore = StoreInternals &
     | "boluses"
     | "notes"
     | "currentEntry"
-    | "bgDelta"
-    | "previousBG"
     | "direction"
     | "syncProgressByConnector"
     | "trackerInstances"
@@ -641,49 +639,6 @@ describe("RealtimeStore current reading", () => {
 
     expect(store.currentEntry?._id).toBe("newest-sgv");
     expect(store.direction).toBe("SingleUp");
-    expect(store.bgDelta).toBe(30);
-
-    store.destroy();
-  });
-});
-
-describe("RealtimeStore delta", () => {
-  it("is null for a lone reading that carries no delta", () => {
-    const store = makeStore();
-    store.entries = [{ _id: "only", type: "sgv", sgv: 142, mills: 1_000 }];
-
-    expect(store.previousBG).toBeNull();
-    expect(store.bgDelta).toBeNull();
-
-    store.destroy();
-  });
-
-  it("is the delta the lone reading carries", () => {
-    const store = makeStore();
-    store.entries = [{ _id: "only", type: "sgv", sgv: 142, mills: 1_000, delta: 6 }];
-
-    expect(store.bgDelta).toBe(6);
-
-    store.destroy();
-  });
-
-  it("is the gap to the previous reading when none is carried", () => {
-    const store = makeStore();
-    store.entries = [
-      { _id: "older", type: "sgv", sgv: 142, mills: 1_000 },
-      { _id: "newer", type: "sgv", sgv: 130, mills: 2_000 },
-    ];
-
-    expect(store.bgDelta).toBe(-12);
-
-    store.destroy();
-  });
-
-  it("is null with no readings", () => {
-    const store = makeStore();
-    store.entries = [];
-
-    expect(store.bgDelta).toBeNull();
 
     store.destroy();
   });
@@ -2038,13 +1993,29 @@ describe("RealtimeStore capped merging", () => {
     const heldAt = (count: number, offset: number) =>
       rows(count, (i, mills) => ({ id: `h${i}`, mills: mills - offset }));
 
+    /**
+     * Answers a read as the server does: the newest `limit` of the `stored` rows in its period,
+     * which is open at an end the read does not name.
+     */
+    const servedFrom =
+      (stored: () => { mills: number }[], cap: number) =>
+      (from: unknown, to: unknown, limit: number) =>
+        Promise.resolve({
+          data: stored()
+            .filter(
+              ({ mills }) =>
+                limit === cap &&
+                !(mills < Date.parse(String(from))) &&
+                !(mills > Date.parse(String(to)))
+            )
+            .slice(0, limit),
+        });
+
     it("keeps the newest 500 of a care list, dropping the oldest held rows", async () => {
-      const store = makeStore();
-      store.boluses = heldAt(500, 10_000) as typeof store.boluses;
-      const fresh = rows(10, (i, mills) => ({ id: `n${i}`, mills }));
-      api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
-        Promise.resolve({ data: limit === 500 ? fresh : [] })
-      );
+      let stored = heldAt(500, 10_000);
+      api.emptyPage.mockImplementation(servedFrom(() => stored, 500));
+      const store = await started();
+      stored = [...rows(10, (i, mills) => ({ id: `n${i}`, mills })), ...stored];
 
       await store.performBackfillIfNeeded(true);
 
@@ -2055,11 +2026,10 @@ describe("RealtimeStore capped merging", () => {
     });
 
     it("keeps the newest 50 of the APS snapshots", async () => {
-      const store = makeStore();
-      store.apsSnapshots = heldAt(50, 10_000) as typeof store.apsSnapshots;
-      api.apsGetAll.mockResolvedValue({
-        data: rows(5, (i, mills) => ({ id: `n${i}`, mills })),
-      });
+      let stored = heldAt(50, 10_000);
+      api.apsGetAll.mockImplementation(servedFrom(() => stored, 50));
+      const store = await started();
+      stored = [...rows(5, (i, mills) => ({ id: `n${i}`, mills })), ...stored];
 
       await store.performBackfillIfNeeded(true);
 
@@ -2070,16 +2040,10 @@ describe("RealtimeStore capped merging", () => {
     });
 
     it("keeps the newest 1000 of the readings", async () => {
-      const store = makeStore();
-      store.entries = rows(1000, (i, mills) => ({
-        _id: `h${i}`,
-        type: "sgv",
-        sgv: 100,
-        mills: mills - 10_000,
-      }));
-      api.emptyPage.mockImplementation((_from: unknown, _to: unknown, limit: number) =>
-        Promise.resolve({ data: limit === 1000 ? rows(10, reading) : [] })
-      );
+      let stored = rows(1000, (i, mills) => ({ id: `h${i}`, mills: mills - 10_000, mgdl: 100 }));
+      api.emptyPage.mockImplementation(servedFrom(() => stored, 1000));
+      const store = await started();
+      stored = [...rows(10, reading), ...stored];
 
       await store.performBackfillIfNeeded(true);
 
@@ -2306,11 +2270,12 @@ describe("RealtimeStore backfill", () => {
   });
 
   it("reads a failed list again from where its gap starts, and the others from their own reads", async () => {
-    const stored = () => [{ id: `row-${Date.now()}`, mills: Date.now() }];
-    api.emptyPage.mockImplementation(async () => ({ data: stored() }));
+    const stored = [{ id: "first", mills: NOW }];
+    api.emptyPage.mockImplementation(async () => ({ data: stored }));
     const store = await start();
     vi.setSystemTime(NOW + 120 * MINUTE);
-    failNextBolusRead(stored);
+    stored.push({ id: "second", mills: Date.now() }, { id: "live", mills: Date.now() });
+    failNextBolusRead(() => stored);
     await store.performBackfillIfNeeded(true);
     expect(store.readFailed("boluses")).toBe(true);
     store.handleCreate(event("bolus", "live"));
@@ -2326,6 +2291,125 @@ describe("RealtimeStore backfill", () => {
       deviceEvents: 12,
     });
     expect(store.readFailed("boluses")).toBe(false);
+    store.destroy();
+  });
+
+  describe("how far back it reads", () => {
+    const connect = (store: TestStore) =>
+      store.websocketClient.eventHandlers.connect?.({
+        clientId: "socket",
+        serverTime: "",
+        version: "",
+      });
+
+    /** A store on a page the test hides and shows, whose lists have read up to now. */
+    async function startOnPage() {
+      api.emptyPage.mockImplementation(async () => ({
+        data: [{ id: "row", mgdl: 100, mills: NOW }],
+      }));
+      const page = {
+        visibilityState: "visible",
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      };
+      vi.stubGlobal("document", page);
+      vi.stubGlobal("window", { addEventListener: vi.fn(), removeEventListener: vi.fn() });
+      const store = await start();
+      store.websocketClient.ensureConnected = vi.fn();
+      const flip = async (state: "visible" | "hidden") => {
+        page.visibilityState = state;
+        store.handleVisibilityChange?.();
+        await vi.advanceTimersByTimeAsync(0);
+      };
+      return { store, flip };
+    }
+
+    it("takes what follows the last read on the first connect", async () => {
+      const { store } = await startOnPage();
+
+      connect(store);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(careReadsFrom().boluses).toBe(2);
+      store.destroy();
+    });
+
+    it("takes the whole day on a reconnect", async () => {
+      const { store } = await startOnPage();
+      connect(store);
+      await vi.advanceTimersByTimeAsync(0);
+
+      connect(store);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(careReadsFrom().boluses).toBe(24 * 60);
+      store.destroy();
+    });
+
+    it.each([
+      ["what follows the last read", 1, 3],
+      ["the whole day", 6, 24 * 60],
+    ])("takes %s when the page was hidden for %i minutes", async (_name, minutes, from) => {
+      const { store, flip } = await startOnPage();
+      await flip("hidden");
+      vi.setSystemTime(NOW + minutes * MINUTE);
+
+      await flip("visible");
+
+      expect(careReadsFrom().boluses).toBe(from);
+      store.destroy();
+    });
+  });
+
+  it("reads the whole day at once, for that list alone, when a held row is missing", async () => {
+    let mills = NOW;
+    api.emptyPage.mockImplementation(async (from: unknown, _to: unknown, limit: number) => ({
+      data: limit === 500 && mills >= Date.parse(String(from)) ? [{ id: "b1", mills }] : [],
+    }));
+    const store = await start();
+    for (const list of CARE_LISTS.slice(1)) store[list] = [];
+    mills = NOW - 60 * MINUTE;
+
+    await store.performBackfillIfNeeded(true);
+
+    const from = api.emptyPage.mock.calls
+      .filter(([, , limit]) => limit === 500)
+      .map(([start]) => (NOW - Date.parse(start)) / MINUTE);
+    expect(from).toEqual([2, 2, 2, 2, 2, 24 * 60]);
+    expect(store.boluses).toEqual([{ id: "b1", mills }]);
+    store.destroy();
+  });
+
+  it("lands the other lists when one answer cannot be merged", async () => {
+    const store = await start();
+    let careReads = 0;
+    api.emptyPage.mockImplementation(async (_from: unknown, _to: unknown, limit: number) => ({
+      data: limit !== 500 ? [] : careReads++ === 0 ? [null] : [{ id: "c1", mills: NOW }],
+    }));
+
+    await store.performBackfillIfNeeded(true);
+
+    expect(store.readFailed("boluses")).toBe(true);
+    expect(store.readFailed("carbIntakes", "bgChecks", "notes", "deviceEvents")).toBe(false);
+    expect(store.deviceEvents).toEqual([{ id: "c1", mills: NOW }]);
+    store.destroy();
+  });
+
+  it("bumps the treatment revision only when it changes a record", async () => {
+    let insulin = 1;
+    api.emptyPage.mockImplementation(async (_from: unknown, _to: unknown, limit: number) => ({
+      data: limit === 500 ? [{ id: "b1", insulin, mills: NOW }] : [],
+    }));
+    const store = await start();
+    const before = store.treatmentRevision;
+
+    await store.performBackfillIfNeeded(true);
+    expect(store.treatmentRevision).toBe(before);
+    insulin = 2;
+    await store.performBackfillIfNeeded(true);
+
+    expect(store.boluses[0].insulin).toBe(2);
+    expect(store.treatmentRevision).toBe(before + 1);
     store.destroy();
   });
 

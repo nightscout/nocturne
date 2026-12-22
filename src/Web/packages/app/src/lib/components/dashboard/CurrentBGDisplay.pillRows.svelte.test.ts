@@ -18,7 +18,6 @@ const now = Date.UTC(2026, 5, 14, 9, 30, 0);
 const store = reactiveFields({
   currentBG: 123,
   currentEntry: { mills: now, sgv: 123 },
-  bgDelta: 4,
   lastUpdated: now,
   now,
   isConnected: true,

@@ -1434,16 +1434,17 @@ public class SubjectRepository : ISubjectRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<FactorRemovalResult> TryRemoveFactorAsync(Guid subjectId, SignInFactor factor, CancellationToken ct)
+    public virtual async Task<FactorRemovalResult> TryRemoveFactorAsync(
+        Guid subjectId, SignInFactor factor, CancellationToken ct, Guid? auditTenantId = null)
     {
         // Subject-pinned: ownership is on rows of every tenant, and the factors are on none.
         await using var db = await Pinnable.CreateForSubjectAsync(subjectId, ct);
         return factor switch
         {
             SignInFactor.Passkey { CredentialId: var id } => await RemoveFactorAsync(
-                db, subjectId, factor, db.PasskeyCredentials.Where(c => c.Id == id && c.SubjectId == subjectId), ct),
+                db, subjectId, factor, db.PasskeyCredentials.Where(c => c.Id == id && c.SubjectId == subjectId), auditTenantId, ct),
             SignInFactor.OidcIdentity { IdentityId: var id } => await RemoveFactorAsync(
-                db, subjectId, factor, db.SubjectOidcIdentities.Where(i => i.Id == id && i.SubjectId == subjectId), ct),
+                db, subjectId, factor, db.SubjectOidcIdentities.Where(i => i.Id == id && i.SubjectId == subjectId), auditTenantId, ct),
             _ => throw new ArgumentOutOfRangeException(nameof(factor)),
         };
     }
@@ -1503,10 +1504,11 @@ public class SubjectRepository : ISubjectRepository
     /// for, and a serializable snapshot is taken before the wait.
     /// </remarks>
     private static Task<FactorRemovalResult> RemoveFactorAsync<TFactor>(
-        NocturneDbContext db, Guid subjectId, SignInFactor factor, IQueryable<TFactor> rows, CancellationToken ct)
+        NocturneDbContext db, Guid subjectId, SignInFactor factor, IQueryable<TFactor> rows, Guid? auditTenantId, CancellationToken ct)
         where TFactor : class =>
         db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
+            db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
             await db.LockSubjectRowAsync(subjectId, ct);
             var owner = await db.TenantMembers.AsNoTracking()
@@ -1524,7 +1526,13 @@ public class SubjectRepository : ISubjectRepository
                 return FactorRemovalResult.OwnerPasskeyRequired;
 
             // Untracked, so a retried attempt never inherits a Deleted entry from the failed one.
-            await rows.ExecuteDeleteAsync(ct);
+            var deleted = await rows.ExecuteDeleteAsync(ct);
+            if (deleted > 0 && factor is SignInFactor.Passkey { CredentialId: var passkeyId })
+            {
+                CredentialAudit.StagePasskeyRemoved(db, subjectId, passkeyId, auditTenantId);
+                await db.SaveChangesAsync(ct);
+            }
+
             await tx.CommitAsync(ct);
             return FactorRemovalResult.Removed;
         });

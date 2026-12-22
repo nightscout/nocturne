@@ -119,7 +119,14 @@ public record DeduplicationInput(Guid RecordId, long Mills, string DataSource, M
 /// <summary>
 /// Stats returned from a batch deduplication call.
 /// </summary>
-public record DeduplicationBatchResult(int Processed, int GroupsCreated, int RecordsLinked, int DuplicateGroups);
+public record DeduplicationBatchResult(int Processed, int GroupsCreated, int RecordsLinked, int DuplicateGroups)
+{
+    /// <summary>The live records the call left as copies that reads hide: ones it linked, and primaries they replaced.</summary>
+    public IReadOnlyList<Guid> Hidden { get; init; } = [];
+
+    /// <summary>The live records from outside the batch that the call made the one reads show of their group.</summary>
+    public IReadOnlyList<Guid> Promoted { get; init; } = [];
+}
 
 /// <summary>
 /// Result of a cursor-bounded reconcile pass: the number of duplicate groups merged

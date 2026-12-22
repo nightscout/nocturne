@@ -161,6 +161,7 @@ public class TotpController : ControllerBase
     [HttpPost("verify-setup")]
     [RequireInteractiveSession]
     [DenyDemoSubject]
+    [EnableRateLimiting("passkey-register")]
     [RemoteCommand(Invalidates = ["ListCredentials"])]
     [ProducesResponseType(typeof(TotpVerifySetupResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -176,7 +177,8 @@ public class TotpController : ControllerBase
 
         try
         {
-            var result = await _totpService.CompleteSetupAsync(request.Code, request.Label, request.ChallengeToken);
+            var result = await _totpService.CompleteSetupAsync(
+                request.Code, request.Label, request.ChallengeToken, expectedSubjectId: auth.SubjectId.Value);
 
             return Ok(new TotpVerifySetupResponse
             {
@@ -186,6 +188,11 @@ public class TotpController : ControllerBase
         }
         catch (TotpSetupException ex)
         {
+            await _auditService.LogAsync(AuthAuditEventType.FailedAuth, auth.SubjectId, success: false,
+                ipAddress: HttpContext.GetClientAddress(),
+                userAgent: Request.Headers.UserAgent.ToString(),
+                errorMessage: ex.Failure.ToString(),
+                detailsJson: JsonSerializer.Serialize(new { method = "totp_setup" }));
             return Refused(ex.Failure);
         }
     }

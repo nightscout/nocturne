@@ -254,8 +254,8 @@ public class SetupCompletesOnceIntegrationTests : ApiIntegrationTestBase
     /// <summary>The passkey store, which waits on <paramref name="hold"/> before the setup owner's store.</summary>
     private sealed class HeldPasskeyStore(IPasskeyCredentialRepository inner, Hold? hold) : IPasskeyCredentialRepository
     {
-        public Task<Guid> CreateAsync(NewPasskeyCredential credential, CancellationToken ct) =>
-            inner.CreateAsync(credential, ct);
+        public Task<Guid> CreateAsync(NewPasskeyCredential credential, CancellationToken ct, Guid? auditTenantId = null) =>
+            inner.CreateAsync(credential, ct, auditTenantId);
 
         public async Task<Guid?> CreateForSetupOwnerAsync(Guid tenantId, NewPasskeyCredential credential, CancellationToken ct)
         {

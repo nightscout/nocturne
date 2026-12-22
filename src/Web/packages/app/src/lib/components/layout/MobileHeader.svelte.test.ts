@@ -9,7 +9,6 @@ const store = vi.hoisted(() => {
   return {
     currentBG: 123,
     currentEntry: { mills: now, sgv: 123 },
-    bgDelta: 4,
     direction: "Flat",
     lastUpdated: now,
     now,
@@ -27,7 +26,7 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
 }));
 
 const summary = vi.hoisted(() => ({
-  current: undefined as { mills: number; status: string } | undefined,
+  current: undefined as { mills: number; sgv: number; status: string } | undefined,
 }));
 
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
@@ -85,7 +84,7 @@ describe("MobileHeader", () => {
   ])(
     "speaks the reading, its direction in words and its %s range, and shows no range text",
     async (status, label) => {
-      summary.current = { mills: store.now, status };
+      summary.current = { ...store.currentEntry, status };
       render(Harness);
 
       await expect

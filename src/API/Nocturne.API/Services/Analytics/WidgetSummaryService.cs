@@ -10,7 +10,6 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
-using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Widget;
 using Nocturne.Core.Contracts.Repositories;
@@ -205,42 +204,26 @@ public class WidgetSummaryService : IWidgetSummaryService
         }
     }
 
-    /// <summary>
-    /// Gives a current reading that carries no delta the <c>bgnow</c> change
-    /// (<see cref="DirectionService.CalculateBucketDelta"/>) over its stream's readings
-    /// (<see cref="RecentReadings.Of"/>) of the last <see cref="ReadingTrend.MaxGap"/>.
-    /// </summary>
     private async Task FillCurrentDeltaAsync(V4SummaryResponse response, CancellationToken cancellationToken)
     {
-        if (response.Current is not { Delta: null } current)
+        if (response.Current is not { } current)
         {
             return;
         }
 
+        current.Delta = null;
         try
         {
             var latest = await _canonicalGlucose.GetLatestTrustedAsync(cancellationToken);
-            if (latest is null || latest.Mills != current.Mills)
+            if (latest is not null && latest.Mills == current.Mills)
             {
-                return;
+                current.Delta = await CurrentGlucoseChange.ForAsync(
+                    latest, _canonicalGlucose, _logger, cancellationToken);
             }
-
-            var series = RecentReadings.Of(latest, await _canonicalGlucose.GetStreamSeriesAsync(
-                latest, latest.Timestamp - ReadingTrend.MaxGap, cancellationToken));
-            var buckets = DirectionService.BuildBuckets(
-                series.Select(p => new Entry { Mills = p.At.ToMills(), Mgdl = (double)p.Mgdl }));
-
-            // An error-code reading is not in its bucket's valid readings, so a change would end at an older one.
-            if (buckets[0].Last?.Mills != latest.Mills)
-            {
-                return;
-            }
-
-            current.Delta = DirectionService.CalculateBucketDelta(buckets, GlucoseUnitDefaults.MgDl)?.Info.Mgdl;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Error calculating the glucose delta for widget summary");
+            _logger.LogWarning(ex, "Error reading the latest glucose for the widget summary's delta");
         }
     }
 

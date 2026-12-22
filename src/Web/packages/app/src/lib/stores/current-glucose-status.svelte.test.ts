@@ -20,7 +20,7 @@ vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
 const summary = $state({
   ready: true,
   loading: false,
-  current: undefined as { current?: { mills: number } } | undefined,
+  current: undefined as { current?: { mills: number; sgv: number } } | undefined,
   refresh: vi.fn(() => Promise.resolve()),
 });
 
@@ -31,24 +31,24 @@ const roots: Array<() => void> = [];
  * check instead of being absorbed by `$state` equality.
  */
 function startWithReading(initial: number | undefined, enabled = true) {
-  let reading = $state({ mills: initial });
+  let reading = $state({ mills: initial, sgv: 120 });
   roots.push(
     $effect.root(() => {
       refreshSummaryOnNewReading(
-        () => reading.mills,
+        () => reading,
         () => enabled
       );
     })
   );
   flushSync();
-  return (mills: number | undefined) => {
-    reading = { mills };
+  return (mills: number | undefined, sgv = 120) => {
+    reading = { mills, sgv };
     flushSync();
   };
 }
 
 function landRefreshFor(mills: number) {
-  summary.current = { current: { mills } };
+  summary.current = { current: { mills, sgv: 120 } };
 }
 
 afterEach(() => {
@@ -75,6 +75,19 @@ describe("refreshSummaryOnNewReading", () => {
 
     setMills(2000);
     expect(summary.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("refreshes once when the value is corrected at the same time", () => {
+    landRefreshFor(1000);
+    const setReading = startWithReading(1000);
+    expect(summary.refresh).not.toHaveBeenCalled();
+
+    setReading(1000, 150);
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+
+    summary.current = { current: { mills: 1000, sgv: 150 } };
+    setReading(1000, 150);
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("does not refresh when the summary already describes the reading", () => {
@@ -124,7 +137,7 @@ describe("refreshSummaryOnNewReading", () => {
     summary.loading = true;
     startWithReading(1000);
 
-    summary.current = { current: { mills: 500 } };
+    summary.current = { current: { mills: 500, sgv: 120 } };
     summary.loading = false;
     summary.ready = true;
     flushSync();
@@ -137,7 +150,7 @@ describe("refreshSummaryOnNewReading", () => {
     summary.loading = true;
     startWithReading(1000);
 
-    summary.current = { current: { mills: 1000 } };
+    summary.current = { current: { mills: 1000, sgv: 120 } };
     summary.loading = false;
     summary.ready = true;
     flushSync();

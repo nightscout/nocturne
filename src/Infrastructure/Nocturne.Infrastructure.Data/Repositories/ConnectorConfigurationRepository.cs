@@ -296,7 +296,10 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
         if (slots.HasFlag(ConnectorStateSlots.Resume))
             config.ResumeStateJson = null;
         if (slots.HasFlag(ConnectorStateSlots.Vendor))
-            config.VendorStateJson = null;
+            config.VendorStateJson = ReadObject(config.VendorStateJson)[ConnectorVendorStateKeys.ProfileZones] is { } zones
+                && ConnectorProfileZone.TryReadList(zones, out _)
+                ? new JsonObject { [ConnectorVendorStateKeys.ProfileZones] = zones.DeepClone() }.ToJsonString()
+                : null;
         await db.SaveChangesAsync(ct);
         return true;
     }

@@ -373,6 +373,8 @@ export class RealtimeStore {
   private foregroundPollInterval: ReturnType<typeof setInterval> | null = null;
   private static readonly FOREGROUND_POLL_MS = 60_000; // re-check staleness every 60s while visible
   private static readonly DATA_STALE_MS = 5 * 60_000;
+  /** When the page was last hidden; null while it is visible. */
+  private hiddenSince: number | null = null;
 
   /**
    * Pending backfill for a list a failed read left with a gap. The delay doubles while a gap stays
@@ -416,8 +418,8 @@ export class RealtimeStore {
 
   /**
    * Bumped on every legacy treatments event, which the store does not otherwise apply, and on every
-   * native record event, whose in-place update leaves the record arrays' length and ends
-   * unchanged.
+   * native record event or backfill that changes a record, whose in-place update leaves the record
+   * arrays' length and ends unchanged.
    */
   treatmentRevision = $state(0);
 
@@ -525,8 +527,8 @@ export class RealtimeStore {
   );
 
   /**
-   * Meter and calibration entries share the entries collection, but the current reading, its delta
-   * and its trend are the CGM's, matching the summary's `current` on `mills`.
+   * Meter and calibration entries share the entries collection, but the current reading and its
+   * trend are the CGM's, matching the summary's `current` on `mills`.
    */
   private sensorReadingsNewestFirst = $derived(
     this.entries.filter((e) => e.type === "sgv").sort((a, b) => (b.mills || 0) - (a.mills || 0))
@@ -536,19 +538,8 @@ export class RealtimeStore {
 
   demoMode = $derived(this.entries.some((e) => e.data_source === "demo-service"));
 
-  previousEntry = $derived(this.sensorReadingsNewestFirst[1] ?? null);
-
   /** Current glucose values */
   currentBG = $derived(this.currentEntry?.sgv ?? this.currentEntry?.mgdl ?? 0);
-  previousBG = $derived(this.previousEntry?.sgv ?? this.previousEntry?.mgdl ?? null);
-
-  bgDelta = $derived(
-    glucoseDelta(
-      this.currentEntry?.delta,
-      this.currentEntry?.sgv ?? this.currentEntry?.mgdl ?? null,
-      this.previousBG
-    )
-  );
 
   /**
    * Trend direction exactly as the reading carried it, empty when it carried none. Consumers render
@@ -694,10 +685,13 @@ export class RealtimeStore {
           console.log("[RealtimeStore] Page became visible, backfilling missed data...");
           // Always backfill on return — timers are unreliable in hidden tabs
           // so we can't trust lastEventReceived to be meaningful
-          this.performBackfillIfNeeded(true);
+          const hiddenMs = this.hiddenSince === null ? 0 : this.now - this.hiddenSince;
+          this.hiddenSince = null;
+          this.performBackfillIfNeeded(true, hiddenMs > RealtimeStore.DATA_STALE_MS);
           void this.refreshTrackers();
           void this.rereadFailedNotifications();
         } else {
+          this.hiddenSince ??= Date.now();
           this.clearDisconnectNotice();
           console.log("[RealtimeStore] Page hidden, starting background polling...");
           this.startBackgroundPolling();
@@ -801,8 +795,9 @@ export class RealtimeStore {
       }
       this.announcedDisconnect = false;
       // Always force backfill on reconnection — any disconnection may have
-      // caused missed data, even if the gap was under 5 minutes.
-      this.performBackfillIfNeeded(true);
+      // caused missed data, even if the gap was under 5 minutes. A first connect that came
+      // long after the starting reads missed as much as a reconnection.
+      this.performBackfillIfNeeded(true, this.connectedBefore || this.isDataStale());
       // The first connect follows the starting reads; a later one may have missed tracker events.
       if (this.connectedBefore) void this.refreshTrackers();
       this.connectedBefore = true;
@@ -1501,13 +1496,16 @@ export class RealtimeStore {
    *
    * @param force If true, skip the time threshold check, and run once more after a backfill in
    *   flight, whose reads may have been asked before the data this caller misses was stored
+   * @param whole If true, read all the lists hold of the last day rather than what follows their
+   *   last read, for a caller that may have missed the edit or the delete of an older row
    */
-  private async performBackfillIfNeeded(force = false): Promise<void> {
+  private async performBackfillIfNeeded(force = false, whole = false): Promise<void> {
     if (!force && (this.isSyncing || !this.isDataStale())) {
       console.log("[RealtimeStore] No backfill needed");
       return;
     }
     this.backfillAsksRefused = true;
+    this.backfillReadsWhole ||= whole;
     await this.askBackfill();
   }
 
@@ -1516,6 +1514,8 @@ export class RealtimeStore {
   private backfillAskedAt = 0;
   /** Whether the next run reads the lists whose latest read was refused, as the retry does not. */
   private backfillAsksRefused = false;
+  /** Whether the next run reads the whole period each list covers. */
+  private backfillReadsWhole = false;
 
   private askBackfill(): Promise<void> {
     this.backfillAskedAt = this.stops;
@@ -1528,19 +1528,31 @@ export class RealtimeStore {
   private async readLists(): Promise<void> {
     const asksRefused = this.backfillAsksRefused;
     this.backfillAsksRefused = false;
+    const whole = this.backfillReadsWhole;
+    this.backfillReadsWhole = false;
     if (this.backfillAskedAt !== this.stops) return;
     this.isSyncing = true;
     try {
       const now = Date.now();
       const reservoirRefresh = this.refreshCurrentTherapyState();
       const asked = Object.values(this.lists).filter((list) => asksRefused || !list.refused);
-      const landings = await Promise.all(asked.map((list) => list.read(now)));
+      const landings = await Promise.all(asked.map((list) => list.read(now, whole)));
       await reservoirRefresh;
+      const heldRecords = this.recordRows();
 
-      const backfilledCount = landings.reduce((count, land, i) => {
-        const added = land();
-        return asked[i] === this.lists.apsSnapshots ? count : count + added;
-      }, 0);
+      const land = (lists: typeof asked, landings: (() => number)[]) =>
+        landings.reduce((count, landOne, i) => {
+          const added = landOne();
+          return lists[i] === this.lists.apsSnapshots ? count : count + added;
+        }, 0);
+      let backfilledCount = land(asked, landings);
+      const due = asked.filter((list) => list.wholeDue);
+      if (due.length > 0 && this.backfillAskedAt === this.stops) {
+        const again = Date.now();
+        const wholeLandings = await Promise.all(due.map((list) => list.read(again, true)));
+        backfilledCount += land(due, wholeLandings);
+      }
+      if (this.recordRows().some((rows, i) => rows !== heldRecords[i])) this.treatmentRevision++;
 
       if (backfilledCount > 0) {
         console.log(`[RealtimeStore] Backfilled ${backfilledCount} items`);
@@ -1555,6 +1567,12 @@ export class RealtimeStore {
       this.isSyncing = false;
       this.scheduleGapRead();
     }
+  }
+
+  private recordRows(): unknown[] {
+    return Object.values(this.lists)
+      .filter((list) => list !== this.lists.glucose)
+      .map((list) => list.rows);
   }
 
   /**
@@ -1656,18 +1674,10 @@ export interface ClockGlucoseSource {
   readonly status?: GlucoseStatus;
 }
 
-/**
- * The change a surface may show: the reading's own delta, else the gap to the previous reading.
- * Null when there is neither, since a lone reading is not a rise from zero.
- */
-export function glucoseDelta(
-  carried: number | null | undefined,
-  currentBG: number | null | undefined,
-  previousBG: number | null | undefined
-): number | null {
-  if (carried != null) return carried;
-  if (currentBG == null || previousBG == null) return null;
-  return currentBG - previousBG;
+/** What the server says of a reading. */
+interface SummaryReads {
+  statusOf(reading: Entry | null): GlucoseStatus | undefined;
+  changeOf(reading: Entry | null): number | null;
 }
 
 /**
@@ -1675,8 +1685,8 @@ export function glucoseDelta(
  * tiles, which cannot tell an absent reading from a real one.
  */
 export function clockGlucoseSourceOf(
-  store: Pick<RealtimeStore, "currentEntry" | "previousEntry" | "direction" | "demoMode">,
-  statusOf?: (mills: number | undefined) => GlucoseStatus | undefined
+  store: Pick<RealtimeStore, "currentEntry" | "direction" | "demoMode">,
+  reads?: SummaryReads
 ): ClockGlucoseSource {
   const mgdlOf = (entry: Entry | null) => entry?.sgv ?? entry?.mgdl ?? null;
   return {
@@ -1684,11 +1694,7 @@ export function clockGlucoseSourceOf(
       return mgdlOf(store.currentEntry);
     },
     get bgDelta() {
-      return glucoseDelta(
-        store.currentEntry?.delta,
-        mgdlOf(store.currentEntry),
-        mgdlOf(store.previousEntry)
-      );
+      return reads?.changeOf(store.currentEntry) ?? null;
     },
     get direction() {
       return store.direction;
@@ -1700,7 +1706,7 @@ export function clockGlucoseSourceOf(
       return store.demoMode;
     },
     get status() {
-      return statusOf?.(store.currentEntry?.mills);
+      return reads?.statusOf(store.currentEntry);
     },
   };
 }
@@ -1715,14 +1721,12 @@ export function setClockGlucoseSource(source: ClockGlucoseSource): void {
 /**
  * Get the clock's glucose source. Prefers an explicitly-provided {@link ClockGlucoseSource} (public
  * clock); falls back to the realtime store so authenticated clock previews keep working unchanged.
- * `statusOf` gives the fallback source the server's range for a reading; a provided source carries
- * its own.
+ * `reads` gives the fallback source the server's range and change for a reading; a provided source
+ * carries its own.
  */
-export function getClockGlucoseSource(
-  statusOf?: (mills: number | undefined) => GlucoseStatus | undefined
-): ClockGlucoseSource {
+export function getClockGlucoseSource(reads?: SummaryReads): ClockGlucoseSource {
   return (
     getContext<ClockGlucoseSource>(CLOCK_GLUCOSE_SOURCE_KEY) ??
-    clockGlucoseSourceOf(getRealtimeStore(), statusOf)
+    clockGlucoseSourceOf(getRealtimeStore(), reads)
   );
 }

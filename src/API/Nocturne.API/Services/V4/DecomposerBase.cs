@@ -658,14 +658,16 @@ public abstract class DecomposerBase
     /// <summary>
     /// Create-or-update by legacy id: a record whose legacy id is stored updates that row and lands in
     /// <see cref="DecompositionResult.UpdatedRecords"/>, or, when the row already held it, in
-    /// <see cref="DecompositionResult.UnchangedRecords"/>.
+    /// <see cref="DecompositionResult.UnchangedRecords"/>. The rows of <paramref name="replaced"/> go in the
+    /// same transaction (<see cref="IBulkUpsertRepository{TRecord}.BulkUpsertReplacingAsync"/>).
     /// </summary>
     protected static async Task<BulkWrite<TRecord>> BulkUpsertAsync<TRecord>(
         IBulkUpsertRepository<TRecord> repository,
         List<TRecord> records,
         DecompositionResult result,
         WriteOrigin origin,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<ReplacedRecords>? replaced = null)
         where TRecord : class
     {
         if (records.Count == 0)
@@ -674,7 +676,9 @@ public abstract class DecomposerBase
         BulkWrite<TRecord> written;
         try
         {
-            written = await repository.BulkUpsertAsync(records, origin, ct);
+            written = replaced is { Count: > 0 }
+                ? await repository.BulkUpsertReplacingAsync(records, replaced, origin, ct)
+                : await repository.BulkUpsertAsync(records, origin, ct);
         }
         catch (Exception ex) when (CommittedWrite.TryGet<BulkWrite<TRecord>>(ex, out var committed))
         {

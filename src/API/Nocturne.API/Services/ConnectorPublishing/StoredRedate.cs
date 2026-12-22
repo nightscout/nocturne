@@ -14,6 +14,9 @@ internal static class StoredRedate
     /// <summary>How many legacy ids one lookup names.</summary>
     internal const int LookupChunk = 1000;
 
+    /// <summary>How many moved rows a sync's re-date writes in one transaction.</summary>
+    internal const int WriteChunk = 500;
+
     /// <returns>Whether <paramref name="stored"/> moved.</returns>
     public static bool Record<T>(T stored, T mapped) where T : IV4Record
     {

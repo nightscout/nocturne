@@ -132,98 +132,116 @@ public static class ServiceRegistrationExtensions
     public const string WrappedPublicRateLimitPolicy = "wrapped-public";
 
     /// <summary>
-    /// The rate-limiting policies partitioned on the calling client, with the ceiling and window
-    /// each applies. Held as one table so all of them resolve their partition through
+    /// The rate-limiting policies that count requests in a fixed window, each with its partition key,
+    /// ceiling and window. A policy that bounds the calling client resolves its partition through
     /// <see cref="ClientRateLimitKey"/>, whose address is the one <see cref="ClientAddressResolver"/>
     /// settles.
     /// </summary>
-    internal static readonly (string Policy, int PermitLimit, TimeSpan Window)[] ClientAddressPolicies =
+    internal static readonly (string Policy, Func<HttpContext, string> PartitionKey, int PermitLimit, TimeSpan Window)[] FixedWindowPolicies =
     [
-        ("oauth-token", 30, TimeSpan.FromMinutes(1)),
-        ("oauth-device", 10, TimeSpan.FromMinutes(1)),
+        ("oauth-token", ClientRateLimitKey.Resolve, 30, TimeSpan.FromMinutes(1)),
+        ("oauth-device", ClientRateLimitKey.Resolve, 10, TimeSpan.FromMinutes(1)),
         // RFC 7591 Dynamic Client Registration.
-        ("oauth-register", 10, TimeSpan.FromHours(1)),
-        ("oauth-device-approve", 20, TimeSpan.FromMinutes(1)),
-        ("totp-login", 10, TimeSpan.FromMinutes(1)),
+        ("oauth-register", ClientRateLimitKey.Resolve, 10, TimeSpan.FromHours(1)),
+        ("oauth-device-approve", ClientRateLimitKey.Resolve, 20, TimeSpan.FromMinutes(1)),
+        ("totp-login", ClientRateLimitKey.Resolve, 10, TimeSpan.FromMinutes(1)),
         // The passkey ceremonies. An assertion is phishing-resistant and its challenge is a
         // stateless Data Protection token, so what these bound is the work each attempt costs —
         // the credential lookup, the audit row a failure writes, and the crypto the completion
         // step runs. Two things set the ceilings well above that work: a ceremony spends two
         // permits (options then complete), and a household or clinic behind one NAT or on one IPv6
         // network is a single partition, so the whole family signs in from one bucket.
-        ("passkey-login", 30, TimeSpan.FromMinutes(1)),
-        ("passkey-register", 20, TimeSpan.FromMinutes(1)),
+        ("passkey-login", ClientRateLimitKey.Resolve, 30, TimeSpan.FromMinutes(1)),
+        // Also bounds the other ways to enrol a sign-in factor or redeem a creation link. An
+        // authenticator spends one permit for each code tried at setup, and each refusal writes an
+        // audit row.
+        ("passkey-register", ClientRateLimitKey.Resolve, 20, TimeSpan.FromMinutes(1)),
         // A recovery code is a one-time human-typed secret and the last way back into an account,
         // so the ceiling has to leave room to mistype ten characters under stress. The window,
         // not the ceiling, is what makes this an order of magnitude tighter than totp-login: an
         // authenticator code rotates every 30 seconds, a recovery code does not.
-        ("passkey-recovery", 10, TimeSpan.FromMinutes(10)),
+        ("passkey-recovery", ClientRateLimitKey.Resolve, 10, TimeSpan.FromMinutes(10)),
         // The one anonymous ceremony that writes a row before any credential exists: each start
         // files a pending subject under a display name not already taken, and nothing else prunes
         // them.
-        ("passkey-access-request", 5, TimeSpan.FromMinutes(10)),
+        ("passkey-access-request", ClientRateLimitKey.Resolve, 5, TimeSpan.FromMinutes(10)),
         // First-run setup: creating the tenant, the owner ceremonies (options then complete, so two
         // permits each) and the OIDC callback that exchanges a code with the provider. Only
         // reachable while no member of the instance holds a credential, so the ceiling covers one
         // operator retrying a ceremony rather than a population signing in.
-        ("setup", 20, TimeSpan.FromMinutes(1)),
+        ("setup", ClientRateLimitKey.Resolve, 20, TimeSpan.FromMinutes(1)),
         // The "is this name free?" probes — owner username and tenant slug — which a form issues
         // per keystroke behind a 400ms debounce, so a hunt-and-peck typist spends a permit per
         // character. Sized for a full name typed that way plus a retry; past that the frontend
         // carries it, treating a probe it could not complete as unverified rather than refused.
         // The ceiling bounds what each anonymous request costs: a membership or tenant lookup,
         // and for the username the operator's optional validation webhook.
-        ("name-availability", 60, TimeSpan.FromMinutes(1)),
+        ("name-availability", ClientRateLimitKey.Resolve, 60, TimeSpan.FromMinutes(1)),
         // The anonymous invite lookups, member and alert. Their tokens are long random strings, so
         // grinding one is infeasible at any rate; what the ceiling bounds is the database query
         // each anonymous request costs. An invite page reads once per visit, which leaves the
         // ceiling room for reloads and for a clinic behind one NAT or on one IPv6 network.
-        ("invite-lookup", 30, TimeSpan.FromMinutes(1)),
+        ("invite-lookup", ClientRateLimitKey.Resolve, 30, TimeSpan.FromMinutes(1)),
         // One address. GuestActivationLimiter bounds every address at one tenant together.
-        ("guest-activate", 5, TimeSpan.FromMinutes(10)),
+        ("guest-activate", ClientRateLimitKey.Resolve, 5, TimeSpan.FromMinutes(10)),
         // Redeeming a login code. The code is a random string of refresh-token length, so grinding
         // one is infeasible at any rate; the ceiling bounds what an anonymous attempt costs, which
         // is one indexed lookup and the audit row a refusal writes. A browser handed a code spends
         // one permit, and every code its holder could legitimately present was minted in the last
         // five minutes.
-        ("login-handoff", 10, TimeSpan.FromMinutes(1)),
+        ("login-handoff", ClientRateLimitKey.Resolve, 10, TimeSpan.FromMinutes(1)),
         // Asking for a recovery link sends mail to someone else's inbox when the address is theirs.
         // The ceiling bounds one client; LoginCodeService.MayEmailAsync bounds what reaches one
         // account from every client together.
-        ("recovery-link", 5, TimeSpan.FromMinutes(10)),
+        ("recovery-link", ClientRateLimitKey.Resolve, 5, TimeSpan.FromMinutes(10)),
         // A signed-in member asking for their own confirmation link again. Each one is mail, so the
         // ceiling is as tight as a recovery link's.
-        ("email-confirmation", 5, TimeSpan.FromMinutes(10)),
+        ("email-confirmation", ClientRateLimitKey.Resolve, 5, TimeSpan.FromMinutes(10)),
         // Setting a recovery email sends a confirmation link to the address given, which may not
         // be the member's own, so each write is mail to a stranger's inbox as well.
-        ("recovery-email", 5, TimeSpan.FromMinutes(10)),
+        ("recovery-email", ClientRateLimitKey.Resolve, 5, TimeSpan.FromMinutes(10)),
         // Friction against naive abuse only — this does NOT bound the refresh_tokens table. The
         // real ceiling is DemoSessionLimits.MaxLiveSessions, enforced on the subject id.
-        ("demo-session", 10, TimeSpan.FromMinutes(5)),
-        ("support-issues", 5, TimeSpan.FromHours(1)),
+        ("demo-session", ClientRateLimitKey.Resolve, 10, TimeSpan.FromMinutes(5)),
+        ("support-issues", ClientRateLimitKey.Resolve, 5, TimeSpan.FromHours(1)),
         // The public year-in-review pages and images, which anyone with a link fetches, crawlers included. A miss
         // is not cached, so this bounds the route lookups an address can cost; 80 bits of token make a sweep useless.
-        (WrappedPublicRateLimitPolicy, 300, TimeSpan.FromMinutes(1)),
+        (WrappedPublicRateLimitPolicy, ClientRateLimitKey.Resolve, 300, TimeSpan.FromMinutes(1)),
         // Each contribution opens an upstream PR, directly or through the relay, so the ceiling
         // bounds how much of that a caller can spend. The page is server-rendered, so the address
         // only distinguishes contributors when it comes off the signed header. One bucket for
         // every contribution flow: what is bounded is pull requests upstream, not endpoints.
-        (ContributionsRateLimitPolicy, 10, TimeSpan.FromHours(1)),
+        (ContributionsRateLimitPolicy, ClientRateLimitKey.Resolve, 10, TimeSpan.FromHours(1)),
         // Connector credential verification drives a live sign-in against the external provider
         // from this deployment's address, so the ceiling bounds both provider-side lockouts and
         // use of the API as a credential-testing proxy.
-        (ConnectorVerifyRateLimitPolicy, 5, TimeSpan.FromMinutes(5)),
+        (ConnectorVerifyRateLimitPolicy, ClientRateLimitKey.Resolve, 5, TimeSpan.FromMinutes(5)),
         // The documentation surface (/scalar, /openapi) runs before tenant resolution and
         // authentication, and the reference reads the tenants table and may write that tenant's
         // OAuth client, so it is the one unauthenticated path that reaches the database that
         // early. What bounds the damage is elsewhere: the row holds at most
         // ScalarAuthProvider.MaxRedirectUris entries, and both the tenant resolution and the
         // client id are cached, so a flood mostly costs the page render.
-        (DocsRateLimitPolicy, 30, TimeSpan.FromMinutes(1)),
+        (DocsRateLimitPolicy, ClientRateLimitKey.Resolve, 30, TimeSpan.FromMinutes(1)),
         // The page-view beacon: one permit per page a person opens. A household or clinic behind
         // one NAT shares the bucket, so the ceiling is far above one person clicking through the
         // app; what it bounds is a script inflating the counts.
-        (PageViewRateLimitPolicy, 120, TimeSpan.FromMinutes(1)),
+        (PageViewRateLimitPolicy, ClientRateLimitKey.Resolve, 120, TimeSpan.FromMinutes(1)),
+        // These actions compute over a caller-supplied body rather than over stored data, and
+        // reports.read, the scope gating them, is held by every public share link, so an anonymous
+        // viewer can post them. The partition is the host rather than the client because what this
+        // bounds is one tenant's compute across all of its viewers, and the limiter runs before tenant
+        // resolution while the tenant (or share token) is already the subdomain.
+        (StatisticsComputeRateLimitPolicy, TenantHostPartitionKey, 60, TimeSpan.FromMinutes(1)),
+        // A clock polls its alerts every 10 seconds from each screen it is open on, so a face on
+        // a few dozen screens shares one bucket; a receipt is one press per alarm.
+        (NoAccountAlertsRateLimitPolicy, NoAccountAlertsPartitionKey, 300, TimeSpan.FromMinutes(1)),
+        // A clock reads its values every minute and its chart every five from each screen it is
+        // open on, so a face on a few dozen screens fits; the editor's preview is not limited here.
+        (ClockFaceDataRateLimitPolicy, ClockFaceDataPartitionKey, 120, TimeSpan.FromMinutes(1)),
+        // A press is a person at the screen holding a button, so a face gets a few presses for each
+        // alarm, not the polling budget of NoAccountAlertsRateLimitPolicy.
+        (ClockAlertActionsRateLimitPolicy, ClockAlertActionsPartitionKey, 30, TimeSpan.FromMinutes(1)),
     ];
 
     /// <summary>
@@ -387,15 +405,11 @@ public static class ServiceRegistrationExtensions
     {
         var keys = new Dictionary<string, Func<HttpContext, string>>
         {
-            [StatisticsComputeRateLimitPolicy] = TenantHostPartitionKey,
             [CustomReportRunRateLimitPolicy] = TenantHostPartitionKey,
             [TranslationDraftsRateLimitPolicy] = TranslationDraftPartitionKey,
-            [NoAccountAlertsRateLimitPolicy] = NoAccountAlertsPartitionKey,
-            [ClockFaceDataRateLimitPolicy] = ClockFaceDataPartitionKey,
-            [ClockAlertActionsRateLimitPolicy] = ClockAlertActionsPartitionKey,
         };
-        foreach (var (policy, _, _) in ClientAddressPolicies)
-            keys[policy] = ClientRateLimitKey.Resolve;
+        foreach (var (policy, partitionKey, _, _) in FixedWindowPolicies)
+            keys.Add(policy, partitionKey);
         return keys;
     }
 
@@ -557,7 +571,7 @@ public static class ServiceRegistrationExtensions
 
         services.AddRateLimiter(options =>
         {
-            foreach (var (policy, permitLimit, window) in ClientAddressPolicies)
+            foreach (var (policy, _, permitLimit, window) in FixedWindowPolicies)
             {
                 options.AddPolicy(
                     policy,
@@ -573,26 +587,6 @@ public static class ServiceRegistrationExtensions
                         )
                 );
             }
-
-            // Statistics compute POSTs: 60 per tenant host per minute. These actions compute over a
-            // caller-supplied body rather than over stored data, and reports.read — the scope
-            // gating them — is held by every public share link, so an anonymous viewer can post
-            // them. The partition is the Host rather than the client because what this bounds is one
-            // tenant's compute across all of its viewers, and the limiter runs before tenant
-            // resolution while the tenant (or share token) is already the subdomain.
-            options.AddPolicy(
-                StatisticsComputeRateLimitPolicy,
-                context =>
-                    RateLimitPartition.GetFixedWindowLimiter(
-                        partitionKey: partitionKeys[StatisticsComputeRateLimitPolicy](context),
-                        factory: _ => new FixedWindowRateLimiterOptions
-                        {
-                            PermitLimit = 60,
-                            Window = TimeSpan.FromMinutes(1),
-                            QueueLimit = 0,
-                        }
-                    )
-            );
 
             // A run that finds the tenant already running its limit waits its turn, oldest first, and
             // one past the queue is refused. A queued run has read nothing, so it holds only its
@@ -627,54 +621,6 @@ public static class ServiceRegistrationExtensions
                             PermitLimit = 60,
                             Window = TimeSpan.FromMinutes(1),
                             SegmentsPerWindow = 6,
-                            QueueLimit = 0,
-                        }
-                    )
-            );
-
-            // A clock polls its alerts every 10 seconds from each screen it is open on, so a face on
-            // a few dozen screens shares one bucket; a receipt is one press per alarm.
-            options.AddPolicy(
-                NoAccountAlertsRateLimitPolicy,
-                context =>
-                    RateLimitPartition.GetFixedWindowLimiter(
-                        partitionKey: partitionKeys[NoAccountAlertsRateLimitPolicy](context),
-                        factory: _ => new FixedWindowRateLimiterOptions
-                        {
-                            PermitLimit = 300,
-                            Window = TimeSpan.FromMinutes(1),
-                            QueueLimit = 0,
-                        }
-                    )
-            );
-
-            // A clock reads its values every minute and its chart every five from each screen it is
-            // open on, so a face on a few dozen screens fits; the editor's preview is not limited here.
-            options.AddPolicy(
-                ClockFaceDataRateLimitPolicy,
-                context =>
-                    RateLimitPartition.GetFixedWindowLimiter(
-                        partitionKey: partitionKeys[ClockFaceDataRateLimitPolicy](context),
-                        factory: _ => new FixedWindowRateLimiterOptions
-                        {
-                            PermitLimit = 120,
-                            Window = TimeSpan.FromMinutes(1),
-                            QueueLimit = 0,
-                        }
-                    )
-            );
-
-            // A press is a person at the screen holding a button, so a face gets a few presses for each
-            // alarm, not the polling budget of NoAccountAlertsRateLimitPolicy.
-            options.AddPolicy(
-                ClockAlertActionsRateLimitPolicy,
-                context =>
-                    RateLimitPartition.GetFixedWindowLimiter(
-                        partitionKey: partitionKeys[ClockAlertActionsRateLimitPolicy](context),
-                        factory: _ => new FixedWindowRateLimiterOptions
-                        {
-                            PermitLimit = 30,
-                            Window = TimeSpan.FromMinutes(1),
                             QueueLimit = 0,
                         }
                     )
@@ -1459,9 +1405,10 @@ public static class ServiceRegistrationExtensions
         // scheduled poller agree on which (tenant, connector) keys are in flight.
         services.TryAddSingleton<TenantRunGuard>();
         services.TryAddSingleton<ConnectorResponseCaptureStore>();
-        // Singleton: holds the in-memory job registry so a reset started by one request can be
-        // polled by later requests. Creates its own DI scopes for the scoped reset engine.
+        // Singleton: holds the resets this process is running, so a cancel request stops one at once.
         services.AddSingleton<IConnectorCursorResetJobService, ConnectorCursorResetJobService>();
+        // Stryker disable once Statement : only ScheduledJobRegistrationTests resolves the registrations, an integration test Stryker.NET does not run
+        services.AddScheduledJob<ConnectorCursorResetJob>();
 
         // Connector runtime
         services.AddBaseConnectorServices();

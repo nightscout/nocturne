@@ -544,7 +544,7 @@ public class ClockGlucoseDto
     /// <summary>Trend arrow direction name (e.g. "Flat", "FortyFiveUp"), or null.</summary>
     public string? Direction { get; set; }
 
-    /// <summary>Glucose delta in mg/dL over the last reading interval, or null.</summary>
+    /// <summary>The server's change over 5 minutes in mg/dL, or null when no recent reading gives one.</summary>
     public double? Delta { get; set; }
 
     /// <summary>Origin data source identifier (used to surface demo data), or null.</summary>
@@ -553,8 +553,8 @@ public class ClockGlucoseDto
     /// <summary>
     /// The server's classification of the newest reading: against the tenant's thresholds when the face itself
     /// reads <c>alerts.read</c> (it shows alerts or trackers) and its owner may still give it, otherwise against
-    /// the defaults. A read on a public share host always gets the defaults. Null on the older reading, and when
-    /// the reading could not be classified.
+    /// the defaults. A read on a public share host always gets the defaults. Null when the reading could not be
+    /// classified.
     /// </summary>
     public GlucoseStatus? Status { get; set; }
 }

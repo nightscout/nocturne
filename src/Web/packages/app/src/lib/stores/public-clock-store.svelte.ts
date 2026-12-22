@@ -34,7 +34,7 @@ import {
   faceReadsData,
   type ClockFaceDataSource,
 } from "#lib/components/clock/clock-face-data.svelte.js";
-import { glucoseDelta, type ClockGlucoseSource } from "./realtime-store.svelte";
+import type { ClockGlucoseSource } from "./realtime-store.svelte";
 
 /** Glucose only changes every ~5 min, so a 30s poll keeps a public clock current cheaply. */
 const POLL_INTERVAL_MS = 30_000;
@@ -76,7 +76,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   /** Alarms firing now, for a face that shows alerts; empty otherwise. */
   alerts = $state.raw<ClockAlertDto[]>([]);
 
-  /** Most recent readings, newest first (the endpoint returns the latest two). */
+  /** Most recent readings, newest first (the endpoint returns the latest one). */
   private readings = $state.raw<ClockGlucoseDto[]>([]);
 
   /** True once the first poll has completed (success or failure), to gate the loading UI. */
@@ -100,9 +100,7 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   status = $derived(this.readings[0]?.status);
   demoMode = $derived(this.readings.some((r) => r.dataSource === "demo-service"));
 
-  bgDelta = $derived(
-    glucoseDelta(this.readings[0]?.delta, this.readings[0]?.mgdl, this.readings[1]?.mgdl)
-  );
+  bgDelta = $derived(this.readings[0]?.delta ?? null);
 
   /** Begin polling. No-op during SSR. */
   async start(): Promise<void> {
