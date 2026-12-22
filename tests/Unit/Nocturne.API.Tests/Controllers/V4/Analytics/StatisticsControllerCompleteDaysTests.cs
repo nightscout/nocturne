@@ -175,7 +175,16 @@ public partial class StatisticsControllerTests
         SetupAucklander(BolusesFromThe12thToThisMorning(), temps: [HalfHourTemp(11, 12)]);
 
         (await CompleteDaysAsync(start: AucklandAt(12, 6)))
-            .Should().Be(((double?)30, 2), "the temp basal of the 11th is read, but the 12th is not read from its midnight");
+            .Should().Be(((double?)30, 2), "the temp basal of the 11th starts before the window, so nothing shows that the 12th is whole");
+    }
+
+    [Fact]
+    public async Task CompleteDayAverage_LeavesOutTheFirstDayOfTheWindowThoughATempBasalIsReadBeforeIt()
+    {
+        SetupAucklander(
+            [NoonBolus(10), NoonBolus(11), .. BolusesFromThe12thToThisMorning()], temps: [HalfHourTemp(9, 12)]);
+
+        (await CompleteDaysAsync()).Should().Be(((double?)30, 4), "the 11th to the 14th have records on both sides in the window");
     }
 
     [Fact]

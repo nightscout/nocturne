@@ -14,11 +14,10 @@ public static class CompleteDayDose
     /// <paramref name="insulin"/> and <paramref name="basal"/> over a window from <paramref name="startUtc"/>.
     /// </summary>
     /// <remarks>
-    /// A day counts when it is over, starts in the window, has an exact basal
-    /// (<see cref="DeliveredBasal.IsEstimatedWithin"/>) and holds a bolus, and the days before and after it hold a record of
-    /// insulin. A day on which an uploader starts or stops has no such neighbour: the schedule fills its basal, so only that
-    /// shows that boluses are missing. Every record is of the window, so a day whose next day has one lies wholly in it.
-    /// A hole inside one day, with records on both sides, is not seen.
+    /// A day counts when it is over, has an exact basal (<see cref="DeliveredBasal.IsEstimatedWithin"/>) and holds a bolus,
+    /// and the days before and after it hold a record of insulin that starts in the window, so the day lies wholly in it. A
+    /// day on which an uploader starts or stops has no such neighbour: the schedule fills its basal, so only that shows that
+    /// boluses are missing. A hole that holds no whole local day is not seen, and can lower the one or two days it touches.
     /// </remarks>
     public static void AddTo(
         DailyBasalBolusRatioResponse ratios,
@@ -32,7 +31,8 @@ public static class CompleteDayDose
         HashSet<DateOnly> DaysOf(IEnumerable<long> mills) => [.. mills.Select(at => LocalSlotBinning.LocalDay(at, timeZone))];
 
         var withBolus = DaysOf(insulin.ManualBoluses.Concat(insulin.AlgorithmBoluses).Where(b => b.Insulin > 0).Select(b => b.Mills));
-        var recorded = DaysOf(insulin.TempBasals.Select(t => t.StartMills)
+        // The temp basals are read from before the window, for one that runs into it.
+        var recorded = DaysOf(insulin.TempBasals.Select(t => t.StartMills).Where(at => at >= startUtc.ToMills())
             .Concat(insulin.BasalInjections.Where(i => i.Units > 0).Select(i => i.Mills)));
         recorded.UnionWith(withBolus);
 
@@ -40,7 +40,6 @@ public static class CompleteDayDose
         {
             var (start, end) = (LocalSlotBinning.DayStartMills(day, timeZone), LocalSlotBinning.DayStartMills(day.AddDays(1), timeZone));
             return day < today
-                && start >= startUtc.ToMills()
                 && withBolus.Contains(day)
                 && recorded.Contains(day.AddDays(-1))
                 && recorded.Contains(day.AddDays(1))
