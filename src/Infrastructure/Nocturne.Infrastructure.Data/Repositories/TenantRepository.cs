@@ -66,6 +66,7 @@ public class TenantRepository : ITenantRepository
             ShareTokenSetAt = tenant.ShareTokenSetAt,
         };
         lease.Context.Tenants.Add(entity);
+        lease.Context.NoteInserted(entity.Id);
         if (tenant.DemoConfig is { } demo)
         {
             lease.Context.TenantDemoConfigs.Add(new TenantDemoConfigEntity

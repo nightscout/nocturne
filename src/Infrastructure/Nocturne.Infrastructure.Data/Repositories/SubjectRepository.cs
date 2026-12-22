@@ -120,6 +120,7 @@ public class SubjectRepository : ISubjectRepository
         if (subject.EmailConfirmedAt is { } confirmedAt)
             entity.ConfirmEmail(subject.Email, NocturneDbContext.AtStoredPrecision(confirmedAt));
         db.Subjects.Add(entity);
+        db.NoteInserted(entity.Id);
 
         if (subject.RoleNames is { Count: > 0 } names)
         {
