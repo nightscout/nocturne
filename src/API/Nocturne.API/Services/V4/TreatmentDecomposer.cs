@@ -1382,9 +1382,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// that removes rows needs none of this: the record's own write drops such a row first (<see cref="TakenOverRows"/>).
     /// </summary>
     /// <remarks>
-    /// It runs once the re-typed treatments are stored and only for those not refused, so what write-back sent of
-    /// one is not cleared from the row while no other row holds the treatment's id. Until then, and when it does
-    /// not run, the row stays under the re-typed treatment's id.
+    /// It runs once the batch is stored, since a row leaves the re-typed treatment's id only when another row of that
+    /// treatment holds it. A part can be left out without a refusal: another record of the batch holds its sync key,
+    /// or the user deleted it. Until then, and when it does not run, the row stays under the re-typed treatment's
+    /// id. Meal carbs keyed apart from their bolus are never under that id, so they are not handed over.
     /// </remarks>
     /// <returns>The table and the former legacy id of each row handed over.</returns>
     private async Task<IReadOnlySet<(Type Model, string LegacyId)>> HandOverTakenRowsAsync(
@@ -1400,8 +1401,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var left = absent.Tables
             .SelectMany(table => stored.Records.GetValueOrDefault(table.Key, [])
                 .Where(r => r.LegacyId is { } id && table.Value.Contains(id)))
-            .Concat(absent.MealCarbs.Values)
-            .DistinctBy(r => r.Id)
             .ToDictionary(r => r.Id);
         if (left.Count == 0)
             return handedOver;
@@ -1449,9 +1448,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     && ((kinds.GetValueOrDefault(id) ?? []).Except(w.Classification.Tables).Any(t => !handedOver.Contains((t, id)))
                         || (!w.Classification.WritesSpan && stored.SpanKeys.ContainsKey(id))))
                 .Select(w => w.Treatment.Id!),
-            .. models.AbsentMealCarbs
-                .Where(meal => !handedOver.Contains((typeof(V4Models.CarbIntake), meal.Value.LegacyId!)))
-                .Select(meal => meal.Key),
+            .. models.AbsentMealCarbs.Keys,
         ];
     }
 

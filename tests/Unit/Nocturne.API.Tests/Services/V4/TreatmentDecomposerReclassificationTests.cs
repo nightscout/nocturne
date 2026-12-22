@@ -634,9 +634,8 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         (await DeletedRowsAsync()).Should().Be(0);
     }
 
-    /// <summary>A row a live write made, whose sends name the documents of the treatment it no longer holds.</summary>
-    [Fact]
-    public async Task A_row_an_import_hands_to_another_record_keeps_nothing_of_the_sends_of_the_retyped_one()
+    /// <summary>The carbs of "retyped", which write-back sent.</summary>
+    private async Task SeedSentCarbsAsync()
     {
         _context.CarbIntakes.Add(new CarbIntakeEntity
         {
@@ -646,12 +645,82 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         });
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
+    }
+
+    private async Task<(string? LegacyId, double Carbs, bool WrittenLive, string? Sent)> OnlyCarbsAsync()
+    {
+        _context.ChangeTracker.Clear();
+        var row = await _context.CarbIntakes.AsNoTracking().SingleAsync();
+        return (row.LegacyId, row.Carbs, row.WrittenLive, row.WriteBackSentFingerprint);
+    }
+
+    /// <summary>What write-back sent of the re-typed treatment names documents the row no longer holds.</summary>
+    [Fact]
+    public async Task A_row_an_import_hands_to_another_record_keeps_nothing_of_the_sends_of_the_retyped_one()
+    {
+        await SeedSentCarbsAsync();
 
         await ImportAsync(RetypedNote("retyped"), Carbs("new-carbs", "aaps", "sync-1", grams: 45));
 
+        (await OnlyCarbsAsync()).Should().Be(("new-carbs", 45d, false, (string?)null));
+    }
+
+    /// <summary>
+    /// The re-typed treatment's note takes the sync key of its stored carbs, which the other record's note holds too,
+    /// so the batch stores the other's alone.
+    /// </summary>
+    [Fact]
+    public async Task An_import_leaves_the_row_under_the_retyped_id_when_the_other_records_note_takes_the_place_of_its_note()
+    {
+        await SeedSentCarbsAsync();
+        var other = Carbs("new-carbs", "aaps", "sync-1", grams: 45);
+        other.Notes = "lunch";
+
+        var result = await ImportAsync(RetypedNote("retyped"), other);
+
+        result.Rejected.Should().BeEmpty();
+        (await OnlyCarbsAsync()).Should().Be(("retyped", 45d, true, "sent-as-retyped"));
+        (await _context.Notes.AsNoTracking().SingleAsync()).LegacyId.Should().Be("new-carbs");
+    }
+
+    [Fact]
+    public async Task An_import_leaves_the_row_under_the_retyped_id_when_the_user_deleted_its_note()
+    {
+        await SeedSentCarbsAsync();
+        var deleted = new NoteEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "retyped", DataSource = "aaps", Text = "re-typed",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, DeletedAt = DateTime.UtcNow,
+        };
+        _context.Notes.Add(deleted);
+        _context.Entry(deleted).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
+        await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
-        var row = await _context.CarbIntakes.AsNoTracking().SingleAsync();
-        (row.LegacyId, row.WrittenLive, row.WriteBackSentFingerprint).Should().Be(("new-carbs", false, (string?)null));
+
+        var result = await ImportAsync(RetypedNote("retyped"), Carbs("new-carbs", "aaps", "sync-1", grams: 45));
+
+        result.Rejected.Should().BeEmpty();
+        (await OnlyCarbsAsync()).Should().Be(("retyped", 45d, true, "sent-as-retyped"));
+        (await _context.Notes.CountAsync()).Should().Be(0);
+    }
+
+    /// <summary>
+    /// The carbs are under an id of their own, and join the group of the record written onto them, so a later pull of
+    /// the meal does not find them.
+    /// </summary>
+    [Fact]
+    public async Task An_import_leaves_meal_carbs_keyed_apart_under_their_own_id_when_a_record_takes_their_row()
+    {
+        await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs", carbsSync: "sync-1", carbsSent: true);
+
+        await ImportAsync(InsulinAlone("meal-keyed"), Carbs("new-carbs", "loop", "sync-1", grams: 45));
+
+        (await OnlyCarbsAsync()).Should().Be(("meal-keyed-carbs", 45d, true, (string?)null));
+
+        using (NightscoutPull.Begin())
+            await Decomposer().DecomposeBatchAsync([InsulinAlone("meal-keyed")], WriteOrigin.Live);
+
+        (await StoredCarbsAsync()).Should().Equal(("meal-keyed-carbs", 45));
     }
 
     [Fact]

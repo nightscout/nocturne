@@ -173,6 +173,10 @@ public abstract class DecomposedTreatmentTable(Type model)
     /// <summary>Moves this source's live rows and user tombstones from one legacy id to another.</summary>
     internal abstract Task<int> RekeyAsync(NocturneDbContext db, string source, string from, string to, CancellationToken ct);
 
+    /// <summary>The ids of <paramref name="legacyIds"/>, in any case, that a live row not among <paramref name="except"/> holds.</summary>
+    internal abstract Task<List<string>> LiveLegacyIdsBesideAsync(
+        NocturneDbContext db, string[] legacyIds, Guid[] except, CancellationToken ct);
+
     /// <summary>Stages <see cref="IDecomposedTreatmentKeys.HandOverAsync"/> for this table's rows, and answers those it moves.</summary>
     internal abstract Task<IReadOnlyList<Guid>> StageHandoverAsync(
         NocturneDbContext db, IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct);
@@ -335,6 +339,10 @@ internal sealed class DecomposedTreatmentTable<T>(
 
     internal override Task<int> RekeyAsync(NocturneDbContext db, string source, string from, string to, CancellationToken ct)
         => BlockingRows(db).FromSource(source, [from]).ExecuteUpdateAsync(u => u.SetProperty(e => e.LegacyId, LegacyIdCase.Stored(to)), ct);
+
+    internal override Task<List<string>> LiveLegacyIdsBesideAsync(
+        NocturneDbContext db, string[] legacyIds, Guid[] except, CancellationToken ct)
+        => Under(db, legacyIds).AsNoTracking().Where(e => !except.Contains(e.Id)).Select(e => e.LegacyId!).ToListAsync(ct);
 
     internal override async Task<IReadOnlyList<Guid>> StageHandoverAsync(
         NocturneDbContext db, IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct)

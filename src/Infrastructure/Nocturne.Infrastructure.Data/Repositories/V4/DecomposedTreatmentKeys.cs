@@ -249,26 +249,76 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     /// <inheritdoc />
     /// <remarks>
     /// Saved through the change tracker, which stamps the row as updated: a v3 history reader follows the update
-    /// stamp, and would otherwise keep the record under its old id.
+    /// stamp, and would otherwise keep the record under its old id. A row stored under a new id between the read and
+    /// the save fails the whole save. The second attempt reads that id as held, so only its own row stays; when
+    /// that one fails too, every row stays.
     /// </remarks>
     public async Task<IReadOnlySet<Guid>> HandOverAsync(
         IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct = default)
     {
-        var moved = new HashSet<Guid>();
         if (handovers.Count == 0)
-            return moved;
+            return new HashSet<Guid>();
 
-        await using var db = await contexts.CreateAsync(ct);
-        foreach (var table in DecomposedTreatmentTables.All)
+        for (var retried = false; ; retried = true)
         {
-            var rows = handovers.Where(h => h.Model == table.Model).ToList();
-            if (rows.Count > 0)
-                moved.UnionWith(await table.StageHandoverAsync(db, rows, ct));
+            try
+            {
+                return await TryHandOverAsync(handovers, ct);
+            }
+            catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+            {
+                if (retried)
+                    return new HashSet<Guid>();
+            }
         }
+    }
 
-        if (moved.Count > 0)
-            await db.SaveChangesAsync(ct);
-        return moved;
+    /// <summary>
+    /// One attempt of <see cref="HandOverAsync"/>, in one transaction under <see cref="WriteBackSentStamp.LockAsync"/>,
+    /// so no stamp of the record a row leaves lands on the row after its sends are cleared.
+    /// </summary>
+    private async Task<IReadOnlySet<Guid>> TryHandOverAsync(
+        IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                await WriteBackSentStamp.LockAsync(db, token);
+                var heldElsewhere = await HeldBesideAsync(db, handovers, token);
+                var moved = new HashSet<Guid>();
+                foreach (var table in DecomposedTreatmentTables.All)
+                {
+                    var rows = handovers
+                        .Where(h => h.Model == table.Model && heldElsewhere.Contains(LegacyIdCase.Stored(h.From)!)).ToList();
+                    if (rows.Count > 0)
+                        moved.UnionWith(await table.StageHandoverAsync(db, rows, token));
+                }
+
+                if (moved.Count > 0)
+                    await db.SaveChangesAsync(token);
+                return moved;
+            },
+            standsWithoutCheck: moved => moved.Count == 0,
+            ct: ct);
+    }
+
+    /// <summary>
+    /// The ids <paramref name="handovers"/> take rows from that a live row or treatment span beside those rows
+    /// holds.
+    /// </summary>
+    private static async Task<IReadOnlySet<string>> HeldBesideAsync(
+        NocturneDbContext db, IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct)
+    {
+        var from = LegacyIdCase.LookupForms(handovers.Select(h => h.From));
+        Guid[] leaving = [.. handovers.Select(h => h.RowId)];
+        var held = await TreatmentSpans(db).AsNoTracking()
+            .Where(s => s.LegacyId != null && from.Contains(s.LegacyId))
+            .Select(s => s.LegacyId!)
+            .ToListAsync(ct);
+        foreach (var table in DecomposedTreatmentTables.All)
+            held.AddRange(await table.LiveLegacyIdsBesideAsync(db, from, leaving, ct));
+        return held.Select(id => LegacyIdCase.Stored(id)!).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <inheritdoc />

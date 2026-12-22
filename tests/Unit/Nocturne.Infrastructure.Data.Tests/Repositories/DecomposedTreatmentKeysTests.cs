@@ -261,7 +261,7 @@ public class DecomposedTreatmentKeysTests : IDisposable
         (row.WrittenLive, row.WriteBackSentFingerprint) = (true, "sent");
         var other = Carbs("other", Uploader);
         (other.WrittenLive, other.WriteBackSentFingerprint) = (true, "sent-other");
-        await StoreAsync(_tenant, row, other);
+        await StoreAsync(_tenant, row, other, Note("old", Uploader));
 
         var moved = await Keys(_tenant).HandOverAsync([Handover(row, "old", "new")]);
 
@@ -279,9 +279,10 @@ public class DecomposedTreatmentKeysTests : IDisposable
     {
         var (toLive, toDeleted, moved) = (Carbs("a", Uploader), Carbs("b", Uploader), Carbs("c", Uploader));
         var theirs = Carbs("d", Uploader);
-        await StoreAsync(_tenant, toLive, toDeleted, moved, Carbs("live", Connector));
+        await StoreAsync(_tenant, toLive, toDeleted, moved, Carbs("live", Connector),
+            Note("a", Uploader), Note("b", Uploader), Note("before", Uploader));
         await DeleteAsync(_tenant, Carbs("user-deleted", Connector), byUser: true);
-        await StoreAsync(_otherTenant, theirs);
+        await StoreAsync(_otherTenant, theirs, Note("d", Uploader));
 
         var answer = await Keys(_tenant).HandOverAsync([
             Handover(toLive, "a", "live"), Handover(toDeleted, "b", "user-deleted"),
@@ -293,6 +294,32 @@ public class DecomposedTreatmentKeysTests : IDisposable
         (await db.CarbIntakes.Select(c => c.LegacyId).ToListAsync()).Should().BeEquivalentTo(["a", "b", "c", "live"]);
         await using var otherDb = _db.CreateContext(_otherTenant);
         (await otherDb.CarbIntakes.Select(c => c.LegacyId).ToListAsync()).Should().Equal("d");
+    }
+
+    /// <summary>The bolus and the carbs of one meal are both handed over, so neither holds the id for the other.</summary>
+    [Fact]
+    public async Task AHandoverLeavesRowsWhoseOldIdNothingElseHolds()
+    {
+        var carbs = Carbs("meal", Uploader);
+        (carbs.WrittenLive, carbs.WriteBackSentFingerprint) = (true, "sent");
+        var bolus = Bolus("meal", Uploader);
+        await StoreAsync(_tenant, carbs, bolus);
+        await DeleteAsync(_tenant, Note("meal", Uploader), byUser: true);
+        await StoreAsync(_otherTenant, Note("meal", Uploader));
+        LegacyIdHandover[] handovers =
+            [Handover(carbs, "meal", "new"), new(typeof(Nocturne.Core.Models.V4.Bolus), bolus.Id, "meal", "new")];
+
+        (await Keys(_tenant).HandOverAsync(handovers)).Should().BeEmpty();
+
+        await using (var db = _db.CreateContext(_tenant))
+        {
+            var kept = await db.CarbIntakes.SingleAsync();
+            (kept.LegacyId, kept.WrittenLive, kept.WriteBackSentFingerprint).Should().Be(("meal", true, "sent"));
+        }
+
+        await StoreAsync(_tenant, Override("meal", Uploader));
+
+        (await Keys(_tenant).HandOverAsync(handovers)).Should().BeEquivalentTo([carbs.Id, bolus.Id], "the span holds the id");
     }
 
     private static LegacyIdHandover Handover(CarbIntakeEntity row, string from, string to) =>
