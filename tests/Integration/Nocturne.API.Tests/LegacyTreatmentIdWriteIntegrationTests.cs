@@ -427,24 +427,22 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
         }
     }
 
+    /// <summary>The split is a person's, so later changes to the carbs at their source do not reach the half.</summary>
     [Fact]
-    public async Task SplittingAMealKeyedApart_LeavesTheConnectorsNextSendTheHalfToFind()
+    public async Task SplittingAMealKeyedApart_OutlastsTheConnectorsNextSend()
     {
         var client = CreateAuthenticatedClient();
         var at = DistinctTime();
         var id = await StoreMealAsync(MealOrigin.GlookoPair, at);
-        var carbsKey = "glooko_carbs_" + at.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
+        var suffix = at.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
         var split = Edited(id, at);
         split["preBolus"] = 15;
 
         var response = await client.PutAsJsonAsync($"/api/v1/treatments/{id}", split);
 
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
-        var half = (await CarbsAroundAsync()).Should().ContainSingle("the split moves the carbs and adds none").Which;
-        (half.Timestamp, half.Carbs).Should().Be((at.UtcDateTime.AddMinutes(15), 55.0));
-        (half.DataSource, half.SyncIdentifier).Should().Be(("glooko-connector", carbsKey));
+        await ShowsTheSplitAsync();
 
-        var suffix = at.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
         var resentGroup = Guid.CreateVersion7();
         await WithTenantScopeAsync(async sp =>
         {
@@ -452,21 +450,16 @@ public class LegacyTreatmentIdWriteIntegrationTests : ApiIntegrationTestBase
             return await sp.GetRequiredService<ICarbIntakeRepository>().BulkUpsertAsync([GlookoCarbs(at, suffix, resentGroup)], WriteOrigin.Live);
         });
 
-        var resent = (await CarbsAroundAsync()).Should().ContainSingle("the connector finds the half by its key and stores no second one").Which;
-        (resent.Id, resent.Timestamp, resent.Carbs).Should().Be(
-            (half.Id, at.UtcDateTime, 40.0), "the connector's record overwrites the edit, as it does that of a meal that is not split");
+        await ShowsTheSplitAsync();
 
-        response = await client.PutAsJsonAsync($"/api/v1/treatments/{id}", split);
-
-        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
-        (await TreatmentsAtAsync(at)).Should().ContainSingle().Which.Carbs.GetValueOrDefault().Should().Be(0);
-        (await TreatmentsAtAsync(at.AddMinutes(15))).Should().ContainSingle(t => t.Id == PreBolusSplit.CarbsId(id))
-            .Which.Carbs.Should().Be(55);
-
-        async Task<IReadOnlyList<V4Models.CarbIntake>> CarbsAroundAsync() =>
-            [.. (await WithTenantScopeAsync(sp => sp.GetRequiredService<ICarbIntakeRepository>().GetAsync(
-                at.UtcDateTime, at.UtcDateTime.AddMinutes(16), device: null, source: null, limit: 100, offset: 0, descending: true)))
-                .Where(c => c.SyncIdentifier == carbsKey || c.LegacyId == PreBolusSplit.CarbsId(id) || c.LegacyId == carbsKey)];
+        async Task ShowsTheSplitAsync()
+        {
+            var carbs = await WithTenantScopeAsync(sp => sp.GetRequiredService<ICarbIntakeRepository>().GetAsync(
+                at.UtcDateTime, at.UtcDateTime.AddMinutes(16), device: null, source: null, limit: 100, offset: 0, descending: true));
+            var half = carbs.Should().ContainSingle(c => c.LegacyId == PreBolusSplit.CarbsId(id) || c.LegacyId == "glooko_carbs_" + suffix).Which;
+            (half.LegacyId, half.Timestamp, half.Carbs).Should().Be((PreBolusSplit.CarbsId(id), at.UtcDateTime.AddMinutes(15), 55.0));
+            (await TreatmentsAtAsync(at)).Should().ContainSingle(t => t.Id == id).Which.Carbs.GetValueOrDefault().Should().Be(0);
+        }
     }
 
     [Theory]
