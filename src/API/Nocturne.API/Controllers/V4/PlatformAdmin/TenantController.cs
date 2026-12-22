@@ -577,7 +577,7 @@ public class TenantController : ControllerBase
 
     /// <summary>
     /// The owner <see cref="IsCallerTenantOwnerAsync"/> let through, for a write to read again under its locks; null
-    /// for the instance key. An owner's direct reason gives full access, and one who lost the role holds it no longer.
+    /// for the instance key. Full access in the direct reason is enough there, which is what the owner role gives.
     /// </summary>
     private CallerStanding? CallerAsOwner() =>
         HttpContext.GetAuthContext() is { SubjectId: { } subjectId, AuthType: not AuthType.InstanceKey }
