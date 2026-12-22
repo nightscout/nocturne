@@ -32,21 +32,35 @@ describe("alert notifications", () => {
     expect(created.create).toHaveBeenCalledWith("Urgent low", "52", "alert-a", false);
   });
 
-  it("raises the notice that a rule cannot run, with its text", () => {
-    raiseAlertNotification({
-      id: "n",
-      raisedOnDevice: true,
-      title: "Urgent low",
-      subtitle: NotificationLabel.AlertUnevaluableSubtitle,
-    } as InAppNotificationDto);
+  it.each([
+    {
+      id: "n1",
+      granted: ["alerts.readwrite"],
+      instruction: " Open the rule, check its settings, and save it.",
+    },
+    { id: "n2", granted: ["alerts.read"], instruction: "" },
+    { id: "n3", granted: undefined, instruction: "" },
+  ])(
+    "raises the notice that a rule cannot run, worded for a reader with $granted",
+    ({ id, granted, instruction }) => {
+      raiseAlertNotification(
+        {
+          id,
+          raisedOnDevice: true,
+          title: "Urgent low",
+          subtitle: NotificationLabel.AlertUnevaluableSubtitle,
+        } as InAppNotificationDto,
+        granted
+      );
 
-    expect(created.create).toHaveBeenCalledWith(
-      "Urgent low",
-      "This rule cannot run as set, so it sends no alerts. Open the rule, check its settings, and save it.",
-      "alert-n",
-      false
-    );
-  });
+      expect(created.create).toHaveBeenCalledWith(
+        "Urgent low",
+        `This rule cannot run as set, so it sends no alerts.${instruction}`,
+        `alert-${id}`,
+        false
+      );
+    }
+  );
 
   it("closes an alert's notification when the alert is archived", () => {
     raiseAlertNotification(alert("c"));

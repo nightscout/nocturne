@@ -100,6 +100,7 @@ internal sealed class ChatBotProvider(
     /// <param name="channelType">The target channel type (e.g. Discord DM, Telegram group).</param>
     /// <param name="destination">Platform-specific destination identifier (user/channel ID).</param>
     /// <param name="payload">The <see cref="AlertPayload"/> to deliver.</param>
+    /// <param name="recipient">What the recipient may change (<see cref="AlertChannelStates.RecipientOf"/>).</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="InvalidOperationException">
     /// Thrown when <c>WEB_URL</c>, the instance key, or the tenant slug is unavailable. See the
@@ -109,7 +110,7 @@ internal sealed class ChatBotProvider(
     /// Thrown when the web app does not accept the dispatch within <see cref="AlertDeliveryClient.Timeout"/>. The
     /// caller's own cancellation is not a timeout and propagates as cancellation.
     /// </exception>
-    public async Task SendAsync(Guid deliveryId, ChannelType channelType, string destination, AlertPayload payload, CancellationToken ct)
+    public async Task SendAsync(Guid deliveryId, ChannelType channelType, string destination, AlertPayload payload, ChatAlertRecipient recipient, CancellationToken ct)
     {
         // Internal address only — see the remarks on this type for why the public
         // base URL is not an acceptable substitute.
@@ -149,6 +150,7 @@ internal sealed class ChatBotProvider(
                     ChannelType = channelType,
                     Destination = destination,
                     Payload = payload,
+                    Recipient = recipient,
                     TenantSlug = tenantSlug,
                 }, options: DispatchJsonOptions),
             };

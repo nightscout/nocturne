@@ -256,14 +256,38 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         foreach (var table in DecomposedTreatmentTables.All)
         {
             stored.AddRange((await table.FingerprintsFromSourceAsync(db, source, ids, ct))
-                .Select(row => (row.LegacyId, new StoredFingerprint(row.Fingerprint, OnSpan: false))));
+                .Select(row => (row.LegacyId, new StoredFingerprint(row.Fingerprint, table.Model))));
         }
 
         stored.AddRange((await TreatmentSpans(db).FingerprintsFromSourceAsync(SourcedLegacyRows.Spans, source, ids, ct))
-            .Select(span => (span.LegacyId, new StoredFingerprint(span.Fingerprint, OnSpan: true))));
+            .Select(span => (span.LegacyId, new StoredFingerprint(span.Fingerprint, typeof(StateSpan)))));
 
         return stored.GroupBy(r => r.LegacyId, StringComparer.Ordinal).ToDictionary(
             g => g.Key, IReadOnlyList<StoredFingerprint> (g) => [.. g.Select(r => r.Fingerprint)], StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc />
+    public async Task MarkTempBasalsKeptForUnreadAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+    {
+        var ids = LegacyIdCase.LookupForms(legacyIds);
+        await using var db = await contexts.CreateAsync(ct);
+        await db.TempBasals
+            .Where(t => t.LegacyId != null && ids.Contains(t.LegacyId))
+            .ExecuteUpdateAsync(u => u.SetProperty(t => t.UpstreamFingerprint, StoredFingerprint.KeptForUnread), ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> GetTempBasalsKeptForUnreadAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+    {
+        var ids = LegacyIdCase.LookupForms(legacyIds);
+        await using var db = await contexts.CreateAsync(ct);
+        return (await db.TempBasals.AsNoTracking()
+                .Where(t => t.LegacyId != null && ids.Contains(t.LegacyId)
+                    && t.UpstreamFingerprint == StoredFingerprint.KeptForUnread)
+                .Select(t => t.LegacyId!)
+                .ToListAsync(ct))
+            .ToHashSet(StringComparer.Ordinal);
     }
 
     /// <inheritdoc />

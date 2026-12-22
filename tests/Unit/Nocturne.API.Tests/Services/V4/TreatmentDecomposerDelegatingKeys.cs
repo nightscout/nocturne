@@ -49,6 +49,13 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
         => keys.GetFingerprintsFromSourceAsync(source, legacyIds, ct);
 
+    public virtual Task MarkTempBasalsKeptForUnreadAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+        => keys.MarkTempBasalsKeptForUnreadAsync(legacyIds, ct);
+
+    public virtual Task<IReadOnlySet<string>> GetTempBasalsKeptForUnreadAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+        => keys.GetTempBasalsKeptForUnreadAsync(legacyIds, ct);
+
     public virtual Task StampUnfingerprintedAsync(
         string source, IReadOnlyDictionary<string, string> fingerprints, CancellationToken ct = default)
         => keys.StampUnfingerprintedAsync(source, fingerprints, ct);

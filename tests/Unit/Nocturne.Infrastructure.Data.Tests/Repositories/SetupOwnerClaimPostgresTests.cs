@@ -50,7 +50,11 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         {
             db.OidcProviders.Add(new OidcProviderEntity
             {
-                Id = provider, Name = "Keycloak", IssuerUrl = Issuer(provider), ClientId = $"c-{provider:N}", IsEnabled = true,
+                Id = provider,
+                Name = "Keycloak",
+                IssuerUrl = Issuer(provider),
+                ClientId = $"c-{provider:N}",
+                IsEnabled = true,
             });
             await db.SaveChangesAsync();
         }
@@ -112,10 +116,8 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         (await RecordAsync(site.Tenant)).Should().BeNull();
     }
 
-    [Fact]
-    public async Task An_adoption_that_read_before_a_claim_committed_is_retried_and_refused()
+    private async Task<(TenantMembershipRepository Members, SubjectRepository Subjects, Guid Holder, Guid Identity)> AdoptableAsync(Site site)
     {
-        var site = await SiteAsync("adopt");
         var members = new TenantMembershipRepository(site.Seeding, AccountLinkRoutes.Off);
         await members.SeedRolesAsync(site.Tenant, Ct);
         var ownerRole = (await members.FindRoleIdBySlugAsync(site.Tenant, RoleSeeds.Owner, Ct))!.Value;
@@ -126,6 +128,34 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         var holder = await seedingSubjects.CreateAsync(new NewSubject("Holder"), Ct);
         var identity = await seedingSubjects.AddOidcIdentityAsync(
             new NewSubjectOidcIdentity(holder, site.Provider, $"ext-{Guid.NewGuid():N}", Issuer(site.Provider), null, DateTime.UtcNow), Ct);
+        return (members, seedingSubjects, holder, identity);
+    }
+
+    [Fact]
+    public async Task An_adoption_whose_deletion_row_is_refused_moves_nothing()
+    {
+        var site = await SiteAsync("adopt-row");
+        var (members, subjects, holder, identity) = await AdoptableAsync(site);
+
+        await using (await RowRefusal.OfSubjectDeletedAsync(database.MigratorConnectionString, site.Owner))
+        {
+            var adopt = () => new SubjectRepository(site.Runtime, AccountLinkRoutes.Off, time: TimeProvider.System)
+                .AdoptForSetupAsync(site.Owner, holder, identity, site.Slug, Ct);
+
+            await adopt.Should().ThrowAsync<DbUpdateException>();
+        }
+
+        (await members.FindMemberAsync(site.Tenant, holder, Ct)).Should().BeNull();
+        (await members.FindMemberAsync(site.Tenant, site.Owner, Ct)).Should().NotBeNull();
+        (await subjects.GetAsync(site.Owner, Ct)).Should().NotBeNull();
+        (await RecordAsync(site.Tenant)).Should().Be(site.Owner);
+    }
+
+    [Fact]
+    public async Task An_adoption_that_read_before_a_claim_committed_is_retried_and_refused()
+    {
+        var site = await SiteAsync("adopt");
+        var (members, seedingSubjects, holder, identity) = await AdoptableAsync(site);
         var (holding, held) = await ClaimHeldAsync(site, site.Owner);
         await using var _ = holding;
 
@@ -201,6 +231,118 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
             (await members.FindMemberAsync(site.Tenant, site.Owner, Ct)).Should().NotBeNull("a refused adoption keeps the owner-step subject");
         }
     }
+
+    /// <remarks>
+    /// An adoption ahead holds the holder's row and waits at the holder's membership lock, so the refresh
+    /// waits at the row. A refresh ahead is held after its claim, so the adoption waits at the row.
+    /// </remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_adoption_and_a_refresh_of_the_holders_session_at_once_leave_no_session_live(bool adoptFirst)
+    {
+        var site = await SiteAsync($"adopt-refresh-{adoptFirst}");
+        var (holder, identity) = await AdoptableHolderAsync(site);
+        var presented = SessionToken(holder);
+        await new EfFirstPartyTokenRepository(site.Seeding).CreateAsync(presented);
+
+        Task<bool> adoption;
+        Task<bool> refresh;
+        if (adoptFirst)
+        {
+            await using var holding = Context(database.AppConnectionString, Guid.Empty);
+            await using var held = await holding.Database.BeginTransactionAsync();
+            await holding.LockMembershipAsync(site.Tenant, holder, Ct);
+            adoption = AdoptAsync(site, holder, identity);
+            await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 1, adoption);
+            refresh = new EfFirstPartyTokenRepository(site.Seeding).TryRotateAsync(presented.Id, SessionToken(holder));
+            await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 2, adoption, refresh);
+            await held.RollbackAsync();
+        }
+        else
+        {
+            var gate = new HoldAfterStatement(BeforeStatement.UpdateOf("refresh_tokens"));
+            var gated = new SuppliedContextFactory(
+                () => TestContexts.Context(database.AppConnectionString, Guid.Empty, [gate]));
+            refresh = new EfFirstPartyTokenRepository(gated).TryRotateAsync(presented.Id, SessionToken(holder));
+            await gate.Reached.Task.WaitAsync(Eventually.DefaultPatience);
+            adoption = AdoptAsync(site, holder, identity);
+            await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, adoption);
+            gate.Release.SetResult();
+        }
+
+        (await adoption.WaitAsync(Eventually.DefaultPatience)).Should().BeTrue();
+        (await refresh.WaitAsync(Eventually.DefaultPatience)).Should().Be(!adoptFirst);
+        await ShouldHoldOnlyEndedSessionsAsync(holder);
+    }
+
+    [Fact]
+    public async Task An_adoption_ends_a_sign_in_of_the_holder_that_commits_while_it_waits()
+    {
+        var site = await SiteAsync("adopt-sign-in");
+        var (holder, identity) = await AdoptableHolderAsync(site);
+        await using var signIn = Context(database.AppConnectionString, Guid.Empty);
+        await using var uncommitted = await signIn.Database.BeginTransactionAsync();
+        signIn.RefreshTokens.Add(new RefreshTokenEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TokenHash = Guid.NewGuid().ToString("N"),
+            SubjectId = holder,
+            OidcSessionId = "holder-session",
+            IssuedAt = DateTime.UtcNow,
+            ExpiresAt = DateTime.UtcNow.AddDays(7),
+        });
+        await signIn.SaveChangesAsync();
+
+        var adoption = AdoptAsync(site, holder, identity);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, adoption);
+        await uncommitted.CommitAsync();
+
+        (await adoption.WaitAsync(Eventually.DefaultPatience)).Should().BeTrue();
+        await ShouldHoldOnlyEndedSessionsAsync(holder);
+    }
+
+    /// <summary>Makes the site's setup owner its owner, and a subject the setup can adopt in its place.</summary>
+    private static async Task<(Guid Holder, Guid Identity)> AdoptableHolderAsync(Site site)
+    {
+        var members = new TenantMembershipRepository(site.Seeding, AccountLinkRoutes.Off);
+        await members.SeedRolesAsync(site.Tenant, Ct);
+        var ownerRole = (await members.FindRoleIdBySlugAsync(site.Tenant, RoleSeeds.Owner, Ct))!.Value;
+        (await members.AddMemberAsync(
+            new NewTenantMember(site.Tenant, site.Owner, [ownerRole]) { How = MembershipJoinHow.Setup, By = null }, Ct))
+            .Should().BeTrue();
+        var subjects = new SubjectRepository(site.Seeding, AccountLinkRoutes.Off, time: TimeProvider.System);
+        var holder = await subjects.CreateAsync(new NewSubject("Holder"), Ct);
+        var identity = await subjects.AddOidcIdentityAsync(
+            new NewSubjectOidcIdentity(holder, site.Provider, $"ext-{Guid.NewGuid():N}", Issuer(site.Provider), null, DateTime.UtcNow), Ct);
+        return (holder, identity);
+    }
+
+    private static Task<bool> AdoptAsync(Site site, Guid holder, Guid identity) =>
+        new SubjectRepository(site.Runtime, AccountLinkRoutes.Off, time: TimeProvider.System)
+            .AdoptForSetupAsync(site.Owner, holder, identity, site.Slug, Ct);
+
+    private async Task ShouldHoldOnlyEndedSessionsAsync(Guid holder)
+    {
+        await using var db = Context(database.AppConnectionString, Guid.Empty);
+        (await db.RefreshTokens.AsNoTracking().Where(t => t.SubjectId == holder).ToListAsync())
+            .Should().NotBeEmpty().And.OnlyContain(t => t.RevokedAt != null);
+    }
+
+    private static RefreshTokenRecord SessionToken(Guid subject) => new(
+        Id: Guid.CreateVersion7(),
+        TokenHash: Guid.NewGuid().ToString("N"),
+        SubjectId: subject,
+        OidcSessionId: "holder-session",
+        DeviceDescription: null,
+        IpAddress: null,
+        UserAgent: null,
+        IssuedAt: DateTime.UtcNow,
+        ExpiresAt: DateTime.UtcNow.AddDays(7),
+        RevokedAt: null,
+        RevokedReason: null,
+        ReplacedByTokenId: null,
+        LastUsedAt: null);
 
     [Fact]
     public async Task The_claim_takes_the_setup_lock_of_its_tenant()

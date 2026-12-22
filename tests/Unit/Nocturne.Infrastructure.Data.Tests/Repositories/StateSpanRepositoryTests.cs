@@ -2421,7 +2421,7 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task BulkUpsertAsync_ALinkedWrite_AnnouncesTheWriteAgainAfterTheLink()
+    public async Task BulkUpsertAsync_ALinkedWrite_AnnouncesTheWriteOnceAfterTheLink()
     {
         var order = new List<string>();
         var changes = new OrderRecordingChanges(order);
@@ -2435,7 +2435,28 @@ public class StateSpanRepositoryTests : IDisposable
 
         await repository.BulkUpsertAsync([Span(StateSpanCategory.Override, "Custom", 9, "ov-linked")], WriteOrigin.Live);
 
-        order.Should().Equal("reported", "linked", "reported");
+        order.Should().Equal("linked", "reported");
+    }
+
+    [Fact]
+    public async Task BulkUpsertAsync_AWriteThatReplacesAStoredSpan_NamesBothSpansTheLinkMoved()
+    {
+        await _repository.BulkUpsertAsync([Span(StateSpanCategory.Override, "Custom", 9, "ov-held")], WriteOrigin.Live);
+        var held = (await LiveRowsAsync())["ov-held"].Id;
+        var changes = new RecordingRecordChanges();
+        _mockDedup
+            .Setup(d => d.DeduplicateBatchAsync(
+                It.IsAny<RecordType>(), It.IsAny<IReadOnlyList<DeduplicationInput>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DeduplicationBatchResult(0, 0, 0, 0) { Hidden = [held] });
+        var repository = new StateSpanRepository(
+            _context.AsFactory(), _mockDedup.Object, _auditContext, _logger.Object, changes);
+
+        await repository.BulkUpsertAsync([Span(StateSpanCategory.Exercise, "Running", 9, "ex-new")], WriteOrigin.Live);
+
+        var change = changes.Changes.Should().ContainSingle().Subject;
+        change.Created.Cast<StateSpan>().Should().ContainSingle().Which.OriginalId.Should().Be("ex-new");
+        change.Hidden.Should().Equal(held);
+        change.Replaced.Cast<StateSpan>().Should().ContainSingle().Which.RecordId.Should().Be(held);
     }
 
     [Fact]

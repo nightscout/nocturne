@@ -10,7 +10,8 @@ import {
 import { decodeActionValue, encodeTenantKey } from "../lib/action-value.js";
 import { MissingTherapySetting, type ActiveExcursionResponse } from "@nocturne/api-client";
 import { CARD_TEXT } from "../lib/alert-card-text.js";
-import type { AlertPayload } from "../types.js";
+import { MISSING_SETTING_PHRASES } from "../lib/missing-setting-text.js";
+import type { AlertPayload, AlertRecipient } from "../types.js";
 
 const TENANT = "018f2a1b-3c4d-7000-8000-a1b2c3d4e5f6";
 const EXCURSION = "33333333-3333-3333-3333-333333333333";
@@ -71,6 +72,9 @@ describe("AlertCard button values", () => {
 });
 
 describe("AlertCard for a rule that cannot run", () => {
+  const owner: AlertRecipient = { canSetTherapy: true, canChangeRule: true, hasFullAccess: true };
+  const writer: AlertRecipient = { canSetTherapy: true, canChangeRule: true, hasFullAccess: false };
+  const caretaker: AlertRecipient = { canSetTherapy: false, canChangeRule: true, hasFullAccess: false };
   const notice: AlertPayload = {
     ...payload,
     kind: "unevaluable",
@@ -81,7 +85,7 @@ describe("AlertCard for a rule that cannot run", () => {
   };
 
   it("names the rule, says it cannot run, and shows no reading or action", () => {
-    const card = AlertCard({ payload: notice });
+    const card = AlertCard({ payload: notice, recipient: caretaker });
 
     expect(cardTitle(card)).toBe("CRITICAL: Urgent low");
     expect(cardTexts(card)).toEqual([
@@ -92,7 +96,7 @@ describe("AlertCard for a rule that cannot run", () => {
   });
 
   it("says a rule whose repeat settings cannot run sends each alert one time", () => {
-    const card = AlertCard({ payload: { ...notice, kind: "repeat_unevaluable" } });
+    const card = AlertCard({ payload: { ...notice, kind: "repeat_unevaluable" }, recipient: caretaker });
 
     expect(cardTexts(card)).toEqual([
       "This rule sends alerts, but its repeat settings cannot run as set, so it sends each alert one time only. Open the rule, check its settings, and save it.",
@@ -101,7 +105,7 @@ describe("AlertCard for a rule that cannot run", () => {
   });
 
   it("says the first alert of a rule with no level 0 channel that sends goes to the next level", () => {
-    const card = AlertCard({ payload: { ...notice, kind: "no_level_zero_channel" } });
+    const card = AlertCard({ payload: { ...notice, kind: "no_level_zero_channel" }, recipient: caretaker });
 
     expect(cardTitle(card)).toBe("CRITICAL: Urgent low");
     expect(cardTexts(card)).toEqual([
@@ -112,18 +116,72 @@ describe("AlertCard for a rule that cannot run", () => {
   });
 
   it.each([
+    ["who cannot change the rule", { canSetTherapy: true, canChangeRule: false, hasFullAccess: false }],
+    ["who is not known", undefined],
+  ])("tells a recipient %s only what is wrong with the rule", (_who, recipient) => {
+    const text = (kind: AlertPayload["kind"]) => cardTexts(AlertCard({ payload: { ...notice, kind }, recipient }));
+
+    expect(text("unevaluable")).toEqual(["This rule cannot run as set, so it sends no alerts."]);
+    expect(text("partly_unevaluable")).toEqual([
+      "This rule sends alerts, but its auto-resolve or smart snooze conditions cannot run as set.",
+    ]);
+    expect(text("repeat_unevaluable")).toEqual([
+      "This rule sends alerts, but its repeat settings cannot run as set, so it sends each alert one time only.",
+    ]);
+    expect(text("no_level_zero_channel")).toEqual([
+      "No level 0 channel of this rule sends, so the first alert goes to the next level that has a channel that sends.",
+    ]);
+    expect(text("forecast_off")).toEqual([CARD_TEXT.forecastOff]);
+  });
+
+  it.each([
     [MissingTherapySetting.Sensitivity, "no insulin sensitivity", "Set the insulin sensitivity in the therapy profile."],
     [MissingTherapySetting.CarbRatio, "no carb ratio", "Set a carb ratio in the therapy profile."],
-  ])("names the setting a rule's forecast lacks: %s", (missingSetting, phrase, help) => {
-    const card = AlertCard({ payload: { ...notice, kind: "forecast_off", missingSetting } });
+    [
+      MissingTherapySetting.InsulinActionTime,
+      "no insulin action time",
+      "Set a rapid-acting insulin and its action time in Devices.",
+    ],
+  ])("tells an owner what to set when a rule's forecast lacks a setting: %s", (missingSetting, phrase, help) => {
+    const card = AlertCard({ payload: { ...notice, kind: "forecast_off", missingSetting }, recipient: owner });
 
     expect(cardTexts(card)).toEqual([
       `This rule uses the glucose forecast. Forecast off: ${phrase} set. ${help}`,
     ]);
   });
 
+  it("sends a therapy writer without full access to the patient record for the insulin", () => {
+    const text = (missingSetting: MissingTherapySetting) =>
+      cardTexts(AlertCard({ payload: { ...notice, kind: "forecast_off", missingSetting }, recipient: writer }));
+
+    expect(text(MissingTherapySetting.InsulinActionTime)).toEqual([
+      "This rule uses the glucose forecast. Forecast off: no insulin action time set. Set a rapid-acting insulin and its action time in the patient record.",
+    ]);
+    expect(text(MissingTherapySetting.Sensitivity)).toEqual([
+      "This rule uses the glucose forecast. Forecast off: no insulin sensitivity set. Set the insulin sensitivity in the therapy profile.",
+    ]);
+  });
+
+  it.each([
+    ["who cannot set therapy", caretaker],
+    ["who is not known", undefined],
+  ])("tells a recipient %s only what is missing", (_who, recipient) => {
+    const text = (missingSetting?: MissingTherapySetting) =>
+      cardTexts(AlertCard({ payload: { ...notice, kind: "forecast_off", missingSetting }, recipient }));
+
+    for (const setting of Object.values(MissingTherapySetting)) {
+      expect(text(setting), setting).toEqual([
+        `This rule uses the glucose forecast. Forecast off: ${MISSING_SETTING_PHRASES[setting]} set.`,
+      ]);
+    }
+    const generic =
+      "This rule uses the glucose forecast, but there is no forecast because a therapy setting is not set.";
+    expect(text()).toEqual([generic]);
+    expect(text("future_setting" as MissingTherapySetting)).toEqual([generic]);
+  });
+
   it("says a rule that uses the forecast has none because a setting is not set", () => {
-    const card = AlertCard({ payload: { ...notice, kind: "forecast_off" } });
+    const card = AlertCard({ payload: { ...notice, kind: "forecast_off" }, recipient: owner });
 
     expect(cardTitle(card)).toBe("CRITICAL: Urgent low");
     expect(cardTexts(card)).toEqual([
@@ -136,13 +194,14 @@ describe("AlertCard for a rule that cannot run", () => {
   it("keeps the generic forecast text for a setting this build does not know", () => {
     const card = AlertCard({
       payload: { ...notice, kind: "forecast_off", missingSetting: "future_setting" as MissingTherapySetting },
+      recipient: owner,
     });
 
-    expect(cardTexts(card)).toEqual([CARD_TEXT.forecastOff]);
+    expect(cardTexts(card)).toEqual([`${CARD_TEXT.forecastOff} Open the rule to see which setting.`]);
   });
 
   it("says a rule whose auto-resolve or smart snooze cannot run still sends alerts", () => {
-    const card = AlertCard({ payload: { ...notice, kind: "partly_unevaluable" } });
+    const card = AlertCard({ payload: { ...notice, kind: "partly_unevaluable" }, recipient: caretaker });
 
     expect(cardTitle(card)).toBe("CRITICAL: Urgent low");
     expect(cardTexts(card)).toEqual([

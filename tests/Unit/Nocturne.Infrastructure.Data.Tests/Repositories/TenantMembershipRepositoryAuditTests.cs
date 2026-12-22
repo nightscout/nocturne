@@ -365,7 +365,8 @@ public class TenantMembershipRepositoryAuditTests : IDisposable
         var rows = await RowsAsync();
         rows.Should().OnlyContain(a => a.TargetSubjectId == _subject && a.TenantId == _tenant);
         rows.Select(a => a.EventType).Should().BeEquivalentTo(
-            [AuthAuditEventType.RoleRemoved, AuthAuditEventType.RoleRemoved, AuthAuditEventType.MemberRemoved],
+            [AuthAuditEventType.RoleRemoved, AuthAuditEventType.RoleRemoved, AuthAuditEventType.MemberRemoved,
+                AuthAuditEventType.SubjectDeleted],
             "the details of each row go with the account");
     }
 

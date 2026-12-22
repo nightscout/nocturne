@@ -275,6 +275,30 @@ public class DecomposedTreatmentKeysTests : IDisposable
     }
 
     [Fact]
+    public async Task OnlyTheTempBasalsMarkedInTheTenantAreReadAsKeptForAnUnreadDose()
+    {
+        static TempBasalEntity TempBasal(string legacyId) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            Timestamp = Stamp,
+            Rate = 0.8,
+            Origin = "Algorithm",
+            DataSource = Connector,
+            LegacyId = legacyId,
+            UpstreamFingerprint = "old",
+        };
+        await StoreAsync(_tenant, TempBasal("marked"), TempBasal("other"), Bolus("marked", Connector, "old"));
+        await StoreAsync(_otherTenant, TempBasal("marked"));
+
+        await Keys(_tenant).MarkTempBasalsKeptForUnreadAsync(["marked"]);
+
+        (await Keys(_tenant).GetTempBasalsKeptForUnreadAsync(["marked", "other"])).Should().Equal("marked");
+        (await Keys(_otherTenant).GetTempBasalsKeptForUnreadAsync(["marked"])).Should().BeEmpty();
+        await using var db = _db.CreateContext(_tenant);
+        (await db.Boluses.Select(b => b.UpstreamFingerprint).SingleAsync()).Should().Be("old");
+    }
+
+    [Fact]
     public async Task FingerprintsAreNeitherReadNorStampedOnAnActivitysExerciseSpanUnderTheSameId()
     {
         var treatmentExercise = Exercise("treatment-exercise", "treatment-fp");
@@ -285,8 +309,8 @@ public class DecomposedTreatmentKeysTests : IDisposable
         var read = await keys.GetFingerprintsFromSourceAsync(Connector, ["shared", "treatment-exercise"]);
         await keys.StampUnfingerprintedAsync(Connector, new Dictionary<string, string> { ["shared"] = "new" });
 
-        read["shared"].Should().Equal(new StoredFingerprint("bolus-fp", OnSpan: false));
-        read["treatment-exercise"].Should().Equal(new StoredFingerprint("treatment-fp", OnSpan: true));
+        read["shared"].Should().Equal(new StoredFingerprint("bolus-fp", typeof(Nocturne.Core.Models.V4.Bolus)));
+        read["treatment-exercise"].Should().Equal(new StoredFingerprint("treatment-fp", typeof(StateSpan)));
         await using var db = _db.CreateContext(_tenant);
         (await db.StateSpans.Where(s => s.LegacyId == "shared").Select(s => s.UpstreamFingerprint).SingleAsync())
             .Should().BeNull("an exercise span an activity wrote is the activity's to fingerprint");

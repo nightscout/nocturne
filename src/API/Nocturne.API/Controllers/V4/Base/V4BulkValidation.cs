@@ -74,13 +74,14 @@ public static class V4BulkValidation
     }
 
     /// <summary>
-    /// Runs the registered <see cref="IValidator{T}"/> over each item of a bulk payload and rejects
-    /// the payload at the first item it refuses. A request type with no validator registered is not
-    /// rejected.
+    /// Rejects a bulk payload that holds a null item, then runs the registered <see cref="IValidator{T}"/>
+    /// over each item and rejects the payload at the first one it refuses. A request type with no
+    /// validator registered is only checked for null items.
     /// </summary>
     /// <remarks>
     /// FluentValidation's auto-validation filter does not descend into a root-array body, so the
-    /// per-item rules of a bulk payload run only where an action calls this. An endpoint whose request
+    /// per-item rules of a bulk payload run only where an action calls this. Model binding does not stop
+    /// a null item either: nullability is not enforced on the elements of a body. An endpoint whose request
     /// is not an <see cref="IBulkUpsertRequest"/> sizes the payload with
     /// <see cref="ValidateBulkSize{TRequest}"/> first.
     /// </remarks>
@@ -95,6 +96,12 @@ public static class V4BulkValidation
         string subject,
         CancellationToken ct = default)
     {
+        for (var index = 0; index < items.Count; index++)
+        {
+            if (items[index] is null)
+                return controller.BadRequestProblem($"{subject} at index {index} is invalid: it must not be null");
+        }
+
         if (controller.HttpContext?.RequestServices?.GetService(typeof(IValidator<TRequest>)) is not IValidator<TRequest> validator)
             return null;
 

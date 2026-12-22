@@ -17,6 +17,5 @@ internal static class PasskeyEnrolments
                 Mock.Of<ITotpService>(), Mock.Of<ITenantMemberService>(), Mock.Of<ISessionService>(),
                 Mock.Of<ISubjectService>(), Mock.Of<IAuthAuditService>()),
             Mock.Of<IRecoveryCodeService>(),
-            Mock.Of<IAuthAuditService>(),
             NullLogger<PasskeyEnrolment>.Instance);
 }

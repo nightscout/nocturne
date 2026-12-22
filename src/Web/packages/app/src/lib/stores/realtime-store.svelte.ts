@@ -255,6 +255,12 @@ export class RealtimeStore {
    */
   isReady = $state(false);
 
+  /**
+   * The reader's granted scopes, for the text of a notification raised on this device. The
+   * authenticated layout sets it on each mount, since the store outlives a layout.
+   */
+  grantedScopes: () => readonly string[] | undefined = () => undefined;
+
   private readonly lists = createLists();
 
   /**
@@ -1177,7 +1183,7 @@ export class RealtimeStore {
   private handleNotificationCreated(notification: InAppNotificationDto): void {
     this.archivedIds = this.archivedIds.filter((id) => id !== notification.id);
     if (!this.addNotification(notification)) return;
-    raiseAlertNotification(notification);
+    raiseAlertNotification(notification, this.grantedScopes());
     void this.refreshNotificationActions();
   }
 

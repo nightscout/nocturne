@@ -255,6 +255,61 @@ describe("keepSummaryFresh on a reading", () => {
   });
 });
 
+describe("keepSummaryFresh in a document that brought the summary", () => {
+  const first = { current: { mills: 1000, sgv: 120 } };
+  const second = { current: { mills: 2000, sgv: 130 } };
+
+  // Each case's server is further ahead than the last one's, so its clock is not known yet.
+  let aheadMs = 0;
+  const serverNow = () => Date.now() + aheadMs;
+
+  /** Starts as a hydrated page: the document's reading, and the summary that gave it. */
+  function hydrate() {
+    const answer = openRefreshes();
+    aheadMs += 3_600_000;
+    summary.current = { serverMills: serverNow(), ...first };
+    source.currentEntry = { mills: 1000, sgv: 120, served: { status: GlucoseStatus.InRange } };
+    roots.push($effect.root(() => keepSummaryFresh(source, () => true)));
+    flushSync();
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + 10);
+    return answer;
+  }
+
+  function show(mills: number, sgv: number) {
+    source.currentEntry = { mills, sgv };
+    flushSync();
+  }
+
+  it("reads once when the summary answers a newer reading before the store has it", async () => {
+    const answer = hydrate();
+
+    await answer(serverNow(), second);
+    show(2000, 130);
+    await answered();
+
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads once when the store has the newer reading before the summary answers", async () => {
+    const answer = hydrate();
+
+    show(2000, 130);
+    await answer(serverNow(), second);
+
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads again when the answer is older than the store's reading", async () => {
+    const answer = hydrate();
+
+    show(2000, 130);
+    await answer(serverNow(), first);
+
+    expect(summary.refresh).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("keepSummaryFresh on a return to an earlier reading", () => {
   const a = { mills: 1000, sgv: 120 };
   const b = { mills: 1000, sgv: 250 };

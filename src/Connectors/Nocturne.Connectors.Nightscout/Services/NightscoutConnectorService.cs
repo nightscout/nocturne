@@ -205,6 +205,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     {
         var result = new SyncResult { Success = true };
         _unreadable.Clear();
+        _unreadDoses.Clear();
 
         var activeTypes = ResolveActiveTypes(request, config);
 
@@ -371,6 +372,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         }
 
         result.ItemsUnreadable = _unreadable.Count;
+        result.DosesUnreadable = _unreadDoses.Count;
         return result;
     }
 

@@ -39,18 +39,15 @@ function readingKey(reading: Reading): string | undefined {
 
 /**
  * The summary's reading, when it is `reading` and not an earlier one or an earlier value of it. The
- * query shows whichever answer arrived last, which can be an older one than is held.
+ * query shows whichever answer arrived last, which can be an older one than is held. A server's
+ * query holds no `current`, so there the reading speaks for itself.
  */
-function answeredReading(reading: Reading) {
+function servedReading(reading: Reading) {
   const key = readingKey(reading);
   if (!key) return undefined;
   const answers = [getSummary().current, held];
-  return answers.map((answer) => answer?.current).find((it) => readingKey(it) === key);
-}
-
-/** A server's query holds no `current`, so there the reading speaks for itself. */
-function servedReading(reading: Reading) {
-  return answeredReading(reading) ?? (readingKey(reading) ? reading?.served : undefined);
+  const answered = answers.map((answer) => answer?.current).find((it) => readingKey(it) === key);
+  return answered ?? reading?.served;
 }
 
 /** Newest reading whose summary refresh failed; its predecessor is no longer held. */
@@ -173,7 +170,9 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   let firstLoadFailed = false;
   let settling: ReturnType<typeof setTimeout> | undefined;
   let seenRevision: number | undefined;
-  let answeredKey: string | undefined;
+  // Whether the read that gives the document's summary a date, this page's first load, is open.
+  let datingFirst = $state(false);
+  let servedKey: string | undefined;
 
   const read = singleFlightWithRerun(async () => {
     const key = readingKey(source.currentEntry);
@@ -185,6 +184,8 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
       // The values shown stay until they no longer hold; the next check reads again.
       failed = true;
       failedRefreshKey = key;
+    } finally {
+      datingFirst = false;
     }
   });
 
@@ -227,7 +228,10 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
         forgetAsk(firstAsk);
         firstAsk = undefined;
       }
-      if (!dated) readNow();
+      if (!dated) {
+        datingFirst = true;
+        readNow();
+      }
     });
   });
 
@@ -251,12 +255,13 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
     const summary = untrack(() => getSummary());
     // Tracked so the effect runs once more when the first load lands: started before the
     // store had a reading, it may describe an older one than the store now shows.
+    const dating = datingFirst;
     const firstLoadSettled = summary.ready;
     if (!key) return;
     untrack(() => {
       // The first load reads the newest reading when it lands; refreshing it now would be a
       // second request. A later refresh in flight may predate this reading, so it does not count.
-      const firstLoadInFlight = !firstLoadSettled && summary.loading;
+      const firstLoadInFlight = dating || (!firstLoadSettled && summary.loading);
       if (firstLoadInFlight || servedReading(source.currentEntry)) return;
       readNow();
     });
@@ -268,12 +273,17 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   $effect(() => {
     const reading = on ? source.currentEntry : undefined;
     const key = readingKey(reading);
-    if (answeredReading(reading)) {
-      answeredKey = key;
+    // The document's reading brings its own status, so no answer can take it away.
+    if (reading?.served) {
+      servedKey = undefined;
       return;
     }
-    const lost = key !== undefined && key === answeredKey;
-    answeredKey = undefined;
+    if (servedReading(reading)) {
+      servedKey = key;
+      return;
+    }
+    const lost = key !== undefined && key === servedKey;
+    servedKey = undefined;
     if (lost) readNow();
   });
 

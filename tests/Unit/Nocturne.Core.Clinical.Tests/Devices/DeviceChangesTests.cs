@@ -1,6 +1,9 @@
 using Nocturne.Core.Clinical.Devices;
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Clinical.Wrapped;
+using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.Wrapped.WrappedTherapyFixtures;
 
@@ -189,6 +192,52 @@ public class DeviceChangesTests
         var report = new StatisticsService(TimeProvider.System).CalculateSiteChangeImpact([], events);
         report.SiteChangeCount.Should().Be(4);
         report.AverageDaysBetweenChanges.Should().Be(2.3);
+    }
+
+    [Fact]
+    public void EveryFigureCountsTheSameSensorsInOneMixedHistory()
+    {
+        var (inserted, replaced) = (At(1, 8), At(11, 8));
+        DeviceEvent[] events =
+        [
+            Event(inserted, DeviceEventType.SensorChange),
+            Event(At(1, 9, 30), DeviceEventType.SensorStart),
+            Event(At(1, 9, 35), DeviceEventType.SensorStart),
+            Event(At(5, 8), DeviceEventType.TransmitterSensorInsert),
+            Event(replaced, DeviceEventType.SensorChange),
+        ];
+        var (from, to) = (At(0, 0), At(14, 0));
+        var statistics = new StatisticsService(TimeProvider.System);
+
+        var changes = DeviceChanges.Of(LegacyConsumableKind.Sensor, events);
+        changes.Should().Equal(inserted, replaced);
+        DeviceChanges.AverageInterval(changes).Should().Be(new ChangeInterval(10, 1));
+        WrappedKit.Calculate(events, from, to).Should().Be(new WrappedKitResult(2, 0));
+
+        statistics.AnalyzeGlucoseData(
+                Flat(from, to, 120).Select(g => new SensorGlucose { Mgdl = g.Mgdl, Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(g.Mills).UtcDateTime }),
+                [], [], windowDays: 14, population: TargetGroups.Default, deviceEvents: events)
+            .DataQuality.SensorWarmups.Should().Be(2);
+
+        var inputs = new EventResponseInputs
+        {
+            Series = new DailyProfileInputs
+            {
+                Zone = TimeZoneInfo.Utc,
+                Insulin = new NetInsulinAboveSchedule([], [], []),
+                Glucose = [.. Flat(from, to, 120)],
+                Carbs = [],
+                IobCob = [],
+            },
+            DeviceEvents = events,
+        };
+        var response = EventResponseCalculator.Calculate(
+            inputs,
+            LoopAnalysisMask.Build(new LoopAnalysisMasks(), from, to, TimeZoneInfo.Utc, inputs.Sources),
+            from,
+            to,
+            new EventResponseDefinition { Cohorts = [new EventCohortDefinition { Cohort = 1, Anchor = EventAnchorKind.SensorStart }] });
+        response.Events.Select(e => new DateTimeOffset(e.At).ToUnixTimeMilliseconds()).Should().Equal(inserted, replaced);
     }
 
     [Fact]
