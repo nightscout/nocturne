@@ -1,6 +1,7 @@
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -206,6 +207,18 @@ public class TreatmentPublisherTests
         named.Should().Be((true, false));
         calls.Should().Equal("resolve", "rekey");
         written.Should().ContainSingle().Which.Id.Should().Be("aaps-2");
+    }
+
+    [Fact]
+    public async Task PublishTreatmentsAsync_ReturnsFalse_WhenTheSourceDoesNotAnswerForAMealsCarbs()
+    {
+        _mockTreatmentService
+            .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new MealCarbsUnansweredException(new HttpRequestException("bad gateway")));
+
+        var result = await _publisher.PublishTreatmentsAsync([new Treatment { Id = "1" }], "test-source", WriteOrigin.Live);
+
+        result.Should().BeFalse();
     }
 
     [Theory]

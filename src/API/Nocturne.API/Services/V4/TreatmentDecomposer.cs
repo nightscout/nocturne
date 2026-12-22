@@ -11,6 +11,7 @@ using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Treatments;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Events;
@@ -1912,7 +1913,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         // Carbs whose id the batch writes under are not dropped with their meal: the treatment sent under it decides
         // what becomes of them, even when it is refused. An echo keeps them too, in the batch or left out of it
-        // (EchoedTreatments), since the source still serves them. An upload that writes nothing, such as an
+        // (EchoedTreatments), since the source still serves them. A pull asks its source about the others
+        // (ServedMealCarbs), before any record of the batch is written. An upload that writes nothing, such as an
         // unsupported type or an invalid one, keeps nothing.
         var sentCarbs = models.CarbIntakes.Select(c => c.LegacyId).ToHashSet();
         var echoed = echoes.Select(e => LegacyIdCase.Stored(e.Id)).ToHashSet();
@@ -1920,7 +1922,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             var carbsKey = LegacyIdCase.Stored(carbs.LegacyId)!;
             if (sentCarbs.Contains(carbs.LegacyId) || byLegacyId.ContainsKey(carbsKey)
-                || echoed.Contains(carbsKey) || EchoedTreatments.Names(carbsKey))
+                || echoed.Contains(carbsKey) || EchoedTreatments.Names(carbsKey)
+                || await ServedMealCarbs.StillServedAsync(
+                    new StoredMealCarbs(carbsKey, carbs.Id, carbs.Timestamp, treatments[byLegacyId[meal]]), ct))
                 models.AbsentMealCarbs.Remove(meal);
         }
 

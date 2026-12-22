@@ -183,6 +183,9 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
                 return progress.Lowest is null ? Task.CompletedTask : WriteResumeStateAsync(changes, CancellationToken.None);
             });
 
+        if (progress.RefusedFirst is { } refused && (mark is null || refused > mark))
+            await WriteResumeStateAsync(new() { [collection] = refused }, CancellationToken.None);
+
         if (progress.Exhausted)
         {
             var changes = new Dictionary<string, DateTime?>();
@@ -233,8 +236,8 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         }
 
         Task OweAsync() =>
-            progress.Lowest is { } lowest
-                ? WriteAsync(AddGap([], collection, new Gap(from, lowest).Hull(owed)))
+            (progress.Lowest ?? progress.RefusedFirst) is { } top
+                ? WriteAsync(AddGap([], collection, new Gap(from, top).Hull(owed)))
                 : Task.CompletedTask;
 
         async Task WriteAheadAsync()
@@ -322,6 +325,8 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
             if (!await crawl.PublishAsync(page))
             {
                 progress.Refused = true;
+                if (progress.Lowest is null)
+                    progress.RefusedFirst = page.Select(crawl.TimeOf).Max();
                 return;
             }
 
@@ -360,6 +365,14 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         public DateTime? Lowest { get; set; }
         public DateTime? Newest { get; set; }
         public bool Refused { get; set; }
+
+        /// <summary>
+        ///     The newest time on a refused page that no published one came before, so the whole crawl from there down
+        ///     is owed. Its publish may have stored a part of the page, and the next catch-up resumes from the newest
+        ///     record stored.
+        /// </summary>
+        public DateTime? RefusedFirst { get; set; }
+
         public bool Stopped { get; set; }
         public bool Exhausted => !Refused && !Stopped;
         public PagedCrawlOutcome Outcome => new(Count, !Refused, Lowest);
