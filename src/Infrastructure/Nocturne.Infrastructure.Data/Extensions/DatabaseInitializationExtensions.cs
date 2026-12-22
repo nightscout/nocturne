@@ -89,6 +89,7 @@ public static class DatabaseInitializationExtensions
                 .CommandTimeout((int)TimeSpan.FromHours(1).TotalSeconds)
                 .UseNocturneMigrations());
         optionsBuilder.AddInterceptors(interceptor);
+        optionsBuilder.LogLocksOutOfOrder(logger);
         if (lockRetry is not null)
         {
             optionsBuilder.AddInterceptors(new LockTimeoutTransactionInterceptor(lockRetry));
@@ -503,7 +504,7 @@ public static class DatabaseInitializationExtensions
 
         // Resolve tenant-scoped table names from the EF model (built offline, no connection).
         var optionsBuilder = new DbContextOptionsBuilder<NocturneDbContext>();
-        optionsBuilder.UseNpgsql(dataSource);
+        optionsBuilder.UseNpgsql(dataSource).LogLocksOutOfOrder(logger);
         using var context = new NocturneDbContext(optionsBuilder.Options);
         var tables = ShareRlsPolicy.TenantScopedTableNames(context.Model);
 
@@ -650,7 +651,7 @@ public static class DatabaseInitializationExtensions
         await using var dataSource = new NpgsqlDataSourceBuilder(migratorConnectionString).Build();
 
         var optionsBuilder = new DbContextOptionsBuilder<NocturneDbContext>();
-        optionsBuilder.UseNpgsql(dataSource);
+        optionsBuilder.UseNpgsql(dataSource).LogLocksOutOfOrder(logger);
         using var context = new NocturneDbContext(optionsBuilder.Options);
         var tables = ShareRlsPolicy.TenantScopedTableNames(context.Model);
 
@@ -740,7 +741,7 @@ public static class DatabaseInitializationExtensions
         {
             await using var dataSource = new NpgsqlDataSourceBuilder(migratorConnectionString).Build();
             var optionsBuilder = new DbContextOptionsBuilder<NocturneDbContext>();
-            optionsBuilder.UseNpgsql(dataSource);
+            optionsBuilder.UseNpgsql(dataSource).LogLocksOutOfOrder(logger);
             NocturneDbContext Open() => new(optionsBuilder.Options);
 
             var sweep = await MembershipReasons.RecomputeDueAsync(

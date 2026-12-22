@@ -3,7 +3,10 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Glooko.Services;
@@ -13,8 +16,13 @@ using Nocturne.Connectors.NocturneRemote;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Design;
+using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 using Xunit;
 
 namespace Nocturne.API.Tests.Integration;
@@ -98,6 +106,39 @@ public class ServiceProviderValidationTests(ServiceProviderValidationTests.Datab
         taken.Select(field => field.FieldType).Should().Contain(typeof(ITherapySettingsResolver));
         taken.Where(field => field.GetValue(service) is null).Select(field => field.Name).Should().BeEmpty();
     }
+
+    /// <summary>
+    /// A lock out of order would fail the write that asked for it on every attempt, so each way the API makes a
+    /// context outside development only logs it. <c>LockOrderLoggingGuardTests</c> finds a new way.
+    /// </summary>
+    [Theory]
+    [InlineData("Production", true)]
+    [InlineData("Development", false)]
+    public async Task TheApisContexts_RefuseALockOutOfOrderOnlyInDevelopment(string environment, bool logs)
+    {
+        await using var factory = Api(environment, _ => { });
+
+        await using var raw = await factory.Services.GetRequiredService<IDbContextFactory<NocturneDbContext>>().CreateDbContextAsync();
+        await using var platform = await factory.Services.GetRequiredService<INocturneDbContextFactory>().CreatePlatformAsync();
+
+        OnlyLogs(raw).Should().Be(logs);
+        OnlyLogs(platform).Should().Be(logs);
+    }
+
+    [Fact]
+    public async Task TheMigratorsAndTheDesignTimeContexts_OnlyLogALockOutOfOrder()
+    {
+        await using var source = NpgsqlDataSource.Create(fixture.MigratorConnectionString);
+        await using var migrator = DatabaseInitializationExtensions.CreateMigratorContext(
+            source, new TenantConnectionInterceptor(), NullLogger.Instance);
+        await using var designTime = new DesignTimeDbContextFactory().CreateDbContext([]);
+
+        OnlyLogs(migrator).Should().BeTrue();
+        OnlyLogs(designTime).Should().BeTrue();
+    }
+
+    private static bool OnlyLogs(NocturneDbContext db) =>
+        db.GetService<IDbContextOptions>().FindExtension<LockOrderLogging>() is not null;
 
     private WebApplicationFactory<Program> Api(string environment, Action<IServiceCollection> configure) =>
         new ApiFactory().WithWebHostBuilder(builder =>
