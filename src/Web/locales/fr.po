@@ -65431,6 +65431,9 @@ msgstr ""
 msgid "The pump did not receive the command"
 msgstr ""
 
+#~ msgid "The loop gave no reason"
+#~ msgstr ""
+
 #: src/lib/components/status-pills/LoopPill.svelte
-msgid "The loop gave no reason"
+msgid "No reason available"
 msgstr ""
