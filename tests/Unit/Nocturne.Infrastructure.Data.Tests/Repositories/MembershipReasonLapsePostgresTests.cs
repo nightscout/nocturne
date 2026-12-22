@@ -338,7 +338,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         {
             Writer.Add => site.Members.AddMemberAsync(new NewTenantMember(site.Tenant, subject, [site.ViewerRole]) { How = MembershipJoinHow.Direct, By = null }, Ct),
             Writer.SetDirectPermissions => site.Members.SetDirectPermissionsAsync(site.Tenant, member, ["glucose.read"], T0, Ct),
-            Writer.SetLimitTo24Hours => site.Members.SetLimitTo24HoursAsync(site.Tenant, member, true, T0, Ct),
+            Writer.SetLimitTo24Hours => site.Members.SetLimitTo24HoursAsync(site.Tenant, member, true, T0, allows: null, Ct),
             Writer.SetAccessEndUnlessOwner => OwnerGuardedWrites.SetAccessEndUnlessOwnerAsync(site.Factory, AccountLinkRoutes.Off, site.Tenant, member, After, T0, Ct),
             Writer.ReplaceRoles => site.Members.ReplaceRolesAsync(site.Tenant, member, [site.CaretakerRole], [], T0, Ct),
             Writer.ReplaceRolesUnlessLastOwner => OwnerGuardedWrites.ReplaceRolesUnlessLastOwnerAsync(
@@ -462,7 +462,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
             UPDATE tenant_members SET next_reason_lapse_at = '{CampEnds:O}' WHERE id IN ('{written}', '{started}');
             """);
 
-        (await site.Members.SetLimitTo24HoursAsync(site.Tenant, written, false, T0, Ct)).Should().BeTrue();
+        (await site.Members.SetLimitTo24HoursAsync(site.Tenant, written, false, T0, allows: null, Ct)).Should().BeTrue();
         (await LapseAsync(site, written)).Should().BeNull();
 
         var logger = new ListLogger();

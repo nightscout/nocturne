@@ -11,6 +11,7 @@ using Moq;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.Alerts;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Chat;
@@ -546,16 +547,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
     private async Task RejoinAsync(Site site)
     {
         var caretaker = (await site.Members.FindRoleIdBySlugAsync(site.Tenant, RoleSeeds.Caretaker, CancellationToken.None))!.Value;
-        await using var unit = await DbUnitOfWork.OpenForTenantAsync(site.Contexts, site.Tenant);
-        var members = new TenantMembershipRepository(unit, AccountLinkRoutes.Off);
-        await unit.CommitAsync(async ct =>
-        {
-            (await MembershipRemoval.ReplaceEndedAsync(
-                unit, members, new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-                site.Tenant, site.Guest, site.UtcNow, ct)).Should().NotBeNull();
-            (await members.AddMemberAsync(new NewTenantMember(site.Tenant, site.Guest, [caretaker]) { How = MembershipJoinHow.Direct, By = null }, ct)).Should().BeTrue();
-            await unit.Context.SaveChangesAsync(ct);
-        });
+        (await TestTenantService.Build(site.Contexts, time: site.Clock).AddMemberAsync(site.Tenant, site.Guest, [caretaker])).Should().BeTrue();
     }
 
     [Fact]

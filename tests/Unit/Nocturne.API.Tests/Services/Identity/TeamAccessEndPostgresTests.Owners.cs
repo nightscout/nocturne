@@ -40,13 +40,11 @@ public partial class TeamAccessEndPostgresTests
         new TenantMembershipRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off),
         new MemberInviteRepository(Contexts(site.Tenant, actor)),
         new SubjectRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off, time: TimeProvider.System),
-        Contexts(site.Tenant, actor),
         Mock.Of<IJwtService>(),
         Mock.Of<ITenantRoleService>(),
         new FakeTimeProvider(new DateTimeOffset(Now)),
         NullLogger<MemberInviteService>.Instance,
-        AccountLinkRoutes.Off,
-        new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer());
+        TestDirectMembership.Build(Contexts(site.Tenant, actor), new FakeTimeProvider(new DateTimeOffset(Now))));
 
     private MembershipRequestService Requests(Site site, Guid actor) => new(
         new TenantRepository(Contexts(site.Tenant, actor)),
@@ -61,7 +59,7 @@ public partial class TeamAccessEndPostgresTests
         new FakeTimeProvider(new DateTimeOffset(Now)),
         NullLogger<MembershipRequestService>.Instance,
         AccountLinkRoutes.Off,
-        new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer());
+        TestDirectMembership.Build(Contexts(site.Tenant, actor), new FakeTimeProvider(new DateTimeOffset(Now))));
 
     private async Task<Guid> OwnerRoleAsync(Site site) =>
         (await Members(site.Tenant).FindRoleIdBySlugAsync(site.Tenant, RoleSeeds.Owner, Ct))!.Value;
@@ -101,7 +99,7 @@ public partial class TeamAccessEndPostgresTests
         Members(site.Tenant).CreateRequestAsync(new NewMembershipRequest(site.Tenant, subject, null, Now), Ct);
 
     private async Task<OwnerGuardedChange> ReplaceRolesAsync(Site site, Guid actor, Guid subject, Guid removed, Guid added) =>
-        await Tenants(site, actor).ReplaceMemberRolesAsync(site.Tenant, await MemberIdAsync(site, subject), [removed], [added], Ct);
+        await Tenants(site, actor).ReplaceMemberRolesAsync(site.Tenant, await MemberIdAsync(site, subject), [removed], [added], allows: null, Ct);
 
     /// <summary>The subject's membership holds only its direct reason and is the sum of it.</summary>
     private async Task HoldsOnlyTheDirectReasonAsync(Site site, Guid subject)
@@ -215,7 +213,7 @@ public partial class TeamAccessEndPostgresTests
         await JoinStaffAsync(team, owner);
         await HoldsOnlyTheDirectReasonAsync(site, owner);
 
-        (await Tenants(site, site.Owner).RemoveMemberAsync(site.Tenant, owner, Ct)).Ok.Should().BeTrue();
+        (await Tenants(site, site.Owner).RemoveMemberAsync(site.Tenant, owner, allows: null, Ct)).Ok.Should().BeTrue();
 
         (await KindsAsync(site, owner)).Should().Equal($"{MembershipReasonKind.Team}:{access}");
         await HoldsTeamReasonAsync(site, owner, access);

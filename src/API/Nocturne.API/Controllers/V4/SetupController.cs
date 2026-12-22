@@ -357,7 +357,8 @@ public partial class SetupController : ControllerBase
     {
         if (!string.IsNullOrEmpty(error))
         {
-            _logger.LogWarning("Setup OIDC provider returned error: {Error} - {Description}", error, error_description);
+            // The provider's description can name the account, so only its error code is logged.
+            _logger.LogWarning("Setup OIDC provider returned error: {Error}", error);
             ClearOidcStateCookie();
             return Redirect($"/setup?error={Uri.EscapeDataString(error)}");
         }
@@ -389,9 +390,7 @@ public partial class SetupController : ControllerBase
 
         if (!result.Success || result.SubjectId is not { } ownerSubjectId)
         {
-            _logger.LogWarning(
-                "Setup OIDC callback failed: {Error} - {Description}",
-                result.Error, result.ErrorDescription);
+            _logger.LogWarning("Setup OIDC callback failed: {Error}", result.Error);
             return Redirect($"/setup?error={Uri.EscapeDataString(result.Error ?? "unknown")}");
         }
 
@@ -529,8 +528,7 @@ public partial class SetupController : ControllerBase
                 tenant.Id, new NewSubject(displayName, Username: username), ct);
 
             _logger.LogInformation(
-                "Setup: created owner {SubjectId} ({Username}) for tenant {TenantId}",
-                subjectId, username, tenant.Id);
+                "Setup: created owner {SubjectId} for tenant {TenantId}", subjectId, tenant.Id);
         }
 
         // False means the subject is already a member, which a retry wants; any other failed add throws.

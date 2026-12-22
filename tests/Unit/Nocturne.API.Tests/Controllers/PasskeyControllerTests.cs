@@ -2387,7 +2387,7 @@ public class PasskeyControllerTests : IDisposable
             _requestAudit.Object,
             TimeProvider.System,
             NullLogger<MembershipRequestService>.Instance, AccountLinkRoutes.Off,
-            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer());
+            TestDirectMembership.Build(contexts, TimeProvider.System));
     }
 
     /// <summary>

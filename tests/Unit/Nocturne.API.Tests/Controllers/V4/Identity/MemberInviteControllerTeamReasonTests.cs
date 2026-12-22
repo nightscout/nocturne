@@ -34,7 +34,6 @@ public sealed class MemberInviteControllerTeamReasonTests
 
     private readonly Mock<ITenantService> _tenantService = new();
     private readonly Mock<ITenantMembershipRepository> _members = new();
-    private IReadOnlyCollection<string> _summedPermissions = [];
 
     private static TenantMemberRoleRecord Viewer => new(ViewerRole, "Viewer", RoleSeeds.Viewer, RoleSeeds.Permissions[RoleSeeds.Viewer]);
 
@@ -96,9 +95,7 @@ public sealed class MemberInviteControllerTeamReasonTests
                     ? RoleGrantValidation.Valid
                     : RoleGrantValidation.Refused(RoleGrantValidation.ExceedsGranter, "The role gives more than the granter holds."));
         roles.Setup(r => r.GetRolePermissionsAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        roles.Setup(r => r.GetEffectivePermissionsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => [.. _summedPermissions]);
+            .ReturnsAsync((Guid _, IReadOnlyCollection<Guid> roleIds, CancellationToken _) => [.. roleIds.SelectMany(PermissionsOf)]);
         return new MemberInviteController(
             Mock.Of<IMemberInviteService>(), _tenantService.Object, roles.Object, Mock.Of<ITenantMemberService>(),
             tenantAccessor, _members.Object)
@@ -124,17 +121,17 @@ public sealed class MemberInviteControllerTeamReasonTests
     private void NothingWasWritten()
     {
         _tenantService.Verify(t => t.ReplaceMemberRolesAsync(
-            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<Guid>>(),
+            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<Func<TenantMemberRecord, bool>?>(),
             It.IsAny<CancellationToken>()), Times.Never);
         _members.Verify(m => m.ReplaceRolesAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<Guid>>(),
             It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
         _members.Verify(m => m.EditDirectPermissionsAsync(
-            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<DateTime>(), It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CancellationToken>()), Times.Never);
         _members.Verify(m => m.SetLimitTo24HoursAsync(
-            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<DateTime>(), It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CancellationToken>()), Times.Never);
         _tenantService.Verify(t => t.SetMemberAccessEndAsync(
-            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<DateTime>(), It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -159,7 +156,7 @@ public sealed class MemberInviteControllerTeamReasonTests
     public async Task Removing_a_member_with_no_direct_reason_is_refused_as_access_from_a_team()
     {
         var member = Given(TeamOnly(Guid.CreateVersion7()));
-        _tenantService.Setup(t => t.RemoveMemberAsync(TenantId, member.SubjectId, It.IsAny<CancellationToken>()))
+        _tenantService.Setup(t => t.RemoveMemberAsync(TenantId, member.SubjectId, It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MemberRemovalResult(false, MemberAccessFromTeam.Detail) { AccessFromTeam = true });
 
         ShouldBeAccessFromTeam(await Controller().RemoveMember(member.SubjectId, CancellationToken.None));
@@ -181,7 +178,7 @@ public sealed class MemberInviteControllerTeamReasonTests
     {
         var member = Given(Mixed(Guid.CreateVersion7()));
         _tenantService.Setup(t => t.ReplaceMemberRolesAsync(
-                TenantId, member.Id, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<Guid>>(),
+                TenantId, member.Id, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<Func<TenantMemberRecord, bool>?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(OwnerGuardedChange.Changed);
 
@@ -192,7 +189,7 @@ public sealed class MemberInviteControllerTeamReasonTests
         _tenantService.Verify(t => t.ReplaceMemberRolesAsync(
             TenantId, member.Id,
             It.Is<IReadOnlyCollection<Guid>>(removed => removed.SequenceEqual(new[] { ViewerRole })),
-            It.Is<IReadOnlyCollection<Guid>>(added => added.SequenceEqual(new[] { CaretakerRole })),
+            It.Is<IReadOnlyCollection<Guid>>(added => added.SequenceEqual(new[] { CaretakerRole })), It.IsAny<Func<TenantMemberRecord, bool>?>(),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -232,7 +229,7 @@ public sealed class MemberInviteControllerTeamReasonTests
 
         result.Should().BeOfType<NoContentResult>();
         _members.Verify(m => m.EditDirectPermissionsAsync(
-            TenantId, member.Id, It.IsAny<IReadOnlyList<string>?>(), null, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+            TenantId, member.Id, It.IsAny<IReadOnlyList<string>?>(), null, It.IsAny<DateTime>(), It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -253,7 +250,7 @@ public sealed class MemberInviteControllerTeamReasonTests
         var member = Given(Member(Caller, [Owner], []));
         _members.Setup(m => m.FindRoleIdBySlugAsync(TenantId, RoleSeeds.Caretaker, It.IsAny<CancellationToken>())).ReturnsAsync(CaretakerRole);
         _tenantService.Setup(t => t.ReplaceMemberRolesAsync(
-                TenantId, member.Id, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<Guid>>(),
+                TenantId, member.Id, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<Func<TenantMemberRecord, bool>?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(OwnerGuardedChange.Changed);
 
@@ -263,7 +260,7 @@ public sealed class MemberInviteControllerTeamReasonTests
         _tenantService.Verify(t => t.ReplaceMemberRolesAsync(
             TenantId, member.Id,
             It.Is<IReadOnlyCollection<Guid>>(removed => removed.SequenceEqual(new[] { OwnerRole })),
-            It.Is<IReadOnlyCollection<Guid>>(added => added.SequenceEqual(new[] { CaretakerRole })),
+            It.Is<IReadOnlyCollection<Guid>>(added => added.SequenceEqual(new[] { CaretakerRole })), It.IsAny<Func<TenantMemberRecord, bool>?>(),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -272,7 +269,7 @@ public sealed class MemberInviteControllerTeamReasonTests
     {
         var member = Given(PermissionOnlyDirect(Guid.CreateVersion7()));
         _tenantService.Setup(t => t.ReplaceMemberRolesAsync(
-                TenantId, member.Id, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<Guid>>(),
+                TenantId, member.Id, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<Func<TenantMemberRecord, bool>?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(OwnerGuardedChange.Changed);
 
@@ -283,7 +280,7 @@ public sealed class MemberInviteControllerTeamReasonTests
         _tenantService.Verify(t => t.ReplaceMemberRolesAsync(
             TenantId, member.Id,
             It.Is<IReadOnlyCollection<Guid>>(removed => removed.Count == 0),
-            It.Is<IReadOnlyCollection<Guid>>(added => added.SequenceEqual(new[] { ViewerRole })),
+            It.Is<IReadOnlyCollection<Guid>>(added => added.SequenceEqual(new[] { ViewerRole })), It.IsAny<Func<TenantMemberRecord, bool>?>(),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -303,13 +300,15 @@ public sealed class MemberInviteControllerTeamReasonTests
     public async Task A_mixed_members_direct_reason_may_be_limited_although_the_team_gives_what_exempts_from_the_limit()
     {
         var member = Given(Member(Guid.CreateVersion7(), [Viewer, Admin], [Direct([Viewer]), TeamGiving(Admin)]));
-        _summedPermissions = [.. Viewer.Permissions, .. Admin.Permissions];
+        _members.Setup(m => m.SetLimitTo24HoursAsync(
+                TenantId, member.Id, true, It.IsAny<DateTime>(), It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
 
         var result = await Controller().SetMemberLimitTo24Hours(
             member.Id, new SetMemberLimitTo24HoursRequest(true), TestPublicAccessCache.Create(), CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
-        _members.Verify(m => m.SetLimitTo24HoursAsync(TenantId, member.Id, true, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _members.Verify(m => m.SetLimitTo24HoursAsync(TenantId, member.Id, true, It.IsAny<DateTime>(), It.IsAny<Func<TenantMemberRecord, bool>?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

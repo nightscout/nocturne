@@ -311,7 +311,7 @@ public class MemberHistoryReaderPostgresTests(TenantMembershipRepositoryPostgres
         var membership = (await members.FindMemberAsync(s.Tenant, s.Member, CancellationToken.None))!;
         (await members.SetDirectPermissionsAsync(s.Tenant, membership.Id, [Scope.TreatmentsRead], DateTime.UtcNow, CancellationToken.None))
             .Should().BeTrue();
-        (await members.SetLimitTo24HoursAsync(s.Tenant, membership.Id, false, DateTime.UtcNow, CancellationToken.None))
+        (await members.SetLimitTo24HoursAsync(s.Tenant, membership.Id, false, DateTime.UtcNow, allows: null, CancellationToken.None))
             .Should().BeTrue();
 
         var entries = (await Read(s)).Data.ToList();

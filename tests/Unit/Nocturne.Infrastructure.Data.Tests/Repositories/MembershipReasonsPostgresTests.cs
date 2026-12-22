@@ -117,7 +117,7 @@ public class MembershipReasonsPostgresTests(MembershipReasonsPostgresTests.Datab
         await s.Members.SetDirectPermissionsAsync(s.Tenant, member, null, Now, Ct);
         await AssertEveryMemberMatchesAsync(s);
 
-        await s.Members.SetLimitTo24HoursAsync(s.Tenant, member, false, Now, Ct);
+        await s.Members.SetLimitTo24HoursAsync(s.Tenant, member, false, Now, allows: null, Ct);
         await AssertEveryMemberMatchesAsync(s);
 
         (await OwnerGuardedWrites.SetAccessEndUnlessOwnerAsync(s.Factory, AccountLinkRoutes.Off, s.Tenant, member, null, Now, Ct)).Should().Be(OwnerGuardedChange.Changed);
@@ -222,9 +222,9 @@ public class MembershipReasonsPostgresTests(MembershipReasonsPostgresTests.Datab
         var rolesMember = await SeedBareMemberAsync(s, rolesSubject, "NULL", s.ViewerRole);
         var unchangedMember = await SeedBareMemberAsync(s, unchangedSubject, "[]", s.ViewerRole);
 
-        await s.Members.SetLimitTo24HoursAsync(s.Tenant, limitMember, true, Now, Ct);
+        await s.Members.SetLimitTo24HoursAsync(s.Tenant, limitMember, true, Now, allows: null, Ct);
         await s.Members.ReplaceRolesAsync(s.Tenant, rolesMember, [s.ViewerRole], [s.CaretakerRole], Now, Ct);
-        await s.Members.SetLimitTo24HoursAsync(s.Tenant, unchangedMember, false, Now, Ct);
+        await s.Members.SetLimitTo24HoursAsync(s.Tenant, unchangedMember, false, Now, allows: null, Ct);
 
         await AssertEveryMemberMatchesAsync(s);
         await using var db = await s.Factory.CreateForTenantAsync(s.Tenant);
@@ -375,7 +375,7 @@ public class MembershipReasonsPostgresTests(MembershipReasonsPostgresTests.Datab
         switch (stale)
         {
             case StaleWrite.LostRoleThenLimit:
-                await s.Members.SetLimitTo24HoursAsync(s.Tenant, member, true, Now, Ct);
+                await s.Members.SetLimitTo24HoursAsync(s.Tenant, member, true, Now, allows: null, Ct);
                 expected = [AuthAuditEventType.HistoryLimitChanged];
                 break;
             case StaleWrite.LostRoleThenEnd:

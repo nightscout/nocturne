@@ -321,7 +321,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
 
     private async Task<OwnerGuardedChange> SetEndAsync(Seeded seeded, DateTime? end, INocturneDbContextFactory? contexts = null) =>
         await Service(contexts ?? seeded.Contexts, Sessions())
-            .SetMemberAccessEndAsync(seeded.Tenant, await MemberIdAsync(seeded), end, Now.UtcDateTime);
+            .SetMemberAccessEndAsync(seeded.Tenant, await MemberIdAsync(seeded), end, Now.UtcDateTime, allows: null);
 
     [Fact]
     public async Task SettingAnEndDateCapsTheMakersDeviceCredentialsAndAuditsEachCap()

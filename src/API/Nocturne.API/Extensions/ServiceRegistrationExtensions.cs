@@ -808,6 +808,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<SiteNotices>();
         services.AddScoped<TeamRenameAnnouncer>();
         services.AddScoped<TeamStaffAnnouncer>();
+        services.AddScoped<DirectMembership>();
         services.AddScoped<ITenantService, TenantService>();
         services.AddScoped<IUnitsAndTimezoneService, UnitsAndTimezoneService>();
         services.AddScoped<ITenantOverviewService, TenantOverviewService>();

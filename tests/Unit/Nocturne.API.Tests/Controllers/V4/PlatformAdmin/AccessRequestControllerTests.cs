@@ -1,7 +1,6 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.PlatformAdmin;
 using Nocturne.API.Extensions;
@@ -13,6 +12,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 using Nocturne.Infrastructure.Data.Repositories;
@@ -30,6 +30,7 @@ public sealed class AccessRequestControllerTests : IDisposable
     private readonly NocturneDbContext _dbContext;
     private readonly Mock<IAccessRequestService> _accessRequests = new();
     private readonly Mock<ISubjectDeletion> _subjectDeletion = new();
+    private readonly ListLogger<AccessRequestController> _log = new();
     private readonly AccessRequestController _controller;
 
     private readonly Guid _tenantId = Guid.CreateVersion7();
@@ -48,7 +49,7 @@ public sealed class AccessRequestControllerTests : IDisposable
             _subjectDeletion.Object,
             _accessRequests.Object,
             SettableTenantAccessor.Resolved(_tenantId),
-            NullLogger<AccessRequestController>.Instance)
+            _log)
         {
             ControllerContext = new ControllerContext
             {
@@ -201,6 +202,17 @@ public sealed class AccessRequestControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task Deny_logsTheSubjectByIdAndNotByNameOrUsername()
+    {
+        var requestorId = await SeedPendingRequestAsync();
+
+        (await _controller.Deny(requestorId, CancellationToken.None)).Should().BeOfType<OkResult>();
+
+        _log.Messages.Should().ContainSingle(m => m.Contains(requestorId.ToString()));
+        _log.Text.Should().NotContain(t => t.Contains("Requestor") || t.Contains("sam-login"));
+    }
+
+    [Fact]
     public async Task Deny_isRefusedWithAConflictNamingTheTenantsWhenTheSubjectIsTheirLastOwner()
     {
         var requestorId = await SeedPendingRequestAsync();
@@ -237,6 +249,7 @@ public sealed class AccessRequestControllerTests : IDisposable
         {
             Id = subjectId,
             Name = "Requestor",
+            Username = "sam-login",
             IsActive = false,
             ApprovalStatus = "Pending",
         });

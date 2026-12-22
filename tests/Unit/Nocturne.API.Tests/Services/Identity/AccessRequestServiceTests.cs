@@ -1,9 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -14,6 +11,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.API.Tests.Infrastructure;
 using Xunit;
 
@@ -30,6 +28,7 @@ public sealed class AccessRequestServiceTests : IDisposable
     private readonly NocturneDbContext _dbContext;
     private readonly Mock<ITenantRoleService> _roles = new();
     private readonly Mock<ITeamRepository> _teams = new();
+    private readonly ListLogger<AccessRequestService> _log = new();
     private readonly AccessRequestService _service;
 
     private readonly Guid _tenantId = Guid.CreateVersion7();
@@ -51,11 +50,11 @@ public sealed class AccessRequestServiceTests : IDisposable
 
         _service = new AccessRequestService(
             new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
-            _dbContext.AsFactory(),
+            new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
             _roles.Object,
             TimeProvider.System,
-            NullLogger<AccessRequestService>.Instance, AccountLinkRoutes.Off,
-            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer(_teams));
+            _log,
+            TestDirectMembership.Build(_dbContext.AsFactory(), TimeProvider.System, announcer: InertTeamStaff.Announcer(_teams)));
 
         _dbContext.Tenants.Add(new TenantEntity { Id = _tenantId, Slug = "test", DisplayName = "Test" });
         _dbContext.SaveChanges();
@@ -319,6 +318,21 @@ public sealed class AccessRequestServiceTests : IDisposable
 
         (await _dbContext.MembershipRequests.AsNoTracking().SingleAsync(r => r.Id == requestId)).Status
             .Should().Be(MembershipRequestRecord.Pending);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Approve_logsTheSubjectByIdAndNotByNameOrUsername(bool intoTheTenant)
+    {
+        var requestorId = await SeedPendingRequestAsync(username: "sam-login");
+
+        (await _service.ApproveAsync(
+                requestorId, intoTheTenant ? _tenantId : null, [], ["glucose.read"], limitTo24Hours: false, accessEndsAt: null, Granter, Approver))
+            .Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
+
+        _log.Messages.Should().ContainSingle(m => m.Contains(requestorId.ToString()));
+        _log.Text.Should().NotContain(t => t.Contains("Requestor") || t.Contains("sam-login"));
     }
 
     private async Task<Guid> FileRequestAsync(Guid subjectId)

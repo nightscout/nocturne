@@ -73,7 +73,7 @@ public sealed class TenantServiceMemberAuditTests : IDisposable
         await Service().AddMemberAsync(_tenantId, _memberSubjectId, [_roleId], [Scope.DevicesRead]);
         var before = await _context.AuthAuditLog.AsNoTracking().Select(a => a.Id).ToListAsync();
 
-        await Service().RemoveMemberAsync(_tenantId, _memberSubjectId);
+        await Service().RemoveMemberAsync(_tenantId, _memberSubjectId, allows: null);
 
         var rows = await _context.AuthAuditLog.AsNoTracking().Where(a => !before.Contains(a.Id)).ToListAsync();
         rows.Should().OnlyContain(a => (a.EventType == AuthAuditEventType.RoleRemoved || a.EventType == AuthAuditEventType.MemberRemoved)

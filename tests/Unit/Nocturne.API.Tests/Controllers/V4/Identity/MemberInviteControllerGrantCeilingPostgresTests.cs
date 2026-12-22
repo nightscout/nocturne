@@ -1439,9 +1439,11 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
         }
     }
 
-    private async Task GiveTargetPermissionsAsync(params string[] permissions)
+    private Task GiveTargetPermissionsAsync(params string[] permissions) => GivePermissionsAsync(_targetMemberId, permissions);
+
+    private async Task GivePermissionsAsync(Guid memberId, params string[] permissions)
     {
-        var member = await _dbContext.TenantMembers.FirstAsync(m => m.Id == _targetMemberId);
+        var member = await _dbContext.TenantMembers.FirstAsync(m => m.Id == memberId);
         member.DirectPermissions = [.. permissions];
         await _dbContext.SaveChangesAsync();
         _dbContext.ChangeTracker.Clear();
@@ -1601,6 +1603,171 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
             await change();
             return read;
         }
+
+        public override async Task<TenantMemberRecord?> FindMemberAsync(Guid tenantId, Guid subjectId, CancellationToken ct)
+        {
+            var read = await base.FindMemberAsync(tenantId, subjectId, ct);
+            await change();
+            return read;
+        }
+    }
+
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("access-end")]
+    [InlineData("limit")]
+    public async Task ChangingAMember_whoWasGivenMoreAfterTheyWereRead_isRefusedOnWhatTheyHoldNow(string action)
+    {
+        var given = string.Empty;
+        var members = new ChangedAfterRead(_dbContext.AsFactory(), async () =>
+        {
+            await MakeTargetAsync("above");
+            given = await TargetWholeStateAsync();
+        });
+
+        var result = await ActOnTargetAsync(
+            BuildController(Mock.Of<IMemberInviteService>(), members, AdministratorScopes), action);
+
+        ShouldRefuse(result, StatusCodes.Status403Forbidden, HttpContextExtensions.MemberHoldsMoreDetail);
+        (await TargetWholeStateAsync()).Should().Be(given, "a refusal writes nothing");
+    }
+
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("access-end")]
+    [InlineData("limit")]
+    [InlineData("roles")]
+    [InlineData("permissions")]
+    public async Task ChangingAMember_byAClampedCaller_isRefusedWhenTheMembersLimitWasLiftedAfterTheyWereRead(string action)
+    {
+        await ClampTargetAsync();
+        var lifted = string.Empty;
+        var members = new ChangedAfterRead(_dbContext.AsFactory(), async () =>
+        {
+            var target = await _dbContext.TenantMembers.FirstAsync(m => m.Id == _targetMemberId);
+            target.LimitTo24Hours = false;
+            await _dbContext.SaveChangesAsync();
+            _dbContext.ChangeTracker.Clear();
+            lifted = await TargetWholeStateAsync();
+        });
+        var controller = BuildController(Mock.Of<IMemberInviteService>(), members, AdministratorScopes);
+        controller.HttpContext.RequestServices = TestRequestServices.HistoryClamped();
+
+        var result = await ActOnTargetAsync(controller, action);
+
+        ShouldRefuse(result, StatusCodes.Status403Forbidden, HttpContextExtensions.MemberReadsMoreHistoryDetail);
+        (await TargetWholeStateAsync()).Should().Be(lifted, "a refusal writes nothing");
+    }
+
+    [Fact]
+    public async Task StepDown_isRefusedWhenTheCallersAccessWasLoweredBelowCaretakerAfterItWasRead()
+    {
+        await GivePermissionsAsync(_callerMemberId, Scope.FullAccess);
+        string[] lowered = [Scope.GlucoseRead, Scope.ReportsRead];
+        var members = new ChangedAfterRead(_dbContext.AsFactory(), () => GivePermissionsAsync(_callerMemberId, lowered));
+
+        var result = await BuildController(Mock.Of<IMemberInviteService>(), members, [Scope.FullAccess]).StepDown(CancellationToken.None);
+
+        ShouldRefuse(result, StatusCodes.Status403Forbidden, "Cannot step down to a role with more access than you have.");
+        (await PermissionsOfAsync(_callerMemberId)).Should().Equal(lowered);
+        (await RolesHere.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SetMemberRoles_cannotTakeTheRoleThatIsTheMembersLastByTheTimeOfTheWrite()
+    {
+        var other = new TenantRoleEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenantId,
+            Name = RoleSeeds.DisplayNames[RoleSeeds.Viewer],
+            Slug = RoleSeeds.Viewer,
+            Permissions = [.. RoleSeeds.Permissions[RoleSeeds.Viewer]],
+        };
+        _dbContext.TenantRoles.Add(other);
+        _dbContext.TenantMemberRoles.Add(new TenantMemberRoleEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantMemberId = _targetMemberId,
+            TenantRoleId = other.Id,
+        });
+        await _dbContext.SaveChangesAsync();
+        await GiveCaretakerRoleAsync(_targetMemberId);
+        await GiveTargetPermissionsAsync();
+        var members = new ChangedAfterRead(_dbContext.AsFactory(), () =>
+            _dbContext.TenantMemberRoles
+                .Where(mr => mr.TenantMemberId == _targetMemberId && mr.TenantRoleId == other.Id)
+                .ExecuteDeleteAsync());
+
+        var result = await BuildController(Mock.Of<IMemberInviteService>(), members, [Scope.FullAccess]).SetMemberRoles(
+            _targetMemberId, new SetMemberRolesRequest([other.Id]), _publicAccessCache, CancellationToken.None);
+
+        ShouldRefuse(result, StatusCodes.Status400BadRequest, "Cannot remove all roles when member has no direct permissions");
+        (await TargetRoleIdsAsync()).Should().Equal(_caretakerRoleId);
+    }
+
+    /// <summary>
+    /// Reads the member as an account of another server, for which no permission that runs the site counts, so an
+    /// edit that exempts the stored member from the 24-hour limit passes the check on the member as read.
+    /// </summary>
+    private sealed class ReadAsRemote(INocturneDbContextFactory contexts) : TenantMembershipRepository(contexts, AccountLinkRoutes.Off)
+    {
+        public override async Task<TenantMemberRecord?> GetMemberAsync(Guid tenantId, Guid memberId, CancellationToken ct) =>
+            await base.GetMemberAsync(tenantId, memberId, ct) is { } read ? read with { SubjectKind = SubjectKind.Remote } : null;
+    }
+
+    [Theory]
+    [InlineData("roles")]
+    [InlineData("permissions")]
+    public async Task ExemptingAMemberFromTheLimit_byAClampedCaller_isRefusedOnTheMemberAsStored(string edit)
+    {
+        await ClampTargetAsync();
+        var before = await TargetWholeStateAsync();
+        var controller = BuildController(Mock.Of<IMemberInviteService>(), new ReadAsRemote(_dbContext.AsFactory()), [Scope.FullAccess]);
+        controller.HttpContext.RequestServices = TestRequestServices.HistoryClamped();
+
+        var result = edit == "roles"
+            ? await controller.SetMemberRoles(
+                _targetMemberId, new SetMemberRolesRequest([_ownerRoleId]), _publicAccessCache, CancellationToken.None)
+            : await controller.SetMemberPermissions(
+                _targetMemberId, new SetMemberPermissionsRequest([Scope.GlucoseRead, Scope.TenantSettings]), _publicAccessCache,
+                CancellationToken.None);
+
+        ShouldRefuse(result, StatusCodes.Status403Forbidden, HistoryCeilingReason);
+        (await TargetWholeStateAsync()).Should().Be(before, "a refusal writes nothing");
+    }
+
+    private async Task RemoveAsync(Guid subjectId) =>
+        (await TestTenantService.Over(_dbContext).RemoveMemberAsync(_tenantId, subjectId, allows: null)).Ok.Should().BeTrue();
+
+    [Theory]
+    [InlineData("roles", false)]
+    [InlineData("permissions", false)]
+    [InlineData("limit", false)]
+    [InlineData("access-end", false)]
+    [InlineData("remove", true)]
+    public async Task ChangingAMember_whoWasRemovedAfterTheyWereRead_findsNoMember(string action, bool done)
+    {
+        var members = new ChangedAfterRead(_dbContext.AsFactory(), () => RemoveAsync(_targetSubjectId));
+
+        var result = await ActOnTargetAsync(
+            BuildController(Mock.Of<IMemberInviteService>(), members, AdministratorScopes), action);
+
+        if (done)
+            result.Should().BeOfType<NoContentResult>("a member already absent is what a removal wants");
+        else
+            result.Should().BeOfType<NotFoundResult>();
+        (await TargetWholeStateAsync()).Should().Be("removed");
+    }
+
+    [Fact]
+    public async Task StepDown_byACallerRemovedAfterTheyWereRead_findsNoMember()
+    {
+        await GivePermissionsAsync(_callerMemberId, Scope.FullAccess);
+        var members = new ChangedAfterRead(_dbContext.AsFactory(), () => RemoveAsync(_callerSubjectId));
+
+        (await BuildController(Mock.Of<IMemberInviteService>(), members, [Scope.FullAccess]).StepDown(CancellationToken.None))
+            .Should().BeOfType<NotFoundResult>();
     }
 
     [Theory]

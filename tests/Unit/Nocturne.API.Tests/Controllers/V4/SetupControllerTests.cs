@@ -26,6 +26,7 @@ using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 using Nocturne.Infrastructure.Data.Repositories;
@@ -685,6 +686,27 @@ public class SetupControllerTests : IDisposable
             ActorCredential = (string?)null,
             DetailsJson = """{"role":"owner","kind":"tenant"}""",
         });
+    }
+
+    [Fact]
+    public async Task OwnerOptions_LogsTheOwnerByIdAndNotByNameOrUsername()
+    {
+        var log = new ListLogger<SetupController>();
+        var controller = BuildController(new OperatorConfiguration(), new Mock<IHttpClientFactory>().Object, log);
+        var tenantId = Guid.CreateVersion7();
+        _dbContext.Set<TenantEntity>().Add(new TenantEntity { Id = tenantId, Slug = "my-instance", DisplayName = "My Instance" });
+        _dbContext.Set<TenantRoleEntity>().Add(OwnerRole(tenantId));
+        await _dbContext.SaveChangesAsync();
+        _passkeyService
+            .Setup(s => s.GenerateRegistrationOptionsAsync(It.IsAny<Guid>(), It.IsAny<string>(), PasskeyRegistrationFlow.SetupOwner))
+            .ReturnsAsync(new PasskeyRegistrationOptions("{}", "challenge-token"));
+
+        await controller.OwnerOptions(
+            new SetupOwnerOptionsRequest { Username = "sam-login", DisplayName = "Sam Example" }, CancellationToken.None);
+
+        var ownerId = (await FreshContext().TenantMembers.SingleAsync(m => m.TenantId == tenantId)).SubjectId;
+        log.Messages.Should().ContainSingle(m => m.Contains(ownerId.ToString()));
+        log.Text.Should().NotContain(t => t.Contains("sam-login") || t.Contains("Sam Example"));
     }
 
     [Fact]
@@ -1394,6 +1416,34 @@ public class SetupControllerTests : IDisposable
 
         var subject = await FreshContext().Subjects.SingleAsync(s => s.Id == subjectId);
         subject.IsPlatformAdmin.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OidcCallback_WhenItFails_LogsTheErrorCodeAndNotTheProvidersDescription(bool byTheProvider)
+    {
+        const string description = "user sam@example.test is not allowed";
+        await SeedSoleTenantWithOwnerRoleAsync();
+        var log = new ListLogger<SetupController>();
+        var controller = BuildController(new OperatorConfiguration(), new Mock<IHttpClientFactory>().Object, log);
+        controller.HttpContext.Request.Headers.Cookie = $"{_oidcOptions.Value.Cookie.StateCookieName}=expected-state";
+        _oidcAuthService
+            .Setup(s => s.HandleSetupCallbackAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()))
+            .ReturnsAsync(OidcSetupCallbackResult.Failed("access_denied", description));
+
+        if (byTheProvider)
+        {
+            await controller.OidcCallback(
+                code: null, state: null, error: "access_denied", error_description: description, ct: CancellationToken.None);
+        }
+        else
+        {
+            await CallBackAsync(controller);
+        }
+
+        log.Messages.Should().ContainSingle(m => m.Contains("access_denied"));
+        log.Text.Should().NotContain(t => t.Contains("sam@example.test"));
     }
 
     [Fact]

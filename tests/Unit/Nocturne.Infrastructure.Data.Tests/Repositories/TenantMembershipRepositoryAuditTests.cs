@@ -114,7 +114,7 @@ public class TenantMembershipRepositoryAuditTests : IDisposable
         await SeedMemberAsync();
 
         await Repository(actor: null)
-            .SetLimitTo24HoursAsync(_tenant, _member, true, Now, CancellationToken.None);
+            .SetLimitTo24HoursAsync(_tenant, _member, true, Now, allows: null, CancellationToken.None);
 
         var row = (await RowsAsync()).Should().ContainSingle().Subject;
         row.ActorSubjectId.Should().BeNull();
@@ -128,7 +128,7 @@ public class TenantMembershipRepositoryAuditTests : IDisposable
         await SeedMemberAsync();
 
         await Repository(new TestAuditActor { SubjectId = _actor, AuthType = "system", IsSystem = true })
-            .SetLimitTo24HoursAsync(_tenant, _member, true, Now, CancellationToken.None);
+            .SetLimitTo24HoursAsync(_tenant, _member, true, Now, allows: null, CancellationToken.None);
 
         var row = (await RowsAsync()).Should().ContainSingle().Subject;
         row.ActorSubjectId.Should().BeNull("a system-attributed stretch has no human actor");
@@ -153,7 +153,7 @@ public class TenantMembershipRepositoryAuditTests : IDisposable
         await SeedMemberAsync();
 
         await Repository(new TestAuditActor { AuthType = "ApiKey" })
-            .SetLimitTo24HoursAsync(_tenant, _member, true, Now, CancellationToken.None);
+            .SetLimitTo24HoursAsync(_tenant, _member, true, Now, allows: null, CancellationToken.None);
 
         (await RowsAsync()).Should().ContainSingle().Which.ActorCredential.Should().Be("ApiKey");
     }
@@ -166,7 +166,7 @@ public class TenantMembershipRepositoryAuditTests : IDisposable
         await SeedMemberAsync();
 
         await Repository(new TestAuditActor { AuthType = authType })
-            .SetLimitTo24HoursAsync(_tenant, _member, true, Now, CancellationToken.None);
+            .SetLimitTo24HoursAsync(_tenant, _member, true, Now, allows: null, CancellationToken.None);
 
         var row = (await RowsAsync()).Should().ContainSingle().Subject;
         row.ActorSubjectId.Should().BeNull();
@@ -179,7 +179,7 @@ public class TenantMembershipRepositoryAuditTests : IDisposable
         await SeedMemberAsync();
 
         await Repository(new TestAuditActor { AuthType = "InstanceKey", CredentialFingerprint = "a1b2c3", TokenId = Guid.CreateVersion7() })
-            .SetLimitTo24HoursAsync(_tenant, _member, true, Now, CancellationToken.None);
+            .SetLimitTo24HoursAsync(_tenant, _member, true, Now, allows: null, CancellationToken.None);
 
         (await RowsAsync()).Should().ContainSingle().Which.ActorCredential.Should().Be("InstanceKey:a1b2c3");
     }
@@ -190,10 +190,13 @@ public class TenantMembershipRepositoryAuditTests : IDisposable
         await SeedMemberAsync();
 
         await Repository(new TestAuditActor
-            {
-                SubjectId = _actor, IpAddress = "10.0.0.7", UserAgent = "Browser/1.0", TraceId = "trace-1",
-            })
-            .SetLimitTo24HoursAsync(_tenant, _member, true, Now, CancellationToken.None);
+        {
+            SubjectId = _actor,
+            IpAddress = "10.0.0.7",
+            UserAgent = "Browser/1.0",
+            TraceId = "trace-1",
+        })
+            .SetLimitTo24HoursAsync(_tenant, _member, true, Now, allows: null, CancellationToken.None);
 
         (await RowsAsync()).Should().ContainSingle().Which.Should().BeEquivalentTo(new
         {
@@ -207,10 +210,10 @@ public class TenantMembershipRepositoryAuditTests : IDisposable
         await SeedMemberAsync();
         var repository = Repository(new TestAuditActor { SubjectId = _actor });
 
-        await repository.SetLimitTo24HoursAsync(_tenant, _member, true, Now, CancellationToken.None);
-        await repository.SetLimitTo24HoursAsync(_tenant, _member, true, Now, CancellationToken.None);
+        await repository.SetLimitTo24HoursAsync(_tenant, _member, true, Now, allows: null, CancellationToken.None);
+        await repository.SetLimitTo24HoursAsync(_tenant, _member, true, Now, allows: null, CancellationToken.None);
         await Repository(new TestAuditActor { SubjectId = _actor })
-            .SetLimitTo24HoursAsync(_tenant, _member, false, Now, CancellationToken.None);
+            .SetLimitTo24HoursAsync(_tenant, _member, false, Now, allows: null, CancellationToken.None);
 
         (await RowsAsync()).OrderBy(a => a.Id).Select(a => (a.EventType, a.DetailsJson)).Should().Equal(
             (AuthAuditEventType.HistoryLimitChanged, """{"history_limit":"24_hours","kind":"tenant"}"""),
@@ -394,7 +397,7 @@ public class TenantMembershipRepositoryAuditTests : IDisposable
 
         var act = () => unit.CommitAsync(async token =>
         {
-            await repository.SetLimitTo24HoursAsync(_tenant, _member, true, Now, token);
+            await repository.SetLimitTo24HoursAsync(_tenant, _member, true, Now, allows: null, token);
             await unit.Context.SaveChangesAsync(token);
             throw new InvalidOperationException("the rest of the unit failed");
         });
