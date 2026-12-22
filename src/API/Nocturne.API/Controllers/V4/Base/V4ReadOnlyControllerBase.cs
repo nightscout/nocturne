@@ -96,7 +96,6 @@ public abstract class V4ReadOnlyControllerBase<TModel, TRepository>(TRepository 
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>Returns `404 Not Found` if no record with the given <paramref name="id"/> exists.</remarks>
     [HttpGet("{id:guid}")]
-    [RemoteQuery]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public virtual async Task<ActionResult<TModel>> GetById(Guid id, CancellationToken ct = default)

@@ -187,7 +187,8 @@ To contribute or extend Nocturne, see the main project documentation.
 
 The API build generates the TypeScript client, the Zod schemas and the SvelteKit remote functions. They are not
 committed. The build regenerates them when the client is missing or older than the API's public surface (controllers,
-DTOs, attributes). To force a regeneration:
+DTOs, attributes), and only the remote functions when `src/Web/remote-codegen.config.ts` changed. To
+force a regeneration:
 
 ```bash
 dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true
