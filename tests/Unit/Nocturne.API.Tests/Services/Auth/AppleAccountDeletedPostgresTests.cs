@@ -203,6 +203,23 @@ public class AppleAccountDeletedPostgresTests(AppleAccountDeletedPostgresTests.D
         (await HeldAsync(person)).Should().Be(Done);
     }
 
+    [Fact]
+    public async Task ANotificationThatFindsTheIdentityGoneAfterItsWait_LeavesTheSessionsLive()
+    {
+        var person = await PersonAsync();
+        await using var remover = Context();
+        await using var tx = await remover.Database.BeginTransactionAsync();
+        await remover.LockSubjectRowAsync(person.Subject, CancellationToken.None);
+        await remover.SubjectOidcIdentities.Where(i => i.Id == person.Identity).ExecuteDeleteAsync();
+
+        var notified = NotifyAsync(person);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, notified);
+        await tx.CommitAsync();
+
+        (await notified).Should().BeTrue();
+        (await HeldAsync(person)).Should().Be(Untouched with { Identity = false });
+    }
+
     [Theory]
     [InlineData(TransactionFault.SaveChanges)]
     [InlineData(TransactionFault.BeforeCommit)]
