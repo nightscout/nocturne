@@ -3145,7 +3145,7 @@ internal class MigrationJob
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Failed to migrate subject {Name}", subject.Name);
+                _logger.LogWarning(ex, "Failed to migrate subject {SourceId}", LogText.Sanitize(subject.MongoId ?? subject.Id));
                 totalFailed++;
                 dbContext.ChangeTracker.Clear();
             }
