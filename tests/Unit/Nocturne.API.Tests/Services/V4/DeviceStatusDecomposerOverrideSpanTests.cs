@@ -32,7 +32,7 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
     private readonly NocturneDbContext _context;
     private readonly StateSpanRepository _spans;
     private readonly DeviceStatusDecomposer _decomposer;
-    private readonly List<(string Action, object? Id)> _sent = [];
+    private readonly List<(string Action, object? Id, DateTime? End)> _sent = [];
 
     public DeviceStatusDecomposerOverrideSpanTests()
     {
@@ -54,13 +54,19 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
     private ISignalRBroadcastService RecordingBroadcast()
     {
         static object? Prop(object payload, string name) => payload.GetType().GetProperty(name)!.GetValue(payload);
+        void Send(string action, object payload)
+        {
+            var doc = (StateSpan)Prop(payload, "doc")!;
+            _sent.Add((action, doc.Id, doc.EndTimestamp));
+        }
+
         var broadcast = new Mock<ISignalRBroadcastService>();
         broadcast.Setup(b => b.BroadcastStorageCreateAsync(It.IsAny<string>(), It.IsAny<object>()))
-            .Callback<string, object>((_, payload) => _sent.Add(("create", ((StateSpan)Prop(payload, "doc")!).Id))).Returns(Task.CompletedTask);
+            .Callback<string, object>((_, payload) => Send("create", payload)).Returns(Task.CompletedTask);
         broadcast.Setup(b => b.BroadcastStorageUpdateAsync(It.IsAny<string>(), It.IsAny<object>()))
-            .Callback<string, object>((_, payload) => _sent.Add(("update", ((StateSpan)Prop(payload, "doc")!).Id))).Returns(Task.CompletedTask);
+            .Callback<string, object>((_, payload) => Send("update", payload)).Returns(Task.CompletedTask);
         broadcast.Setup(b => b.BroadcastStorageDeleteAsync(It.IsAny<string>(), It.IsAny<object>()))
-            .Callback<string, object>((_, payload) => _sent.Add(("delete", Prop(payload, "id")))).Returns(Task.CompletedTask);
+            .Callback<string, object>((_, payload) => _sent.Add(("delete", Prop(payload, "id"), null))).Returns(Task.CompletedTask);
         return broadcast.Object;
     }
 
@@ -76,13 +82,13 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
 
     private static DeviceStatus Snapshot(
         int slot, string? overrideName, double? duration = null, double multiplier = 0.8) => new()
-    {
-        Id = $"ds-{slot}",
-        Mills = new DateTimeOffset(At(slot)).ToUnixTimeMilliseconds(),
-        CreatedAt = At(slot).AddSeconds(13).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
-        Device = "loop://iPhone",
-        Loop = new LoopStatus(),
-        Override = overrideName is null
+        {
+            Id = $"ds-{slot}",
+            Mills = new DateTimeOffset(At(slot)).ToUnixTimeMilliseconds(),
+            CreatedAt = At(slot).AddSeconds(13).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            Device = "loop://iPhone",
+            Loop = new LoopStatus(),
+            Override = overrideName is null
             ? new OverrideStatus { Active = false }
             : new OverrideStatus
             {
@@ -92,7 +98,7 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
                 Duration = duration,
                 CurrentCorrectionRange = new CorrectionRange { MinValue = 100 + slot, MaxValue = 120 },
             },
-    };
+        };
 
     /// <summary>A snapshot whose override restates its full duration from the status time.</summary>
     private static DeviceStatus Restating(int slot, double duration)
@@ -151,36 +157,37 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
         }, WriteOrigin.Live);
     }
 
-    /// <summary>The fold ends the status's own override also when reads show another source's copy of it.</summary>
-    [Theory]
-    [InlineData(false, "update")]
-    [InlineData(true, "delete")]
-    public async Task DecomposeAsync_AStatusThatEndsAnOverride_SendsAHiddenOneAsDeleted(bool hidden, string action)
+    [Fact]
+    public async Task DecomposeAsync_AStatusThatEndsAnOverride_SendsItsEnd()
     {
         await _decomposer.DecomposeBatchAsync([Snapshot(0, "Exercise")], null, WriteOrigin.Live);
-        if (hidden)
-        {
-            var shown = StateSpanMapper.ToEntity(new StateSpan
-            {
-                Category = StateSpanCategory.Override,
-                State = OverrideState.Custom.ToString(),
-                StartTimestamp = At(0).AddSeconds(-1),
-                EndTimestamp = At(3),
-                Source = "loop://iPad",
-                OriginalId = "other-device",
-                Metadata = new Dictionary<string, object> { ["name"] = "Exercise" },
-            });
-            _context.StateSpans.Add(shown);
-            var own = await _context.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "ds-0");
-            await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, shown.Id, own.Id);
-        }
-
         _sent.Clear();
 
         await _decomposer.DecomposeBatchAsync([Snapshot(3, null)], null, WriteOrigin.Live);
 
-        _sent.Should().Equal((action, "ds-0"));
-        (await _context.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "ds-0")).EndTimestamp.Should().Be(At(3));
+        _sent.Should().Equal(("update", "ds-0", At(3)));
+    }
+
+    /// <summary>
+    /// Loop's treatment copy of an override starts first and is the one shown. A status ends only its own hidden copy,
+    /// and the shown one ends with it.
+    /// </summary>
+    [Fact]
+    public async Task DecomposeAsync_AStatusThatEndsTheHiddenCopyOfALoopOverride_SendsTheShownCopysEnd_AndDeletesTheHiddenOne()
+    {
+        await TreatmentOverrideAsync(0, "E Exercise", 0.8);
+        await _decomposer.DecomposeBatchAsync([Snapshot(1, "Exercise")], null, WriteOrigin.Live);
+        var seeded = await _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
+        seeded.Values.Should().HaveCount(2).And.OnlyContain(s => s.EndTimestamp == null);
+        await DuplicateGroups.LinkAsync(
+            _context, RecordType.StateSpan, seeded["treatment-0"].Id, seeded["ds-1"].Id);
+        _sent.Clear();
+
+        await _decomposer.DecomposeBatchAsync([Snapshot(3, null)], null, WriteOrigin.Live);
+
+        _sent.Should().Equal(("update", "treatment-0", At(3)), ("delete", "ds-1", null));
+        var stored = await _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
+        stored.Values.Should().HaveCount(2).And.OnlyContain(s => s.EndTimestamp == At(3));
     }
 
     [Fact]
