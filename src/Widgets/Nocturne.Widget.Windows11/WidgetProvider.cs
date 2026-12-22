@@ -8,6 +8,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Widget;
 using Nocturne.Widget.Contracts;
 using Nocturne.Widget.Contracts.Helpers;
+using Nocturne.Widget.Contracts.Live;
 
 namespace Nocturne.Widget.Windows11;
 
@@ -30,6 +31,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     private ILogger<NocturneWidgetProvider>? _log;
     private IWidgetSettingsStore? _settings;
     private IGlucoseFilePublisher? _publisher;
+    private LiveSummary? _liveSummary;
 
     // Services resolve lazily on first use (a background widget update), never on the
     // COM activation thread. Building the DI container is slow on a cold start and the
@@ -40,16 +42,12 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     private ILogger<NocturneWidgetProvider> _logger => _log ??= Program.Services.GetRequiredService<ILogger<NocturneWidgetProvider>>();
     private IWidgetSettingsStore _settingsStore => _settings ??= Program.Services.GetRequiredService<IWidgetSettingsStore>();
     private IGlucoseFilePublisher _glucoseFilePublisher => _publisher ??= Program.Services.GetRequiredService<IGlucoseFilePublisher>();
+    private LiveSummary _live => _liveSummary ??= Program.Services.GetRequiredService<LiveSummary>();
 
     // Polling cancellation
     private CancellationTokenSource? _pollCts;
 
-    // Background refresh while widgets are live. Windows tears down the provider process
-    // when no widgets remain, so these are scoped to that lifetime.
-    private Timer? _refreshTimer;
-    private bool _realtimeWired;
-    private int _publishing;  // 0/1 guard so overlapping ticks don't double-publish the glucose file
-    private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(60);
+    private bool _liveWired;
 
     private static readonly string TemplatesPath = Path.Combine(AppContext.BaseDirectory, "Templates");
 
@@ -146,7 +144,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             };
         }
 
-        EnsureBackgroundUpdates();
+        _ = EnsureLiveAsync();
         UpdateWidget(widgetId);
     }
 
@@ -168,11 +166,9 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
 
         if (empty)
         {
-            _refreshTimer?.Dispose();
-            _refreshTimer = null;
-            if (_realtimeWired)
+            if (_liveWired)
             {
-                _ = _apiClient.DisconnectSignalRAsync();
+                _ = _live.StopAsync();
             }
             Program.SignalEmptyWidgetList();
         }
@@ -190,6 +186,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         switch (verb)
         {
             case "refresh":
+                _live.RequestRead();
                 UpdateWidget(widgetId);
                 break;
 
@@ -260,7 +257,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             }
         }
 
-        EnsureBackgroundUpdates();
+        _ = EnsureLiveAsync();
         UpdateWidget(widgetId);
     }
 
@@ -314,56 +311,11 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     }
 
     /// <summary>
-    /// Starts the periodic refresh timer and (best-effort) the SignalR real-time connection so
-    /// the widget keeps current while it is live, rather than only when the user interacts.
-    /// Idempotent; safe to call from every activation.
+    /// Starts the live summary if someone is signed in, and asks for a read. Safe to call from every
+    /// activation.
     /// </summary>
-    private void EnsureBackgroundUpdates()
+    private async Task EnsureLiveAsync()
     {
-        bool firstSetup = false;
-        lock (_widgetLock)
-        {
-            if (_refreshTimer is null)
-            {
-                _refreshTimer = new Timer(_ => OnRefreshTick(), null, RefreshInterval, RefreshInterval);
-                firstSetup = true;
-            }
-        }
-
-        // Publish the glucose file immediately on first setup so the taskbar mod has fresh data
-        // without waiting a full refresh interval.
-        if (firstSetup)
-        {
-            _ = PublishGlucoseFileAsync();
-        }
-
-        _ = EnsureRealtimeAsync();
-    }
-
-    /// <summary>
-    /// Periodic/real-time tick: refresh the live widget UIs and republish the shared glucose file.
-    /// </summary>
-    private void OnRefreshTick()
-    {
-        RefreshLiveWidgets();
-        _ = PublishGlucoseFileAsync();
-    }
-
-    /// <summary>
-    /// Fetches the raw V4 summary and writes it to the local glucose file the taskbar mod reads,
-    /// mirroring the desktop companion so either can supply data. Best-effort: requires credentials,
-    /// fetches the same window the companion does (so the file is equally rich regardless of which
-    /// widgets are pinned), and never throws into the caller.
-    /// </summary>
-    private async Task PublishGlucoseFileAsync()
-    {
-        // Skip if a publish is already in flight: the timer and SignalR pushes can fire together, and
-        // there is no value in two concurrent summary fetches racing to write the same file.
-        if (Interlocked.Exchange(ref _publishing, 1) == 1)
-        {
-            return;
-        }
-
         try
         {
             if (!await _credentialStore.HasCredentialsAsync())
@@ -371,21 +323,44 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
                 return;
             }
 
-            var raw = await _apiClient.GetSummaryRawAsync(hours: 3, includePredictions: true);
-            if (!string.IsNullOrEmpty(raw))
-            {
-                await _glucoseFilePublisher.PublishAsync(raw);
-            }
+            WireLive();
+            _live.Start();
+            _live.RequestRead();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _logger.LogDebug(ex, "Glucose file publish skipped");
-        }
-        finally
-        {
-            Interlocked.Exchange(ref _publishing, 0);
+            _logger.LogError(ex, "Failed to start the live summary");
         }
     }
+
+    private void WireLive()
+    {
+        lock (_widgetLock)
+        {
+            if (_liveWired)
+            {
+                return;
+            }
+
+            _liveWired = true;
+        }
+
+        _live.ReadFinished += OnReadFinished;
+    }
+
+    /// <summary>
+    /// Redraws after a failed read too, so that the age on the cards grows. The glucose file is written only from
+    /// a new summary: its readers take its write as news.
+    /// </summary>
+    private void OnReadFinished(SummaryRead read) =>
+        _ = Task.Run(async () =>
+        {
+            RefreshLiveWidgets();
+            if (read is { Succeeded: true, Latest: { } latest })
+            {
+                await _glucoseFilePublisher.PublishAsync(latest.RawJson);
+            }
+        });
 
     /// <summary>
     /// Pushes a fresh update to every active, connected widget (i.e. not mid-setup).
@@ -404,37 +379,6 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         foreach (var id in ids)
         {
             UpdateWidget(id);
-        }
-    }
-
-    /// <summary>
-    /// Subscribes to SignalR push events (new data, alarms) and connects once, if credentials
-    /// exist. Failure is non-fatal — the periodic timer remains the refresh baseline.
-    /// </summary>
-    private async Task EnsureRealtimeAsync()
-    {
-        if (_realtimeWired)
-        {
-            return;
-        }
-
-        try
-        {
-            if (!await _credentialStore.HasCredentialsAsync())
-            {
-                return;
-            }
-
-            _realtimeWired = true;
-            _apiClient.DataUpdated += (_, _) => OnRefreshTick();
-            _apiClient.AlarmReceived += (_, _) => OnRefreshTick();
-            _apiClient.AlarmCleared += (_, _) => OnRefreshTick();
-            await _apiClient.ConnectSignalRAsync();
-            _logger.LogInformation("Realtime updates connected");
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Realtime updates unavailable; using periodic refresh only");
         }
     }
 
@@ -513,9 +457,13 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
                         template = GetSetupTemplate();
                         dataNode = new JsonObject();
                     }
+                    else if (await BuildAuthenticatedContentAsync(widgetInfo) is { } content)
+                    {
+                        (template, dataNode) = content;
+                    }
                     else
                     {
-                        (template, dataNode) = await BuildAuthenticatedContentAsync(widgetInfo);
+                        return;
                     }
                     break;
             }
@@ -830,11 +778,12 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     }
 
     private static JsonObject CreateGlucoseData(
-        V4SummaryResponse summary,
+        SummarySnapshot snapshot,
         string size,
         GlucoseUnit unit
     )
     {
+        var summary = snapshot.Summary;
         var current = summary.Current;
         var glucose = current is not null
             ? GlucoseFormatHelper.FormatValue(current.Sgv, unit)
@@ -847,7 +796,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         var lastUpdate = "";
         if (current is not null)
         {
-            var ageMs = summary.ServerMills - current.Mills;
+            var ageMs = snapshot.AgeMillsOf(current);
             stale = TimeAgoHelper.IsStaleMilliseconds(ageMs);
             lastUpdate = TimeAgoHelper.FormatMilliseconds(ageMs);
         }
@@ -875,11 +824,14 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         // IOB, COB, and trend sparkline for Medium and Large
         if (size is "medium" or "large")
         {
-            data["iob"] = summary.IobKnown ? $"{summary.Iob:0.##} U" : "--";
-            data["cob"] = summary.CobKnown ? $"{(int)summary.Cob} g" : "--";
+            // While reads fail, these stand for the time of the last one, and the card shows no time for them.
+            var summaryStale = TimeAgoHelper.IsStaleMilliseconds((long)snapshot.Age.TotalMilliseconds);
+            data["iob"] = summary.IobKnown && !summaryStale ? $"{summary.Iob:0.##} U" : "--";
+            data["cob"] = summary.CobKnown && !summaryStale ? $"{(int)summary.Cob} g" : "--";
 
             var (chartW, chartH) = size == "large" ? (600, 200) : (600, 150);
-            data["chart"] = GlucoseSparkline.RenderDataUri(summary, chartW, chartH) ?? "";
+            data["chart"] = GlucoseSparkline.RenderDataUri(
+                summary, chartW, chartH, drawPredictions: size == "large" && !summaryStale) ?? "";
         }
 
         return data;
@@ -892,8 +844,9 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     /// <summary>
     /// Builds the Adaptive Card template and bound data for an authenticated widget, dispatching by
     /// widget type. Each focused widget pulls only the data it shows from its dedicated endpoint.
+    /// Null while the first summary read is running: the widget is updated when it finishes.
     /// </summary>
-    private async Task<(string Template, JsonObject Data)> BuildAuthenticatedContentAsync(WidgetInfo widgetInfo)
+    private async Task<(string Template, JsonObject Data)?> BuildAuthenticatedContentAsync(WidgetInfo widgetInfo)
     {
         return widgetInfo.DefinitionId switch
         {
@@ -912,20 +865,20 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     private (string, JsonObject) ConnectionError() =>
         (GetErrorTemplate(), new JsonObject { ["errorMessage"] = "Unable to connect to Nocturne server" });
 
-    private async Task<(string, JsonObject)> BuildGlucoseContentAsync(string size)
+    private async Task<(string, JsonObject)?> BuildGlucoseContentAsync(string size)
     {
-        // Small shows only the current value; Medium/Large render a trend sparkline, so they
-        // request recent history (and Large, predictions to draw the dashed forecast tail).
-        var isLarge = size == "large";
-        var isSmall = size == "small";
-        var summary = await _apiClient.GetSummaryAsync(hours: isSmall ? 0 : 3, includePredictions: isLarge);
-        if (summary is null)
+        if (_live.LastRead is not { } read)
+        {
+            return null;
+        }
+
+        if (read.Latest is not { } snapshot)
         {
             return ConnectionError();
         }
 
         var settings = await _settingsStore.GetAsync();
-        return (GetGlucoseTemplate(size), CreateGlucoseData(summary, size, settings.Unit));
+        return (GetGlucoseTemplate(size), CreateGlucoseData(snapshot, size, settings.Unit));
     }
 
     private async Task<(string, JsonObject)> BuildStatsContentAsync()
@@ -1167,6 +1120,8 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
                         }
                     }
 
+                    WireLive();
+                    await _live.RestartAsync();
                     UpdateWidget(widgetId);
                     return;
                 }
@@ -1310,6 +1265,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         try
         {
             await _oauthService.SignOutAsync();
+            await _live.StopAsync();
             _logger.LogInformation("Signed out successfully");
 
             lock (_widgetLock)
@@ -1321,6 +1277,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             }
 
             UpdateWidget(widgetId);
+            RefreshLiveWidgets();
         }
         catch (Exception ex)
         {

@@ -4,11 +4,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
-using Nocturne.Core.Models.Widget;
 using Nocturne.Desktop.Tray.Services;
 using Nocturne.Desktop.Tray.TrayIcon;
 using Nocturne.Desktop.Tray.Views;
 using Nocturne.Widget.Contracts;
+using Nocturne.Widget.Contracts.Live;
 using Nocturne.Widget.Infrastructure.Windows;
 
 namespace Nocturne.Desktop.Tray;
@@ -26,30 +26,21 @@ public partial class App : Application
     private ICredentialStore _credentialStore = null!;
     private OidcAuthService _authService = null!;
     private NocturneClient _nocturneClient = null!;
+    private LiveSummary _live = null!;
+    private string? _liveServerUrl;
     private GlucoseStateService _glucoseState = null!;
     private AlarmService _alarmService = null!;
     private TrayIconManager _trayIcon = null!;
     private FlyoutWindow _flyoutWindow = null!;
 
     private Window _hiddenWindow = null!;
-    private CancellationTokenSource _appCts = new();
 
     public App()
     {
         this.InitializeComponent();
     }
 
-    private static readonly string LogPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "Nocturne",
-        "tray-debug.log"
-    );
-
-    private static void Log(string message)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
-        File.AppendAllText(LogPath, $"[{DateTime.Now:HH:mm:ss.fff}] {message}\n");
-    }
+    private static void Log(string message) => TrayLog.Write(message);
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
@@ -89,10 +80,16 @@ public partial class App : Application
 
             _authService = new OidcAuthService(_settingsService, _credentialStore);
             _glucoseState = new GlucoseStateService();
-            _nocturneClient = new NocturneClient(
-                _settingsService,
-                _authService,
-                NullLogger<NocturneClient>.Instance
+            _nocturneClient = new NocturneClient(_settingsService, _authService);
+            _live = new LiveSummary(
+                _nocturneClient,
+                new SignalRHubConnectionFactory(),
+                new LiveSummaryOptions("Nocturne.Desktop.Tray")
+                {
+                    PollInterval = TimeSpan.FromSeconds(_settingsService.Settings.PollingIntervalSeconds),
+                },
+                TimeProvider.System,
+                new TrayLogger<LiveSummary>()
             );
             _alarmService = new AlarmService();
             _alarmService.Initialize();
@@ -123,11 +120,10 @@ public partial class App : Application
             Log("FlyoutWindow created");
 
             // Wire up data events
-            _nocturneClient.OnGlucoseReading += OnGlucoseReading;
-            _nocturneClient.OnAlarm += OnAlarm;
-            _nocturneClient.OnConnectionChanged += OnConnectionChanged;
-            _nocturneClient.OnReconnected += OnReconnected;
-            _glucoseState.StateChanged += OnStateChanged;
+            _live.ReadFinished += OnReadFinished;
+            _live.AlarmRaised += OnAlarm;
+            _live.ConnectionChanged += OnConnectionChanged;
+            _glucoseState.StateChanged += () => _hiddenWindow.DispatcherQueue.TryEnqueue(OnStateChanged);
 
             // Wire auth state changes to connect/disconnect
             _authService.AuthStateChanged += OnAuthStateChanged;
@@ -164,71 +160,42 @@ public partial class App : Application
 
     private async Task ConnectAsync()
     {
-        await _trayIcon.SetConnectingAsync(_settingsService.Settings);
+        if (_glucoseState.CurrentReading is null)
+        {
+            await _trayIcon.SetConnectingAsync(_settingsService.Settings);
+        }
 
-        await _nocturneClient.ConnectAsync(_appCts.Token);
-
-        await BackfillChartDataAsync();
+        _liveServerUrl = _settingsService.Settings.ServerUrl;
+        _live.Start();
     }
 
-    private async Task BackfillChartDataAsync()
+    private void OnReadFinished(SummaryRead read)
     {
-        var hours = _settingsService.Settings.ChartHours;
-
-        // Try v4 summary first (provides current + history in a single call)
-        var (current, history) = await _nocturneClient.FetchSummaryAsync(hours, _appCts.Token);
-
-        if (history.Count > 0)
+        if (read is not { Succeeded: true, Latest: { } latest })
         {
-            _glucoseState.SetHistory(history);
+            return;
         }
-        else if (current is not null)
-        {
-            _glucoseState.ProcessReading(current);
-        }
-    }
 
-    private void OnGlucoseReading(V4GlucoseReading reading)
-    {
         _hiddenWindow.DispatcherQueue.TryEnqueue(
             DispatcherQueuePriority.Normal,
             () =>
             {
-                _glucoseState.ProcessReading(reading);
+                // A sign-out or a new server may have come between the read and this turn of the UI thread.
+                if (_live.LastRead?.Latest == latest)
+                {
+                    _glucoseState.Apply(latest.Summary, _settingsService.Settings.ChartHours);
+                }
             }
         );
     }
 
-    private void OnAlarm(Services.AlarmEventArgs args)
+    private void OnAlarm(LiveAlarm alarm)
     {
         _hiddenWindow.DispatcherQueue.TryEnqueue(
             DispatcherQueuePriority.High,
             () =>
             {
-                _alarmService.HandleAlarm(args);
-            }
-        );
-    }
-
-    private void OnReconnected()
-    {
-        _hiddenWindow.DispatcherQueue.TryEnqueue(
-            DispatcherQueuePriority.Normal,
-            async () =>
-            {
-                try
-                {
-                    var hours = _settingsService.Settings.ChartHours;
-                    var (_, readings) = await _nocturneClient.FetchSummaryAsync(hours, _appCts.Token);
-                    if (readings.Count > 0)
-                    {
-                        _glucoseState.MergeReadings(readings);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Log($"Backfill on reconnect failed: {ex.Message}");
-                }
+                _alarmService.HandleAlarm(alarm);
             }
         );
     }
@@ -253,15 +220,12 @@ public partial class App : Application
             {
                 if (_authService.IsAuthenticated)
                 {
-                    if (!_nocturneClient.IsConnected)
-                    {
-                        await ConnectAsync();
-                    }
+                    await ConnectAsync();
                 }
                 else
                 {
-                    await _nocturneClient.DisconnectAsync();
-                    await _trayIcon.SetConnectingAsync(_settingsService.Settings);
+                    await _live.StopAsync();
+                    _glucoseState.Clear();
                 }
             }
         );
@@ -288,23 +252,29 @@ public partial class App : Application
         var settingsWindow = new SettingsWindow(_settingsService, _authService);
         settingsWindow.SettingsSaved += async (_, _) =>
         {
-            if (_authService.IsAuthenticated)
+            if (!_authService.IsAuthenticated)
             {
-                await _nocturneClient.DisconnectAsync();
-                await ConnectAsync();
+                return;
             }
-        };
-        settingsWindow.SignOutRequested += async (_, _) =>
-        {
-            await _nocturneClient.DisconnectAsync();
+
+            if (_settingsService.Settings.ServerUrl != _liveServerUrl)
+            {
+                _liveServerUrl = _settingsService.Settings.ServerUrl;
+                await _live.RestartAsync();
+                _glucoseState.Clear();
+            }
+
+            // The chart hours may have changed, and the thresholds and unit are applied by a redraw.
+            _live.RequestRead();
+            OnStateChanged();
         };
         settingsWindow.BringToFront();
     }
 
     private async void OnExitRequested(object? sender, EventArgs e)
     {
-        _appCts.Cancel();
-        await _nocturneClient.DisposeAsync();
+        await _live.DisposeAsync();
+        _nocturneClient.Dispose();
         _authService.Dispose();
         _alarmService.Dispose();
         _trayIcon.Dispose();

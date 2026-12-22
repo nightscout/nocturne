@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Windows.Widgets.Providers;
 using Nocturne.Widget.Contracts;
+using Nocturne.Widget.Contracts.Live;
 using Nocturne.Widget.Infrastructure;
 using Nocturne.Widget.Infrastructure.Windows;
 using WinRT;
@@ -148,7 +149,15 @@ internal static class Program
         services.AddSingleton<IOAuthService, OAuthService>();
 
         // API client
-        services.AddSingleton<INocturneApiClient, NocturneApiClient>();
+        services.AddSingleton<NocturneApiClient>();
+        services.AddSingleton<INocturneApiClient>(sp => sp.GetRequiredService<NocturneApiClient>());
+
+        services.AddSingleton(sp => new LiveSummary(
+            sp.GetRequiredService<NocturneApiClient>(),
+            new SignalRHubConnectionFactory(),
+            new LiveSummaryOptions("Nocturne.Widget.Windows11"),
+            TimeProvider.System,
+            sp.GetRequiredService<ILogger<LiveSummary>>()));
 
         // Publishes the raw V4 summary to the shared glucose file the taskbar mod reads.
         services.AddSingleton<IGlucoseFilePublisher, GlucoseFilePublisher>();

@@ -22,7 +22,6 @@ public sealed partial class SettingsWindow : Window
     private bool _isLoading;
 
     public event EventHandler? SettingsSaved;
-    public event EventHandler? SignOutRequested;
 
     public SettingsWindow(SettingsService settingsService, OidcAuthService authService)
     {
@@ -33,8 +32,8 @@ public sealed partial class SettingsWindow : Window
 
         ResizeWindow(500, 720);
 
-        _authService.AuthStateChanged += UpdateAuthStatus;
-        this.Closed += (_, _) => _authService.AuthStateChanged -= UpdateAuthStatus;
+        _authService.AuthStateChanged += OnAuthStateChanged;
+        this.Closed += (_, _) => _authService.AuthStateChanged -= OnAuthStateChanged;
 
         LoadSettings();
         UpdateAuthStatus();
@@ -129,6 +128,8 @@ public sealed partial class SettingsWindow : Window
 
     private static double Round1(double value) => ScaledRounding.Round(value, 1);
 
+    private void OnAuthStateChanged() => DispatcherQueue.TryEnqueue(UpdateAuthStatus);
+
     private void UpdateAuthStatus()
     {
         if (_authService.IsAuthenticated)
@@ -150,7 +151,6 @@ public sealed partial class SettingsWindow : Window
         if (_authService.IsAuthenticated)
         {
             await _authService.SignOutAsync();
-            SignOutRequested?.Invoke(this, EventArgs.Empty);
         }
         else
         {
