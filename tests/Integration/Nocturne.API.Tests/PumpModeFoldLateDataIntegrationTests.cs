@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -84,10 +85,10 @@ public class PumpModeFoldLateDataIntegrationTests : ApiIntegrationTestBase
 
     /// <summary>
     /// A late resume inside a suspension a resume ended, after a suspend repeated during it that opened nothing, cuts
-    /// it: the resume that ended it is read past the repeated suspend.
+    /// it: the resume that ended it is read past the repeated suspend, which opens the rest of the cut.
     /// </summary>
     [Fact]
-    public async Task A_late_resume_inside_a_suspension_a_resume_ended_past_a_repeated_suspend_cuts_it()
+    public async Task A_late_resume_inside_a_suspension_a_resume_ended_past_a_repeated_suspend_cuts_it_and_opens_that_suspend()
     {
         var tenant = await NewTenantAsync();
         await StoreTreatmentsAsync(tenant, PumpEvent("suspend", "Pump Suspend", At(0)));
@@ -96,7 +97,40 @@ public class PumpModeFoldLateDataIntegrationTests : ApiIntegrationTestBase
 
         await StoreTreatmentsAsync(tenant, PumpEvent("resume-late", "Pump Resume", At(40)));
 
-        (await SuspensionsAsync(tenant)).Should().Equal([(At(0), (DateTime?)At(40))]);
+        (await SuspensionsAsync(tenant)).Should().Equal([(At(0), (DateTime?)At(40)), (At(50), (DateTime?)At(60))]);
+    }
+
+    /// <summary>
+    /// A late resume that cuts a suspension covering a suspend whose span a person deleted leaves that suspend
+    /// closed, and a save of it answers with the resume, not as one that saved nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_late_resume_past_a_suspend_whose_span_was_deleted_is_answered_as_saved(bool post)
+    {
+        var deleted = await SendAsync("Pump Suspend", At(50), post: true);
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/state-spans/pump-suspended-tx:{deleted.Id}")).EnsureSuccessStatusCode();
+        await SendAsync("Pump Suspend", At(0), post: true);
+        await SendAsync("Pump Resume", At(60), post: true);
+
+        var late = await SendAsync("Pump Resume", At(40), post);
+
+        late.Answer.Should().Contain(late.Id);
+        (await SuspensionsAsync(Fixture.TenantId)).Should().Equal([(At(0), (DateTime?)At(40))]);
+    }
+
+    /// <summary>Saves a pump event through the v1 API.</summary>
+    private async Task<(string Id, string Answer)> SendAsync(string eventType, DateTime at, bool post)
+    {
+        var id = Guid.NewGuid().ToString("N")[..24];
+        var treatment = new { _id = id, eventType, created_at = Iso(at), enteredBy = "AndroidAPS" };
+        var response = post
+            ? await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new[] { treatment })
+            : await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", treatment);
+        var answer = await response.Content.ReadAsStringAsync();
+        response.IsSuccessStatusCode.Should().BeTrue(answer);
+        return (id, answer);
     }
 
     /// <summary>
@@ -307,7 +341,9 @@ public class PumpModeFoldLateDataIntegrationTests : ApiIntegrationTestBase
         (await spans.UpdateStateSpanAsync(span.Id!, span, WriteOrigin.Live)).Should().NotBeNull();
     }
 
-    private async Task<List<(DateTime Start, DateTime? End)>> SuspensionsAsync(TenantContext tenant)
+    private Task<List<(DateTime Start, DateTime? End)>> SuspensionsAsync(TenantContext tenant) => SuspensionsAsync(tenant.TenantId);
+
+    private async Task<List<(DateTime Start, DateTime? End)>> SuspensionsAsync(Guid tenantId)
     {
         await using var conn = await OpenPostgresAsync();
         return await conn.QueryAsync(
@@ -317,6 +353,6 @@ public class PumpModeFoldLateDataIntegrationTests : ApiIntegrationTestBase
             ORDER BY start_timestamp, id
             """,
             r => (r.GetDateTime(0), r.IsDBNull(1) ? (DateTime?)null : r.GetDateTime(1)),
-            ("tenant", tenant.TenantId), ("state", Suspended));
+            ("tenant", tenantId), ("state", Suspended));
     }
 }

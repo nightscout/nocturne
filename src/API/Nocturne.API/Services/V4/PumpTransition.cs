@@ -1,0 +1,84 @@
+using Nocturne.Core.Models;
+
+namespace Nocturne.API.Services.V4;
+
+/// <summary>
+/// A dated suspend or resume a decomposer read from one of its records, which <see cref="PumpSuspensionFold"/>
+/// folds. What one kind of record knows more of than another is a property here, so the fold never asks which
+/// source sent it.
+/// </summary>
+/// <remarks>A class, not a record: a decomposer finds the record of a transition by its instance.</remarks>
+internal abstract class PumpTransition(PumpModeSpanClock.Transition clock)
+{
+    public PumpModeSpanClock.Transition Clock { get; } = clock;
+
+    public DateTime At => Clock.At;
+
+    /// <summary>A record that says the pump stopped delivering.</summary>
+    internal sealed class Suspend(PumpModeSpanClock.Transition clock) : PumpTransition(clock)
+    {
+        /// <summary>The key of the span it opens (<see cref="PumpSuspensionSpanKeys"/>).</summary>
+        public required string Key { get; init; }
+
+        /// <summary>The source of the span it opens.</summary>
+        public required string? Source { get; init; }
+
+        /// <summary>When the span it opens is taken to have arrived: when the server stored its record.</summary>
+        public required DateTime? ArrivedAt { get; init; }
+
+        /// <summary>
+        /// Whether the record repeats the pump's state rather than reporting a new suspension, so an open suspension
+        /// already says what it says.
+        /// </summary>
+        public bool RepeatsAState { get; init; }
+
+        /// <summary>Whether the record can be edited in place, so its span is written again while it is open.</summary>
+        public bool MayMove { get; init; }
+
+        /// <summary>Whether a span already stored for it keeps its source, as an edit of its record leaves it.</summary>
+        public bool KeepsStoredSource { get; init; }
+
+        /// <summary>
+        /// Whether it opens a span only inside a suspension this fold cuts: a stored suspend that opened nothing when
+        /// it was folded, since that suspension covered it.
+        /// </summary>
+        public bool OnlyInsideACut { get; init; }
+    }
+
+    /// <summary>A record that says the pump delivers.</summary>
+    internal sealed class Resume(PumpModeSpanClock.Transition clock) : PumpTransition(clock)
+    {
+        /// <summary>
+        /// The suspend the source reported last before it, when its records say so. A resume that finds no suspension
+        /// to end then opens one from there.
+        /// </summary>
+        public Suspend? Prior { get; init; }
+    }
+}
+
+/// <summary>
+/// The stored suspends and resumes around the transitions a decomposer folds, from the table it keeps its records in.
+/// </summary>
+internal interface IPumpTransitionRecords
+{
+    /// <summary>The stored resumes already read, the batch's among them.</summary>
+    IReadOnlyCollection<PumpModeSpanClock.Transition> Resumes { get; }
+
+    /// <summary>When the stored suspends already read, the batch's among them, are dated.</summary>
+    IReadOnlyCollection<DateTime> Suspends { get; }
+
+    /// <summary>
+    /// The first stored resume after each of <paramref name="inside"/>, transitions dated inside an ended suspension:
+    /// the one that ended that suspension when a resume did, or the resume of a suspend dated inside it.
+    /// </summary>
+    Task<IReadOnlyCollection<PumpModeSpanClock.Transition>> ResumesAfterAsync(
+        IReadOnlyCollection<PumpTransition> inside, CancellationToken ct);
+
+    /// <summary>
+    /// The stored suspends outside the batch dated from each resume of <paramref name="cuts"/> to before the end of the
+    /// suspension it cuts, each <see cref="PumpTransition.Suspend.OnlyInsideACut"/>, less those whose span is stored or
+    /// a person deleted. None when the decomposer folds the stored record after a resume again anyway.
+    /// </summary>
+    Task<IReadOnlyCollection<PumpTransition.Suspend>> SuspendsInsideAsync(
+        IReadOnlyCollection<(PumpTransition.Resume By, DateTime Until)> cuts, CancellationToken ct);
+}

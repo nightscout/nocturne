@@ -3,8 +3,8 @@ using Nocturne.Core.Models;
 namespace Nocturne.API.Services.V4;
 
 /// <summary>
-/// Which record ends each <see cref="StateSpanCategory.PumpMode"/> suspension a pump-mode fold holds, the one rule
-/// both folds read. A stored record ends a suspension: the store, at the start of the first suspension that follows
+/// Which record ends each <see cref="StateSpanCategory.PumpMode"/> suspension <see cref="PumpSuspensionFold"/>
+/// holds. A stored record ends a suspension: the store, at the start of the first suspension that follows
 /// it (<see cref="StateSpanSuccessionRule.Follows"/>), or a resume (<see cref="PumpModeSpanClock.Transition.Ended"/>).
 /// Any other end, as one a person set, is no record's, and no fold moves it. A late resume dated inside a suspension a
 /// record ended cuts it at its own time (<see cref="PumpModeSpanClock.CutEnd"/>), and a suspension opened inside that
@@ -14,7 +14,7 @@ namespace Nocturne.API.Services.V4;
 /// </summary>
 /// <remarks>
 /// The store records which span ended another only when it sets the end itself, so the ends it gives the open
-/// suspensions on this fold's write are held here, which the folds read but must not write.
+/// suspensions on this fold's write are held here, which the fold reads but must not write.
 /// </remarks>
 /// <param name="pumpModes">The pump-mode spans the fold holds.</param>
 /// <param name="resumes">The stored resumes the fold read, whose ends are a record's.</param>

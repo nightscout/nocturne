@@ -1,0 +1,272 @@
+using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Models;
+
+namespace Nocturne.API.Services.V4;
+
+/// <summary>
+/// Folds suspends and resumes (<see cref="PumpTransition"/>) into the <see cref="StateSpanCategory.PumpMode"/> /
+/// <see cref="PumpModeState.Suspended"/> spans a <see cref="SpanState"/> holds: the one fold of pump suspensions,
+/// whichever records report them.
+/// </summary>
+/// <remarks>
+/// <para>A suspend opens a span keyed to it, which the store ends at the next suspension after it and which ends every
+/// open suspension before it. One dated inside a suspension that already ended starts where that one ends, or opens
+/// nothing (<see cref="PumpSuspensionEnds.StartPastEnded"/>). A resume ends every open suspension it reaches, newest
+/// first, at the end <see cref="PumpModeSpanClock.EndAt"/> gives; one folded before reaches only those
+/// <see cref="PumpModeSpanClock.ReachedAgain"/> says. The open suspensions are read again after each end, since one
+/// ended at its own start releases what the store ended there. A resume that reaches none cuts the suspension it is
+/// dated inside, when a stored record gave that one its end (<see cref="PumpSuspensionEnds"/>), and the stored suspends
+/// dated inside the cut then open. An end a person set stays.</para>
+/// <para>Events of one instant fold in the order they were uploaded, but inside a suspension a record already ended the
+/// resumes fold first, so the order of the upload does not decide what the pump did after it
+/// (<see cref="FoldAll"/>).</para>
+/// <para>Records give the same spans in any order of arrival, whichever kind they are, when no suspend is repeated during
+/// a suspension. When one is, they give the same suspended time, which the spans may split differently: a repeated
+/// suspend event is a new suspension when it is folded while the first is open, and opens nothing once that one ended,
+/// and a repeated status is no transition. Two statuses of one instant are outside this: each is read against the status
+/// before both.</para>
+/// </remarks>
+internal sealed class PumpSuspensionFold
+{
+    private static readonly string Suspended = PumpModeState.Suspended.ToString();
+
+    private readonly SpanState _spans;
+    private readonly List<StateSpan> _pumpModes;
+    private readonly PumpSuspensionEnds _ends;
+    private readonly Func<StateSpan, PumpModeSpanClock.Transition?> _openerOf;
+    private readonly IReadOnlyList<PumpTransition> _transitions;
+
+    private PumpSuspensionFold(
+        SpanState spans, PumpSuspensionEnds ends, Func<StateSpan, PumpModeSpanClock.Transition?> openerOf,
+        IReadOnlyList<PumpTransition> transitions)
+    {
+        _spans = spans;
+        _pumpModes = spans[StateSpanCategory.PumpMode];
+        _ends = ends;
+        _openerOf = openerOf;
+        _transitions = transitions;
+    }
+
+    /// <summary>What a transition did to the spans.</summary>
+    /// <param name="By">The transition.</param>
+    /// <param name="Ended">The spans it ended.</param>
+    /// <param name="Opened">The span it opened, if any.</param>
+    /// <param name="Unmatched">Whether it is a resume that found no suspension to end and none to open.</param>
+    public sealed record Folded(
+        PumpTransition By, IReadOnlyList<StateSpan> Ended, StateSpan? Opened = null, bool Unmatched = false);
+
+    /// <summary>
+    /// Adds to <paramref name="spans"/> the stored pump-mode spans it does not hold yet that
+    /// <see cref="IStateSpanService.GetStateSpansKeyedOrEndingAsync"/> reads.
+    /// </summary>
+    public static async Task ReadSpansAsync(
+        IStateSpanService service, SpanState spans, IReadOnlyCollection<string> keys, IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter, CancellationToken ct)
+    {
+        var pumpModes = spans[StateSpanCategory.PumpMode];
+        var held = pumpModes.Select(s => s.Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var read = await service.GetStateSpansKeyedOrEndingAsync(
+            StateSpanCategory.PumpMode, keys, endingAt, firstSuspensionAfter, ct);
+        pumpModes.AddRange(read.Where(s => s.Id is not { } id || !held.Contains(id)));
+    }
+
+    /// <summary>
+    /// The fold of <paramref name="transitions"/> over <paramref name="spans"/>. It reads the stored records late
+    /// transitions need (<see cref="IPumpTransitionRecords"/>), and nothing when none is dated inside an ended suspension.
+    /// </summary>
+    /// <param name="spans">The spans read around the transitions.</param>
+    /// <param name="transitions">The transitions, in the order they fold.</param>
+    /// <param name="records">The stored records around them.</param>
+    /// <param name="openerOf">The transition that opened a span, when the records say when it was sent.</param>
+    /// <param name="ct">Cancels the reads.</param>
+    public static async Task<PumpSuspensionFold> OpenAsync(
+        SpanState spans, IReadOnlyList<PumpTransition> transitions, IPumpTransitionRecords records,
+        Func<StateSpan, PumpModeSpanClock.Transition?> openerOf, CancellationToken ct)
+    {
+        var pumpModes = spans[StateSpanCategory.PumpMode];
+        var ended = pumpModes.Where(PumpModeSpanClock.EndedSuspension).ToList();
+        var inside = transitions
+            .Where(t => ended.Any(s => s.StartTimestamp < t.At && s.EndTimestamp > t.At))
+            .ToList();
+        if (inside.Count == 0)
+            return new(spans, new PumpSuspensionEnds(pumpModes, records.Resumes, records.Suspends), openerOf, transitions);
+
+        var ends = new PumpSuspensionEnds(
+            pumpModes, [.. records.Resumes, .. await records.ResumesAfterAsync(inside, ct)], records.Suspends);
+        var cuts = inside.OfType<PumpTransition.Resume>()
+            .SelectMany(r => ended
+                .Where(s => ends.EndedByARecord(s, openerOf(s)) && PumpModeSpanClock.CutEnd(s, r.Clock, openerOf(s)) is not null)
+                .Select(s => (By: r, Until: s.EndTimestamp!.Value)))
+            .ToList();
+        var reopened = cuts.Count == 0 ? [] : await records.SuspendsInsideAsync(cuts, ct);
+        return new(spans, ends, openerOf, reopened.Count == 0 ? transitions : [.. transitions.Concat(reopened).OrderBy(t => t.At)]);
+    }
+
+    /// <summary>
+    /// Folds every transition, with the stored suspends that open again. Of those at one instant inside a suspension a
+    /// record already ended, the resumes fold first. For events, whose order at one instant is only the upload's.
+    /// </summary>
+    public IReadOnlyList<Folded> FoldAll()
+    {
+        var folded = new List<Folded>(_transitions.Count);
+        for (var i = 0; i < _transitions.Count;)
+        {
+            var at = _transitions[i].At;
+            var together = _transitions.Skip(i).TakeWhile(t => t.At == at).ToList();
+            i += together.Count;
+            var resumesFirst = together.Count > 1 && _pumpModes.Any(s => PumpModeSpanClock.EndedSuspension(s)
+                && s.StartTimestamp < at && s.EndTimestamp > at && _ends.EndedByARecord(s, _openerOf(s)));
+            folded.AddRange((resumesFirst ? together.OrderBy(t => t is PumpTransition.Suspend) : together.AsEnumerable()).Select(Fold));
+        }
+
+        return folded;
+    }
+
+    /// <summary>Folds one transition, the next in order.</summary>
+    public Folded Fold(PumpTransition transition) => transition switch
+    {
+        PumpTransition.Suspend suspend => Fold(suspend),
+        PumpTransition.Resume resume => Fold(resume),
+        _ => throw new ArgumentOutOfRangeException(nameof(transition), transition.GetType(), null),
+    };
+
+    private Folded Fold(PumpTransition.Suspend suspend)
+    {
+        var transition = suspend.Clock;
+        if (suspend.OnlyInsideACut && _ends.CarriedEnd(transition.At) is null)
+            return new(suspend, []);
+
+        // Writing a span its suspend already opened again would reopen a suspension a later resume ended.
+        var forms = PumpSuspensionSpanKeys.LookupForms(suspend.Key);
+        var keyed = _pumpModes.FirstOrDefault(s => s.OriginalId is { } held && forms.Contains(held));
+        if (keyed is not null && (!suspend.MayMove || _ends.EndOf(keyed) is not null))
+            return new(suspend, []);
+
+        DateTime? Overtaken(StateSpan s) => PumpModeSpanClock.OvertakenEnd(s, transition, _openerOf(s));
+        var open = PumpModeSpanClock.OpenAfterRelease(_pumpModes, PumpModeLines.IsSuspension, Overtaken, _ends.EndOf);
+        var overtaken = End(open, Overtaken);
+        if (_ends.StartPastEnded(PumpModeSpanClock.OpensAt(transition, Suspended, _pumpModes, _openerOf), transition, _openerOf)
+            is not var (opensAt, resume))
+            return new(suspend, overtaken);
+
+        // An open suspension this one was sent before is a newer one: when this one is dated before it, it opens its own
+        // span, which the record after it ends, or the store at that suspension. A span opened inside a cut is closed, so
+        // it cannot leave the pump reading as suspended.
+        bool Covers(StateSpan s) =>
+            !PumpModeSpanClock.SentBefore(transition, _openerOf(s))
+            || PumpModeSpanClock.Inside(s, opensAt, transition, _openerOf(s));
+        if (suspend.RepeatsAState && _ends.CarriedEnd(opensAt) is null && open.Except(overtaken).Any(Covers))
+            return new(suspend, overtaken);
+
+        // Paired snapshots of one suspend share a sent time with different pump clocks (Trio), so the second reads the
+        // pump as delivering before it. The span its pair opened covers it, whichever of the pair is folded again.
+        if (_pumpModes.Any(s => PumpModeLines.IsSuspension(s.State) && s.EndTimestamp > s.StartTimestamp
+            && PumpModeSpanClock.SentTogether(transition, _openerOf(s))))
+            return new(suspend, overtaken);
+
+        var span = SpanOf(
+            suspend, opensAt, keyed?.OriginalId ?? forms[0],
+            keyed is not null && suspend.KeepsStoredSource ? keyed.Source : suspend.Source);
+        if (keyed is null)
+            _ends.Open(span, transition, resume);
+        _spans.Open(span);
+        return new(suspend, overtaken, span);
+    }
+
+    private Folded Fold(PumpTransition.Resume resume)
+    {
+        var transition = resume.Clock;
+        var at = transition.At;
+        var endedHere = PumpModeSpanClock.LatestEnded(_pumpModes, PumpModeLines.IsSuspension, transition, _openerOf);
+
+        // With no sent time a resume folded before cannot be ordered against a span stored since, so it overtakes none.
+        bool MayOvertake(StateSpan s) => transition.SentAt is null
+            ? endedHere is null
+            : PumpModeSpanClock.ReachedAgain(s, at, endedHere) && _ends.OpenAt(s, at);
+        DateTime? Overtaken(StateSpan s) =>
+            MayOvertake(s) ? PumpModeSpanClock.OvertakenEnd(s, transition, _openerOf(s)) : null;
+        var ended = End(
+            PumpModeSpanClock.OpenAfterRelease(
+                _pumpModes, PumpModeLines.IsSuspension, Overtaken, transition.SentAt is null ? _ends.EndOf : null),
+            Overtaken);
+
+        // One ended at its own start was overtaken, not resumed.
+        var resumed = ended.Any(s => s.EndTimestamp > s.StartTimestamp);
+
+        DateTime? EndAt(StateSpan s) =>
+            PumpModeLines.IsSuspension(s.State) && s.StartTimestamp <= at && _ends.OpenAt(s, at)
+                && PumpModeSpanClock.ReachedAgain(s, at, endedHere)
+                ? PumpModeSpanClock.EndAt(s, transition, _openerOf(s))
+                : null;
+        while (_pumpModes.Where(s => EndAt(s) is not null).MaxBy(s => s.StartTimestamp) is { } reached)
+        {
+            End(reached, EndAt(reached)!.Value);
+            ended.Add(reached);
+            resumed = true;
+        }
+
+        if (resumed || endedHere is not null)
+            return new(resume, ended);
+
+        // A resume dated inside a suspension a record ended says the pump was delivering from then.
+        var cut = End(
+            [.. _pumpModes.Where(s => PumpModeLines.IsSuspension(s.State))], s => _ends.Cut(s, transition, _openerOf(s)));
+        if (cut.Count > 0)
+            return new(resume, [.. ended, .. cut]);
+
+        if (resume.Prior is not { } prior)
+            return new(resume, ended, Unmatched: true);
+
+        // The suspend before it opened no span, as when it was stored and never folded. The suspension it reports opens
+        // here, unless one with an end holds the resume, or its span is stored.
+        if (_ends.Holds(at) || _pumpModes.Any(s => s.OriginalId == prior.Key)
+            || _ends.StartPastEnded(prior.At, prior.Clock, _openerOf) is not var (opensAt, _))
+            return new(resume, ended);
+        return new(resume, ended, Backfill(prior, opensAt, transition));
+    }
+
+    /// <summary>The ended suspension of <paramref name="prior"/>, or none when <paramref name="resume"/> ends it at its start.</summary>
+    private StateSpan? Backfill(PumpTransition.Suspend prior, DateTime opensAt, PumpModeSpanClock.Transition resume)
+    {
+        var span = SpanOf(prior, opensAt, prior.Key, prior.Source);
+        if (PumpModeSpanClock.EndAt(span, resume, prior.Clock) is not { } end
+            || StateSpanSuccessionRule.EndsNothing(nameof(StateSpanCategory.PumpMode), opensAt, end))
+            return null;
+        _ends.Open(span, prior.Clock, resume);
+        _spans.Open(span);
+        return span;
+    }
+
+    private static StateSpan SpanOf(PumpTransition.Suspend suspend, DateTime opensAt, string key, string? source) => new()
+    {
+        Category = StateSpanCategory.PumpMode,
+        State = Suspended,
+        StartTimestamp = opensAt,
+        EndTimestamp = null,
+        Source = source,
+        OriginalId = key,
+        CreatedAt = suspend.ArrivedAt,
+    };
+
+    /// <summary>Ends each of <paramref name="open"/> that <paramref name="endOf"/> gives an end, and returns those.</summary>
+    private List<StateSpan> End(List<StateSpan> open, Func<StateSpan, DateTime?> endOf)
+    {
+        var ended = new List<StateSpan>();
+        foreach (var span in open)
+        {
+            if (endOf(span) is not { } end)
+                continue;
+            End(span, end);
+            ended.Add(span);
+        }
+
+        return ended;
+    }
+
+    private void End(StateSpan span, DateTime end)
+    {
+        span.EndTimestamp = end;
+        _spans.Change(span);
+        _ends.Ended(span);
+    }
+}

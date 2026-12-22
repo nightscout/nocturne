@@ -1748,6 +1748,25 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     }
 
     /// <summary>
+    /// A resume after a suspended status that opened no suspension, with a stored suspension between them. The
+    /// suspension it backfills ends where that one starts, whether that one ended as the resume was sent or before.
+    /// </summary>
+    [Theory]
+    [InlineData(6)]
+    [InlineData(10)]
+    public async Task AResume_PastAStoredSuspension_BackfillsUpToItsStart(int sentMinute)
+    {
+        await StoreSnapshotAsync(T.AddMinutes(2), "suspended", T.AddMinutes(2), clock: null);
+        await StoreEndedSpanAsync(T.AddMinutes(6), "between", T.AddMinutes(4), T.AddMinutes(6));
+
+        await FoldAsync(
+            T.AddMinutes(sentMinute), Suspension("resume", T.AddMinutes(sentMinute), suspended: false, clock: T.AddMinutes(10)));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [(T.AddMinutes(2), (DateTime?)T.AddMinutes(4)), (T.AddMinutes(4), (DateTime?)T.AddMinutes(6))]);
+    }
+
+    /// <summary>
     /// A resume the pump dates before a suspension of the pump that ended when the resume arrived, after a
     /// suspended status that opened no suspension. That suspension starts after the resume's time, so it does not
     /// hold it, and the resume backfills the suspension from that status.
