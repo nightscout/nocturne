@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
@@ -67,7 +66,6 @@ public class PredictionController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Glucose predictions including IOB, UAM, COB, and zero-temp curves</returns>
     [HttpGet]
-    [RemoteQuery]
     [RequireScope(Scope.GlucoseRead, Scope.TreatmentsRead)]
     [ProducesResponseType(typeof(GlucosePredictionResponse), 200)]
     [ProducesResponseType(typeof(ProblemDetails), 404)]
@@ -113,7 +111,6 @@ public class PredictionController : ControllerBase
     /// </summary>
     /// <returns>Status of the prediction service including configured source</returns>
     [HttpGet("status")]
-    [RemoteQuery]
     [RequireScope(Scope.GlucoseRead, Scope.TreatmentsRead)]
     [ProducesResponseType(typeof(PredictionStatusResponse), 200)]
     public async Task<ActionResult<PredictionStatusResponse>> GetStatus(CancellationToken cancellationToken = default)
@@ -162,7 +159,6 @@ public class PredictionController : ControllerBase
     /// <param name="profileId">Optional profile name. The device omits it (resolves the active profile).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     [HttpGet("profile-snapshot")]
-    [RemoteQuery]
     [RequireScope(Scope.TherapyRead)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(ProfileSnapshotResponse), 200)]

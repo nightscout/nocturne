@@ -59,7 +59,6 @@ public class UserPreferencesController : ControllerBase
     /// </summary>
     /// <returns>User preferences</returns>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(UserPreferencesResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<UserPreferencesResponse>> GetPreferences()

@@ -190,7 +190,6 @@ public class RetrospectiveController : ControllerBase
     /// <response code="400">If parameters are invalid</response>
     /// <response code="500">If there was an internal server error</response>
     [HttpGet("timeline")]
-    [RemoteQuery]
     [RequireScope(Scope.GlucoseRead, Scope.TreatmentsRead)]
     [ProducesResponseType(typeof(RetrospectiveTimelineResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -271,7 +270,6 @@ public class RetrospectiveController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Basal rate timeline for the day</returns>
     [HttpGet("basal-timeline")]
-    [RemoteQuery]
     [RequireScope(Scope.TreatmentsRead)]
     [ProducesResponseType(typeof(BasalTimelineResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

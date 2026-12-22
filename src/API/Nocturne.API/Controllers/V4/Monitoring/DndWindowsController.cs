@@ -59,7 +59,6 @@ public class DndWindowsController : ControllerBase
     /// </summary>
     [HttpGet("active")]
     [RequireScope(Scope.AlertsRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<DndWindowResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<DndWindowResponse>>> GetActive(CancellationToken ct)
     {
