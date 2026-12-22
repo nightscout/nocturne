@@ -34,6 +34,12 @@ vi.mock("svelte-sonner", () => ({
   }),
 }));
 
+const raised = vi.hoisted(() => vi.fn());
+vi.mock("./alert-notifications.svelte", () => ({
+  raiseAlertNotification: raised,
+  closeAlertNotification: vi.fn(),
+}));
+
 import { toast } from "svelte-sonner";
 import {
   READ_LISTS,
@@ -129,6 +135,7 @@ type TestStore = StoreInternals &
     | "markNotificationsRead"
     | "setShownInBell"
     | "readFailed"
+    | "grantedScopes"
   >;
 
 /** Store instance with an empty socket URL, so nothing connects. */
@@ -1309,6 +1316,19 @@ describe("RealtimeStore optimistic notification removal", () => {
     store.websocketClient.eventHandlers.notificationCreated?.(notification("a"));
 
     expect(store.inAppNotifications.map((n) => n.id)).toEqual(["a"]);
+    store.destroy();
+  });
+
+  it("raises a created notification for the scopes the reader has at that time", () => {
+    raised.mockClear();
+    const store = makeStore();
+    let granted = ["alerts.read"];
+    store.grantedScopes = () => granted;
+    granted = ["alerts.readwrite"];
+
+    store.websocketClient.eventHandlers.notificationCreated?.(notification("a"));
+
+    expect(raised).toHaveBeenCalledExactlyOnceWith(notification("a"), ["alerts.readwrite"]);
     store.destroy();
   });
 

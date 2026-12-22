@@ -79,6 +79,10 @@ internal sealed class FakeSource(FakeTimeProvider clock) : ILiveSummarySource
 
     public V4BasalInjectionStatus? BasalInjection { get; set; }
 
+    public V4AlarmState? Alarm { get; set; }
+
+    public bool AlarmKnown { get; set; } = true;
+
     public ConcurrentQueue<DateTimeOffset> Starts { get; } = new();
 
     public int MostRunning => _mostRunning;
@@ -107,6 +111,8 @@ internal sealed class FakeSource(FakeTimeProvider clock) : ILiveSummarySource
         Current = Current,
         Basal = Basal,
         BasalInjection = BasalInjection,
+        Alarm = Alarm,
+        AlarmKnown = AlarmKnown,
     });
 }
 

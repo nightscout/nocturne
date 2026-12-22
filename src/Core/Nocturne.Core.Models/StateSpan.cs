@@ -22,6 +22,10 @@ public class StateSpan
     [JsonPropertyName("id")]
     public string? Id { get; set; }
 
+    /// <summary>The primary key of the stored row, which <see cref="Id"/> is not when the span has an <see cref="OriginalId"/>; null for one not stored.</summary>
+    [JsonIgnore]
+    public Guid? RecordId { get; set; }
+
     [JsonPropertyName("category")]
     public StateSpanCategory Category { get; set; }
 

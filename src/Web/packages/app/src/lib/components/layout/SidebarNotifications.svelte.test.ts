@@ -4,6 +4,7 @@ import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { toast } from "svelte-sonner";
 import { goto } from "$app/navigation";
+import { page as pageState } from "$app/state";
 import { missingScopeError } from "#lib/forms/submit-messages.svelte.js";
 import {
   InAppNotificationType,
@@ -121,6 +122,10 @@ describe("SidebarNotifications", () => {
   });
 
   it("marks an alert channel notice read when its link is followed, and runs no server action", async () => {
+    pageState.data = { effectivePermissions: ["alerts.read"] };
+    onTestFinished(() => {
+      pageState.data = {};
+    });
     render(Harness, {
       notifications: [
         {

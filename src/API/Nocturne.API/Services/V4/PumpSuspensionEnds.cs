@@ -67,6 +67,12 @@ internal sealed class PumpSuspensionEnds(
     }
 
     /// <summary>
+    /// Records that <paramref name="span"/>, a suspension a record ended, no longer holds its time, so a suspension
+    /// opened inside it takes the end it had, as inside a cut.
+    /// </summary>
+    public void Vacate(StateSpan span) => _cuts.Add((span.StartTimestamp, span.EndTimestamp!.Value));
+
+    /// <summary>
     /// The end a suspension opened at <paramref name="opensAt"/> inside a cut takes: the earliest end a record gave
     /// a suspension cut around it. Nothing folds that record again, and no stored status between said the pump was
     /// delivering, or the cut suspension would have ended there.

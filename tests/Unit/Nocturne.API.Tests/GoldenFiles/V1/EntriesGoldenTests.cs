@@ -371,6 +371,28 @@ public class EntriesGoldenTests : GoldenFileTestBase, IClassFixture<FixedClockGo
     }
 
     [Theory]
+    [InlineData("/api/v1/entries/current", 0, HttpStatusCode.NotModified)]
+    [InlineData("/api/v1/entries/current", 250, HttpStatusCode.OK)]
+    [InlineData("/api/v1/entries/sgv.json", 0, HttpStatusCode.NotModified)]
+    [InlineData("/api/v1/entries/sgv.json", 250, HttpStatusCode.OK)]
+    public async Task ConditionalOnTheLastModifiedItSent_SendsANewestReadingAtAFractionOfASecondAgain(
+        string url, int millisecond, HttpStatusCode expected)
+    {
+        var newest = CreateSgvEntry(0);
+        newest.Timestamp = newest.Timestamp.AddMilliseconds(millisecond);
+        await SeedSensorGlucose(newest);
+        var sent = (await Client.GetAsync(url)).Content.Headers.LastModified;
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.IfModifiedSince = sent;
+        var response = await Client.SendAsync(request);
+
+        response.StatusCode.Should().Be(expected);
+        var body = await response.Content.ReadAsStringAsync();
+        (body.Length > 0).Should().Be(expected == HttpStatusCode.OK, "the reading is sent whole, or not at all");
+    }
+
+    [Theory]
     [InlineData("/api/v1/entries/current")]
     [InlineData("/api/v1/entries/bbbbbbbbbbbbbbbbbbbbbbbb.json")]
     public async Task EmptyResult_IfModifiedSinceInTheFuture_NeverAnswersNotModified(string url)

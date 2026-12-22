@@ -287,7 +287,9 @@ public interface ITenantMembershipRepository
     /// site's owners lock and team access lock. Each holder's row is projected from its reasons in force
     /// at <paramref name="now"/>.
     /// </summary>
-    Task<RoleChangeOutcome> DeleteRoleAsync(Guid tenantId, Guid roleId, DateTime now, CancellationToken ct);
+    /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the deletion was judged on.</exception>
+    Task<RoleChangeOutcome> DeleteRoleAsync(
+        Guid tenantId, Guid roleId, CallerStanding? caller, DateTime now, CancellationToken ct);
 
     /// <summary>Stores the tenant's seed roles whose slugs it does not have yet.</summary>
     Task SeedRolesAsync(Guid tenantId, CancellationToken ct);

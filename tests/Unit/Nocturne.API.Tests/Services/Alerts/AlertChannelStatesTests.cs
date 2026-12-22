@@ -158,17 +158,22 @@ public class AlertChannelStatesTests
     }
 
     [Theory]
-    [InlineData(RoleSeeds.Owner, true, true)]
-    [InlineData(RoleSeeds.Admin, true, false)]
-    [InlineData(RoleSeeds.Caretaker, false, false)]
-    [InlineData(RoleSeeds.Clinician, false, false)]
-    [InlineData(RoleSeeds.Viewer, false, false)]
-    [InlineData(RoleSeeds.Denied, false, false)]
-    public async Task A_linked_recipient_can_set_therapy_as_their_permissions_say(
-        string role, bool canSetTherapy, bool hasFullAccess)
+    [InlineData(RoleSeeds.Owner, true, true, true)]
+    [InlineData(RoleSeeds.Admin, true, true, false)]
+    [InlineData(RoleSeeds.Caretaker, false, true, false)]
+    [InlineData(RoleSeeds.Clinician, false, false, false)]
+    [InlineData(RoleSeeds.Viewer, false, false, false)]
+    [InlineData(RoleSeeds.Denied, false, false, false)]
+    public async Task A_linked_recipient_can_change_what_their_permissions_say(
+        string role, bool canSetTherapy, bool canChangeRule, bool hasFullAccess)
     {
         var states = await StatesAsync(Guid.CreateVersion7(), RoleSeeds.Permissions[role]);
-        var expected = new ChatAlertRecipient { CanSetTherapy = canSetTherapy, HasFullAccess = hasFullAccess };
+        var expected = new ChatAlertRecipient
+        {
+            CanSetTherapy = canSetTherapy,
+            CanChangeRule = canChangeRule,
+            HasFullAccess = hasFullAccess,
+        };
 
         states.RecipientOf(DirectMessage()).Should().Be(expected);
         states.RecipientOf(WhatsApp("+" + WaId)).Should().Be(expected, "a typed number a member linked goes to that member");

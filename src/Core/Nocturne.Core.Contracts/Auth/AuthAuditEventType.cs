@@ -138,7 +138,8 @@ public static class AuthAuditEventType
     public const string EmailSetByOperator = "email_set_by_operator";
 
     /// <summary>
-    /// Event type when a subject is deleted.
+    /// Event type when a subject is deleted, in the commit that deletes it. The details give a
+    /// <c>reason</c> only for an enrolment that was undone.
     /// </summary>
     public const string SubjectDeleted = "subject_deleted";
 

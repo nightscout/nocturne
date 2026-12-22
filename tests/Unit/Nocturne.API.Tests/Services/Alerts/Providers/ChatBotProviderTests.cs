@@ -316,7 +316,7 @@ public class ChatBotProviderTests
         var provider = CreateProvider(handler);
         var deliveryId = Guid.NewGuid();
         var payload = CreateTestPayload();
-        var recipient = new ChatAlertRecipient { CanSetTherapy = true, HasFullAccess = true };
+        var recipient = new ChatAlertRecipient { CanSetTherapy = true, CanChangeRule = true, HasFullAccess = true };
 
         await provider.SendAsync(deliveryId, ChannelType.TelegramGroup, "chat-9", payload, recipient, CancellationToken.None);
 

@@ -13,6 +13,7 @@
   import type { ChartLabels } from "../labels.js";
   import { gradientStroke, paint, staticText, type StaticRender } from "../theme/static-theme.js";
   import type { ChartDataView, GlucosePoint } from "../view/chart-data-view.svelte.js";
+  import type { ChartThresholds } from "../thresholds.js";
   import { paddedAxisMax } from "../view/track-layout.js";
   import { lineStopsFor } from "../view/glucose-gradient-stops.js";
   import { LineColorMode } from "../enums.js";
@@ -26,17 +27,17 @@
   interface Props {
     still: StaticRender;
     view: ChartDataView;
+    thresholds: ChartThresholds;
     glucoseUnits: GlucoseUnits;
     labels: ChartLabels;
     format: ChartFormat;
     lineColorMode: LineColorMode;
   }
 
-  let { still, view, glucoseUnits, labels, format, lineColorMode }: Props = $props();
+  let { still, view, thresholds, glucoseUnits, labels, format, lineColorMode }: Props = $props();
 
   const theme = $derived(still.theme);
   const text = $derived(staticText(theme));
-  const thresholds = $derived(view.thresholds);
   const glucose = $derived(view.glucoseData);
   const invalid = $derived(view.invalidGlucoseData);
   const basal = $derived(view.basalData);

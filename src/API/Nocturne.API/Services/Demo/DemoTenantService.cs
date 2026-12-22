@@ -482,7 +482,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
         if (await _members.FindRoleIdBySlugAsync(tenantId, DemoRoleSlug, ct) is { } existingRoleId)
         {
             var edited = await TeamReasonWrites.EditRoleAsync(
-                _factory, _grantRevocation, tenantId, existingRoleId, DemoRoleEdit, editorSubjectId: null,
+                _factory, _grantRevocation, tenantId, existingRoleId, DemoRoleEdit, editor: null,
                 _time.GetUtcNow().UtcDateTime, ct);
             if (edited.Outcome != RoleChangeOutcome.Changed)
             {

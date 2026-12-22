@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
+  getGlucoseColor,
+  glucoseColoring,
+  GLUCOSE_NEUTRAL_COLOR,
   getGlucoseColorContinuous,
   getGlucoseColorByMode,
   getGlucoseHeatmapFill,
@@ -8,6 +11,7 @@ import {
   distinctRangeStops,
   GLUCOSE_HEATMAP_LEGEND_STOPS,
 } from "./colors";
+import { LineColorMode } from "./enums";
 
 describe("getGlucoseColorContinuous", () => {
   it("returns an oklch() string", () => {
@@ -130,5 +134,31 @@ describe("the distinct range palette's continuous colour", () => {
 
   it("leaves the heatmap blend in sRGB", () => {
     expect(getGlucoseHeatmapFill(47)).toMatch(/^color-mix\(in srgb, /);
+  });
+});
+
+describe("while the thresholds are not known", () => {
+  const thresholds = { veryLow: 54, low: 70, high: 180, veryHigh: 250 };
+
+  it("gives every reading the one neutral colour", () => {
+    for (const mgdl of [40, 60, 120, 200, 300]) {
+      expect(getGlucoseColor(mgdl, null)).toBe("var(--muted-foreground)");
+    }
+  });
+
+  it("has no range palette to blend", () => {
+    expect(distinctRangeStops("clarity", null)).toBeUndefined();
+    expect(distinctRangeStops("clarity", thresholds)).toEqual(glucoseRangeStops(thresholds));
+    expect(distinctRangeStops("theme", thresholds)).toBeUndefined();
+  });
+
+  it.each(Object.values(LineColorMode))("draws a %s line in the neutral colour", (mode) => {
+    const asked = { mode, color: "var(--glucose-in-range)" };
+
+    expect(glucoseColoring(asked, null)).toEqual({
+      mode: LineColorMode.Single,
+      color: GLUCOSE_NEUTRAL_COLOR,
+    });
+    expect(glucoseColoring(asked, thresholds)).toEqual(asked);
   });
 });

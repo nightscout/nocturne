@@ -494,12 +494,12 @@ public class TeamAccessPostgresTests(TeamAccessPostgresTests.Database database)
             .Outcome.Should().Be(RoleChangeOutcome.HeldByTeam, "not even an owner may give a team a role that runs the site");
         (await TeamWrites.EditRoleAsync(Contexts(), site.Id, role, new TenantRoleEdit(slug, slug, null, [Scope.GlucoseRead, Scope.TreatmentsRead]), owner, Now))
             .Outcome.Should().Be(RoleChangeOutcome.Changed);
-        (await Members().DeleteRoleAsync(site.Id, role, Now, default)).Should().Be(RoleChangeOutcome.HeldByTeam);
+        (await Members().DeleteRoleAsync(site.Id, role, caller: null, Now, default)).Should().Be(RoleChangeOutcome.HeldByTeam);
         (await Members().GetRoleAsync(site.Id, role, default)).Should().NotBeNull();
 
         (await TeamWrites.StopAccessAsync(Contexts(owner), site.Id, team)).Should().BeTrue();
 
-        (await Members().DeleteRoleAsync(site.Id, role, Now, default)).Should().Be(RoleChangeOutcome.Changed);
+        (await Members().DeleteRoleAsync(site.Id, role, caller: null, Now, default)).Should().Be(RoleChangeOutcome.Changed);
     }
 
     [Fact]
@@ -554,8 +554,10 @@ public class TeamAccessPostgresTests(TeamAccessPostgresTests.Database database)
         await using (var db = Context())
             await db.Database.ExecuteSqlAsync(
                 $"UPDATE tenant_members SET access_ends_at = {Now.AddMinutes(-1)} WHERE tenant_id = {site.Id} AND subject_id = {owner}");
-        (await TeamWrites.EditRoleAsync(Contexts(), site.Id, role, Edit(Scope.GlucoseRead, Scope.TreatmentsReadWrite, Scope.FoodRead), owner, Now))
-            .Outcome.Should().Be(RoleChangeOutcome.HeldByTeamOwnerOnly, "an owner whose access has ended is no owner in force");
+        await FluentActions.Awaiting(() => TeamWrites.EditRoleAsync(
+                Contexts(), site.Id, role, Edit(Scope.GlucoseRead, Scope.TreatmentsReadWrite, Scope.FoodRead), owner, Now))
+            .Should().ThrowAsync<CallerAccessLoweredException>("an owner whose access has ended is no owner in force");
+        (await Members().GetRoleAsync(site.Id, role, default))!.Permissions.Should().Equal(Scope.GlucoseRead, Scope.TreatmentsReadWrite);
     }
 
     [Fact]
@@ -921,7 +923,7 @@ public class TeamAccessPostgresTests(TeamAccessPostgresTests.Database database)
         await holder.LockTeamAccessAsync(site.Id, default);
 
         var roleDeletion = new TenantMembershipRepository(once, AccountLinkRoutes.Off)
-            .DeleteRoleAsync(site.Id, site.Roles[RoleSeeds.Caretaker], Now, default);
+            .DeleteRoleAsync(site.Id, site.Roles[RoleSeeds.Caretaker], caller: null, Now, default);
         await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, roleDeletion);
         var accountDeletion = SubjectDeletions.DeleteAsync(once, AccountLinkRoutes.Off, manager, default);
         await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 2, roleDeletion, accountDeletion);

@@ -686,7 +686,7 @@ public class DataQuality
 
     public int CalibrationEvents { get; set; }
 
-    /// <summary>Sensor sessions begun; null when the caller cannot read devices, or when no device events were counted.</summary>
+    /// <summary>New sensors, each with one warm-up; null when the caller cannot read devices, or when no device events were counted.</summary>
     public int? SensorWarmups { get; set; }
 }
 
@@ -2292,7 +2292,7 @@ public class AidSystemMetrics
     /// <summary>Upper target bound in mg/dL</summary>
     public double? TargetHigh { get; set; }
 
-    /// <summary>Number of DeviceEvent SiteChange events in the period</summary>
+    /// <summary>Infusion site, cannula and pod changes in the period, one per change however many records it left</summary>
     public int? SiteChangeCount { get; set; }
 
     /// <summary>Per-device time segments with individual metrics</summary>

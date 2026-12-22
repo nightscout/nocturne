@@ -129,7 +129,7 @@ public class TrackerReadAccessTests
     {
         var service = new Mock<IWidgetSummaryService>();
         service
-            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new V4SummaryResponse { Trackers = [new V4TrackerStatus()] });
 
         var controller = new SummaryController(service.Object, NullLogger<SummaryController>.Instance)

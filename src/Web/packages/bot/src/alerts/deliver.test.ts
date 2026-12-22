@@ -81,7 +81,7 @@ function createEvent(
       readingTimestamp: "2026-01-01T00:00:00.000Z",
       severity: "critical",
     } as ChatAlertDispatch["payload"],
-    recipient: { canSetTherapy: false, hasFullAccess: false },
+    recipient: { canSetTherapy: false, canChangeRule: false, hasFullAccess: false },
   };
 }
 
@@ -211,11 +211,31 @@ describe("AlertDeliveryHandler and a missing therapy setting", () => {
     await new AlertDeliveryHandler(bits.bot, createApi().api).deliver({
       ...event,
       payload: { ...event.payload, kind: "forecast_off", missingSetting: MissingTherapySetting.Sensitivity },
-      recipient: { canSetTherapy, hasFullAccess: false },
+      recipient: { canSetTherapy, canChangeRule: false, hasFullAccess: false },
     });
 
     expect(cardTexts(bits.post.mock.calls[0]?.[0])).toEqual([
       `This rule uses the glucose forecast. Forecast off: no insulin sensitivity set.${instruction}`,
+    ]);
+  });
+});
+
+describe("AlertDeliveryHandler and a rule that cannot run", () => {
+  it.each([
+    [true, " Open the rule, check its settings, and save it."],
+    [false, ""],
+  ])("gives the instruction only to a recipient who can change the rule: %s", async (canChangeRule, instruction) => {
+    const bits = createBot();
+    const event = createEvent("discord_dm", "123456789012345678");
+
+    await new AlertDeliveryHandler(bits.bot, createApi().api).deliver({
+      ...event,
+      payload: { ...event.payload, kind: "unevaluable" },
+      recipient: { canSetTherapy: false, canChangeRule, hasFullAccess: false },
+    });
+
+    expect(cardTexts(bits.post.mock.calls[0]?.[0])).toEqual([
+      `This rule cannot run as set, so it sends no alerts.${instruction}`,
     ]);
   });
 });

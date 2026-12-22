@@ -40,7 +40,6 @@ public class SleepReportController : ControllerBase
     /// <param name="sessionId">The sleep session identifier.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     [HttpGet("single-night/{sessionId:guid}")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(SleepSingleNightReport), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<SleepSingleNightReport>> GetSingleNight(

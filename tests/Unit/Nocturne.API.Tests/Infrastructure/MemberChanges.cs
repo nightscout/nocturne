@@ -10,22 +10,22 @@ public static class MemberChanges
     public static Task<OwnerGuardedChange> SetMemberAccessEndAsync(
         this ITenantService tenants, Guid tenantId, Guid memberId, DateTime? accessEndsAt, DateTime now,
         Func<TenantMemberRecord, bool>? allows, CancellationToken ct = default) =>
-        tenants.ChangeMemberAsync(tenantId, memberId, EndingAt(accessEndsAt), now, OnMember(allows), ct);
+        tenants.ChangeMemberAsync(tenantId, memberId, EndingAt(accessEndsAt), now, OnMember(allows), caller: null, ct);
 
     public static Task<OwnerGuardedChange> ReplaceMemberRolesAsync(
         this ITenantService tenants, Guid tenantId, Guid memberId, IReadOnlyCollection<Guid> removedRoleIds,
         IReadOnlyCollection<Guid> addedRoleIds, Func<TenantMemberRecord, bool>? allows, CancellationToken ct = default) =>
-        tenants.ChangeMemberAsync(tenantId, memberId, Replacing(removedRoleIds, addedRoleIds), at: null, OnMember(allows), ct);
+        tenants.ChangeMemberAsync(tenantId, memberId, Replacing(removedRoleIds, addedRoleIds), at: null, OnMember(allows), caller: null, ct);
 
     public static Task<OwnerGuardedChange> SetAccessEndAsync(
         this DirectMembership membership, Guid tenantId, Guid memberId, DateTime? accessEndsAt, DateTime now,
         Func<TenantMemberRecord, bool>? allows, CancellationToken ct) =>
-        membership.ChangeAsync(tenantId, memberId, EndingAt(accessEndsAt), now, OnMember(allows), ct);
+        membership.ChangeAsync(tenantId, memberId, EndingAt(accessEndsAt), now, OnMember(allows), caller: null, ct);
 
     public static Task<OwnerGuardedChange> ReplaceRolesAsync(
         this DirectMembership membership, Guid tenantId, Guid memberId, IReadOnlyCollection<Guid> removedRoleIds,
         IReadOnlyCollection<Guid> addedRoleIds, Func<TenantMemberRecord, bool>? allows, CancellationToken ct) =>
-        membership.ChangeAsync(tenantId, memberId, Replacing(removedRoleIds, addedRoleIds), at: null, OnMember(allows), ct);
+        membership.ChangeAsync(tenantId, memberId, Replacing(removedRoleIds, addedRoleIds), at: null, OnMember(allows), caller: null, ct);
 
     private static MemberChange EndingAt(DateTime? accessEndsAt) => new() { AccessEnd = new MemberAccessEnd(accessEndsAt) };
 
