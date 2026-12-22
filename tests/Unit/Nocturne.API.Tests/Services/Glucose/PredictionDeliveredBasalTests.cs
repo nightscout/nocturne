@@ -202,15 +202,18 @@ public class PredictionDeliveredBasalTests
         handed.Sum(p => p.Duration).Should().BeApproximately(minutes, Tolerance);
     }
 
-    [Fact]
-    public async Task ATempBasalThatBeganBeforeTheWindow_IsHandedOverInPiecesThatStartInsideIt()
+    // oref raises an action time of 4 hours to 5, and skips a record that started before its action time.
+    [Theory]
+    [InlineData(4.0, 5)]
+    [InlineData(7.0, 7)]
+    public async Task ATempBasalThatBeganBeforeTheWindow_IsHandedOverInPiecesThatStartInsideIt(double actionHours, int handedHours)
     {
+        _therapy.Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(actionHours);
         _stored.Add(Temp(10 * 60, 12 * 60, 2.0));
 
         var handed = await HandedAsync();
 
-        // oref raises the action time of 4 hours to 5, and skips a record that started before that.
-        ShouldCoverOnce(handed, Ago(5 * 60), NowMills);
+        ShouldCoverOnce(handed, Ago(handedHours * 60), NowMills);
     }
 
     [Fact]
