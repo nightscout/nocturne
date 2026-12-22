@@ -1195,14 +1195,15 @@ public class SubjectRepository : ISubjectRepository
         if (db.HistoryClamped || db.IsShareContext || createdId == holderId)
             return false;
 
-        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        const string adopted = "Adopted as the setup owner";
+        var committed = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-            // The membership it adds names the holder, so the holder's row comes before the setup and
-            // membership locks (MembershipLock): a deletion of the holder either finishes first, and the
-            // retry finds no holder, or waits for this commit.
-            await db.LockSubjectRowSharedAsync(holderId, ct);
+            // The membership it adds names the holder and the holder's sessions end, so the holder's row
+            // comes, exclusively, before the setup and membership locks (MembershipLock): a deletion of the
+            // holder either finishes first, and the retry finds no holder, or waits for this commit.
+            await db.LockSubjectRowAsync(holderId, ct);
 
             var tenantId = await db.Tenants.AsNoTracking()
                 .Where(t => t.Slug == tenantSlug).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct);
@@ -1254,8 +1255,7 @@ public class SubjectRepository : ISubjectRepository
                     AssignedById = role.AssignedById,
                 });
             }
-            await EfFirstPartyTokenRepository.StageRevokeAllForSubjectAsync(
-                db, holderId, "Adopted as the setup owner", ct);
+            await EfFirstPartyTokenRepository.StageRevokeAllForSubjectAsync(db, holderId, adopted, ct);
             await db.SaveChangesAsync(ct);
 
             db.Subjects.Remove(created);
@@ -1264,6 +1264,13 @@ public class SubjectRepository : ISubjectRepository
             await tx.CommitAsync(ct);
             return true;
         });
+
+        // Ends a sign-in the adoption's snapshot missed (MembershipLock). If this fails, the adoption stands,
+        // and a retry of setup is refused as already complete and does not come back here.
+        if (committed)
+            await new EfFirstPartyTokenRepository(Transactional).RevokeAllForSubjectAsync(holderId, adopted, ct);
+
+        return committed;
     }
 
     /// <summary>The subjects <see cref="ISubjectRepository.AdoptForSetupAsync"/> may adopt for <paramref name="identityId"/>.</summary>

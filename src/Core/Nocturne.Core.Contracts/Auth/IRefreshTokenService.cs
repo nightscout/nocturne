@@ -48,6 +48,9 @@ public interface IRefreshTokenService
         string? ipAddress = null,
         string? userAgent = null);
 
+    /// <summary>
+    /// Ends the session of a live refresh token, including a successor that a refresh stores at the same time.
+    /// </summary>
     /// <param name="refreshToken">Plain refresh token string</param>
     /// <param name="reason">Reason for revocation</param>
     /// <returns>True if revoked, false if not found</returns>
