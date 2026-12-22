@@ -1,10 +1,8 @@
-using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Tests.Services.Auth;
@@ -160,26 +158,13 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
 
     private SubjectDeletion Deletion(GuestSessionCacheService cache, Guid actor)
     {
-        var contexts = Contexts(Guid.Empty);
-        var httpContext = new DefaultHttpContext();
-        httpContext.Items["AuthContext"] = new AuthContext
-        {
-            IsAuthenticated = true,
-            AuthType = AuthType.SessionCookie,
-            SubjectId = actor,
-        };
-        var audit = new AuthAuditService(
-            contexts,
-            new HttpContextAccessor { HttpContext = httpContext },
-            new AuditContext(),
-            NullLogger<AuthAuditService>.Instance);
+        var contexts = Contexts(Guid.Empty, actor);
         return new SubjectDeletion(
             contexts,
             new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             AccountLinkRoutes.Off,
             Revocation(cache),
             new NoProviderGrants(),
-            audit,
             new FakeTimeProvider(Now),
             InertTeamStaff.Announcer(),
             InertTeamStaff.Sites(),

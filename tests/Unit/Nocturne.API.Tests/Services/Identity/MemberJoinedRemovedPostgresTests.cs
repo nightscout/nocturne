@@ -420,7 +420,8 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
         }
 
         var createdRows = await RowsAsync(s.Tenant, created);
-        createdRows[^1].Should().Match<Row>(r => r.EventType == AuthAuditEventType.MemberRemoved && r.How == "system");
+        createdRows.Last(r => r.EventType != AuthAuditEventType.SubjectDeleted).Should()
+            .Match<Row>(r => r.EventType == AuthAuditEventType.MemberRemoved && r.How == "system");
         (await RowsAsync(s.Tenant, holder)).Concat(createdRows).Should().NotContain(r => r.How == "replaced",
             "nobody joined again; the membership passed to another subject");
         var history = await new MemberHistoryReader(contexts).GetAsync(s.Tenant, holder, 25, 0, Now.UtcDateTime, Ct);

@@ -10,7 +10,8 @@ namespace Nocturne.API.Services.Auth;
 /// <summary>
 /// Service for managing authentication <see cref="Subject"/>s — creation, lookup, role assignment
 /// and the rules around a subject's sign-in factors — over <see cref="ISubjectRepository"/>.
-/// All audit-significant operations are forwarded to <see cref="IAuthAuditService"/>.
+/// The repository writes the audit row of a credential that is linked or removed, and of a deleted subject, in the
+/// commit of the change; the other audited operations go through <see cref="IAuthAuditService"/>.
 /// </summary>
 /// <seealso cref="ISubjectService"/>
 /// <seealso cref="IAuthAuditService"/>
@@ -384,8 +385,6 @@ public class SubjectService : ISubjectService
 
         _logger.LogInformation(
             "Setup adopted subject {SubjectId} in place of {CreatedSubjectId}", match.Subject.Id, createdSubjectId);
-        await _auditService.LogAsync(AuthAuditEventType.SubjectDeleted, createdSubjectId, success: true,
-            actor: new AuthAuditActor(match.Subject.Id, null));
         return match.Subject.Id;
     }
 
@@ -403,8 +402,6 @@ public class SubjectService : ISubjectService
         _logger.LogInformation(
             "Subject {SubjectId} took an identity from unclaimed subject {UnclaimedSubjectId}, which was deleted",
             subjectId, match.Subject.Id);
-        await _auditService.LogAsync(AuthAuditEventType.SubjectDeleted, match.Subject.Id, success: true,
-            actor: new AuthAuditActor(subjectId, null));
         await ConfirmAssertedEmailAsync(subjectId, email, emailVerified);
         return identityId;
     }

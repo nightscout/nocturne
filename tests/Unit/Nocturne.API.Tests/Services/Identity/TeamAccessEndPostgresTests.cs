@@ -139,7 +139,6 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
             AccountLinkRoutes.Off,
             new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
             new NoProviderGrants(),
-            Mock.Of<IAuthAuditService>(),
             new FakeTimeProvider(new DateTimeOffset(Now)),
             Announcer(contexts),
             InertTeamStaff.Sites(),
