@@ -201,16 +201,16 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Erases the span the system last deleted under <paramref name="originalId"/>, with its duplicate link and the
-    /// values its audit rows hold, unless a person deleted or edited it. The erasure leaves no block, so the
-    /// record can open another span under the id.
+    /// Erases the span whose row id is <paramref name="recordId"/>, with its duplicate link and the values its audit
+    /// rows hold, if the system deleted it and no person edited it. The erasure leaves no block, so the record can
+    /// open another span under the span's original id.
     /// </summary>
     /// <remarks>
     /// An edit is known by the audit row it left. Audit rows past the tenant's retention are gone, so an edit older
     /// than that is not seen.
     /// </remarks>
     /// <returns>Whether a span was erased.</returns>
-    Task<bool> EraseWithdrawnAsync(string originalId, CancellationToken cancellationToken = default);
+    Task<bool> EraseWithdrawnAsync(Guid recordId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Those of <paramref name="originalIds"/> that no other span may be keyed to: a live span has the key, or a

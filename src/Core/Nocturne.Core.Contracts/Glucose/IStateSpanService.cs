@@ -132,7 +132,7 @@ public interface IStateSpanService
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.EraseWithdrawnAsync"/>
-    Task<bool> EraseWithdrawnAsync(string originalId, CancellationToken cancellationToken = default);
+    Task<bool> EraseWithdrawnAsync(Guid recordId, CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetTakenKeysAsync"/>
     Task<IReadOnlySet<string>> GetTakenKeysAsync(

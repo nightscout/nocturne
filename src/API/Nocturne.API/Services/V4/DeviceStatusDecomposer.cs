@@ -89,7 +89,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <para>
     /// This is the last moment the override the earlier version sent is stored, so a span withdrawn here that still
     /// holds it is erased here: a permanent delete could no longer tell it from one a person edited. It goes once
-    /// the new version is written, so a replacement that fails leaves it deleted.
+    /// the new version is written, so a replacement that fails leaves it deleted. The database failing the erase
+    /// leaves it deleted too, and the new version, already stored, is still announced.
     /// </para>
     /// </remarks>
     public async Task<V4Models.DecompositionResult?> ReplaceAsync(
@@ -124,9 +125,21 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         result.Begin([status.CorrelationId]);
         // An edit by id never claims, so it names no source.
         await DecomposeAsync([status], source: null, group, origin, result, ct);
-        if (replaced is not null)
-            await _stateSpanService.EraseWithdrawnAsync(replaced.OriginalId!, ct);
+        if (replaced?.RecordId is { } recordId)
+            await EraseReplacedAsync(recordId, ct);
         return result;
+    }
+
+    private async Task EraseReplacedAsync(Guid spanId, CancellationToken ct)
+    {
+        try
+        {
+            await _stateSpanService.EraseWithdrawnAsync(spanId, ct);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            Logger.LogWarning(ex, "Could not erase the replaced override span {SpanId}; it stays deleted", spanId);
+        }
     }
 
     /// <inheritdoc />

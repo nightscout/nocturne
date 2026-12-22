@@ -1154,30 +1154,31 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
-    public async Task<bool> EraseWithdrawnAsync(string originalId, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// The span's group links are locked, then its row, the order a delete, a restore and a repick take them in, so
+    /// this cannot deadlock with one. An edit holds the row until its audit row is committed, so the read after the
+    /// lock sees every edit that reached the row.
+    /// </remarks>
+    public async Task<bool> EraseWithdrawnAsync(Guid recordId, CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var forms = LegacyIdCase.LookupForms(originalId);
-        var withdrawn = await db.StateSpans.IncludingDeleted().AsNoTracking()
-            .Where(s => s.DeletedAt != null && s.LegacyId != null && forms.Contains(s.LegacyId))
-            .OrderByDescending(s => s.DeletedAt).ThenByDescending(s => s.Id)
-            .Select(s => new { s.Id, ByUser = EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty) })
-            .FirstOrDefaultAsync(cancellationToken);
-        if (withdrawn is null or { ByUser: true })
-            return false;
-
-        var id = withdrawn.Id;
-        var audited = AuditRowsOf(db, [id]);
-        if (await audited.AnyAsync(IsEditByAPerson, cancellationToken))
-            return false;
-
         return await db.ExecuteInTransactionAsync(async token =>
         {
-            var erased = await db.StateSpans.PurgeAsync(s => s.Id == id && s.DeletedAt != null, token);
-            if (erased == 0)
+            await DuplicateGroupPrimaries.LockGroupsOfAsync(db, RecordType.StateSpan, [recordId], token);
+            if (db.Database.IsNpgsql())
+                await db.Database.ExecuteSqlAsync(
+                    $"SELECT 1 FROM state_spans WHERE tenant_id = {db.TenantId} AND id = {recordId} FOR UPDATE", token);
+
+            var withdrawn = db.StateSpans.IncludingDeleted().Where(s =>
+                s.Id == recordId && s.DeletedAt != null && !EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty));
+            if (!await withdrawn.AnyAsync(token)
+                || await AuditRowsOf(db, [recordId]).AnyAsync(IsEditByAPerson, token)
+                || await db.StateSpans.PurgeAsync(s => s.Id == recordId && s.DeletedAt != null, token) == 0)
                 return false;
 
-            await audited.ExecuteUpdateAsync(s => s.SetProperty(a => a.ChangesJson, (string?)null), token);
+            await TombstoneStore.RecordErasureAsync(
+                db, typeof(StateSpanEntity), [recordId], db.NowAtStoredPrecision(), token);
+            await db.SaveChangesAsync(token);
             return true;
         }, ct: cancellationToken);
     }

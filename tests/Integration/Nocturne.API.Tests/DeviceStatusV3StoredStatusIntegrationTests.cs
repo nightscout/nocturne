@@ -969,6 +969,75 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         audited.Should().OnlyContain(changes => changes == null);
     }
 
+    /// <summary>
+    /// A PUT erases the span it replaces, and no older deleted span of the same key. The erasure is recorded without
+    /// the span's values.
+    /// </summary>
+    [Fact]
+    public async Task A_put_erases_only_the_override_it_replaces_and_records_the_erasure()
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://older-put-{Guid.NewGuid():N}";
+        var createdAt = Now(107);
+        var id = await PostOverrideStatusAsync(client, device, createdAt);
+        var opened = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
+        var olderId = Guid.CreateVersion7();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            db.StateSpans.Add(new StateSpanEntity
+            {
+                Id = olderId,
+                TenantId = Fixture.TenantId,
+                Category = opened.Category,
+                State = opened.State,
+                StartTimestamp = opened.StartTimestamp,
+                Source = device,
+                LegacyId = opened.LegacyId,
+                MetadataJson = """{"name":"Walk","multiplier":0.6}""",
+                DeletedAt = DateTime.UtcNow.AddDays(-1),
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await ReplaceStatusAsync(client, id, device, createdAt, "name");
+
+        var spans = await SpansOfAsync(device);
+        spans.Should().HaveCount(2);
+        spans.Should().NotContain(s => s.Id == opened.Id);
+        spans.Should().ContainSingle(s => s.Id == olderId).Which.DeletedAt.Should().NotBeNull();
+        var erasure = await WithDbAsync(db => db.MutationAuditLog.AsNoTracking()
+            .Where(a => a.EntityId == opened.Id && a.Action == "permanent_delete").ToListAsync());
+        erasure.Should().ContainSingle().Which.ChangesJson.Should().BeNull();
+    }
+
+    /// <summary>
+    /// A person's own override ends the status's without a mark in the audit log, so the ended span is erased as any
+    /// other, and the one that replaces it ends at the same time.
+    /// </summary>
+    [Fact]
+    public async Task A_put_after_a_person_started_another_override_ends_the_new_one_there_and_leaves_the_persons()
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://followed-put-{Guid.NewGuid():N}";
+        var ownSource = $"manual-{Guid.NewGuid():N}";
+        // Hours before every other case, whose spans would otherwise end or follow these.
+        var createdAt = Now(605);
+        var id = await PostOverrideStatusAsync(client, device, createdAt);
+        var opened = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
+        await PostV4OverrideAsync(client, ownSource, Now(600), MongoObjectId.NewObjectId(), "Swim", 1.2);
+        var own = (await SpansOfAsync(ownSource)).Should().ContainSingle().Subject;
+        (await SpanAsync(opened.Id)).EndTimestamp.Should().Be(own.StartTimestamp);
+
+        await ReplaceStatusAsync(client, id, device, createdAt, "name");
+
+        var replaced = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
+        replaced.Id.Should().NotBe(opened.Id);
+        replaced.DeletedAt.Should().BeNull();
+        replaced.MetadataJson.Should().Contain("Run");
+        replaced.EndTimestamp.Should().Be(own.StartTimestamp);
+        (await SpansOfAsync(ownSource)).Should().ContainSingle().Which.Should().BeEquivalentTo(own);
+    }
+
     /// <summary>An upload can change a span too, and only a change through the state span routes is a person's.</summary>
     [Theory]
     [InlineData("/api/v1/treatments", false)]
@@ -1127,7 +1196,8 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         return Guid.Parse((await ReadJsonAsync(post))![0]!["id"]!.GetValue<string>());
     }
 
-    private static async Task PostV4OverrideAsync(HttpClient client, string device, string start, string originalId)
+    private static async Task PostV4OverrideAsync(
+        HttpClient client, string device, string start, string originalId, string name = "Exercise", double multiplier = 0.6)
     {
         var post = await client.PostAsJsonAsync("/api/v4/state-spans", new
         {
@@ -1136,7 +1206,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
             startMills = DateTimeOffset.Parse(start).ToUnixTimeMilliseconds(),
             source = device,
             originalId,
-            metadata = new { name = "Exercise", multiplier = 0.6 },
+            metadata = new { name, multiplier },
         });
         post.StatusCode.Should().Be(HttpStatusCode.Created, await post.Content.ReadAsStringAsync());
     }
