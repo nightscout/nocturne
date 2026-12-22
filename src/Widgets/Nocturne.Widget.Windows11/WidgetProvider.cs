@@ -813,17 +813,10 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         var summaryAge = (long)snapshot.Age.TotalMilliseconds;
         var summaryStale = TimeAgoHelper.IsStaleMilliseconds(summaryAge);
 
-        // Active-alarm banner (suppressed while the alarm is silenced)
-        var alarm = summary.Alarm;
-        var hasAlarm = alarm is not null && !alarm.IsSilenced;
-        data["hasAlarm"] = hasAlarm;
-        data["alarmMessage"] = (hasAlarm, summaryStale) switch
-        {
-            (false, _) => "",
-            (true, false) => alarm!.Message,
-            (true, true) => $"{alarm!.Message} (Updated {TimeAgoHelper.FormatMilliseconds(summaryAge)})",
-        };
-        data["alarmColor"] = IsUrgentAlarm(alarm) ? "Attention" : "Warning";
+        var shown = snapshot.ShownAlarm;
+        data["hasAlarm"] = shown is not null;
+        data["alarmMessage"] = shown?.Text ?? "";
+        data["alarmColor"] = IsUrgentAlarm(shown?.Alarm) ? "Attention" : "Warning";
 
         // IOB, COB, and trend sparkline for Medium and Large
         if (size is "medium" or "large")

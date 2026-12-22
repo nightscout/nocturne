@@ -1,4 +1,5 @@
 using Nocturne.Core.Models.Widget;
+using Nocturne.Widget.Contracts.Helpers;
 
 namespace Nocturne.Widget.Contracts.Live;
 
@@ -7,13 +8,17 @@ public sealed class SummarySnapshot
 {
     private readonly TimeProvider _time;
     private readonly long _askedAt;
+    private readonly SummarySnapshot? _alarmRead;
 
-    internal SummarySnapshot(V4SummaryResponse summary, string rawJson, TimeProvider time, long askedAt)
+    /// <param name="previous">The summary before this one over the same link, whose alarm stands in while this one's is unknown.</param>
+    internal SummarySnapshot(
+        V4SummaryResponse summary, string rawJson, TimeProvider time, long askedAt, SummarySnapshot? previous)
     {
         Summary = summary;
         RawJson = rawJson;
         _time = time;
         _askedAt = askedAt;
+        _alarmRead = summary.AlarmKnown ? this : previous?._alarmRead;
     }
 
     /// <summary>The summary as the server sent it.</summary>
@@ -24,6 +29,32 @@ public sealed class SummarySnapshot
 
     /// <summary>How long ago the summary was asked for. A value with no time of its own is this old.</summary>
     public TimeSpan Age => _time.GetElapsedTime(_askedAt);
+
+    /// <summary>
+    /// The alarm to show, or null: the one of this summary while it is not silenced, or once its silence has run
+    /// out on the server's clock. When the server could not
+    /// say (<see cref="V4SummaryResponse.AlarmKnown"/>), the one it last sent over the same link, until that
+    /// answer is stale (<see cref="TimeAgoHelper.IsStaleMilliseconds"/>), so that a failed read clears no alarm.
+    /// </summary>
+    public ShownAlarm? ShownAlarm
+    {
+        get
+        {
+            if (_alarmRead is not { Summary.Alarm: { } alarm } read
+                || (alarm.IsSilenced && !(alarm.SilenceExpiresMills <= read.ServerNowMills)))
+                return null;
+
+            var held = read != this;
+            var age = (long)read.Age.TotalMilliseconds;
+            var stale = TimeAgoHelper.IsStaleMilliseconds(age);
+            if (held && stale)
+                return null;
+
+            return new ShownAlarm(
+                alarm,
+                held || stale ? $"{alarm.Message} (Updated {TimeAgoHelper.FormatMilliseconds(age)})" : alarm.Message);
+        }
+    }
 
     private long ServerNowMills => Summary.ServerMills + (long)Age.TotalMilliseconds;
 
@@ -49,6 +80,10 @@ public sealed class SummarySnapshot
     /// </summary>
     internal bool AnsweredBeforeBasalEnd => Summary.ServerMills <= Summary.Basal?.HoldsUntilMills;
 }
+
+/// <summary>An alarm a display shows.</summary>
+/// <param name="Text">Its message, with the age of the answer when that is not the newest or is stale.</param>
+public sealed record ShownAlarm(V4AlarmState Alarm, string Text);
 
 /// <summary>The outcome of a read.</summary>
 /// <param name="Latest">The newest summary since the start, which a failed read leaves in place. Null when there is none.</param>
