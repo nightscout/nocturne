@@ -65,7 +65,7 @@ internal static class StatusOverrideSpans
     private static IEnumerable<StatusSnapshotRow> OpenersOf(
         string? key, string? source, DateTime start, IEnumerable<StatusSnapshotRow> snapshots) =>
         snapshots.Where(r => LegacyIdCase.Stored(r.Key) == LegacyIdCase.Stored(key)
-            && r.Device == source && r.Timestamp == start);
+            && StateSpan.StoredSource(r.Device) == source && r.Timestamp == start);
 
     /// <summary>
     /// The override spans opened by the statuses <paramref name="selector"/> names, deleted statuses included. A
@@ -155,7 +155,7 @@ internal static class StatusOverrideSpans
     }
 
     internal static Expression<Func<StateSpanEntity, bool>> SpansNamedBy(RecordSelector selector) =>
-        SourceFilter.For<StateSpanEntity>(selector, source => s => s.Source == source);
+        SourceFilter.For<StateSpanEntity>(selector, V4RecordTables.SpansFrom);
 
     /// <summary>The override spans of <paramref name="spans"/> that a status of the snapshots given opened.</summary>
     /// <remarks>
@@ -202,7 +202,7 @@ internal static class StatusOverrideSpans
                 var atStart = snapshots[row.StartTimestamp];
                 if (span.IsOpenedByOneOf(atStart, out var sent))
                     opened.Add(new OpenedSpan(
-                        row, span, sent, atStart.Where(r => r.Device == row.Source).Select(r => r.Id).ToHashSet()));
+                        row, span, sent, atStart.Where(r => StateSpan.StoredSource(r.Device) == row.Source).Select(r => r.Id).ToHashSet()));
             }
 
             return opened;
@@ -213,6 +213,10 @@ internal static class StatusOverrideSpans
     /// The live spans of <paramref name="ids"/> that are <see cref="OpenedStatusOverride.Contested"/>: a status can
     /// carry a span from its start, or from a later time before its end.
     /// </summary>
+    /// <remarks>
+    /// A device whose name only starts with the span's source counts too, since the source can be a cut name
+    /// (<see cref="StateSpan.StoredSource"/>). The keeper compares exactly.
+    /// </remarks>
     private static async Task<HashSet<Guid>> ContestedAsync(
         NocturneDbContext db, RecordSelector selector, Guid[] ids, CancellationToken ct)
     {
@@ -226,11 +230,11 @@ internal static class StatusOverrideSpans
         var uploaders = db.UploaderSnapshots.Where(SourceFilter.NotNamed<UploaderSnapshotEntity>(selector));
         return await db.ReadPlannedForAsync(ids.Length, token => db.StateSpans
             .Where(s => ids.Contains(s.Id))
-            .Where(s => aps.Any(a => a.Device == s.Source && a.Timestamp == s.StartTimestamp)
-                || aps.Any(a => a.Device == s.Source
+            .Where(s => aps.Any(a => (a.Device == s.Source || a.Device!.StartsWith(s.Source!)) && a.Timestamp == s.StartTimestamp)
+                || aps.Any(a => (a.Device == s.Source || a.Device!.StartsWith(s.Source!))
                     && a.Timestamp > s.StartTimestamp && a.Timestamp < (s.EndTimestamp ?? never))
-                || pumps.Any(p => p.Device == s.Source && p.Timestamp == s.StartTimestamp)
-                || uploaders.Any(u => u.Device == s.Source && u.Timestamp == s.StartTimestamp))
+                || pumps.Any(p => (p.Device == s.Source || p.Device!.StartsWith(s.Source!)) && p.Timestamp == s.StartTimestamp)
+                || uploaders.Any(u => (u.Device == s.Source || u.Device!.StartsWith(s.Source!)) && u.Timestamp == s.StartTimestamp))
             .Select(s => s.Id)
             .ToHashSetAsync(token), ct);
     }

@@ -3,6 +3,7 @@ using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
@@ -70,6 +71,39 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         (await aps.GetNextMarkAsync("phone", At(1), null, RecordSelector.ForWriters([Guid.CreateVersion7()]), []))!
             .Timestamp.Should().Be(At(2), "a row with no writer is not one of a writer's");
         (await aps.GetNextMarkAsync(null, At(0), null, null, [])).Should().BeNull("no device is not every device");
+        (await aps.GetNextMarkAsync("pho", At(0), null, null, [])).Should().BeNull("a short source is a whole name");
+    }
+
+    [Fact]
+    public async Task GetNextMarkAsync_FindsADeviceWhoseNameASpanKeepsCut()
+    {
+        await using var store = await OpenAsync();
+        var device = "loop://long-".PadRight(80, 'x');
+        await SeedApsAsync(store.Aps, device, [2]);
+
+        var next = await store.Aps.GetNextMarkAsync(StateSpan.StoredSource(device), At(1), before: null, leaving: null, excluded: []);
+
+        next!.Device.Should().Be(device);
+    }
+
+    /// <summary>The cut is one character short, so it is also the start of names that are cut to another text.</summary>
+    [Fact]
+    public async Task GetNextMarkAsync_FindsADeviceWhoseNameIsCutBeforeASurrogatePair()
+    {
+        await using var store = await OpenAsync();
+        var start = "loop://pair-".PadRight(49, 'x');
+        var device = start + "\U0001F4F1 phone";
+        await SeedApsAsync(store.Aps, start + "yy", [2, 3]);
+        await SeedApsAsync(store.Aps, start + "zz", [4]);
+        await SeedApsAsync(store.Aps, device, [5]);
+
+        var source = StateSpan.StoredSource(device);
+        var next = await store.Aps.GetNextMarkAsync(source, At(1), before: null, leaving: null, excluded: []);
+        var before = await store.Aps.GetNextMarkAsync(source, At(1), before: At(5), leaving: null, excluded: []);
+
+        source.Should().Be(start);
+        next!.Device.Should().Be(device);
+        before.Should().BeNull("the other two names are cut to other sources");
     }
 
     [Fact]

@@ -2485,7 +2485,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 {
                     case StateSpan { OriginalId: { } id } span
                         when models.HiddenKeys.TryGetValue((typeof(StateSpan), id), out var spanKey)
-                            && span.Source == spanKey.Written.DataSource:
+                            && span.Source == StateSpan.StoredSource(spanKey.Written.DataSource):
                         span.Source = spanKey.Sent.DataSource;
                         break;
                     case V4Models.IV4Record { LegacyId: { } id } part
@@ -2736,7 +2736,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 .Where(r => r.LegacyId == legacyId)
                 .OrderBy(r => LegacyTreatmentTables.CorrelationRank(r.Model))
                 .Select(r => (r.DataSource, r.SyncIdentifier));
-            var spans = SpanRows.GetValueOrDefault(legacyId, []).Select(r => (r.Source, (string?)null));
+            // A span may hold the uploader's own source cut, and the added part keeps the whole of it.
+            var spans = SpanRows.GetValueOrDefault(legacyId, [])
+                .Select(r => (r.Source == StateSpan.StoredSource(uploadedSource) ? uploadedSource : r.Source, (string?)null));
             return StoredDataSourceExtensions.SyncKeyOfAddedPart([.. tables, .. spans], uploadedSource, edit);
         }
 
@@ -2763,7 +2765,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         public bool HidesSource(string legacyId, string? source) =>
             Clamped
             && !Records.Values.SelectMany(rows => rows).Any(r => r.LegacyId == legacyId && r.DataSource == source)
-            && !SpanRows.GetValueOrDefault(legacyId, []).Any(r => r.Source == source);
+            && !SpanRows.GetValueOrDefault(legacyId, []).Any(r => r.Source == StateSpan.StoredSource(source));
 
         /// <summary>
         /// The source of the live span stored under <paramref name="legacyId"/>, whatever its category: an edit may

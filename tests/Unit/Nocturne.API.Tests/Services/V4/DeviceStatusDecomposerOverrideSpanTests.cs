@@ -1047,6 +1047,45 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
         span.EndTimestamp.Should().Be(At(13));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task DecomposeAsync_LongDeviceName_FoldsAsAShortOneDoes(bool batch, bool newestFirst)
+    {
+        var statuses = Ordered(ExerciseThenSleep(), newestFirst);
+        foreach (var status in statuses)
+            status.Device = LongDevice;
+
+        if (batch)
+            await _decomposer.DecomposeBatchAsync(statuses, null, WriteOrigin.Live);
+        else
+            await DecomposeEachAsync(statuses);
+
+        (await OverrideSpansAsync()).Select(s => (s.Source, s.StartTimestamp, s.EndTimestamp)).Should().Equal(
+            (LongDevice[..50], At(0), At(4)),
+            (LongDevice[..50], At(6), null));
+    }
+
+    [Fact]
+    public async Task DeleteStoredAsync_LongDeviceName_MovesItsSpanToTheNextStatusThenDeletesIt()
+    {
+        List<DeviceStatus> statuses = [Snapshot(0, "Exercise"), Snapshot(1, "Exercise")];
+        foreach (var status in statuses)
+            status.Device = LongDevice;
+        await DecomposeEachAsync(statuses);
+
+        await _decomposer.DeleteStoredAsync("ds-0", WriteOrigin.Live);
+
+        (await OverrideSpansAsync()).Should().ContainSingle().Which.StartTimestamp.Should().Be(At(1));
+
+        await _decomposer.DeleteStoredAsync("ds-1", WriteOrigin.Live);
+
+        (await OverrideSpansAsync()).Should().BeEmpty();
+    }
+
+    private static readonly string LongDevice = "loop://".PadRight(80, 'x');
+
     /// <summary>
     /// A status with no device reads every device's statuses, and a device's own statuses are still
     /// read beside it: another device's later statuses do not crowd out this device's contrary status.

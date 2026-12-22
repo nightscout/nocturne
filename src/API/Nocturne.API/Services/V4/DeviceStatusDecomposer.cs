@@ -198,8 +198,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     }
 
     private Task<V4Models.ApsSnapshotMark?> FirstApsBetweenAsync(
-        string? device, DateTime after, DateTime? before, LeavingStatuses leaving, CancellationToken ct) =>
-        _apsRepo.GetNextMarkAsync(device, after, before, leaving.Selector, leaving.Ids, ct);
+        string? spanSource, DateTime after, DateTime? before, LeavingStatuses leaving, CancellationToken ct) =>
+        _apsRepo.GetNextMarkAsync(spanSource, after, before, leaving.Selector, leaving.Ids, ct);
 
     /// <summary>The stored statuses that are about to go, or gone, and so carry no span.</summary>
     /// <param name="AtStart">Whether a snapshot at the start of the span is one of them.</param>
@@ -216,7 +216,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// whose source happens to equal the device.
     /// </summary>
     private static bool IsUploaderSpan(StateSpan span, string? device) =>
-        span.Source == device && !span.Metadata.IsFromTreatment();
+        span.Source == StateSpan.StoredSource(device) && !span.Metadata.IsFromTreatment();
 
     private static bool NamesOverride(Dictionary<string, object>? metadata, Dictionary<string, object> observed) =>
         metadata is not null
@@ -850,12 +850,13 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         StoredKey(record) == group.LegacyId
         || record.Id == group.Aps?.Id || record.Id == group.Pump?.Id || record.Id == group.Uploader?.Id;
 
+    /// <summary>The stored statuses at <paramref name="at"/> whose device is a span's <paramref name="source"/>.</summary>
     private static async Task<List<TRecord>> StatusesAtAsync<TRecord>(
-        IV4Repository<TRecord> repository, string? device, DateTime at, CancellationToken ct)
+        IV4Repository<TRecord> repository, string? source, DateTime at, CancellationToken ct)
         where TRecord : class, V4Models.IV4Record =>
         (await repository.GetAsync(
-            at, at, device, source: null, limit: int.MaxValue, offset: 0, descending: false, ct))
-        .Where(r => r.Device == device && r.Timestamp == at)
+            at, at, device: null, source: null, limit: int.MaxValue, offset: 0, descending: false, ct))
+        .Where(r => StateSpan.StoredSource(r.Device) == source && r.Timestamp == at)
         .ToList();
 
     private OverrideStatus? ReportedOverride(string? overrideJson) =>
@@ -1489,7 +1490,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             return touched;
 
         var next = spans[StateSpanCategory.Override]
-            .Where(s => (string.IsNullOrEmpty(device) || s.Source == device) && s.StartTimestamp >= at)
+            .Where(s => (string.IsNullOrEmpty(device) || s.Source == StateSpan.StoredSource(device)) && s.StartTimestamp >= at)
             .OrderBy(s => s.StartTimestamp)
             .Take(OverrideQueryLimit)
             .FirstOrDefault(s => s.StartTimestamp > at && IsUploaderSpan(s, device));

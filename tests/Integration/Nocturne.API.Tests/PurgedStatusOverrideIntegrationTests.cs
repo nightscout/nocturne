@@ -95,17 +95,33 @@ public class PurgedStatusOverrideIntegrationTests(ApiIntegrationTestFixture fixt
             .ToDictionaryAsync(s => s.Id);
     }
 
-    /// <summary>Purges <see cref="Purged"/>, checking that the count shown before it is the count it deletes.</summary>
-    private async Task<long> PurgeAsync()
+    /// <summary>Purges <paramref name="source"/>, checking that the count shown before it is the count it deletes.</summary>
+    private async Task<long> PurgeAsync(string source = Purged)
     {
         var shown = await WithScopeAsync(sp =>
-            sp.GetRequiredService<ISourceOwnedDataReader>().CountsBySourceAsync(Purged, CancellationToken.None));
+            sp.GetRequiredService<ISourceOwnedDataReader>().CountsBySourceAsync(source, CancellationToken.None));
         var result = await WithScopeAsync(sp =>
-            sp.GetRequiredService<IDataSourceService>().DeleteDataSourceDataAsync(Purged));
+            sp.GetRequiredService<IDataSourceService>().DeleteDataSourceDataAsync(source));
 
         result.Success.Should().BeTrue(result.Error);
         result.DeletedCounts.Should().BeEquivalentTo(shown);
         return result.DeletedCounts.GetValueOrDefault(SourceDataTypes.StateSpans);
+    }
+
+    /// <summary>The span is the source's own by its cut name, and the one its status opened.</summary>
+    [Fact]
+    public async Task A_purge_of_a_device_with_a_long_name_counts_its_override_once()
+    {
+        var device = Device.PadRight(80, 'x');
+        var status = Status(device, Start, MongoObjectId.NewObjectId());
+        status.Device = device;
+        var span = Span(status.LegacyId!, Start, Start.AddHours(1));
+        span.Source = StateSpan.StoredSource(device);
+        await StoreAsync(status, span);
+
+        (await PurgeAsync(device)).Should().Be(1);
+
+        (await SpansAsync())[span.Id].DeletedAt.Should().NotBeNull();
     }
 
     [Theory]
@@ -163,6 +179,32 @@ public class PurgedStatusOverrideIntegrationTests(ApiIntegrationTestFixture fixt
         kept.LegacyId.Should().Be(staying.LegacyId);
         kept.StartTimestamp.Should().Be(staying.Timestamp);
         kept.EndTimestamp.Should().Be(span.EndTimestamp);
+    }
+
+    /// <summary>The span holds the device's name cut, and the staying status is there or not.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    [InlineData(5)]
+    public async Task A_purge_judges_the_override_of_a_device_with_a_long_name_as_any_other(int? minutesLater)
+    {
+        var device = Device.PadRight(80, 'x');
+        var purged = Status(Purged, Start, MongoObjectId.NewObjectId());
+        purged.Device = device;
+        var span = Span(purged.LegacyId!, Start, Start.AddHours(1));
+        span.Source = StateSpan.StoredSource(device);
+        await StoreAsync(purged, span);
+        var staying = Status(Staying, Start.AddMinutes(minutesLater ?? 0), MongoObjectId.NewObjectId());
+        staying.Device = device;
+        if (minutesLater is not null)
+            await StoreAsync(staying);
+
+        (await PurgeAsync()).Should().Be(minutesLater is null ? 1 : 0);
+
+        var stored = (await SpansAsync())[span.Id];
+        (stored.DeletedAt is null).Should().Be(minutesLater is not null);
+        if (minutesLater is not null)
+            stored.LegacyId.Should().Be(staying.LegacyId);
     }
 
     /// <summary>

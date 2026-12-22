@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -265,20 +266,34 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
 
     /// <inheritdoc />
     public async Task<ApsSnapshotMark?> GetNextMarkAsync(
-        string? device, DateTime after, DateTime? before, RecordSelector? leaving,
+        string? spanSource, DateTime after, DateTime? before, RecordSelector? leaving,
         IReadOnlyCollection<Guid> excluded, CancellationToken ct = default)
     {
         var skipped = excluded.ToList();
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var snapshots = ctx.ApsSnapshots.AsNoTracking()
-            .Where(e => e.Device == device && e.Timestamp > after && !skipped.Contains(e.Id));
+            .Where(e => e.Timestamp > after && !skipped.Contains(e.Id));
+        // A source this long may be a device name cut to the column, or one short of it before a surrogate pair.
+        snapshots = spanSource?.Length >= ColumnLengths.StateSpan.Source - 1
+            ? snapshots.Where(e => e.Device != null && e.Device.StartsWith(spanSource))
+            : snapshots.Where(e => e.Device == spanSource);
         if (before is { } end)
             snapshots = snapshots.Where(e => e.Timestamp < end);
         if (leaving is not null)
             snapshots = snapshots.Where(SourceFilter.NotNamed<ApsSnapshotEntity>(leaving));
 
-        var row = await snapshots.OrderBy(e => e.Timestamp).ThenBy(e => e.Id).Select(Mark).FirstOrDefaultAsync(ct);
-        return row is null ? null : new ApsSnapshotMark(row.Id, row.LegacyId, row.Device, row.Timestamp);
+        // The start of a name matches more than the cut does, so a device it is wrong for is left out of the next read.
+        List<string?> others = [];
+        while (true)
+        {
+            var row = await snapshots.Where(e => !others.Contains(e.Device))
+                .OrderBy(e => e.Timestamp).ThenBy(e => e.Id).Select(Mark).FirstOrDefaultAsync(ct);
+            if (row is null)
+                return null;
+            if (StateSpan.StoredSource(row.Device) == spanSource)
+                return new ApsSnapshotMark(row.Id, row.LegacyId, row.Device, row.Timestamp);
+            others.Add(row.Device);
+        }
     }
 
     private static readonly System.Linq.Expressions.Expression<Func<ApsSnapshotEntity, MarkColumns>> Mark =

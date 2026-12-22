@@ -293,6 +293,48 @@ public class DataSourceServiceDiscoveryTests : IDisposable
     }
 
     [Fact]
+    public async Task Discovery_CountsTheSpansOfALongDeviceNameUnderThatDevice()
+    {
+        var device = RigA.PadRight(80, 'x');
+        SeedSnapshot(null, device, DateTime.UtcNow);
+        SeedStateSpan(device[..50], DateTime.UtcNow);
+
+        var sources = await DiscoverAsync();
+
+        sources.Should().ContainSingle().Which.DeviceId.Should().Be(device);
+    }
+
+    [Fact]
+    public async Task Discovery_CountsTheSpansOfALongDataSourceUnderIt()
+    {
+        var source = RigA.PadRight(80, 'x');
+        SeedBolus(source, null, DateTime.UtcNow);
+        SeedStateSpan(source[..50], DateTime.UtcNow);
+
+        var sources = await DiscoverAsync();
+
+        sources.Should().ContainSingle().Which.DeviceId.Should().Be(source);
+    }
+
+    [Fact]
+    public async Task Discovery_LeavesSpansToTheDeviceTheyNameWhole()
+    {
+        var device = RigA.PadRight(80, 'x');
+        SeedSnapshot(null, device, DateTime.UtcNow);
+        SeedSnapshot(null, device[..50], DateTime.UtcNow);
+        SeedBolus(null, device, DateTime.UtcNow);
+        SeedStateSpan(device[..50], DateTime.UtcNow);
+        SeedStateSpan(device[..50], DateTime.UtcNow.AddMinutes(-5));
+
+        var sources = await DiscoverAsync();
+
+        // Each snapshot is a bucket row of its own device.
+        sources.Should().HaveCount(2);
+        sources.Single(s => s.DeviceId == device[..50]).TotalEntries.Should().Be(3);
+        sources.Single(s => s.DeviceId == device).TotalEntries.Should().Be(2);
+    }
+
+    [Fact]
     public async Task Discovery_CallsAStateSpanOnlySourcesHandleUnknown()
     {
         // Nothing but a span: its Source may be either handle and no other table can break the tie.
