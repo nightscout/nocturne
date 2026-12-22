@@ -10515,6 +10515,7 @@ msgstr "Diferencias"
 #~ msgid "No discrepancies found. The responses match perfectly!"
 #~ msgstr "¡No se encontraron diferencias. Las respuestas coinciden perfectamente!"
 
+#: src/lib/components/alerts/TakeoverOverSheetHarness.test.svelte
 #: src/lib/components/ui/sidebar/sidebar.svelte
 msgid "Sidebar"
 msgstr "Barra lateral"

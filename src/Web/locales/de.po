@@ -10316,6 +10316,7 @@ msgstr "Abweichungen"
 #~ msgid "No discrepancies found. The responses match perfectly!"
 #~ msgstr "Keine Abweichungen gefunden. Die Antworten stimmen perfekt überein!"
 
+#: src/lib/components/alerts/TakeoverOverSheetHarness.test.svelte
 #: src/lib/components/ui/sidebar/sidebar.svelte
 msgid "Sidebar"
 msgstr "Seitenleiste"

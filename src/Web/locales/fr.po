@@ -10319,6 +10319,7 @@ msgstr "Divergences"
 #~ msgid "No discrepancies found. The responses match perfectly!"
 #~ msgstr ""
 
+#: src/lib/components/alerts/TakeoverOverSheetHarness.test.svelte
 #: src/lib/components/ui/sidebar/sidebar.svelte
 msgid "Sidebar"
 msgstr "Barre latérale"

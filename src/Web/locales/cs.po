@@ -10316,6 +10316,7 @@ msgstr "Neshody"
 #~ msgid "No discrepancies found. The responses match perfectly!"
 #~ msgstr "Nebyly nalezeny žádné neshody. Odpovědi se zcela shodují!"
 
+#: src/lib/components/alerts/TakeoverOverSheetHarness.test.svelte
 #: src/lib/components/ui/sidebar/sidebar.svelte
 msgid "Sidebar"
 msgstr "Postranní panel"
