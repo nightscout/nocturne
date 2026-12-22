@@ -2708,6 +2708,35 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     }
 
     /// <summary>
+    /// The first delivering status has a pump clock ahead, and the clock then goes behind. In one upload the first gives an
+    /// end after the second was sent, so the second ends the suspension, but not before it was sent. Alone, the first ends it on arrival.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 75)]
+    [InlineData(false, 70)]
+    public async Task DeliveringStatusesWhosePumpClockGoesFromAheadToBehind_EndNoSuspensionBeforeOneWasSent(bool oneBatch, int end)
+    {
+        await LeaveALateSuspendOpenAsync();
+        DeviceStatus[] statuses =
+        [
+            Sent("one", 70, suspended: false, clock: 77), Sent("two", 75, suspended: false, clock: 15),
+            Sent("three", 80, suspended: false),
+        ];
+
+        if (oneBatch)
+        {
+            await FoldAsync(T.AddMinutes(80), statuses);
+        }
+        else
+        {
+            foreach (var status in statuses)
+                await FoldAsync(DateTime.UnixEpoch.AddMilliseconds(status.Mills), status);
+        }
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)T.AddMinutes(end)));
+    }
+
+    /// <summary>
     /// The statuses at 80 and 90 end the suspension. One at 70 does not say delivering, alone or beside one that does,
     /// so no pair before 90 gives the end.
     /// </summary>

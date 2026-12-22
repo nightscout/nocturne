@@ -378,9 +378,10 @@ internal sealed class PumpSuspensionFold
     /// </summary>
     /// <remarks>
     /// The earliest end, not the end of the first pair: a status sent before the span starts ends it when that status
-    /// arrived, which a backlog makes hours late, while a status sent after it can end it sooner. The read stops at
-    /// the first pair sent at or past the end found so far, since only a pump clock behind could give a later pair an
-    /// earlier end. For the same reason <paramref name="newest"/> decides only that a span ends, not where: its clock
+    /// arrived, which a backlog makes hours late, while a status sent after it can end it sooner. A later pair ends it
+    /// no sooner than that pair was sent, since a pump clock behind would date the end before any status said
+    /// delivering. So the read stops at the first pair sent at or past the end found so far. For the same reason
+    /// <paramref name="newest"/> decides only that a span ends, not where: its clock
     /// can have gone back.
     /// </remarks>
     /// <param name="newest">The pairs of the run of delivering statuses that ends at the newest one stored.</param>
@@ -398,7 +399,11 @@ internal sealed class PumpSuspensionFold
             {
                 if (pair.Repeated.SentAt >= read)
                     break;
-                if (ContradictedAt(open, pair) is { } at && !(at >= read))
+                if (ContradictedAt(open, pair) is not { } at)
+                    continue;
+                if (read is not null && pair.Repeated.SentAt is { } sent && sent > at)
+                    at = sent;
+                if (!(at >= read))
                     read = at;
             }
 
