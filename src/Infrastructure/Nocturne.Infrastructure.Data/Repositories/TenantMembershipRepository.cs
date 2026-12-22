@@ -557,7 +557,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     /// <exception cref="InvalidOperationException">No transaction is open on the unit.</exception>
     public static async Task LockOwnerChangeAsync(DbUnitOfWork unit, Guid tenantId, Guid subjectId, CancellationToken ct)
     {
-        await unit.LockSubjectRowSharedAsync(subjectId, ct);
+        await unit.Context.LockSubjectRowSharedAsync(subjectId, ct);
         await unit.Context.LockTenantOwnersAsync(tenantId, ct);
         await unit.Context.LockTeamAccessAsync(tenantId, ct);
     }
@@ -1175,13 +1175,11 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         CancellationToken ct)
     {
         var db = unit.Context;
-        var locked = (await StaffOfRoleAsync(db, tenantId, roleId, ct)).ToHashSet();
-        await db.LockSubjectRowsSharedAsync(locked, ct);
+        var rows = await StaffRows.LockAsync(db, () => StaffOfRoleAsync(db, tenantId, roleId, ct), [], ct);
         await db.LockTenantOwnersAsync(tenantId, ct);
         await db.LockTeamAccessAsync(tenantId, ct);
 
-        var staff = await StaffOfRoleAsync(db, tenantId, roleId, ct);
-        if (!locked.IsSupersetOf(staff))
+        if (await rows.ReadAgainAsync() is not { } staff)
             return null;
         await db.LockMembershipsAsync(staff.Select(subjectId => (tenantId, subjectId)), ct);
 

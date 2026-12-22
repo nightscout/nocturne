@@ -154,6 +154,11 @@ public static class ServiceCollectionExtensions
                     options.EnableDetailedErrors();
                 }
 
+                if (config.LogLocksOutOfOrder)
+                {
+                    options.LogLocksOutOfOrder(sp.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(LockOrder)));
+                }
+
                 options.EnableServiceProviderCaching();
                 options.AddInterceptors(
                     sp.GetRequiredService<TenantConnectionInterceptor>(),

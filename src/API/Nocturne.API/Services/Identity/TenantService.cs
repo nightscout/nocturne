@@ -137,7 +137,7 @@ public partial class TenantService : ITenantService
         var subjects = new SubjectRepository(unit, _linkRoute, _time);
         var tenant = await unit.CommitAsync(async token =>
             {
-                await unit.LockSubjectRowSharedAsync(ownerSubjectId, token);
+                await LockOwnerAndPublicAsync(unit, ownerSubjectId, token);
                 var ownerUsername = (await subjects.GetAsync(ownerSubjectId, token))?.Username;
                 var id = await CreateSeededTenantAsync(unit, tenants, members, slug, displayName, token);
 
@@ -462,7 +462,7 @@ public partial class TenantService : ITenantService
                 ? null
                 : await subjects.FindByOidcIdentityAsync(oidcIdentity.OidcSubjectId, normalizedIssuer!, token);
             if (existingIdentity is not null)
-                await unit.LockSubjectRowSharedAsync(existingIdentity.Subject.Id, token);
+                await LockOwnerAndPublicAsync(unit, existingIdentity.Subject.Id, token);
 
             var tenantId = await CreateSeededTenantAsync(unit, tenants, members, slug, displayName, token);
 
@@ -613,6 +613,17 @@ public partial class TenantService : ITenantService
         await context.SaveChangesAsync(token);
 
         return tenantId;
+    }
+
+    /// <summary>
+    /// Holds the rows of an owner who already exists and of the Public subject, both of which the new tenant's
+    /// memberships name. They are locked together: apart, the second could be the lower id.
+    /// </summary>
+    private async Task LockOwnerAndPublicAsync(DbUnitOfWork unit, Guid ownerSubjectId, CancellationToken ct)
+    {
+        var publicSubject = await _subjects.FindSystemSubjectAsync(PublicSubjectFilter.PublicSubjectName, ct);
+        await unit.LockSubjectRowsSharedAsync(
+            publicSubject is null ? [ownerSubjectId] : [ownerSubjectId, publicSubject.Id], ct);
     }
 
     /// <summary>

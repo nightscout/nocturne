@@ -212,12 +212,10 @@ public class MadeAlertInvitePostgresTests(MadeAlertInvitePostgresTests.Database 
 
         await using (var unit = await DbUnitOfWork.OpenForTenantAsync(Contexts(s.Tenant), s.Tenant))
         {
-            var members = new TenantMembershipRepository(unit, AccountLinkRoutes.Off);
-            var lastOwner = (await members.FindMemberAsync(s.Tenant, s.Owner, Ct))!;
             await unit.CommitAsync(async ct =>
             {
-                var (outcome, _) = await MembershipRemoval.StageAsync(
-                    unit, members, Revocation(), s.Tenant, lastOwner, MembershipEndHow.Removed, Now.UtcDateTime, ct);
+                var (outcome, _) = await MembershipRemovals.StageAsync(
+                    unit, Revocation(), s.Tenant, s.Owner, Now.UtcDateTime, ct);
 
                 outcome.Should().NotBe(OwnerGuardedChange.Changed);
                 unit.Context.ChangeTracker.Entries<AlertInviteEntity>()
