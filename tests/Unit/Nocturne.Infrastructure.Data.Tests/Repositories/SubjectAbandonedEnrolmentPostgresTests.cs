@@ -21,8 +21,9 @@ public class SubjectAbandonedEnrolmentPostgresTests(SubjectAbandonedEnrolmentPos
     private NocturneDbContext Context(Guid tenant) =>
         TestContexts.Context(database.AppConnectionString, tenant, npgsql: TestContexts.RetryingBriefly);
 
-    private SubjectRepository Subjects() =>
-        new(new SuppliedContextFactory(() => Context(Guid.Empty)), AccountLinkRoutes.Off, time: TimeProvider.System);
+    private SubjectRepository Subjects(TestAuditActor? actor = null) =>
+        new(new SuppliedContextFactory(() => actor is null ? Context(Guid.Empty) : Context(Guid.Empty).ActingAs(actor)),
+            AccountLinkRoutes.Off, time: TimeProvider.System);
 
     /// <summary>An enrolment subject holding the passkey its ceremony stored, a live session and recovery codes.</summary>
     private async Task<(Guid Subject, Guid Passkey)> EnrolmentAsync(string username)
@@ -77,6 +78,25 @@ public class SubjectAbandonedEnrolmentPostgresTests(SubjectAbandonedEnrolmentPos
         var row = await db.AuthAuditLog.SingleAsync(a => a.TargetSubjectId == subject, Ct);
         row.EventType.Should().Be("subject_deleted");
         JsonDocument.Parse(row.DetailsJson!).RootElement.GetProperty("reason").GetString().Should().Be("rollback");
+    }
+
+    /// <summary>An undone enrolment is a request with no caller: the row names the subject, not an anonymous actor.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_enrolment_undone_with_no_caller_names_the_subject_as_actor_unless_the_system_undid_it(bool bySystem)
+    {
+        var username = $"inv-{Guid.NewGuid():N}";
+        var (subject, passkey) = await EnrolmentAsync(username);
+
+        (await Subjects(new TestAuditActor { IsSystem = bySystem }).DeleteAbandonedEnrolmentAsync(
+                subject, new EnrolmentMatch.Invite(username), passkey, "rollback", Ct))
+            .Should().BeTrue();
+
+        await using var db = TestContexts.Context(database.MigratorConnectionString, Guid.Empty);
+        var row = await db.AuthAuditLog.SingleAsync(a => a.TargetSubjectId == subject, Ct);
+        row.ActorSubjectId.Should().Be(bySystem ? null : subject);
+        row.ActorCredential.Should().Be(bySystem ? "system" : null);
     }
 
     [Fact]

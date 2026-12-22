@@ -720,13 +720,16 @@ public class SubjectRepositoryTests : IDisposable
                 new NocturneDbContext(TransactionFaultOptions.RetryingSqlite(_db.Connection, fault)) { TenantId = _tenant }),
             AccountLinkRoutes.Off, time: TimeProvider.System);
 
-    [Fact]
-    public async Task ADeleteWhoseCommitIsReportedLostIsReportedAsDone()
+    [Theory]
+    [InlineData(TransactionFault.SaveChanges)]
+    [InlineData(TransactionFault.BeforeCommit)]
+    [InlineData(TransactionFault.AfterCommit)]
+    public async Task ADeleteThatFailsOnceIsReportedAsDoneAndRecordedOnce(TransactionFault failure)
     {
         var bystander = await CreateAsync(new NewSubject("Other", Username: "other"));
         var abandoned = await CreateAsync(new NewSubject("Inv", Username: "inv"));
         var stored = AddPasskey(abandoned);
-        var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
+        var fault = new FirstTransactionFault(failure);
 
         (await SubjectsWith(fault).DeleteAbandonedEnrolmentAsync(
                 abandoned, new EnrolmentMatch.Invite("inv"), stored, "rollback", CancellationToken.None))

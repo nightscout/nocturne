@@ -10,7 +10,8 @@ namespace Nocturne.API.Services.Auth;
 /// <summary>
 /// Service for managing authentication <see cref="Subject"/>s — creation, lookup, role assignment
 /// and the rules around a subject's sign-in factors — over <see cref="ISubjectRepository"/>.
-/// All audit-significant operations are forwarded to <see cref="IAuthAuditService"/>.
+/// The repository writes the audit row of a credential that is linked or removed, and of a deleted subject, in the
+/// commit of the change; the other audited operations go through <see cref="IAuthAuditService"/>.
 /// </summary>
 /// <seealso cref="ISubjectService"/>
 /// <seealso cref="IAuthAuditService"/>

@@ -26,7 +26,7 @@ internal static class AuthAuditRows
     /// <summary>The <see cref="AuthAuditEventType.SubjectDeleted"/> row, staged on the context that deletes the subject.</summary>
     /// <remarks>
     /// It never holds the request's address or agent: a deletion clears the subject's own from the rows it
-    /// keeps, and a person who deletes their account makes this request. A subject deleted with no caller is
+    /// keeps, and an undone enrolment is the subject's own request. A subject deleted with no caller is
     /// their own actor, as <see cref="AuthAuditActor.FromCallerOtherThan"/> has it.
     /// </remarks>
     /// <param name="db">The context that stages the delete.</param>
