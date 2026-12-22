@@ -68,7 +68,8 @@ if (!import.meta.env.DEV) {
         // Auto-instrumentation only produces traces. Add an OTLP log exporter so
         // server logs reach the collector's logs pipeline too (endpoint/protocol
         // come from OTEL_EXPORTER_OTLP_* exactly as the trace exporter does).
-        logRecordProcessors: [new BatchLogRecordProcessor(new OTLPLogExporter())],
+        // Stryker disable next-line ArrayDeclaration,ObjectLiteral: only a production build runs this block, and unit tests run in dev mode
+        logRecordProcessors: [new BatchLogRecordProcessor({ exporter: new OTLPLogExporter() })],
       });
 
       sdk.start();
