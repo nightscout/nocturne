@@ -35,10 +35,11 @@ import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
  *   import is not a call. The generated modules and the tests are not callers.
  * - A refresh is `requested(query, Infinity)` or `query(...).refresh()` in a generated module, where
  *   the query is its own or one the module imports from another generated module.
- * - A dynamic import of a module, or `export *` from it, counts as a call of every query in it, so
- *   the guard stays quiet about a module it cannot read names from. The same two shapes on the
- *   barrel count for every module the barrel names; a namespace import or a named re-export of the
- *   barrel resolves each name through it.
+ * - A dynamic import of a module that is destructured on the spot calls the names it takes. Any other
+ *   dynamic import, or `export *`, counts as a call of every query in the module, so the guard
+ *   stays quiet about a module it cannot read names from. The same two shapes on the barrel count
+ *   for every module the barrel names; a namespace import or a named re-export of the barrel
+ *   resolves each name through it.
  */
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 const GENERATED_DIR = "lib/api/generated/";
@@ -70,6 +71,7 @@ const UNCALLED: { reason: string; queries: string[] }[] = [
       "directGrants.generated.remote#list",
       "memberInvites.generated.remote#getEffectivePermissions",
       "membershipRequests.generated.remote#getMyRequest",
+      "oidcProviderAdmins.generated.remote#getById",
       "peerAdmins.generated.remote#getAddressRules",
       "peerAdmins.generated.remote#getKeyBlocks",
       "peerAdmins.generated.remote#getPeers",
@@ -479,6 +481,26 @@ describe("queries the generator writes", () => {
 
     for (const source of [callsList, dynamic]) {
       expect(uncalledQueries(calling(source), []), source).toEqual({ unlisted: [], stale: [] });
+    }
+  });
+
+  it("pass when a destructured dynamic import takes them, and fail when it takes another name", () => {
+    const from = (specifier: string, pattern: string) =>
+      `const ${pattern} = await import("${specifier}");`;
+    const module = "#lib/api/generated/grants.generated.remote.js";
+    const index = "#lib/api/generated/index.js";
+    const barrel: RemoteBarrel = new Map([
+      ["list", { module: "grants.generated.remote", name: "list" }],
+      ["revoke", { module: "grants.generated.remote", name: "revoke" }],
+    ]);
+
+    for (const specifier of [module, index]) {
+      for (const pattern of ["{ list }", "{ revoke, list: grants }", "{ revoke, ...rest }"]) {
+        const source = from(specifier, pattern);
+        expect(uncalledQueries(calling(source), [], barrel).unlisted, source).toEqual([]);
+      }
+      const other = from(specifier, "{ revoke }");
+      expect(uncalledQueries(calling(other), [], barrel).unlisted, other).toEqual([LIST]);
     }
   });
 

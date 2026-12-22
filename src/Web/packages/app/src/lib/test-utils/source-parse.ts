@@ -275,10 +275,32 @@ export function namespaceRead(
 }
 
 /**
+ * The bindings a dynamic import is destructured into, as in `const { list } = await import("...")`,
+ * or `undefined` when any other name of the module could be read too.
+ */
+function destructuredImport(
+  call: ts.CallExpression
+): { name: string; local?: string }[] | undefined {
+  if (!ts.isAwaitExpression(call.parent)) return undefined;
+  const declaration = call.parent.parent;
+  if (!ts.isVariableDeclaration(declaration) || !ts.isObjectBindingPattern(declaration.name)) {
+    return undefined;
+  }
+  const taken: { name: string; local?: string }[] = [];
+  for (const { propertyName, name, dotDotDotToken } of declaration.name.elements) {
+    const source = propertyName ?? name;
+    if (dotDotDotToken || !ts.isIdentifier(source)) return undefined;
+    taken.push({ name: source.text, local: ts.isIdentifier(name) ? name.text : undefined });
+  }
+  return taken;
+}
+
+/**
  * The names the code takes from generated remote modules, read from named, renamed, namespace and
  * dynamic imports, imports through the barrel, and `export ... from` re-exports. A type-only import
- * or export is not a use. A namespace import is returned in `namespaces`. A dynamic import or
- * `export *` is a use of every name in the module, or, of the barrel, in every module it names.
+ * or export is not a use. A namespace import is returned in `namespaces`. A dynamic import that is
+ * destructured is a use of the names it takes. Any other dynamic import, or `export *`, is a use of
+ * every name in the module, or, of the barrel, in every module it names.
  */
 export function remoteUses(
   roots: readonly CodeRoot[],
@@ -300,10 +322,19 @@ export function remoteUses(
       ts.isStringLiteralLike(node.arguments[0])
     ) {
       const text = node.arguments[0].text;
-      if (text.includes("generated.remote")) {
-        uses.push({ module: remoteModuleOf(text), name: ANY_NAME });
-      } else if (BARREL_SPECIFIER.test(text)) {
+      const viaBarrel = BARREL_SPECIFIER.test(text);
+      if (!viaBarrel && !text.includes("generated.remote")) return;
+      const module = remoteModuleOf(text);
+      const taken = destructuredImport(node);
+      if (taken) {
+        for (const { name, local } of taken) {
+          const origin = viaBarrel ? barrel.get(name) : { module, name };
+          if (origin) uses.push({ ...origin, local });
+        }
+      } else if (viaBarrel) {
         everyBarrelModule();
+      } else {
+        uses.push({ module, name: ANY_NAME });
       }
       return;
     }

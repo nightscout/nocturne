@@ -55,6 +55,13 @@ public class ApiClientGenerationInputsTests
             .Select(touch => (Step: (string?)touch.Parent!.Attribute("Name"), Stamp: (string?)touch.Attribute("Files")))
             .Should().Equal((LastClientStep, ClientStamp), (RemoteStep, RemoteStamp));
 
+        Project.Descendants("Touch").Should().AllSatisfy(touch =>
+        {
+            touch.ElementsAfterSelf().Should().BeEmpty("a step that fails must not leave a stamp");
+            touch.Attribute("AlwaysCreate")!.Value.Should().Be("true");
+        });
+
+        Target(RemoteStep).Attribute("AfterTargets")!.Value.Should().Be("GenerateZodSchemas");
         Target(LastClientStep).Attribute("BeforeTargets")!.Value.Should().Be(RemoteStep);
         Target(LastClientStep).Attribute("AfterTargets")!.Value.Should().Be("GenerateZodSchemas");
     }
