@@ -65474,3 +65474,7 @@ msgstr ""
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 msgid "Rest"
 msgstr ""
+
+#: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
+msgid "Enter a prefix for each rule."
+msgstr ""
