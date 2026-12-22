@@ -44,7 +44,7 @@ public class PasskeyCredentialRepository : IPasskeyCredentialRepository
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
-        var id = Stage(db, credential);
+        var id = Stage(db, credential, setupTenantId: null);
         await SaveAsync(db, ct);
         return id;
     }
@@ -56,11 +56,11 @@ public class PasskeyCredentialRepository : IPasskeyCredentialRepository
                 "A repository over a unit of work runs inside the unit's commit and cannot open a transaction of its own."),
             tenantId,
             credential.SubjectId,
-            db => Stage(db, credential),
+            db => Stage(db, credential, tenantId),
             (db, id, token) => db.PasskeyCredentials.AnyAsync(c => c.Id == id, token),
             ct);
 
-    private static Guid Stage(NocturneDbContext db, NewPasskeyCredential credential)
+    private static Guid Stage(NocturneDbContext db, NewPasskeyCredential credential, Guid? setupTenantId)
     {
         var entity = new PasskeyCredentialEntity
         {
@@ -75,6 +75,7 @@ public class PasskeyCredentialRepository : IPasskeyCredentialRepository
             CreatedAt = credential.CreatedAt,
         };
         db.PasskeyCredentials.Add(entity);
+        CredentialAudit.StagePasskeyAdded(db, entity.SubjectId, entity.Id, setupTenantId);
         return entity.Id;
     }
 
@@ -162,6 +163,7 @@ public class PasskeyCredentialRepository : IPasskeyCredentialRepository
             return false;
 
         db.PasskeyCredentials.Remove(entity);
+        CredentialAudit.StagePasskeyRemoved(db, subjectId, credentialId);
         await SaveAsync(db, ct);
         return true;
     }

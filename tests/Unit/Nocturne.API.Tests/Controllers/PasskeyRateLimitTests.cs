@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Nocturne.API.Controllers.Authentication;
-using Nocturne.API.Extensions;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.RateLimiting;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers;
@@ -37,13 +37,8 @@ public class PasskeyRateLimitTests
             "an anonymous ceremony with no ceiling can be replayed without bound. Uncovered: "
             + string.Join(", ", uncovered));
 
-        var policyNames = ServiceRegistrationExtensions.ClientAddressPolicies
-            .Select(p => p.Policy)
-            .ToList();
-
-        ceremonies.Select(PolicyOn).Distinct().Should().BeSubsetOf(policyNames,
-            "a policy outside the table keys on the connection, which for a remote function is "
-            + "the SSR container shared by every user");
+        ceremonies.Select(PolicyOn).Distinct().Should().BeSubsetOf(FixedWindowPolicyLookup.ClientAddressPolicyNames(),
+            "a ceremony is bounded per calling client");
     }
 
     /// <summary>
@@ -98,8 +93,7 @@ public class PasskeyRateLimitTests
     [Fact]
     public async Task RecoveryVerify_TurnsAwayTheAttemptPastTheCeiling()
     {
-        var permitLimit = ServiceRegistrationExtensions.ClientAddressPolicies
-            .Single(p => p.Policy == "passkey-recovery").PermitLimit;
+        var permitLimit = FixedWindowPolicyLookup.PermitLimit("passkey-recovery");
 
         await using var factory = new AuthenticationTestFactory();
         using var client = factory.CreateClient();

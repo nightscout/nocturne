@@ -717,6 +717,26 @@ public class PasskeyControllerTests : IDisposable
         problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be("Passkey registration failed");
     }
 
+    [Theory]
+    [MemberData(nameof(RefusedRegistrations))]
+    public async Task RegisterComplete_WhenTheRegistrationIsRefused_RecordsAFailureWithoutTheReason(Exception refusal)
+    {
+        var subjectId = await SeedMemberAsync("owner", withPasskey: true);
+        Authenticate(subjectId);
+        _passkeyService
+            .Setup(s => s.CompleteRegistrationAsync(
+                It.IsAny<string>(), It.IsAny<string>(), PasskeyRegistrationFlow.OwnAccount, It.IsAny<Guid>(), subjectId, It.IsAny<string?>()))
+            .ThrowsAsync(refusal);
+
+        await CompleteRegistrationAsync();
+
+        _auditService.Verify(a => a.LogAsync(
+            AuthAuditEventType.FailedAuth, subjectId, false,
+            It.IsAny<string?>(), It.IsAny<string?>(), null, """{"method":"passkey_registration"}""",
+            It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()), Times.Once);
+        _auditService.VerifyNoOtherCalls();
+    }
+
     [Fact]
     public async Task RegisterComplete_WhenSignedInAndTheStoreTimesOut_IsAnErrorAndNotARefusal()
     {

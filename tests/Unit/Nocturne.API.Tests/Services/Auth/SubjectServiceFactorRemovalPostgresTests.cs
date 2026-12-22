@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -115,6 +116,16 @@ public class SubjectServiceFactorRemovalPostgresTests(SubjectServiceFactorRemova
             + await db.SubjectOidcIdentities.CountAsync(i => i.SubjectId == subjectId);
     }
 
+    /// <summary>The details of the rows that record a passkey removed from <paramref name="subjectId"/>.</summary>
+    private async Task<List<string?>> RemovalRowsAsync(Guid subjectId)
+    {
+        await using var db = database.CreateContext();
+        return await db.AuthAuditLog.AsNoTracking()
+            .Where(a => a.TargetSubjectId == subjectId && a.EventType == AuthAuditEventType.PasskeyRemoved)
+            .Select(a => a.DetailsJson)
+            .ToListAsync();
+    }
+
     [Fact]
     public async Task RemovingAPasskey_WhenAnIdentityRemains_RemovesIt()
     {
@@ -127,6 +138,9 @@ public class SubjectServiceFactorRemovalPostgresTests(SubjectServiceFactorRemova
 
         result.Should().Be(FactorRemovalResult.Removed);
         (await CountFactorsAsync(subjectId)).Should().Be(1);
+        var details = JsonDocument.Parse((await RemovalRowsAsync(subjectId)).Should().ContainSingle().Subject!).RootElement;
+        details.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()).Should().BeEquivalentTo(
+            new Dictionary<string, string?> { ["credential_kind"] = "passkey", ["credential"] = passkeyId.ToString() });
     }
 
     [Fact]
@@ -154,6 +168,7 @@ public class SubjectServiceFactorRemovalPostgresTests(SubjectServiceFactorRemova
 
         result.Should().Be(FactorRemovalResult.LastPrimaryFactor);
         (await CountFactorsAsync(subjectId)).Should().Be(1);
+        (await RemovalRowsAsync(subjectId)).Should().BeEmpty();
     }
 
     [Fact]

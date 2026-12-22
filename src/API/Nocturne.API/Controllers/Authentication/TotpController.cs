@@ -186,6 +186,11 @@ public class TotpController : ControllerBase
         }
         catch (TotpSetupException ex)
         {
+            await _auditService.LogAsync(AuthAuditEventType.FailedAuth, auth.SubjectId, success: false,
+                ipAddress: HttpContext.GetClientAddress(),
+                userAgent: Request.Headers.UserAgent.ToString(),
+                errorMessage: ex.Failure.ToString(),
+                detailsJson: JsonSerializer.Serialize(new { method = "totp_setup" }));
             return Refused(ex.Failure);
         }
     }

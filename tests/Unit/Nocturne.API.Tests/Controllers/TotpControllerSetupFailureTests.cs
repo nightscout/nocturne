@@ -118,6 +118,11 @@ public class TotpControllerSetupFailureTests
         problem.Status.Should().Be(400);
         problem.Detail.Should().Be(failure.ToString(),
             "the web app matches this against the generated TotpSetupFailure enum");
+        _auditService.Verify(a => a.LogAsync(
+            AuthAuditEventType.FailedAuth, It.Is<Guid?>(id => id != null), false,
+            It.IsAny<string?>(), It.IsAny<string?>(), failure.ToString(), """{"method":"totp_setup"}""",
+            It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()), Times.Once);
+        _auditService.VerifyNoOtherCalls();
     }
 
     [Fact]

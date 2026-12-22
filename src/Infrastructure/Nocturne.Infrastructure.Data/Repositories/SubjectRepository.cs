@@ -1507,6 +1507,7 @@ public class SubjectRepository : ISubjectRepository
         where TFactor : class =>
         db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
+            db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
             await db.LockSubjectRowAsync(subjectId, ct);
             var owner = await db.TenantMembers.AsNoTracking()
@@ -1524,7 +1525,13 @@ public class SubjectRepository : ISubjectRepository
                 return FactorRemovalResult.OwnerPasskeyRequired;
 
             // Untracked, so a retried attempt never inherits a Deleted entry from the failed one.
-            await rows.ExecuteDeleteAsync(ct);
+            var deleted = await rows.ExecuteDeleteAsync(ct);
+            if (deleted > 0 && factor is SignInFactor.Passkey { CredentialId: var passkeyId })
+            {
+                CredentialAudit.StagePasskeyRemoved(db, subjectId, passkeyId);
+                await db.SaveChangesAsync(ct);
+            }
+
             await tx.CommitAsync(ct);
             return FactorRemovalResult.Removed;
         });
