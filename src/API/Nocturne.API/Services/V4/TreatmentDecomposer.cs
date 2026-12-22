@@ -999,18 +999,22 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     internal static V4Models.Note MapToNote(Treatment treatment, Guid? correlationId, bool isAnnouncement)
     {
+        isAnnouncement |= treatment.IsAnnouncement == true;
+        var fields = UploadedAppFields.KeepAll(
+            TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+            treatment);
+        if (isAnnouncement && treatment.HasSetDuration)
+            fields = KeptField.Add(fields, StateSpanMetadataExtensions.UploadedDurationKey,
+                StateSpanMetadataExtensions.UploadedDurationOf(treatment) ?? treatment.DurationOnWire);
+
         return new V4Models.Note
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedPumpFields.KeepWithPumpId(
-                UploadedAppFields.KeepAll(
-                    TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
-                    treatment),
-                treatment),
+            AdditionalProperties = UploadedPumpFields.KeepWithPumpId(fields, treatment),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Text = treatment.Notes ?? string.Empty,
             EventType = treatment.EventType,
-            IsAnnouncement = isAnnouncement || (treatment.IsAnnouncement ?? false),
+            IsAnnouncement = isAnnouncement,
             Device = UploadedDevice(treatment),
             App = UploadedAppFields.AppOf(treatment),
             DataSource = treatment.DataSource,
