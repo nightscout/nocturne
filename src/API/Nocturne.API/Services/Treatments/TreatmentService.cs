@@ -44,6 +44,7 @@ internal class TreatmentService : ITreatmentService
     private readonly IRejectedUploadRecorder? _rejected;
     private readonly ITreatmentUpstreamDeletion? _upstreamDeletion;
     private readonly IServiceProvider? _services;
+    private readonly HiddenTreatmentCopies? _hiddenCopies;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TreatmentService"/>.
@@ -57,6 +58,7 @@ internal class TreatmentService : ITreatmentService
     /// <param name="rejected">Keeps the treatments a create refused; none in tests that do not look.</param>
     /// <param name="upstreamDeletion">None where no write-back connector is installed.</param>
     /// <param name="services">The request's services; none in tests that send no history-clamped writer.</param>
+    /// <param name="hiddenCopies">Told of the record changes of the service's scope; none in tests that link no copies.</param>
     public TreatmentService(
         ITreatmentStore store,
         ITreatmentDecomposer decomposer,
@@ -66,8 +68,10 @@ internal class TreatmentService : ITreatmentService
         IDocumentProcessingService processing,
         IRejectedUploadRecorder? rejected = null,
         ITreatmentUpstreamDeletion? upstreamDeletion = null,
-        IServiceProvider? services = null)
+        IServiceProvider? services = null,
+        HiddenTreatmentCopies? hiddenCopies = null)
     {
+        _hiddenCopies = hiddenCopies;
         _services = services;
         _rejected = rejected;
         _upstreamDeletion = upstreamDeletion;
@@ -316,6 +320,7 @@ internal class TreatmentService : ITreatmentService
             treatmentList = await SplitPreBolusAsync(treatmentList, cancellationToken);
 
         var stored = new List<StoredTreatment>();
+        _hiddenCopies?.Take();
         try
         {
             var created = await _store.CreateAsync(treatmentList, origin, cancellationToken, stored, mode);
@@ -333,7 +338,7 @@ internal class TreatmentService : ITreatmentService
         {
             // Announce what committed, whatever ended the batch.
             if (origin == WriteOrigin.Live)
-                await AnnounceCreatedAsync(stored);
+                await AnnounceCreatedAsync(stored, _hiddenCopies?.Take());
         }
     }
 
@@ -346,7 +351,12 @@ internal class TreatmentService : ITreatmentService
     /// create, unlooked-for, it would store a second copy beside one held under another form. A live
     /// treatment the create deleted (<see cref="StoredTreatment.Deleted"/>) is announced as a delete.
     /// </summary>
-    private async Task AnnounceCreatedAsync(IReadOnlyList<StoredTreatment> stored)
+    /// <param name="stored">What the create stored.</param>
+    /// <param name="hidden">
+    /// The records it left as copies reads hide. Write-back is told of a hidden copy as of any other treatment;
+    /// a client is told only of what they changed of the treatments reads serve (<see cref="ServedChangesAsync"/>).
+    /// </param>
+    private async Task AnnounceCreatedAsync(IReadOnlyList<StoredTreatment> stored, ILookup<Type, Guid>? hidden = null)
     {
         foreach (var deleted in stored.OfType<StoredTreatment.Deleted>())
             await _events.OnDeletedAsync(deleted.Created, CancellationToken.None);
@@ -375,10 +385,67 @@ internal class TreatmentService : ITreatmentService
 
         var distinct = served.DistinctBy(t => t.Id).ToList();
         List<Treatment> inserted = [.. distinct.Where(t => !updated.Contains(t))];
+        List<Treatment> reuploads = [.. distinct.Where(updated.Contains)];
+        if (hidden is not { Count: > 0 })
+        {
+            await _events.OnServedChangedAsync(inserted, reuploads, CancellationToken.None);
+        }
+        else
+        {
+            var changes = await ServedChangesAsync(
+                stored, [.. served.Select(t => new ServedChange(t, !updated.Contains(t)))], hidden);
+            await _events.OnServedChangedAsync(
+                [.. changes.Where(c => c.Created).Select(c => c.Served)],
+                [.. changes.Where(c => !c.Created).Select(c => c.Served)],
+                CancellationToken.None);
+        }
+
         if (inserted.Count > 0)
             await _events.OnCreatedAsync(inserted, CancellationToken.None);
-        foreach (var reupload in distinct.Where(updated.Contains))
+        foreach (var reupload in reuploads)
             await _events.OnUpdatedAsync(reupload, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// What a client is told of a create that left records as copies reads hide, each treatment once:
+    /// <paramref name="announced"/>, but for the treatments a hidden or replaced record names, whose changes the
+    /// store reads.
+    /// </summary>
+    /// <remarks>
+    /// A hidden copy no read shows the writer the group of, because the writer's history clamp hides it or the
+    /// read failed, is not sent: clients hold the group already, and sent under its own id the copy would count
+    /// as a second dose.
+    /// </remarks>
+    private async Task<IReadOnlyList<ServedChange>> ServedChangesAsync(
+        IReadOnlyList<StoredTreatment> stored, IReadOnlyList<ServedChange> announced, ILookup<Type, Guid> hidden)
+    {
+        ServedCopies copies;
+        try
+        {
+            copies = await _store.ReadServedCopiesAsync(
+                new CopyWrite(
+                    hidden,
+                    stored.SelectMany(s => s.InsertedRows).ToHashSet(),
+                    stored.SelectMany(s => s.UpdatedRows).ToHashSet()),
+                CancellationToken.None);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "The treatments {Count} hidden copies changed could not be read", hidden.Sum(ids => ids.Count()));
+            copies = new ServedCopies(hidden.SelectMany(ids => ids).ToHashSet(), []);
+        }
+
+        foreach (var change in copies.Changes)
+            change.Served.DataSource ??= stored.FirstOrDefault(s => s.NamedBy == change.Served.RecordId)?.Source;
+
+        return
+        [
+            .. announced
+                .Where((_, i) => stored[i].NamedBy is not { } row || !copies.Records.Contains(row))
+                .Concat(copies.Changes)
+                .GroupBy(change => change.Served.Id)
+                .Select(same => new ServedChange(same.First().Served, same.Any(change => change.Created))),
+        ];
     }
 
     /// <returns><c>null</c> when the read failed.</returns>
@@ -539,10 +606,17 @@ internal class TreatmentService : ITreatmentService
     /// Announces an edited treatment, or its delete when the edit carried <c>isValid: false</c>, which
     /// stores it deleted.
     /// </summary>
-    private Task AnnounceWrittenAsync(Treatment written, CancellationToken ct) =>
-        written.IsValid == false
-            ? _events.OnDeletedAsync(written, ct)
-            : _events.OnUpdatedAsync(written, ct);
+    private async Task AnnounceWrittenAsync(Treatment written, CancellationToken ct)
+    {
+        if (written.IsValid == false)
+        {
+            await _events.OnDeletedAsync(written, ct);
+            return;
+        }
+
+        await _events.OnServedChangedAsync([], [written], ct);
+        await _events.OnUpdatedAsync(written, ct);
+    }
 
     /// <summary>
     /// Merges <paramref name="patchData"/> into <paramref name="treatment"/>, moving it as

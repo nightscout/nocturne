@@ -546,6 +546,78 @@ public class TreatmentServiceTests
         _mockEvents.Verify(x => x.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Fact]
+    public async Task CreateTreatmentsAsync_WhenItHidNoCopy_TellsClientsWhatItWroteWithNoFurtherRead()
+    {
+        var created = new Treatment { Id = "1" };
+        StoresAll(created);
+
+        await OverHiddenCopies(new HiddenTreatmentCopies()).CreateTreatmentsAsync([new Treatment()]);
+
+        _mockStore.Verify(x => x.ReadServedCopiesAsync(It.IsAny<CopyWrite>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mockEvents.Verify(x => x.OnServedChangedAsync(
+            It.Is<IReadOnlyList<Treatment>>(told => told.Single() == created),
+            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>The group is one the writer's history clamp hides, or its read failed.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateTreatmentsAsync_AHiddenCopyWhoseGroupIsNotRead_IsToldToWriteBackAlone(bool readFails)
+    {
+        var copy = new Treatment { Id = "1" };
+        var row = Guid.CreateVersion7();
+        var hiddenCopies = new HiddenTreatmentCopies();
+        HidesACopy(hiddenCopies, copy, row);
+        var read = _mockStore.Setup(x => x.ReadServedCopiesAsync(It.IsAny<CopyWrite>(), It.IsAny<CancellationToken>()));
+        if (readFails)
+            read.ThrowsAsync(new Microsoft.EntityFrameworkCore.DbUpdateException("store down"));
+        else
+            read.ReturnsAsync(new ServedCopies(new HashSet<Guid> { row }, []));
+
+        await OverHiddenCopies(hiddenCopies).CreateTreatmentsAsync([new Treatment()]);
+
+        _mockEvents.Verify(x => x.OnServedChangedAsync(
+            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0),
+            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<CancellationToken>()), Times.Once);
+        _mockEvents.Verify(x => x.OnCreatedAsync(
+            It.Is<IReadOnlyList<Treatment>>(announced => announced.Single() == copy), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateTreatmentsAsync_DoesNotCountACopyAnEarlierWriteOfItsScopeHid()
+    {
+        var hiddenCopies = new HiddenTreatmentCopies();
+        await HideAsync(hiddenCopies, Guid.CreateVersion7());
+        StoresAll(new Treatment { Id = "1" });
+
+        await OverHiddenCopies(hiddenCopies).CreateTreatmentsAsync([new Treatment()]);
+
+        _mockStore.Verify(x => x.ReadServedCopiesAsync(It.IsAny<CopyWrite>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private TreatmentService OverHiddenCopies(HiddenTreatmentCopies hiddenCopies) =>
+        new(
+            _mockStore.Object, _mockDecomposer.Object, _mockCache.Object, _mockEvents.Object,
+            _mockLogger.Object,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            hiddenCopies: hiddenCopies);
+
+    private static Task HideAsync(HiddenTreatmentCopies hiddenCopies, Guid row) =>
+        hiddenCopies.OnChangedAsync(
+            new RecordsChanged([new RecordTypeChange(typeof(Bolus), WriteOrigin.Live, [], [], []) { Hidden = [row] }]),
+            CancellationToken.None);
+
+    private void HidesACopy(HiddenTreatmentCopies hiddenCopies, Treatment copy, Guid row) =>
+        _mockStore.Setup(x => x.CreateAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StoredTreatment>?>(), It.IsAny<TreatmentWriteMode>()))
+            .Returns<IReadOnlyList<Treatment>, WriteOrigin, CancellationToken, ICollection<StoredTreatment>?, TreatmentWriteMode>(async (_, _, _, landed, _) =>
+            {
+                await HideAsync(hiddenCopies, row);
+                landed!.Add(new StoredTreatment.Unnamed(copy) { NamedBy = row, InsertedRows = [row] });
+                return new BulkWrite<Treatment>([copy], 0);
+            });
+
     /// <summary>The store writes each of <paramref name="created"/> and reports each as stored.</summary>
     private void StoresAll(params Treatment[] created) =>
         _mockStore.Setup(x => x.CreateAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StoredTreatment>?>(), It.IsAny<TreatmentWriteMode>()))

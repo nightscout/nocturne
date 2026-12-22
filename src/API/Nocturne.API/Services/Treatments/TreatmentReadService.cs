@@ -374,7 +374,16 @@ internal class TreatmentReadService : ITreatmentStore
     }
 
     private static StoredTreatment Sourced(StoredTreatment stored, DecompositionResult records) =>
-        stored with { Source = LegacyTreatmentStore.SourceOf(records) };
+        stored with
+        {
+            Source = LegacyTreatmentStore.SourceOf(records),
+            NamedBy = LegacyTreatmentStore.NamingRowOf(records),
+            InsertedRows = RowsOf(records.CreatedRecords),
+            UpdatedRows = RowsOf(records.UpdatedRecords),
+        };
+
+    private static IReadOnlyList<Guid> RowsOf(IEnumerable<object> records) =>
+        [.. records.Select(r => r switch { IV4Record record => record.Id, StateSpan span => span.RecordId, _ => null }).OfType<Guid>()];
 
     /// <summary>
     /// A failure that ends the batch, rather than one treatment's refusal: a failure of the store, or the
@@ -387,6 +396,10 @@ internal class TreatmentReadService : ITreatmentStore
     public Task<IReadOnlyList<Treatment?>> ReadBackAsync(
         IReadOnlyList<StoredTreatment> stored, CancellationToken ct = default) =>
         _store.ReadBackAsync(stored, ct);
+
+    /// <inheritdoc />
+    public Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default) =>
+        _projection.GetServedCopiesAsync(write, ct);
 
     /// <summary>
     /// Whether decomposing <paramref name="treatment"/> updated a record already stored for it: one of

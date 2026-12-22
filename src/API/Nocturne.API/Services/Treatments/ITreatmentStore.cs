@@ -113,6 +113,9 @@ internal interface ITreatmentStore
     Task<IReadOnlyList<Treatment?>> ReadBackAsync(
         IReadOnlyList<StoredTreatment> stored, CancellationToken ct = default);
 
+    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedCopiesAsync"/>
+    Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
+
     /// <summary>
     /// Updates an existing treatment by ID, propagating changes to V4 tables.
     /// </summary>
@@ -161,6 +164,15 @@ internal abstract record StoredTreatment(Treatment Created)
 
     /// <summary>The data source of the record that names the treatment.</summary>
     public string? Source { get; init; }
+
+    /// <summary>The row of the record that names the treatment, or <c>null</c> when none does.</summary>
+    public Guid? NamedBy { get; init; }
+
+    /// <summary>The rows the create inserted for the treatment.</summary>
+    public IReadOnlyList<Guid> InsertedRows { get; init; } = [];
+
+    /// <summary>The stored rows the create wrote over for the treatment.</summary>
+    public IReadOnlyList<Guid> UpdatedRows { get; init; } = [];
 
     /// <summary>
     /// A temp basal, mapped from the record <paramref name="RecordId"/> as written. A later write of

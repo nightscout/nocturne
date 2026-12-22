@@ -137,7 +137,11 @@ public class StateSpanRepositoryTests : IDisposable
         var start = DateTime.UtcNow.AddHours(-3);
         var span = new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TestTenantId, Category = "Override", State = "Custom", StartTimestamp = start,
+            Id = Guid.CreateVersion7(),
+            TenantId = TestTenantId,
+            Category = "Override",
+            State = "Custom",
+            StartTimestamp = start,
         };
         _context.StateSpans.Add(span);
         await _context.SaveChangesAsync();
@@ -1174,14 +1178,18 @@ public class StateSpanRepositoryTests : IDisposable
         new()
         {
             [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
-            ["reason"] = reason, ["insulinNeedsScaleFactor"] = factor, ["enteredBy"] = enteredBy,
+            ["reason"] = reason,
+            ["insulinNeedsScaleFactor"] = factor,
+            ["enteredBy"] = enteredBy,
         };
 
     private static Dictionary<string, object> DeviceStatusMetadata(string name, double multiplier) =>
         new()
         {
             [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.DeviceStatusCollection,
-            ["name"] = name, ["multiplier"] = multiplier, ["currentCorrectionRange.minValue"] = 100,
+            ["name"] = name,
+            ["multiplier"] = multiplier,
+            ["currentCorrectionRange.minValue"] = 100,
         };
 
     [Fact]
@@ -1325,14 +1333,14 @@ public class StateSpanRepositoryTests : IDisposable
 
     private static StateSpan Span(
         StateSpanCategory category, string state, int startHour, string originalId, int? endHour = null) => new()
-    {
-        Category = category,
-        State = state,
-        StartTimestamp = BatchDay.AddHours(startHour),
-        EndTimestamp = endHour is { } end ? BatchDay.AddHours(end) : null,
-        Source = "connector",
-        OriginalId = originalId,
-    };
+        {
+            Category = category,
+            State = state,
+            StartTimestamp = BatchDay.AddHours(startHour),
+            EndTimestamp = endHour is { } end ? BatchDay.AddHours(end) : null,
+            Source = "connector",
+            OriginalId = originalId,
+        };
 
     private Task<Dictionary<string, StateSpanEntity>> LiveRowsAsync() =>
         _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
@@ -1921,8 +1929,12 @@ public class StateSpanRepositoryTests : IDisposable
         var category = nameof(StateSpanCategory.TemporaryTarget);
         StateSpanEntity Stored(Guid id, int hour, string legacyId) => new()
         {
-            Id = id, TenantId = TestTenantId, Category = category, State = "Custom",
-            StartTimestamp = BatchDay.AddHours(hour), LegacyId = legacyId,
+            Id = id,
+            TenantId = TestTenantId,
+            Category = category,
+            State = "Custom",
+            StartTimestamp = BatchDay.AddHours(hour),
+            LegacyId = legacyId,
         };
         var passedOver = Enumerable.Range(0, StateSpanSuccession.Candidates - 1)
             .Select(i => Stored(Guid.CreateVersion7(), 300 + i, $"tt-passed-{i}")).ToList();
@@ -2421,7 +2433,7 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task BulkUpsertAsync_ALinkedWrite_AnnouncesTheWriteAgainAfterTheLink()
+    public async Task BulkUpsertAsync_ALinkedWrite_AnnouncesTheWriteOnceAfterTheLink()
     {
         var order = new List<string>();
         var changes = new OrderRecordingChanges(order);
@@ -2435,7 +2447,28 @@ public class StateSpanRepositoryTests : IDisposable
 
         await repository.BulkUpsertAsync([Span(StateSpanCategory.Override, "Custom", 9, "ov-linked")], WriteOrigin.Live);
 
-        order.Should().Equal("reported", "linked", "reported");
+        order.Should().Equal("linked", "reported");
+    }
+
+    [Fact]
+    public async Task BulkUpsertAsync_AWriteThatReplacesAStoredSpan_NamesBothSpansTheLinkMoved()
+    {
+        await _repository.BulkUpsertAsync([Span(StateSpanCategory.Override, "Custom", 9, "ov-held")], WriteOrigin.Live);
+        var held = (await LiveRowsAsync())["ov-held"].Id;
+        var changes = new RecordingRecordChanges();
+        _mockDedup
+            .Setup(d => d.DeduplicateBatchAsync(
+                It.IsAny<RecordType>(), It.IsAny<IReadOnlyList<DeduplicationInput>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DeduplicationBatchResult(0, 0, 0, 0) { Hidden = [held] });
+        var repository = new StateSpanRepository(
+            _context.AsFactory(), _mockDedup.Object, _auditContext, _logger.Object, changes);
+
+        await repository.BulkUpsertAsync([Span(StateSpanCategory.Exercise, "Running", 9, "ex-new")], WriteOrigin.Live);
+
+        var change = changes.Changes.Should().ContainSingle().Subject;
+        change.Created.Cast<StateSpan>().Should().ContainSingle().Which.OriginalId.Should().Be("ex-new");
+        change.Hidden.Should().Equal(held);
+        change.Replaced.Cast<StateSpan>().Should().ContainSingle().Which.RecordId.Should().Be(held);
     }
 
     [Fact]
@@ -3320,7 +3353,9 @@ public class StateSpanRepositoryTests : IDisposable
         {
             var snapshot = new PumpSnapshotEntity
             {
-                Id = Guid.CreateVersion7(), Timestamp = BatchDay.AddMinutes(i), SysUpdatedAt = BatchDay.AddMinutes(i),
+                Id = Guid.CreateVersion7(),
+                Timestamp = BatchDay.AddMinutes(i),
+                SysUpdatedAt = BatchDay.AddMinutes(i),
             };
             _context.PumpSnapshots.Add(snapshot);
             await repository.UpsertStateSpanAsync(new StateSpan

@@ -141,7 +141,7 @@ public class StorageDeleteBroadcastContractTests
         var capture = new StorageBroadcastCapture();
         var sink = CreateTreatmentSink(capture);
 
-        await sink.OnCreatedAsync(treatment, CancellationToken.None);
+        await sink.OnServedChangedAsync([treatment], [], CancellationToken.None);
         await sink.OnDeletedAsync(treatment, CancellationToken.None);
 
         Identifier(capture.Delete)
@@ -227,7 +227,7 @@ public class StorageDeleteBroadcastContractTests
         var capture = new StorageBroadcastCapture();
 
         await CreateTreatmentSink(capture)
-            .OnCreatedAsync(new Treatment { Id = RecordGuid, EventType = "Meal Bolus", Carbs = 30 }, CancellationToken.None);
+            .OnServedChangedAsync([new Treatment { Id = RecordGuid, EventType = "Meal Bolus", Carbs = 30 }], [], CancellationToken.None);
 
         var doc = capture.Create.GetProperty("doc");
         doc.GetProperty("carbs").GetDouble().Should().Be(30);

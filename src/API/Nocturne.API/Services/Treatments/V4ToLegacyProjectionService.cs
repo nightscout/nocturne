@@ -253,6 +253,131 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         return primaries;
     }
 
+    private readonly record struct ChangedRow(FetchedRecord Row, bool Created);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A record is served apart or as part of another depending on which copies reads show, so a hidden record
+    /// can change what its correlation partners are served as: the carbs of a meal whose bolus is hidden get a
+    /// treatment of their own, as does a Note, and a bolus whose carbs are hidden loses them.
+    /// </remarks>
+    public async Task<ServedCopies> GetServedCopiesAsync(CopyWrite write, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var groups = new List<ShownCopies>();
+        foreach (var table in LegacyTreatmentTables.All)
+        {
+            var ofTable = write.Hidden[table.Model].ToList();
+            if (ofTable.Count > 0)
+                groups.AddRange(await table.CopiesAsync(db, ofTable, write.Inserted, ct));
+        }
+
+        var hidden = write.Hidden.SelectMany(ids => ids).ToHashSet();
+        var members = groups.SelectMany(g => g.Members).DistinctBy(RecordId).ToList();
+        var grouped = members.Select(RecordId).ToHashSet();
+        var records = hidden.Concat(grouped).ToHashSet();
+        var replaced = members
+            .Where(m => hidden.Contains(m.Id) && !write.Inserted.Contains(m.Id) && !write.Updated.Contains(m.Id))
+            .Select(m => m.Record)
+            .OfType<IV4Record>()
+            .Where(r => r.CorrelationId is not null)
+            .ToLookup(r => r.CorrelationId!.Value);
+        var partners = await PartnersAsync(db, members.Where(m => hidden.Contains(m.Id)), ct);
+
+        bool HeldABolus(Guid correlationId) =>
+            replaced[correlationId].Any(r => r is Bolus)
+            || partners.Any(p => p.Record is Bolus bolus && bolus.CorrelationId == correlationId && !write.Inserted.Contains(p.Id));
+
+        var changed = new List<ChangedRow>();
+        foreach (var group in groups)
+        {
+            var stored = group.Members.Where(m => !write.Inserted.Contains(m.Id)).ToList();
+            var changes = stored.Count == 0
+                || group.Filled
+                || write.Inserted.Contains(group.Shown.Id)
+                || stored.Any(m => hidden.Contains(m.Id) || write.Updated.Contains(m.Id));
+            if (!changes)
+                continue;
+
+            var wasPartOfAMeal = group.Members.Any(m =>
+                m.Record is CarbIntake { CorrelationId: { } meal } carbs
+                && replaced[meal].Any(r => r.Id == carbs.Id)
+                && HeldABolus(meal));
+            changed.Add(new ChangedRow(group.Shown, stored.Count == 0 || wasPartOfAMeal));
+        }
+
+        foreach (var row in partners)
+        {
+            var record = (IV4Record)row.Record;
+            var lost = replaced[record.CorrelationId!.Value].ToList();
+            var servedApartNow = record switch
+            {
+                Note => lost.Count > 0,
+                CarbIntake => lost.Any(r => r is Bolus),
+                _ => false,
+            };
+            var losesCarbs = record is Bolus && lost.Any(r => r is CarbIntake);
+            var written = !grouped.Contains(row.Id) && (write.Inserted.Contains(row.Id) || write.Updated.Contains(row.Id));
+            if (written)
+                records.Add(row.Id);
+            if (written || servedApartNow || losesCarbs)
+                changed.Add(new ChangedRow(row, servedApartNow || (written && write.Inserted.Contains(row.Id))));
+        }
+
+        return new ServedCopies(records, changed.Count == 0 ? [] : await ServedAsync(db, changed, write.Inserted, ct));
+    }
+
+    /// <summary>The live boluses, carb intakes and Notes reads show that were written with one of <paramref name="rows"/>.</summary>
+    private static async Task<List<FetchedRecord>> PartnersAsync(
+        NocturneDbContext db, IEnumerable<FetchedRecord> rows, CancellationToken ct)
+    {
+        var partners = new List<FetchedRecord>();
+        var correlationIds = rows.Select(r => (r.Record as IV4Record)?.CorrelationId).OfType<Guid>().Distinct().ToList();
+        if (correlationIds.Count == 0)
+            return partners;
+
+        foreach (var table in LegacyTreatmentTables.MealTables.Append(LegacyTreatmentTables.KeyedTableOf<Note>()))
+            partners.AddRange(await table.LiveByCorrelationAsync(db, correlationIds, ct));
+        return partners;
+    }
+
+    /// <summary>
+    /// The treatment each of <paramref name="changed"/> is served as, with its meal's other half. One served
+    /// under another row's treatment is new to a client only when that row was <paramref name="inserted"/>; a
+    /// Note served as part of a record has none.
+    /// </summary>
+    private async Task<IReadOnlyList<ServedChange>> ServedAsync(
+        NocturneDbContext db, IReadOnlyList<ChangedRow> changed, IReadOnlySet<Guid> inserted, CancellationToken ct)
+    {
+        var rows = changed.Select(c => c.Row).ToList();
+        var meals = rows.Select(r => r.Record).Where(r => r is Bolus or CarbIntake)
+            .Select(r => ((IV4Record)r).CorrelationId).OfType<Guid>().Distinct().ToList();
+        if (meals.Count > 0)
+        {
+            foreach (var table in LegacyTreatmentTables.MealTables)
+                rows.AddRange(await table.LiveByCorrelationAsync(db, meals, ct));
+        }
+
+        rows = [.. rows.DistinctBy(RecordId)];
+        var boluses = rows.Select(r => r.Record).OfType<Bolus>().ToLookup(b => b.CorrelationId);
+        var treatments = (await AssembleAsync(db, rows, ct))
+            .Where(t => t.RecordId is not null)
+            .ToDictionary(t => t.RecordId!.Value);
+
+        var served = new List<ServedChange>();
+        foreach (var (row, created) in changed)
+        {
+            if (treatments.TryGetValue(row.Id, out var own))
+                served.Add(new ServedChange(own, created));
+            else if (row.Record is CarbIntake { CorrelationId: { } meal }
+                     && LegacyTreatmentTables.MealHalf(boluses[meal]) is { } bolus
+                     && treatments.TryGetValue(bolus.Id, out var mealBolus))
+                served.Add(new ServedChange(mealBolus, Guid.TryParse(mealBolus.Id, out var id) && inserted.Contains(id)));
+        }
+
+        return served;
+    }
+
     /// <inheritdoc />
     /// <remarks>Resolves an id as <see cref="GetProjectedStateSpanTreatmentAsync"/> does.</remarks>
     public async Task<string?> GetStateSpanTreatmentIdAsync(string id, CancellationToken ct = default)
