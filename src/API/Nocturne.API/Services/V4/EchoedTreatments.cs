@@ -1,7 +1,7 @@
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 
-namespace Nocturne.API.Services.Treatments;
+namespace Nocturne.API.Services.V4;
 
 /// <summary>
 /// The write-back echoes a pull left out of the treatments it hands on, by the legacy id of the record each
